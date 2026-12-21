@@ -3,7 +3,7 @@ use super::conversion::{
     add_cast_or_convert_literal, coerce_null, unsupported_float32_literal_coercion,
 };
 use super::literal::{is_untyped_argument, is_untyped_empty_array};
-use super::supertype::{Arg, Fields, Operand, supertypes};
+use super::supertype::{Arg, Fields, Operand, ValueSource, supertypes};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{Type, TypeComparisons, TypePairs};
@@ -154,8 +154,7 @@ fn operand_implicitly_coerces_to<'a>(
     comparisons: &mut TypeComparisons<'a>,
 ) -> Result<bool> {
     let from = operand.ty;
-    if !operand.literal
-        && !operand.parameter
+    if operand.source == ValueSource::Expression
         && matches!(operand.fields, Fields::FromType)
         && !seen.first_visit(from, target)
     {
@@ -164,7 +163,7 @@ fn operand_implicitly_coerces_to<'a>(
     if comparisons.equals(from, target) {
         return Ok(true);
     }
-    if operand.literal && *target == Type::Float32 && is_float_literal_coercion(from, target) {
+    if operand.is_literal() && *target == Type::Float32 && is_float_literal_coercion(from, target) {
         return Err(unsupported_float32_literal_coercion());
     }
     if coerces_by_value(operand, target) {
@@ -188,7 +187,7 @@ fn composite_coerces_to<'a>(
         (Type::Struct(a), Type::Struct(b)) if a.len() == b.len() => {
             for (index, target) in b.iter().enumerate() {
                 let coerces = match from.field(index) {
-                    Arg::UntypedNull | Arg::UntypedEmptyArray => true,
+                    Arg::Untyped(_) => true,
                     Arg::Typed(field) => {
                         operand_implicitly_coerces_to(field, &target.ty, seen, comparisons)?
                     }
@@ -256,8 +255,8 @@ pub(in crate::analyzer) fn assignment_coercion(
 /// literal also takes the narrowing ones, such as INT64 to INT32 or FLOAT64 to NUMERIC.
 pub(in crate::analyzer) fn coerces_by_value(operand: Operand<'_>, to: &Type) -> bool {
     let from = operand.ty;
-    ((operand.literal || operand.parameter) && is_literal_only_coercion(from, to))
-        || (operand.literal
+    (operand.source != ValueSource::Expression && is_literal_only_coercion(from, to))
+        || (operand.is_literal()
             && (is_float_literal_coercion(from, to) || is_narrowing_literal_coercion(from, to)))
 }
 

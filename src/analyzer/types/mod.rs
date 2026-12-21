@@ -30,8 +30,8 @@ pub(super) use properties::{
     supports_ordering, ungroupable_description, unpartitionable_description,
 };
 pub(super) use supertype::{
-    Fields, Operand, common_supertype, set_operation_column_supertype, unify_arguments,
-    unify_operands,
+    Arg, Operand, Untyped, ValueSource, common_supertype, set_operation_column_supertype,
+    unify_args,
 };
 pub(super) use written::{
     array_of, resolve_braced_constructor_type, resolve_cast_type, resolve_constructor_array_type,

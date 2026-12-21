@@ -1,5 +1,5 @@
 use crate::analyzer::types::{
-    Operand, is_literal, is_untyped_argument, is_untyped_empty_array, is_untyped_null_argument,
+    is_literal, is_untyped_argument, is_untyped_empty_array, is_untyped_null_argument,
 };
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -8,157 +8,11 @@ use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
 
-use super::argument_set::distinct_members;
+use super::argument_set::argument_type_set;
 use super::named::{NamedCall, WrittenName};
 use super::signature::{CallInput, NoMatch, Render, Signature, extract_argument_text};
 use crate::function::BuiltinFunction;
 use std::fmt::Write as _;
-
-#[derive(Clone)]
-pub(super) enum Member<'a> {
-    Written(&'a r::Expr),
-    Element {
-        ty: Type,
-        literal: bool,
-        parameter: bool,
-    },
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Category {
-    Expression,
-    Parameter,
-    LiteralNull,
-    Literal,
-    UntypedNull,
-    UntypedEmptyArray,
-    UntypedParameter,
-}
-
-impl Category {
-    fn sort_class(self) -> u8 {
-        match self {
-            Category::Expression | Category::Parameter => 0,
-            Category::Literal => 1,
-            Category::LiteralNull
-            | Category::UntypedNull
-            | Category::UntypedEmptyArray
-            | Category::UntypedParameter => 2,
-        }
-    }
-}
-
-impl Member<'_> {
-    fn is_untyped(&self) -> bool {
-        match self {
-            Member::Written(e) => is_untyped_argument(e) || is_untyped_empty_array(e),
-            Member::Element { .. } => false,
-        }
-    }
-
-    pub(super) fn ty(&self) -> Option<&Type> {
-        match self {
-            Member::Written(e) => (!self.is_untyped()).then(|| e.ty()),
-            Member::Element { ty, .. } => Some(ty),
-        }
-    }
-
-    pub(super) fn operand(&self) -> Option<Operand<'_>> {
-        Some(match self {
-            Member::Written(e) => {
-                if self.is_untyped() {
-                    return None;
-                }
-                Operand::of(e)
-            }
-            Member::Element {
-                ty,
-                literal,
-                parameter,
-            } => Operand {
-                ty,
-                literal: *literal,
-                parameter: *parameter,
-                fields: crate::analyzer::types::Fields::FromType,
-            },
-        })
-    }
-
-    pub(super) fn category(&self) -> Category {
-        match self {
-            Member::Written(e) if is_untyped_null_argument(e) => Category::UntypedNull,
-            Member::Written(e) if is_untyped_empty_array(e) => Category::UntypedEmptyArray,
-            Member::Written(e) if is_untyped_argument(e) => Category::UntypedParameter,
-            Member::Written(r::Expr::Parameter { .. }) => Category::Parameter,
-            Member::Written(r::Expr::Literal {
-                has_explicit_type: false,
-                ..
-            }) => Category::Literal,
-            Member::Written(_) => Category::Expression,
-            Member::Element { literal: true, .. } => Category::LiteralNull,
-            Member::Element {
-                parameter: true, ..
-            } => Category::Parameter,
-            Member::Element { .. } => Category::Expression,
-        }
-    }
-
-    fn set_member_name(&self) -> String {
-        match self {
-            Member::Written(e) => set_member_name(e),
-            Member::Element { ty, .. } => ty.internal_short_type_name(),
-        }
-    }
-
-    fn set_type(&self) -> &Type {
-        match self {
-            Member::Written(e) => match self.category() {
-                Category::UntypedNull | Category::UntypedParameter => &Type::Int64,
-                _ => e.ty(),
-            },
-            Member::Element { ty, .. } => ty,
-        }
-    }
-
-    fn set_debug_string(&self) -> String {
-        match self.category() {
-            Category::UntypedNull => "NULL".to_string(),
-            Category::UntypedEmptyArray => "empty array".to_string(),
-            Category::LiteralNull => format!("null {}", self.set_type().debug_string()),
-            _ => self.set_type().debug_string(),
-        }
-    }
-
-    fn set_order(&self, other: &Member<'_>) -> std::cmp::Ordering {
-        let (ty, other_ty) = (self.set_type(), other.set_type());
-        let (class, other_class) = (self.category().sort_class(), other.category().sort_class());
-        ty.kind().cmp(&other_ty.kind()).then_with(|| {
-            if class == other_class && !ty.is_simple_type() {
-                self.set_debug_string().cmp(&other.set_debug_string())
-            } else {
-                class.cmp(&other_class)
-            }
-        })
-    }
-
-    pub(super) fn user_facing_name(&self) -> String {
-        match self {
-            Member::Written(e) => argument_user_facing_name(e),
-            Member::Element { ty, .. } => ty.short_type_name(),
-        }
-    }
-}
-
-pub(in crate::analyzer) fn argument_type_set(args: &[&r::Expr]) -> String {
-    member_type_set(&distinct_members(args.iter().copied().map(Member::Written)))
-}
-
-pub(super) fn member_type_set(members: &[Member<'_>]) -> String {
-    let mut ordered: Vec<&Member<'_>> = members.iter().collect();
-    stable_sort::sort_by(&mut ordered, |a, b| a.set_order(b));
-    let names: Vec<String> = ordered.into_iter().map(Member::set_member_name).collect();
-    format!("{{{}}}", names.join(", "))
-}
 
 fn untyped_argument_name(e: &r::Expr) -> Option<&'static str> {
     if is_untyped_null_argument(e) {
@@ -465,7 +319,7 @@ fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
     let mut message = format!(
         "No matching signature for {qualifier} {name} for argument types {} and {}",
         argument_debug_string(lhs),
-        argument_type_set(&rest.iter().collect::<Vec<_>>()),
+        argument_type_set(rest),
     );
     if rest.iter().any(|rhs| string_literal_vs_bytes(lhs, rhs)) {
         message.push_str(STRING_LITERAL_TO_BYTES_HINT);

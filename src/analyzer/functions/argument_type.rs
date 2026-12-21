@@ -11,24 +11,34 @@ macro_rules! builtin_argument_types {
     (
         scalars { $($scalar:ident)* }
         composites { $($composite:ident = $ty:expr;)* }
+        templated { $($templated:ident)* }
         others { $($(#[$doc:meta])* $other:ident => $kind:expr;)* }
     ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub(crate) enum BuiltinArgumentType {
             $($scalar,)*
             $($composite,)*
+            $($templated,)*
             $($(#[$doc])* $other,)*
         }
 
         impl BuiltinArgumentType {
-            pub(super) fn kind(self) -> SlotKind {
+            pub(super) fn kind(self) -> ArgumentKind {
                 match self {
-                    $(Self::$scalar => SlotKind::Concrete(&Type::$scalar),)*
+                    $(Self::$scalar => ArgumentKind::Concrete(&Type::$scalar),)*
                     $(Self::$composite => {
                         static TYPE: LazyLock<Type> = LazyLock::new(|| $ty);
-                        SlotKind::Concrete(&TYPE)
+                        ArgumentKind::Concrete(&TYPE)
                     })*
+                    $(Self::$templated => ArgumentKind::Templated(Templated::$templated),)*
                     $(Self::$other => $kind,)*
+                }
+            }
+
+            const fn templated(self) -> Option<Templated> {
+                match self {
+                    $(Self::$templated => Some(Templated::$templated),)*
+                    _ => None,
                 }
             }
         }
@@ -107,35 +117,28 @@ builtin_argument_types! {
         DifferentialPrivacyCountDistinctContributionBoundingStrategy =
             differential_privacy_count_distinct_strategy_type();
     }
+    templated {
+        Any1 Any2 ArrayAny1 ArrayAny2 ArrayAny3 ArrayAny4 RangeAny1 MeasureAny1
+        GraphElement GraphNode GraphEdge
+    }
     others {
-        Any1 => SlotKind::Templated(Templated::Any1);
-        Any2 => SlotKind::Templated(Templated::Any2);
-        ArrayAny1 => SlotKind::Templated(Templated::ArrayAny1);
-        ArrayAny2 => SlotKind::Templated(Templated::ArrayAny2);
-        ArrayAny3 => SlotKind::Templated(Templated::ArrayAny3);
-        ArrayAny4 => SlotKind::Templated(Templated::ArrayAny4);
-        RangeAny1 => SlotKind::Templated(Templated::RangeAny1);
-        MeasureAny1 => SlotKind::Templated(Templated::MeasureAny1);
-        GraphElement => SlotKind::Templated(Templated::GraphElement);
-        GraphNode => SlotKind::Templated(Templated::GraphNode);
-        GraphEdge => SlotKind::Templated(Templated::GraphEdge);
-        GraphPath => SlotKind::GraphPath;
-        StructAny => SlotKind::StructAny;
-        Arbitrary => SlotKind::Arbitrary;
-        LambdaAny1ToBool => SlotKind::Lambda("FUNCTION<T1->BOOL>");
-        LambdaAny1ToAny2 => SlotKind::Lambda("FUNCTION<T1->T2>");
-        TopCountStruct => SlotKind::TopStruct(TopStructField::Count);
-        TopSumStruct => SlotKind::TopStruct(TopStructField::Sum);
-        NearestNeighborsStruct => SlotKind::TopStruct(TopStructField::Distance);
+        GraphPath => ArgumentKind::GraphPath;
+        StructAny => ArgumentKind::StructAny;
+        Arbitrary => ArgumentKind::Arbitrary;
+        LambdaAny1ToBool => ArgumentKind::Lambda("FUNCTION<T1->BOOL>");
+        LambdaAny1ToAny2 => ArgumentKind::Lambda("FUNCTION<T1->T2>");
+        TopCountStruct => ArgumentKind::TopStruct(TopStructField::Count);
+        TopSumStruct => ArgumentKind::TopStruct(TopStructField::Sum);
+        NearestNeighborsStruct => ArgumentKind::TopStruct(TopStructField::Distance);
         /// A result type computed from the call's arguments.
-        ComputedResult => SlotKind::ComputedResult;
+        ComputedResult => ArgumentKind::ComputedResult;
         /// A graph function's result type, computed from its arguments' graph types.
-        GraphResult => SlotKind::GraphResult;
+        GraphResult => ArgumentKind::GraphResult;
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum SlotKind {
+pub(super) enum ArgumentKind {
     Concrete(&'static Type),
     Templated(Templated),
     TopStruct(TopStructField),
@@ -222,9 +225,20 @@ fn ai_generate_result(result: Type) -> Type {
 }
 
 impl BuiltinArgumentType {
-    /// The type of a slot that is not templated or computed.
+    /// The templated types this one names, one bit each: itself and its element.
+    pub(super) const fn templates(self) -> u16 {
+        match self.templated() {
+            None => 0,
+            Some(kind) => match kind.element() {
+                None => kind.bit(),
+                Some(element) => kind.bit() | element.bit(),
+            },
+        }
+    }
+
+    /// The type of an argument that is not templated or computed.
     pub(super) fn concrete(self) -> &'static Type {
-        let SlotKind::Concrete(ty) = self.kind() else {
+        let ArgumentKind::Concrete(ty) = self.kind() else {
             unreachable!("{self:?} is not a concrete type");
         };
         ty
@@ -232,18 +246,20 @@ impl BuiltinArgumentType {
 
     pub(super) fn user_facing_name(self) -> String {
         match self.kind() {
-            SlotKind::Concrete(ty) if matches!(self, Self::ObjectRef | Self::ArrayObjectRef) => {
+            ArgumentKind::Concrete(ty)
+                if matches!(self, Self::ObjectRef | Self::ArrayObjectRef) =>
+            {
                 ty.short_type_name()
             }
-            SlotKind::Concrete(ty) => ty.to_string(),
-            SlotKind::Templated(kind) => kind.user_facing_name().to_string(),
-            SlotKind::Lambda(text) => text.to_string(),
-            SlotKind::StructAny => "STRUCT".to_string(),
-            SlotKind::GraphPath => "GRAPH_PATH".to_string(),
-            SlotKind::TopStruct(_)
-            | SlotKind::Arbitrary
-            | SlotKind::ComputedResult
-            | SlotKind::GraphResult => "ANY".to_string(),
+            ArgumentKind::Concrete(ty) => ty.to_string(),
+            ArgumentKind::Templated(kind) => kind.user_facing_name().to_string(),
+            ArgumentKind::Lambda(text) => text.to_string(),
+            ArgumentKind::StructAny => "STRUCT".to_string(),
+            ArgumentKind::GraphPath => "GRAPH_PATH".to_string(),
+            ArgumentKind::TopStruct(_)
+            | ArgumentKind::Arbitrary
+            | ArgumentKind::ComputedResult
+            | ArgumentKind::GraphResult => "ANY".to_string(),
         }
     }
 }
@@ -266,27 +282,42 @@ pub(super) enum Templated {
 }
 
 impl Templated {
-    pub(super) const COUNT: usize = 13;
+    /// Every kind, each after the element it is built from.
+    pub(super) const ALL: [Self; 13] = [
+        Self::Any1,
+        Self::Any2,
+        Self::Any3,
+        Self::Any4,
+        Self::MeasureAny1,
+        Self::GraphElement,
+        Self::GraphNode,
+        Self::GraphEdge,
+        Self::ArrayAny1,
+        Self::ArrayAny2,
+        Self::ArrayAny3,
+        Self::ArrayAny4,
+        Self::RangeAny1,
+    ];
 
-    pub(super) fn index(self) -> usize {
-        self as usize
+    pub(super) const fn bit(self) -> u16 {
+        1 << self as u16
     }
 
-    pub(super) fn array_element(self) -> Option<Self> {
+    pub(super) const fn is_array(self) -> bool {
+        matches!(
+            self,
+            Self::ArrayAny1 | Self::ArrayAny2 | Self::ArrayAny3 | Self::ArrayAny4
+        )
+    }
+
+    /// The kind an array, range or measure is built from.
+    pub(super) const fn element(self) -> Option<Self> {
         match self {
-            Self::ArrayAny1 => Some(Self::Any1),
+            Self::ArrayAny1 | Self::RangeAny1 | Self::MeasureAny1 => Some(Self::Any1),
             Self::ArrayAny2 => Some(Self::Any2),
             Self::ArrayAny3 => Some(Self::Any3),
             Self::ArrayAny4 => Some(Self::Any4),
-            Self::Any1
-            | Self::Any2
-            | Self::Any3
-            | Self::Any4
-            | Self::RangeAny1
-            | Self::MeasureAny1
-            | Self::GraphElement
-            | Self::GraphNode
-            | Self::GraphEdge => None,
+            _ => None,
         }
     }
 

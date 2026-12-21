@@ -2,6 +2,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 mod argument_check;
 mod argument_set;
+mod argument_type;
 mod bigquery_builtins;
 pub(crate) mod builtins;
 mod collation;
@@ -11,8 +12,8 @@ mod matcher;
 pub(in crate::analyzer) mod message;
 pub(crate) mod named;
 mod signature;
-mod slot;
 
+pub(super) use argument_set::argument_type_set;
 pub(crate) use collation::collation_debug;
 pub(in crate::analyzer) use collation::{
     annotation_map_debug, array_element_collation, merge_collation,
@@ -21,7 +22,7 @@ pub(in crate::analyzer) use collation::{
 pub(in crate::analyzer) use constraint::remove_wrapping_casts;
 pub use message::is_report_format_error;
 pub(super) use message::{
-    argument_debug_string, argument_type_set, argument_user_facing_name, check_bitwise_same_type,
+    argument_debug_string, argument_user_facing_name, check_bitwise_same_type,
     check_shift_first_argument, no_matching_signature_for_case, safe_error_mode_not_supported,
     set_member_name, unable_to_coerce,
 };
@@ -389,18 +390,18 @@ fn check_matched_argument_constraints(
                 .input_index(i)
                 .and_then(|source| named.slot_name(source))
         })
-        .and_then(|_| matched.argument_name(i))
+        .and_then(|_| matched.param(i)?.argument_name())
     {
         Some(name) => constraint::BadArgument::Named(name),
         None => constraint::BadArgument::At(i),
     };
     for (i, arg) in args.iter().enumerate() {
-        if let Some(constraint) = matched.constraint(i) {
+        if let Some(constraint) = matched.param(i).and_then(|param| param.constraint) {
             constraint.check_argument(arg, bad(i), args.len(), sql_name, at(i))?;
         }
     }
     for (i, arg) in args.iter().enumerate() {
-        if let Some(constraint) = matched.constraint(i) {
+        if let Some(constraint) = matched.param(i).and_then(|param| param.constraint) {
             constraint.check_value(arg, bad(i), args.len(), sql_name, at(i), env)?;
         }
     }
@@ -473,7 +474,7 @@ pub(crate) fn matches_fixed_signature(
     }
     let mut matched = false;
     for signature in signatures {
-        let slot::SlotKind::Concrete(return_type) = signature.ret.kind() else {
+        let argument_type::ArgumentKind::Concrete(return_type) = signature.ret.kind() else {
             return None;
         };
         let mut matches = result.equals(return_type) && args.len() == signature.params.len();
@@ -483,7 +484,7 @@ pub(crate) fn matches_fixed_signature(
             {
                 return None;
             }
-            let slot::SlotKind::Concrete(ty) = param.slot.kind() else {
+            let argument_type::ArgumentKind::Concrete(ty) = param.ty.kind() else {
                 return None;
             };
             matches &= args.get(index).is_some_and(|arg| arg.ty().equals(ty));

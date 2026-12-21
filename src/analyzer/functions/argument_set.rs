@@ -1,230 +1,104 @@
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
-use super::message::{Category, Member};
+use crate::analyzer::types::{Arg, Untyped, ValueSource};
+use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 
-const MAX_SIZE_BEFORE_MAKING_HASH_SET: usize = 4;
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum SetKind {
-    #[default]
-    UntypedNull,
-    UntypedEmptyArray,
-    Typed,
+/// The arguments that differ in type or in what their value comes from, in argument order.
+pub(super) fn distinct<'a>(args: impl Iterator<Item = Arg<'a>>) -> Vec<Arg<'a>> {
+    let mut seen = HashSet::new();
+    args.filter(|arg| {
+        seen.insert(match arg {
+            Arg::Untyped(untyped) => ArgKey::Untyped(*untyped),
+            Arg::Typed(operand) => ArgKey::Typed(operand.source, TypeKey(operand.ty)),
+        })
+    })
+    .collect()
 }
 
-#[derive(Clone, Default)]
-pub(super) struct KindTypeSet<'a> {
-    pub(super) kind: SetKind,
-    pub(super) typed: Vec<Member<'a>>,
-    membership: Option<HashSet<(TypeKey, Category)>>,
+#[derive(PartialEq, Eq, Hash)]
+enum ArgKey<'a> {
+    Untyped(Untyped),
+    Typed(ValueSource, TypeKey<'a>),
 }
 
-impl<'a> KindTypeSet<'a> {
-    pub(super) fn set_to_untyped_empty_array(&mut self) {
-        if self.kind != SetKind::Typed {
-            self.kind = SetKind::UntypedEmptyArray;
-        }
-    }
+struct TypeKey<'a>(&'a Type);
 
-    pub(super) fn insert_typed(&mut self, member: Member<'a>) {
-        self.kind = SetKind::Typed;
-        if let Some(membership) = &mut self.membership {
-            if membership.insert(member_key(&member)) {
-                self.typed.push(member);
-            }
-            return;
-        }
-        if self.typed.iter().any(|held| {
-            held.category() == member.category()
-                && held
-                    .ty()
-                    .zip(member.ty())
-                    .is_some_and(|(a, b)| a.same_argument_key(b))
-        }) {
-            return;
-        }
-        self.typed.push(member);
-        if self.typed.len() > MAX_SIZE_BEFORE_MAKING_HASH_SET {
-            self.membership = Some(self.typed.iter().map(member_key).collect());
-        }
-    }
-}
-
-pub(super) fn distinct_members<'a>(
-    members: impl IntoIterator<Item = Member<'a>>,
-) -> Vec<Member<'a>> {
-    let mut held = HashSet::new();
-    members
-        .into_iter()
-        .filter(|member| held.insert((member.category(), member.ty().cloned().map(TypeKey))))
-        .collect()
-}
-
-#[derive(Clone)]
-struct TypeKey(Type);
-
-impl PartialEq for TypeKey {
+impl PartialEq for TypeKey<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.0.same_argument_key(&other.0)
+        self.0.same_argument_key(other.0)
     }
 }
 
-impl Eq for TypeKey {}
+impl Eq for TypeKey<'_> {}
 
-impl Hash for TypeKey {
+impl Hash for TypeKey<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.0.hash(state);
     }
 }
 
-fn member_key(member: &Member<'_>) -> (TypeKey, Category) {
-    (
-        TypeKey(
-            member
-                .ty()
-                .expect("a typed argument set holds no untyped member")
-                .clone(),
-        ),
-        member.category(),
-    )
+pub(in crate::analyzer) fn argument_type_set(args: &[r::Expr]) -> String {
+    type_set(distinct(args.iter().map(Arg::of)))
+}
+
+/// `{INT64, STRING}`: the types of `args`, ordered by type kind and then with literals last.
+pub(super) fn type_set(mut args: Vec<Arg<'_>>) -> String {
+    stable_sort::sort_by_key(&mut args, |arg| {
+        let ty = arg.type_of();
+        let class = match arg {
+            Arg::Untyped(_) => 2,
+            Arg::Typed(operand) => match operand.source {
+                ValueSource::Expression | ValueSource::Parameter => 0,
+                ValueSource::Literal => 1,
+                ValueSource::LiteralElement => 2,
+            },
+        };
+        let text = match arg {
+            Arg::Untyped(Untyped::EmptyArray) => "empty array".to_string(),
+            _ if ty.is_simple_type() => String::new(),
+            Arg::Typed(operand) if operand.source == ValueSource::LiteralElement => {
+                format!("null {}", ty.debug_string())
+            }
+            _ => ty.debug_string(),
+        };
+        (ty.kind(), class, text)
+    });
+    let names: Vec<String> = args
+        .iter()
+        .map(|arg| match arg {
+            Arg::Untyped(Untyped::Null) => "NULL".to_string(),
+            Arg::Untyped(Untyped::EmptyArray) => "[]".to_string(),
+            _ => arg.type_of().internal_short_type_name(),
+        })
+        .collect();
+    format!("{{{}}}", names.join(", "))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::types::Operand;
+    use crate::types::StructField;
     use std::hash::{BuildHasher, RandomState};
     use std::sync::Arc;
 
-    fn element(ty: Type, parameter: bool) -> Member<'static> {
-        Member::Element {
-            ty,
-            literal: false,
-            parameter,
-        }
-    }
-
     #[test]
-    fn shared_argument_types_dedupe_without_expanding_before_and_after_indexing() {
+    fn shared_argument_types_dedupe_without_expanding() {
         use crate::types::sharing_tests::{DEEP, dag};
 
-        for scalars in [
-            &[][..],
-            &[
-                Type::Bool,
-                Type::Bytes,
-                Type::Date,
-                Type::String,
-                Type::Int64,
-            ],
-        ] {
-            let mut set = KindTypeSet::default();
-            for ty in scalars {
-                set.insert_typed(element(ty.clone(), false));
-            }
-            for _ in 0..2 {
-                set.insert_typed(element(dag(DEEP, Type::Int64), false));
-            }
-            assert_eq!(set.typed.len(), scalars.len() + 1);
-        }
+        let types = [dag(DEEP, Type::Int64), dag(DEEP, Type::Int64)];
+        let args = distinct(types.iter().map(|ty| Arg::Typed(Operand::plain(ty))));
+        assert_eq!(args.len(), 1);
     }
 
     #[test]
-    fn kind_type_set_escalates_after_five_distinct_members() {
-        let mut set = KindTypeSet::default();
-        for ty in [Type::Int64, Type::String, Type::Bool, Type::Date] {
-            set.insert_typed(element(ty, false));
-        }
-        assert!(set.membership.is_none());
-
-        set.insert_typed(element(Type::Bytes, false));
-        assert_eq!(set.typed.len(), 5);
-        assert_eq!(set.membership.as_ref().map(HashSet::len), Some(5));
-
-        set.insert_typed(element(Type::Int64, false));
-        assert_eq!(set.typed.len(), 5);
-        set.insert_typed(element(Type::Int64, true));
-        set.insert_typed(element(Type::Int64, true));
-        assert_eq!(set.typed.len(), 6);
-        assert_eq!(set.membership.as_ref().map(HashSet::len), Some(6));
-
-        assert_eq!(
-            set.typed
-                .iter()
-                .map(|member| member.ty().expect("test members are typed").clone())
-                .collect::<Vec<_>>(),
-            [
-                Type::Int64,
-                Type::String,
-                Type::Bool,
-                Type::Date,
-                Type::Bytes,
-                Type::Int64,
-            ]
-        );
-        assert!(set.typed[0].category() == Category::Expression);
-        assert!(set.typed[5].category() == Category::Parameter);
-    }
-
-    #[test]
-    fn a_hashed_kind_type_set_dedupes_composites_as_type_equals_does() {
-        let named = |name: &str, ty: Type| {
-            Type::Struct(Arc::new(vec![crate::types::StructField {
-                name: Some(name.to_string()),
-                ty,
-            }]))
-        };
-        let distinct: Vec<Type> = (0..6)
-            .map(|i| named(&format!("a{i}"), Type::Int64))
-            .collect();
-        let respelled = [
-            named("A0", Type::Int64),
-            Type::Array(Arc::new(named("A1", Type::Int64))),
-            named("a2", named("X", Type::Int64)),
-        ];
-        let mut set = KindTypeSet::default();
-        for ty in distinct.iter().chain(
-            [
-                Type::Array(Arc::new(distinct[1].clone())),
-                named("a2", named("x", Type::Int64)),
-            ]
-            .iter(),
-        ) {
-            set.insert_typed(element(ty.clone(), false));
-        }
-        assert!(set.membership.is_some());
-        let held = set.typed.len();
-        for ty in respelled {
-            assert!(
-                set.typed
-                    .iter()
-                    .any(|member| member.ty().expect("test members are typed").equals(&ty)),
-                "`{ty:?}` equals a held member",
-            );
-            set.insert_typed(element(ty, false));
-        }
-        assert_eq!(set.typed.len(), held);
-        set.insert_typed(element(named("a7", Type::Int64), false));
-        assert_eq!(set.typed.len(), held + 1);
-    }
-
-    #[test]
-    fn indexed_composite_keys_share_the_original_type() {
-        let fields = Arc::new(vec![crate::types::StructField::named("Field", Type::Int64)]);
-        let member = element(Type::Struct(Arc::clone(&fields)), false);
-        let (key, _) = member_key(&member);
-        let Type::Struct(held) = &key.0 else {
-            panic!("a struct key retains its type")
-        };
-        assert!(Arc::ptr_eq(&fields, held));
-    }
-
-    #[test]
-    fn type_keys_hash_equal_spellings_without_folding_unicode() {
+    fn argument_keys_ignore_field_name_case_without_folding_unicode() {
         let hasher = RandomState::new();
         let named = |name: Option<&str>| {
-            Type::Struct(Arc::new(vec![crate::types::StructField {
+            Type::Struct(Arc::new(vec![StructField {
                 name: name.map(str::to_owned),
                 ty: Type::Int64,
             }]))
@@ -241,11 +115,13 @@ mod tests {
                 (Some("ÅA"), Some("Åa"), true),
                 (Some("Å"), Some("å"), false),
             ] {
-                let left = TypeKey(wrap(named(left)));
-                let right = TypeKey(wrap(named(right)));
-                assert_eq!(left == right, equal);
+                let (left, right) = (wrap(named(left)), wrap(named(right)));
+                assert_eq!(TypeKey(&left) == TypeKey(&right), equal);
                 if equal {
-                    assert_eq!(hasher.hash_one(&left), hasher.hash_one(&right));
+                    assert_eq!(
+                        hasher.hash_one(TypeKey(&left)),
+                        hasher.hash_one(TypeKey(&right))
+                    );
                 }
             }
         }

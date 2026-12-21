@@ -254,7 +254,7 @@ pub(super) fn resolve_call_collations(
             incoming,
             accumulated,
             of,
-            matched.and_then(|m| m.argument_name(at)),
+            matched.and_then(|m| m.param(at)?.argument_name()),
             at,
             &sql_name(),
             span,

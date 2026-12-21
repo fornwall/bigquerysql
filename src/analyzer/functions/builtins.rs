@@ -6,6 +6,7 @@ use crate::function::{ArgumentCardinality, FunctionKind, WindowOrdering, WindowS
 use crate::lexer::keyword::{str_eq, str_lt};
 
 use super::argument_check::ArgumentCheck;
+use super::argument_type::BuiltinArgumentType;
 use super::collation::{CollationPropagation, CollationUse};
 use super::constraint::{ArgConstraint, Comparability};
 use super::signature::BuiltinArgumentNameKind;
@@ -13,7 +14,6 @@ use super::signature::{
     CALL, Constraint, DefaultArgument, NoMatch, Param, Render, Signature, Sql, concat_coercible,
     constrained, named_opt, opt, pos_named, pos_or_named, rep, req, sig,
 };
-use super::slot::BuiltinArgumentType;
 
 /// Whether a builtin accepts the `SAFE.` prefix, and where a rejection is reported.
 #[derive(Clone, Copy)]
@@ -642,14 +642,14 @@ macro_rules! builtin_functions {
 
             pub(super) const fn signatures(self) -> &'static [Signature] {
                 match self {
-                    $($(Self::$variant => $signatures,)?)+
+                    $($(Self::$variant => const { $signatures },)?)+
                     _ => &[],
                 }
             }
 
             pub(super) const fn report_signatures(self) -> &'static [Signature] {
                 match self {
-                    $($(Self::$variant => $report_signatures,)?)+
+                    $($(Self::$variant => const { $report_signatures },)?)+
                     _ => &[],
                 }
             }

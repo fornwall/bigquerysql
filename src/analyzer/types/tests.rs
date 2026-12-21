@@ -2,7 +2,7 @@ use super::cast::cast_allowed;
 use super::coercion::kind_cost;
 use super::properties::{KeyUse, no_key_type};
 use super::supertype::{
-    Arg, ArgSet, admits_by_value, common_struct_supertype, specificity, unify_set,
+    Arg, ArgSet, Fields, Untyped, ValueSource, common_struct_supertype, unify_set,
 };
 use super::*;
 use crate::resolved as r;
@@ -163,8 +163,11 @@ fn scalar_types() -> [Type; 20] {
 fn operand(ty: &Type, literal: bool) -> Operand<'_> {
     Operand {
         ty,
-        literal,
-        parameter: false,
+        source: if literal {
+            ValueSource::Literal
+        } else {
+            ValueSource::Expression
+        },
         fields: Fields::FromType,
     }
 }
@@ -363,10 +366,10 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
     assert!(coerces_implicitly(&right, &union));
     assert!(!coerces_implicitly(&union, &left));
     let mut args = ArgSet::default();
-    args.insert(Arg::UntypedNull, false);
+    args.insert(Arg::Untyped(Untyped::Null), false);
     args.insert(Arg::Typed(Operand::plain(&union)), false);
     assert_eq!(unify_set(&args), Some(union.clone()));
-    args.insert(Arg::UntypedEmptyArray, false);
+    args.insert(Arg::Untyped(Untyped::EmptyArray), false);
     assert_eq!(unify_set(&args), None);
 }
 
@@ -590,16 +593,10 @@ fn a_struct_field_is_assignable_by_implicit_coercion_alone() {
 }
 
 #[test]
-fn type_ordering_keys_are_injective_over_the_scalar_domain() {
+fn coercion_costs_are_injective_over_the_scalar_domain() {
     let types = scalar_types();
     for (index, left) in types.iter().enumerate() {
         for right in &types[index + 1..] {
-            assert_ne!(
-                specificity(left),
-                specificity(right),
-                "{left} and {right} share specificity {}",
-                specificity(left)
-            );
             assert_ne!(
                 kind_cost(left),
                 kind_cost(right),
@@ -626,16 +623,13 @@ fn scalar_supertypes_are_reachable_from_every_operand() {
                         "{left} and {right} produced non-scalar supertype {target}"
                     );
                     for source in operands {
-                        let reaches = if source.literal {
-                            admits_by_value(source, &target)
-                        } else {
-                            coerces_implicitly(source.ty, &target)
-                        };
+                        let reaches = coerces_implicitly(source.ty, &target)
+                            || coerces_by_value(source, &target);
                         assert!(
                             reaches,
                             "{}{} cannot reach computed supertype {target}",
                             source.ty,
-                            if source.literal { " literal" } else { "" }
+                            if source.is_literal() { " literal" } else { "" }
                         );
                     }
                 }
@@ -752,8 +746,7 @@ fn a_parameter_is_a_literal_only_on_the_second_pass() {
     fn param(ty: &Type) -> Operand<'_> {
         Operand {
             ty,
-            literal: false,
-            parameter: true,
+            source: ValueSource::Parameter,
             fields: Fields::FromType,
         }
     }

@@ -7,9 +7,9 @@ use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
 
+use super::argument_type::{BuiltinArgumentType, Templated};
 use super::constraint::ArgConstraint;
 use super::named::NamedCall;
-use super::slot::BuiltinArgumentType;
 use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -135,7 +135,7 @@ pub(super) fn concat_coerces_from(from: &Type) -> bool {
 
 #[derive(Clone, Copy)]
 pub(super) struct Param {
-    pub(super) slot: BuiltinArgumentType,
+    pub(super) ty: BuiltinArgumentType,
     pub(super) cardinality: ArgumentCardinality,
     pub(super) name: BuiltinArgumentNameKind,
     pub(super) concat_coercible: bool,
@@ -164,10 +164,6 @@ impl DefaultArgument {
 }
 
 impl Param {
-    pub(super) fn is_optional(self) -> bool {
-        self.cardinality == ArgumentCardinality::Optional
-    }
-
     pub(super) fn is_repeated(self) -> bool {
         self.cardinality == ArgumentCardinality::Repeated
     }
@@ -205,11 +201,96 @@ pub(super) const fn concat_coercible(p: Param) -> Param {
     }
 }
 
+/// One way to call a builtin: its parameters, required ones first, then repeated, then optional.
 #[derive(Clone, Copy)]
 pub(super) struct Signature {
     pub(super) params: &'static [Param],
-    pub(super) ret: BuiltinArgumentType,
     pub(super) constraint: Option<Constraint>,
+    /// The templated types the parameters and result name, one bit each.
+    templates: u16,
+    pub(super) ret: BuiltinArgumentType,
+    required: u8,
+    repeated: u8,
+    has_named_only: bool,
+}
+
+impl Signature {
+    pub(super) const fn new(
+        params: &'static [Param],
+        ret: BuiltinArgumentType,
+        constraint: Option<Constraint>,
+    ) -> Self {
+        let mut signature = Signature {
+            params,
+            constraint,
+            templates: ret.templates(),
+            ret,
+            required: 0,
+            repeated: 0,
+            has_named_only: false,
+        };
+        let mut at = 0;
+        while at < params.len() {
+            let param = &params[at];
+            signature.templates |= param.ty.templates();
+            signature.has_named_only |= matches!(param.name, BuiltinArgumentNameKind::NamedOnly(_));
+            match param.cardinality {
+                ArgumentCardinality::Required => signature.required += 1,
+                ArgumentCardinality::Repeated => signature.repeated += 1,
+                ArgumentCardinality::Optional => {}
+            }
+            let in_order = match param.cardinality {
+                ArgumentCardinality::Required => signature.required as usize == at + 1,
+                ArgumentCardinality::Repeated => {
+                    (signature.required + signature.repeated) as usize == at + 1
+                }
+                ArgumentCardinality::Optional => true,
+            };
+            assert!(
+                in_order,
+                "required parameters precede repeated ones, which precede optional ones"
+            );
+            assert!(
+                param.default.is_none()
+                    || matches!(param.cardinality, ArgumentCardinality::Optional),
+                "only an optional parameter has a default"
+            );
+            at += 1;
+        }
+        signature
+    }
+
+    pub(super) fn required(&self) -> usize {
+        usize::from(self.required)
+    }
+
+    pub(super) fn repeated(&self) -> usize {
+        usize::from(self.repeated)
+    }
+
+    fn optional(&self) -> usize {
+        self.params.len() - self.required() - self.repeated()
+    }
+
+    /// Whether a parameter or the result names `kind`, itself or as an array, range or measure
+    /// of it.
+    pub(super) fn names(&self, kind: Templated) -> bool {
+        self.templates & kind.bit() != 0
+    }
+
+    pub(super) fn is_templated(&self) -> bool {
+        self.templates != 0
+    }
+
+    /// How often `arguments` arguments repeat the repeated parameters.
+    pub(super) fn repetitions(&self, arguments: usize) -> usize {
+        if self.repeated == 0 {
+            return 0;
+        }
+        arguments
+            .saturating_sub(self.required() + self.optional())
+            .div_ceil(self.repeated())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -290,126 +371,100 @@ fn is_string_parameter(e: &r::Expr) -> bool {
     matches!(e, r::Expr::Parameter { .. }) && *e.ty() == Type::String
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Arity {
-    pub(super) required: usize,
-    pub(super) repeated: usize,
-    pub(super) optional: usize,
-}
-
-impl Arity {
-    pub(super) fn repetitions(self, arguments: usize) -> usize {
-        if self.repeated == 0 {
-            return 0;
-        }
-        arguments
-            .saturating_sub(self.required + self.optional)
-            .div_ceil(self.repeated)
-    }
-}
-
+/// The parameter each argument of a call fills: the required ones, then each repetition of the
+/// repeated ones, then the optional ones, unless `params` says otherwise.
 #[derive(Clone)]
-pub(super) struct ExpandedSlots {
-    required: usize,
-    repeated: usize,
-    repetitions: usize,
+pub(super) struct ArgumentLayout {
+    pub(super) signature: &'static Signature,
+    pub(super) repetitions: usize,
     optionals: usize,
-    named_indices: Option<Vec<usize>>,
+    params: Option<Vec<usize>>,
 }
 
-impl ExpandedSlots {
-    pub(super) fn get(&self, signature: &'static Signature, index: usize) -> Option<Param> {
-        signature.params.get(self.source_index(index)?).copied()
+impl ArgumentLayout {
+    pub(super) fn param(&self, argument: usize) -> Option<&'static Param> {
+        self.signature.params.get(self.param_index(argument)?)
     }
 
-    fn source_index(&self, index: usize) -> Option<usize> {
-        if let Some(indices) = &self.named_indices {
-            return indices.get(index).copied();
+    fn len(&self) -> usize {
+        self.repeated_end() + self.optionals
+    }
+
+    fn repeated_end(&self) -> usize {
+        self.signature.required() + self.signature.repeated() * self.repetitions
+    }
+
+    fn param_index(&self, argument: usize) -> Option<usize> {
+        if let Some(params) = &self.params {
+            return params.get(argument).copied();
         }
-        let repeated_end = self.required + self.repeated * self.repetitions;
-        let source = if index < self.required {
-            index
-        } else if index < repeated_end {
-            self.required + (index - self.required) % self.repeated
-        } else if index < repeated_end + self.optionals {
-            self.required + self.repeated + index - repeated_end
+        let (required, repeated) = (self.signature.required(), self.signature.repeated());
+        if argument < required {
+            Some(argument)
+        } else if argument < self.repeated_end() {
+            Some(required + (argument - required) % repeated)
+        } else if argument < self.len() {
+            Some(required + repeated + argument - self.repeated_end())
         } else {
-            return None;
-        };
-        Some(source)
+            None
+        }
+    }
+
+    fn param_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.len()).map_while(|argument| self.param_index(argument))
     }
 
     pub(super) fn first_argument(&self, param: usize) -> Option<usize> {
-        (0..self.required + self.repeated * self.repetitions + self.optionals)
-            .find(|index| self.source_index(*index) == Some(param))
+        self.param_indices().position(|index| index == param)
     }
 
-    pub(super) fn repetitions(&self) -> usize {
-        self.repetitions
-    }
-
-    pub(super) fn validate_positional(
-        &self,
-        signature: &'static Signature,
-        explain: Explain,
-    ) -> std::result::Result<(), String> {
-        for index in 0..self.required + self.repeated * self.repetitions + self.optionals {
-            let param = self
-                .get(signature, index)
-                .expect("each argument has a formal slot");
-            if let BuiltinArgumentNameKind::NamedOnly(name) = param.name {
-                return Err(explain.say(|| super::named::requires_argument_name(name, index)));
-            }
+    /// Finds an argument given by position to a parameter that takes one by name only.
+    fn positional_for_named_only(&self) -> Option<(usize, &'static str)> {
+        if !self.signature.has_named_only {
+            return None;
         }
-        Ok(())
+        self.param_indices()
+            .enumerate()
+            .find_map(
+                |(argument, param)| match self.signature.params[param].name {
+                    BuiltinArgumentNameKind::NamedOnly(name) => Some((argument, name)),
+                    _ => None,
+                },
+            )
     }
 
-    pub(super) fn append_optional(&mut self, formal: usize) {
-        let count = self.required + self.repeated * self.repetitions + self.optionals;
-        if self.named_indices.is_none() {
-            self.named_indices = Some(
-                (0..count)
-                    .map(|index| self.source_index(index).unwrap())
-                    .collect(),
-            );
-        }
-        self.named_indices.as_mut().unwrap().push(formal);
+    pub(super) fn append_optional(&mut self, param: usize) {
+        let mut params: Vec<usize> = self.param_indices().collect();
+        params.push(param);
+        self.params = Some(params);
         self.optionals += 1;
     }
 
+    /// Reorders the arguments to follow the parameters, returning the position each now holds
+    /// came from; `None` when they already do.
     pub(super) fn canonicalize(&mut self) -> Option<Vec<usize>> {
-        self.named_indices.as_ref()?;
-        let count = self.required + self.repeated * self.repetitions + self.optionals;
-        let mut occurrences = vec![0; self.required + self.repeated + self.optionals];
-        let mut keys = Vec::with_capacity(count);
-        for index in 0..count {
-            let param = self
-                .source_index(index)
-                .expect("every argument has a formal slot");
-            let key = if param < self.required {
-                param
-            } else if param < self.required + self.repeated {
-                let occurrence = &mut occurrences[param];
-                let key = self.required + *occurrence * self.repeated + param - self.required;
-                *occurrence += 1;
-                key
-            } else {
-                self.required + self.repeated * self.repetitions + param
-                    - self.required
-                    - self.repeated
-            };
-            keys.push(key);
-        }
-        let mut order = (0..count).collect::<Vec<_>>();
+        let params = self.params.as_ref()?;
+        let (required, repeated) = (self.signature.required(), self.signature.repeated());
+        let mut occurrences = vec![0; repeated];
+        let keys: Vec<usize> = params
+            .iter()
+            .map(|&param| {
+                if param < required {
+                    param
+                } else if let Some(occurrence) = occurrences.get_mut(param - required) {
+                    *occurrence += 1;
+                    param + (*occurrence - 1) * repeated
+                } else {
+                    self.repeated_end() + param - required - repeated
+                }
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..params.len()).collect();
         stable_sort::sort_by_key(&mut order, |index| keys[*index]);
-        if order.iter().copied().eq(0..count) {
+        if order.is_sorted() {
             return None;
         }
-        let indices = order
-            .iter()
-            .map(|index| self.source_index(*index).unwrap())
-            .collect();
-        self.named_indices = Some(indices);
+        self.params = Some(order.iter().map(|index| params[*index]).collect());
         Some(order)
     }
 }
@@ -435,73 +490,61 @@ pub(in crate::analyzer) fn accepts_at_most(accepted: usize, found: usize, counte
 }
 
 impl Signature {
-    pub(super) fn arity(&self) -> Arity {
-        let count =
-            |c: ArgumentCardinality| self.params.iter().filter(|p| p.cardinality == c).count();
-        Arity {
-            required: count(ArgumentCardinality::Required),
-            repeated: count(ArgumentCardinality::Repeated),
-            optional: count(ArgumentCardinality::Optional),
-        }
-    }
-
-    pub(super) fn expand(
+    /// Lays `n` arguments out over the parameters; the error says why they do not fit.
+    pub(super) fn lay_out(
         &'static self,
         n: usize,
         explain: Explain,
         input: CallInput,
-    ) -> std::result::Result<ExpandedSlots, String> {
-        let arity = self.arity();
-        let Arity {
-            required,
-            repeated,
-            optional,
-        } = arity;
+    ) -> std::result::Result<ArgumentLayout, String> {
+        let (required, repeated) = (self.required(), self.repeated());
         let counted = input.argument_count_note();
-        let repetitions = arity.repetitions(n);
-        if required != n {
-            if required > n {
-                return Err(explain.say(|| requires_at_least(required, n, counted)));
-            }
-            if repeated == 0 && n > self.params.len() {
-                return Err(explain.say(|| accepts_at_most(self.params.len(), n, counted)));
-            }
-            let consumed = required + repetitions * repeated;
-            if consumed > n {
-                let actual = n + repeated * repetitions - consumed;
-                return Err(explain.say(|| {
-                    format!(
-                        "Wrong number of repeated arguments provided. Expected a multiple of \
-                         {repeated} but got {actual} repeated argument{}",
-                        plural(actual)
-                    )
-                }));
-            }
-            let remainder = n - consumed;
-            if remainder > optional {
-                return Err(explain.say(|| {
-                    format!(
-                        "{remainder} optional argument{} provided while signature has at most \
-                         {optional} optional argument{}",
-                        plural(remainder),
-                        plural(optional)
-                    )
-                }));
-            }
+        if required > n {
+            return Err(explain.say(|| requires_at_least(required, n, counted)));
         }
-        let optionals = n - required - repetitions * repeated;
-        let mut slots = ExpandedSlots {
-            required,
-            repeated,
+        if repeated == 0 && n > self.params.len() {
+            return Err(explain.say(|| accepts_at_most(self.params.len(), n, counted)));
+        }
+        let repetitions = self.repetitions(n);
+        let consumed = required + repetitions * repeated;
+        if consumed > n {
+            let actual = n + repeated * repetitions - consumed;
+            return Err(explain.say(|| {
+                format!(
+                    "Wrong number of repeated arguments provided. Expected a multiple of \
+                     {repeated} but got {actual} repeated argument{}",
+                    plural(actual)
+                )
+            }));
+        }
+        let optionals = n - consumed;
+        if optionals > self.optional() {
+            let optional = self.optional();
+            return Err(explain.say(|| {
+                format!(
+                    "{optionals} optional argument{} provided while signature has at most \
+                     {optional} optional argument{}",
+                    plural(optionals),
+                    plural(optional)
+                )
+            }));
+        }
+        let mut layout = ArgumentLayout {
+            signature: self,
             repetitions,
             optionals,
-            named_indices: None,
+            params: None,
         };
         let Some(named) = input.named().filter(|named| named.any_written_by_name()) else {
-            return Ok(slots);
+            if !input.named().is_some_and(NamedCall::is_bound)
+                && let Some((argument, name)) = layout.positional_for_named_only()
+            {
+                return Err(explain.say(|| super::named::requires_argument_name(name, argument)));
+            }
+            return Ok(layout);
         };
-        let mut mapped = Vec::with_capacity(n);
-        for index in 0..n {
+        let mut params = Vec::with_capacity(n);
+        for (index, in_order) in layout.param_indices().enumerate() {
             let written_name = named.slot_name(index);
             let formal = written_name
                 .and_then(|name| {
@@ -511,45 +554,37 @@ impl Signature {
                             .is_some_and(|declared| declared.eq_ignore_case(name))
                     })
                 })
-                .unwrap_or_else(|| {
-                    slots
-                        .source_index(index)
-                        .expect("an expanded slot covers every argument")
-                });
-            let param = self.params[formal];
+                .unwrap_or(in_order);
+            let param = &self.params[formal];
             if !named.is_bound() {
                 if written_name.is_none()
                     && let BuiltinArgumentNameKind::NamedOnly(name) = param.name
                 {
                     return Err(explain.say(|| super::named::requires_argument_name(name, index)));
                 }
-                if written_name.is_some() && mapped.contains(&formal) && !param.is_repeated() {
-                    return Err(explain.say(|| {
-                        super::named::duplicates_positional_argument(
-                            param
-                                .named_argument_name()
-                                .expect("a named argument has a declared name"),
-                            formal,
-                        )
-                    }));
+                if let Some(declared) = param.named_argument_name()
+                    && written_name.is_some()
+                    && params.contains(&formal)
+                    && !param.is_repeated()
+                {
+                    return Err(explain
+                        .say(|| super::named::duplicates_positional_argument(declared, formal)));
                 }
             }
-            mapped.push(formal);
+            params.push(formal);
         }
-        if !named.is_bound() {
-            for (index, param) in self.params.iter().enumerate() {
-                if param.cardinality == ArgumentCardinality::Required && !mapped.contains(&index) {
-                    return Err(explain.say(|| {
-                        super::named::required_argument_is_not_provided(
-                            param.named_argument_name(),
-                            index,
-                        )
-                    }));
-                }
-            }
+        if !named.is_bound()
+            && let Some(missing) = (0..required).find(|param| !params.contains(param))
+        {
+            return Err(explain.say(|| {
+                super::named::required_argument_is_not_provided(
+                    self.params[missing].named_argument_name(),
+                    missing,
+                )
+            }));
         }
-        slots.named_indices = Some(mapped);
-        Ok(slots)
+        layout.params = Some(params);
+        Ok(layout)
     }
 
     pub(super) fn user_facing_text(
@@ -562,14 +597,14 @@ impl Signature {
             let raw: Vec<String> = self
                 .params
                 .iter()
-                .map(|p| p.slot.user_facing_name())
+                .map(|p| p.ty.user_facing_name())
                 .collect();
             return sql.render.apply(name, &raw);
         }
         let mut args: Vec<String> = Vec::with_capacity(self.params.len());
         let mut params = self.params.iter().peekable();
         while let Some(p) = params.next() {
-            let ty = p.slot.user_facing_name();
+            let ty = p.ty.user_facing_name();
             if p.cardinality == ArgumentCardinality::Repeated {
                 let mut group = vec![ty];
                 while params
@@ -577,7 +612,7 @@ impl Signature {
                     .is_some_and(|next| next.cardinality == ArgumentCardinality::Repeated)
                 {
                     let next = params.next().expect("the peek above found one");
-                    group.push(next.slot.user_facing_name());
+                    group.push(next.ty.user_facing_name());
                 }
                 args.push(match group.len() {
                     1 => format!("[{}, ...]", group[0]),
@@ -612,7 +647,7 @@ impl Signature {
             .params
             .iter()
             .map(|param| {
-                let ty = param.slot.user_facing_name();
+                let ty = param.ty.user_facing_name();
                 let named = match param.name {
                     BuiltinArgumentNameKind::PositionalOnlyUnnamed
                     | BuiltinArgumentNameKind::PositionalOnlyNamed(_) => ty,
@@ -782,25 +817,21 @@ impl Sql {
 
 macro_rules! sig {
     ([$($p:expr),* $(,)?] -> $ret:ident) => {
-        Signature {
-            params: const { &[$($p),*] },
-            ret: BuiltinArgumentType::$ret,
-            constraint: None,
-        }
+        Signature::new(const { &[$($p),*] }, BuiltinArgumentType::$ret, None)
     };
     ([$($p:expr),* $(,)?] -> $ret:ident, $c:ident $(($($arg:tt)*))?) => {
-        Signature {
-            params: const { &[$($p),*] },
-            ret: BuiltinArgumentType::$ret,
-            constraint: Some(Constraint::$c $(($($arg)*))?),
-        }
+        Signature::new(
+            const { &[$($p),*] },
+            BuiltinArgumentType::$ret,
+            Some(Constraint::$c $(($($arg)*))?),
+        )
     };
 }
 
 macro_rules! param {
     ($slot:ident, $cardinality:ident, $name:ident $(($written:literal))?) => {
         Param {
-            slot: BuiltinArgumentType::$slot,
+            ty: BuiltinArgumentType::$slot,
             cardinality: ArgumentCardinality::$cardinality,
             name: BuiltinArgumentNameKind::$name $(($written))?,
             concat_coercible: false,
@@ -870,7 +901,6 @@ pub(super) use {named_opt, opt, param, pos_named, pos_or_named, rep, req, sig};
 mod tests {
     use super::*;
     use crate::error::Span;
-    use crate::function::BuiltinFunction;
 
     #[test]
     fn sparse_named_slots_retain_formal_indices_and_canonical_order() {
@@ -892,12 +922,9 @@ mod tests {
             }),
         ]);
         let mut slots = SIGNATURE
-            .expand(3, Explain::Yes, CallInput::WRITTEN.with_named(&named))
+            .lay_out(3, Explain::Yes, CallInput::WRITTEN.with_named(&named))
             .unwrap();
-        assert_eq!(
-            slots.get(&SIGNATURE, 1).unwrap().argument_name(),
-            Some("third")
-        );
+        assert_eq!(slots.param(1).unwrap().argument_name(), Some("third"));
         assert_eq!(slots.canonicalize(), Some(vec![0, 2, 1]));
         assert_eq!(slots.first_argument(1), None);
         assert_eq!(slots.first_argument(2), Some(1));
@@ -921,81 +948,10 @@ mod tests {
                 span: Span::new(20, 28),
             }),
         ]);
-        let result = SIGNATURE.expand(2, Explain::Yes, CallInput::WRITTEN.with_named(&named));
+        let result = SIGNATURE.lay_out(2, Explain::Yes, CallInput::WRITTEN.with_named(&named));
         assert_eq!(
             result.err().as_deref(),
             Some("Required named argument `categories` is not provided")
         );
-    }
-
-    fn cardinalities_are_ordered(params: &[Param]) -> bool {
-        let rank = |cardinality| match cardinality {
-            ArgumentCardinality::Required => 0,
-            ArgumentCardinality::Repeated => 1,
-            ArgumentCardinality::Optional => 2,
-        };
-        params
-            .windows(2)
-            .all(|pair| rank(pair[0].cardinality) <= rank(pair[1].cardinality))
-    }
-
-    #[test]
-    fn required_then_repeated_then_optional_is_the_supported_cardinality_order() {
-        assert!(cardinalities_are_ordered(&[]));
-        assert!(cardinalities_are_ordered(&[
-            req!(Int64),
-            req!(String),
-            rep!(Bool),
-            rep!(Bytes),
-            opt!(Date),
-            opt!(Timestamp),
-        ]));
-        assert!(cardinalities_are_ordered(&[req!(Int64), opt!(String)]));
-        assert!(cardinalities_are_ordered(&[
-            rep!(Int64),
-            rep!(Int64),
-            opt!(String)
-        ]));
-        assert!(!cardinalities_are_ordered(&[rep!(Int64), req!(String)]));
-        assert!(!cardinalities_are_ordered(&[opt!(Int64), req!(String)]));
-        assert!(!cardinalities_are_ordered(&[opt!(Int64), rep!(String)]));
-    }
-
-    #[test]
-    fn every_builtin_signature_uses_the_matchers_cardinality_order() {
-        for builtin in BuiltinFunction::ALL {
-            for (index, signature) in builtin.signatures().iter().enumerate() {
-                let cardinalities: Vec<_> = signature
-                    .params
-                    .iter()
-                    .map(|param| param.cardinality)
-                    .collect();
-                assert!(
-                    cardinalities_are_ordered(signature.params),
-                    "{} signature {index} declares {cardinalities:?}; argument binding requires \
-                     every required slot before every repeated slot and every repeated slot \
-                     before every optional slot",
-                    builtin.name(),
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn only_an_optional_parameter_declares_a_default() {
-        for builtin in BuiltinFunction::ALL {
-            for signature in builtin.signatures() {
-                for param in signature.params {
-                    if param.default.is_some() {
-                        assert_eq!(
-                            param.cardinality,
-                            ArgumentCardinality::Optional,
-                            "{}",
-                            builtin.name()
-                        );
-                    }
-                }
-            }
-        }
     }
 }

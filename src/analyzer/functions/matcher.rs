@@ -1,68 +1,87 @@
 use std::sync::Arc;
 
 use crate::analyzer::types::{
-    Operand, add_cast_or_convert_literal, array_coerces_implicitly, coerces_by_value,
+    Arg, Operand, Untyped, add_cast_or_convert_literal, array_coerces_implicitly, coerces_by_value,
     coerces_implicitly, coercion_cost, folded_cast_value, implicitly_coerces_to, is_literal,
-    is_untyped_argument, is_untyped_empty_array, unify_arguments,
+    is_untyped_argument, is_untyped_empty_array, unify_args,
 };
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::{GraphElementKind, Type};
+use crate::types::{GraphElementKind, StructField, Type};
 
-use super::argument_set::{KindTypeSet, SetKind};
-use super::message::{Member, argument_user_facing_name, member_type_set};
-use super::signature::{
-    Arity, CallInput, ExpandedSlots, Explain, Param, Signature, concat_coerces_from,
-};
-use super::slot::{BuiltinArgumentType, SlotKind, Templated};
-use crate::function::BuiltinFunction;
+use super::argument_set::{distinct, type_set};
+use super::argument_type::{ArgumentKind, BuiltinArgumentType, Templated};
+use super::message::argument_user_facing_name;
+use super::signature::{ArgumentLayout, CallInput, Explain, Param, Signature, concat_coerces_from};
+use crate::function::{ArgumentCardinality, BuiltinFunction};
 
 const NULL_LITERAL_COERCION_COST: u32 = 1;
 
-#[derive(Default)]
-struct TemplatedArguments<'a>([Option<KindTypeSet<'a>>; Templated::COUNT]);
-
-impl<'a> TemplatedArguments<'a> {
-    fn entry(&mut self, kind: Templated) -> &mut KindTypeSet<'a> {
-        self.0[kind.index()].get_or_insert_with(KindTypeSet::default)
-    }
-
-    fn get(&self, kind: Templated) -> Option<&KindTypeSet<'a>> {
-        self.0[kind.index()].as_ref()
-    }
-}
-
+/// Why an argument does not fit its parameter.
+#[derive(Clone, Copy)]
 enum ArgMismatch {
-    UnableToCoerce { from: Type, to: Type },
-    ExpectedArray { found: Type },
-    ExpectedRange { found: Type },
-    ExpectedStruct { found: Type },
-    ExpectedGraph { expected: String, found: String },
-    ExpectedLambda { lambda: &'static str, found: String },
+    /// The argument holds a `MEASURE`, which only a measure parameter takes.
+    HoldsMeasure,
+    UntypedStruct,
+    UntypedRange,
+    ExpectedStruct,
+    ExpectedArray,
+    ExpectedRange,
+    ExpectedMeasure,
+    ExpectedGraph,
+    ExpectedLambda,
+    UnableToCoerce,
 }
 
 impl ArgMismatch {
-    fn at(&self, index: usize, input: CallInput<'_>) -> String {
-        let short = |ty: &Type| ty.short_type_name();
+    fn text(self, param: &Param, arg: &r::Expr, index: usize, input: CallInput<'_>) -> String {
+        let expected = || param.ty.user_facing_name();
+        let found = || arg.ty().short_type_name();
         let text = match self {
-            ArgMismatch::UnableToCoerce { from, to } => {
-                super::message::unable_to_coerce(&short(from), &short(to))
+            ArgMismatch::UntypedStruct => {
+                return "Unable to determine type for untyped null for argument kind <struct>"
+                    .to_string();
             }
-            ArgMismatch::ExpectedArray { found } => {
-                format!("expected array type but found {}", short(found))
+            ArgMismatch::UntypedRange => {
+                return format!(
+                    "Unexpected untyped empty array for argument type {}",
+                    Templated::RangeAny1.kind_string()
+                );
             }
-            ArgMismatch::ExpectedStruct { found } => {
-                format!("expected STRUCT but found {}", short(found))
+            ArgMismatch::HoldsMeasure => {
+                let (expected, found) = (expected(), found());
+                let category = match param.ty.kind() {
+                    ArgumentKind::Templated(kind) if !kind.is_array() => "ANY",
+                    _ => &expected,
+                };
+                format!(
+                    "expected {expected}, found {found}: which is not allowed for {category} \
+                     arguments"
+                )
             }
-            ArgMismatch::ExpectedGraph { expected, found } => {
-                format!("expected {expected}, found {found}")
+            ArgMismatch::ExpectedStruct => format!("expected STRUCT but found {}", found()),
+            ArgMismatch::ExpectedArray => format!("expected array type but found {}", found()),
+            ArgMismatch::ExpectedRange => format!("expected range type but found {}", found()),
+            ArgMismatch::ExpectedMeasure
+                if is_untyped_argument(arg) || is_untyped_empty_array(arg) =>
+            {
+                format!(
+                    "Measure cannot be inferred from untyped argument: {}",
+                    argument_user_facing_name(arg)
+                )
             }
-            ArgMismatch::ExpectedRange { found } => {
-                format!("expected range type but found {}", short(found))
+            ArgMismatch::ExpectedMeasure
+            | ArgMismatch::ExpectedGraph
+            | ArgMismatch::ExpectedLambda => {
+                format!(
+                    "expected {}, found {}",
+                    expected(),
+                    argument_user_facing_name(arg)
+                )
             }
-            ArgMismatch::ExpectedLambda { lambda, found } => {
-                format!("expected {lambda}, found {found}")
+            ArgMismatch::UnableToCoerce => {
+                super::message::unable_to_coerce(&found(), &param.ty.concrete().short_type_name())
             }
         };
         super::named::at_argument(
@@ -73,6 +92,8 @@ impl ArgMismatch {
     }
 }
 
+/// What a signature's implicit coercions cost: the matching signature that costs least is
+/// called, comparing the fields in order.
 #[derive(PartialEq, Eq, PartialOrd, Ord, Default)]
 struct MatchCost {
     non_literals_coerced: u32,
@@ -97,94 +118,84 @@ impl MatchCost {
 }
 
 pub(super) struct Matched {
-    pub(super) signature: &'static Signature,
-    slots: ExpandedSlots,
+    layout: ArgumentLayout,
     argument_order: Option<Vec<usize>>,
     argument_defaults: Vec<r::Expr>,
     input_count: usize,
-    pub(super) templated: ResolvedTemplated,
+    templated: TemplatedTypes,
 }
 
 struct Candidate {
-    templated: ResolvedTemplated,
+    layout: ArgumentLayout,
+    templated: TemplatedTypes,
     cost: MatchCost,
 }
 
-fn array_int64() -> &'static Type {
-    BuiltinArgumentType::ArrayInt64.concrete()
-}
-
-pub(super) fn input_argument_type(arg: &r::Expr) -> Type {
+/// The type an argument has where nothing decides it: `INT64` for an untyped `NULL` and
+/// `ARRAY<INT64>` for an untyped `[]`.
+pub(super) fn input_argument_type(arg: &r::Expr) -> &Type {
     if is_untyped_argument(arg) {
-        Type::Int64
+        &Type::Int64
     } else if is_untyped_empty_array(arg) {
-        array_int64().clone()
+        BuiltinArgumentType::ArrayInt64.concrete()
     } else {
-        arg.ty().clone()
+        arg.ty()
     }
 }
 
+/// Finds the signature of `b` that takes `args` at the least cost, the first of equals; the
+/// error gives each signature's reason for not matching.
 pub(super) fn find_signature(
     b: BuiltinFunction,
     args: &[r::Expr],
     input: CallInput<'_>,
 ) -> Result<std::result::Result<Matched, Vec<String>>> {
-    let Some(best) = best_signature(b, args, input, Explain::No, &mut Vec::new())? else {
-        let mut reasons: Vec<String> = Vec::with_capacity(b.signatures().len());
-        let second = best_signature(b, args, input, Explain::Yes, &mut reasons)?;
-        debug_assert!(
-            second.is_none(),
-            "the explaining pass rejects exactly what the quiet pass did"
-        );
-        return Ok(Err(reasons));
-    };
-    Ok(Ok(best))
-}
-
-fn best_signature(
-    b: BuiltinFunction,
-    args: &[r::Expr],
-    input: CallInput<'_>,
-    explain: Explain,
-    reasons: &mut Vec<String>,
-) -> Result<Option<Matched>> {
-    let mut best: Option<(&'static Signature, ExpandedSlots, Candidate)> = None;
+    let mut best: Option<Candidate> = None;
     for signature in b.signatures() {
-        let reason = match try_signature(b, signature, args, explain, input)? {
-            Ok((slots, matched)) => {
-                if best
-                    .as_ref()
-                    .is_none_or(|(_, _, best)| matched.cost < best.cost)
-                {
-                    best = Some((signature, slots, matched));
-                }
-                String::new()
+        if let Ok(candidate) = try_signature(b, signature, args, Explain::No, input)?
+            && best.as_ref().is_none_or(|best| candidate.cost < best.cost)
+        {
+            let exact = candidate.cost == MatchCost::default();
+            best = Some(candidate);
+            if exact {
+                break;
             }
-            Err(reason) => reason,
-        };
-        if explain == Explain::Yes {
-            reasons.push(reason);
         }
     }
-    Ok(best.map(|(signature, mut slots, matched)| {
-        let mut argument_defaults = Vec::new();
-        for (index, param) in signature.params.iter().enumerate() {
-            if let Some(default) = param.default
-                && slots.first_argument(index).is_none()
-            {
-                slots.append_optional(index);
-                argument_defaults.push(default.expr());
-            }
+    let Some(Candidate {
+        mut layout,
+        templated,
+        ..
+    }) = best
+    else {
+        return b
+            .signatures()
+            .iter()
+            .map(|signature| {
+                let candidate = try_signature(b, signature, args, Explain::Yes, input)?;
+                Ok(candidate
+                    .err()
+                    .expect("explaining a signature does not make it match"))
+            })
+            .collect::<Result<_>>()
+            .map(Err);
+    };
+    let mut argument_defaults = Vec::new();
+    for (index, param) in layout.signature.params.iter().enumerate() {
+        if let Some(default) = param.default
+            && layout.first_argument(index).is_none()
+        {
+            layout.append_optional(index);
+            argument_defaults.push(default.expr());
         }
-        let argument_order = slots.canonicalize();
-        Matched {
-            signature,
-            slots,
-            argument_order,
-            argument_defaults,
-            input_count: args.len(),
-            templated: matched.templated,
-        }
+    }
+    let argument_order = layout.canonicalize();
+    Ok(Ok(Matched {
+        layout,
+        argument_order,
+        argument_defaults,
+        input_count: args.len(),
+        templated,
     }))
 }
 
@@ -196,457 +207,344 @@ fn try_signature(
     args: &[r::Expr],
     explain: Explain,
     input: CallInput<'_>,
-) -> Result<std::result::Result<(ExpandedSlots, Candidate), String>> {
+) -> Result<std::result::Result<Candidate, String>> {
     if let Some(absent) = input
         .named()
         .and_then(|named| named.absent_from(signature.params))
     {
         return Ok(Err(super::does_not_exist_in_signature(absent)));
     }
-    let slots = match signature.expand(args.len(), explain, input) {
-        Ok(slots) => slots,
+    let layout = match signature.lay_out(args.len(), explain, input) {
+        Ok(layout) => layout,
         Err(reason) => return Ok(Err(reason)),
     };
-    if input
-        .named()
-        .is_none_or(|named| !named.is_bound() && !named.any_written_by_name())
-        && let Err(reason) = slots.validate_positional(signature, explain)
-    {
-        return Ok(Err(reason));
-    }
-    Ok(match_one(b, signature, &slots, args, explain, input)?.map(|matched| (slots, matched)))
-}
-
-fn match_one(
-    b: BuiltinFunction,
-    signature: &'static Signature,
-    slots: &ExpandedSlots,
-    args: &[r::Expr],
-    explain: Explain,
-    input: CallInput<'_>,
-) -> Result<std::result::Result<Candidate, String>> {
     let mut cost = MatchCost::default();
-    let mut templated = TemplatedArguments::default();
-    for (i, arg) in args.iter().enumerate() {
-        let slot = slots
-            .get(signature, i)
-            .expect("the expanded signature has one parameter per argument");
-        if arg.ty().contains_measure()
-            && !matches!(
-                slot.slot.kind(),
-                SlotKind::Templated(Templated::MeasureAny1)
-            )
-        {
-            return Ok(Err(explain.say(|| {
-                let expected = slot.slot.user_facing_name();
-                let category = match slot.slot.kind() {
-                    SlotKind::Templated(kind) if kind.array_element().is_none() => "ANY".to_string(),
-                    _ => expected.clone(),
-                };
-                super::named::at_argument(input.named().and_then(|named| named.slot_name(i)), i,
-                    &format!("expected {expected}, found {}: which is not allowed for {category} arguments", arg.ty().short_type_name()))
-            })));
+    for (index, arg) in args.iter().enumerate() {
+        let param = layout
+            .param(index)
+            .expect("the layout has one parameter per argument");
+        if let Err(mismatch) = match_argument(b, param, arg, &mut cost)? {
+            return Ok(Err(explain.say(|| mismatch.text(param, arg, index, input))));
         }
-        let param = match slot.slot.kind() {
-            SlotKind::TopStruct(_) | SlotKind::ComputedResult | SlotKind::GraphResult => {
-                unreachable!("a computed result type is never a parameter")
-            }
-            SlotKind::Arbitrary => continue,
-            SlotKind::StructAny => {
-                if is_untyped_argument(arg) {
-                    return Ok(Err(explain.say(|| {
-                        "Unable to determine type for untyped null for argument kind <struct>"
-                            .to_string()
-                    })));
-                }
-                if !matches!(arg.ty(), Type::Struct(_)) {
-                    return Ok(Err(explain.say(|| {
-                        ArgMismatch::ExpectedStruct {
-                            found: arg.ty().clone(),
-                        }
-                        .at(i, input)
-                    })));
-                }
-                continue;
-            }
-            SlotKind::GraphPath => {
-                if !matches!(arg.ty(), Type::GraphPath(_)) {
-                    return Ok(Err(explain.say(|| {
-                        ArgMismatch::ExpectedGraph {
-                            expected: slot.slot.user_facing_name(),
-                            found: argument_user_facing_name(arg),
-                        }
-                        .at(i, input)
-                    })));
-                }
-                continue;
-            }
-            SlotKind::Templated(
-                kind @ (Templated::GraphElement | Templated::GraphNode | Templated::GraphEdge),
-            ) => {
-                let fits = match arg.ty() {
-                    Type::GraphElement(element) => match kind {
-                        Templated::GraphNode => element.element_kind() == GraphElementKind::Node,
-                        Templated::GraphEdge => element.element_kind() == GraphElementKind::Edge,
-                        _ => true,
-                    },
-                    _ => false,
-                };
-                if !fits {
-                    return Ok(Err(explain.say(|| {
-                        ArgMismatch::ExpectedGraph {
-                            expected: slot.slot.user_facing_name(),
-                            found: argument_user_facing_name(arg),
-                        }
-                        .at(i, input)
-                    })));
-                }
-                templated.entry(kind).insert_typed(Member::Written(arg));
-                continue;
-            }
-            SlotKind::Lambda(lambda) => {
-                return Ok(Err(explain.say(|| {
-                    ArgMismatch::ExpectedLambda {
-                        lambda,
-                        found: argument_user_facing_name(arg),
-                    }
-                    .at(i, input)
-                })));
-            }
-            SlotKind::Templated(Templated::MeasureAny1) => {
-                let Type::Measure(measure) = arg.ty() else {
-                    return Ok(Err(explain.say(|| {
-                        let found = argument_user_facing_name(arg);
-                        let reason = if is_untyped_argument(arg) || is_untyped_empty_array(arg) {
-                            format!("Measure cannot be inferred from untyped argument: {found}")
-                        } else {
-                            format!("expected MEASURE<T1>, found {found}")
-                        };
-                        super::named::at_argument(
-                            input.named().and_then(|named| named.slot_name(i)),
-                            i,
-                            &reason,
-                        )
-                    })));
-                };
-                templated
-                    .entry(Templated::MeasureAny1)
-                    .insert_typed(Member::Written(arg));
-                templated
-                    .entry(Templated::Any1)
-                    .insert_typed(Member::Element {
-                        ty: measure.result_type().clone(),
-                        literal: false,
-                        parameter: false,
-                    });
-                continue;
-            }
-            SlotKind::Templated(Templated::RangeAny1) => {
-                if is_untyped_empty_array(arg) {
-                    return Ok(Err(explain.say(|| {
-                        format!(
-                            "Unexpected untyped empty array for argument type {}",
-                            Templated::RangeAny1.kind_string()
-                        )
-                    })));
-                }
-                if is_untyped_argument(arg) {
-                    templated.entry(Templated::RangeAny1);
-                    continue;
-                }
-                let Type::Range(element) = arg.ty() else {
-                    return Ok(Err(explain.say(|| {
-                        ArgMismatch::ExpectedRange {
-                            found: arg.ty().clone(),
-                        }
-                        .at(i, input)
-                    })));
-                };
-                let element = element.as_ref().clone();
-                templated
-                    .entry(Templated::RangeAny1)
-                    .insert_typed(Member::Written(arg));
-                templated
-                    .entry(Templated::Any1)
-                    .insert_typed(Member::Element {
-                        ty: element,
-                        literal: is_literal(arg),
-                        parameter: matches!(arg, r::Expr::Parameter { .. }),
-                    });
-                continue;
-            }
-            SlotKind::Templated(kind) => {
-                if is_untyped_argument(arg) || is_untyped_empty_array(arg) {
-                    let set = templated.entry(kind);
-                    if is_untyped_empty_array(arg) {
-                        set.set_to_untyped_empty_array();
-                    }
-                    if let Some(element) = kind.array_element() {
-                        templated.entry(element);
-                    }
-                    continue;
-                }
-                let Type::Array(element) = arg.ty() else {
-                    if kind.array_element().is_some() {
-                        return Ok(Err(explain.say(|| {
-                            ArgMismatch::ExpectedArray {
-                                found: arg.ty().clone(),
-                            }
-                            .at(i, input)
-                        })));
-                    }
-                    templated.entry(kind).insert_typed(Member::Written(arg));
-                    continue;
-                };
-                let element = element.as_ref().clone();
-                templated.entry(kind).insert_typed(Member::Written(arg));
-                if let Some(element_kind) = kind.array_element() {
-                    templated.entry(element_kind).insert_typed(Member::Element {
-                        ty: element,
-                        literal: is_literal(arg),
-                        parameter: matches!(arg, r::Expr::Parameter { .. }),
-                    });
-                }
-                continue;
-            }
-            SlotKind::Concrete(param) => param,
-        };
-        if is_untyped_argument(arg) {
-            if *param != Type::Int64 {
-                cost.charge(true, NULL_LITERAL_COERCION_COST);
-            }
-            continue;
-        }
-        if is_untyped_empty_array(arg) {
-            if param != array_int64() {
-                cost.charge(true, NULL_LITERAL_COERCION_COST);
-            }
-            continue;
-        }
-        let actual = arg.ty();
-        let coercible = b.arguments_are_coercible();
-        if actual.equals(param)
-            || (matches!((actual, &param), (Type::Struct(_), Type::Struct(_)))
-                && (actual.equivalent(param) || (coercible && implicitly_coerces_to(arg, param)?)))
-            || (matches!((actual, &param), (Type::Array(_), Type::Array(_)))
-                && array_coerces_implicitly(actual, param))
-        {
-            continue;
-        }
-        if !coercible || !coerces_implicitly(actual, param) {
-            if coercible && coerces_by_value(Operand::of(arg), param) {
-                cost.charge(true, coercion_cost(actual, param));
-                continue;
-            }
-            if !coercible || !slot.concat_coercible || !concat_coerces_from(actual) {
-                return Ok(Err(explain.say(|| {
-                    ArgMismatch::UnableToCoerce {
-                        from: actual.clone(),
-                        to: param.clone(),
-                    }
-                    .at(i, input)
-                })));
-            }
-        }
-        cost.charge(is_literal(arg), coercion_cost(actual, param));
     }
-
-    if let SlotKind::Templated(kind) = signature.ret.kind()
-        && let Some(element) = kind.array_element()
-        && templated.get(element).is_some()
-    {
-        templated.entry(kind);
-    }
-
-    let resolved = match resolve_templated_arguments(&templated, explain) {
-        Ok(resolved) => resolved,
+    let templated = match TemplatedTypes::infer(&layout, args, explain) {
+        Ok(templated) => templated,
         Err(reason) => return Ok(Err(reason)),
     };
-
-    if let SlotKind::Templated(kind) = signature.ret.kind()
-        && templated
-            .get(kind.array_element().unwrap_or(match kind {
-                Templated::RangeAny1 | Templated::MeasureAny1 => Templated::Any1,
-                _ => kind,
-            }))
-            .is_none()
-    {
-        return Ok(Err(explain.say(|| {
-            format!(
-                "Unable to determine type for function return type of kind {}",
-                signature.ret.user_facing_name()
-            )
-        })));
-    }
-
-    for (i, arg) in args.iter().enumerate() {
-        let slot = slots
-            .get(signature, i)
-            .expect("the expanded signature has one parameter per argument");
-        let SlotKind::Templated(kind) = slot.slot.kind() else {
-            continue;
-        };
-        let target = resolved.concrete(kind);
-        let untyped = is_untyped_argument(arg) || is_untyped_empty_array(arg);
+    for (kind, arg) in templated_arguments(&layout, args) {
         let actual = input_argument_type(arg);
-        if actual.equals(&target) {
+        let target = templated
+            .get(kind)
+            .expect("a templated parameter with an argument is inferred");
+        if actual.equals(target) {
             continue;
         }
-        if untyped {
+        if is_untyped_argument(arg) || is_untyped_empty_array(arg) {
             cost.charge(true, NULL_LITERAL_COERCION_COST);
         } else {
-            cost.charge(is_literal(arg), coercion_cost(&actual, &target));
+            cost.charge(is_literal(arg), coercion_cost(actual, target));
         }
     }
-
     if let Some(reason) = signature.constraint.and_then(|c| c.check(args, explain)) {
         return Ok(Err(reason));
     }
     Ok(Ok(Candidate {
-        templated: resolved,
+        layout,
+        templated,
         cost,
     }))
 }
 
-#[derive(Clone)]
-pub(super) struct ResolvedTemplated {
-    /// The types `ANY TYPE` 1 to 4 bind.
-    any: [Type; 4],
-    measure_any1: Option<Type>,
-    /// The common supertypes of the graph element, node and edge arguments; `None` for a
-    /// kind no argument matched.
-    graph_element: Option<Type>,
-    graph_node: Option<Type>,
-    graph_edge: Option<Type>,
-}
-
-impl ResolvedTemplated {
-    /// The type `kind` binds; `None` for a measure or graph kind no argument matched.
-    fn bound(&self, kind: Templated) -> Option<Type> {
-        Some(match kind {
-            Templated::Any1 | Templated::Any2 | Templated::Any3 | Templated::Any4 => {
-                self.any[kind as usize].clone()
-            }
-            Templated::ArrayAny1
-            | Templated::ArrayAny2
-            | Templated::ArrayAny3
-            | Templated::ArrayAny4 => Type::Array(Arc::new(
-                self.bound(kind.array_element().expect("an array kind has an element"))?,
-            )),
-            Templated::RangeAny1 => Type::Range(Arc::new(self.any[0].clone())),
-            Templated::MeasureAny1 => return self.measure_any1.clone(),
-            Templated::GraphElement => return self.graph_element.clone(),
-            Templated::GraphNode => return self.graph_node.clone(),
-            Templated::GraphEdge => return self.graph_edge.clone(),
-        })
+/// Checks `arg` against `param` alone, charging the coercion a concrete type takes. How a
+/// templated argument coerces waits for the type the arguments together infer.
+fn match_argument(
+    b: BuiltinFunction,
+    param: &Param,
+    arg: &r::Expr,
+    cost: &mut MatchCost,
+) -> Result<std::result::Result<(), ArgMismatch>> {
+    let actual = arg.ty();
+    let kind = param.ty.kind();
+    let untyped = is_untyped_argument(arg);
+    let check = |fits: bool, mismatch| Ok(if fits { Ok(()) } else { Err(mismatch) });
+    if !actual.is_simple_type()
+        && !matches!(kind, ArgumentKind::Templated(Templated::MeasureAny1))
+        && actual.contains_measure()
+    {
+        return Ok(Err(ArgMismatch::HoldsMeasure));
     }
-
-    fn concrete(&self, kind: Templated) -> Type {
-        self.bound(kind)
-            .expect("a measure or graph kind is bound by the argument it matched")
-    }
-}
-
-fn unify_templated(
-    templated: &TemplatedArguments<'_>,
-    kind: Templated,
-    explain: Explain,
-) -> std::result::Result<Type, String> {
-    let set = templated.get(kind);
-    Ok(match set.map_or_default(|s| s.kind) {
-        SetKind::UntypedNull => Type::Int64,
-        SetKind::UntypedEmptyArray => array_int64().clone(),
-        SetKind::Typed => {
-            let members = &set.expect("a TYPED set exists").typed;
-            let operands: Vec<Operand<'_>> = members.iter().filter_map(Member::operand).collect();
-            let Some(ty) = unify_arguments(&operands) else {
-                return Err(explain.say(|| {
-                    let kind = kind.kind_string();
-                    format!(
-                        "Unable to find common supertype for templated argument {kind}\n  \
-                         Input types for {kind}: {}",
-                        member_type_set(members)
-                    )
-                }));
-            };
-            ty
+    let expected = match kind {
+        ArgumentKind::Concrete(expected) => expected,
+        ArgumentKind::Arbitrary => return Ok(Ok(())),
+        ArgumentKind::StructAny if untyped => return Ok(Err(ArgMismatch::UntypedStruct)),
+        ArgumentKind::StructAny => {
+            return check(
+                matches!(actual, Type::Struct(_)),
+                ArgMismatch::ExpectedStruct,
+            );
         }
+        ArgumentKind::GraphPath => {
+            return check(
+                matches!(actual, Type::GraphPath(_)),
+                ArgMismatch::ExpectedGraph,
+            );
+        }
+        ArgumentKind::Lambda(_) => return Ok(Err(ArgMismatch::ExpectedLambda)),
+        ArgumentKind::Templated(kind) => {
+            return match kind {
+                Templated::GraphElement | Templated::GraphNode | Templated::GraphEdge => check(
+                    matches!(actual, Type::GraphElement(element) if match kind {
+                        Templated::GraphNode => element.element_kind() == GraphElementKind::Node,
+                        Templated::GraphEdge => element.element_kind() == GraphElementKind::Edge,
+                        _ => true,
+                    }),
+                    ArgMismatch::ExpectedGraph,
+                ),
+                Templated::MeasureAny1 => check(
+                    matches!(actual, Type::Measure(_)),
+                    ArgMismatch::ExpectedMeasure,
+                ),
+                Templated::RangeAny1 if is_untyped_empty_array(arg) => {
+                    Ok(Err(ArgMismatch::UntypedRange))
+                }
+                Templated::RangeAny1 => check(
+                    untyped || matches!(actual, Type::Range(_)),
+                    ArgMismatch::ExpectedRange,
+                ),
+                _ => check(
+                    !kind.is_array() || untyped || matches!(actual, Type::Array(_)),
+                    ArgMismatch::ExpectedArray,
+                ),
+            };
+        }
+        ArgumentKind::TopStruct(_) | ArgumentKind::ComputedResult | ArgumentKind::GraphResult => {
+            unreachable!("a computed result type is never a parameter")
+        }
+    };
+    if untyped || is_untyped_empty_array(arg) {
+        if input_argument_type(arg) != expected {
+            cost.charge(true, NULL_LITERAL_COERCION_COST);
+        }
+        return Ok(Ok(()));
+    }
+    let coercible = b.arguments_are_coercible();
+    let equal = actual.equals(expected)
+        || match (actual, expected) {
+            (Type::Struct(_), Type::Struct(_)) => {
+                actual.equivalent(expected) || coercible && implicitly_coerces_to(arg, expected)?
+            }
+            (Type::Array(_), Type::Array(_)) => array_coerces_implicitly(actual, expected),
+            _ => false,
+        };
+    if equal {
+        return Ok(Ok(()));
+    }
+    let literal = is_literal(arg);
+    if !coercible {
+        return Ok(Err(ArgMismatch::UnableToCoerce));
+    }
+    if coerces_implicitly(actual, expected) {
+        cost.charge(literal, coercion_cost(actual, expected));
+    } else if coerces_by_value(Operand::of(arg), expected) {
+        cost.charge(true, coercion_cost(actual, expected));
+    } else if param.concat_coercible && concat_coerces_from(actual) {
+        cost.charge(literal, coercion_cost(actual, expected));
+    } else {
+        return Ok(Err(ArgMismatch::UnableToCoerce));
+    }
+    Ok(Ok(()))
+}
+
+/// The arguments given to templated parameters.
+fn templated_arguments<'a>(
+    layout: &'a ArgumentLayout,
+    args: &'a [r::Expr],
+) -> impl Iterator<Item = (Templated, &'a r::Expr)> + Clone {
+    let args = if layout.signature.is_templated() {
+        args
+    } else {
+        &[]
+    };
+    args.iter().enumerate().filter_map(|(index, arg)| {
+        match layout.param(index).map(|param| param.ty.kind()) {
+            Some(ArgumentKind::Templated(kind)) => Some((kind, arg)),
+            _ => None,
+        }
+    })
+}
+
+/// What `arg`, given to a `param` parameter, says about `kind`.
+fn evidence(param: Templated, arg: &r::Expr, kind: Templated) -> Option<Arg<'_>> {
+    if param == kind {
+        return Some(Arg::of(arg));
+    }
+    if param.element() != Some(kind) {
+        return None;
+    }
+    if is_untyped_argument(arg) || is_untyped_empty_array(arg) {
+        return param.is_array().then_some(Arg::Untyped(Untyped::Null));
+    }
+    let element = match arg.ty() {
+        Type::Array(element) | Type::Range(element) => element,
+        Type::Measure(measure) => measure.result_type(),
+        _ => unreachable!("the argument matched an array, range or measure parameter"),
+    };
+    Some(Arg::Typed(Operand::element_of(element, arg)))
+}
+
+/// The type `args` infer for `kind`; `None` when there are none.
+fn unify<'a>(
+    kind: Templated,
+    args: impl Iterator<Item = Arg<'a>> + Clone,
+    explain: Explain,
+) -> std::result::Result<Option<Type>, String> {
+    let typed = args.clone().filter(|arg| matches!(arg, Arg::Typed(_)));
+    let mut types = typed
+        .clone()
+        .filter_map(Arg::typed)
+        .map(|o| o.ty)
+        .peekable();
+    let unified = if types.peek().is_none() {
+        if args.clone().next().is_none() {
+            return Ok(None);
+        }
+        unify_args(args)
+    } else if types.all(Type::is_simple_type) {
+        unify_args(typed.clone())
+    } else {
+        unify_args(distinct(typed.clone()).into_iter())
+    };
+    unified.map(Some).ok_or_else(|| {
+        explain.say(|| {
+            let kind = kind.kind_string();
+            format!(
+                "Unable to find common supertype for templated argument {kind}\n  \
+                 Input types for {kind}: {}",
+                type_set(distinct(typed))
+            )
+        })
     })
 }
 
 pub(in crate::analyzer) fn unify_any1_arguments(
     args: &[&r::Expr],
 ) -> std::result::Result<Type, String> {
-    let mut templated = TemplatedArguments::default();
-    for arg in args {
-        let set = templated.entry(Templated::Any1);
-        if is_untyped_empty_array(arg) {
-            set.set_to_untyped_empty_array();
-        } else if !is_untyped_argument(arg) {
-            set.insert_typed(Member::Written(arg));
-        }
-    }
-    unify_templated(&templated, Templated::Any1, Explain::Yes)
+    let args = args.iter().map(|arg| Arg::of(arg));
+    unify(Templated::Any1, args, Explain::Yes).map(|ty| ty.unwrap_or(Type::Int64))
 }
 
-fn resolve_templated_arguments(
-    templated: &TemplatedArguments<'_>,
-    explain: Explain,
-) -> std::result::Result<ResolvedTemplated, String> {
-    let any = [
-        unify_templated(templated, Templated::Any1, explain)?,
-        unify_templated(templated, Templated::Any2, explain)?,
-        unify_templated(templated, Templated::Any3, explain)?,
-        unify_templated(templated, Templated::Any4, explain)?,
-    ];
-    let bind = |kind| match templated.get(kind) {
-        Some(_) => unify_templated(templated, kind, explain).map(Some),
-        None => Ok(None),
-    };
-    let resolved = ResolvedTemplated {
-        any,
-        measure_any1: bind(Templated::MeasureAny1)?,
-        graph_element: bind(Templated::GraphElement)?,
-        graph_node: bind(Templated::GraphNode)?,
-        graph_edge: bind(Templated::GraphEdge)?,
-    };
-    for kind in [
-        Templated::ArrayAny1,
-        Templated::ArrayAny2,
-        Templated::ArrayAny3,
-        Templated::ArrayAny4,
-    ] {
-        let Some(set) = templated.get(kind) else {
-            continue;
+/// The types a signature's templated kinds stand for in one call; a kind no argument decides
+/// stands for `INT64`, or for nothing when it is a measure or a graph type.
+#[derive(Default)]
+struct TemplatedTypes([Option<Type>; Templated::ALL.len()]);
+
+impl TemplatedTypes {
+    fn get(&self, kind: Templated) -> Option<&Type> {
+        self.0[kind as usize].as_ref()
+    }
+
+    fn infer(
+        layout: &ArgumentLayout,
+        args: &[r::Expr],
+        explain: Explain,
+    ) -> std::result::Result<Self, String> {
+        let signature = layout.signature;
+        let mut types = TemplatedTypes::default();
+        if !signature.is_templated() {
+            return Ok(types);
+        }
+        let args = templated_arguments(layout, args);
+        let ret = match signature.ret.kind() {
+            ArgumentKind::Templated(kind) => Some(kind),
+            _ => None,
         };
-        if matches!(
-            resolved.concrete(kind.array_element().expect("an array kind has an element")),
-            Type::Array(_)
-        ) {
+        let named = || {
+            Templated::ALL
+                .into_iter()
+                .filter(|kind| signature.names(*kind))
+        };
+        for kind in named() {
+            types.0[kind as usize] = if kind.is_array() {
+                let arrays = args.clone().filter(|(param, _)| *param == kind);
+                types.infer_array(kind, arrays.map(|(_, arg)| arg), ret == Some(kind), explain)?
+            } else if kind == Templated::RangeAny1 {
+                None
+            } else {
+                let evidence = args
+                    .clone()
+                    .filter_map(|(param, arg)| evidence(param, arg, kind));
+                unify(kind, evidence, explain)?
+            };
+        }
+        if let Some(ret) = ret
+            && types.get(ret.element().unwrap_or(ret)).is_none()
+        {
             return Err(explain.say(|| {
-                let kind = kind.kind_string();
-                format!("{kind} is inferred to be array of array, which is not supported")
+                format!(
+                    "Unable to determine type for function return type of kind {}",
+                    signature.ret.user_facing_name()
+                )
             }));
         }
-        let inferred = resolved.concrete(kind);
-        if set.kind == SetKind::Typed {
-            for member in &set.typed {
-                let Some(ty) = member.ty() else { continue };
-                if !array_coerces_implicitly(ty, &inferred) {
-                    return Err(explain.say(|| {
-                        let kind = kind.kind_string();
-                        format!(
-                            "Unable to coerce type {} to inferred array type {} for argument \
-                             {kind}",
-                            member.user_facing_name(),
-                            inferred.short_type_name()
-                        )
-                    }));
-                }
+        for kind in named() {
+            if types.get(kind).is_none() {
+                let element = || {
+                    let element = kind.element().and_then(|element| types.get(element));
+                    Arc::new(element.cloned().unwrap_or(Type::Int64))
+                };
+                types.0[kind as usize] = match kind {
+                    Templated::Any1 | Templated::Any2 | Templated::Any3 | Templated::Any4 => {
+                        Some(Type::Int64)
+                    }
+                    Templated::ArrayAny1
+                    | Templated::ArrayAny2
+                    | Templated::ArrayAny3
+                    | Templated::ArrayAny4 => Some(Type::Array(element())),
+                    Templated::RangeAny1 => Some(Type::Range(element())),
+                    Templated::MeasureAny1
+                    | Templated::GraphElement
+                    | Templated::GraphNode
+                    | Templated::GraphEdge => None,
+                };
             }
         }
+        Ok(types)
     }
-    Ok(resolved)
+
+    /// The array of the element type inferred for `kind`, which `arrays` must coerce to.
+    fn infer_array<'a>(
+        &self,
+        kind: Templated,
+        arrays: impl Iterator<Item = &'a r::Expr> + Clone,
+        returned: bool,
+        explain: Explain,
+    ) -> std::result::Result<Option<Type>, String> {
+        let element = kind.element().and_then(|element| self.get(element));
+        let Some(element) = element.filter(|_| returned || arrays.clone().next().is_some()) else {
+            return Ok(None);
+        };
+        if matches!(element, Type::Array(_)) {
+            return Err(explain.say(|| {
+                format!(
+                    "{} is inferred to be array of array, which is not supported",
+                    kind.kind_string()
+                )
+            }));
+        }
+        let inferred = Type::Array(Arc::new(element.clone()));
+        let mut typed = arrays.filter(|arg| matches!(Arg::of(arg), Arg::Typed(_)));
+        if let Some(array) = typed.find(|array| !array_coerces_implicitly(array.ty(), &inferred)) {
+            return Err(explain.say(|| {
+                format!(
+                    "Unable to coerce type {} to inferred array type {} for argument {}",
+                    array.ty().short_type_name(),
+                    inferred.short_type_name(),
+                    kind.kind_string()
+                )
+            }));
+        }
+        Ok(Some(inferred))
+    }
 }
 
 impl Matched {
@@ -658,89 +556,59 @@ impl Matched {
         (source < self.input_count).then_some(source)
     }
 
-    pub(super) fn constraint(&self, i: usize) -> Option<&'static super::constraint::ArgConstraint> {
-        self.slots
-            .get(self.signature, i)
-            .and_then(|param| param.constraint)
+    pub(super) fn param(&self, i: usize) -> Option<&'static Param> {
+        self.layout.param(i)
     }
 
-    pub(super) fn argument_name(&self, i: usize) -> Option<&'static str> {
-        self.slots
-            .get(self.signature, i)
-            .and_then(Param::argument_name)
-    }
-
-    fn declared_type(&self, param: &Param) -> Result<Option<Type>> {
-        match param.slot.kind() {
-            SlotKind::Concrete(ty) => Ok(Some(ty.clone())),
-            SlotKind::Templated(kind) => Ok(self.templated.bound(kind)),
-            SlotKind::TopStruct(_) | SlotKind::ComputedResult | SlotKind::GraphResult => {
-                unreachable!("a computed result type is never a parameter")
-            }
-            SlotKind::Lambda(_) => {
-                unreachable!("a lambda argument is rejected before any signature is matched")
-            }
-            SlotKind::Arbitrary | SlotKind::StructAny | SlotKind::GraphPath => Ok(None),
+    /// The type `param` takes, where its declaration or the arguments decide one.
+    fn parameter_type(&self, param: &Param) -> Option<&Type> {
+        match param.ty.kind() {
+            ArgumentKind::Concrete(ty) => Some(ty),
+            ArgumentKind::Templated(kind) => self.templated.get(kind),
+            _ => None,
         }
     }
 
-    pub(super) fn concrete_signature(&self, coerced: &[r::Expr]) -> Result<r::CallSignature> {
-        if self
-            .signature
-            .params
-            .iter()
-            .all(|p| !p.is_optional() && !p.is_repeated() && p.argument_name().is_none())
-        {
-            return Ok(r::CallSignature::each_argument_required());
+    fn concrete_signature(&self, coerced: &[r::Expr]) -> r::CallSignature {
+        let signature = self.layout.signature;
+        if signature.params.iter().all(|param| {
+            param.cardinality == ArgumentCardinality::Required && param.argument_name().is_none()
+        }) {
+            return r::CallSignature::each_argument_required();
         }
-        let Arity {
-            required,
-            repeated: repeated_params,
-            optional: _,
-        } = self.signature.arity();
-        let repetitions = self.slots.repetitions();
-        let mut required_seen = 0;
-        let mut repeated_seen = 0;
-        let mut out = Vec::with_capacity(self.signature.params.len());
-        for (param_index, param) in self.signature.params.iter().enumerate() {
-            let (occurrences, first_arg) = if param.is_repeated() {
-                let at = required + repeated_seen;
-                repeated_seen += 1;
-                (repetitions, (repetitions > 0).then_some(at))
-            } else if param.is_optional() {
-                let at = self.slots.first_argument(param_index);
-                (usize::from(at.is_some()), at)
-            } else {
-                let at = required_seen;
-                required_seen += 1;
-                (1, Some(at))
-            };
-            let cardinality = param.cardinality;
-            if param.is_repeated()
-                && matches!(param.slot.kind(), SlotKind::Arbitrary)
-                && occurrences > 0
-            {
-                let at = first_arg.expect("a repetition that occurred has an argument");
-                for occurrence in 0..occurrences {
-                    let arg = &coerced[at + occurrence * repeated_params];
-                    out.push(
-                        r::SignatureArgument::repeated(arg.ty().clone(), 1)
-                            .named(param.argument_name()),
-                    );
+        let mut out = Vec::with_capacity(signature.params.len());
+        for (index, param) in signature.params.iter().enumerate() {
+            let named = |argument: r::SignatureArgument| argument.named(param.argument_name());
+            let (occurrences, first) = match param.cardinality {
+                ArgumentCardinality::Required => (1, Some(index)),
+                ArgumentCardinality::Repeated => {
+                    let repetitions = self.layout.repetitions;
+                    (repetitions, (repetitions > 0).then_some(index))
                 }
+                ArgumentCardinality::Optional => {
+                    let first = self.layout.first_argument(index);
+                    (usize::from(first.is_some()), first)
+                }
+            };
+            if let (ArgumentCardinality::Repeated, ArgumentKind::Arbitrary, Some(first)) =
+                (param.cardinality, param.ty.kind(), first)
+            {
+                out.extend((0..occurrences).map(|occurrence| {
+                    let arg = &coerced[first + occurrence * signature.repeated()];
+                    named(r::SignatureArgument::repeated(arg.ty().clone(), 1))
+                }));
                 continue;
             }
-            let ty = match first_arg.and_then(|at| coerced.get(at)) {
-                Some(arg) => Some(arg.ty().clone()),
-                None => self.declared_type(param)?,
+            let ty = match first.and_then(|first| coerced.get(first)) {
+                Some(arg) => Some(arg.ty()),
+                None => self.parameter_type(param),
             };
-            out.push(match ty {
-                Some(ty) => r::SignatureArgument::typed(ty, cardinality, occurrences)
-                    .named(param.argument_name()),
-                None => r::SignatureArgument::any_type(cardinality).named(param.argument_name()),
-            });
+            out.push(named(match ty {
+                Some(ty) => r::SignatureArgument::typed(ty.clone(), param.cardinality, occurrences),
+                None => r::SignatureArgument::any_type(param.cardinality),
+            }));
         }
-        Ok(r::CallSignature::of(out, coerced))
+        r::CallSignature::of(out, coerced)
     }
 }
 
@@ -760,17 +628,16 @@ pub(super) fn apply(
         .enumerate()
         .map(|(i, arg)| {
             let param = matched
-                .slots
-                .get(matched.signature, i)
+                .param(i)
                 .expect("the matched signature has one parameter per argument");
-            let Some(target) = matched.declared_type(&param)? else {
+            let Some(target) = matched.parameter_type(param) else {
                 return Ok(arg);
             };
             let untyped = is_untyped_argument(&arg) || is_untyped_empty_array(&arg);
             let at = matched.input_index(i).and_then(arg_span);
-            if matches!(param.slot.kind(), SlotKind::Templated(Templated::RangeAny1))
+            if matches!(param.ty, BuiltinArgumentType::RangeAny1)
                 && !untyped
-                && !arg.ty().equals(&target)
+                && !arg.ty().equals(target)
             {
                 return Err(Error::type_mismatch(
                     at,
@@ -780,14 +647,14 @@ pub(super) fn apply(
                     ),
                 ));
             }
-            if param.concat_coercible && !arg.ty().equals(&target) && !untyped {
-                coerce_argument(arg, &target, env)
+            if param.concat_coercible && !arg.ty().equals(target) && !untyped {
+                coerce_argument(arg, target, env)
             } else {
-                add_cast_or_convert_literal(arg, &target, env, at)
+                add_cast_or_convert_literal(arg, target, env, at)
             }
         })
         .collect::<Result<_>>()?;
-    let signature = matched.concrete_signature(&coerced)?;
+    let signature = matched.concrete_signature(&coerced);
     Ok((coerced, signature))
 }
 
@@ -797,45 +664,44 @@ pub(super) fn result_type(
     coerced: &[r::Expr],
     span: Span,
 ) -> Result<Type> {
-    Ok(match matched.signature.ret.kind() {
-        SlotKind::Concrete(ty) => ty.clone(),
-        SlotKind::Templated(kind) => matched.templated.concrete(kind),
-        SlotKind::TopStruct(field) => {
+    Ok(match matched.layout.signature.ret.kind() {
+        ArgumentKind::Concrete(ty) => ty.clone(),
+        ArgumentKind::Templated(kind) => matched
+            .templated
+            .get(kind)
+            .expect("inference decides the result type")
+            .clone(),
+        ArgumentKind::TopStruct(field) => {
             let [value, second, ..] = coerced else {
                 unreachable!("a top-struct signature leads with the value and its count or weight");
             };
             Type::Array(Arc::new(Type::Struct(
                 vec![
-                    crate::types::StructField::named(field.value_name(), value.ty().clone()),
-                    crate::types::StructField::named(field.name(), field.second_type(second.ty())),
+                    StructField::named(field.value_name(), value.ty().clone()),
+                    StructField::named(field.name(), field.second_type(second.ty())),
                 ]
                 .into(),
             )))
         }
-        SlotKind::Lambda(_) => {
+        ArgumentKind::Lambda(_) => {
             unreachable!("no builtin returns a lambda")
         }
-        SlotKind::ComputedResult => {
+        ArgumentKind::ComputedResult => {
             let names = (0..coerced.len())
-                .map(|i| {
-                    matched
-                        .slots
-                        .get(matched.signature, i)
-                        .and_then(Param::argument_name)
-                })
+                .map(|i| matched.param(i).and_then(|param| param.argument_name()))
                 .collect::<Vec<_>>();
             super::bigquery_builtins::result(builtin, coerced, &names, span)?
         }
-        SlotKind::GraphResult => crate::analyzer::graph::result_type(builtin, coerced),
-        SlotKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),
-        SlotKind::GraphPath => {
+        ArgumentKind::GraphResult => crate::analyzer::graph::result_type(builtin, coerced),
+        ArgumentKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),
+        ArgumentKind::GraphPath => {
             // BigQuery resolves a path concatenation, rejecting some by the paths' element
             // properties, and then rejects every one as not yet implemented.
             return Err(Error::unsupported(
                 "graph path concatenation (`||` on GRAPH_PATH arguments)",
             ));
         }
-        SlotKind::Arbitrary => {
+        ArgumentKind::Arbitrary => {
             return Err(Error::unsupported(
                 "a function with an ARBITRARY result type",
             ));
@@ -882,43 +748,9 @@ mod tests {
         assert_eq!(cost.non_literals_distance, 5);
     }
 
-    fn element(ty: Type, parameter: bool) -> Member<'static> {
-        Member::Element {
-            ty,
-            literal: false,
-            parameter,
-        }
-    }
-
     #[test]
-    fn array_template_groups_infer_independent_element_types() {
-        let mut arguments = TemplatedArguments::default();
-        let groups = [
-            (Templated::ArrayAny1, Type::Int64),
-            (Templated::ArrayAny2, Type::String),
-            (Templated::ArrayAny3, Type::Bool),
-            (Templated::ArrayAny4, Type::Bytes),
-        ];
-        for (array, ty) in &groups {
-            arguments
-                .entry(array.array_element().unwrap())
-                .insert_typed(element(ty.clone(), false));
-            arguments
-                .entry(*array)
-                .insert_typed(element(Type::Array(Arc::new(ty.clone())), false));
-        }
-        let inferred = resolve_templated_arguments(&arguments, Explain::Yes)
-            .unwrap_or_else(|why| panic!("{why}"));
-        for (array, ty) in groups {
-            assert_eq!(inferred.concrete(array), Type::Array(Arc::new(ty)));
-        }
-    }
-
-    #[test]
-    fn templated_graph_supertypes_preserve_provenance_before_and_after_indexing() {
-        use crate::types::{
-            GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType, StructField,
-        };
+    fn templated_graph_supertypes_keep_every_element_table() {
+        use crate::types::{GraphElementType, GraphPathType, GraphPropertyType};
 
         let graph = |table: &str, property: &str, path| {
             let element = |kind| {
@@ -941,25 +773,19 @@ mod tests {
             |ty| Type::Array(ty.into()),
             |ty| Type::Struct(vec![StructField::named("item", ty)].into()),
         ];
-        let mut observed = Vec::new();
-        let mut expected = Vec::new();
         for path in [false, true] {
             for (index, wrap) in wrappers.into_iter().enumerate() {
-                for prefix in [0, 5].into_iter().take(if index == 0 { 2 } else { 1 }) {
-                    let mut arguments = TemplatedArguments::default();
-                    let set = arguments.entry(Templated::Any1);
-                    for index in 0..prefix {
-                        set.insert_typed(element(
-                            wrap(graph("Seed", &format!("p{index}"), path)),
-                            false,
-                        ));
-                    }
-                    for table in ["Person", "Account"] {
-                        set.insert_typed(element(wrap(graph(table, "id", path)), false));
-                    }
-                    let inferred = resolve_templated_arguments(&arguments, Explain::Yes)
-                        .unwrap_or_else(|why| panic!("{why}"))
-                        .concrete(Templated::Any1);
+                for seeds in [0, 5].into_iter().take(if index == 0 { 2 } else { 1 }) {
+                    let args: Vec<r::Expr> = (0..seeds)
+                        .map(|seed| graph("Seed", &format!("p{seed}"), path))
+                        .chain(["Person", "Account"].map(|table| graph(table, "id", path)))
+                        .map(|ty| r::Expr::ColumnRef {
+                            column: r::ResolvedColumn::new(1, "t", "c", wrap(ty)),
+                            is_correlated: false,
+                        })
+                        .collect();
+                    let inferred = unify_any1_arguments(&args.iter().collect::<Vec<_>>())
+                        .unwrap_or_else(|why| panic!("{why}"));
                     let inner = match &inferred {
                         Type::Array(element) => element.as_ref(),
                         Type::Struct(fields) => &fields[0].ty,
@@ -976,15 +802,13 @@ mod tests {
                         }
                         other => panic!("unexpected inferred type {other:?}"),
                     };
-                    observed.push(tables.to_vec());
-                    expected.push(if prefix == 0 {
-                        vec!["Account", "Person"]
-                    } else {
-                        vec!["Account", "Person", "Seed"]
-                    });
+                    let expected: &[&str] = match seeds {
+                        0 => &["Account", "Person"],
+                        _ => &["Account", "Person", "Seed"],
+                    };
+                    assert_eq!(tables, expected);
                 }
             }
         }
-        assert_eq!(observed, expected);
     }
 }

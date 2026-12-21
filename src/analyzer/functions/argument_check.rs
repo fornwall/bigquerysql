@@ -173,7 +173,7 @@ impl ArgumentCheck {
 }
 
 fn first_unsupported(args: &[r::Expr], supported: fn(&Type) -> bool) -> Option<&r::Expr> {
-    args.iter().find(|a| !supported(&input_argument_type(a)))
+    args.iter().find(|a| !supported(input_argument_type(a)))
 }
 
 fn unsupported_argument(label: &str, bad: &r::Expr, span: Span) -> Error {
@@ -278,7 +278,7 @@ fn range_bucket(args: &[r::Expr], span: Span) -> Result<()> {
     if args.len() != 2 {
         return Ok(());
     }
-    if !types::supports_ordering(&input_argument_type(&args[0])) {
+    if !types::supports_ordering(input_argument_type(&args[0])) {
         return Err(Error::type_mismatch(
             Some(span),
             format!(
@@ -480,9 +480,9 @@ fn trunc_date_part(b: BuiltinFunction, args: &[r::Expr], span: Span) -> Result<(
             | P::WeekThursday
             | P::WeekFriday
             | P::WeekSaturday
-            | P::Day => source != Type::Time,
+            | P::Day => *source != Type::Time,
             P::Hour | P::Minute | P::Second | P::Millisecond | P::Microsecond => {
-                source != Type::Date
+                *source != Type::Date
             }
             P::Nanosecond | P::Picosecond => false,
             _ => false,
@@ -506,10 +506,10 @@ fn diff_date_part(b: BuiltinFunction, args: &[r::Expr], span: Span) -> Result<()
             | P::WeekThursday
             | P::WeekFriday
             | P::WeekSaturday
-            | P::IsoWeek => source != Type::Timestamp && source != Type::Time,
-            P::Day => source != Type::Time,
+            | P::IsoWeek => *source != Type::Timestamp && *source != Type::Time,
+            P::Day => *source != Type::Time,
             P::Hour | P::Minute | P::Second | P::Millisecond | P::Microsecond => {
-                source != Type::Date
+                *source != Type::Date
             }
             P::Nanosecond | P::Picosecond => false,
             _ => false,
@@ -522,10 +522,10 @@ fn add_sub_date_part(b: BuiltinFunction, args: &[r::Expr], span: Span) -> Result
     date_part_check(b, args, span, 2, Some(3), true, |part, source| {
         let source = input_argument_type(source);
         match part {
-            P::Year | P::Quarter | P::Month | P::Week => source != Type::Timestamp,
+            P::Year | P::Quarter | P::Month | P::Week => *source != Type::Timestamp,
             P::Day => true,
             P::Hour | P::Minute | P::Second | P::Millisecond | P::Microsecond => {
-                source != Type::Date
+                *source != Type::Date
             }
             P::Nanosecond | P::Picosecond => false,
             _ => false,

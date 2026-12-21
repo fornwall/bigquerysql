@@ -104,17 +104,13 @@ fn declared_layout(builtin: BuiltinFunction) -> Option<&'static Signature> {
 fn layout(builtin: BuiltinFunction, arguments: usize) -> Option<Cow<'static, [Param]>> {
     let signature = declared_layout(builtin)?;
     let params = signature.params;
-    let arity = signature.arity();
-    if arity.repeated == 0 {
+    if signature.repeated() == 0 {
         return Some(Cow::Borrowed(params));
     }
-    let repeated_end = arity.required + arity.repeated;
-    let mut expanded: Vec<Param> = params[..arity.required].to_vec();
-    for _ in 0..arity.repetitions(arguments) {
-        expanded.extend_from_slice(&params[arity.required..repeated_end]);
-    }
-    expanded.extend_from_slice(&params[repeated_end..]);
-    Some(Cow::Owned(expanded))
+    let (required, rest) = params.split_at(signature.required());
+    let (repeated, optional) = rest.split_at(signature.repeated());
+    let repeated = repeated.repeat(signature.repetitions(arguments));
+    Some(Cow::Owned([required, &repeated, optional].concat()))
 }
 
 pub(in crate::analyzer) fn declares_argument_names(builtin: BuiltinFunction) -> bool {

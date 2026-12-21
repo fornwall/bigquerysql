@@ -1,8 +1,8 @@
 use crate::analyzer::expr::name::implicit_field_name;
 use crate::analyzer::expr::{written_span, written_spans};
 use crate::analyzer::types::{
-    CoercionMode, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
-    resolve_constructor_array_type, resolve_constructor_struct_type, unify_operands,
+    Arg, CoercionMode, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
+    resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
 };
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ast;
@@ -73,9 +73,8 @@ impl Analyzer<'_> {
         let element_ty = match written_element {
             Some(ty) => ty,
             None => {
-                let operands: Vec<&r::Expr> = resolved.iter().collect();
-                let Some(ty) = unify_operands(&operands) else {
-                    let explanation = if operands
+                let Some(ty) = unify_args(resolved.iter().map(Arg::of)) else {
+                    let explanation = if resolved
                         .iter()
                         .any(|operand| matches!(operand.ty(), Type::Measure(_)))
                     {
@@ -87,7 +86,7 @@ impl Analyzer<'_> {
                         Some(span),
                         format!(
                             "Array elements of types {} do not have a common supertype{explanation}",
-                            functions::argument_type_set(&operands)
+                            functions::argument_type_set(&resolved)
                         ),
                     ));
                 };

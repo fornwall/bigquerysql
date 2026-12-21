@@ -1,8 +1,8 @@
 use super::{written_span, written_spans};
 use crate::analyzer::functions;
 use crate::analyzer::types::{
-    add_cast_or_convert_literal, coerce_null, is_untyped_argument, is_untyped_parameter, lit,
-    supports_equality, unify_operands,
+    Arg, add_cast_or_convert_literal, coerce_null, is_untyped_argument, is_untyped_parameter, lit,
+    supports_equality, unify_args,
 };
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
@@ -181,21 +181,15 @@ impl Analyzer<'_> {
             functions::no_matching_signature_for_case(operand, &whens, &thens, &else_resolved, span)
         };
 
-        let result_ty = {
-            let mut arms: Vec<&r::Expr> = thens.iter().collect();
-            arms.push(&else_resolved);
-            let Some(ty) = unify_operands(&arms) else {
-                return Err(reject(operand_resolved.as_ref()));
-            };
-            ty
+        let results = thens.iter().chain([&else_resolved]);
+        let Some(result_ty) = unify_args(results.map(Arg::of)) else {
+            return Err(reject(operand_resolved.as_ref()));
         };
 
         let operand_target = operand_resolved
             .as_ref()
             .map(|o| -> Result<Type> {
-                let mut refs: Vec<&r::Expr> = vec![o];
-                refs.extend(whens.iter());
-                let Some(target) = unify_operands(&refs) else {
+                let Some(target) = unify_args([o].into_iter().chain(&whens).map(Arg::of)) else {
                     return Err(reject(Some(o)));
                 };
                 reject_case_operand_without_equality(

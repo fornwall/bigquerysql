@@ -4,7 +4,7 @@ use crate::stable_sort;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::slot::BuiltinArgumentType as A;
+use super::argument_type::BuiltinArgumentType as A;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction as B;
@@ -78,13 +78,13 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
             let [signature] = builtin.signatures() else {
                 unreachable!("each ML encoder registers one signature");
             };
-            Some(signature.params[0].slot.concrete())
+            Some(signature.params[0].ty.concrete())
         }
         _ => None,
     };
     if let Some(expected) = expected_input {
         let written = input_argument_type(&args[0]);
-        if written != *expected {
+        if written != expected {
             return Err(invalid(
                 span,
                 format!(
@@ -130,7 +130,7 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
             }
         }
         B::MlLpNorm => {
-            if vector_kind(&input_argument_type(&args[0])).is_none() {
+            if vector_kind(input_argument_type(&args[0])).is_none() {
                 return Err(invalid(
                     span,
                     "The 1st input of ML.LP_NORM should be ARRAY<NUMERICAL>, ARRAY<STRUCT<INT64, NUMERICAL>> or ARRAY<STRUCT<STRING, NUMERICAL>> type.",
@@ -508,7 +508,7 @@ pub(super) fn result(
         B::MlFeatureCross | B::MlPolynomialExpand => return expansion(builtin, args, span),
         B::MlNormalizer => {
             let written = input_argument_type(&args[0]);
-            let kind = vector_kind(&written).ok_or_else(|| {
+            let kind = vector_kind(written).ok_or_else(|| {
                 invalid(
                     span,
                     format!(

@@ -1,10 +1,9 @@
 use super::coercion::{coerces_by_value, coerces_implicitly};
-use super::literal::{is_literal, is_untyped_argument, is_untyped_empty_array};
+use super::literal::{is_untyped_empty_array, is_untyped_null_argument, is_untyped_parameter};
 use super::properties::ungroupable_description;
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::stable_sort;
 use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, TypeIdentity};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,14 +19,23 @@ fn common_supertype_impl(a: &Type, b: &Type, memo: &mut Unification) -> Option<T
     if a.is_composite() || b.is_composite() {
         return composite_supertype(a, b, memo);
     }
-    unify_set_impl(&ArgSet::of_plain(&[a, b]), memo)
+    unify_set_impl(&ArgSet::of_plain([a, b]), memo)
+}
+
+/// Where a typed argument's value comes from, which decides the coercions it takes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::analyzer) enum ValueSource {
+    Expression,
+    Parameter,
+    Literal,
+    /// An element of an array literal.
+    LiteralElement,
 }
 
 #[derive(Clone, Copy)]
 pub(in crate::analyzer) struct Operand<'a> {
     pub(in crate::analyzer) ty: &'a Type,
-    pub(in crate::analyzer) literal: bool,
-    pub(in crate::analyzer) parameter: bool,
+    pub(in crate::analyzer) source: ValueSource,
     pub(in crate::analyzer) fields: Fields<'a>,
 }
 
@@ -40,33 +48,54 @@ pub(in crate::analyzer) enum Fields<'a> {
 
 impl<'a> Operand<'a> {
     pub(in crate::analyzer) fn of(e: &'a r::Expr) -> Self {
-        let literal = is_literal(e);
+        let (source, fields) = match e {
+            r::Expr::Parameter { .. } => (ValueSource::Parameter, Fields::FromType),
+            r::Expr::MakeStruct { fields, .. } => (ValueSource::Expression, Fields::Exprs(fields)),
+            r::Expr::Literal {
+                value,
+                has_explicit_type: false,
+                ..
+            } => (
+                ValueSource::Literal,
+                match value {
+                    r::Value::Struct(values) => Fields::Values(values),
+                    _ => Fields::FromType,
+                },
+            ),
+            _ => (ValueSource::Expression, Fields::FromType),
+        };
         Operand {
             ty: e.ty(),
-            literal,
-            parameter: matches!(e, r::Expr::Parameter { .. }),
-            fields: match e {
-                r::Expr::MakeStruct { fields, .. } => Fields::Exprs(fields),
-                r::Expr::Literal {
-                    value: r::Value::Struct(values),
-                    ..
-                } if literal => Fields::Values(values),
-                _ => Fields::FromType,
-            },
+            source,
+            fields,
         }
     }
 
     pub(in crate::analyzer) fn plain(ty: &'a Type) -> Self {
         Operand {
             ty,
-            literal: false,
-            parameter: false,
+            source: ValueSource::Expression,
             fields: Fields::FromType,
         }
     }
 
-    fn by_value(self, treat_parameters_as_literals: bool) -> bool {
-        self.literal || (treat_parameters_as_literals && self.parameter)
+    /// An element, of type `ty`, of `array`; or the value a range or measure `array` holds.
+    pub(in crate::analyzer) fn element_of(ty: &'a Type, array: &r::Expr) -> Self {
+        Operand {
+            ty,
+            source: match Operand::of(array).source {
+                ValueSource::Literal => ValueSource::LiteralElement,
+                source => source,
+            },
+            fields: Fields::FromType,
+        }
+    }
+
+    pub(super) fn is_literal(self) -> bool {
+        matches!(
+            self.source,
+            ValueSource::Literal | ValueSource::LiteralElement
+        )
     }
 
     pub(super) fn field(self, index: usize) -> Arg<'a> {
@@ -78,8 +107,7 @@ impl<'a> Operand<'a> {
             Fields::Exprs(exprs) => Arg::of(&exprs[index]),
             Fields::Values(values) => Arg::Typed(Operand {
                 ty: &struct_fields[index].ty,
-                literal: true,
-                parameter: false,
+                source: ValueSource::Literal,
                 fields: match &values[index] {
                     r::Value::Struct(inner) => Fields::Values(inner),
                     _ => Fields::FromType,
@@ -89,50 +117,55 @@ impl<'a> Operand<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::analyzer) enum Untyped {
+    /// A `NULL` literal or an `ERROR` call.
+    Null,
+    Parameter,
+    EmptyArray,
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::analyzer) enum Arg<'a> {
-    UntypedNull,
-    UntypedEmptyArray,
+    Untyped(Untyped),
     Typed(Operand<'a>),
 }
 
 impl<'a> Arg<'a> {
     pub(in crate::analyzer) fn of(e: &'a r::Expr) -> Self {
-        if matches!(e, r::Expr::MakeStruct { .. }) {
-            return Arg::Typed(Operand::of(e));
+        if is_untyped_null_argument(e) {
+            Arg::Untyped(Untyped::Null)
+        } else if is_untyped_parameter(e) {
+            Arg::Untyped(Untyped::Parameter)
+        } else if is_untyped_empty_array(e) {
+            Arg::Untyped(Untyped::EmptyArray)
+        } else {
+            Arg::Typed(Operand::of(e))
         }
-        if is_untyped_empty_array(e) {
-            return Arg::UntypedEmptyArray;
-        }
-        if is_untyped_argument(e) {
-            return Arg::UntypedNull;
-        }
-        Arg::Typed(Operand::of(e))
     }
 
     fn is_untyped(self) -> bool {
-        !matches!(self, Arg::Typed(_))
+        matches!(self, Arg::Untyped(_))
     }
 
-    fn typed(self) -> Option<Operand<'a>> {
+    pub(in crate::analyzer) fn typed(self) -> Option<Operand<'a>> {
         match self {
             Arg::Typed(operand) => Some(operand),
-            _ => None,
+            Arg::Untyped(_) => None,
         }
     }
 
     fn type_is_simple(self) -> bool {
         match self {
-            Arg::UntypedNull => true,
-            Arg::UntypedEmptyArray => false,
+            Arg::Untyped(untyped) => untyped != Untyped::EmptyArray,
             Arg::Typed(operand) => operand.ty.is_simple_type(),
         }
     }
 
-    fn type_of(self) -> Type {
+    pub(in crate::analyzer) fn type_of(self) -> Type {
         match self {
-            Arg::UntypedNull => Type::Int64,
-            Arg::UntypedEmptyArray => Type::Array(Arc::new(Type::Int64)),
+            Arg::Untyped(Untyped::EmptyArray) => Type::Array(Arc::new(Type::Int64)),
+            Arg::Untyped(_) => Type::Int64,
             Arg::Typed(operand) => operand.ty.clone(),
         }
     }
@@ -148,7 +181,7 @@ impl<'a> ArgSet<'a> {
     pub(super) fn insert(&mut self, arg: Arg<'a>, forced: bool) {
         let displaces_a_simple_dominant = self.dominant.is_some_and(Arg::type_is_simple)
             && !arg.type_is_simple()
-            && !matches!(arg, Arg::UntypedEmptyArray);
+            && !matches!(arg, Arg::Untyped(Untyped::EmptyArray));
         let first_typed = self.dominant.is_none() && !arg.is_untyped();
         if forced || displaces_a_simple_dominant || first_typed {
             self.dominant = Some(arg);
@@ -156,7 +189,7 @@ impl<'a> ArgSet<'a> {
         self.args.push(arg);
     }
 
-    fn of_plain(types: &[&'a Type]) -> Self {
+    fn of_plain(types: impl IntoIterator<Item = &'a Type>) -> Self {
         let mut set = ArgSet::default();
         for ty in types {
             set.insert(Arg::Typed(Operand::plain(ty)), false);
@@ -169,38 +202,7 @@ impl<'a> ArgSet<'a> {
     }
 }
 
-pub(super) fn specificity(ty: &Type) -> u8 {
-    match ty {
-        Type::DatePart | Type::NormalizeMode | Type::Enum(_) => 1,
-        Type::Timestamp => 2,
-        Type::Date => 7,
-        Type::Time => 8,
-        Type::Datetime => 9,
-        Type::Bool => 10,
-        Type::Uint32 => 11,
-        Type::Int32 => 12,
-        Type::Uint64 => 13,
-        Type::Int64 => 14,
-        Type::Numeric => 15,
-        Type::BigNumeric => 16,
-        Type::Float32 => 17,
-        Type::Float64 => 18,
-        Type::String => 19,
-        Type::Bytes => 20,
-        Type::Proto(_) => 21,
-        Type::Struct(_) => 22,
-        Type::Array(_) => 23,
-        Type::Geography => 24,
-        Type::Json => 26,
-        Type::Interval => 27,
-        Type::Range(_) => 29,
-        Type::GraphElement(_) => 30,
-        Type::Uuid => 32,
-        Type::GraphPath(_) => 33,
-        Type::Measure(_) => 34,
-    }
-}
-
+/// The types `ty` coerces to implicitly, most specific first.
 pub(super) fn supertypes(ty: &Type) -> &'static [Type] {
     use Type::*;
     match ty {
@@ -218,10 +220,6 @@ pub(super) fn supertypes(ty: &Type) -> &'static [Type] {
     }
 }
 
-pub(super) fn admits_by_value(operand: Operand<'_>, to: &Type) -> bool {
-    coerces_implicitly(operand.ty, to) || coerces_by_value(operand, to)
-}
-
 #[derive(PartialEq, Eq, Hash)]
 enum FieldIdentity {
     FromType,
@@ -231,31 +229,23 @@ enum FieldIdentity {
 
 #[derive(PartialEq, Eq, Hash)]
 enum ArgIdentity {
-    UntypedNull,
-    UntypedEmptyArray,
-    Typed {
-        ty: TypeIdentity,
-        literal: bool,
-        parameter: bool,
-        fields: FieldIdentity,
-    },
+    Untyped(Untyped),
+    Typed(TypeIdentity, ValueSource, FieldIdentity),
 }
 
 impl From<Arg<'_>> for ArgIdentity {
     fn from(arg: Arg<'_>) -> Self {
         match arg {
-            Arg::UntypedNull => Self::UntypedNull,
-            Arg::UntypedEmptyArray => Self::UntypedEmptyArray,
-            Arg::Typed(operand) => Self::Typed {
-                ty: TypeIdentity(operand.ty.clone()),
-                literal: operand.literal,
-                parameter: operand.parameter,
-                fields: match operand.fields {
+            Arg::Untyped(untyped) => Self::Untyped(untyped),
+            Arg::Typed(operand) => Self::Typed(
+                TypeIdentity(operand.ty.clone()),
+                operand.source,
+                match operand.fields {
                     Fields::FromType => FieldIdentity::FromType,
                     Fields::Exprs(fields) => FieldIdentity::Exprs(fields.as_ptr(), fields.len()),
                     Fields::Values(fields) => FieldIdentity::Values(fields.as_ptr(), fields.len()),
                 },
-            },
+            ),
         }
     }
 }
@@ -297,73 +287,44 @@ fn unify_set_pass(
         }
     }
 
-    let typed: Vec<Operand<'_>> = set.typed().collect();
-    if typed.is_empty() {
-        return Some(
-            if set
-                .args
-                .iter()
-                .any(|arg| matches!(arg, Arg::UntypedEmptyArray))
-            {
-                Type::Array(Arc::new(Type::Int64))
-            } else {
-                Type::Int64
-            },
-        );
+    let typed = set.typed();
+    if typed.clone().next().is_none() {
+        return Some(unify_untyped(&set.args));
     }
-    let dominant = set.dominant?;
-    let dominant_ty = dominant.type_of();
+    let dominant = set.dominant?.type_of();
+    if typed.clone().all(|o| dominant.equals(o.ty)) {
+        return Some(dominant);
+    }
 
-    let has_floating_point = typed
-        .iter()
-        .any(|o| matches!(o.ty, Type::Float32 | Type::Float64));
-    let has_numeric = typed.iter().any(|o| *o.ty == Type::Numeric);
-    let has_bignumeric = typed.iter().any(|o| *o.ty == Type::BigNumeric);
-    let allowed = |candidate: &Type| match candidate {
-        Type::Float64 => has_floating_point,
-        Type::Numeric => has_numeric,
-        Type::BigNumeric => has_bignumeric,
-        _ => true,
+    let by_value = |o: Operand<'_>| {
+        o.is_literal() || treat_parameters_as_literals && o.source == ValueSource::Parameter
     };
+    let Some(first) = typed.clone().find(|o| !by_value(*o)) else {
+        let types = std::iter::once(&dominant).chain(typed.map(|o| o.ty));
+        return unify_set_pass(&ArgSet::of_plain(types), treat_parameters_as_literals, memo);
+    };
+    let is_float = |ty: &Type| matches!(ty, Type::Float32 | Type::Float64);
+    std::iter::once(first.ty)
+        .chain(supertypes(first.ty))
+        .find(|&candidate| {
+            let offered = match candidate {
+                Type::Float64 => typed.clone().any(|o| is_float(o.ty)),
+                Type::Numeric | Type::BigNumeric => typed.clone().any(|o| o.ty == candidate),
+                _ => true,
+            };
+            offered
+                && typed.clone().all(|o| {
+                    coerces_implicitly(o.ty, candidate)
+                        || by_value(o) && coerces_by_value(o, candidate)
+                })
+        })
+        .cloned()
+}
 
-    if typed.iter().all(|o| dominant_ty.equals(o.ty)) {
-        return Some(dominant_ty);
-    }
-
-    let (by_value, non_literals): (Vec<Operand<'_>>, Vec<Operand<'_>>) = typed
-        .iter()
-        .partition(|o| o.by_value(treat_parameters_as_literals));
-
-    if non_literals.is_empty() {
-        let mut types: Vec<&Type> = Vec::with_capacity(typed.len() + 1);
-        types.push(&dominant_ty);
-        types.extend(typed.iter().map(|o| o.ty));
-        return unify_set_pass(
-            &ArgSet::of_plain(&types),
-            treat_parameters_as_literals,
-            memo,
-        );
-    }
-
-    let first = non_literals[0].ty;
-    let mut candidates: Vec<_> = std::iter::once(first).chain(supertypes(first)).collect();
-    for o in &non_literals[1..] {
-        if candidates.is_empty() {
-            break;
-        }
-        candidates.retain(|c| *c == o.ty || supertypes(o.ty).contains(c));
-    }
-    stable_sort::sort_by_key(&mut candidates, |ty| specificity(ty));
-
-    for &candidate in &candidates {
-        if !allowed(candidate) {
-            continue;
-        }
-        if by_value.iter().all(|o| admits_by_value(*o, candidate)) {
-            return Some(candidate.clone());
-        }
-    }
-    None
+fn unify_untyped(args: &[Arg<'_>]) -> Type {
+    args.iter()
+        .find(|arg| matches!(arg, Arg::Untyped(Untyped::EmptyArray)))
+        .map_or(Type::Int64, |array| array.type_of())
 }
 
 #[cfg(test)]
@@ -429,8 +390,8 @@ fn common_graph_supertype(set: &ArgSet<'_>) -> Option<Type> {
     let mut accumulated = set.dominant?.type_of();
     for arg in &set.args {
         match arg {
-            Arg::UntypedNull => continue,
-            Arg::UntypedEmptyArray => return None,
+            Arg::Untyped(Untyped::EmptyArray) => return None,
+            Arg::Untyped(_) => continue,
             Arg::Typed(operand) => {
                 accumulated = match (&accumulated, operand.ty) {
                     (Type::GraphElement(a), Type::GraphElement(b)) => {
@@ -521,7 +482,7 @@ fn composite_supertype(a: &Type, b: &Type, memo: &mut Unification) -> Option<Typ
     match (a, b) {
         (Type::Array(_), Type::Array(_)) => array_supertype(a, b, memo),
         (Type::Struct(_), Type::Struct(_)) => {
-            common_struct_supertype_impl(&ArgSet::of_plain(&[a, b]), memo)
+            common_struct_supertype_impl(&ArgSet::of_plain([a, b]), memo)
         }
         _ => None,
     }
@@ -542,7 +503,7 @@ pub(in crate::analyzer) fn set_operation_column_supertype(
     op_type: r::SetOperationType,
     at: Span,
 ) -> Result<Type> {
-    let Some(unified) = unify_operands(args) else {
+    let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e))) else {
         return Err(Error::no_common_supertype(
             Some(at),
             format!(
@@ -579,25 +540,23 @@ fn reject_set_operation_column_without_grouping(
     }
 }
 
-pub(in crate::analyzer) fn unify_operands(operands: &[&r::Expr]) -> Option<Type> {
-    let mut set = ArgSet::default();
-    for e in operands {
-        set.insert(Arg::of(e), false);
+/// The type `args` have in common; `INT64` when there are none.
+pub(in crate::analyzer) fn unify_args<'a>(
+    args: impl Iterator<Item = Arg<'a>> + Clone,
+) -> Option<Type> {
+    let mut typed = args.clone().filter_map(Arg::typed);
+    if let Some(first) = typed.next()
+        && first.ty.is_simple_type()
+        && typed.all(|o| o.ty == first.ty)
+    {
+        return Some(first.ty.clone());
     }
-    unified(&set)
-}
-
-pub(in crate::analyzer) fn unify_arguments(typed: &[Operand<'_>]) -> Option<Type> {
     let mut set = ArgSet::default();
-    for o in typed {
-        set.insert(Arg::Typed(*o), false);
+    for arg in args {
+        set.insert(arg, false);
     }
-    unified(&set)
-}
-
-fn unified(set: &ArgSet<'_>) -> Option<Type> {
     if set.args.is_empty() {
         return Some(Type::Int64);
     }
-    unify_set(set)
+    unify_set(&set)
 }
