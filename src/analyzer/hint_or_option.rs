@@ -249,12 +249,9 @@ pub(super) fn expected_type_failed_to_set(expected: &str, found: &str, option: &
 }
 
 pub(super) fn reject_unpositioned_option_names(
-    target: Option<OptionTarget>,
+    target: OptionTarget,
     entries: &[ast::OptionsEntry],
 ) -> Result<()> {
-    let Some(target) = target else {
-        return Ok(());
-    };
     for entry in entries {
         if ddl_option::lookup(target, &entry.name.name).is_some() {
             continue;

@@ -104,14 +104,10 @@ pub(crate) fn validate(
     }
     hints::statement_hint_on_a_ddl_job(stmt)?;
     body_variable::variable_in_a_stored_body(stmt)?;
-    entity::rejected_verb(stmt)?;
-    entity::rejected_modifier(stmt)?;
+    entity::generic_statement(stmt)?;
     namespace::rejected_statement(stmt)?;
-    option_constant_expression::entity_option_values(stmt)?;
     option_constant_expression::namespace_option_values(stmt)?;
     namespace::undrop_snapshot(stmt)?;
-    entity::single_action_alter(stmt)?;
-    entity::rejected_name(stmt)?;
     with_recursive::with_recursive_nesting_then_set_operation(
         stmt,
         checking,
@@ -615,6 +611,10 @@ fn bare_echoed_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<
 
 fn reject<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::product_restriction(None, message))
+}
+
+fn reject_if(message: Option<impl Into<String>>) -> Result<()> {
+    message.map_or(Ok(()), reject)
 }
 
 fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {

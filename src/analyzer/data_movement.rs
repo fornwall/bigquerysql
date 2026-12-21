@@ -66,7 +66,7 @@ impl Analyzer<'_> {
         stmt: &ast::ExportModelStatement,
     ) -> Result<r::Statement> {
         let entries = option_entries(stmt.options.as_ref());
-        reject_unpositioned_option_names(Some(OptionTarget::ExportModel), entries)?;
+        reject_unpositioned_option_names(OptionTarget::ExportModel, entries)?;
         reject_connection(Movement::ExportModel, stmt.with_connection.as_ref())?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::ExportModel))?;
@@ -96,7 +96,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         reject_connection(Movement::LoadData, stmt.with_connection.as_ref())?;
         let from_files = &stmt.from_files.options.entries;
-        reject_unpositioned_option_names(Some(OptionTarget::LoadDataFromFiles), from_files)?;
+        reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
         let from_files_option_list = from_files
             .iter()
             .map(|entry| self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles))

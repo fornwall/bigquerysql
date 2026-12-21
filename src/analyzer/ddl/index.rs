@@ -4,48 +4,25 @@ use crate::analyzer::hint_or_option::{option_entries, reject_unpositioned_option
 use crate::analyzer::scope::Scope;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::bigquery::DdlVerb;
 use crate::bigquery::index::{
-    CreateClause, KeyModifier, NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE,
-    VECTOR_INDEX_TYPE_IS_REQUIRED, VECTOR_OPTIONS_CANNOT_BE_EMPTY, create_clause_rejection,
-    repeated_column,
+    NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE, VECTOR_INDEX_TYPE_IS_REQUIRED,
+    VECTOR_OPTIONS_CANNOT_BE_EMPTY,
 };
-use crate::bigquery::{DdlVerb, VerbRejection};
-use crate::error::{Error, Result, Span};
+
+use crate::error::{Error, Result};
 use crate::resolved as r;
-
-fn reject_index_verb(kind: ast::IndexType, verb: DdlVerb, span: Span) -> Result<()> {
-    match kind.verb_rejection(verb) {
-        Some(VerbRejection::Positioned(message)) => {
-            Err(Error::product_restriction(Some(span), message))
-        }
-        Some(VerbRejection::Unpositioned(message)) => {
-            Err(Error::product_restriction(None, message))
-        }
-        None => Ok(()),
-    }
-}
-
-fn resolved_kind(kind: ast::IndexType) -> r::IndexType {
-    kind.resolves_to().unwrap_or_else(|| {
-        unreachable!("`reject_index_verb` rejected every kind that does not resolve")
-    })
-}
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_create_index(
         &mut self,
         stmt: &ast::CreateIndexStatement,
     ) -> Result<r::Statement> {
-        let kind = stmt.index_type;
-        reject_index_verb(kind, DdlVerb::Create, stmt.span)?;
-        for (clause, is_present) in [
-            (CreateClause::OrReplace, stmt.is_or_replace),
-            (CreateClause::Unique, stmt.is_unique),
-            (CreateClause::Storing, stmt.storing.is_some()),
-        ] {
-            if is_present && let Some(message) = create_clause_rejection(kind, clause) {
-                return Err(Error::product_restriction(Some(stmt.span), message));
-            }
+        let kind = stmt
+            .index_type
+            .check_statement(DdlVerb::Create, stmt.span)?;
+        if let Some(message) = kind.unsupported_create_clause(stmt) {
+            return Err(Error::product_restriction(Some(stmt.span), message));
         }
         let create_mode = create_mode(
             stmt.span,
@@ -55,7 +32,7 @@ impl Analyzer<'_> {
         )?;
         reject_unsupported_index_clause(kind, stmt)?;
 
-        let options_come_first = kind.options_precede_the_catalog();
+        let options_come_first = kind == r::IndexType::Vector;
         let mut option_list = if options_come_first {
             self.resolve_created_index_options(kind, stmt.options.as_ref())?
         } else {
@@ -94,7 +71,7 @@ impl Analyzer<'_> {
             create_mode,
             table_name_path: identifier_vector(&stmt.target),
             table_scan,
-            index_type: resolved_kind(kind),
+            index_type: kind,
             index_all_columns,
             index_item_list,
             storing_expression_list,
@@ -104,19 +81,19 @@ impl Analyzer<'_> {
 
     fn resolve_created_index_options(
         &mut self,
-        kind: ast::IndexType,
+        kind: r::IndexType,
         options: Option<&ast::OptionsList>,
     ) -> Result<Vec<r::ResolvedOption>> {
         let entries = option_entries(options);
-        if kind.options_precede_the_catalog() && entries.is_empty() {
+        if kind == r::IndexType::Vector && entries.is_empty() {
             return Err(Error::product_restriction(
                 None,
                 VECTOR_OPTIONS_CANNOT_BE_EMPTY,
             ));
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
-        let resolved = self.resolve_options_list(options, kind.option_target())?;
-        if kind.options_precede_the_catalog()
+        let resolved = self.resolve_options_list(options, Some(kind.option_target()))?;
+        if kind == r::IndexType::Vector
             && !resolved
                 .iter()
                 .any(|option| option.name.eq_ignore_case(VECTOR_INDEX_TYPE))
@@ -131,7 +108,7 @@ impl Analyzer<'_> {
 
     fn resolve_index_items(
         &mut self,
-        kind: ast::IndexType,
+        kind: r::IndexType,
         items: &ast::IndexItemList,
         index_name: &str,
         scope: &Scope,
@@ -139,11 +116,11 @@ impl Analyzer<'_> {
         let ordering = match &items.items {
             ast::IndexItems::Ordering(ordering) => ordering,
             ast::IndexItems::AllColumns(column_options) => {
-                if !kind.indexes_all_columns() {
+                if kind != r::IndexType::Search {
                     return Err(Error::unsupported(format!(
                         "ALL COLUMNS in CREATE {} (GoogleSQL rejects it as `'ALL COLUMNS' is not a \
                          supported index key expression`; BigQuery's response is not known)",
-                        kind.written()
+                        kind.sql()
                     )));
                 }
                 if column_options.is_some() {
@@ -158,14 +135,14 @@ impl Analyzer<'_> {
                 return Err(Error::unsupported(format!(
                     "AUTO COLUMNS in CREATE {} (GoogleSQL accepts it on an AI index only, and \
                      CREATE AI INDEX is not supported)",
-                    kind.written()
+                    kind.sql()
                 )));
             }
         };
-        if kind.indexes_exactly_one_column() && ordering.len() != 1 {
+        if kind == r::IndexType::Vector && ordering.len() != 1 {
             return Err(Error::product_restriction(
                 Some(items.span),
-                kind.one_column_only(),
+                " One and only one column is required to be indexed when creating vector index",
             ));
         }
         let mut resolved: Vec<r::IndexItem> = Vec::with_capacity(ordering.len());
@@ -183,7 +160,7 @@ impl Analyzer<'_> {
                     "a CREATE {} key that names something other than a column of the indexed \
                      table, such as a field of one (GoogleSQL indexes it as a computed column; \
                      BigQuery's response is not known)",
-                    kind.written()
+                    kind.sql()
                 )));
             };
             if resolved.iter().any(|earlier| match &earlier.column_ref {
@@ -192,7 +169,10 @@ impl Analyzer<'_> {
             }) {
                 return Err(Error::duplicate_name(
                     Some(item.span),
-                    repeated_column(index_name, &column.name),
+                    format!(
+                        "Column {} found multiple times in {index_name}",
+                        column.name
+                    ),
                 ));
             }
             resolved.push(r::IndexItem { column_ref });
@@ -204,13 +184,9 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::AlterIndexStatement,
     ) -> Result<r::Statement> {
-        let kind = stmt.index_type;
-        reject_index_verb(kind, DdlVerb::Alter, stmt.span)?;
+        let kind = stmt.index_type.check_statement(DdlVerb::Alter, stmt.span)?;
         let Some(table_name) = &stmt.table_name else {
-            return Err(Error::product_restriction(
-                None,
-                kind.missing_on_clause(DdlVerb::Alter),
-            ));
+            return Err(kind.missing_on_clause(DdlVerb::Alter));
         };
         let actions = &stmt.actions.actions;
         for action in actions {
@@ -218,12 +194,13 @@ impl Analyzer<'_> {
         }
 
         let mut option_lists = Vec::new();
-        if kind.options_precede_the_catalog() {
+        if kind == r::IndexType::Vector {
             for action in actions {
                 if let ast::AlterAction::SetOptions { options, .. } = action {
                     reject_unpositioned_option_names(kind.option_target(), &options.entries)?;
-                    option_lists
-                        .push(self.resolve_options_list(Some(options), kind.option_target())?);
+                    option_lists.push(
+                        self.resolve_options_list(Some(options), Some(kind.option_target()))?,
+                    );
                 }
             }
         }
@@ -246,7 +223,7 @@ impl Analyzer<'_> {
                         "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an \
                          ALTER, so its response to this action is not known)",
                         crate::analyzer::alter::action_name(other),
-                        kind.written()
+                        kind.sql()
                     )));
                 }
             });
@@ -255,7 +232,7 @@ impl Analyzer<'_> {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             table_name_path: identifier_vector(table_name),
-            index_type: resolved_kind(kind),
+            index_type: kind,
             table_scan: Some(table_scan),
             alter_action_list,
             is_if_exists: stmt.is_if_exists,
@@ -267,18 +244,17 @@ impl Analyzer<'_> {
         stmt: &ast::DropObjectStatement,
         index_type: ast::IndexType,
     ) -> Result<r::Statement> {
-        let kind = index_type;
-        reject_index_verb(kind, DdlVerb::Drop, stmt.span)?;
+        let kind = index_type.check_statement(DdlVerb::Drop, stmt.span)?;
         let Some(target) = &stmt.target else {
-            return Err(Error::product_restriction(
-                None,
-                kind.missing_on_clause(DdlVerb::Drop),
-            ));
+            return Err(kind.missing_on_clause(DdlVerb::Drop));
         };
         let [name] = &stmt.name.names[..] else {
             return Err(Error::invalid_clause(
                 Some(stmt.name.span),
-                kind.dropped_index_is_not_a_path(),
+                format!(
+                    "The DROP {} statement requires an index name, not a path",
+                    kind.sql()
+                ),
             ));
         };
         Ok(r::Statement::DropIndex(r::DropIndexStmt {
@@ -286,62 +262,59 @@ impl Analyzer<'_> {
             is_if_exists: stmt.is_if_exists,
             name: name.name.clone(),
             table_name_path: identifier_vector(target),
-            index_type: resolved_kind(kind),
+            index_type: kind,
         }))
     }
 }
 
 fn reject_unsupported_index_clause(
-    kind: ast::IndexType,
+    kind: r::IndexType,
     stmt: &ast::CreateIndexStatement,
 ) -> Result<()> {
     if stmt.unnest.is_some() {
         return Err(Error::unsupported(format!(
             "the UNNEST clause of CREATE {} (BigQuery's response to it is not known)",
-            kind.written()
+            kind.sql()
         )));
     }
     if stmt.with_connection.is_some() {
         return Err(Error::unsupported(format!(
             "the WITH CONNECTION clause of CREATE {} (GoogleSQL accepts it on an AI index \
              only, and BigQuery's response to it on a search or vector index is not known)",
-            kind.written()
+            kind.sql()
         )));
     }
     if let Some(partition_by) = &stmt.partition_by {
         return Err(match kind {
-            ast::IndexType::Search => Error::product_restriction(
+            r::IndexType::Search => Error::product_restriction(
                 Some(partition_by.span),
-                format!(
-                    "PARTITION BY is not supported for CREATE {}.",
-                    kind.written()
-                ),
+                format!("PARTITION BY is not supported for CREATE {}.", kind.sql()),
             ),
-            ast::IndexType::Vector => Error::unsupported(
+            r::IndexType::Vector => Error::unsupported(
                 "the PARTITION BY clause of CREATE VECTOR INDEX (BigQuery rejects it as \
                  `Partition by clause is not supported for IVF index type.`, a sentence that \
                  names the index type, and only IVF has been tested)",
             ),
-            ast::IndexType::Default | ast::IndexType::Ai => {
-                unreachable!("`reject_index_verb` rejected every kind that does not resolve")
-            }
         });
     }
     Ok(())
 }
 
-fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpression) -> Result<()> {
+fn reject_index_item_modifier(kind: r::IndexType, item: &ast::OrderingExpression) -> Result<()> {
     for (modifier, is_present) in [
         (
-            KeyModifier::Direction,
+            "ASC or DESC",
             item.direction != ast::OrderingDirection::Unspecified,
         ),
-        (KeyModifier::NullOrder, item.null_order.is_some()),
+        ("NULL order", item.null_order.is_some()),
     ] {
         if is_present {
             return Err(Error::product_restriction(
                 Some(item.expr.span()),
-                kind.key_expression_modifier(modifier),
+                format!(
+                    "Key expression with {modifier} option for CREATE {} is not allowed",
+                    kind.sql()
+                ),
             ));
         }
     }
@@ -354,7 +327,7 @@ fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpressi
                 "{clause} on a CREATE {} key expression (BigQuery checks a key \
                  expression's own OPTIONS list against a separate set of option names, which \
                  is not known)",
-                kind.written()
+                kind.sql()
             )));
         }
     }
@@ -362,7 +335,7 @@ fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpressi
 }
 
 fn reject_unsupported_alter_index_action(
-    kind: ast::IndexType,
+    kind: r::IndexType,
     action: &ast::AlterAction,
 ) -> Result<()> {
     match action {
@@ -370,7 +343,7 @@ fn reject_unsupported_alter_index_action(
         | ast::AlterAction::SetCollate { .. }
         | ast::AlterAction::SetAs { .. } => Err(Error::product_restriction(
             Some(action.span()),
-            kind.alter_action_rejection(&crate::analyzer::alter::action_name(action)),
+            kind.unsupported_alter_action(&crate::analyzer::alter::action_name(action)),
         )),
         _ => Ok(()),
     }

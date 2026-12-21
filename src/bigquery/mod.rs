@@ -30,7 +30,6 @@ pub(crate) mod unicode;
 pub(crate) mod with_recursive;
 
 use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
-use std::borrow::Cow;
 
 /// Whether BigQuery reserves `lower`, a lower-case keyword that GoogleSQL leaves to
 /// each product to reserve: BigQuery reserves `GRAPH_TABLE`, `MATCH_RECOGNIZE` and
@@ -92,16 +91,8 @@ pub(crate) enum DdlVerb {
     Drop,
 }
 
-/// How BigQuery rejects a DDL verb on an object type: with the statement's position, or
-/// without one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum VerbRejection {
-    Positioned(Cow<'static, str>),
-    Unpositioned(Cow<'static, str>),
-}
-
 impl DdlVerb {
-    pub(crate) const fn written(self) -> &'static str {
+    pub(crate) const fn sql(self) -> &'static str {
         match self {
             DdlVerb::Create => "CREATE",
             DdlVerb::Alter => "ALTER",
@@ -112,7 +103,7 @@ impl DdlVerb {
 
 /// The object types BigQuery accepts in the generic `CREATE`, `ALTER` and `DROP`
 /// statements, such as `RESERVATION`, as written in SQL.
-pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::Entity::WRITTEN;
+pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::ENTITY_TYPES;
 
 /// The nested object types BigQuery accepts in the `ADD`, `ALTER` and `DROP` actions
 /// of an `ALTER` statement on a generic object.

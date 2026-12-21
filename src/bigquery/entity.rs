@@ -1,25 +1,40 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::statement_type::StatementType;
-use crate::bigquery::{DdlVerb, VerbRejection, name_parts};
-use std::borrow::Cow;
+use crate::bigquery::{DdlVerb, name_parts};
+use crate::error::{Error, Result, Span};
+use crate::resolved::CreateMode;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Entity {
-    Assignment,
-    BiCapacity,
-    Capacity,
-    DataPolicy,
-    Explore,
-    Organization,
-    Project,
-    Reservation,
-    ReservationGroup,
+/// An object type of the generic `CREATE`, `ALTER` and `DROP` statements.
+#[derive(Debug)]
+pub(crate) struct Entity {
+    pub(crate) sql: &'static str,
+    create: Support,
+    alter: Support,
+    drop: Support,
+    allows_or_replace: bool,
+    allows_if_not_exists: bool,
+    alter_if_exists: IfExists,
+    pub(crate) alter_actions: AlterActions,
+    name: NameFormat,
+    /// The statement whose option values must be constant, and what its error calls the list.
+    pub(crate) constant_options: Option<(DdlVerb, &'static str)>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Guard {
-    Accepted,
-    IsNotSupported,
+/// What BigQuery does with one statement on an entity type.
+#[derive(Debug, Clone, Copy)]
+enum Support {
+    Supported(StatementType),
+    /// Unsupported, reported at the statement.
+    Unsupported,
+    /// Unsupported, reported without a position once the statement resolves.
+    UnsupportedOnceResolved,
+    UnsupportedExploreDdl,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum IfExists {
+    Allowed,
+    NotSupported,
     DoesNotSupport,
 }
 
@@ -29,356 +44,263 @@ pub(crate) enum AlterActions {
     SetOptionsOrSetAs,
     ExactlyOneSetOptions,
     OnlySetAs,
-    OwnGrammar,
+    /// The one `SET OPTIONS` of `ALTER DATA_POLICY`, which has a grammar of its own.
+    DataPolicy,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NameShape {
-    Region {
-        display: &'static str,
-        shape: &'static str,
-        trailing_ids: usize,
+#[derive(Debug, Clone, Copy)]
+enum NameFormat {
+    /// `[<project_id>.]region-<location>.` and then these ids; an id without angle brackets
+    /// is literal.
+    InRegion {
+        noun: &'static str,
+        ids: &'static str,
     },
-    BiCapacity,
-    ProjectId,
-    OmittedEntirely,
-    Unknown,
+    Omitted,
+    Unchecked,
 }
 
-const RESERVATION_SHAPE: &str = "[<project_id>.]region-<location>.<reservation_id>";
-const CAPACITY_SHAPE: &str = "[<project_id>.]region-<location>.<capacity_commitment_id>";
-const ASSIGNMENT_SHAPE: &str = "[<project_id>.]region-<location>.<reservation_id>.<assignment_id>";
-const RESERVATION_GROUP_SHAPE: &str = "[<project_id>.]region-<location>.<reservation_group_id>";
-const DATA_POLICY_SHAPE: &str = "[<project_id>.]region-<location>.<data_policy_id>";
-const BI_CAPACITY_SHAPE: &str = "[<project_id>.]region-<location>.default";
+use Support::{Supported, Unsupported, UnsupportedExploreDdl, UnsupportedOnceResolved};
 
-const LOCATION_MUST_BE_A_REGION: &str = "Location must be in the format: region-<region_name>.";
-const BI_CAPACITY_PATH_SHAPE: &str =
+/// An entity type all three statements support, with the most common restrictions.
+const RESERVATION: Entity = Entity {
+    sql: "RESERVATION",
+    create: Supported(StatementType::CreateReservation),
+    alter: Supported(StatementType::AlterReservation),
+    drop: Supported(StatementType::DropReservation),
+    allows_or_replace: false,
+    allows_if_not_exists: true,
+    alter_if_exists: IfExists::NotSupported,
+    alter_actions: AlterActions::OnlySetOptions,
+    name: NameFormat::InRegion {
+        noun: "Reservation",
+        ids: "<reservation_id>",
+    },
+    constant_options: Some((DdlVerb::Create, "Create Reservation")),
+};
+
+/// An entity that always exists, so that only `ALTER` supports it.
+const PROJECT: Entity = Entity {
+    sql: "PROJECT",
+    create: Unsupported,
+    alter: Supported(StatementType::AlterProject),
+    drop: Unsupported,
+    alter_if_exists: IfExists::DoesNotSupport,
+    alter_actions: AlterActions::ExactlyOneSetOptions,
+    name: NameFormat::Unchecked,
+    constant_options: Some((DdlVerb::Alter, "project")),
+    ..RESERVATION
+};
+
+static ENTITIES: [Entity; 9] = [
+    Entity {
+        sql: "ASSIGNMENT",
+        create: Supported(StatementType::CreateAssignment),
+        alter: UnsupportedOnceResolved,
+        drop: Supported(StatementType::DropAssignment),
+        allows_if_not_exists: false,
+        name: NameFormat::InRegion {
+            noun: "Assignment",
+            ids: "<reservation_id>.<assignment_id>",
+        },
+        constant_options: None,
+        ..RESERVATION
+    },
+    Entity {
+        sql: "BI_CAPACITY",
+        alter: Supported(StatementType::AlterBiCapacity),
+        alter_actions: AlterActions::SetOptionsOrSetAs,
+        name: NameFormat::InRegion {
+            noun: "BI_CAPACITY",
+            ids: BI_CAPACITY_ID,
+        },
+        constant_options: None,
+        ..PROJECT
+    },
+    Entity {
+        sql: "CAPACITY",
+        create: Supported(StatementType::CreateCapacity),
+        alter: Supported(StatementType::AlterCapacity),
+        drop: Supported(StatementType::DropCapacity),
+        allows_if_not_exists: false,
+        name: NameFormat::InRegion {
+            noun: "CapacityCommitment",
+            ids: "<capacity_commitment_id>",
+        },
+        constant_options: None,
+        ..RESERVATION
+    },
+    Entity {
+        sql: "DATA_POLICY",
+        create: Supported(StatementType::CreateDataPolicy),
+        alter: Supported(StatementType::AlterDataPolicy),
+        drop: Supported(StatementType::DropDataPolicy),
+        allows_or_replace: true,
+        alter_if_exists: IfExists::Allowed,
+        alter_actions: AlterActions::DataPolicy,
+        name: NameFormat::InRegion {
+            noun: "Data policy",
+            ids: "<data_policy_id>",
+        },
+        constant_options: None,
+        ..RESERVATION
+    },
+    Entity {
+        sql: "EXPLORE",
+        create: UnsupportedExploreDdl,
+        alter: Unsupported,
+        drop: UnsupportedExploreDdl,
+        alter_actions: AlterActions::OnlySetAs,
+        name: NameFormat::Unchecked,
+        constant_options: None,
+        ..RESERVATION
+    },
+    Entity {
+        sql: "ORGANIZATION",
+        alter: Supported(StatementType::AlterOrganization),
+        name: NameFormat::Omitted,
+        constant_options: None,
+        ..PROJECT
+    },
+    PROJECT,
+    RESERVATION,
+    Entity {
+        sql: "RESERVATION_GROUP",
+        create: Supported(StatementType::CreateReservationGroup),
+        alter: Supported(StatementType::AlterReservationGroup),
+        drop: Supported(StatementType::DropReservationGroup),
+        name: NameFormat::InRegion {
+            noun: "Reservation Group",
+            ids: "<reservation_group_id>",
+        },
+        constant_options: None,
+        ..RESERVATION
+    },
+];
+
+/// The name of every entity type.
+pub(crate) static ENTITY_TYPES: [&str; ENTITIES.len()] = {
+    let mut names = [""; ENTITIES.len()];
+    let mut index = 0;
+    while index < names.len() {
+        names[index] = ENTITIES[index].sql;
+        index += 1;
+    }
+    names
+};
+
+const BI_CAPACITY_ID: &str = "default";
+const INVALID_LOCATION: &str = "Location must be in the format: region-<region_name>.";
+const INVALID_BI_CAPACITY_PATH: &str =
     "BI_CAPACITY path must be in the format: <project_id>.<location_id>.default";
-const EXPLORE_DDL_IS_NOT_SUPPORTED: &str = "EXPLORE DDL is not supported";
-const ORGANIZATION_TAKES_NO_PATH: &str = "It is illegal to specify an organization in the path expression of an ALTER ORGANIZATION \
+const ORGANIZATION_WITH_A_PATH: &str = "It is illegal to specify an organization in the path expression of an ALTER ORGANIZATION \
      statement. ALTER ORGANIZATION statements can only be executed against the organization the \
      current project resides in. This is accomplished by omitting the path expression from the \
      ALTER ORGANIZATION statement.";
 
-const REGION_PREFIX: &str = "region-";
-const BI_CAPACITY_ID: &str = "default";
-
 impl Entity {
-    pub(crate) const ALL: &'static [Entity] = &[
-        Entity::Assignment,
-        Entity::BiCapacity,
-        Entity::Capacity,
-        Entity::DataPolicy,
-        Entity::Explore,
-        Entity::Organization,
-        Entity::Project,
-        Entity::Reservation,
-        Entity::ReservationGroup,
-    ];
-
-    pub(crate) const WRITTEN: [&'static str; Entity::ALL.len()] = {
-        let mut written = [""; Entity::ALL.len()];
-        let mut index = 0;
-        while index < written.len() {
-            written[index] = Entity::ALL[index].written();
-            index += 1;
-        }
-        written
-    };
-
-    pub(crate) fn of(written: &str) -> Option<Entity> {
-        Entity::ALL
+    pub(crate) fn of(name: &str) -> Option<&'static Entity> {
+        ENTITIES
             .iter()
-            .copied()
-            .find(|entity| written.eq_ignore_case(entity.written()))
+            .find(|entity| name.eq_ignore_case(entity.sql))
     }
 
-    pub(crate) const fn written(self) -> &'static str {
-        match self {
-            Entity::Assignment => "ASSIGNMENT",
-            Entity::BiCapacity => "BI_CAPACITY",
-            Entity::Capacity => "CAPACITY",
-            Entity::DataPolicy => "DATA_POLICY",
-            Entity::Explore => "EXPLORE",
-            Entity::Organization => "ORGANIZATION",
-            Entity::Project => "PROJECT",
-            Entity::Reservation => "RESERVATION",
-            Entity::ReservationGroup => "RESERVATION_GROUP",
+    const fn support(&self, verb: DdlVerb) -> Support {
+        match verb {
+            DdlVerb::Create => self.create,
+            DdlVerb::Alter => self.alter,
+            DdlVerb::Drop => self.drop,
         }
     }
 
-    pub(crate) const fn statement_type(self, verb: DdlVerb) -> Option<StatementType> {
-        match (self, verb) {
-            (Entity::Assignment, DdlVerb::Create) => Some(StatementType::CreateAssignment),
-            (Entity::Assignment, DdlVerb::Drop) => Some(StatementType::DropAssignment),
-            (Entity::BiCapacity, DdlVerb::Alter) => Some(StatementType::AlterBiCapacity),
-            (Entity::Capacity, DdlVerb::Create) => Some(StatementType::CreateCapacity),
-            (Entity::Capacity, DdlVerb::Alter) => Some(StatementType::AlterCapacity),
-            (Entity::Capacity, DdlVerb::Drop) => Some(StatementType::DropCapacity),
-            (Entity::DataPolicy, DdlVerb::Create) => Some(StatementType::CreateDataPolicy),
-            (Entity::DataPolicy, DdlVerb::Alter) => Some(StatementType::AlterDataPolicy),
-            (Entity::DataPolicy, DdlVerb::Drop) => Some(StatementType::DropDataPolicy),
-            (Entity::Organization, DdlVerb::Alter) => Some(StatementType::AlterOrganization),
-            (Entity::Project, DdlVerb::Alter) => Some(StatementType::AlterProject),
-            (Entity::Reservation, DdlVerb::Create) => Some(StatementType::CreateReservation),
-            (Entity::Reservation, DdlVerb::Alter) => Some(StatementType::AlterReservation),
-            (Entity::Reservation, DdlVerb::Drop) => Some(StatementType::DropReservation),
-            (Entity::ReservationGroup, DdlVerb::Create) => {
-                Some(StatementType::CreateReservationGroup)
-            }
-            (Entity::ReservationGroup, DdlVerb::Alter) => {
-                Some(StatementType::AlterReservationGroup)
-            }
-            (Entity::ReservationGroup, DdlVerb::Drop) => Some(StatementType::DropReservationGroup),
-            (Entity::Assignment, DdlVerb::Alter)
-            | (
-                Entity::BiCapacity | Entity::Organization | Entity::Project,
-                DdlVerb::Create | DdlVerb::Drop,
-            )
-            | (Entity::Explore, _) => None,
+    pub(crate) const fn statement_type(&self, verb: DdlVerb) -> Option<StatementType> {
+        match self.support(verb) {
+            Supported(statement_type) => Some(statement_type),
+            Unsupported | UnsupportedOnceResolved | UnsupportedExploreDdl => None,
         }
     }
 
-    pub(crate) const fn feature_rejection(self, verb: DdlVerb) -> Option<&'static str> {
-        match (self, verb) {
-            (Entity::Explore, DdlVerb::Create | DdlVerb::Drop) => {
-                Some(EXPLORE_DDL_IS_NOT_SUPPORTED)
-            }
-            (Entity::Explore, DdlVerb::Alter)
-            | (
-                Entity::Assignment
-                | Entity::BiCapacity
-                | Entity::Capacity
-                | Entity::DataPolicy
-                | Entity::Organization
-                | Entity::Project
-                | Entity::Reservation
-                | Entity::ReservationGroup,
-                _,
-            ) => None,
+    pub(crate) fn check_statement(&self, verb: DdlVerb, span: Span) -> Result<()> {
+        match self.support(verb) {
+            Supported(_) | UnsupportedOnceResolved => Ok(()),
+            Unsupported => Err(Error::product_restriction(
+                Some(span),
+                self.unsupported_statement(verb),
+            )),
+            UnsupportedExploreDdl => Err(Error::product_restriction(
+                None,
+                "EXPLORE DDL is not supported",
+            )),
         }
     }
 
-    pub(crate) fn verb_rejection(self, verb: DdlVerb) -> Option<VerbRejection> {
-        let rejection: fn(Cow<'static, str>) -> VerbRejection = match (self, verb) {
-            (Entity::Assignment, DdlVerb::Alter) => VerbRejection::Unpositioned,
-            (Entity::Explore, DdlVerb::Alter)
-            | (
-                Entity::BiCapacity | Entity::Organization | Entity::Project,
-                DdlVerb::Create | DdlVerb::Drop,
-            ) => VerbRejection::Positioned,
-            _ => return None,
+    pub(crate) fn error_once_resolved(&self, verb: DdlVerb) -> Option<String> {
+        matches!(self.support(verb), UnsupportedOnceResolved)
+            .then(|| self.unsupported_statement(verb))
+    }
+
+    fn unsupported_statement(&self, verb: DdlVerb) -> String {
+        format!("{} {} is not supported", verb.sql(), self.sql)
+    }
+
+    /// Whether `CREATE` and `ALTER` have a grammar of their own, which takes no `TEMP`.
+    pub(crate) fn has_own_grammar(&self) -> bool {
+        self.alter_actions == AlterActions::DataPolicy
+    }
+
+    /// Whether `ALTER` must name the entity; the current project and organization go unnamed.
+    pub(crate) fn alter_requires_a_name(&self) -> bool {
+        self.alter_actions != AlterActions::ExactlyOneSetOptions
+    }
+
+    pub(crate) fn create_mode_error(&self, mode: CreateMode) -> Option<String> {
+        let entity = self.sql;
+        match mode {
+            CreateMode::CreateOrReplace if !self.allows_or_replace => {
+                Some(format!("CREATE OR REPLACE {entity} is not supported"))
+            }
+            CreateMode::CreateIfNotExists if !self.allows_if_not_exists => {
+                Some(format!("CREATE {entity} IF NOT EXISTS is not supported"))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn alter_if_exists_error(&self) -> Option<String> {
+        match self.alter_if_exists {
+            IfExists::Allowed => None,
+            IfExists::NotSupported => {
+                Some(format!("ALTER {} IF EXISTS is not supported", self.sql))
+            }
+            IfExists::DoesNotSupport => {
+                Some(format!("ALTER {} does not support IF EXISTS", self.sql))
+            }
+        }
+    }
+
+    pub(crate) fn name_error(&self, name_path: &[String]) -> Option<String> {
+        let name_path = name_parts(name_path);
+        let (noun, ids) = match self.name {
+            NameFormat::InRegion { noun, ids } => (noun, ids),
+            NameFormat::Omitted => {
+                return (!name_path.is_empty()).then(|| ORGANIZATION_WITH_A_PATH.to_string());
+            }
+            NameFormat::Unchecked => return None,
         };
-        Some(rejection(Cow::Owned(format!(
-            "{} {} is not supported",
-            verb.written(),
-            self.written()
-        ))))
-    }
-
-    pub(crate) const fn option_evaluation_noun(self, verb: DdlVerb) -> Option<&'static str> {
-        match (self, verb) {
-            (Entity::Project, DdlVerb::Alter) => Some("project"),
-            (Entity::Reservation, DdlVerb::Create) => Some("Create Reservation"),
-            (Entity::Project, DdlVerb::Create | DdlVerb::Drop)
-            | (Entity::Reservation, DdlVerb::Alter | DdlVerb::Drop)
-            | (
-                Entity::Assignment
-                | Entity::BiCapacity
-                | Entity::Capacity
-                | Entity::DataPolicy
-                | Entity::Explore
-                | Entity::Organization
-                | Entity::ReservationGroup,
-                _,
-            ) => None,
+        let invalid_name =
+            || format!("{noun} name must be in the format: [<project_id>.]region-<location>.{ids}");
+        let Some(location) = name_path.len().checked_sub(ids.split('.').count() + 1) else {
+            return Some(invalid_name());
+        };
+        if !name_path[location].starts_with("region-") {
+            return Some(if location == 0 {
+                invalid_name()
+            } else {
+                INVALID_LOCATION.to_string()
+            });
         }
-    }
-
-    const fn create_if_not_exists(self) -> Guard {
-        match self {
-            Entity::DataPolicy
-            | Entity::Reservation
-            | Entity::ReservationGroup
-            | Entity::BiCapacity
-            | Entity::Explore
-            | Entity::Organization
-            | Entity::Project => Guard::Accepted,
-            Entity::Assignment | Entity::Capacity => Guard::IsNotSupported,
-        }
-    }
-
-    const fn create_or_replace(self) -> Guard {
-        match self {
-            Entity::DataPolicy
-            | Entity::BiCapacity
-            | Entity::Explore
-            | Entity::Organization
-            | Entity::Project => Guard::Accepted,
-            Entity::Assignment
-            | Entity::Capacity
-            | Entity::Reservation
-            | Entity::ReservationGroup => Guard::IsNotSupported,
-        }
-    }
-
-    const fn alter_if_exists(self) -> Guard {
-        match self {
-            Entity::DataPolicy | Entity::Explore => Guard::Accepted,
-            Entity::Assignment
-            | Entity::Capacity
-            | Entity::Reservation
-            | Entity::ReservationGroup => Guard::IsNotSupported,
-            Entity::BiCapacity | Entity::Organization | Entity::Project => Guard::DoesNotSupport,
-        }
-    }
-
-    pub(crate) const fn alter_actions(self) -> AlterActions {
-        match self {
-            Entity::Assignment
-            | Entity::Capacity
-            | Entity::Reservation
-            | Entity::ReservationGroup => AlterActions::OnlySetOptions,
-            Entity::BiCapacity => AlterActions::SetOptionsOrSetAs,
-            Entity::Organization | Entity::Project => AlterActions::ExactlyOneSetOptions,
-            Entity::Explore => AlterActions::OnlySetAs,
-            Entity::DataPolicy => AlterActions::OwnGrammar,
-        }
-    }
-
-    pub(crate) const fn create_parses_a_scope(self) -> bool {
-        match self {
-            Entity::DataPolicy => false,
-            Entity::Assignment
-            | Entity::BiCapacity
-            | Entity::Capacity
-            | Entity::Explore
-            | Entity::Organization
-            | Entity::Project
-            | Entity::Reservation
-            | Entity::ReservationGroup => true,
-        }
-    }
-
-    pub(crate) const fn alter_requires_a_path(self) -> bool {
-        !matches!(self, Entity::Organization | Entity::Project)
-    }
-
-    const fn name_shape(self) -> NameShape {
-        match self {
-            Entity::Assignment => NameShape::Region {
-                display: "Assignment",
-                shape: ASSIGNMENT_SHAPE,
-                trailing_ids: 2,
-            },
-            Entity::Capacity => NameShape::Region {
-                display: "CapacityCommitment",
-                shape: CAPACITY_SHAPE,
-                trailing_ids: 1,
-            },
-            Entity::DataPolicy => NameShape::Region {
-                display: "Data policy",
-                shape: DATA_POLICY_SHAPE,
-                trailing_ids: 1,
-            },
-            Entity::Reservation => NameShape::Region {
-                display: "Reservation",
-                shape: RESERVATION_SHAPE,
-                trailing_ids: 1,
-            },
-            Entity::ReservationGroup => NameShape::Region {
-                display: "Reservation Group",
-                shape: RESERVATION_GROUP_SHAPE,
-                trailing_ids: 1,
-            },
-            Entity::BiCapacity => NameShape::BiCapacity,
-            Entity::Project => NameShape::ProjectId,
-            Entity::Organization => NameShape::OmittedEntirely,
-            Entity::Explore => NameShape::Unknown,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Modifier {
-    CreateOrReplace,
-    CreateIfNotExists,
-    AlterIfExists,
-}
-
-impl Modifier {
-    fn statement(self, entity: Entity) -> String {
-        let entity = entity.written();
-        match self {
-            Modifier::CreateOrReplace => format!("CREATE OR REPLACE {entity}"),
-            Modifier::CreateIfNotExists => format!("CREATE {entity} IF NOT EXISTS"),
-            Modifier::AlterIfExists => format!("ALTER {entity} IF EXISTS"),
-        }
-    }
-
-    const fn spelling(self) -> &'static str {
-        match self {
-            Modifier::CreateOrReplace => "OR REPLACE",
-            Modifier::CreateIfNotExists => "IF NOT EXISTS",
-            Modifier::AlterIfExists => "IF EXISTS",
-        }
-    }
-
-    const fn verb(self) -> DdlVerb {
-        match self {
-            Modifier::CreateOrReplace | Modifier::CreateIfNotExists => DdlVerb::Create,
-            Modifier::AlterIfExists => DdlVerb::Alter,
-        }
-    }
-}
-
-pub(crate) fn name_rejection(entity: Entity, name_path: &[String]) -> Option<String> {
-    let name_path = name_parts(name_path);
-    let (display, shape, trailing_ids) = match entity.name_shape() {
-        NameShape::Region {
-            display,
-            shape,
-            trailing_ids,
-        } => (display, shape, trailing_ids),
-        NameShape::BiCapacity => (entity.written(), BI_CAPACITY_SHAPE, 1),
-        NameShape::OmittedEntirely => {
-            return (!name_path.is_empty()).then(|| ORGANIZATION_TAKES_NO_PATH.to_string());
-        }
-        NameShape::ProjectId | NameShape::Unknown => return None,
-    };
-    let wants_the_whole_shape = || format!("{display} name must be in the format: {shape}");
-    let Some(location) = name_path.len().checked_sub(trailing_ids + 1) else {
-        return Some(wants_the_whole_shape());
-    };
-    if !name_path[location].starts_with(REGION_PREFIX) {
-        return Some(if location == 0 {
-            wants_the_whole_shape()
-        } else {
-            LOCATION_MUST_BE_A_REGION.to_string()
-        });
-    }
-    if entity == Entity::BiCapacity && name_path[name_path.len() - 1] != BI_CAPACITY_ID {
-        return Some(BI_CAPACITY_PATH_SHAPE.to_string());
-    }
-    None
-}
-
-pub(crate) fn modifier_rejection(entity: Entity, modifier: Modifier) -> Option<String> {
-    let guard = match modifier {
-        Modifier::CreateOrReplace => entity.create_or_replace(),
-        Modifier::CreateIfNotExists => entity.create_if_not_exists(),
-        Modifier::AlterIfExists => entity.alter_if_exists(),
-    };
-    match guard {
-        Guard::Accepted => None,
-        Guard::IsNotSupported => Some(format!("{} is not supported", modifier.statement(entity))),
-        Guard::DoesNotSupport => Some(format!(
-            "{} {} does not support {}",
-            modifier.verb().written(),
-            entity.written(),
-            modifier.spelling()
-        )),
+        (ids == BI_CAPACITY_ID && name_path.last() != Some(&BI_CAPACITY_ID))
+            .then(|| INVALID_BI_CAPACITY_PATH.to_string())
     }
 }
 
@@ -387,153 +309,103 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_verb_publishes_a_statement_type_exactly_when_nothing_rejects_it() {
-        for entity in Entity::ALL {
-            for verb in [DdlVerb::Create, DdlVerb::Alter, DdlVerb::Drop] {
-                let rejected = entity.verb_rejection(verb).is_some()
-                    || entity.feature_rejection(verb).is_some();
-                assert_eq!(
-                    entity.statement_type(verb).is_none(),
-                    rejected,
-                    "{} {} disagrees about whether it is offered",
-                    verb.written(),
-                    entity.written()
-                );
-            }
+    fn an_entity_type_is_found_in_any_case() {
+        assert_eq!(Entity::of("reSERVAtion").unwrap().sql, "RESERVATION");
+        assert_eq!(
+            Entity::of("reservation_group").unwrap().sql,
+            "RESERVATION_GROUP"
+        );
+        assert!(Entity::of("semantic_model").is_none());
+    }
+
+    #[test]
+    fn a_name_locates_its_region_from_the_end() {
+        for (entity, name, error) in [
+            (
+                "RESERVATION",
+                "admin_res_bare",
+                Some(
+                    "Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>",
+                ),
+            ),
+            (
+                "CAPACITY",
+                "admin_res_bare",
+                Some(
+                    "CapacityCommitment name must be in the format: [<project_id>.]region-<location>.<capacity_commitment_id>",
+                ),
+            ),
+            (
+                "RESERVATION_GROUP",
+                "admin_res_bare",
+                Some(
+                    "Reservation Group name must be in the format: [<project_id>.]region-<location>.<reservation_group_id>",
+                ),
+            ),
+            (
+                "DATA_POLICY",
+                "admin_res_bare",
+                Some(
+                    "Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>",
+                ),
+            ),
+            (
+                "BI_CAPACITY",
+                "admin_res_bare",
+                Some(
+                    "BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default",
+                ),
+            ),
+            (
+                "ASSIGNMENT",
+                "admin_res_bare",
+                Some(
+                    "Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>",
+                ),
+            ),
+            ("RESERVATION", "region-us.r", None),
+            ("RESERVATION", "p.region-us.r", None),
+            ("RESERVATION", "a.b.region-us.r", None),
+            ("RESERVATION", "p.us.r", Some(INVALID_LOCATION)),
+            ("RESERVATION", "p.REGION-US.r", Some(INVALID_LOCATION)),
+            ("RESERVATION", "p.Region-Us.r", Some(INVALID_LOCATION)),
+            ("ASSIGNMENT", "region-us.r.a", None),
+            ("ASSIGNMENT", "p.region-us.r.a", None),
+            ("ASSIGNMENT", "p.region-us.r.a.more", Some(INVALID_LOCATION)),
+            (
+                "ASSIGNMENT",
+                "p.region-us.a",
+                Some(
+                    "Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>",
+                ),
+            ),
+            ("BI_CAPACITY", "region-us.default", None),
+            ("BI_CAPACITY", "p.region-us.default", None),
+            (
+                "BI_CAPACITY",
+                "p.region-us.notdefault",
+                Some(INVALID_BI_CAPACITY_PATH),
+            ),
+            (
+                "BI_CAPACITY",
+                "p.region-us.DEFAULT",
+                Some(INVALID_BI_CAPACITY_PATH),
+            ),
+            (
+                "ORGANIZATION",
+                "p.region-us.o",
+                Some(ORGANIZATION_WITH_A_PATH),
+            ),
+        ] {
+            assert_eq!(
+                Entity::of(entity)
+                    .unwrap()
+                    .name_error(&[name.to_string()])
+                    .as_deref(),
+                error,
+                "{entity} {name}"
+            );
         }
-    }
-
-    #[test]
-    fn the_entity_type_is_read_case_insensitively() {
-        assert_eq!(Entity::of("reSERVAtion"), Some(Entity::Reservation));
-        assert_eq!(
-            Entity::of("reservation_group"),
-            Some(Entity::ReservationGroup)
-        );
-        assert_eq!(Entity::of("semantic_model"), None);
-    }
-
-    #[test]
-    fn a_name_wants_its_own_shape_when_it_holds_no_location_at_all() {
-        let bare = [String::from("admin_res_bare")];
-        assert_eq!(
-            name_rejection(Entity::Reservation, &bare).as_deref(),
-            Some(
-                "Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>"
-            )
-        );
-        assert_eq!(
-            name_rejection(Entity::Capacity, &bare).as_deref(),
-            Some(
-                "CapacityCommitment name must be in the format: [<project_id>.]region-<location>.<capacity_commitment_id>"
-            )
-        );
-        assert_eq!(
-            name_rejection(Entity::ReservationGroup, &bare).as_deref(),
-            Some(
-                "Reservation Group name must be in the format: [<project_id>.]region-<location>.<reservation_group_id>"
-            )
-        );
-        assert_eq!(
-            name_rejection(Entity::DataPolicy, &bare).as_deref(),
-            Some(
-                "Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>"
-            )
-        );
-        assert_eq!(
-            name_rejection(Entity::BiCapacity, &bare).as_deref(),
-            Some(
-                "BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default"
-            )
-        );
-        assert_eq!(
-            name_rejection(Entity::Assignment, &bare).as_deref(),
-            Some(
-                "Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>"
-            )
-        );
-    }
-
-    fn path(written: &str) -> Vec<String> {
-        written.split('.').map(str::to_string).collect()
-    }
-
-    #[test]
-    fn the_location_is_read_from_the_end_and_the_project_may_be_several_parts() {
-        assert_eq!(
-            name_rejection(Entity::Reservation, &path("region-us.r")),
-            None
-        );
-        assert_eq!(
-            name_rejection(Entity::Reservation, &path("p.region-us.r")),
-            None
-        );
-        assert_eq!(
-            name_rejection(Entity::Reservation, &path("a.b.region-us.r")),
-            None
-        );
-        assert_eq!(
-            name_rejection(Entity::Reservation, &path("p.us.r")).as_deref(),
-            Some(LOCATION_MUST_BE_A_REGION)
-        );
-        assert_eq!(
-            name_rejection(Entity::Assignment, &path("region-us.r.a")),
-            None
-        );
-        assert_eq!(
-            name_rejection(Entity::Assignment, &path("p.region-us.r.a")),
-            None
-        );
-        assert_eq!(
-            name_rejection(Entity::Assignment, &path("p.region-us.r.a.more")).as_deref(),
-            Some(LOCATION_MUST_BE_A_REGION)
-        );
-        assert_eq!(
-            name_rejection(Entity::Assignment, &path("p.region-us.a")).as_deref(),
-            Some(
-                "Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>"
-            )
-        );
-    }
-
-    #[test]
-    fn bi_capacity_is_a_singleton_whose_id_must_be_default() {
-        assert_eq!(
-            name_rejection(Entity::BiCapacity, &path("region-us.default")),
-            None
-        );
-        assert_eq!(
-            name_rejection(Entity::BiCapacity, &path("p.region-us.default")),
-            None
-        );
-        assert_eq!(
-            name_rejection(Entity::BiCapacity, &path("p.region-us.notdefault")).as_deref(),
-            Some(BI_CAPACITY_PATH_SHAPE)
-        );
-    }
-
-    #[test]
-    fn the_region_prefix_and_the_bi_capacity_id_are_compared_case_sensitively() {
-        assert_eq!(
-            name_rejection(Entity::Reservation, &path("p.REGION-US.r")).as_deref(),
-            Some(LOCATION_MUST_BE_A_REGION)
-        );
-        assert_eq!(
-            name_rejection(Entity::Reservation, &path("p.Region-Us.r")).as_deref(),
-            Some(LOCATION_MUST_BE_A_REGION)
-        );
-        assert_eq!(
-            name_rejection(Entity::BiCapacity, &path("p.region-us.DEFAULT")).as_deref(),
-            Some(BI_CAPACITY_PATH_SHAPE)
-        );
-    }
-
-    #[test]
-    fn an_organization_names_nothing() {
-        assert_eq!(name_rejection(Entity::Organization, &[]), None);
-        assert_eq!(
-            name_rejection(Entity::Organization, &path("p.region-us.o")).as_deref(),
-            Some(ORGANIZATION_TAKES_NO_PATH)
-        );
+        assert_eq!(Entity::of("ORGANIZATION").unwrap().name_error(&[]), None);
     }
 }

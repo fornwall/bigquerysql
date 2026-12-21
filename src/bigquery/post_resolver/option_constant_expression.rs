@@ -1,13 +1,11 @@
 use std::borrow::Cow;
 
 use super::*;
-use crate::bigquery::DdlVerb;
 use crate::bigquery::data_movement::{
     EXPORT_DATA_FORMAT, EXPORT_DATA_OPTION_LIST, missing_export_data_option,
     repeated_export_data_option,
 };
 use crate::bigquery::ddl_option;
-use crate::bigquery::entity::Entity;
 use crate::bigquery::namespace::Namespace;
 use crate::bigquery::option_setting::{
     OptionEvaluator, OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate,
@@ -139,43 +137,6 @@ pub(super) fn incompatible_value() -> Error {
         None,
         "The DDL option evaluator returned a value with an incompatible type",
     )
-}
-
-pub(super) fn entity_option_values(stmt: &r::Statement) -> Result<()> {
-    match stmt {
-        r::Statement::CreateEntity(create) => {
-            match entity_option_noun(&create.entity_type, DdlVerb::Create) {
-                Some(noun) => entity_options(&create.option_list, noun),
-                None => Ok(()),
-            }
-        }
-        r::Statement::AlterEntity(alter) => {
-            let Some(noun) = entity_option_noun(&alter.entity_type, DdlVerb::Alter) else {
-                return Ok(());
-            };
-            for option_list in alter.alter_action_list.iter().filter_map(set_options_list) {
-                entity_options(option_list, noun)?;
-            }
-            Ok(())
-        }
-        _ => Ok(()),
-    }
-}
-
-fn entity_option_noun(entity_type: &str, verb: DdlVerb) -> Option<&'static str> {
-    Entity::of(entity_type)?.option_evaluation_noun(verb)
-}
-
-fn entity_options(options: &[r::ResolvedOption], noun: &str) -> Result<()> {
-    for option in options {
-        if let Some(part) = first_non_constant_part(&option.value, OptionEvaluator::Ddl) {
-            return reject(part.message(&failed_to_evaluate(
-                &option.name,
-                &format!("{noun} OPTIONS"),
-            )));
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn namespace_option_values(stmt: &r::Statement) -> Result<()> {

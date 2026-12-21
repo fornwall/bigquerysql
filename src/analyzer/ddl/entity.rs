@@ -2,33 +2,17 @@ use super::{create_mode, create_scope, identifier_vector};
 use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
+use crate::bigquery::DdlVerb;
 use crate::bigquery::entity::{AlterActions, Entity};
-use crate::bigquery::{DdlVerb, VerbRejection};
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 
-fn entity_of(entity_type: &ast::Identifier) -> Entity {
+fn entity_of(entity_type: &ast::Identifier) -> &'static Entity {
     Entity::of(&entity_type.name).expect("the parser accepts only the names of known entities")
 }
 
-fn reject_entity_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
-    match entity.verb_rejection(verb) {
-        Some(VerbRejection::Positioned(message)) => {
-            Err(Error::product_restriction(Some(span), message))
-        }
-        Some(VerbRejection::Unpositioned(_)) | None => Ok(()),
-    }
-}
-
-fn reject_entity_feature(entity: Entity, verb: DdlVerb) -> Result<()> {
-    match entity.feature_rejection(verb) {
-        Some(message) => Err(Error::product_restriction(None, message)),
-        None => Ok(()),
-    }
-}
-
-fn reject_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Result<()> {
-    let alter_actions = entity.alter_actions();
+fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Result<()> {
+    let alter_actions = entity.alter_actions;
     let allowed = match action {
         ast::AlterAction::SetOptions { .. } => alter_actions != AlterActions::OnlySetAs,
         ast::AlterAction::SetAs { .. } => matches!(
@@ -44,7 +28,7 @@ fn reject_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Resu
         AlterActions::OnlySetOptions => "only supports SET OPTIONS operation".to_string(),
         AlterActions::OnlySetAs => "only supports SET AS operation".to_string(),
         AlterActions::SetOptionsOrSetAs
-        | AlterActions::OwnGrammar
+        | AlterActions::DataPolicy
         | AlterActions::ExactlyOneSetOptions => format!(
             "does not support {}",
             crate::analyzer::alter::action_name(action)
@@ -52,7 +36,7 @@ fn reject_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Resu
     };
     Err(Error::product_restriction(
         Some(action.span()),
-        format!("ALTER {} {restriction}", entity.written()),
+        format!("ALTER {} {restriction}", entity.sql),
     ))
 }
 
@@ -68,8 +52,7 @@ impl Analyzer<'_> {
                 "WITH CONDITION is not supported.",
             ));
         }
-        reject_entity_feature(entity, DdlVerb::Create)?;
-        reject_entity_verb(entity, DdlVerb::Create, stmt.span)?;
+        entity.check_statement(DdlVerb::Create, stmt.span)?;
         let statement = format!("CREATE {}", stmt.entity_type.name);
         let create_mode = create_mode(
             stmt.span,
@@ -123,7 +106,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
         let actions = &stmt.actions.actions;
-        if entity.alter_actions() == AlterActions::ExactlyOneSetOptions
+        if entity.alter_actions == AlterActions::ExactlyOneSetOptions
             && !matches!(actions.as_slice(), [ast::AlterAction::SetOptions { .. }])
         {
             return Err(Error::product_restriction(
@@ -132,23 +115,20 @@ impl Analyzer<'_> {
                     "ALTER {} statements accept and require exactly one action which must be SET \
                      OPTIONS. A single SET OPTIONS action may contain multiple comma-delimited \
                      option assignments.",
-                    entity.written()
+                    entity.sql
                 ),
             ));
         }
-        if stmt.name.is_none() && entity.alter_requires_a_path() {
+        if stmt.name.is_none() && entity.alter_requires_a_name() {
             return Err(Error::product_restriction(
                 Some(stmt.actions.span),
-                format!(
-                    "ALTER {} statements require a path expression.",
-                    entity.written()
-                ),
+                format!("ALTER {} statements require a path expression.", entity.sql),
             ));
         }
         for action in actions {
             reject_entity_alter_action(entity, action)?;
         }
-        reject_entity_verb(entity, DdlVerb::Alter, stmt.span)?;
+        entity.check_statement(DdlVerb::Alter, stmt.span)?;
         let alter_action_list = actions
             .iter()
             .map(|action| match action {
@@ -158,7 +138,7 @@ impl Analyzer<'_> {
                 ast::AlterAction::SetAs { .. } => Err(Error::unsupported(format!(
                     "the SET AS body of ALTER {} (BigQuery resolves it, and bigquerysql models \
                      no generic entity body on an alter action)",
-                    entity.written()
+                    entity.sql
                 ))),
                 _ => unreachable!("`reject_entity_alter_action` allows no other action"),
             })
@@ -177,8 +157,7 @@ impl Analyzer<'_> {
         stmt: &ast::DropEntityStatement,
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
-        reject_entity_feature(entity, DdlVerb::Drop)?;
-        reject_entity_verb(entity, DdlVerb::Drop, stmt.span)?;
+        entity.check_statement(DdlVerb::Drop, stmt.span)?;
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),
             object_type: stmt.entity_type.name.clone(),

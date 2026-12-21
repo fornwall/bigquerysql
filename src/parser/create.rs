@@ -128,8 +128,7 @@ impl Parser<'_> {
         if !self.at(kw::TABLE) {
             if self.at_generic_entity_type() {
                 if scope != CreateScope::Default
-                    && Entity::of(self.text(self.span()))
-                        .is_some_and(|entity| !entity.create_parses_a_scope())
+                    && Entity::of(self.text(self.span())).is_some_and(Entity::has_own_grammar)
                 {
                     return Err(self.unexpected());
                 }
