@@ -42,12 +42,7 @@ impl TableValuedFunctionArgumentKind {
     pub(crate) fn scalar_type(&self) -> Option<&Type> {
         match self {
             Self::Scalar(ty) => Some(ty),
-            Self::AnyScalar
-            | Self::AnyRelation
-            | Self::RelationWithSchema { .. }
-            | Self::AnyModel
-            | Self::AnyConnection
-            | Self::AnyDescriptor { .. } => None,
+            _ => None,
         }
     }
 }
@@ -272,75 +267,50 @@ impl SimpleTableValuedFunction {
         signatures: Vec<TableValuedFunctionSignature>,
         output: TableValuedFunctionOutput,
     ) -> Self {
-        let name_path = name_path.into_iter().map(Into::into).collect::<Vec<_>>();
-        assert!(!name_path.is_empty(), "a TVF name path is never empty");
+        let name_path = super::name_path(name_path, "a TVF");
         assert!(!signatures.is_empty(), "a TVF has at least one signature");
-        let name = || name_path.join(".");
-        let returns_any_table = |signature: &TableValuedFunctionSignature| {
-            signature.result == TableValuedFunctionResult::AnyRelation
-        };
-        match &output {
-            TableValuedFunctionOutput::Fixed(_) => {
-                for signature in &signatures {
-                    assert!(
-                        !returns_any_table(signature),
-                        "{}: a fixed output needs every signature to return a fixed schema, not \
-                         ANY TABLE",
-                        name(),
+        let check = |holds: bool, rule: &str| assert!(holds, "{}: {rule}", name_path.join("."));
+        for signature in &signatures {
+            let returns_any_table = signature.result == TableValuedFunctionResult::AnyRelation;
+            let first = signature.arguments.first().map(|argument| &argument.kind);
+            match &output {
+                TableValuedFunctionOutput::Fixed(_) => check(
+                    !returns_any_table,
+                    "a fixed output needs every signature to return a fixed schema, not ANY TABLE",
+                ),
+                TableValuedFunctionOutput::ForwardInput => {
+                    check(
+                        first.is_some_and(TableValuedFunctionArgumentKind::is_relation),
+                        "a forwarded output needs every signature to take a table first",
+                    );
+                    check(
+                        returns_any_table,
+                        "a forwarded output needs every signature to return ANY TABLE",
                     );
                 }
-            }
-            TableValuedFunctionOutput::ForwardInput => {
-                for signature in &signatures {
-                    assert!(
-                        signature
-                            .arguments
-                            .first()
-                            .is_some_and(|argument| argument.kind.is_relation()),
-                        "{}: a forwarded output needs every signature to take a table first",
-                        name(),
+                TableValuedFunctionOutput::ForwardInputWithAppendedColumns(columns) => {
+                    check(
+                        signatures.len() == 1,
+                        "appended columns need exactly one signature",
                     );
-                    assert!(
-                        returns_any_table(signature),
-                        "{}: a forwarded output needs every signature to return ANY TABLE",
-                        name(),
+                    check(
+                        first == Some(&TableValuedFunctionArgumentKind::AnyRelation),
+                        "appended columns need a first argument that is a table of any schema",
                     );
-                }
-            }
-            TableValuedFunctionOutput::ForwardInputWithAppendedColumns(appended_columns) => {
-                assert_eq!(
-                    signatures.len(),
-                    1,
-                    "{}: appended columns need exactly one signature",
-                    name(),
-                );
-                for signature in &signatures {
-                    assert!(
-                        signature.arguments.first().map(|argument| &argument.kind)
-                            == Some(&TableValuedFunctionArgumentKind::AnyRelation),
-                        "{}: appended columns need a first argument that is a table of any schema",
-                        name(),
+                    check(
+                        returns_any_table,
+                        "appended columns need a signature that returns ANY TABLE",
                     );
-                    assert!(
-                        returns_any_table(signature),
-                        "{}: appended columns need a signature that returns ANY TABLE",
-                        name(),
-                    );
-                }
-                for (index, column) in appended_columns.iter().enumerate() {
-                    assert!(
-                        !column.name().is_empty(),
-                        "{}: an appended column needs a name",
-                        name(),
-                    );
-                    assert!(
-                        !appended_columns[..index]
-                            .iter()
-                            .any(|earlier| earlier.name() == column.name()),
-                        "{}: appends the column {} twice",
-                        name(),
-                        column.name(),
-                    );
+                    for (index, column) in columns.iter().enumerate() {
+                        let name = column.name();
+                        check(!name.is_empty(), "an appended column needs a name");
+                        check(
+                            columns[..index]
+                                .iter()
+                                .all(|earlier| earlier.name() != name),
+                            &format!("appends the column {name} twice"),
+                        );
+                    }
                 }
             }
         }
@@ -393,10 +363,7 @@ impl TableValuedFunction for SimpleTableValuedFunction {
             TableValuedFunctionOutput::ForwardInputWithAppendedColumns(columns) => columns,
         };
         let Some(ConcreteTvfArgument::Relation(input)) = actual_arguments.first() else {
-            unreachable!(
-                "every signature of a TVF forwarding its input schema declares a relation first, \
-                 so a call that matched one filled that slot with a relation"
-            )
+            unreachable!("a TVF that forwards its input takes a table first")
         };
         let mut schema = input.clone();
         for appended in appended_columns {

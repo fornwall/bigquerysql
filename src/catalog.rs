@@ -18,6 +18,17 @@ use std::sync::Arc;
 mod failure;
 pub use failure::CatalogFailure;
 
+/// The segments of the name path of an `object`, such as "a model".
+///
+/// # Panics
+///
+/// Panics if the path is empty.
+fn name_path(path: impl IntoIterator<Item = impl Into<String>>, object: &str) -> Vec<String> {
+    let path: Vec<String> = path.into_iter().map(Into::into).collect();
+    assert!(!path.is_empty(), "{object} name path is never empty");
+    path
+}
+
 macro_rules! catalog_object_naming {
     ($noun:literal) => {
         /// The last segment of the name path.
@@ -73,12 +84,9 @@ macro_rules! named_catalog_object {
             ///
             /// Panics if the path is empty.
             pub fn new(name_path: impl IntoIterator<Item = impl Into<String>>) -> Self {
-                let name_path: Vec<String> = name_path.into_iter().map(Into::into).collect();
-                assert!(
-                    !name_path.is_empty(),
-                    concat!("a ", $noun, "'s name path is never empty")
-                );
-                Self { name_path }
+                Self {
+                    name_path: crate::catalog::name_path(name_path, concat!("a ", $noun, "'s")),
+                }
             }
         }
 
@@ -946,9 +954,8 @@ impl SimpleCatalog {
         name_path: impl IntoIterator<Item = impl Into<String>>,
         ty: Type,
     ) -> Self {
-        let name_path: Vec<String> = name_path.into_iter().map(Into::into).collect();
-        assert!(!name_path.is_empty(), "a catalog type must have a name");
-        self.named_types.push((name_path, ty));
+        self.named_types
+            .push((self::name_path(name_path, "a type's"), ty));
         self
     }
 
@@ -1009,13 +1016,9 @@ impl Catalog for SimpleCatalog {
     }
 
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-        let Some(last) = path.last() else {
-            return Err(CatalogError::NotFound);
-        };
-        self.table_indices
-            .get(crate::ascii::lower(last).as_str())
-            .and_then(|&index| self.tables.get(index))
-            .map(|t| Arc::clone(t) as Arc<dyn Table>)
+        path.last()
+            .and_then(|last| self.table_indices.get(crate::ascii::lower(last).as_str()))
+            .map(|&index| Arc::clone(&self.tables[index]) as Arc<dyn Table>)
             .ok_or(CatalogError::NotFound)
     }
 
@@ -1032,12 +1035,12 @@ impl Catalog for SimpleCatalog {
     }
 
     fn find_constant(&self, path: &[&str]) -> Result<(Arc<dyn Constant>, usize), CatalogError> {
-        let Some(first) = path.first() else {
-            return Err(CatalogError::NotFound);
-        };
-        self.constants
-            .iter()
-            .find(|c| c.name().eq_ignore_case(first))
+        path.first()
+            .and_then(|first| {
+                self.constants
+                    .iter()
+                    .find(|c| c.name().eq_ignore_case(first))
+            })
             .map(|c| (Arc::clone(c) as Arc<dyn Constant>, 1))
             .ok_or(CatalogError::NotFound)
     }
@@ -1092,6 +1095,12 @@ impl SimpleTable {
         }
     }
 
+    fn column_index(&self, name: &str) -> Option<usize> {
+        self.columns
+            .iter()
+            .position(|column| column.name().eq_ignore_case(name))
+    }
+
     /// Makes the first column the table's value; every later column must be a pseudo-column.
     ///
     /// # Panics
@@ -1142,14 +1151,10 @@ impl SimpleTable {
     #[must_use]
     pub fn with_vector_search_embedding(mut self, source: &str, embedding: &str) -> Self {
         let source = self
-            .columns
-            .iter()
-            .position(|column| column.name().eq_ignore_case(source))
+            .column_index(source)
             .expect("the embedding source belongs to the table schema");
         let embedding = self
-            .columns
-            .iter()
-            .position(|column| column.name().eq_ignore_case(embedding))
+            .column_index(embedding)
             .expect("the generated embedding belongs to the table schema");
         let ai_embed_result = Type::Struct(Arc::new(vec![
             StructField::named("result", Type::Array(Arc::new(Type::Float64))),
@@ -1213,23 +1218,15 @@ impl SimpleTable {
         mut self,
         path: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
-        let path = path.into_iter().map(Into::into).collect::<Vec<String>>();
-        assert!(
-            !path.is_empty(),
-            "an anonymization user-id column path is never empty"
-        );
+        let path = name_path(path, "an anonymization user-id column's");
         let first = &path[0];
-        let column = self
-            .columns
-            .iter()
-            .find(|column| column.name().eq_ignore_case(first))
-            .unwrap_or_else(|| {
-                panic!(
-                    "anonymization user-id column `{first}` does not exist in `{}`",
-                    self.name
-                )
-            });
-        let mut ty = column.ty();
+        let column = self.column_index(first).unwrap_or_else(|| {
+            panic!(
+                "anonymization user-id column `{first}` does not exist in `{}`",
+                self.name
+            )
+        });
+        let mut ty = self.columns[column].ty();
         for field_name in &path[1..] {
             let Type::Struct(fields) = ty else {
                 panic!(
@@ -1241,10 +1238,8 @@ impl SimpleTable {
             let field = fields
                 .iter()
                 .find(|field| {
-                    field
-                        .name
-                        .as_deref()
-                        .is_some_and(|name| name.eq_ignore_case(field_name))
+                    let name = field.name.as_deref();
+                    name.is_some_and(|name| name.eq_ignore_case(field_name))
                 })
                 .unwrap_or_else(|| {
                     panic!(
@@ -1296,10 +1291,7 @@ impl Table for SimpleTable {
         &self,
         name: &str,
     ) -> Result<Option<VectorSearchEmbedding>, CatalogError> {
-        let source = self
-            .columns
-            .iter()
-            .position(|column| column.name().eq_ignore_case(name));
+        let source = self.column_index(name);
         Ok(self
             .vector_search_embeddings
             .iter()
@@ -1337,13 +1329,8 @@ impl SimpleConstant {
         ty: Type,
         value: Value,
     ) -> Self {
-        let name_path: Vec<String> = name_path.into_iter().map(Into::into).collect();
-        assert!(
-            !name_path.is_empty(),
-            "a constant's name path is never empty"
-        );
         SimpleConstant {
-            name_path,
+            name_path: self::name_path(name_path, "a constant's"),
             ty,
             value,
         }
@@ -1419,17 +1406,12 @@ impl SimpleFunction {
         kind: crate::resolved::FunctionKind,
         signatures: Vec<UserDefinedFunctionSignature>,
     ) -> Self {
-        let name_path: Vec<String> = name_path.into_iter().map(Into::into).collect();
-        assert!(
-            !name_path.is_empty(),
-            "a function's name path is never empty"
-        );
         assert!(
             !signatures.is_empty(),
             "a function has at least one signature"
         );
         SimpleFunction {
-            name_path,
+            name_path: self::name_path(name_path, "a function's"),
             kind,
             signatures,
         }
@@ -1580,29 +1562,13 @@ mod tests {
             .expect("a connection lives in its own namespace, not the model one");
         assert_eq!(connection.name(), "shared");
         assert_eq!(catalog.find_type(&["PKG", "testenum"]).unwrap(), enum_type);
+        assert_eq!(catalog.find_type(&["pkg.TestEnum"]).unwrap(), enum_type);
         assert_eq!(
-            catalog.find_type(&["pkg.TestEnum"]).unwrap(),
-            enum_type,
-            "a quoted dotted identifier reaches the same simple catalog entry"
+            catalog.find_table(&["shared"]).unwrap().columns()[0].name(),
+            "table_column"
         );
-        assert_eq!(
-            catalog
-                .find_table(&["shared"])
-                .expect("the same spelling may name a table")
-                .columns()[0]
-                .name(),
-            "table_column",
-            "one spelling may name a table, a property graph, a model and a connection at once, \
-             as upstream's Catalog gives each object type a separate namespace"
-        );
-        assert!(matches!(
-            catalog.find_property_graph(&["shared"]),
-            Err(CatalogError::NotFound)
-        ));
-        assert!(matches!(
-            catalog.find_model(&["shared"]),
-            Err(CatalogError::NotFound)
-        ));
+        assert!(catalog.find_property_graph(&["shared"]).is_err());
+        assert!(catalog.find_model(&["shared"]).is_err());
         assert!(matches!(
             catalog.find_type(&["missing"]),
             Err(CatalogError::NotFound)

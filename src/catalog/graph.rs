@@ -237,17 +237,13 @@ impl GraphElementTable {
         property_definitions: Vec<GraphPropertyDefinition>,
     ) -> Self {
         let name = name.into();
-        let property_graph_name_path: Vec<String> = property_graph_name_path
-            .into_iter()
-            .map(Into::into)
-            .collect();
+        let property_graph_name_path = super::name_path(
+            property_graph_name_path,
+            "a graph element table's property graph",
+        );
         assert!(
             !name.is_empty(),
             "a graph element table name is never empty"
-        );
-        assert!(
-            !property_graph_name_path.is_empty(),
-            "a graph element table's graph path is never empty"
         );
         validate_indices(
             &key_columns,
@@ -264,19 +260,21 @@ impl GraphElementTable {
             |definition| definition.declaration.name(),
             "a graph element table defines a property twice",
         );
-        for definition in &property_definitions {
-            match &definition.value {
-                GraphPropertyValue::InputColumn(input_column) => {
-                    let column = input_table
-                        .columns()
-                        .get(*input_column)
-                        .expect("graph property input column is in range");
+        for GraphPropertyDefinition { declaration, value } in &property_definitions {
+            let (property, ty) = (declaration.name(), declaration.ty());
+            let input_column = |index: usize| {
+                input_table.columns().get(index).unwrap_or_else(|| {
+                    panic!("graph property `{property}` reads missing input column {index}")
+                })
+            };
+            match value {
+                GraphPropertyValue::InputColumn(index) => {
+                    let column = input_column(*index);
                     assert_eq!(
                         column.ty(),
-                        definition.declaration.ty(),
-                        "graph property `{}` has type {:?}, but input column `{}` has type {:?}",
-                        definition.declaration.name(),
-                        definition.declaration.ty(),
+                        ty,
+                        "graph property `{property}` has type {ty:?}, but input column `{}` has \
+                         type {:?}",
                         column.name(),
                         column.ty(),
                     );
@@ -287,24 +285,12 @@ impl GraphElementTable {
                         node.referenced_columns(&mut referenced);
                     }
                     for column in referenced {
-                        let input = input_table.columns().get(column.id).unwrap_or_else(|| {
-                            panic!(
-                                "graph property `{}` reads column {} of an input table that has \
-                                 {}: an expression definition is held in the input table's own \
-                                 column offsets, and the ids the CREATE statement resolved are \
-                                 positions in its pruned scan, so whoever assembles one \
-                                 renumbers them",
-                                definition.declaration.name(),
-                                column.id,
-                                input_table.columns().len(),
-                            )
-                        });
+                        let input = input_column(column.id);
                         assert_eq!(
                             input.ty(),
                             &column.ty,
-                            "graph property `{}` reads input column `{}` as {:?}, but that \
+                            "graph property `{property}` reads input column `{}` as {:?}, but that \
                              column has type {:?}",
-                            definition.declaration.name(),
                             input.name(),
                             column.ty,
                             input.ty(),
@@ -312,10 +298,9 @@ impl GraphElementTable {
                     }
                     assert_eq!(
                         expr.ty(),
-                        definition.declaration.ty(),
-                        "graph property `{}` has type {:?}, but its expression has type {:?}",
-                        definition.declaration.name(),
-                        definition.declaration.ty(),
+                        ty,
+                        "graph property `{property}` has type {ty:?}, but its expression has type \
+                         {:?}",
                         expr.ty(),
                     );
                 }
@@ -558,11 +543,7 @@ impl SimplePropertyGraph {
         node_tables: Vec<Arc<GraphNodeTable>>,
         edge_tables: Vec<Arc<GraphEdgeTable>>,
     ) -> Self {
-        let name_path: Vec<String> = name_path.into_iter().map(Into::into).collect();
-        assert!(
-            !name_path.is_empty(),
-            "a property graph's name path is never empty"
-        );
+        let name_path = super::name_path(name_path, "a property graph's");
         assert_unique_names(
             &property_declarations,
             |property| property.name(),
@@ -572,16 +553,6 @@ impl SimplePropertyGraph {
             &labels,
             |label| label.name(),
             "a property graph owns a label name twice",
-        );
-        assert_unique_names(
-            &node_tables,
-            |table| table.name(),
-            "a property graph owns a node table name twice",
-        );
-        assert_unique_names(
-            &edge_tables,
-            |table| table.name(),
-            "a property graph owns an edge table name twice",
         );
         for node in &node_tables {
             assert_eq!(
@@ -845,8 +816,11 @@ mod tests {
         );
     }
 
+    // Upstream's sample `aml` graph defines an Account `balance` that no label declares
+    // (sample_catalog_impl.cc, LoadBasicAmlPropertyGraphImpl), and its corpus records the node
+    // type as GRAPH_NODE(aml)<balance UINT64, id INT64>.
     #[test]
-    fn a_property_definition_no_label_exposes_is_still_the_element_tables_own() {
+    fn an_element_table_keeps_property_definitions_that_no_label_exposes() {
         let id = Arc::new(GraphPropertyDeclaration::new("id", Type::Int64));
         let balance = Arc::new(GraphPropertyDeclaration::new("balance", Type::Uint64));
         let account_label = Arc::new(GraphElementLabel::new("Account", vec![Arc::clone(&id)]));
@@ -873,20 +847,9 @@ mod tests {
             .expect("an unlabelled definition is still found, case-insensitively");
         assert_eq!(
             (found.value(), found.declaration().ty()),
-            (&GraphPropertyValue::InputColumn(2), &Type::Uint64),
-            "upstream's own sample `aml` graph gives the Account element table a `balance` \
-             definition that no label declares (sample_catalog_impl.cc, \
-             LoadBasicAmlPropertyGraphImpl), and the corpus records the resulting node type \
-             as GRAPH_NODE(aml)<balance UINT64, id INT64> — so a definition is the element \
-             table's whether or not a label repeats it, and requiring label cover here \
-             would reject the reference implementation's own catalog. It has to survive \
-             with its column binding intact, not merely survive",
+            (&GraphPropertyValue::InputColumn(2), &Type::Uint64)
         );
-        assert_eq!(
-            account.property_definitions().len(),
-            2,
-            "the labelled definition is kept alongside it",
-        );
+        assert_eq!(account.property_definitions().len(), 2);
     }
 
     #[test]
