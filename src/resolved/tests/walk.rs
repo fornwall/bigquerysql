@@ -20,10 +20,9 @@ fn the_statements_build_every_node_and_expression() {
             }
         }
     }
-    let unseen = |kind: &&&str| !kinds.contains(*kind);
-    let unseen: Vec<_> = Node::VARIANTS.iter().filter(unseen).collect();
-    // The analyzer reports `ASSERT_ROWS_MODIFIED` as unsupported.
-    assert_eq!(unseen, [&"AssertRowsModified"]);
+    for kind in Node::VARIANTS {
+        assert!(kinds.contains(kind), "no statement builds a {kind}");
+    }
     exprs.sort_unstable();
     exprs.dedup();
     assert_eq!(exprs.len(), 20, "{exprs:?}");

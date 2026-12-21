@@ -181,7 +181,7 @@ tree_types! {
     /// An aggregate's `HAVING MAX expr` or `HAVING MIN expr`: only rows where
     /// `expr` reaches its maximum or minimum are aggregated.
     pub struct AggregateHavingModifier {
-        pub kind: AggregateHavingModifierKind,
+        pub kind: HavingModifierKind,
         pub expr: Expr,
     }
 
@@ -397,14 +397,17 @@ impl CallSignature {
     }
 }
 
-/// An ordering key's `NULLS FIRST` or `NULLS LAST`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum NullOrderMode {
-    /// Neither was written.
-    Unspecified,
-    NullsFirst,
-    NullsLast,
+labelled_enum! {
+    /// An ordering key's `NULLS FIRST` or `NULLS LAST`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
+    pub enum NullOrderMode {
+        /// The key has neither.
+        Unspecified => None,
+        NullsFirst => Some("NULLS FIRST"),
+        NullsLast => Some("NULLS LAST"),
+    }
+    pub fn label(self) -> Option<&'static str>;
 }
 
 /// Whether a call returns `NULL` instead of raising an error.
@@ -473,14 +476,6 @@ impl OperationCollation {
     pub fn operation(&self) -> Option<&Collation> {
         self.0.as_deref().and_then(|state| state.operation.as_ref())
     }
-}
-
-/// `MAX` or `MIN` of an [`AggregateHavingModifier`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum AggregateHavingModifierKind {
-    Max,
-    Min,
 }
 
 labelled_enum! {

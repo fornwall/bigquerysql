@@ -387,7 +387,7 @@ mod tests {
             hint_list: Vec::new(),
             op_type: r::SetOperationType::UnionAll,
             column_match_mode,
-            column_propagation_mode: r::SetOperationColumnPropagationMode::Strict,
+            column_propagation_mode: ast::ColumnPropagationMode::Strict,
             input_item_list: inputs
                 .iter()
                 .map(|&id| r::SetOperationItem {

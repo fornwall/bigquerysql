@@ -11,7 +11,7 @@ pub(super) fn unsupported_view_kind(stmt: &r::Statement) -> Result<()> {
         r::Statement::CreateMaterializedView(view) if view.base.recursive => {
             reject("CREATE MATERIALIZED RECURSIVE VIEW is not supported.")
         }
-        r::Statement::CreateView(view) if view.base.create_scope == r::CreateScope::CreateTemp => {
+        r::Statement::CreateView(view) if view.base.is_temp => {
             reject("CREATE TEMP VIEW is unsupported")
         }
         _ => Ok(()),

@@ -127,13 +127,6 @@ impl Validator<'_> {
                     "named path column is not the final output column";
             }
         }
-        if let Some(count) = s
-            .search_prefix
-            .as_ref()
-            .and_then(|search| search.path_count.as_ref())
-        {
-            self.check_expr_type("GraphPathSearchPrefix", "path_count", count, &Type::Int64);
-        }
         if let Some(cost) = &s.path_cost {
             report! { self, "GraphPathCost",
                 TypeMismatch if !cost.cost_supertype.is_numeric() =>
@@ -213,23 +206,12 @@ impl Validator<'_> {
         let mut stack = vec![root];
         while let Some(label_expr) = stack.pop() {
             match label_expr {
-                GraphLabelExpr::Wildcard { .. } => {}
-                GraphLabelExpr::Label(GraphLabel {
-                    label, label_name, ..
-                }) => {
-                    report! { self, "GraphLabel",
-                        BadGraphReference if label.is_none() && label_name.is_none() =>
-                            "neither static label nor dynamic label_name is set";
-                    }
-                    if let Some(name) = label_name {
-                        self.check_expr_type("GraphLabel", "label_name", name, &Type::String);
-                    }
-                }
+                GraphLabelExpr::Wildcard { .. } | GraphLabelExpr::Label { .. } => {}
                 GraphLabelExpr::Nary {
                     op, operand_list, ..
                 } => {
                     let count = operand_list.len();
-                    let takes_one = *op == GraphLabelLogicalOp::Not;
+                    let takes_one = *op == GraphLabelOp::Not;
                     report! { self, "GraphLabelNaryExpr",
                         LengthMismatch if count == 0 || takes_one != (count == 1) =>
                             "{op:?} has {count} operand(s)";

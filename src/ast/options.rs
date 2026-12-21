@@ -1,5 +1,6 @@
 use super::node::node;
 use super::{Expr, Identifier};
+use crate::labelled_enum::labelled_enum;
 
 node! {
     /// `OPTIONS (name = value, ...)`.
@@ -8,13 +9,16 @@ node! {
     OptionsEntry { name: Identifier, -op: AssignmentOp, value: Expr },
 }
 
-/// The operator of an [`OptionsEntry`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AssignmentOp {
-    /// `=`
-    Assign,
-    /// `+=`
-    AddAssign,
-    /// `-=`
-    SubAssign,
+labelled_enum! {
+    /// The operator of an [`OptionsEntry`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum AssignmentOp {
+        /// `=`
+        Assign => "=",
+        /// `+=`
+        AddAssign => "+=",
+        /// `-=`
+        SubAssign => "-=",
+    }
+    pub fn label(self) -> &'static str;
 }

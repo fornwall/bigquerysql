@@ -428,10 +428,10 @@ impl Validator<'_> {
     }
 
     pub(super) fn check_option(&mut self, option: &ResolvedOption) {
-        let operator = option.assignment_op.compound_label();
+        let is_compound = option.assignment_op != AssignmentOp::Assign;
         report! { self, "ResolvedOption",
             InvalidOption if option.name.is_empty() => "empty name";
-            InvalidOption if option.qualifier.is_some() && operator.is_some() =>
+            InvalidOption if option.qualifier.is_some() && is_compound =>
                 "qualified option {} has a compound assignment", option.name;
         }
     }

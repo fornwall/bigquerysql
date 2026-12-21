@@ -1,8 +1,7 @@
 use super::{IdSet, Scope, Validator, ViolationKind};
+use crate::ast::MergeMatchType;
 use crate::resolved::visit::{Node, Visitable};
-use crate::resolved::{
-    AggregateBase, ComputedColumn, Expr, MergeMatchType, ResolvedOption, Scan, Statement,
-};
+use crate::resolved::{AggregateBase, ComputedColumn, Expr, ResolvedOption, Scan, Statement};
 
 /// The nodes still to check and what each can refer to, last first.
 struct Pending<'a>(Vec<(Node<'a>, Scope<'a>)>);

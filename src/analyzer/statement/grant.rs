@@ -19,27 +19,14 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn resolve_revoke(&mut self, stmt: &ast::RevokeStatement) -> Result<r::Statement> {
-        let r::GrantStmt {
-            hint_list,
-            privilege_list,
-            object_type_list,
-            name_path,
-            grantee_expr_list,
-        } = self.resolve_dcl(
+        Ok(r::Statement::Revoke(self.resolve_dcl(
             &stmt.privileges,
             &stmt.object_type,
             &stmt.target,
             &stmt.grantees,
             stmt.span,
             DclVerb::Revoke,
-        )?;
-        Ok(r::Statement::Revoke(r::RevokeStmt {
-            hint_list,
-            privilege_list,
-            object_type_list,
-            name_path,
-            grantee_expr_list,
-        }))
+        )?))
     }
 
     fn resolve_dcl(
@@ -50,10 +37,10 @@ impl Analyzer<'_> {
         grantees: &ast::GranteeList,
         span: Span,
         verb: DclVerb,
-    ) -> Result<r::GrantStmt> {
+    ) -> Result<r::GrantOrRevokeStmt> {
         let object_type_list = resolve_object_type(object_type, span, verb)?;
         let privilege_list = resolve_privileges(privileges, verb)?;
-        Ok(r::GrantStmt {
+        Ok(r::GrantOrRevokeStmt {
             hint_list: Vec::new(),
             privilege_list,
             object_type_list,

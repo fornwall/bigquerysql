@@ -5,9 +5,7 @@ pub(super) fn temporary_function_option(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };
-    if function.create_scope == r::CreateScope::CreateTemp
-        && has_option(&function.option_list, "data_governance_type")
-    {
+    if function.is_temp && has_option(&function.option_list, "data_governance_type") {
         return reject(
             "Unknown option: data_governance_type; failed to parse CREATE [TEMP] FUNCTION \
              statement",

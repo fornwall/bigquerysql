@@ -1,3 +1,4 @@
+use bigquerysql::ast;
 use bigquerysql::encoding::literal::to_identifier_literal;
 use bigquerysql::encoding::literal::{to_bytes_literal, to_string_literal};
 use bigquerysql::encoding::{double, interval, temporal};
@@ -127,17 +128,9 @@ impl Node {
         if set { self.scalar(name, "TRUE") } else { self }
     }
 
-    fn create_header(
-        self,
-        name_path: &[String],
-        scope: r::CreateScope,
-        mode: r::CreateMode,
-    ) -> Self {
+    fn create_header(self, name_path: &[String], is_temp: bool, mode: r::CreateMode) -> Self {
         let node = self.scalar("name_path", identifier_path(name_path));
-        let node = match scope {
-            r::CreateScope::CreateDefaultScope => node,
-            scope => node.scalar("create_scope", scope.label()),
-        };
+        let node = node.opt_scalar("create_scope", is_temp.then_some("CREATE_TEMP"));
         match mode {
             r::CreateMode::CreateDefault => node,
             mode => node.scalar("create_mode", mode.label()),
@@ -240,10 +233,6 @@ fn statement_node(stmt: &r::Statement) -> Node {
         r::Statement::Insert(i) => {
             let mut node =
                 Node::new("InsertStmt").child("table_scan", table_scan_node(&i.table_scan));
-            if i.insert_mode != r::InsertMode::OrError {
-                node = node.scalar("insert_mode", i.insert_mode.label());
-            }
-            node = assert_rows_modified_field(node, i.assert_rows_modified.as_ref());
             node = node.nonempty_columns("insert_column_list", &i.insert_column_list);
             node = node.opt_scan("query", i.source.query());
             node = node.nonempty_columns("query_output_column_list", i.source.output_column_list());
@@ -255,7 +244,6 @@ fn statement_node(stmt: &r::Statement) -> Node {
         }
         r::Statement::Delete(d) => {
             let node = Node::new("DeleteStmt").child("table_scan", table_scan_node(&d.table_scan));
-            let node = assert_rows_modified_field(node, d.assert_rows_modified.as_ref());
             access_list_field(node, &d.column_access_list)
                 .child("where_expr", expr_node(&d.where_expr))
         }
@@ -264,8 +252,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
         }
         r::Statement::Update(u) => {
             let node = Node::new("UpdateStmt").child("table_scan", table_scan_node(&u.table_scan));
-            let node = access_list_field(node, &u.column_access_list);
-            let node = assert_rows_modified_field(node, u.assert_rows_modified.as_ref())
+            let node = access_list_field(node, &u.column_access_list)
                 .child("where_expr", expr_node(&u.where_expr))
                 .children(
                     "update_item_list",
@@ -334,7 +321,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
         r::Statement::CreateFunction(c) => {
             let mut node = Node::new("CreateFunctionStmt").create_header(
                 &c.name_path,
-                c.create_scope,
+                c.is_temp,
                 c.create_mode,
             );
             node = node
@@ -360,16 +347,17 @@ fn statement_node(stmt: &r::Statement) -> Node {
             );
             node = node.opt_expr("function_expression", c.function_expression.as_ref());
             let mut node = node.option_list("option_list", &c.option_list);
-            if c.sql_security != r::SqlSecurity::Unspecified {
-                node = node.scalar("sql_security", c.sql_security.label());
-            }
-            if c.determinism_level != r::DeterminismLevel::Unspecified {
-                node = node.scalar("determinism_level", c.determinism_level.label());
-            }
+            node = node.opt_scalar("sql_security", c.sql_security.label().map(enum_name));
+            node = node.opt_scalar(
+                "determinism_level",
+                c.determinism_level
+                    .label()
+                    .map(|label| format!("DETERMINISM_{}", enum_name(label))),
+            );
             node
         }
         r::Statement::CreatePropertyGraph(c) => Node::new("CreatePropertyGraphStmt")
-            .create_header(&c.name_path, c.create_scope, c.create_mode)
+            .create_header(&c.name_path, c.is_temp, c.create_mode)
             .children(
                 "node_table_list",
                 c.node_table_list.iter().map(element_table_node).collect(),
@@ -413,7 +401,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
         r::Statement::CreateTableFunction(c) => {
             let mut node = Node::new("CreateTableFunctionStmt").create_header(
                 &c.name_path,
-                c.create_scope,
+                c.is_temp,
                 c.create_mode,
             );
             if !c.argument_name_list.is_empty() {
@@ -437,17 +425,12 @@ fn statement_node(stmt: &r::Statement) -> Node {
                     .collect(),
             );
             node = node.flag("is_value_table", c.is_value_table);
-            if c.sql_security != r::SqlSecurity::Unspecified {
-                node = node.scalar("sql_security", c.sql_security.label());
-            }
+            node = node.opt_scalar("sql_security", c.sql_security.label().map(enum_name));
             node
         }
         r::Statement::CreateProcedure(c) => {
-            let mut node = Node::new("CreateProcedureStmt").create_header(
-                &c.name_path,
-                c.create_scope,
-                c.create_mode,
-            );
+            let mut node =
+                Node::new("CreateProcedureStmt").create_header(&c.name_path, false, c.create_mode);
             node = node.scalar("argument_name_list", identifier_list(&c.argument_name_list));
             node = node.scalar("signature", procedure_signature_string(&c.signature));
             let mut node = node.option_list("option_list", &c.option_list);
@@ -455,21 +438,19 @@ fn statement_node(stmt: &r::Statement) -> Node {
                 .nonempty_text("procedure_body", &c.procedure_body)
                 .nonempty_text("language", &c.language)
                 .nonempty_text("code", &c.code);
-            if c.external_security != r::SqlSecurity::Unspecified {
-                node = node.scalar("external_security", c.external_security.label());
-            }
+            node = node.opt_scalar(
+                "external_security",
+                c.external_security.label().map(enum_name),
+            );
             node
         }
         r::Statement::CreateSnapshotTable(c) => Node::new("CreateSnapshotTableStmt")
-            .create_header(&c.name_path, c.create_scope, c.create_mode)
+            .create_header(&c.name_path, false, c.create_mode)
             .child("clone_from", scan_node(&c.clone_from))
             .option_list("option_list", &c.option_list),
         r::Statement::CreateSchema(c) => {
-            let node = Node::new("CreateSchemaStmt").create_header(
-                &c.name_path,
-                c.create_scope,
-                c.create_mode,
-            );
+            let node =
+                Node::new("CreateSchemaStmt").create_header(&c.name_path, false, c.create_mode);
             let node = node.option_list("option_list", &c.option_list);
             collation_name_field(node, "collation_name", &c.collation_name)
         }
@@ -488,20 +469,8 @@ fn statement_node(stmt: &r::Statement) -> Node {
             .child("predicate", expr_node(&c.predicate))
             .scalar("predicate_str", to_string_literal(&c.predicate_str))
         }
-        r::Statement::Grant(g) => dcl_node(
-            "GrantStmt",
-            &g.privilege_list,
-            &g.object_type_list,
-            &g.name_path,
-            &g.grantee_expr_list,
-        ),
-        r::Statement::Revoke(r) => dcl_node(
-            "RevokeStmt",
-            &r.privilege_list,
-            &r.object_type_list,
-            &r.name_path,
-            &r.grantee_expr_list,
-        ),
+        r::Statement::Grant(g) => dcl_node("GrantStmt", g),
+        r::Statement::Revoke(r) => dcl_node("RevokeStmt", r),
         r::Statement::DropRowAccessPolicy(d) => {
             let mut node = Node::new("DropRowAccessPolicyStmt");
             node = node.flag("is_drop_all", d.is_drop_all);
@@ -509,17 +478,11 @@ fn statement_node(stmt: &r::Statement) -> Node {
             node = node.nonempty_text("name", &d.name);
             node.scalar("target_name_path", identifier_path(&d.target_name_path))
         }
-        r::Statement::Drop(d) => {
-            let node = Node::new("DropStmt")
-                .scalar("object_type", to_string_literal(&d.object_type))
-                .scalar("is_if_exists", bool_label(d.is_if_exists))
-                .scalar("name_path", identifier_path(&d.name_path));
-            if d.drop_mode == r::DropMode::Unspecified {
-                node
-            } else {
-                node.scalar("drop_mode", d.drop_mode.label())
-            }
-        }
+        r::Statement::Drop(d) => Node::new("DropStmt")
+            .scalar("object_type", to_string_literal(&d.object_type))
+            .scalar("is_if_exists", bool_label(d.is_if_exists))
+            .scalar("name_path", identifier_path(&d.name_path))
+            .opt_scalar("drop_mode", d.drop_mode.label()),
         r::Statement::DropFunction(d) => {
             let node = Node::new("DropFunctionStmt")
                 .scalar("is_if_exists", bool_label(d.is_if_exists))
@@ -568,11 +531,8 @@ fn statement_node(stmt: &r::Statement) -> Node {
             node.flag("is_if_exists", a.is_if_exists)
         }
         r::Statement::CreateEntity(c) => {
-            let node = Node::new("CreateEntityStmt").create_header(
-                &c.name_path,
-                c.create_scope,
-                c.create_mode,
-            );
+            let node =
+                Node::new("CreateEntityStmt").create_header(&c.name_path, false, c.create_mode);
             let node = node.scalar("entity_type", to_string_literal(&c.entity_type));
             let node = match (&c.entity_body_json, &c.entity_body_text) {
                 (Some(json), _) => node.scalar("entity_body_json", to_string_literal(json)),
@@ -598,11 +558,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
         }
         r::Statement::CreateIndex(c) => {
             let node = Node::new("CreateIndexStmt")
-                .create_header(
-                    &c.name_path,
-                    r::CreateScope::CreateDefaultScope,
-                    c.create_mode,
-                )
+                .create_header(&c.name_path, false, c.create_mode)
                 .scalar("table_name_path", identifier_path(&c.table_name_path))
                 .child("table_scan", table_scan_node(&c.table_scan))
                 .scalar("is_unique", bool_label(false));
@@ -666,17 +622,14 @@ fn statement_node(stmt: &r::Statement) -> Node {
             node.option_list("from_files_option_list", &load.from_files_option_list)
         }
         r::Statement::CreateConnection(c) => {
-            let node = Node::new("CreateConnectionStmt").create_header(
-                &c.name_path,
-                r::CreateScope::CreateDefaultScope,
-                c.create_mode,
-            );
+            let node =
+                Node::new("CreateConnectionStmt").create_header(&c.name_path, false, c.create_mode);
             node.option_list("option_list", &c.option_list)
         }
         r::Statement::CreateExternalSchema(c) => {
             let node = Node::new("CreateExternalSchemaStmt").create_header(
                 &c.name_path,
-                c.create_scope,
+                c.is_temp,
                 c.create_mode,
             );
             let node = node.option_list("option_list", &c.option_list);
@@ -912,8 +865,7 @@ fn collation_list_field<'a>(
 }
 
 fn create_model_node(c: &r::CreateModelStmt) -> Node {
-    let node =
-        Node::new("CreateModelStmt").create_header(&c.name_path, c.create_scope, c.create_mode);
+    let node = Node::new("CreateModelStmt").create_header(&c.name_path, c.is_temp, c.create_mode);
     let node = node.option_list("option_list", &c.option_list).children(
         "output_column_list",
         c.output_column_list
@@ -976,7 +928,7 @@ fn connection_list_node(name: impl Into<String>) -> Node {
 }
 
 fn create_view_base_fields(node: Node, base: &r::CreateViewBase) -> Node {
-    let node = node.create_header(&base.name_path, base.create_scope, base.create_mode);
+    let node = node.create_header(&base.name_path, base.is_temp, base.create_mode);
     let mut node = node.option_list("option_list", &base.option_list).children(
         "output_column_list",
         base.output_column_list
@@ -990,9 +942,7 @@ fn create_view_base_fields(node: Node, base: &r::CreateViewBase) -> Node {
             .child("query", scan_node(query))
             .scalar("sql", to_string_literal(&base.sql));
     }
-    if base.sql_security != r::SqlSecurity::Unspecified {
-        node = node.scalar("sql_security", base.sql_security.label());
-    }
+    node = node.opt_scalar("sql_security", base.sql_security.label().map(enum_name));
     node = node.flag("is_value_table", base.is_value_table);
     node = node.flag("recursive", base.recursive);
     node.children(
@@ -1005,7 +955,7 @@ fn create_view_base_fields(node: Node, base: &r::CreateViewBase) -> Node {
 }
 
 fn create_table_base_fields(node: Node, base: &r::CreateTableBase) -> Node {
-    let node = node.create_header(&base.name_path, base.create_scope, base.create_mode);
+    let node = node.create_header(&base.name_path, base.is_temp, base.create_mode);
     let node = node.option_list("option_list", &base.option_list).children(
         "column_definition_list",
         base.column_definition_list
@@ -1018,11 +968,10 @@ fn create_table_base_fields(node: Node, base: &r::CreateTableBase) -> Node {
         "primary_key",
         base.primary_key.as_ref().map(primary_key_node),
     );
-    let mut node = node.children(
+    let node = node.children(
         "foreign_key_list",
         base.foreign_key_list.iter().map(foreign_key_node).collect(),
     );
-    node = node.flag("is_value_table", base.is_value_table);
     let node = node.opt_scalar(
         "like_table",
         base.like_table
@@ -1094,9 +1043,9 @@ fn foreign_key_node(fk: &r::ForeignKey) -> Node {
             "referenced_column_offset_list",
             int_list(&fk.referenced_column_offset_list),
         )
-        .scalar("match_mode", fk.match_mode.label())
-        .scalar("update_action", fk.update_action.label())
-        .scalar("delete_action", fk.delete_action.label())
+        .scalar("match_mode", enum_name(fk.match_mode.label()))
+        .scalar("update_action", enum_name(fk.update_action.label()))
+        .scalar("delete_action", enum_name(fk.delete_action.label()))
         .scalar("enforced", bool_label(fk.enforced));
     let node = node.option_list("option_list", &fk.option_list);
     if fk.referencing_column_list.is_empty() {
@@ -1119,9 +1068,9 @@ fn option_node(option: &r::ResolvedOption) -> Node {
         ),
     };
     let value = expr_node(&option.value);
-    match option.assignment_op.compound_label() {
-        None => named_value_node(name, value),
-        Some(op) => Node::new(format!("{name}{op}")).child("", value),
+    match option.assignment_op {
+        ast::AssignmentOp::Assign => named_value_node(name, value),
+        op => Node::new(format!("{name}{}", op.label())).child("", value),
     }
 }
 
@@ -1129,24 +1078,23 @@ fn expr_list_field(node: Node, name: &'static str, exprs: &[r::Expr]) -> Node {
     node.children(name, exprs.iter().map(expr_node).collect())
 }
 
-fn dcl_node(
-    node_name: &'static str,
-    privilege_list: &[r::Privilege],
-    object_type_list: &[String],
-    name_path: &[String],
-    grantee_expr_list: &[r::Expr],
-) -> Node {
+fn dcl_node(node_name: &'static str, stmt: &r::GrantOrRevokeStmt) -> Node {
     Node::new(node_name)
         .children(
             "privilege_list",
-            privilege_list.iter().map(privilege_node).collect(),
+            stmt.privilege_list.iter().map(privilege_node).collect(),
         )
-        .scalar("object_type_list", identifier_path(object_type_list))
-        .scalar("name_path", identifier_path(name_path))
+        .scalar("object_type_list", identifier_path(&stmt.object_type_list))
+        .scalar("name_path", identifier_path(&stmt.name_path))
         .children(
             "grantee_expr_list",
-            grantee_expr_list.iter().map(expr_node).collect(),
+            stmt.grantee_expr_list.iter().map(expr_node).collect(),
         )
+}
+
+/// GoogleSQL's name of the enum value whose SQL is `label`.
+fn enum_name(label: &str) -> String {
+    label.replace(' ', "_")
 }
 
 fn privilege_node(privilege: &r::Privilege) -> Node {
@@ -1260,13 +1208,6 @@ fn access_list_field(node: Node, list: &[r::ObjectAccess]) -> Node {
     node.scalar(
         "column_access_list",
         list.iter().map(|a| a.label()).collect::<Vec<_>>().join(","),
-    )
-}
-
-fn assert_rows_modified_field(node: Node, clause: Option<&r::AssertRowsModified>) -> Node {
-    node.opt_child(
-        "assert_rows_modified",
-        clause.map(|a| Node::new("AssertRowsModified").child("rows", expr_node(&a.rows))),
     )
 }
 
@@ -1401,22 +1342,13 @@ fn scan_node(scan: &r::Scan) -> Node {
                 .child("input_scan", scan_node(&sample.input_scan))
                 .scalar("method", to_string_literal(&sample.method))
                 .child("size", expr_node(&sample.size))
-                .scalar(
-                    "unit",
-                    match sample.unit {
-                        r::SampleUnit::Rows => "ROWS",
-                        r::SampleUnit::Percent => "PERCENT",
-                    },
-                );
+                .scalar("unit", sample.unit.label());
             node = node.opt_expr("repeatable_argument", sample.repeatable_argument.as_ref());
             node = node.opt_child(
                 "weight_column",
                 sample.weight_column.as_ref().map(column_holder),
             );
-            node.children(
-                "partition_by_list",
-                sample.partition_by_list.iter().map(expr_node).collect(),
-            )
+            node
         }
         r::Scan::Filter(f) => node
             .child("input_scan", scan_node(&f.input))
@@ -1627,25 +1559,11 @@ fn scan_node(scan: &r::Scan) -> Node {
                     .map(set_operation_item_node)
                     .collect(),
             );
-            if so.column_match_mode != r::SetOperationColumnMatchMode::ByPosition {
-                node = node.scalar(
-                    "column_match_mode",
-                    match so.column_match_mode {
-                        r::SetOperationColumnMatchMode::ByPosition => unreachable!(),
-                        r::SetOperationColumnMatchMode::Corresponding => "CORRESPONDING",
-                        r::SetOperationColumnMatchMode::CorrespondingBy => "CORRESPONDING_BY",
-                    },
-                );
-            }
-            if so.column_propagation_mode != r::SetOperationColumnPropagationMode::Strict {
+            node = node.opt_scalar("column_match_mode", so.column_match_mode.label());
+            if so.column_propagation_mode != ast::ColumnPropagationMode::Strict {
                 node = node.scalar(
                     "column_propagation_mode",
-                    match so.column_propagation_mode {
-                        r::SetOperationColumnPropagationMode::Strict => unreachable!(),
-                        r::SetOperationColumnPropagationMode::Inner => "INNER",
-                        r::SetOperationColumnPropagationMode::Left => "LEFT",
-                        r::SetOperationColumnPropagationMode::Full => "FULL",
-                    },
+                    so.column_propagation_mode.label(),
                 );
             }
             node
@@ -1713,14 +1631,7 @@ fn scan_node(scan: &r::Scan) -> Node {
                             .join(",")
                     ),
                 )
-                .scalar(
-                    "orientation",
-                    match element.orientation {
-                        r::GraphEdgeOrientation::Any => "ANY",
-                        r::GraphEdgeOrientation::Left => "LEFT",
-                        r::GraphEdgeOrientation::Right => "RIGHT",
-                    },
-                )
+                .scalar("orientation", element.orientation.label())
                 .option_list("lhs_hint_list", &element.lhs_hint_list)
                 .option_list("rhs_hint_list", &element.rhs_hint_list);
             node = node.opt_child("cost_expr", element.cost_expr.as_ref().map(expr_node));
@@ -1759,30 +1670,12 @@ fn scan_node(scan: &r::Scan) -> Node {
             if let Some(mode) = path.path_mode {
                 node = node.child(
                     "path_mode",
-                    Node::new("GraphPathMode").scalar(
-                        "path_mode",
-                        match mode {
-                            r::GraphPathMode::Walk => "WALK",
-                            r::GraphPathMode::Trail => "TRAIL",
-                            r::GraphPathMode::Simple => "SIMPLE",
-                            r::GraphPathMode::Acyclic => "ACYCLIC",
-                        },
-                    ),
+                    Node::new("GraphPathMode").scalar("path_mode", mode.label()),
                 );
             }
             if let Some(search) = &path.search_prefix {
-                let mut search_node = Node::new("GraphPathSearchPrefix").scalar(
-                    "type",
-                    match search.prefix_type {
-                        r::GraphPathSearchPrefixType::Any => "ANY",
-                        r::GraphPathSearchPrefixType::Shortest => "SHORTEST",
-                        r::GraphPathSearchPrefixType::Cheapest => "CHEAPEST",
-                    },
-                );
-                if let Some(count) = &search.path_count {
-                    search_node = search_node.child("path_count", expr_node(count));
-                }
-                node = node.child("search_prefix", search_node);
+                let search = Node::new("GraphPathSearchPrefix").scalar("type", search.label());
+                node = node.child("search_prefix", search);
             }
             if let Some(cost) = &path.path_cost {
                 node = node.child(
@@ -1916,8 +1809,8 @@ fn match_pattern_node(pattern: &r::MatchRecognizePatternExpr) -> Node {
             .scalar(
                 "mode",
                 match anchor {
-                    r::MatchRecognizePatternAnchor::Start => "START",
-                    r::MatchRecognizePatternAnchor::End => "END",
+                    ast::RowPatternAnchor::Start => "START",
+                    ast::RowPatternAnchor::End => "END",
                 },
             ),
         r::MatchRecognizePatternExpr::VariableRef(name) => {
@@ -1930,8 +1823,8 @@ fn match_pattern_node(pattern: &r::MatchRecognizePatternExpr) -> Node {
             .scalar(
                 "op_type",
                 match op_type {
-                    r::MatchRecognizePatternOperationType::Concat => "CONCAT",
-                    r::MatchRecognizePatternOperationType::Alternate => "ALTERNATE",
+                    ast::RowPatternOp::Concat => "CONCAT",
+                    ast::RowPatternOp::Alternate => "ALTERNATE",
                 },
             )
             .children(
@@ -2029,11 +1922,7 @@ fn order_by_item_node(item: &r::OrderByItem) -> Node {
     let mut node =
         Node::new("OrderByItem").child("column_ref", key_column_ref_node(&item.column_ref));
     node = node.flag("is_descending", item.is_descending);
-    node = match item.null_order {
-        r::NullOrderMode::Unspecified => node,
-        r::NullOrderMode::NullsFirst => node.scalar("null_order", "NULLS_FIRST"),
-        r::NullOrderMode::NullsLast => node.scalar("null_order", "NULLS_LAST"),
-    };
+    node = node.opt_scalar("null_order", item.null_order.label().map(enum_name));
     collation_field(node, "collation", &item.collation)
 }
 
@@ -2175,14 +2064,10 @@ fn expr_node(expr: &r::Expr) -> Node {
             }
             node = node.opt_expr("where_expr", where_expr.as_deref());
             if let Some(having) = having_modifier {
-                let kind = match having.kind {
-                    r::AggregateHavingModifierKind::Max => "MAX",
-                    r::AggregateHavingModifierKind::Min => "MIN",
-                };
                 node = node.child(
                     "having_modifier",
                     Node::new("AggregateHavingModifier")
-                        .scalar("kind", kind)
+                        .scalar("kind", having.kind.label())
                         .child("having_expr", expr_node(&having.expr)),
                 );
             }
@@ -2408,35 +2293,17 @@ fn expr_node(expr: &r::Expr) -> Node {
 fn graph_label_node(expr: &r::GraphLabelExpr, element_type: &Type) -> Node {
     let node = match expr {
         r::GraphLabelExpr::Wildcard { .. } => Node::new("GraphWildCardLabel"),
-        r::GraphLabelExpr::Label(label) => {
-            let mut node = Node::new("GraphLabel");
-            if let Some(catalog_label) = &label.label {
-                let Type::GraphElement(element) = element_type else {
-                    panic!("a graph label belongs to a graph element type");
-                };
-                node = node.scalar(
-                    "label",
-                    format!(
-                        "{}.{}",
-                        element.graph_reference().join("."),
-                        catalog_label.name()
-                    ),
-                );
-            }
-            node = node.opt_expr("label_name", label.label_name.as_ref());
-            node
+        r::GraphLabelExpr::Label { label, .. } => {
+            let Type::GraphElement(element) = element_type else {
+                panic!("a graph label belongs to a graph element type");
+            };
+            let graph = element.graph_reference().join(".");
+            Node::new("GraphLabel").scalar("label", format!("{graph}.{}", label.name()))
         }
         r::GraphLabelExpr::Nary {
             op, operand_list, ..
         } => Node::new("GraphLabelNaryExpr")
-            .scalar(
-                "op",
-                match op {
-                    r::GraphLabelLogicalOp::Not => "NOT",
-                    r::GraphLabelLogicalOp::And => "AND",
-                    r::GraphLabelLogicalOp::Or => "OR",
-                },
-            )
+            .scalar("op", op.label())
             .children(
                 "operand_list",
                 operand_list

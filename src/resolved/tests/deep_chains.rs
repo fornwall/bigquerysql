@@ -42,7 +42,7 @@ fn set_operation(input: Scan) -> Scan {
         hint_list: Vec::new(),
         op_type: SetOperationType::UnionAll,
         column_match_mode: SetOperationColumnMatchMode::ByPosition,
-        column_propagation_mode: SetOperationColumnPropagationMode::Strict,
+        column_propagation_mode: ColumnPropagationMode::Strict,
         input_item_list: vec![item(input), item(Scan::SingleRow)],
         column_list: Vec::new(),
     })

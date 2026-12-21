@@ -1,6 +1,7 @@
 use super::analyzed;
 use bigquerysql::ErrorKind;
 use bigquerysql::Type;
+use bigquerysql::ast;
 use bigquerysql::resolved::{
     self as r,
     validate::ViolationKind,
@@ -118,7 +119,7 @@ fn a_multi_level_aggregate_needs_keys_and_no_having_max() {
         |call| {
             let key = grouping(call).group_by_list[0].column.clone();
             call.having_modifier = Some(Box::new(r::AggregateHavingModifier {
-                kind: r::AggregateHavingModifierKind::Max,
+                kind: ast::HavingModifierKind::Max,
                 expr: r::Expr::ColumnRef {
                     column: key,
                     is_correlated: false,

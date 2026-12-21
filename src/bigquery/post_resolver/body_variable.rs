@@ -55,10 +55,11 @@ fn stored_body(stmt: &r::Statement) -> Option<StoredBody<'_>> {
         r::Statement::CreateFunction(function) => Some(StoredBody {
             node: r::visit::Node::Expr(function.function_expression.as_ref()?),
             aggregates: &function.aggregate_expression_list,
-            in_function: match function.create_scope {
-                r::CreateScope::CreateTemp => function.name_path.last().map(String::as_str),
-                _ => None,
-            },
+            in_function: function
+                .name_path
+                .last()
+                .filter(|_| function.is_temp)
+                .map(String::as_str),
         }),
         _ => None,
     }

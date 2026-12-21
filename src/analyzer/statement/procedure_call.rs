@@ -96,7 +96,7 @@ impl Analyzer<'_> {
         };
         let is_output = matches!(
             parameter.mode,
-            r::ProcedureArgumentMode::Out | r::ProcedureArgumentMode::InOut
+            ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
         );
         if is_output && variable.is_none() {
             return Err(Error::invalid_clause(

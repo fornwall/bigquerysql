@@ -1,6 +1,6 @@
 use super::{catalog, resolved};
 use bigquerysql::analyze;
-use bigquerysql::resolved as r;
+use bigquerysql::{ast, resolved as r};
 
 #[test]
 fn a_set_operation_resolves_into_one_scan_with_an_item_per_branch() {
@@ -127,7 +127,7 @@ fn recursive_by_name_seed_union_retains_matching_metadata_and_casts_by_name() {
     );
     assert_eq!(
         seed.column_propagation_mode,
-        r::SetOperationColumnPropagationMode::Strict
+        ast::ColumnPropagationMode::Strict
     );
     assert_eq!(seed.input_item_list.len(), 2);
     for item in &seed.input_item_list {

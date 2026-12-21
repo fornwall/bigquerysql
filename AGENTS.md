@@ -72,6 +72,8 @@ scripts/fuzz.sh [seconds]
 - Define resolved tree types with `tree_types!`, marking the columns a node reads `as read`,
   and list them in `resolved/visit.rs` as a node, a part of its holder, or a leaf.
 - Match resolved enums exhaustively; share arm bodies, never variant lists.
+- Give an enum with the same variants in the parse tree and the resolved tree one definition,
+  in `src/ast/`.
 - Keep builtin identity, signatures, rendering, dispatch, window support, and
   `SAFE.` policy in one exhaustive registry; resolve operators through it.
 - Route undeclared parameters through shared coercion. Share named-argument

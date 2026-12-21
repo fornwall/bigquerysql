@@ -22,9 +22,7 @@ pub(super) fn unsupported_modifier(stmt: &r::Statement) -> Result<()> {
         {
             reject("CREATE OR REPLACE CONNECTION is not supported")
         }
-        r::Statement::CreateExternalSchema(create)
-            if create.create_scope == r::CreateScope::CreateTemp =>
-        {
+        r::Statement::CreateExternalSchema(create) if create.is_temp => {
             reject("CREATE TEMP EXTERNAL SCHEMA is unsupported")
         }
         _ => Ok(()),

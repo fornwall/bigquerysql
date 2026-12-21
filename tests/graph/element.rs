@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bigquerysql::analyze;
 use bigquerysql::{
-    AnalysisKind, Catalog, Column, SimpleCatalog, SimpleTable, Type,
+    AnalysisKind, Catalog, Column, SimpleCatalog, SimpleTable, Type, ast,
     catalog::{
         CatalogError, GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTable,
         GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, PropertyGraph,
@@ -190,7 +190,7 @@ fn a_labeled_directed_path_retains_catalog_targets_and_element_types() {
         &fixture.person
     ));
     assert!(Arc::ptr_eq(&e.target_element_table_list[0], &fixture.knows));
-    assert_eq!(e.orientation, r::GraphEdgeOrientation::Right);
+    assert_eq!(e.orientation, ast::EdgeOrientation::Right);
     assert_eq!(
         path.column_list
             .iter()
@@ -244,7 +244,7 @@ fn an_unfiltered_node_matches_labeled_and_unlabeled_tables() {
     assert!(matches!(
         node.label_expr,
         r::GraphLabelExpr::Nary {
-            op: r::GraphLabelLogicalOp::Or,
+            op: ast::GraphLabelOp::Or,
             ..
         }
     ));
@@ -400,10 +400,7 @@ fn label_kind_and_property_errors_precede_operator_resolution() {
 #[test]
 fn an_undirected_edge_retains_any_orientation() {
     let statement = analyzed("GRAPH g MATCH (a:Person)-[e]-(b:Person) RETURN 1 AS x");
-    assert_eq!(
-        edge(&statement, 1).orientation,
-        r::GraphEdgeOrientation::Any
-    );
+    assert_eq!(edge(&statement, 1).orientation, ast::EdgeOrientation::Any);
 }
 
 #[test]
@@ -611,13 +608,13 @@ fn path_modes_and_uncounted_search_prefixes_reach_the_resolved_path() {
     for (sql, expected_mode, expected_search) in [
         (
             "GRAPH g MATCH TRAIL (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",
-            Some(r::GraphPathMode::Trail),
+            Some(ast::GraphPathModeKind::Trail),
             None,
         ),
         (
             "GRAPH g MATCH ANY SHORTEST (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",
             None,
-            Some(r::GraphPathSearchPrefixType::Shortest),
+            Some(r::GraphPathSearchPrefix::Shortest),
         ),
         (
             "GRAPH g MATCH ALL (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",
@@ -628,11 +625,7 @@ fn path_modes_and_uncounted_search_prefixes_reach_the_resolved_path() {
         let statement = analyzed(sql);
         let path = path(&statement);
         assert_eq!(path.path_mode, expected_mode, "{sql}");
-        assert_eq!(
-            path.search_prefix.as_ref().map(|prefix| prefix.prefix_type),
-            expected_search,
-            "{sql}"
-        );
+        assert_eq!(path.search_prefix, expected_search, "{sql}");
     }
 }
 
@@ -785,7 +778,7 @@ fn traversal_hints_attach_to_the_written_edge_sides() {
         edge.lhs_hint_list.as_slice(),
         [r::ResolvedOption {
             qualifier: _,
-            assignment_op: r::AssignmentOp::DefaultAssign,
+            assignment_op: ast::AssignmentOp::Assign,
             name,
             value: r::Expr::Literal {
                 value: r::Value::String(value),
@@ -797,7 +790,7 @@ fn traversal_hints_attach_to_the_written_edge_sides() {
         edge.rhs_hint_list.as_slice(),
         [r::ResolvedOption {
             qualifier: _,
-            assignment_op: r::AssignmentOp::DefaultAssign,
+            assignment_op: ast::AssignmentOp::Assign,
             name,
             value: r::Expr::Literal {
                 value: r::Value::String(value),
@@ -818,7 +811,7 @@ fn shorthand_and_qualified_traversal_hints_retain_their_resolved_fields() {
         [
             r::ResolvedOption {
                 qualifier: None,
-                assignment_op: r::AssignmentOp::DefaultAssign,
+                assignment_op: ast::AssignmentOp::Assign,
                 name: shards,
                 value: r::Expr::Literal {
                     value: r::Value::Int64(7),
@@ -827,7 +820,7 @@ fn shorthand_and_qualified_traversal_hints_retain_their_resolved_fields() {
             },
             r::ResolvedOption {
                 qualifier: Some(qualifier),
-                assignment_op: r::AssignmentOp::DefaultAssign,
+                assignment_op: ast::AssignmentOp::Assign,
                 name,
                 value: r::Expr::Literal {
                     value: r::Value::String(value),
@@ -918,7 +911,7 @@ fn a_hint_between_comma_separated_paths_attaches_to_the_later_path() {
         second.path_hint_list.as_slice(),
         [r::ResolvedOption {
             qualifier: _,
-            assignment_op: r::AssignmentOp::DefaultAssign,
+            assignment_op: ast::AssignmentOp::Assign,
             name,
             value: r::Expr::Literal {
                 value: r::Value::Int64(1),

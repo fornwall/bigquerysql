@@ -121,7 +121,7 @@ impl Analyzer<'_> {
                     ));
                 }
                 self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
-                self.resolve_assert_and_returning(
+                self.check_assert_and_returning(
                     "DELETE",
                     &stmt.assert_rows_modified,
                     &stmt.returning,
@@ -135,7 +135,7 @@ impl Analyzer<'_> {
                     ));
                 }
                 self.resolve_dml_where("UPDATE", stmt.span, &stmt.where_expr, &scope)?;
-                self.resolve_assert_and_returning(
+                self.check_assert_and_returning(
                     "UPDATE",
                     &stmt.assert_rows_modified,
                     &stmt.returning,
@@ -167,7 +167,7 @@ impl Analyzer<'_> {
                     }
                     None => unreachable!("the nested INSERT grammar requires a source"),
                 }
-                self.resolve_assert_and_returning(
+                self.check_assert_and_returning(
                     "INSERT",
                     &stmt.assert_rows_modified,
                     &stmt.returning,

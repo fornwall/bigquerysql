@@ -90,7 +90,7 @@ macro_rules! define_node {
                         );
                         $crate::ast::node::with_modifiers(
                             $crate::ast::node::Label::text(label, sql, *span),
-                            &[$($($($modifier.text(stringify!($modifier)),)?)*)?],
+                            &[$($($($modifier.text(stringify!($modifier)).as_deref(),)?)*)?],
                         )
                     }
                 )+}
@@ -183,7 +183,7 @@ macro_rules! define_node {
                 let label = $crate::ast::node::label!(stringify!($name) $(, $label)?);
                 $crate::ast::node::with_modifiers(
                     $crate::ast::node::Label::text(label, sql, *span),
-                    &[$($($modifier.text(stringify!($modifier)),)?)*],
+                    &[$($($modifier.text(stringify!($modifier)).as_deref(),)?)*],
                 )
             }
 
@@ -288,31 +288,39 @@ pub(super) fn with_modifiers(label: impl Into<String>, modifiers: &[Option<&str>
 /// A field's value that its node's line can show.
 pub(super) trait Modifier {
     /// What the line shows, if anything; `field` is the field's name.
-    fn text(&self, field: &'static str) -> Option<&'static str>;
+    fn text(&self, field: &str) -> Option<String>;
 }
 
 /// A flag shows its field's name when it is set.
 impl Modifier for bool {
-    fn text(&self, field: &'static str) -> Option<&'static str> {
-        self.then_some(field)
+    fn text(&self, field: &str) -> Option<String> {
+        self.then(|| field.to_string())
+    }
+}
+
+impl Modifier for AnySomeAll {
+    fn text(&self, _: &str) -> Option<String> {
+        Some(self.keyword().to_string())
     }
 }
 
 macro_rules! modifiers {
-    ($($text:ident: $($ty:ident),*;)*) => {$($(
+    ($(|$field:tt, $label:ident| $text:expr => $($ty:ident),*;)*) => {$($(
         impl Modifier for $ty {
-            fn text(&self, _: &'static str) -> Option<&'static str> {
-                self.$text().into()
+            fn text(&self, $field: &str) -> Option<String> {
+                Option::from(self.label()).map(|$label: &str| $text)
             }
         }
     )*)*};
 }
 
 modifiers! {
-    keyword: AnySomeAll;
-    label: BoundaryType, ConflictAction, CreateScope, DropMode, FrameUnit, GeneratedMode,
-        GraphLabelOp, GraphNodeReferenceKind, InsertMode, LoadInsertionMode, MergeMatchType,
-        OrderingDirection, SqlSecurity, StoredMode, UnpivotNullFilter;
+    |_, label| label.to_string() => BoundaryType, CreateScope, FrameUnit, GraphLabelOp,
+        GraphNodeReferenceKind, OrderingDirection, SqlSecurity, UnpivotNullFilter;
+    |_, label| label.to_lowercase() => LoadInsertionMode;
+    |_, label| format!("conflict_action={label}") => ConflictAction;
+    |field, label| format!("{field}={label}") => DropMode, GeneratedMode, InsertMode,
+        MergeMatchType, StoredMode;
 }
 
 /// The label a node definition gives after `as`.

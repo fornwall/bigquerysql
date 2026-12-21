@@ -58,44 +58,38 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let empty = Scope::default();
         let size = self.resolve_expr_in_clause(TABLESAMPLE_CLAUSE, &sample.size.value, &empty)?;
-        let (size, unit) = match sample.size.unit {
-            ast::SampleUnit::Rows => (
-                self.validate_sample_integer("ROWS", &sample.size.value, size)?,
-                r::SampleUnit::Rows,
-            ),
-            ast::SampleUnit::Percent => (
-                self.validate_sample_percent(&sample.size.value, size)?,
-                r::SampleUnit::Percent,
-            ),
+        let unit = sample.size.unit;
+        let size = match unit {
+            ast::SampleUnit::Rows => {
+                self.validate_sample_integer("ROWS", &sample.size.value, size)?
+            }
+            ast::SampleUnit::Percent => self.validate_sample_percent(&sample.size.value, size)?,
         };
 
-        let partition_by_list = match &sample.size.partition_by {
-            None => Vec::new(),
-            Some(partition) => {
-                if !sample.method.name.eq_ignore_case("reservoir") {
-                    return Err(Error::invalid_clause_argument(
-                        Some(partition.span),
-                        format!(
-                            "The TABLESAMPLE {} method does not support PARTITION BY. Remove \
+        if let Some(partition) = &sample.size.partition_by {
+            if !sample.method.name.eq_ignore_case("reservoir") {
+                return Err(Error::invalid_clause_argument(
+                    Some(partition.span),
+                    format!(
+                        "The TABLESAMPLE {} method does not support PARTITION BY. Remove \
                              PARTITION BY, or use the TABLESAMPLE RESERVOIR method",
-                            sample.method.name
-                        ),
-                    ));
-                }
-                if unit != r::SampleUnit::Rows {
-                    return Err(Error::invalid_clause_argument(
-                        Some(partition.span),
-                        "TABLESAMPLE with PERCENT does not support PARTITION BY. Remove PARTITION \
-                         BY, or use TABLESAMPLE RESERVOIR with ROWS",
-                    ));
-                }
-                let local_scope = Scope {
-                    correlated: None,
-                    ..scope.clone()
-                };
-                self.resolve_partitioning(&partition.exprs, "PARTITION BY", &local_scope)?
+                        sample.method.name
+                    ),
+                ));
             }
-        };
+            if unit != ast::SampleUnit::Rows {
+                return Err(Error::invalid_clause_argument(
+                    Some(partition.span),
+                    "TABLESAMPLE with PERCENT does not support PARTITION BY. Remove PARTITION \
+                         BY, or use TABLESAMPLE RESERVOIR with ROWS",
+                ));
+            }
+            let local_scope = Scope {
+                correlated: None,
+                ..scope.clone()
+            };
+            self.resolve_partitioning(&partition.exprs, "PARTITION BY", &local_scope)?;
+        }
 
         let repeatable_argument = match sample
             .suffix
@@ -137,7 +131,6 @@ impl Analyzer<'_> {
                 unit,
                 repeatable_argument,
                 weight_column,
-                partition_by_list,
                 column_list,
             })),
             scope,

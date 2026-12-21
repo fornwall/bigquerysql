@@ -82,7 +82,6 @@ impl Scan {
                 d.expr("size", &scan.size);
                 d.exprs("repeatable", &scan.repeatable_argument);
                 d.optional("weight", scan.weight_column.as_ref().map(column));
-                d.exprs("partition_by", &scan.partition_by_list);
                 inputs.scan(depth, &scan.input_scan);
             }
             Scan::Filter(scan) => {
@@ -246,19 +245,13 @@ impl Scan {
                     scan.op_type.label(),
                     columns(&scan.column_list)
                 );
-                let match_mode = match scan.column_match_mode {
-                    SetOperationColumnMatchMode::ByPosition => None,
-                    SetOperationColumnMatchMode::Corresponding => Some("CORRESPONDING"),
-                    SetOperationColumnMatchMode::CorrespondingBy => Some("CORRESPONDING_BY"),
-                };
-                let propagation_mode = match scan.column_propagation_mode {
-                    SetOperationColumnPropagationMode::Strict => None,
-                    SetOperationColumnPropagationMode::Inner => Some("INNER"),
-                    SetOperationColumnPropagationMode::Left => Some("LEFT"),
-                    SetOperationColumnPropagationMode::Full => Some("FULL"),
-                };
-                d.optional("column_match_mode", match_mode);
-                d.optional("column_propagation_mode", propagation_mode);
+                d.optional("column_match_mode", scan.column_match_mode.label());
+                let propagation = scan.column_propagation_mode;
+                let is_strict = propagation == ColumnPropagationMode::Strict;
+                d.optional(
+                    "column_propagation_mode",
+                    (!is_strict).then(|| propagation.label()),
+                );
                 for item in &scan.input_item_list {
                     item.dump_later("input", depth, inputs);
                 }
@@ -343,19 +336,9 @@ impl Scan {
                 );
                 d.optional("path", scan.path.as_ref().map(column));
                 d.exprs("filter", &scan.filter_expr);
-                let path_mode = scan.path_mode.map(|mode| match mode {
-                    GraphPathMode::Walk => "WALK",
-                    GraphPathMode::Trail => "TRAIL",
-                    GraphPathMode::Simple => "SIMPLE",
-                    GraphPathMode::Acyclic => "ACYCLIC",
-                });
-                d.optional("path_mode", path_mode);
+                d.optional("path_mode", scan.path_mode.map(GraphPathModeKind::label));
                 if let Some(search) = &scan.search_prefix {
-                    line!(d, "search: {:?}", search.prefix_type);
-                    if let Some(count) = &search.path_count {
-                        write!(d, " ");
-                        count.dump(d);
-                    }
+                    line!(d, "search: {search:?}");
                 }
                 d.hints("path_hints", &scan.path_hint_list);
                 for input in &scan.input_scan_list {
@@ -524,16 +507,16 @@ impl MatchRecognizePatternExpr {
     fn dump(&self, d: &mut Dumper) {
         match self {
             MatchRecognizePatternExpr::Empty => write!(d, "()"),
-            MatchRecognizePatternExpr::Anchor(MatchRecognizePatternAnchor::Start) => write!(d, "^"),
-            MatchRecognizePatternExpr::Anchor(MatchRecognizePatternAnchor::End) => write!(d, "$"),
+            MatchRecognizePatternExpr::Anchor(RowPatternAnchor::Start) => write!(d, "^"),
+            MatchRecognizePatternExpr::Anchor(RowPatternAnchor::End) => write!(d, "$"),
             MatchRecognizePatternExpr::VariableRef(name) => write!(d, "{name}"),
             MatchRecognizePatternExpr::Operation {
                 op_type,
                 operand_list,
             } => {
                 let separator = match op_type {
-                    MatchRecognizePatternOperationType::Concat => " ",
-                    MatchRecognizePatternOperationType::Alternate => " | ",
+                    RowPatternOp::Concat => " ",
+                    RowPatternOp::Alternate => " | ",
                 };
                 write!(d, "(");
                 d.separated(operand_list, separator, |d, operand| operand.dump(d));
@@ -563,24 +546,20 @@ impl GraphLabelExpr {
     fn dump(&self, d: &mut Dumper) {
         match self {
             GraphLabelExpr::Wildcard { .. } => write!(d, "%"),
-            GraphLabelExpr::Label(label) => match (&label.label, &label.label_name) {
-                (Some(label), _) => write!(d, "{}", label.name()),
-                (None, Some(name)) => name.dump(d),
-                (None, None) => write!(d, "<unset>"),
-            },
+            GraphLabelExpr::Label { label, .. } => write!(d, "{}", label.name()),
             GraphLabelExpr::Nary {
                 op, operand_list, ..
             } => {
                 let separator = match op {
-                    GraphLabelLogicalOp::Not => {
+                    GraphLabelOp::Not => {
                         write!(d, "!");
                         return operand_list
                             .iter()
                             .take(1)
                             .for_each(|operand| operand.dump(d));
                     }
-                    GraphLabelLogicalOp::And => " & ",
-                    GraphLabelLogicalOp::Or => " | ",
+                    GraphLabelOp::And => " & ",
+                    GraphLabelOp::Or => " | ",
                 };
                 write!(d, "(");
                 d.separated(operand_list, separator, |d, operand| operand.dump(d));

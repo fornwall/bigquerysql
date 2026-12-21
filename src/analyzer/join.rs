@@ -47,7 +47,7 @@ impl Analyzer<'_> {
                     r::Value::String(format!("{}_JOIN", keyword.label())),
                     crate::types::Type::String,
                 ),
-                assignment_op: r::AssignmentOp::DefaultAssign,
+                assignment_op: ast::AssignmentOp::Assign,
             });
         }
         hints.extend(self.resolve_hint(join.hint.as_ref())?);

@@ -83,17 +83,12 @@ impl Analyzer<'_> {
         let hint_list = self.resolve_hint(filler.and_then(|filler| filler.hint.as_deref()))?;
         let lhs_hint_list = self.resolve_hint(edge.lhs_hint.as_ref().map(|edge| &*edge.hint))?;
         let rhs_hint_list = self.resolve_hint(edge.rhs_hint.as_ref().map(|edge| &*edge.hint))?;
-        let orientation = match edge.orientation {
-            ast::EdgeOrientation::Any => r::GraphEdgeOrientation::Any,
-            ast::EdgeOrientation::Left => r::GraphEdgeOrientation::Left,
-            ast::EdgeOrientation::Right => r::GraphEdgeOrientation::Right,
-        };
         let scan = r::Scan::GraphEdge(Box::new(r::GraphEdgeScan {
             filter_expr,
             hint_list,
             label_expr,
             target_element_table_list: tables,
-            orientation,
+            orientation: edge.orientation,
             lhs_hint_list,
             rhs_hint_list,
             cost_expr,
@@ -237,13 +232,13 @@ pub(super) fn resolve_label_expr(
 ) -> Result<r::GraphLabelExpr> {
     let Some(filter) = filter else {
         return Ok(r::GraphLabelExpr::Nary {
-            op: r::GraphLabelLogicalOp::Or,
+            op: ast::GraphLabelOp::Or,
             operand_list: vec![
                 r::GraphLabelExpr::Wildcard {
                     parse_location: None,
                 },
                 r::GraphLabelExpr::Nary {
-                    op: r::GraphLabelLogicalOp::Not,
+                    op: ast::GraphLabelOp::Not,
                     operand_list: vec![r::GraphLabelExpr::Wildcard {
                         parse_location: None,
                     }],
@@ -295,18 +290,13 @@ fn label_expr(
                     ),
                 ));
             }
-            Ok(r::GraphLabelExpr::Label(r::GraphLabel {
-                label: Some(label),
-                label_name: None,
+            Ok(r::GraphLabelExpr::Label {
+                label,
                 parse_location,
-            }))
+            })
         }
         ast::GraphLabelExpr::Operation(operation) => Ok(r::GraphLabelExpr::Nary {
-            op: match operation.op {
-                ast::GraphLabelOp::Not => r::GraphLabelLogicalOp::Not,
-                ast::GraphLabelOp::And => r::GraphLabelLogicalOp::And,
-                ast::GraphLabelOp::Or => r::GraphLabelLogicalOp::Or,
-            },
+            op: operation.op,
             operand_list: operation
                 .operands
                 .iter()
@@ -341,22 +331,19 @@ fn matching_tables<T: ?Sized>(
 
 fn label_expr_matches(expr: &r::GraphLabelExpr, element: &GraphElementTable) -> bool {
     match expr {
-        r::GraphLabelExpr::Label(label) => label
-            .label
-            .as_ref()
-            .is_some_and(|label| has_label(element, label)),
+        r::GraphLabelExpr::Label { label, .. } => has_label(element, label),
         r::GraphLabelExpr::Wildcard { .. } => !element.labels().is_empty(),
         r::GraphLabelExpr::Nary {
             op, operand_list, ..
         } => match op {
-            r::GraphLabelLogicalOp::Not => {
+            ast::GraphLabelOp::Not => {
                 debug_assert_eq!(operand_list.len(), 1);
                 !label_expr_matches(&operand_list[0], element)
             }
-            r::GraphLabelLogicalOp::And => operand_list
+            ast::GraphLabelOp::And => operand_list
                 .iter()
                 .all(|operand| label_expr_matches(operand, element)),
-            r::GraphLabelLogicalOp::Or => operand_list
+            ast::GraphLabelOp::Or => operand_list
                 .iter()
                 .any(|operand| label_expr_matches(operand, element)),
         },

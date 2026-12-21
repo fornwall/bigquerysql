@@ -7,7 +7,7 @@ pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };
-    if function.create_scope != r::CreateScope::CreateTemp {
+    if !function.is_temp {
         return Ok(());
     }
     let language = function.language.as_str();
@@ -29,7 +29,7 @@ pub(super) fn unsupported_language(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };
-    if function.create_scope == r::CreateScope::CreateTemp || function.is_aggregate {
+    if function.is_temp || function.is_aggregate {
         return Ok(());
     }
     if function.language == PYTHON {
@@ -48,7 +48,7 @@ pub(super) fn unsupported_language(stmt: &r::Statement) -> Result<()> {
 pub(super) fn aggregate_or_table_function_language(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
-            if function.create_scope != r::CreateScope::CreateTemp
+            if !function.is_temp
                 && function.is_aggregate
                 && function.language != SQL
                 && function.language != JAVASCRIPT =>
@@ -56,9 +56,7 @@ pub(super) fn aggregate_or_table_function_language(stmt: &r::Statement) -> Resul
             reject(unsupported_aggregate_language(&function.language))
         }
         r::Statement::CreateTableFunction(function)
-            if function.create_scope != r::CreateScope::CreateTemp
-                && function.language != SQL
-                && function.language != UNDECLARED =>
+            if !function.is_temp && function.language != SQL && function.language != UNDECLARED =>
         {
             reject(routine_language::unsupported_language(&function.language))
         }
@@ -72,33 +70,33 @@ pub(super) fn stored_function_determinism(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };
-    if function.create_scope == r::CreateScope::CreateTemp {
+    if function.is_temp {
         return Ok(());
     }
     match function.determinism_level {
-        r::DeterminismLevel::Unspecified => Ok(()),
+        ast::DeterminismLevel::Unspecified => Ok(()),
         _ if function.language == SQL => {
             reject("determinism specifier is not available for SQL UDFs")
         }
-        r::DeterminismLevel::Immutable
-        | r::DeterminismLevel::Stable
-        | r::DeterminismLevel::Volatile
+        ast::DeterminismLevel::Immutable
+        | ast::DeterminismLevel::Stable
+        | ast::DeterminismLevel::Volatile
             if function.language == JAVASCRIPT =>
         {
             reject("Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.")
         }
-        r::DeterminismLevel::Deterministic
-        | r::DeterminismLevel::NotDeterministic
-        | r::DeterminismLevel::Immutable
-        | r::DeterminismLevel::Stable
-        | r::DeterminismLevel::Volatile => Ok(()),
+        ast::DeterminismLevel::Deterministic
+        | ast::DeterminismLevel::NotDeterministic
+        | ast::DeterminismLevel::Immutable
+        | ast::DeterminismLevel::Stable
+        | ast::DeterminismLevel::Volatile => Ok(()),
     }
 }
 
 pub(super) fn scalar_function_language(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
-            if function.create_scope != r::CreateScope::CreateTemp
+            if !function.is_temp
                 && !function.is_aggregate
                 && ![SQL, JAVASCRIPT, PYTHON].contains(&function.language.as_str()) =>
         {

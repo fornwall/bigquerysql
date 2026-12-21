@@ -26,7 +26,7 @@ pub(super) fn tablesample_method(stmt: &r::Statement, checking: Checking) -> Res
 
 /// Checks a sample once its input is checked, as BigQuery does.
 pub(super) fn tablesample_shape(sample: &r::SampleScan) -> Result<()> {
-    if sample.unit != r::SampleUnit::Percent {
+    if sample.unit != ast::SampleUnit::Percent {
         return reject("Units for SYSTEM sampling must be PERCENT.");
     }
     if sample.repeatable_argument.is_some() {

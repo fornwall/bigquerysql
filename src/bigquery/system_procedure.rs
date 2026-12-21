@@ -1,7 +1,6 @@
 use crate::Type;
-use crate::resolved::{
-    ProcedureArgumentKind, ProcedureArgumentMode, ProcedureSignature, ProcedureSignatureArgument,
-};
+use crate::ast::ProcedureParameterMode;
+use crate::resolved::{ProcedureArgumentKind, ProcedureSignature, ProcedureSignatureArgument};
 
 /// A BigQuery system procedure a `CALL` statement can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +51,7 @@ impl SystemProcedure {
             Self::RefreshMaterializedView => ProcedureSignature {
                 arguments: vec![ProcedureSignatureArgument {
                     name: String::new(),
-                    mode: ProcedureArgumentMode::In,
+                    mode: ProcedureParameterMode::In,
                     kind: ProcedureArgumentKind::Scalar(Type::String),
                 }],
             },
@@ -62,7 +61,7 @@ impl SystemProcedure {
                 } else {
                     vec![ProcedureSignatureArgument {
                         name: "session_id".to_owned(),
-                        mode: ProcedureArgumentMode::In,
+                        mode: ProcedureParameterMode::In,
                         kind: ProcedureArgumentKind::Scalar(Type::String),
                     }]
                 },

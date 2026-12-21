@@ -5,7 +5,7 @@ use super::{
 };
 use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
-use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleTable, Type, resolved as r};
+use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleTable, Type, ast, resolved as r};
 
 fn graph_set(statement: &r::Statement) -> &r::SetOperationScan {
     let r::Scan::SetOperation(set) = &outer_linear(statement).scan_list[0] else {
@@ -201,7 +201,7 @@ fn graph_set_operation_casts_cross_type_columns_to_the_common_supertype() {
     );
     assert_eq!(
         set.column_propagation_mode,
-        r::SetOperationColumnPropagationMode::Strict
+        ast::ColumnPropagationMode::Strict
     );
     let r::Scan::GraphLinear(first) = &*set.input_item_list[0].scan else {
         panic!("set branch is a graph linear scan")

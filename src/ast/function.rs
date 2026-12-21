@@ -46,7 +46,7 @@ labelled_enum! {
         /// `VOLATILE`
         Volatile => Some("VOLATILE"),
     }
-    pub(super) fn label(self) -> Option<&'static str>;
+    pub fn label(self) -> Option<&'static str>;
 }
 
 node! {
@@ -76,7 +76,7 @@ node! {
                 is_if_not_exists.then_some("is_if_not_exists"),
             ],
         ),
-        &[external_security.external_label()],
+        &[external_security.label().map(|security| security.replace("SQL", "EXTERNAL")).as_deref()],
     ),
     /// The body of a function: a query for a table function, a SQL expression, or a code
     /// string for a function in another language.
@@ -104,7 +104,7 @@ node! {
             "FunctionParameter",
             &[
                 is_not_aggregate.then_some("is_not_aggregate=true"),
-                mode.label(),
+                mode.label().map(|mode| format!("mode={mode}")).as_deref(),
                 default.as_deref(),
             ],
         )
@@ -119,13 +119,13 @@ labelled_enum! {
         #[default]
         NotSet => None,
         /// `IN`
-        In => Some("mode=IN"),
+        In => Some("IN"),
         /// `OUT`
-        Out => Some("mode=OUT"),
+        Out => Some("OUT"),
         /// `INOUT`
-        InOut => Some("mode=INOUT"),
+        InOut => Some("INOUT"),
     }
-    pub(super) fn label(self) -> Option<&'static str>;
+    pub fn label(self) -> Option<&'static str>;
 }
 
 node! {

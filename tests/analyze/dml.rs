@@ -1,6 +1,6 @@
 use super::{analyzed, analyzed_against, assert_cases, catalog, resolved, tree};
 use bigquerysql::dialect::ErrorExt as _;
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, ast, resolved as r};
 
 #[test]
 fn an_insert_without_a_column_list_writes_every_column() {
@@ -45,13 +45,13 @@ fn merge_resolves_all_three_action_types() {
     let [update, insert, delete] = &merge.when_clause_list[..] else {
         panic!("three WHEN clauses");
     };
-    assert_eq!(update.match_type, r::MergeMatchType::Matched);
+    assert_eq!(update.match_type, ast::MergeMatchType::Matched);
     assert_eq!(update.action_type, r::MergeActionType::Update);
     assert_eq!(update.update_item_list.len(), 1);
-    assert_eq!(insert.match_type, r::MergeMatchType::NotMatchedByTarget);
+    assert_eq!(insert.match_type, ast::MergeMatchType::NotMatchedByTarget);
     assert_eq!(insert.action_type, r::MergeActionType::Insert);
     assert_eq!(insert.insert_column_list.len(), 2);
-    assert_eq!(delete.match_type, r::MergeMatchType::NotMatchedBySource);
+    assert_eq!(delete.match_type, ast::MergeMatchType::NotMatchedBySource);
     assert_eq!(delete.action_type, r::MergeActionType::Delete);
     assert!(delete.match_expr.is_some());
 }

@@ -25,7 +25,7 @@ pub(super) fn templated_aggregate_argument(stmt: &r::Statement) -> Result<()> {
     }
     Err(Error::invalid_clause(
         None,
-        if create.create_scope == r::CreateScope::CreateTemp {
+        if create.is_temp {
             "User defined aggregate function does not support template argument"
         } else {
             "ANY TYPE arguments are not supported for aggregate functions"
@@ -162,16 +162,12 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
             .as_deref()
             .map(|having| having.kind)
             .or(match builtin {
-                B::MaxBy => Some(r::AggregateHavingModifierKind::Max),
-                B::MinBy => Some(r::AggregateHavingModifierKind::Min),
+                B::MaxBy => Some(ast::HavingModifierKind::Max),
+                B::MinBy => Some(ast::HavingModifierKind::Min),
                 _ => None,
             });
-        if let Some(having) = having {
-            modifiers.push(match having {
-                r::AggregateHavingModifierKind::Max => "HAVING MAX",
-                r::AggregateHavingModifierKind::Min => "HAVING MIN",
-            });
-        }
+        let having = having.map(|kind| format!("HAVING {}", kind.label()));
+        modifiers.extend(having.as_deref());
         if call.limit.is_some() {
             modifiers.push("LIMIT");
         }

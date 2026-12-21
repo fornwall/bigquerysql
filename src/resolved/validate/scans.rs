@@ -1,5 +1,4 @@
 use super::{IdSet, Named, Scope, Validator, ViolationKind};
-use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::time_travel::unsupported_snapshot_expression;
 use crate::resolved::*;
 use crate::types::{GraphElementKind, Type};
@@ -365,13 +364,10 @@ impl Validator<'_> {
     }
 
     fn check_sample_scan(&mut self, s: &SampleScan, input: &IdSet) {
-        let partitionable = s.unit == SampleUnit::Rows && s.method.eq_ignore_case("reservoir");
         report! { self, "SampleScan",
             LengthMismatch if s.method.is_empty() => "method is empty";
             TypeMismatch if s.method.bytes().any(|byte| byte.is_ascii_uppercase()) =>
                 "method is not lower-case";
-            TypeMismatch if !s.partition_by_list.is_empty() && !partitionable =>
-                "partition_by_list requires method RESERVOIR and unit ROWS";
         }
         match s.unit {
             SampleUnit::Rows => self.check_sample_int64("size", &s.size),

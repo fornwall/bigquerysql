@@ -62,7 +62,7 @@ impl<'a> NamedLabels<'a> {
                 operands.pop().expect("one label expression")
             } else {
                 r::GraphLabelExpr::Nary {
-                    op: r::GraphLabelLogicalOp::And,
+                    op: ast::GraphLabelOp::And,
                     operand_list: operands,
                     parse_location: None,
                 }

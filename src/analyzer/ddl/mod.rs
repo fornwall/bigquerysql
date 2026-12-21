@@ -47,31 +47,17 @@ pub(super) fn create_mode(
     }
 }
 
-/// The create scope of `statement`, such as `CREATE TABLE`.
-pub(super) fn create_scope(
-    span: Span,
-    scope: ast::CreateScope,
-    statement: &str,
-) -> Result<r::CreateScope> {
+/// Whether `statement`, such as `CREATE TABLE`, has the `TEMP` modifier.
+pub(super) fn is_temp(span: Span, scope: ast::CreateScope, statement: &str) -> Result<bool> {
     match scope {
-        ast::CreateScope::Default => Ok(r::CreateScope::CreateDefaultScope),
-        ast::CreateScope::Temporary => Ok(r::CreateScope::CreateTemp),
+        ast::CreateScope::Default => Ok(false),
+        ast::CreateScope::Temporary => Ok(true),
         ast::CreateScope::Public | ast::CreateScope::Private => Err(Error::feature_not_enabled(
             Some(span),
             format!("{statement} with PUBLIC or PRIVATE modifiers is not supported"),
         )),
     }
 }
-
-/// Maps a parse enum to the resolved enum whose variants have the same names.
-macro_rules! resolved_enum {
-    ($value:expr, $from:ident => $to:ident { $($variant:ident),+ }) => {
-        match $value {
-            $($crate::ast::$from::$variant => $crate::resolved::$to::$variant,)+
-        }
-    };
-}
-pub(super) use resolved_enum;
 
 pub(super) fn identifier_vector(path: &ast::PathExpression) -> Vec<String> {
     path.names.iter().map(|name| name.name.clone()).collect()

@@ -526,15 +526,10 @@ fn is_by_name(metadata: &ast::SetOperationMetadata) -> bool {
     )
 }
 
-fn propagation_mode(metadata: &ast::SetOperationMetadata) -> r::SetOperationColumnPropagationMode {
-    use r::SetOperationColumnPropagationMode as P;
-    if let Some(written) = &metadata.column_propagation {
-        return match written.mode {
-            ast::ColumnPropagationMode::Strict => P::Strict,
-            ast::ColumnPropagationMode::Inner => P::Inner,
-            ast::ColumnPropagationMode::Left => P::Left,
-            ast::ColumnPropagationMode::Full => P::Full,
-        };
+fn propagation_mode(metadata: &ast::SetOperationMetadata) -> ast::ColumnPropagationMode {
+    use ast::ColumnPropagationMode as P;
+    if let Some(propagation) = &metadata.column_propagation {
+        return propagation.mode;
     }
     if metadata.column_match.is_none() || is_by_name(metadata) {
         P::Strict
@@ -579,7 +574,7 @@ fn validate_operators(syntax: &SetOperationSyntax<'_>, recursive: bool) -> Resul
 }
 
 fn validate_recursive_column_match(metadata: &ast::SetOperationMetadata) -> Result<()> {
-    use r::SetOperationColumnPropagationMode as P;
+    use ast::ColumnPropagationMode as P;
     if metadata.column_match.is_none()
         || metadata.column_list.is_none() && propagation_mode(metadata) == P::Strict
     {
@@ -596,13 +591,10 @@ fn validate_recursive_column_match(metadata: &ast::SetOperationMetadata) -> Resu
 }
 
 fn propagation_mode_name(metadata: &ast::SetOperationMetadata) -> &'static str {
-    use r::SetOperationColumnPropagationMode as P;
+    use ast::ColumnPropagationMode as P;
     match propagation_mode(metadata) {
-        P::Full => "FULL",
-        P::Left => "LEFT",
-        P::Inner => "INNER",
         P::Strict if is_by_name(metadata) => "none",
-        P::Strict => "STRICT",
+        mode => mode.label(),
     }
 }
 

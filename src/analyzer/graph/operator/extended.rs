@@ -200,7 +200,7 @@ impl Analyzer<'_> {
                 hint_list: Vec::new(),
                 op_type,
                 column_match_mode: r::SetOperationColumnMatchMode::Corresponding,
-                column_propagation_mode: r::SetOperationColumnPropagationMode::Strict,
+                column_propagation_mode: ast::ColumnPropagationMode::Strict,
                 input_item_list,
                 column_list,
             }),

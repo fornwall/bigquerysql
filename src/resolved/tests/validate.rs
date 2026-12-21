@@ -1081,7 +1081,7 @@ violations! {
             ["[unrecorded written SQL] CreateProcedureStmt: argument_name_list names \"b\" where the signature names \"a\""];
         "CREATE PROCEDURE d.p(a INT64, t TABLE<x INT64>) OPTIONS(strict_mode=FALSE) BEGIN SELECT 1; END",
             NodeMut::CreateProcedureStmt(procedure) => {
-                procedure.signature.arguments[1].mode = ProcedureArgumentMode::InOut;
+                procedure.signature.arguments[1].mode = ProcedureParameterMode::InOut;
             },
             ["[contradictory statement modifiers] CreateProcedureStmt: table argument \"t\" carries mode Some(\"INOUT\"), which only a scalar argument can have"];
         PROCEDURE,

@@ -19,13 +19,13 @@ labelled_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum MergeMatchType {
         /// `WHEN MATCHED`
-        Matched => "match_type=MATCHED",
+        Matched => "MATCHED",
         /// `WHEN NOT MATCHED [BY TARGET]`
-        NotMatchedByTarget => "match_type=NOT_MATCHED_BY_TARGET",
+        NotMatchedByTarget => "NOT_MATCHED_BY_TARGET",
         /// `WHEN NOT MATCHED BY SOURCE`
-        NotMatchedBySource => "match_type=NOT_MATCHED_BY_SOURCE",
+        NotMatchedBySource => "NOT_MATCHED_BY_SOURCE",
     }
-    pub(super) fn label(self) -> &'static str;
+    pub fn label(self) -> &'static str;
 }
 
 node! {

@@ -222,17 +222,20 @@ node! {
     GraphPathMode { -mode: GraphPathModeKind },
 }
 
-/// The repetition a [`GraphPathMode`] allows in a path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GraphPathModeKind {
-    /// `WALK`
-    Walk,
-    /// `TRAIL`
-    Trail,
-    /// `SIMPLE`
-    Simple,
-    /// `ACYCLIC`
-    Acyclic,
+labelled_enum! {
+    /// The repetition a [`GraphPathMode`] allows in a path.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum GraphPathModeKind {
+        /// `WALK`
+        Walk => "WALK",
+        /// `TRAIL`
+        Trail => "TRAIL",
+        /// `SIMPLE`
+        Simple => "SIMPLE",
+        /// `ACYCLIC`
+        Acyclic => "ACYCLIC",
+    }
+    pub fn label(self) -> &'static str;
 }
 
 node! {
@@ -249,15 +252,18 @@ node! {
     GraphRhsHint { hint: Box<Hint> },
 }
 
-/// The direction an edge pattern matches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EdgeOrientation {
-    /// `-[...]-`, either direction.
-    Any,
-    /// `<-[...]-`
-    Left,
-    /// `-[...]->`
-    Right,
+labelled_enum! {
+    /// The direction an edge pattern matches.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum EdgeOrientation {
+        /// `-[...]-`, either direction.
+        Any => "ANY",
+        /// `<-[...]-`
+        Left => "LEFT",
+        /// `-[...]->`
+        Right => "RIGHT",
+    }
+    pub fn label(self) -> &'static str;
 }
 
 node! {
@@ -295,7 +301,7 @@ labelled_enum! {
         /// `|`
         Or => "OR",
     }
-    pub(super) fn label(self) -> &'static str;
+    pub fn label(self) -> &'static str;
 }
 
 node! {

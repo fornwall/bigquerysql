@@ -65,10 +65,7 @@ impl Analyzer<'_> {
             ));
         }
         Ok(Box::new(r::AggregateHavingModifier {
-            kind: match having.kind {
-                ast::HavingModifierKind::Max => r::AggregateHavingModifierKind::Max,
-                ast::HavingModifierKind::Min => r::AggregateHavingModifierKind::Min,
-            },
+            kind: having.kind,
             expr,
         }))
     }

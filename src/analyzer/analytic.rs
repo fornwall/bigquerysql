@@ -822,22 +822,22 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<r::WindowFrame> {
         let mut target = Type::Int64;
-        let unit = match frame.unit {
-            ast::FrameUnit::Rows => r::FrameUnit::Rows,
-            ast::FrameUnit::Range => {
-                self.validate_range_window(frame, order_by)?;
-                if let Some(key) = self.analytic.keys(order_by).last() {
-                    target = key.expr.ty().clone();
-                }
-                r::FrameUnit::Range
+        if frame.unit == ast::FrameUnit::Range {
+            self.validate_range_window(frame, order_by)?;
+            if let Some(key) = self.analytic.keys(order_by).last() {
+                target = key.expr.ty().clone();
             }
-        };
-        let start = self.resolve_frame_boundary(&frame.start, unit, &target, scope)?;
+        }
+        let start = self.resolve_frame_boundary(&frame.start, frame.unit, &target, scope)?;
         let end = match &frame.end {
-            Some(end) => self.resolve_frame_boundary(end, unit, &target, scope)?,
+            Some(end) => self.resolve_frame_boundary(end, frame.unit, &target, scope)?,
             None => r::WindowFrameExpr::CurrentRow,
         };
-        let resolved = r::WindowFrame { unit, start, end };
+        let resolved = r::WindowFrame {
+            unit: frame.unit,
+            start,
+            end,
+        };
         validate_frame_size(frame, &resolved)?;
         Ok(resolved)
     }
@@ -901,7 +901,7 @@ impl<'a> Analyzer<'a> {
     fn resolve_frame_boundary(
         &mut self,
         boundary: &ast::WindowFrameExpr,
-        unit: r::FrameUnit,
+        unit: ast::FrameUnit,
         target: &Type,
         scope: &Scope,
     ) -> Result<r::WindowFrameExpr> {
@@ -1296,13 +1296,13 @@ fn check_window_support(
 fn default_frame(has_order_by: bool) -> r::WindowFrame {
     if has_order_by {
         r::WindowFrame {
-            unit: r::FrameUnit::Range,
+            unit: ast::FrameUnit::Range,
             start: r::WindowFrameExpr::UnboundedPreceding,
             end: r::WindowFrameExpr::CurrentRow,
         }
     } else {
         r::WindowFrame {
-            unit: r::FrameUnit::Rows,
+            unit: ast::FrameUnit::Rows,
             start: r::WindowFrameExpr::UnboundedPreceding,
             end: r::WindowFrameExpr::UnboundedFollowing,
         }
@@ -1314,13 +1314,13 @@ fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> 
     let end_at = ast_frame.end.as_ref().map(|e| e.span);
     let (start, end) = (frame.start.boundary_type(), frame.end.boundary_type());
     match start {
-        r::BoundaryType::UnboundedFollowing => {
+        ast::BoundaryType::UnboundedFollowing => {
             return invalid_clause(
                 start_at,
                 "Starting window framing expression cannot be UNBOUNDED FOLLOWING",
             );
         }
-        r::BoundaryType::CurrentRow if end == r::BoundaryType::OffsetPreceding => {
+        ast::BoundaryType::CurrentRow if end == ast::BoundaryType::OffsetPreceding => {
             return invalid_clause(
                 end_at,
                 format!(
@@ -1331,7 +1331,7 @@ fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> 
                 ),
             );
         }
-        r::BoundaryType::OffsetFollowing => {
+        ast::BoundaryType::OffsetFollowing => {
             if end_at.is_none() {
                 return invalid_clause(
                     start_at,
@@ -1345,7 +1345,7 @@ fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> 
             }
             if matches!(
                 end,
-                r::BoundaryType::OffsetPreceding | r::BoundaryType::CurrentRow
+                ast::BoundaryType::OffsetPreceding | ast::BoundaryType::CurrentRow
             ) {
                 return invalid_clause(
                     end_at,
@@ -1360,7 +1360,7 @@ fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> 
         }
         _ => {}
     }
-    if end == r::BoundaryType::UnboundedPreceding {
+    if end == ast::BoundaryType::UnboundedPreceding {
         return invalid_clause(
             end_at,
             "Ending window framing expression cannot be UNBOUNDED PRECEDING",
@@ -1384,7 +1384,7 @@ impl Analyzer<'_> {
         expr: r::Expr,
         target: &Type,
         at: Option<Span>,
-        unit: r::FrameUnit,
+        unit: ast::FrameUnit,
     ) -> Result<r::Expr> {
         self.coerce_expr_to_type(
             expr,
@@ -1393,11 +1393,11 @@ impl Analyzer<'_> {
             at,
             AnalysisKind::TypeMismatch,
             &|target, found| match unit {
-                r::FrameUnit::Rows => format!(
+                ast::FrameUnit::Rows => format!(
                     "Window framing expression for ROWS can only be of integer type, but has \
                      type {found}"
                 ),
-                r::FrameUnit::Range => format!(
+                ast::FrameUnit::Range => format!(
                     "Window framing expression has type {found} that cannot coerce to the type \
                      of the ORDER BY expression, which is {target}"
                 ),

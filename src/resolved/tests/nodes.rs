@@ -80,7 +80,7 @@ fn scan_accessors_cover_every_field_of_that_name() {
         qualifier: None,
         name: "h".to_owned(),
         value: int64(1),
-        assignment_op: AssignmentOp::DefaultAssign,
+        assignment_op: AssignmentOp::Assign,
     }];
     let scans = one_of_each_scan(|_| true);
     assert_eq!(scans.len(), Scan::VARIANT_COUNT);

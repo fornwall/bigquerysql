@@ -196,11 +196,10 @@ impl AggregateCall {
         );
         d.filter_and_null_handling(self.where_expr.as_deref(), self.null_handling);
         if let Some(having) = &self.having_modifier {
-            let prefix = match having.kind {
-                AggregateHavingModifierKind::Max => " HAVING MAX ",
-                AggregateHavingModifierKind::Min => " HAVING MIN ",
-            };
-            d.clause(prefix, Some(&having.expr));
+            d.clause(
+                &format!(" HAVING {} ", having.kind.label()),
+                Some(&having.expr),
+            );
         }
         if !self.order_by_item_list.is_empty() {
             let items = joined(&self.order_by_item_list, ", ", |f, item| {

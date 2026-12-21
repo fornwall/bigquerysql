@@ -1,7 +1,6 @@
 use super::expr::{binary_operator_function, unary_operator_function};
 use super::hint_or_option::{
-    OPTION_CLAUSE, expected_type_failed_to_set, option_entries, resolved_assignment_op,
-    unknown_option_message,
+    OPTION_CLAUSE, expected_type_failed_to_set, option_entries, unknown_option_message,
 };
 use super::{Analyzer, Scope, types};
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
@@ -53,7 +52,7 @@ impl Analyzer<'_> {
                     qualifier: None,
                     name: entry.name.name.clone(),
                     value,
-                    assignment_op: resolved_assignment_op(entry.op),
+                    assignment_op: entry.op,
                 })
             })
             .collect()

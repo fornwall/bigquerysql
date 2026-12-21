@@ -36,14 +36,9 @@ impl Analyzer<'_> {
     pub(super) fn resolve_graph_path_mode(
         &mut self,
         mode: Option<&ast::GraphPathMode>,
-    ) -> Option<r::GraphPathMode> {
-        let mode = mode.map(|mode| match mode.mode {
-            ast::GraphPathModeKind::Walk => r::GraphPathMode::Walk,
-            ast::GraphPathModeKind::Trail => r::GraphPathMode::Trail,
-            ast::GraphPathModeKind::Simple => r::GraphPathMode::Simple,
-            ast::GraphPathModeKind::Acyclic => r::GraphPathMode::Acyclic,
-        })?;
-        if mode == r::GraphPathMode::Simple {
+    ) -> Option<ast::GraphPathModeKind> {
+        let mode = mode?.mode;
+        if mode == ast::GraphPathModeKind::Simple {
             self.deferred_errors.defer(
                 crate::bigquery::deferred_errors::ErrorPriority::GraphPathModeSimple,
                 "SIMPLE path mode not supported",
@@ -66,11 +61,11 @@ impl Analyzer<'_> {
                 "Path search prefix with path count is not supported",
             ));
         }
-        let prefix_type = match prefix.kind {
-            ast::GraphPathSearchPrefixKind::Any => r::GraphPathSearchPrefixType::Any,
-            ast::GraphPathSearchPrefixKind::Shortest => r::GraphPathSearchPrefixType::Shortest,
-            ast::GraphPathSearchPrefixKind::Cheapest => r::GraphPathSearchPrefixType::Cheapest,
-            ast::GraphPathSearchPrefixKind::All => return Ok(None),
+        Ok(match prefix.kind {
+            ast::GraphPathSearchPrefixKind::Any => Some(r::GraphPathSearchPrefix::Any),
+            ast::GraphPathSearchPrefixKind::Shortest => Some(r::GraphPathSearchPrefix::Shortest),
+            ast::GraphPathSearchPrefixKind::Cheapest => Some(r::GraphPathSearchPrefix::Cheapest),
+            ast::GraphPathSearchPrefixKind::All => None,
             ast::GraphPathSearchPrefixKind::AllShortest => {
                 return Err(Error::invalid_clause(
                     Some(prefix.span),
@@ -83,11 +78,7 @@ impl Analyzer<'_> {
                     "ALL CHEAPEST search is not supported",
                 ));
             }
-        };
-        Ok(Some(r::GraphPathSearchPrefix {
-            prefix_type,
-            path_count: None,
-        }))
+        })
     }
 }
 

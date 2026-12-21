@@ -187,7 +187,6 @@ impl Analyzer<'_> {
         }
         (
             r::Scan::RelationArgument(r::RelationArgumentScan {
-                hint_list: Vec::new(),
                 name: argument.name.clone(),
                 is_value_table,
                 column_list: resolved,

@@ -10,7 +10,6 @@ tree_types! {
     /// A read of a table-valued function's relation argument, by name, inside the
     /// function's SQL body.
     pub struct RelationArgumentScan {
-        pub hint_list: Vec<ResolvedOption>,
         pub name: String,
         pub is_value_table: bool,
         pub column_list: Vec<ResolvedColumn>,
@@ -82,7 +81,6 @@ tree_types! {
         pub repeatable_argument: Option<Expr>,
         /// The `WITH WEIGHT` column.
         pub weight_column: Option<ResolvedColumn>,
-        pub partition_by_list: Vec<Expr>,
         pub column_list: Vec<ResolvedColumn>,
     }
 
@@ -307,11 +305,11 @@ tree_types! {
         /// The empty pattern `()`.
         Empty,
         /// `^` or `$`.
-        Anchor(MatchRecognizePatternAnchor),
+        Anchor(RowPatternAnchor),
         /// A pattern variable, by name.
         VariableRef(String),
         Operation {
-            op_type: MatchRecognizePatternOperationType,
+            op_type: RowPatternOp,
             operand_list: Vec<MatchRecognizePatternExpr>,
         },
         /// A quantified pattern such as `a{2,}` or `a*?`; `upper_bound` is `None`
@@ -391,7 +389,7 @@ tree_types! {
         pub hint_list: Vec<ResolvedOption>,
         pub op_type: SetOperationType,
         pub column_match_mode: SetOperationColumnMatchMode,
-        pub column_propagation_mode: SetOperationColumnPropagationMode,
+        pub column_propagation_mode: ColumnPropagationMode,
         pub input_item_list: Vec<SetOperationItem>,
         pub column_list: Vec<ResolvedColumn>,
     }
@@ -443,17 +441,6 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
         pub node_source: Option<NodeSource>,
     }
-}
-
-labelled_enum! {
-    /// The unit of a `TABLESAMPLE` size.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum SampleUnit {
-        Rows => "ROWS",
-        Percent => "PERCENT",
-    }
-    pub fn label(self) -> &'static str;
 }
 
 impl TableScan {
@@ -513,22 +500,6 @@ fn collations_unless_all_unspecified<T>(
     keys.iter().map(collation)
 }
 
-/// The `^` (start) and `$` (end) anchors of a row pattern.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum MatchRecognizePatternAnchor {
-    Start,
-    End,
-}
-
-/// How a row pattern combines operands: in sequence or as alternatives (`|`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum MatchRecognizePatternOperationType {
-    Concat,
-    Alternate,
-}
-
 /// `AFTER MATCH SKIP`: where matching resumes after a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AfterMatchSkipMode {
@@ -552,17 +523,6 @@ impl WindowPartitioning {
     pub fn key_collations(&self) -> impl ExactSizeIterator<Item = &Collation> {
         collations_unless_all_unspecified(&self.partition_by_list, |key| &key.column.collation)
     }
-}
-
-labelled_enum! {
-    /// Whether a window frame counts rows or ranges of ordering-key values.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum FrameUnit {
-        Rows => "ROWS",
-        Range => "RANGE",
-    }
-    pub fn label(self) -> &'static str;
 }
 
 impl WindowFrameExpr {
@@ -591,20 +551,6 @@ impl WindowFrameExpr {
 }
 
 labelled_enum! {
-    /// The kind of a window frame boundary.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum BoundaryType {
-        UnboundedPreceding => "UNBOUNDED PRECEDING",
-        OffsetPreceding => "OFFSET PRECEDING",
-        CurrentRow => "CURRENT ROW",
-        OffsetFollowing => "OFFSET FOLLOWING",
-        UnboundedFollowing => "UNBOUNDED FOLLOWING",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-labelled_enum! {
     /// An aggregate or window call's `IGNORE NULLS` or `RESPECT NULLS`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
@@ -618,27 +564,18 @@ labelled_enum! {
     pub fn label(self) -> Option<&'static str>;
 }
 
-/// How a set operation matches the columns of its inputs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum SetOperationColumnMatchMode {
-    ByPosition,
-    /// `CORRESPONDING`: by name.
-    Corresponding,
-    /// `CORRESPONDING BY (...)`: by the listed names.
-    CorrespondingBy,
-}
-
-/// Which columns a name-matched set operation keeps: `STRICT` requires every
-/// input to have the same names; `INNER`, `LEFT` and `FULL` keep the common,
-/// first input's or all names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum SetOperationColumnPropagationMode {
-    Strict,
-    Inner,
-    Left,
-    Full,
+labelled_enum! {
+    /// How a set operation matches the columns of its inputs.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
+    pub enum SetOperationColumnMatchMode {
+        ByPosition => None,
+        /// `CORRESPONDING`: by name.
+        Corresponding => Some("CORRESPONDING"),
+        /// `CORRESPONDING BY (...)`: by the listed names.
+        CorrespondingBy => Some("CORRESPONDING_BY"),
+    }
+    pub fn label(self) -> Option<&'static str>;
 }
 
 labelled_enum! {

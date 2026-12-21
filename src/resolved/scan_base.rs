@@ -84,7 +84,7 @@ macro_rules! common_fields {
 common_fields! {
     SingleRow: _, _, _, _;
     Table: column_list, hint_list, _, node_source;
-    RelationArgument: column_list, hint_list, _, _;
+    RelationArgument: column_list, _, _, _;
     Tvf: column_list, hint_list, _, node_source;
     Array: column_list, hint_list, _, _;
     Sample: column_list, _, _, _;

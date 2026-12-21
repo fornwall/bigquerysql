@@ -59,9 +59,9 @@ tree_types! {
         pub referenced_written_path: Box<str>,
         /// The referenced columns, as indexes into [`Table::columns`].
         pub referenced_column_offset_list: Vec<usize>,
-        pub match_mode: ForeignKeyMatchMode,
-        pub update_action: ForeignKeyActionOperation,
-        pub delete_action: ForeignKeyActionOperation,
+        pub match_mode: ForeignKeyMatch,
+        pub update_action: ForeignKeyAction,
+        pub delete_action: ForeignKeyAction,
         pub enforced: bool,
         pub option_list: Vec<ResolvedOption>,
         pub referencing_column_list: Vec<String>,
@@ -70,7 +70,7 @@ tree_types! {
     /// What every table-creating statement declares about the new table.
     pub struct CreateTableBase {
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
+        pub is_temp: bool,
         pub create_mode: CreateMode,
         /// The `DEFAULT COLLATE` of the table.
         pub collation_name: CollationName,
@@ -79,7 +79,6 @@ tree_types! {
         pub pseudo_column_list: Vec<ResolvedColumn>,
         pub primary_key: Option<PrimaryKey>,
         pub foreign_key_list: Vec<ForeignKey>,
-        pub is_value_table: bool,
         /// The `WITH CONNECTION` clause.
         pub connection: Option<Connection>,
         /// The `LIKE` table whose schema the new table copies.
@@ -141,7 +140,7 @@ tree_types! {
     pub struct CreateModelStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
+        pub is_temp: bool,
         pub create_mode: CreateMode,
         pub option_list: Vec<ResolvedOption>,
         pub output_column_list: Vec<OutputColumn>,
@@ -168,7 +167,7 @@ tree_types! {
     /// What `CREATE VIEW` and `CREATE MATERIALIZED VIEW` declare about the view.
     pub struct CreateViewBase {
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
+        pub is_temp: bool,
         pub create_mode: CreateMode,
         pub option_list: Vec<ResolvedOption>,
         pub output_column_list: Vec<OutputColumn>,
@@ -204,7 +203,6 @@ tree_types! {
     pub struct CreateSnapshotTableStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
         pub create_mode: CreateMode,
         /// The table the snapshot clones.
         pub clone_from: Scan,
@@ -215,7 +213,6 @@ tree_types! {
     pub struct CreateSchemaStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
         pub create_mode: CreateMode,
         /// The `DEFAULT COLLATE` of the schema.
         pub collation_name: CollationName,
@@ -226,7 +223,7 @@ tree_types! {
     pub struct CreateFunctionStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
+        pub is_temp: bool,
         pub create_mode: CreateMode,
         /// Whether the statement declares `RETURNS`.
         pub has_explicit_return_type: bool,
@@ -252,7 +249,7 @@ tree_types! {
     pub struct CreateTableFunctionStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
+        pub is_temp: bool,
         pub create_mode: CreateMode,
         pub argument_name_list: Vec<String>,
         pub signature: crate::catalog::TableValuedFunctionSignature,
@@ -275,7 +272,6 @@ tree_types! {
     pub struct CreateProcedureStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
         pub create_mode: CreateMode,
         pub argument_name_list: Vec<String>,
         pub signature: ProcedureSignature,
@@ -360,7 +356,6 @@ tree_types! {
     pub struct CreateEntityStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
         pub create_mode: CreateMode,
         /// The object kind as written.
         pub entity_type: String,
@@ -434,7 +429,7 @@ tree_types! {
     pub struct CreateExternalSchemaStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
+        pub is_temp: bool,
         pub create_mode: CreateMode,
         pub connection: Option<Connection>,
         pub option_list: Vec<ResolvedOption>,
@@ -577,60 +572,6 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-labelled_enum! {
-    /// The scope modifier of a `CREATE`, such as `TEMP`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum CreateScope {
-        #[default]
-        CreateDefaultScope => "CREATE_DEFAULT_SCOPE",
-        CreatePrivate => "CREATE_PRIVATE",
-        CreatePublic => "CREATE_PUBLIC",
-        CreateTemp => "CREATE_TEMP",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-labelled_enum! {
-    /// The `MATCH` mode of a foreign key.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum ForeignKeyMatchMode {
-        #[default]
-        Simple => "SIMPLE",
-        Full => "FULL",
-        NotDistinct => "NOT_DISTINCT",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-labelled_enum! {
-    /// A foreign key's `ON UPDATE` or `ON DELETE` action.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum ForeignKeyActionOperation {
-        #[default]
-        NoAction => "NO_ACTION",
-        Restrict => "RESTRICT",
-        Cascade => "CASCADE",
-        SetNull => "SET_NULL",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-labelled_enum! {
-    /// A routine's or view's `SQL SECURITY`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum SqlSecurity {
-        #[default]
-        Unspecified => "SQL_SECURITY_UNSPECIFIED",
-        Definer => "SQL_SECURITY_DEFINER",
-        Invoker => "SQL_SECURITY_INVOKER",
-    }
-    pub fn label(self) -> &'static str;
-}
-
 /// The signature a `CREATE FUNCTION` declares.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
@@ -671,37 +612,6 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-labelled_enum! {
-    /// A function's declared determinism, such as `DETERMINISTIC`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum DeterminismLevel {
-        #[default]
-        Unspecified => "DETERMINISM_UNSPECIFIED",
-        Deterministic => "DETERMINISM_DETERMINISTIC",
-        NotDeterministic => "DETERMINISM_NOT_DETERMINISTIC",
-        Immutable => "DETERMINISM_IMMUTABLE",
-        Stable => "DETERMINISM_STABLE",
-        Volatile => "DETERMINISM_VOLATILE",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-labelled_enum! {
-    /// A procedure parameter's `IN`, `OUT` or `INOUT`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum ProcedureArgumentMode {
-        /// No mode was written, which means `IN`.
-        #[default]
-        NotSet => None,
-        In => Some("IN"),
-        Out => Some("OUT"),
-        InOut => Some("INOUT"),
-    }
-    pub fn label(self) -> Option<&'static str>;
-}
-
 /// The type of a procedure parameter.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
@@ -720,7 +630,7 @@ pub enum ProcedureArgumentKind {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ProcedureSignatureArgument {
     pub name: String,
-    pub mode: ProcedureArgumentMode,
+    pub mode: ProcedureParameterMode,
     pub kind: ProcedureArgumentKind,
 }
 
@@ -729,19 +639,6 @@ pub struct ProcedureSignatureArgument {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ProcedureSignature {
     pub arguments: Vec<ProcedureSignatureArgument>,
-}
-
-labelled_enum! {
-    /// A `DROP`'s `RESTRICT` or `CASCADE`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum DropMode {
-        #[default]
-        Unspecified => "DROP_MODE_UNSPECIFIED",
-        Restrict => "RESTRICT",
-        Cascade => "CASCADE",
-    }
-    pub fn label(self) -> &'static str;
 }
 
 labelled_enum! {

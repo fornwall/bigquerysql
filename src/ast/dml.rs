@@ -23,11 +23,11 @@ labelled_enum! {
         /// Plain `INSERT`.
         Default => None,
         /// `INSERT OR IGNORE`
-        Ignore => Some("insert_mode=IGNORE"),
+        Ignore => Some("IGNORE"),
         /// `INSERT OR REPLACE`
-        Replace => Some("insert_mode=REPLACE"),
+        Replace => Some("REPLACE"),
         /// `INSERT OR UPDATE`
-        Update => Some("insert_mode=UPDATE"),
+        Update => Some("UPDATE"),
     }
     pub(super) fn label(self) -> Option<&'static str>;
 }
@@ -106,9 +106,9 @@ labelled_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ConflictAction {
         /// `DO NOTHING`
-        Nothing => "conflict_action=NOTHING",
+        Nothing => "NOTHING",
         /// `DO UPDATE`
-        Update => "conflict_action=UPDATE",
+        Update => "UPDATE",
     }
     pub(super) fn label(self) -> &'static str;
 }

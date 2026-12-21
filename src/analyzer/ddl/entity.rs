@@ -1,4 +1,4 @@
-use super::{create_mode, create_scope, identifier_vector};
+use super::{create_mode, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
@@ -60,8 +60,7 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             &statement,
         )?;
-        let create_scope = create_scope(stmt.span, stmt.scope, &statement)?;
-        if stmt.scope == ast::CreateScope::Temporary {
+        if is_temp(stmt.span, stmt.scope, &statement)? {
             return Err(Error::feature_not_enabled(
                 Some(stmt.span),
                 format!("CREATE TEMP {} is not supported", stmt.entity_type.name),
@@ -74,7 +73,6 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateEntity(r::CreateEntityStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
-            create_scope,
             create_mode,
             entity_type: stmt.entity_type.name.clone(),
             entity_body_json,
@@ -163,7 +161,7 @@ impl Analyzer<'_> {
             object_type: stmt.entity_type.name.clone(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
-            drop_mode: r::DropMode::Unspecified,
+            drop_mode: ast::DropMode::Unspecified,
         }))
     }
 }

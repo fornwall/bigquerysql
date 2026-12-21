@@ -62,13 +62,16 @@ node! {
     SampleSize { value: Expr, -unit: SampleUnit, partition_by: Option<PartitionBy> },
 }
 
-/// What a [`SampleSize`] counts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SampleUnit {
-    /// `ROWS`
-    Rows,
-    /// `PERCENT`
-    Percent,
+labelled_enum! {
+    /// What a [`SampleSize`] counts.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum SampleUnit {
+        /// `ROWS`
+        Rows => "ROWS",
+        /// `PERCENT`
+        Percent => "PERCENT",
+    }
+    pub fn label(self) -> &'static str;
 }
 
 node! {

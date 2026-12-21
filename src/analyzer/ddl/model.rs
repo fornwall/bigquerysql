@@ -1,6 +1,6 @@
 use super::columns::column_definitions;
 use super::{
-    CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode, create_scope, identifier_vector,
+    CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode, identifier_vector, is_temp,
 };
 use crate::analyzer::Analyzer;
 use crate::ascii::NameSet;
@@ -46,7 +46,7 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             "CREATE MODEL",
         )?;
-        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE MODEL")?;
+        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE MODEL")?;
         reject_unsupported_model_clauses(stmt)?;
 
         let model_name = stmt.name.to_sql();
@@ -85,7 +85,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateModel(r::CreateModelStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
-            create_scope,
+            is_temp,
             create_mode,
             option_list: self.resolve_options_list(stmt.options.as_ref(), None)?,
             output_column_list,

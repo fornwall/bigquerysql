@@ -51,7 +51,7 @@ pub(super) fn range_null_order(
     if call
         .window_frame
         .as_ref()
-        .is_some_and(|frame| frame.unit == r::FrameUnit::Range)
+        .is_some_and(|frame| frame.unit == ast::FrameUnit::Range)
         && let Some(ordering) = &group.order_by
         && let Some(message) = unsupported_null_order(
             &ordering.order_by_item_list,

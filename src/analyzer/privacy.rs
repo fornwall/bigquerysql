@@ -1,4 +1,4 @@
-use super::{Analyzer, ExprContext, PrivacyMode, Scope, hint_or_option, types};
+use super::{Analyzer, ExprContext, PrivacyMode, Scope, types};
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::privacy_option;
@@ -155,7 +155,7 @@ impl Analyzer<'_> {
                 qualifier: None,
                 name: entry.name.name.clone(),
                 value,
-                assignment_op: hint_or_option::resolved_assignment_op(entry.op),
+                assignment_op: entry.op,
             });
         }
 

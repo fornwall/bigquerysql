@@ -22,13 +22,8 @@ impl Statement {
                 s.query.dump(d);
             }
             Statement::Insert(s) => {
-                let mode = s.insert_mode;
-                d.optional(
-                    "insert_mode",
-                    (mode != InsertMode::OrError).then(|| mode.label()),
-                );
                 line!(d, "insert_column_list: {}", columns(&s.insert_column_list));
-                d.modified_rows(&s.column_access_list, &s.assert_rows_modified);
+                d.column_access(&s.column_access_list);
                 d.tables("table_scan", [&s.table_scan]);
                 match &s.source {
                     InsertSource::Rows(row_list) => {
@@ -50,19 +45,19 @@ impl Statement {
                 }
             }
             Statement::Delete(s) => {
-                d.modified_rows(&s.column_access_list, &s.assert_rows_modified);
+                d.column_access(&s.column_access_list);
                 d.expr("where_expr", &s.where_expr);
                 d.tables("table_scan", [&s.table_scan]);
             }
             Statement::Update(s) => {
-                d.modified_rows(&s.column_access_list, &s.assert_rows_modified);
+                d.column_access(&s.column_access_list);
                 d.expr("where_expr", &s.where_expr);
                 d.update_items(&s.update_item_list);
                 d.tables("table_scan", [&s.table_scan]);
                 d.scans("from_scan", &s.from_scan);
             }
             Statement::Merge(s) => {
-                d.modified_rows(&s.column_access_list, &None);
+                d.column_access(&s.column_access_list);
                 d.expr("merge_expr", &s.merge_expr);
                 d.tables("table_scan", [&s.table_scan]);
                 d.scans("from_scan", [&s.from_scan]);
@@ -95,7 +90,7 @@ impl Statement {
                 }
             }
             Statement::CreateModel(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, s.is_temp, s.create_mode, &s.option_list);
                 d.flag("is_remote", s.is_remote);
                 d.connection(&s.connection);
                 for (label, list) in [
@@ -130,24 +125,22 @@ impl Statement {
                 d.tables("replica_source", &s.replica_source);
             }
             Statement::CreateFunction(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, s.is_temp, s.create_mode, &s.option_list);
                 line!(d, "signature: {}", function_signature(&s.signature));
                 d.flag("is_aggregate", s.is_aggregate);
                 line!(d, "language: {}", s.language);
                 line!(d, "code: {}", s.code);
                 d.flag("has_explicit_return_type", s.has_explicit_return_type);
                 d.security("sql_security", s.sql_security);
-                let determinism = s.determinism_level;
-                let is_declared = determinism != DeterminismLevel::Unspecified;
-                d.optional(
-                    "determinism_level",
-                    is_declared.then(|| determinism.label()),
-                );
+                let determinism = s.determinism_level.label();
+                let determinism =
+                    determinism.map(|label| format!("DETERMINISM_{}", enum_name(label)));
+                d.optional("determinism_level", determinism);
                 d.computed_columns("aggregate: ", &s.aggregate_expression_list);
                 d.exprs("function_expression", &s.function_expression);
             }
             Statement::CreateTableFunction(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, s.is_temp, s.create_mode, &s.option_list);
                 line!(
                     d,
                     "argument_name_list: [{}]",
@@ -163,7 +156,7 @@ impl Statement {
                 d.scans("query", &s.query);
             }
             Statement::CreateProcedure(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, false, s.create_mode, &s.option_list);
                 line!(
                     d,
                     "argument_name_list: [{}]",
@@ -183,14 +176,14 @@ impl Statement {
                 d.security("external_security", s.external_security);
             }
             Statement::CreateSnapshotTable(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, false, s.create_mode, &s.option_list);
                 d.scans("clone_from", [&s.clone_from]);
             }
             Statement::CreateSchema(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, false, s.create_mode, &s.option_list);
             }
             Statement::CreatePropertyGraph(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &[]);
+                d.created(&s.name_path, s.is_temp, s.create_mode, &[]);
                 d.block("node_table_list", &s.node_table_list, |d, table| {
                     d.node(|d| table.dump(d));
                 });
@@ -235,26 +228,13 @@ impl Statement {
                 let target = s.target_name_path.join(".");
                 write!(d, " {policy} ON {target}{}", if_exists(s.is_if_exists));
             }
-            Statement::Grant(GrantStmt {
-                hint_list: _,
-                privilege_list,
-                object_type_list,
-                name_path,
-                grantee_expr_list,
-            })
-            | Statement::Revoke(RevokeStmt {
-                hint_list: _,
-                privilege_list,
-                object_type_list,
-                name_path,
-                grantee_expr_list,
-            }) => {
-                d.suffix(" ON ", &object_type_list.join(" "));
-                write!(d, " {}", name_path.join("."));
-                if privilege_list.is_empty() {
+            Statement::Grant(s) | Statement::Revoke(s) => {
+                d.suffix(" ON ", &s.object_type_list.join(" "));
+                write!(d, " {}", s.name_path.join("."));
+                if s.privilege_list.is_empty() {
                     line!(d, "privilege_list: ALL");
                 }
-                for privilege in privilege_list {
+                for privilege in &s.privilege_list {
                     line!(d, "Privilege {}", privilege.action_type);
                     if !privilege.unit_list.is_empty() {
                         let units = joined(&privilege.unit_list, ", ", |f, unit| {
@@ -263,14 +243,12 @@ impl Statement {
                         write!(d, "({units})");
                     }
                 }
-                d.exprs("grantee", grantee_expr_list);
+                d.exprs("grantee", &s.grantee_expr_list);
             }
             Statement::Drop(s) => {
                 write!(d, " {}", s.object_type);
                 d.object(&s.name_path, s.is_if_exists);
-                if s.drop_mode != DropMode::Unspecified {
-                    write!(d, " {}", s.drop_mode.label());
-                }
+                d.suffix(" ", s.drop_mode.label().unwrap_or_default());
             }
             Statement::DropFunction(s) => {
                 write!(d, " {}", s.name_path.join("."));
@@ -283,7 +261,7 @@ impl Statement {
             Statement::DropMaterializedView(s) => d.object(&s.name_path, s.is_if_exists),
             Statement::DropSnapshotTable(s) => d.object(&s.name_path, s.is_if_exists),
             Statement::CreateEntity(s) => {
-                d.created(&s.name_path, s.create_scope, s.create_mode, &[]);
+                d.created(&s.name_path, false, s.create_mode, &[]);
                 line!(d, "entity_type: {}", s.entity_type);
                 d.optional("entity_body_json", s.entity_body_json.as_ref());
                 let body_text = s.entity_body_text.as_deref().map(to_string_literal);
@@ -354,12 +332,11 @@ impl Statement {
                 d.options("from_files_option_list", &s.from_files_option_list);
             }
             Statement::CreateConnection(s) => {
-                let scope = CreateScope::CreateDefaultScope;
-                d.created(&s.name_path, scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, false, s.create_mode, &s.option_list);
             }
             Statement::CreateExternalSchema(s) => {
                 d.connection(&s.connection);
-                d.created(&s.name_path, s.create_scope, s.create_mode, &s.option_list);
+                d.created(&s.name_path, s.is_temp, s.create_mode, &s.option_list);
             }
             Statement::Undrop(s) => {
                 write!(d, " {}", s.schema_object_kind);
@@ -388,6 +365,11 @@ impl Statement {
     }
 }
 
+/// GoogleSQL's name of the enum value whose SQL is `label`.
+fn enum_name(label: &str) -> String {
+    label.replace(' ', "_")
+}
+
 fn if_exists(is_if_exists: bool) -> &'static str {
     text_if(is_if_exists, " IF EXISTS")
 }
@@ -408,21 +390,19 @@ impl Dumper<'_> {
     fn created(
         &mut self,
         name_path: &[String],
-        scope: CreateScope,
+        is_temp: bool,
         mode: CreateMode,
         options: &[ResolvedOption],
     ) {
         line!(self, "name_path: {}", name_path.join("."));
-        let has_scope = scope != CreateScope::CreateDefaultScope;
-        self.optional("create_scope", has_scope.then(|| scope.label()));
+        self.optional("create_scope", is_temp.then_some("CREATE_TEMP"));
         let has_mode = mode != CreateMode::CreateDefault;
         self.optional("create_mode", has_mode.then(|| mode.label()));
         self.options("option_list", options);
     }
 
     fn security(&mut self, name: &str, security: SqlSecurity) {
-        let is_specified = security != SqlSecurity::Unspecified;
-        self.optional(name, is_specified.then(|| security.label()));
+        self.optional(name, security.label().map(enum_name));
     }
 
     fn connection(&mut self, connection: &Option<Connection>) {
@@ -446,12 +426,10 @@ impl Dumper<'_> {
         });
     }
 
-    fn modified_rows(&mut self, access: &[ObjectAccess], expected: &Option<AssertRowsModified>) {
+    fn column_access(&mut self, access: &[ObjectAccess]) {
         let space = text_if(!access.is_empty(), " ");
         let labels = joined(access, ", ", |f, access| f.write_str(access.label()));
         line!(self, "column_access_list:{space}{labels}");
-        let rows = expected.as_ref().map(|expected| &expected.rows);
-        self.exprs("assert_rows_modified", rows);
     }
 
     fn dml_values<'v>(&mut self, label: &str, values: impl IntoIterator<Item = &'v DmlValue>) {
@@ -525,7 +503,7 @@ impl CreateTableBase {
     fn dump(&self, d: &mut Dumper) {
         d.created(
             &self.name_path,
-            self.create_scope,
+            self.is_temp,
             self.create_mode,
             &self.option_list,
         );
@@ -555,7 +533,7 @@ impl CreateViewBase {
     fn dump(&self, d: &mut Dumper) {
         d.created(
             &self.name_path,
-            self.create_scope,
+            self.is_temp,
             self.create_mode,
             &self.option_list,
         );
@@ -588,9 +566,9 @@ impl ForeignKey {
             self.referencing_column_list.join(", "),
             self.referenced_table.name(),
             self.referenced_column_offset_list,
-            self.match_mode.label(),
-            self.update_action.label(),
-            self.delete_action.label(),
+            enum_name(self.match_mode.label()),
+            enum_name(self.update_action.label()),
+            enum_name(self.delete_action.label()),
             text_if(!self.enforced, "NOT "),
         );
         d.suffix(" CONSTRAINT ", &self.constraint_name);

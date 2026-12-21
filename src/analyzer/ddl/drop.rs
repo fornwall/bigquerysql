@@ -1,4 +1,4 @@
-use super::{identifier_vector, resolved_enum};
+use super::identifier_vector;
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::bigquery::statement_type::drop_statement_type;
@@ -45,9 +45,7 @@ impl Analyzer<'_> {
             object_type: stmt.object_kind.name().to_string(),
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
-            drop_mode: resolved_enum!(stmt.drop_mode, DropMode => DropMode {
-                Unspecified, Restrict, Cascade
-            }),
+            drop_mode: stmt.drop_mode,
         }))
     }
 

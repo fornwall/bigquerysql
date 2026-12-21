@@ -5,10 +5,7 @@ pub(super) fn duplicate_output_column(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateTableFunction(function) = stmt else {
         return Ok(());
     };
-    if function.create_scope == r::CreateScope::CreateTemp
-        || function.has_explicit_return_schema
-        || function.is_value_table
-    {
+    if function.is_temp || function.has_explicit_return_schema || function.is_value_table {
         return Ok(());
     }
     let mut seen = NameSet::default();

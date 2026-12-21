@@ -22,11 +22,6 @@ tree_types! {
         pub column: ResolvedColumn as read,
     }
 
-    /// The `ASSERT_ROWS_MODIFIED` clause of a DML statement.
-    pub struct AssertRowsModified {
-        pub rows: Expr,
-    }
-
     /// A value a DML statement writes to a column.
     pub enum DmlValue {
         Value(Expr),
@@ -43,8 +38,6 @@ tree_types! {
     pub struct InsertStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
-        pub insert_mode: InsertMode,
-        pub assert_rows_modified: Option<AssertRowsModified>,
         /// The target columns, in the order the source supplies their values.
         pub insert_column_list: Vec<ResolvedColumn> as read,
         pub source: InsertSource,
@@ -67,7 +60,6 @@ tree_types! {
     pub struct DeleteStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
-        pub assert_rows_modified: Option<AssertRowsModified>,
         /// The access to each column of `table_scan.column_list`.
         pub column_access_list: Vec<ObjectAccess>,
         pub where_expr: Expr,
@@ -79,7 +71,6 @@ tree_types! {
         pub table_scan: TableScan,
         /// The access to each column of `table_scan.column_list`.
         pub column_access_list: Vec<ObjectAccess>,
-        pub assert_rows_modified: Option<AssertRowsModified>,
         pub where_expr: Expr,
         pub update_item_list: Vec<UpdateItem>,
         /// The `FROM` clause joined with the target table.
@@ -136,7 +127,7 @@ tree_types! {
     /// One argument of a `CALL`.
     pub struct CallArgument {
         pub expr: Expr,
-        pub mode: ProcedureArgumentMode,
+        pub mode: ProcedureParameterMode,
         /// The script variable the argument names, which an `OUT` or `INOUT`
         /// argument writes back to.
         pub variable: Option<String>,
@@ -153,22 +144,11 @@ tree_types! {
         pub argument_list: Vec<CallArgument>,
     }
 
-    /// A `GRANT` statement.
-    pub struct GrantStmt {
+    /// A `GRANT` or `REVOKE` statement.
+    pub struct GrantOrRevokeStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub privilege_list: Vec<Privilege>,
-        /// The object type as written, such as `["TABLE"]`.
-        pub object_type_list: Vec<String>,
-        pub name_path: Vec<String>,
-        /// The principals, as string expressions.
-        pub grantee_expr_list: Vec<Expr>,
-    }
-
-    /// A `REVOKE` statement.
-    pub struct RevokeStmt {
-        pub hint_list: Vec<ResolvedOption>,
-        pub privilege_list: Vec<Privilege>,
-        /// The object type as written, such as `["TABLE"]`.
+        /// The words of the object type, such as `["MATERIALIZED", "VIEW"]`.
         pub object_type_list: Vec<String>,
         pub name_path: Vec<String>,
         /// The principals, as string expressions.
@@ -252,7 +232,7 @@ macro_rules! statements_carrying_a_hint_list {
         }
 
         impl Statement {
-            /// The statement-level hints, written `@{...}` before the statement.
+            /// The statement-level hints, `@{...}` before the statement.
             pub fn hint_list(&self) -> &[ResolvedOption] {
                 match self {
                     $(Statement::$variant(s) => &s.hint_list,)+
@@ -272,7 +252,7 @@ macro_rules! statements_carrying_a_hint_list {
                     return alter.object.node_name();
                 }
                 match self {
-                    $(Statement::$variant(_) => stringify!($stmt),)+
+                    $(Statement::$variant(_) => concat!(stringify!($variant), "Stmt"),)+
                 }
             }
         }
@@ -307,8 +287,8 @@ statements_carrying_a_hint_list! {
         DropMaterializedView(DropMaterializedViewStmt),
         DropSnapshotTable(DropSnapshotTableStmt),
         DropRowAccessPolicy(DropRowAccessPolicyStmt),
-        Grant(GrantStmt),
-        Revoke(RevokeStmt),
+        Grant(GrantOrRevokeStmt),
+        Revoke(GrantOrRevokeStmt),
         AlterObject(AlterObjectStmt),
         AlterTableSetOptions(AlterTableSetOptionsStmt),
         CreateEntity(CreateEntityStmt),
@@ -360,19 +340,6 @@ impl ObjectAccess {
     }
 }
 
-labelled_enum! {
-    /// An `INSERT OR ...` conflict mode.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum InsertMode {
-        OrError => "OR ERROR",
-        OrIgnore => "OR IGNORE",
-        OrReplace => "OR REPLACE",
-        OrUpdate => "OR UPDATE",
-    }
-    pub fn label(self) -> &'static str;
-}
-
 impl InsertSource {
     /// The source query, if the rows come from one.
     pub fn query(&self) -> Option<&Scan> {
@@ -402,18 +369,6 @@ impl InsertSource {
 }
 
 labelled_enum! {
-    /// Which rows a `MERGE` `WHEN` clause applies to.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum MergeMatchType {
-        Matched => "MATCHED",
-        NotMatchedBySource => "NOT_MATCHED_BY_SOURCE",
-        NotMatchedByTarget => "NOT_MATCHED_BY_TARGET",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-labelled_enum! {
     /// The action of a `MERGE` `WHEN` clause.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
@@ -425,26 +380,6 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-/// How an option is assigned: `=`, `+=` or `-=`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum AssignmentOp {
-    DefaultAssign,
-    AddAssign,
-    SubAssign,
-}
-
-impl AssignmentOp {
-    /// `+=` or `-=`; `None` for a plain `=`.
-    pub fn compound_label(self) -> Option<&'static str> {
-        match self {
-            AssignmentOp::DefaultAssign => None,
-            AssignmentOp::AddAssign => Some("+="),
-            AssignmentOp::SubAssign => Some("-="),
-        }
-    }
-}
-
 impl ResolvedOption {
     pub(crate) fn set_evaluated_value(&mut self, value: Value) {
         self.value = Expr::Literal {
@@ -454,15 +389,4 @@ impl ResolvedOption {
             float_literal_id: FloatLiteralId::default(),
         };
     }
-}
-
-labelled_enum! {
-    /// `LOAD DATA INTO` (append) or `LOAD DATA OVERWRITE`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum LoadInsertionMode {
-        Into => "INTO",
-        Overwrite => "OVERWRITE",
-    }
-    pub fn label(self) -> &'static str;
 }

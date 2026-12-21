@@ -1,4 +1,4 @@
-use super::{QueryOutput, QueryProducer, create_mode, create_scope, identifier_vector};
+use super::{QueryOutput, QueryProducer, create_mode, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::with::{SubqueryName, references_table_path};
 use crate::ast;
@@ -74,19 +74,19 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             &statement,
         )?;
-        let create_scope = create_scope(stmt.span, stmt.scope, &statement)?;
+        let is_temp = is_temp(stmt.span, stmt.scope, &statement)?;
         let table_name = stmt.name.to_sql();
         let option_list = self.resolve_options_list(stmt.options.as_ref(), Some(option_target))?;
         let mut base = r::CreateViewBase {
             name_path: identifier_vector(&stmt.name),
-            create_scope,
+            is_temp,
             create_mode,
             option_list,
             output_column_list: Vec::new(),
             has_explicit_columns: stmt.columns.is_some(),
             query: None,
             sql: String::new(),
-            sql_security: super::function::sql_security(stmt.sql_security),
+            sql_security: stmt.sql_security,
             is_value_table: false,
             recursive: stmt.recursive,
             column_definition_list: Vec::new(),

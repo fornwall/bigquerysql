@@ -1,18 +1,11 @@
 use super::*;
 
 pub(super) fn stored_body_reading_a_temporary_table(stmt: &r::Statement) -> Result<()> {
-    use r::CreateScope::CreateDefaultScope;
     let object = match stmt {
-        r::Statement::CreateView(view) if view.base.create_scope == CreateDefaultScope => "view",
+        r::Statement::CreateView(view) if !view.base.is_temp => "view",
         r::Statement::CreateMaterializedView(_) => "materialized view",
-        r::Statement::CreateFunction(function) if function.create_scope == CreateDefaultScope => {
-            "function"
-        }
-        r::Statement::CreateTableFunction(function)
-            if function.create_scope == CreateDefaultScope =>
-        {
-            "table function"
-        }
+        r::Statement::CreateFunction(function) if !function.is_temp => "function",
+        r::Statement::CreateTableFunction(function) if !function.is_temp => "table function",
         _ => return Ok(()),
     };
     let mut nodes = r::visit::Node::Statement(stmt).descendants();

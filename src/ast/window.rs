@@ -22,7 +22,7 @@ labelled_enum! {
         /// `RANGE`
         Range => "RANGE",
     }
-    pub(super) fn label(self) -> &'static str;
+    pub fn label(self) -> &'static str;
 }
 
 node! {
@@ -45,7 +45,7 @@ labelled_enum! {
         /// `UNBOUNDED FOLLOWING`
         UnboundedFollowing => "UNBOUNDED FOLLOWING",
     }
-    pub(super) fn label(self) -> &'static str;
+    pub fn label(self) -> &'static str;
 }
 
 node! {

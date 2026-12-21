@@ -201,13 +201,9 @@ impl Analyzer<'_> {
             referenced_table: table.clone(),
             referenced_written_path: table_name.clone(),
             referenced_column_offset_list: Vec::new(),
-            match_mode: match reference.match_mode {
-                ast::ForeignKeyMatch::Simple => r::ForeignKeyMatchMode::Simple,
-                ast::ForeignKeyMatch::Full => r::ForeignKeyMatchMode::Full,
-                ast::ForeignKeyMatch::NotDistinct => r::ForeignKeyMatchMode::NotDistinct,
-            },
-            update_action: foreign_key_action(reference.actions.update),
-            delete_action: foreign_key_action(reference.actions.delete),
+            match_mode: reference.match_mode,
+            update_action: reference.actions.update,
+            delete_action: reference.actions.delete,
             enforced: reference.enforced,
             option_list: Vec::new(),
             referencing_column_list: Vec::new(),
@@ -327,12 +323,6 @@ impl<'a> ColumnIndex<'a> {
             .iter()
             .rposition(|(n, _)| n.eq_ignore_case(name))
     }
-}
-
-fn foreign_key_action(action: ast::ForeignKeyAction) -> r::ForeignKeyActionOperation {
-    super::resolved_enum!(action, ForeignKeyAction => ForeignKeyActionOperation {
-        NoAction, Restrict, Cascade, SetNull
-    })
 }
 
 fn supports_equality(a: &Type, b: &Type) -> bool {

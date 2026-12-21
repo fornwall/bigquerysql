@@ -92,14 +92,14 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>
 }
 
 fn foreign_key_referential(key: &r::ForeignKey) -> Result<()> {
-    if key.match_mode != r::ForeignKeyMatchMode::Simple {
+    if key.match_mode != ast::ForeignKeyMatch::Simple {
         return reject("MATCH is not supported for FOREIGN KEY");
     }
     for (clause, action) in [
         ("ON UPDATE", key.update_action),
         ("ON DELETE", key.delete_action),
     ] {
-        if action != r::ForeignKeyActionOperation::NoAction {
+        if action != ast::ForeignKeyAction::NoAction {
             return reject(format!("{clause} is not supported for FOREIGN KEY"));
         }
     }

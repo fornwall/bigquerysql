@@ -4,7 +4,7 @@ use super::columns::{
 };
 use super::keys::ColumnIndex;
 use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, QueryProducer};
-use super::{create_mode, create_scope, identifier_vector};
+use super::{create_mode, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::option_entries;
 use crate::ascii::AsciiCase as _;
@@ -79,10 +79,7 @@ impl Analyzer<'_> {
                 Ok(r::Statement::CreateTableAsSelect(
                     r::CreateTableAsSelectStmt {
                         hint_list: Vec::new(),
-                        base: r::CreateTableBase {
-                            is_value_table,
-                            ..base
-                        },
+                        base,
                         partition_by_list,
                         cluster_by_list,
                         output_column_list,
@@ -207,7 +204,6 @@ impl Analyzer<'_> {
             r::CreateSnapshotTableStmt {
                 hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.name),
-                create_scope: r::CreateScope::CreateDefaultScope,
                 create_mode,
                 clone_from,
                 option_list,
@@ -279,9 +275,9 @@ impl Analyzer<'_> {
             ast.is_if_not_exists,
             ast.statement,
         )?;
-        let create_scope = create_scope(ast.span, ast.scope, ast.statement)?;
+        let is_temp = is_temp(ast.span, ast.scope, ast.statement)?;
         let option_list = self.resolve_options_list(ast.options, Some(ast.option_target))?;
-        if create_scope == r::CreateScope::CreateTemp && !option_list.is_empty() {
+        if is_temp && !option_list.is_empty() {
             return Err(Error::product_restriction(
                 None,
                 "OPTIONS on temporary tables are not supported",
@@ -358,14 +354,13 @@ impl Analyzer<'_> {
         Ok(CreateTableParts {
             base: r::CreateTableBase {
                 name_path: identifier_vector(ast.name),
-                create_scope,
+                is_temp,
                 create_mode,
                 option_list,
                 column_definition_list,
                 pseudo_column_list,
                 primary_key,
                 foreign_key_list,
-                is_value_table: false,
                 collation_name: default_collation,
                 connection,
                 like_table,

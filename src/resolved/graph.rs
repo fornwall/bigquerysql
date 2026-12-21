@@ -1,35 +1,34 @@
 use super::tree_types::tree_types;
 use super::{ComputedColumn, Expr, KeyColumnRef, ResolvedColumn, ResolvedOption, Scan};
+use crate::ast::{EdgeOrientation, GraphLabelOp, GraphPathModeKind};
 use crate::catalog::{
     GraphEdgeTable, GraphElementLabel, GraphNodeTable, GraphPropertyDeclaration, PropertyGraph,
 };
 use crate::error::Span;
+use crate::labelled_enum::labelled_enum;
 use crate::types::Type;
 use std::sync::Arc;
 
 tree_types! {
     /// A graph element pattern's label expression, such as `IS Person|Company`.
+    ///
+    /// Equality compares labels by identity (`Arc::ptr_eq`).
     pub enum GraphLabelExpr {
-        Label(GraphLabel),
+        /// A label of the property graph.
+        Label {
+            label: Arc<GraphElementLabel>,
+            parse_location: Option<Span>,
+        },
         /// `%`, which matches any label.
         Wildcard {
             parse_location: Option<Span>,
         },
         /// `!`, `&` or `|` over operands.
         Nary {
-            op: GraphLabelLogicalOp,
+            op: GraphLabelOp,
             operand_list: Vec<GraphLabelExpr>,
             parse_location: Option<Span>,
         },
-    }
-
-    /// A label of the property graph, named in a label expression.
-    ///
-    /// Equality compares the label by identity (`Arc::ptr_eq`).
-    pub struct GraphLabel {
-        pub label: Option<Arc<GraphElementLabel>>,
-        pub label_name: Option<Expr>,
-        pub parse_location: Option<Span>,
     }
 
     /// A node pattern of a graph path, such as `(p:Person)`, matching rows of the
@@ -52,7 +51,7 @@ tree_types! {
         pub hint_list: Vec<ResolvedOption>,
         pub label_expr: GraphLabelExpr,
         pub target_element_table_list: Vec<Arc<GraphEdgeTable>>,
-        pub orientation: GraphEdgeOrientation,
+        pub orientation: EdgeOrientation,
         pub lhs_hint_list: Vec<ResolvedOption>,
         pub rhs_hint_list: Vec<ResolvedOption>,
         /// The `COST` expression of a cheapest-path search.
@@ -65,13 +64,6 @@ tree_types! {
     pub struct GraphPathPatternQuantifier {
         pub lower_bound: Expr,
         pub upper_bound: Option<Expr>,
-    }
-
-    /// A path search prefix, which keeps only some of the matching paths.
-    pub struct GraphPathSearchPrefix {
-        pub prefix_type: GraphPathSearchPrefixType,
-        /// How many paths to keep per pair of endpoints.
-        pub path_count: Option<Expr>,
     }
 
     /// A group variable of a quantified path: the array of the values `element`
@@ -94,7 +86,7 @@ tree_types! {
         pub path_hint_list: Vec<ResolvedOption>,
         pub quantifier: Option<GraphPathPatternQuantifier>,
         pub group_variable_list: Vec<GraphMakeArrayVariable>,
-        pub path_mode: Option<GraphPathMode>,
+        pub path_mode: Option<GraphPathModeKind>,
         pub search_prefix: Option<GraphPathSearchPrefix>,
         pub path_cost: Option<GraphPathCost>,
         pub column_list: Vec<ResolvedColumn>,
@@ -157,53 +149,14 @@ tree_types! {
 }
 
 impl GraphLabelExpr {
-    /// Where the expression was written.
+    /// Where the expression is in the SQL.
     pub fn parse_location(&self) -> Option<Span> {
         match self {
-            Self::Label(label) => label.parse_location,
-            Self::Wildcard { parse_location } | Self::Nary { parse_location, .. } => {
-                *parse_location
-            }
+            Self::Label { parse_location, .. }
+            | Self::Wildcard { parse_location }
+            | Self::Nary { parse_location, .. } => *parse_location,
         }
     }
-}
-
-/// The operator of a [`GraphLabelExpr::Nary`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum GraphLabelLogicalOp {
-    Not,
-    And,
-    Or,
-}
-
-/// The direction an edge pattern is written in: `-[]-`, `<-[]-` or `-[]->`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum GraphEdgeOrientation {
-    Any,
-    Left,
-    Right,
-}
-
-/// The kind of a path search prefix: `ANY`, `ANY SHORTEST` or `ANY CHEAPEST`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum GraphPathSearchPrefixType {
-    Any,
-    Shortest,
-    Cheapest,
-}
-
-/// The path mode, restricting repeated nodes or edges: `WALK`, `TRAIL`,
-/// `SIMPLE` or `ACYCLIC`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum GraphPathMode {
-    Walk,
-    Trail,
-    Simple,
-    Acyclic,
 }
 
 /// The common type of the edge costs of a cheapest-path search.
@@ -211,4 +164,18 @@ pub enum GraphPathMode {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphPathCost {
     pub cost_supertype: Type,
+}
+
+labelled_enum! {
+    /// Which of the paths a pattern matches are kept.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum GraphPathSearchPrefix {
+        /// `ANY`
+        Any => "ANY",
+        /// `ANY SHORTEST`
+        Shortest => "SHORTEST",
+        /// `ANY CHEAPEST`
+        Cheapest => "CHEAPEST",
+    }
+    pub fn label(self) -> &'static str;
 }

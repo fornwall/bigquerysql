@@ -962,12 +962,7 @@ impl Analyzer<'_> {
     ) -> Result<r::MatchRecognizePatternExpr> {
         Ok(match &pattern.kind {
             ast::RowPatternKind::Empty => r::MatchRecognizePatternExpr::Empty,
-            ast::RowPatternKind::Anchor { anchor } => {
-                r::MatchRecognizePatternExpr::Anchor(match anchor {
-                    ast::RowPatternAnchor::Start => r::MatchRecognizePatternAnchor::Start,
-                    ast::RowPatternAnchor::End => r::MatchRecognizePatternAnchor::End,
-                })
-            }
+            ast::RowPatternKind::Anchor { anchor } => r::MatchRecognizePatternExpr::Anchor(*anchor),
             ast::RowPatternKind::Variable(variable) => {
                 let folded = lower(&variable.name);
                 let Some(standard) = definitions.get(folded.as_str()) else {
@@ -990,12 +985,7 @@ impl Analyzer<'_> {
                     .map(|input| self.resolve_pattern(input, definitions, referenced))
                     .collect::<Result<Vec<_>>>()?;
                 r::MatchRecognizePatternExpr::Operation {
-                    op_type: match op {
-                        ast::RowPatternOp::Concat => r::MatchRecognizePatternOperationType::Concat,
-                        ast::RowPatternOp::Alternate => {
-                            r::MatchRecognizePatternOperationType::Alternate
-                        }
-                    },
+                    op_type: *op,
                     operand_list,
                 }
             }

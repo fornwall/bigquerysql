@@ -87,12 +87,6 @@ impl Analyzer<'_> {
                 "Unsupported INSERT statement mode.",
             );
         }
-        let insert_mode = match stmt.insert_mode {
-            ast::InsertMode::Default => r::InsertMode::OrError,
-            ast::InsertMode::Ignore => r::InsertMode::OrIgnore,
-            ast::InsertMode::Replace => r::InsertMode::OrReplace,
-            ast::InsertMode::Update => r::InsertMode::OrUpdate,
-        };
 
         let source = match stmt.source.as_ref() {
             Some(ast::InsertSource::Values(rows)) => {
@@ -121,11 +115,7 @@ impl Analyzer<'_> {
             }
         };
 
-        let assert_rows_modified = self.resolve_assert_and_returning(
-            "INSERT",
-            &stmt.assert_rows_modified,
-            &stmt.returning,
-        )?;
+        self.check_assert_and_returning("INSERT", &stmt.assert_rows_modified, &stmt.returning)?;
         reject_on_conflict(&stmt.on_conflict)?;
 
         let mut access = AccessList::default();
@@ -138,8 +128,6 @@ impl Analyzer<'_> {
         let mut insert = r::InsertStmt {
             hint_list: Vec::new(),
             table_scan,
-            insert_mode,
-            assert_rows_modified,
             insert_column_list,
             source,
             column_access_list: Vec::new(),
@@ -255,18 +243,13 @@ impl Analyzer<'_> {
             }));
         }
         let where_expr = self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
-        let assert_rows_modified = self.resolve_assert_and_returning(
-            "DELETE",
-            &stmt.assert_rows_modified,
-            &stmt.returning,
-        )?;
+        self.check_assert_and_returning("DELETE", &stmt.assert_rows_modified, &stmt.returning)?;
 
         let mut access = AccessList::default();
         access.record_reads(&where_expr);
         let mut delete = r::DeleteStmt {
             hint_list: Vec::new(),
             table_scan,
-            assert_rows_modified,
             column_access_list: Vec::new(),
             where_expr,
         };
@@ -328,11 +311,7 @@ impl Analyzer<'_> {
 
         let where_expr =
             self.resolve_dml_where("UPDATE", stmt.span, &stmt.where_expr, &update_scope)?;
-        let assert_rows_modified = self.resolve_assert_and_returning(
-            "UPDATE",
-            &stmt.assert_rows_modified,
-            &stmt.returning,
-        )?;
+        self.check_assert_and_returning("UPDATE", &stmt.assert_rows_modified, &stmt.returning)?;
         let update_item_list = self.resolve_update_items(
             &stmt.items,
             Some(&table_scan),
@@ -348,7 +327,6 @@ impl Analyzer<'_> {
             hint_list: Vec::new(),
             table_scan,
             column_access_list: Vec::new(),
-            assert_rows_modified,
             where_expr,
             update_item_list,
             from_scan,
@@ -520,14 +498,11 @@ impl Analyzer<'_> {
         access.record_reads(&merge_expr);
 
         for clause in &stmt.when_clauses {
-            let (match_type, visible_scope) = match clause.match_type {
-                ast::MergeMatchType::Matched => (r::MergeMatchType::Matched, &all_scope),
-                ast::MergeMatchType::NotMatchedBySource => {
-                    (r::MergeMatchType::NotMatchedBySource, &target_scope)
-                }
-                ast::MergeMatchType::NotMatchedByTarget => {
-                    (r::MergeMatchType::NotMatchedByTarget, &source_scope)
-                }
+            let match_type = clause.match_type;
+            let visible_scope = match match_type {
+                ast::MergeMatchType::Matched => &all_scope,
+                ast::MergeMatchType::NotMatchedBySource => &target_scope,
+                ast::MergeMatchType::NotMatchedByTarget => &source_scope,
             };
 
             let match_expr = clause
@@ -543,7 +518,7 @@ impl Analyzer<'_> {
                 access.record_reads(expr);
             }
 
-            let by_target = match_type == r::MergeMatchType::NotMatchedByTarget;
+            let by_target = match_type == ast::MergeMatchType::NotMatchedByTarget;
             let misplaced = match &clause.action.kind {
                 ast::MergeActionKind::Update(_) if by_target => Some("UPDATE is not allowed"),
                 ast::MergeActionKind::Delete if by_target => Some("DELETE is not allowed"),
@@ -729,33 +704,29 @@ impl Analyzer<'_> {
 
     /// Resolves the `ASSERT_ROWS_MODIFIED` clause, which BigQuery rejects after resolution, and
     /// rejects `THEN RETURN`.
-    fn resolve_assert_and_returning(
+    fn check_assert_and_returning(
         &mut self,
         statement: &str,
         assert: &Option<ast::AssertRowsModified>,
         returning: &Option<ast::ReturningClause>,
-    ) -> Result<Option<r::AssertRowsModified>> {
-        let assert = match assert {
-            None => None,
-            Some(clause) => {
-                self.deferred_errors.defer(
-                    ErrorPriority::DmlFeature,
-                    format!("Unsupported {statement} statement."),
-                );
-                let rows = self.resolve_limit_operand(
-                    &clause.value,
-                    &Scope::default(),
-                    LimitOperandClause::AssertRowsModified,
-                )?;
-                Some(r::AssertRowsModified { rows })
-            }
-        };
+    ) -> Result<()> {
+        if let Some(clause) = assert {
+            self.deferred_errors.defer(
+                ErrorPriority::DmlFeature,
+                format!("Unsupported {statement} statement."),
+            );
+            self.resolve_limit_operand(
+                &clause.value,
+                &Scope::default(),
+                LimitOperandClause::AssertRowsModified,
+            )?;
+        }
         match returning {
             Some(returning) => Err(Error::feature_not_enabled(
                 Some(returning.span),
                 "THEN RETURN is not supported",
             )),
-            None => Ok(assert),
+            None => Ok(()),
         }
     }
 }

@@ -131,7 +131,7 @@ macro_rules! nodes {
 
 nodes! {
     Statement, QueryStmt, InsertStmt, DeleteStmt, UpdateStmt, MergeStmt, TruncateStmt,
-    MergeWhen, AssertRowsModified, InsertRow, DmlValue, UpdateItem, CreateTableStmt,
+    MergeWhen, InsertRow, DmlValue, UpdateItem, CreateTableStmt,
     CreateTableAsSelectStmt, CreateExternalTableStmt, WithPartitionColumns, CreateModelStmt,
     CreateModelAliasedQuery, Connection, CreateViewStmt, CreateMaterializedViewStmt,
     CreateSnapshotTableStmt, CreateSchemaStmt, CreateEntityStmt, AlterEntityStmt,
@@ -141,7 +141,7 @@ nodes! {
     GraphElementTable, GraphNodeTableReference, GraphElementLabel, GraphPropertyDeclaration,
     GraphPropertyDefinition, CreateRowAccessPolicyStmt, DropStmt, DropFunctionStmt,
     DropTableFunctionStmt, DropMaterializedViewStmt, DropSnapshotTableStmt,
-    DropRowAccessPolicyStmt, GrantStmt, RevokeStmt, Privilege, ObjectUnit, AlterObjectStmt,
+    DropRowAccessPolicyStmt, GrantOrRevokeStmt, Privilege, ObjectUnit, AlterObjectStmt,
     AlterTableSetOptionsStmt, AssertStmt, CallStmt, CallArgument, BeginStmt, CommitStmt,
     RollbackStmt, AlterAction, ColumnDefinition, ColumnDefaultValue, ColumnAnnotations,
     PrimaryKey, ForeignKey, ResolvedOption, OutputColumn, Scan, TableScan, TvfArgument,
@@ -174,11 +174,11 @@ node_parts! {
     PivotForExpr, PivotValueExpr, UnpivotScan, AnalyticScan, MatchRecognizeScan, OrderByScan,
     LimitOffsetScan, JoinScan, SetOperationScan, RecursiveScan, RecursiveRefScan, WithScan,
     WithRefScan, GraphRefScan, GraphPatternScan, GraphNodeScan, GraphEdgeScan, GraphPathScan,
-    GraphPathPatternQuantifier, GraphPathSearchPrefix, GraphLinearScan, GraphTableScan,
+    GraphPathPatternQuantifier, GraphLinearScan, GraphTableScan,
     GraphCallScan, WindowPartitioning, WindowOrdering, AggregateCall, AggregateGrouping,
     AnalyticCall, AggregateHavingModifier, WindowFrame, WindowFrameExpr, MakeProtoField,
     SubqueryExpr, WithExpr, ArrayAggregate, GraphGetElementProperty, KeyColumnRef,
-    GraphLabelExpr, GraphLabel, GraphMakeArrayVariable,
+    GraphLabelExpr, GraphMakeArrayVariable,
 }
 
 /// Lists the field types that hold neither nodes nor columns.
@@ -195,15 +195,15 @@ leaves! {
     crate::catalog::TableValuedFunctionSignature, Value, FloatLiteralId,
     CallSignature, OperationCollation, ErrorMode, ArgumentKind, ParameterBinding,
     ParameterDeclaration, NullOrderMode, NullHandlingModifier, SubqueryType,
-    AggregateHavingModifierKind, FrameUnit, NodeSource, SampleUnit, JoinType, SetOperationType,
-    SetOperationColumnMatchMode, SetOperationColumnPropagationMode, RecursiveSetOperationType,
-    AfterMatchSkipMode, MatchRecognizePatternAnchor, MatchRecognizePatternOperationType,
-    TableValuedFunctionIdentity, ConcreteTvfSignature, HistoryBounds, GraphLabelLogicalOp,
-    GraphEdgeOrientation, GraphPathMode, GraphPathCost, GraphPathSearchPrefixType, ObjectAccess,
-    AssignmentOp, InsertMode, MergeMatchType, MergeActionType, LoadInsertionMode, CreateScope,
-    CreateMode, SqlSecurity, DeterminismLevel, ScalarFunctionSignature, ProcedureSignature,
-    ProcedureArgumentMode, ForeignKeyMatchMode, ForeignKeyActionOperation, DropMode, IndexType,
-    AlterObject,
+    HavingModifierKind, FrameUnit, NodeSource, SampleUnit, JoinType, SetOperationType,
+    SetOperationColumnMatchMode, ColumnPropagationMode, RecursiveSetOperationType,
+    AfterMatchSkipMode, RowPatternAnchor, RowPatternOp,
+    TableValuedFunctionIdentity, ConcreteTvfSignature, HistoryBounds, GraphLabelOp,
+    EdgeOrientation, GraphPathModeKind, GraphPathCost, GraphPathSearchPrefix, ObjectAccess,
+    MergeActionType, CreateMode, ScalarFunctionSignature, ProcedureSignature, IndexType,
+    AlterObject, AssignmentOp, MergeMatchType, LoadInsertionMode,
+    SqlSecurity, DeterminismLevel, ProcedureParameterMode, ForeignKeyMatch,
+    ForeignKeyAction, DropMode,
 }
 
 /// Collects the child nodes.

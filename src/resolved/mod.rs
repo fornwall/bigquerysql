@@ -83,10 +83,9 @@ pub use create_property_graph::{
 pub use ddl::*;
 pub use expressions::*;
 pub use graph::{
-    GraphCallScan, GraphEdgeOrientation, GraphEdgeScan, GraphGetElementProperty, GraphLabel,
-    GraphLabelExpr, GraphLabelLogicalOp, GraphLinearScan, GraphMakeArrayVariable, GraphNodeScan,
-    GraphPathCost, GraphPathMode, GraphPathPatternQuantifier, GraphPathScan, GraphPathSearchPrefix,
-    GraphPathSearchPrefixType, GraphPatternScan, GraphRefScan, GraphTableScan,
+    GraphCallScan, GraphEdgeScan, GraphGetElementProperty, GraphLabelExpr, GraphLinearScan,
+    GraphMakeArrayVariable, GraphNodeScan, GraphPathCost, GraphPathPatternQuantifier,
+    GraphPathScan, GraphPathSearchPrefix, GraphPatternScan, GraphRefScan, GraphTableScan,
 };
 pub use scans::*;
 pub(crate) use shared_columns::ColumnPruner;
@@ -99,6 +98,12 @@ pub use tvf::{
     HistoryInput, RelationArgument, TableValuedFunctionIdentity, TvfArgument, TvfScan,
 };
 
+use crate::ast::{
+    AssignmentOp, BoundaryType, ColumnPropagationMode, DeterminismLevel, DropMode, EdgeOrientation,
+    ForeignKeyAction, ForeignKeyMatch, FrameUnit, GraphLabelOp, GraphPathModeKind,
+    HavingModifierKind, LoadInsertionMode, MergeMatchType, ProcedureParameterMode,
+    RowPatternAnchor, RowPatternOp, SampleUnit, SqlSecurity,
+};
 use crate::types::{Collation, Type};
 use std::sync::Arc;
 use tree_types::tree_types;

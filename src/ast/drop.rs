@@ -21,22 +21,11 @@ labelled_enum! {
         /// Neither suffix.
         Unspecified => None,
         /// `RESTRICT`
-        Restrict => Some("drop_mode=RESTRICT"),
+        Restrict => Some("RESTRICT"),
         /// `CASCADE`
-        Cascade => Some("drop_mode=CASCADE"),
+        Cascade => Some("CASCADE"),
     }
-    pub(super) fn label(self) -> Option<&'static str>;
-}
-
-impl DropMode {
-    /// The suffix keyword, empty for [`DropMode::Unspecified`].
-    pub fn sql(self) -> &'static str {
-        match self {
-            DropMode::Unspecified => "",
-            DropMode::Restrict => "RESTRICT",
-            DropMode::Cascade => "CASCADE",
-        }
-    }
+    pub fn label(self) -> Option<&'static str>;
 }
 
 node! {

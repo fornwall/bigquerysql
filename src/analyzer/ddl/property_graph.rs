@@ -1,4 +1,4 @@
-use super::{create_mode, create_scope, identifier_vector};
+use super::{create_mode, identifier_vector, is_temp};
 use crate::analyzer::{Analyzer, ExprContext, Scope, join};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
@@ -60,7 +60,7 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             "CREATE PROPERTY GRAPH",
         )?;
-        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
+        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
 
         let node_tables = &stmt.node_tables[..];
         let edge_tables = stmt.edge_tables.as_ref().map_or(&[][..], |list| list);
@@ -141,7 +141,7 @@ impl Analyzer<'_> {
             r::CreatePropertyGraphStmt {
                 hint_list: Vec::new(),
                 name_path,
-                create_scope,
+                is_temp,
                 create_mode,
                 node_table_list,
                 edge_table_list,

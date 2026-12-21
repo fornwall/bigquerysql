@@ -29,17 +29,7 @@ labelled_enum! {
         /// `DEFINER`
         Definer => Some("SQL SECURITY DEFINER"),
     }
-    pub(super) fn label(self) -> Option<&'static str>;
-}
-
-impl SqlSecurity {
-    pub(super) fn external_label(self) -> Option<&'static str> {
-        match self {
-            SqlSecurity::Unspecified => None,
-            SqlSecurity::Invoker => Some("EXTERNAL SECURITY INVOKER"),
-            SqlSecurity::Definer => Some("EXTERNAL SECURITY DEFINER"),
-        }
-    }
+    pub fn label(self) -> Option<&'static str>;
 }
 
 node! {

@@ -1,5 +1,5 @@
 use super::tree_types::tree_types;
-use super::{CreateMode, CreateScope, Expr, ResolvedOption, TableScan};
+use super::{CreateMode, Expr, ResolvedOption, TableScan};
 use crate::types::Type;
 
 tree_types! {
@@ -7,7 +7,7 @@ tree_types! {
     pub struct CreatePropertyGraphStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub create_scope: CreateScope,
+        pub is_temp: bool,
         pub create_mode: CreateMode,
         pub node_table_list: Vec<GraphElementTable>,
         pub edge_table_list: Vec<GraphElementTable>,

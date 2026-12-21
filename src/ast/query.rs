@@ -149,17 +149,20 @@ node! {
     ColumnPropagation { -mode: ColumnPropagationMode } as "SetOperationColumnPropagationMode",
 }
 
-/// The column propagation of a [`ColumnPropagation`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ColumnPropagationMode {
-    /// `FULL`
-    Full,
-    /// `LEFT`
-    Left,
-    /// `INNER`
-    Inner,
-    /// `STRICT`
-    Strict,
+labelled_enum! {
+    /// The column propagation of a [`ColumnPropagation`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ColumnPropagationMode {
+        /// `FULL`
+        Full => "FULL",
+        /// `LEFT`
+        Left => "LEFT",
+        /// `INNER`
+        Inner => "INNER",
+        /// `STRICT`
+        Strict => "STRICT",
+    }
+    pub fn label(self) -> &'static str;
 }
 
 labelled_enum! {

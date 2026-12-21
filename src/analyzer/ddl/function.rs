@@ -1,4 +1,4 @@
-use super::{create_mode, create_scope, identifier_vector, resolved_enum};
+use super::{create_mode, identifier_vector, is_temp};
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan,
     select::select_as, types,
@@ -24,7 +24,7 @@ use crate::types::Type;
 pub(in crate::analyzer) struct FunctionArgument {
     pub(in crate::analyzer) name: String,
     pub(in crate::analyzer) kind: r::ProcedureArgumentKind,
-    pub(in crate::analyzer) mode: r::ProcedureArgumentMode,
+    pub(in crate::analyzer) mode: ast::ProcedureParameterMode,
     pub(in crate::analyzer) argument_kind: r::ArgumentKind,
 }
 
@@ -202,7 +202,7 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             "CREATE FUNCTION",
         )?;
-        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE FUNCTION")?;
+        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE FUNCTION")?;
         if stmt.is_remote || stmt.connection.is_some() {
             return Err(Error::unsupported(
                 "`REMOTE` / `WITH CONNECTION` on CREATE FUNCTION (connections are not modelled)",
@@ -295,13 +295,10 @@ impl Analyzer<'_> {
             (None, None) => String::new(),
         };
 
-        let sql_security = sql_security(stmt.sql_security);
+        let sql_security = stmt.sql_security;
         reject_scoped_sql_security(stmt.scope, sql_security, stmt.span)?;
 
-        if !stmt.is_aggregate
-            && create_scope != r::CreateScope::CreateTemp
-            && checks_library_while_resolving(&language_string)
-        {
+        if !stmt.is_aggregate && !is_temp && checks_library_while_resolving(&language_string) {
             self.reject_mistyped_library(stmt.options.as_ref())?;
             if code_literal.is_none() && language_string == JAVASCRIPT {
                 self.deferred_errors
@@ -319,7 +316,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.declaration.name),
-            create_scope,
+            is_temp,
             create_mode,
             has_explicit_return_type,
             return_type,
@@ -334,9 +331,7 @@ impl Analyzer<'_> {
             function_expression,
             option_list,
             sql_security,
-            determinism_level: resolved_enum!(stmt.determinism, DeterminismLevel => DeterminismLevel {
-                Unspecified, Deterministic, NotDeterministic, Immutable, Stable, Volatile
-            }),
+            determinism_level: stmt.determinism,
         }))
     }
 
@@ -351,7 +346,7 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             "CREATE TABLE FUNCTION",
         )?;
-        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")?;
+        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection
             && stmt.language.is_none()
         {
@@ -423,7 +418,7 @@ impl Analyzer<'_> {
             _ => (None, Vec::new(), declared_schema),
         };
 
-        let sql_security = sql_security(stmt.sql_security);
+        let sql_security = stmt.sql_security;
         reject_scoped_sql_security(stmt.scope, sql_security, stmt.span)?;
 
         let option_list =
@@ -436,7 +431,7 @@ impl Analyzer<'_> {
             r::CreateTableFunctionStmt {
                 hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.declaration.name),
-                create_scope,
+                is_temp,
                 create_mode,
                 argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
                 signature: TableValuedFunctionSignature {
@@ -519,8 +514,7 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             "CREATE PROCEDURE",
         )?;
-        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE PROCEDURE")?;
-        if create_scope == r::CreateScope::CreateTemp {
+        if is_temp(stmt.span, stmt.scope, "CREATE PROCEDURE")? {
             return Err(Error::product_restriction(
                 Some(stmt.span),
                 "CREATE TEMP PROCEDURE is not supported",
@@ -530,8 +524,8 @@ impl Analyzer<'_> {
         let arguments =
             self.resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?;
 
-        let external_security = sql_security(stmt.external_security);
-        if external_security != r::SqlSecurity::Unspecified && stmt.body.is_some() {
+        let external_security = stmt.external_security;
+        if external_security != ast::SqlSecurity::Unspecified && stmt.body.is_some() {
             return Err(Error::invalid_clause(
                 Some(stmt.span),
                 "EXTERNAL SECURITY clause cannot be used with BEGIN END statement",
@@ -601,7 +595,6 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
-            create_scope,
             create_mode,
             argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
             signature: r::ProcedureSignature {
@@ -749,9 +742,7 @@ impl Analyzer<'_> {
             arguments.push(FunctionArgument {
                 name: name.name.clone(),
                 kind: argument_kind,
-                mode: resolved_enum!(parameter.mode, ProcedureParameterMode => ProcedureArgumentMode {
-                    NotSet, In, Out, InOut
-                }),
+                mode: parameter.mode,
                 argument_kind: match (is_aggregate, parameter.is_not_aggregate) {
                     (false, _) => r::ArgumentKind::Scalar,
                     (true, false) => r::ArgumentKind::Aggregate,
@@ -1076,13 +1067,13 @@ impl Analyzer<'_> {
 
 fn reject_scoped_sql_security(
     scope: ast::CreateScope,
-    sql_security: r::SqlSecurity,
+    sql_security: ast::SqlSecurity,
     span: Span,
 ) -> Result<()> {
-    if scope == ast::CreateScope::Default || sql_security == r::SqlSecurity::Unspecified {
+    if scope == ast::CreateScope::Default || sql_security == ast::SqlSecurity::Unspecified {
         return Ok(());
     }
-    // `create_scope` accepts no other scope.
+    // `is_temp` accepts no other scope.
     Err(Error::invalid_clause(
         Some(span),
         "SQL SECURITY clause is not supported on statements with the TEMP modifier.",
@@ -1158,10 +1149,6 @@ pub(in crate::analyzer) fn is_table_parameter(parameter: &ast::FunctionParameter
         }
         ast::FunctionParameterType::Simple(_) => false,
     }
-}
-
-pub(super) fn sql_security(security: ast::SqlSecurity) -> r::SqlSecurity {
-    resolved_enum!(security, SqlSecurity => SqlSecurity { Unspecified, Definer, Invoker })
 }
 
 pub(in crate::analyzer) fn relation_argument<'a>(

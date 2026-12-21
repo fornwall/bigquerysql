@@ -133,7 +133,10 @@ impl Parser<'_> {
             .filter(|_| object_kind != SchemaObjectKind::Schema)
             .map(|mode| {
                 let object = object_kind.name();
-                let message = format!("'{}' is not supported for DROP {object}", mode.sql());
+                let message = format!(
+                    "'{}' is not supported for DROP {object}",
+                    mode.label().unwrap_or_default()
+                );
                 self.error(self.prev_span(), message)
             });
         for error in [kind_error, parameters_error, drop_mode_error, target_error] {

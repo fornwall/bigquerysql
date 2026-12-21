@@ -1,5 +1,5 @@
 use super::Analyzer;
-use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector, resolved_enum};
+use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector};
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ascii::EqIgnoreCase as _;
@@ -162,9 +162,7 @@ impl Analyzer<'_> {
 
         Ok(r::Statement::LoadData(r::LoadDataStmt {
             hint_list: Vec::new(),
-            insertion_mode: resolved_enum!(stmt.insertion_mode, LoadInsertionMode => LoadInsertionMode {
-                Into, Overwrite
-            }),
+            insertion_mode: stmt.insertion_mode,
             base,
             partition_by_list,
             cluster_by_list,

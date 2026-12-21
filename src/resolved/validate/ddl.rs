@@ -119,10 +119,6 @@ impl Validator<'_> {
 
     pub(super) fn check_create_external_table(&mut self, c: &CreateExternalTableStmt) -> IdSet {
         const NODE: &str = "CreateExternalTableStmt";
-        report! { self, NODE,
-            ContradictoryStatementModifiers if c.base.is_value_table =>
-                "is a value table, which only a statement with a query can be";
-        }
         let partitions = c.with_partition_columns.iter();
         let partitions = partitions.flat_map(|with| &with.column_definition_list);
         let definitions = c
@@ -140,8 +136,6 @@ impl Validator<'_> {
         report! { self, "LoadDataStmt",
             ContradictoryStatementModifiers if base.like_table.is_some() =>
                 "copies a table it has no LIKE clause to name";
-            ContradictoryStatementModifiers if base.is_value_table =>
-                "writes a value table from a file list";
             ContradictoryStatementModifiers if !base.pseudo_column_list.is_empty()
                 && load.partition_by_list.is_empty()
                 && load.cluster_by_list.is_empty() =>
@@ -277,7 +271,7 @@ impl Validator<'_> {
         "signature arguments": c.signature.arguments }
         for (name, argument) in c.argument_name_list.iter().zip(&c.signature.arguments) {
             use ProcedureArgumentKind::{AnyTable, Relation};
-            use ProcedureArgumentMode::{InOut, Out};
+            use ProcedureParameterMode::{InOut, Out};
             report! { self, NODE,
                 UnrecordedWrittenSql if *name != argument.name =>
                     "argument_name_list names {name:?} where the signature names {:?}",

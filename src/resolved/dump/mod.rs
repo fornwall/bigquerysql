@@ -151,7 +151,10 @@ impl Dumper<'_> {
 
     fn options(&mut self, label: &str, options: &[ResolvedOption]) {
         self.block(label, options, |d, option| {
-            let operator = option.assignment_op.compound_label().unwrap_or(" :=");
+            let operator = match option.assignment_op {
+                AssignmentOp::Assign => " :=",
+                compound => compound.label(),
+            };
             line!(d, "{}{operator} ", option.name);
             option.value.dump(d);
         });
@@ -249,12 +252,11 @@ fn node_source(source: Option<NodeSource>) -> impl fmt::Display {
     })
 }
 
-fn null_order(mode: NullOrderMode) -> &'static str {
-    match mode {
-        NullOrderMode::Unspecified => "",
-        NullOrderMode::NullsFirst => " NULLS FIRST",
-        NullOrderMode::NullsLast => " NULLS LAST",
-    }
+fn null_order(mode: NullOrderMode) -> impl fmt::Display {
+    fmt::from_fn(move |f| match mode.label() {
+        Some(label) => write!(f, " {label}"),
+        None => Ok(()),
+    })
 }
 
 /// ` COLLATE` and the collation, with `_` for an uncollated part of a nested one.

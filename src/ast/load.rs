@@ -10,11 +10,11 @@ labelled_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum LoadInsertionMode {
         /// `LOAD DATA INTO`
-        Into => "into",
+        Into => "INTO",
         /// `LOAD DATA OVERWRITE`
-        Overwrite => "overwrite",
+        Overwrite => "OVERWRITE",
     }
-    pub(super) fn label(self) -> &'static str;
+    pub fn label(self) -> &'static str;
 }
 
 node! {

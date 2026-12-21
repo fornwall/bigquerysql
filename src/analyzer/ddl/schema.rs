@@ -1,4 +1,4 @@
-use super::{create_mode, create_scope, identifier_vector, resolve_default_collation};
+use super::{create_mode, identifier_vector, is_temp, resolve_default_collation};
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::bigquery::dataset_name::dataset_name_error;
@@ -21,7 +21,6 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateSchema(r::CreateSchemaStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
-            create_scope: r::CreateScope::CreateDefaultScope,
             create_mode,
             option_list: self
                 .resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::Schema))?,
@@ -72,7 +71,7 @@ impl Analyzer<'_> {
         }
         let statement = "CREATE EXTERNAL SCHEMA";
         let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, statement)?;
-        let create_scope = create_scope(stmt.span, stmt.scope, statement)?;
+        let is_temp = is_temp(stmt.span, stmt.scope, statement)?;
         let name_path = identifier_vector(&stmt.name);
         check_dataset_name(&name_path)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
@@ -82,7 +81,7 @@ impl Analyzer<'_> {
             r::CreateExternalSchemaStmt {
                 hint_list: Vec::new(),
                 name_path,
-                create_scope,
+                is_temp,
                 create_mode,
                 connection,
                 option_list,

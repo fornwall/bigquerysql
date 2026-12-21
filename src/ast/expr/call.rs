@@ -48,19 +48,23 @@ pub enum NullHandling {
     /// `RESPECT NULLS`
     Respect,
 }
+use crate::labelled_enum::labelled_enum;
 
 node! {
     /// `HAVING MAX expression` or `HAVING MIN expression` in an aggregate call.
     HavingModifier { -kind: HavingModifierKind, expr: Expr },
 }
 
-/// Which extreme a [`HavingModifier`] keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HavingModifierKind {
-    /// `HAVING MAX`
-    Max,
-    /// `HAVING MIN`
-    Min,
+labelled_enum! {
+    /// Which extreme a [`HavingModifier`] keeps.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum HavingModifierKind {
+        /// `HAVING MAX`
+        Max => "MAX",
+        /// `HAVING MIN`
+        Min => "MIN",
+    }
+    pub fn label(self) -> &'static str;
 }
 
 node! {

@@ -107,7 +107,7 @@ impl Analyzer<'_> {
             qualifier: None,
             name: name.name.clone(),
             value,
-            assignment_op: resolved_assignment_op(entry.op),
+            assignment_op: entry.op,
         })
     }
 
@@ -162,7 +162,7 @@ impl Analyzer<'_> {
                 qualifier: None,
                 name: NUM_SHARDS.to_string(),
                 value: resolve_num_shards(shard_count)?,
-                assignment_op: r::AssignmentOp::DefaultAssign,
+                assignment_op: ast::AssignmentOp::Assign,
             });
         }
         for entry in &hint.entries {
@@ -173,7 +173,7 @@ impl Analyzer<'_> {
                     .map(|qualifier| qualifier.name.clone()),
                 name: entry.name.name.clone(),
                 value: self.resolve_option_value(&entry.value, HINT_CLAUSE, true)?,
-                assignment_op: r::AssignmentOp::DefaultAssign,
+                assignment_op: ast::AssignmentOp::Assign,
             });
         }
         Ok(options)
@@ -265,14 +265,6 @@ pub(super) fn reject_unpositioned_option_names(
 
 pub(super) fn unknown_option_message(name: &ast::Identifier) -> String {
     format!("Unknown option: {}", to_identifier_literal(&name.name))
-}
-
-pub(super) fn resolved_assignment_op(op: ast::AssignmentOp) -> r::AssignmentOp {
-    match op {
-        ast::AssignmentOp::Assign => r::AssignmentOp::DefaultAssign,
-        ast::AssignmentOp::AddAssign => r::AssignmentOp::AddAssign,
-        ast::AssignmentOp::SubAssign => r::AssignmentOp::SubAssign,
-    }
 }
 
 fn resolve_num_shards(expr: &ast::Expr) -> Result<r::Expr> {

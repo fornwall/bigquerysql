@@ -4,6 +4,7 @@ use std::sync::Arc;
 use super::ddl::function::FunctionArgument;
 use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
+use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{Function, UserDefinedFunction};
 use crate::resolved as r;
@@ -97,7 +98,7 @@ impl Analyzer<'_> {
             body_arguments.push(FunctionArgument {
                 name: parameter.name.clone(),
                 kind: r::ProcedureArgumentKind::Scalar(argument.ty().clone()),
-                mode: r::ProcedureArgumentMode::In,
+                mode: ast::ProcedureParameterMode::In,
                 argument_kind: r::ArgumentKind::Scalar,
             });
             signature_arguments.push(UserDefinedArgument {
