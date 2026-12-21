@@ -286,11 +286,7 @@ pub mod session {
 /// System variables such as `@@time_zone`: their types, which are writable, and how
 /// assignments to them are validated.
 pub mod system_variable {
-    pub use crate::system_variable::{
-        SystemVariable, SystemVariableSupport, assignment_target, assignment_to_read_only,
-        dataset_id_is_valid, invalid_dataset_id, invalid_time_zone, lookup,
-        normalized_query_label_list,
-    };
+    pub use crate::system_variable::{SystemVariable, assignment_target, lookup};
 }
 
 /// BigQuery locations: their canonical spellings, the default for datasets, and the location a
@@ -298,8 +294,7 @@ pub mod system_variable {
 pub mod location {
     pub use crate::bigquery::resource::DEFAULT_DATASET_LOCATION;
     pub use crate::system_variable::{
-        canonical_location, canonical_or_given_location, initial_script_location, invalid_location,
-        location_needs_string_literal,
+        canonical_location, canonical_or_given_location, initial_script_location,
     };
 }
 

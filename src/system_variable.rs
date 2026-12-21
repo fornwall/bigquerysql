@@ -12,19 +12,17 @@ use crate::types::{StructField, Type};
 #[derive(Debug)]
 pub struct SystemVariable {
     path: &'static [&'static str],
-    support: SystemVariableSupport,
+    ty: Type,
+    access: Access,
 }
 
-/// Whether a script can assign a system variable, and the variable's type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SystemVariableSupport {
-    /// `SET @@name = ...` assigns it.
-    Writable(Type),
-    /// Assigning it is rejected as an assignment to a read-only variable.
-    ReadOnly(Type),
-    /// Readable, but assigning it is rejected as if the variable did not exist, as for
-    /// `@@current_job_id`.
-    ReadOnlyAndAbsentFromTheWriteCatalog(Type),
+/// What `SET @@name = ...` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Writable,
+    ReadOnly,
+    /// The variable can be read, but assigning it fails as if it did not exist.
+    ReadOnlyAndNotFound,
 }
 
 impl SystemVariable {
@@ -33,17 +31,76 @@ impl SystemVariable {
         self.path
     }
 
-    /// Whether the variable is assignable, and its type.
-    pub fn support(&self) -> &SystemVariableSupport {
-        &self.support
-    }
-
     /// The variable's type.
     pub fn ty(&self) -> &Type {
-        match &self.support {
-            SystemVariableSupport::Writable(ty)
-            | SystemVariableSupport::ReadOnly(ty)
-            | SystemVariableSupport::ReadOnlyAndAbsentFromTheWriteCatalog(ty) => ty,
+        &self.ty
+    }
+
+    /// Returns an error at `variable`, the target of a `SET`, if this variable is read-only.
+    pub fn check_writable(&self, variable: &ast::Expr, sql: &str) -> Result<()> {
+        if self.access == Access::Writable {
+            return Ok(());
+        }
+        Err(assignment_error(
+            variable,
+            sql,
+            format!(
+                "Assignment to read-only system variable @@{}",
+                name_path(variable).join(".")
+            ),
+        ))
+    }
+
+    /// The text `SET variable = value` stores in this variable, where `text` is what `value`
+    /// evaluated to: a location in its canonical case, query labels normalized, and any other
+    /// text unchanged. `None` is SQL `NULL`.
+    ///
+    /// Returns the error BigQuery reports for a value the variable does not allow.
+    /// `is_time_zone` is whether a text names a time zone.
+    pub fn assigned_text(
+        &self,
+        variable: &ast::Expr,
+        value: &ast::Expr,
+        sql: &str,
+        text: Option<String>,
+        is_time_zone: impl FnOnce(&str) -> bool,
+    ) -> Result<Option<String>> {
+        match (self.path, text) {
+            (["dataset_id"], Some(text)) if !is_dataset_id(&text) => Err(assignment_error(
+                variable,
+                sql,
+                format!(
+                    "Invalid dataset ID '{text}'. Invalid dataset ID: {text}. Dataset IDs must \
+                     be alphanumeric (plus underscores) and must be at most 1024 characters long"
+                ),
+            )),
+            (["time_zone"], text) if !text.as_deref().is_some_and(is_time_zone) => {
+                let text = text.as_deref().unwrap_or("NULL");
+                Err(assignment_error(
+                    value,
+                    sql,
+                    format!("Invalid timezone: {text}"),
+                ))
+            }
+            (["location"], _)
+                if !matches!(value.unparenthesized(), ast::Expr::StringLiteral { .. }) =>
+            {
+                Err(assignment_error(
+                    value,
+                    sql,
+                    "System variable @@location can only be set using a string literal",
+                ))
+            }
+            (["location"], Some(text)) => match canonical_location(&text) {
+                Some(location) => Ok(Some(location.to_owned())),
+                None => Err(assignment_error(
+                    value,
+                    sql,
+                    crate::bigquery::tables_before_analysis::invalid_location(&text),
+                )),
+            },
+            (["query_label"], Some(text)) => normalized_query_labels(&text).map(Some),
+            (_, text) => Ok(text),
         }
     }
 
@@ -62,35 +119,33 @@ fn error_stack_trace_type() -> Type {
 }
 
 static SYSTEM_VARIABLES: LazyLock<Vec<SystemVariable>> = LazyLock::new(|| {
-    use SystemVariableSupport::{ReadOnly, ReadOnlyAndAbsentFromTheWriteCatalog, Writable};
-    let variable = |path, support| SystemVariable { path, support };
+    use Access::{ReadOnly, ReadOnlyAndNotFound, Writable};
+    let variable = |path, ty, access| SystemVariable { path, ty, access };
     vec![
-        variable(&["dataset_id"], Writable(Type::String)),
-        variable(&["time_zone"], Writable(Type::String)),
-        variable(&["location"], Writable(Type::String)),
-        variable(&["query_label"], Writable(Type::String)),
-        variable(&["reservation"], Writable(Type::String)),
-        variable(&["project_id"], ReadOnly(Type::String)),
-        variable(&["session_id"], ReadOnly(Type::String)),
-        variable(&["last_job_id"], ReadOnly(Type::String)),
-        variable(&["row_count"], ReadOnly(Type::Int64)),
-        variable(
-            &["current_job_id"],
-            ReadOnlyAndAbsentFromTheWriteCatalog(Type::String),
-        ),
-        variable(&["error", "message"], ReadOnly(Type::String)),
-        variable(&["error", "statement_text"], ReadOnly(Type::String)),
-        variable(&["error", "formatted_stack_trace"], ReadOnly(Type::String)),
+        variable(&["dataset_id"], Type::String, Writable),
+        variable(&["time_zone"], Type::String, Writable),
+        variable(&["location"], Type::String, Writable),
+        variable(&["query_label"], Type::String, Writable),
+        variable(&["reservation"], Type::String, Writable),
+        variable(&["project_id"], Type::String, ReadOnly),
+        variable(&["session_id"], Type::String, ReadOnly),
+        variable(&["last_job_id"], Type::String, ReadOnly),
+        variable(&["row_count"], Type::Int64, ReadOnly),
+        variable(&["current_job_id"], Type::String, ReadOnlyAndNotFound),
+        variable(&["error", "message"], Type::String, ReadOnly),
+        variable(&["error", "statement_text"], Type::String, ReadOnly),
+        variable(&["error", "formatted_stack_trace"], Type::String, ReadOnly),
         variable(
             &["error", "stack_trace"],
-            ReadOnly(error_stack_trace_type()),
+            error_stack_trace_type(),
+            ReadOnly,
         ),
-        variable(&["script", "job_id"], ReadOnly(Type::String)),
-        variable(&["script", "creation_time"], ReadOnly(Type::Timestamp)),
-        variable(&["script", "bytes_processed"], ReadOnly(Type::Int64)),
-        variable(&["script", "bytes_billed"], ReadOnly(Type::Int64)),
-        variable(&["script", "slot_ms"], ReadOnly(Type::Int64)),
-        variable(&["script", "num_child_jobs"], ReadOnly(Type::Int64)),
+        variable(&["script", "job_id"], Type::String, ReadOnly),
+        variable(&["script", "creation_time"], Type::Timestamp, ReadOnly),
+        variable(&["script", "bytes_processed"], Type::Int64, ReadOnly),
+        variable(&["script", "bytes_billed"], Type::Int64, ReadOnly),
+        variable(&["script", "slot_ms"], Type::Int64, ReadOnly),
+        variable(&["script", "num_child_jobs"], Type::Int64, ReadOnly),
     ]
 });
 
@@ -123,19 +178,12 @@ fn name_path(variable: &ast::Expr) -> Vec<&str> {
 }
 
 /// The system variable a `SET @@name = ...` assigns, or the `System variable not found`
-/// error at the variable. A read-only variable is returned; the caller rejects it with
-/// [`assignment_to_read_only`].
+/// error at the variable. It can be read-only; see
+/// [`SystemVariable::check_writable`].
 pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static SystemVariable> {
     let names = name_path(variable);
     match lookup(&names) {
-        Some(found)
-            if !matches!(
-                found.support,
-                SystemVariableSupport::ReadOnlyAndAbsentFromTheWriteCatalog(_)
-            ) =>
-        {
-            Ok(found)
-        }
+        Some(found) if found.access != Access::ReadOnlyAndNotFound => Ok(found),
         _ => Err(Error::name_not_found(
             Some(variable.span()),
             format!("System variable not found: @@{}", names.join(".")),
@@ -144,35 +192,14 @@ pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static Sys
     }
 }
 
-/// Whether `text` is a valid dataset ID: 1 to 1024 ASCII letters, digits and
-/// underscores.
-pub fn dataset_id_is_valid(text: &str) -> bool {
-    !text.is_empty()
-        && text.chars().count() <= 1024
-        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+/// Whether `text` is 1 to 1024 ASCII letters, digits and underscores.
+fn is_dataset_id(text: &str) -> bool {
+    (1..=1024).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// An error about an assignment, at its variable or its value.
 fn assignment_error(at: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
     Error::invalid_clause(Some(at.span()), message).with_source(sql)
-}
-
-/// The error for assigning the invalid dataset ID `text` to `@@dataset_id`, at the
-/// variable.
-pub fn invalid_dataset_id(variable: &ast::Expr, sql: &str, text: &str) -> Error {
-    assignment_error(
-        variable,
-        sql,
-        format!(
-            "Invalid dataset ID '{text}'. Invalid dataset ID: {text}. Dataset IDs must be \
-             alphanumeric (plus underscores) and must be at most 1024 characters long"
-        ),
-    )
-}
-
-/// The error for assigning the unknown time zone `text` to `@@time_zone`, at the value.
-pub fn invalid_time_zone(value: &ast::Expr, sql: &str, text: &str) -> Error {
-    assignment_error(value, sql, format!("Invalid timezone: {text}"))
 }
 
 const MULTI_REGION_LOCATIONS: &[&str] = &["EU", "US"];
@@ -256,31 +283,13 @@ pub fn canonical_or_given_location(text: &str) -> &str {
     canonical_location(text).unwrap_or(text)
 }
 
-/// The error for assigning the unknown location `text` to `@@location`, at the value.
-pub fn invalid_location(value: &ast::Expr, sql: &str, text: &str) -> Error {
-    assignment_error(
-        value,
-        sql,
-        crate::bigquery::tables_before_analysis::invalid_location(text),
-    )
-}
-
-/// The error for assigning `@@location` anything but a string literal, at the value.
-pub fn location_needs_string_literal(value: &ast::Expr, sql: &str) -> Error {
-    assignment_error(
-        value,
-        sql,
-        "System variable @@location can only be set using a string literal",
-    )
-}
-
 const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs \
      and can be separated by a comma. Label keys must start with a letter";
 
 /// Normalizes a `@@query_label` value, a comma-separated list of `key:value` pairs, to
 /// the form BigQuery reports (`key: value` pairs joined by `, `), or returns the error
 /// BigQuery reports, without a position, for an invalid list.
-pub fn normalized_query_label_list(text: &str) -> Result<String> {
+fn normalized_query_labels(text: &str) -> Result<String> {
     query_label_pairs(text).map_err(|why| {
         Error::invalid_clause(None, format!("Invalid query label list '{text}'. {why}"))
     })
@@ -309,18 +318,6 @@ fn query_label_pairs(text: &str) -> std::result::Result<String, String> {
     Ok(pairs.join(", "))
 }
 
-/// The error for assigning a read-only system variable, at the variable.
-pub fn assignment_to_read_only(variable: &ast::Expr, sql: &str) -> Error {
-    assignment_error(
-        variable,
-        sql,
-        format!(
-            "Assignment to read-only system variable @@{}",
-            name_path(variable).join(".")
-        ),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,7 +340,7 @@ mod tests {
             ("k:x\u{1c5}", Err(QUERY_LABEL_LIST_RULE)),
         ] {
             assert_eq!(
-                normalized_query_label_list(written).map_err(|error| error.to_string()),
+                normalized_query_labels(written).map_err(|error| error.to_string()),
                 expected
                     .map(str::to_owned)
                     .map_err(|why| format!("Invalid query label list '{written}'. {why}")),
