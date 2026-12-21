@@ -1,7 +1,6 @@
-use crate::ascii::EqIgnoreCase as _;
-use crate::ascii::NameSet;
-use crate::ast;
+use crate::ascii::{EqIgnoreCase as _, NameSet};
 use crate::ast::visit::{Node, Visitable};
+use crate::ast::{self, StatementKind as S};
 use crate::error::{Error, Result, Span};
 
 /// Checks the rules BigQuery applies to a script as a whole before running any of it:
@@ -21,18 +20,12 @@ pub fn validate_session<'a>(
     existing_names: &[&'a str],
 ) -> Result<()> {
     let mut declared = DeclaredVariables {
-        session_variables: existing_names.to_vec(),
+        session_variables: existing_names,
         ..DeclaredVariables::default()
     };
     check_nesting(&script.statements, 1)
-        .and_then(|()| {
-            check_statement_list(
-                &script.statements,
-                Declarations::AllowedAtTheStart,
-                &mut declared,
-            )
-        })
-        .and_then(|()| check_re_raises(&script.statements, Handler::None))
+        .and_then(|()| check_declarations(&script.statements, true, &mut declared))
+        .and_then(|()| check_re_raises(&script.statements, false))
         .and_then(|()| check_mixed_parameters(script))
         .and_then(|()| check_labels(&script.statements, &mut Labels::default()))
         .and_then(|()| check_statement_kinds(&script.statements))
@@ -62,7 +55,7 @@ pub fn request_shape(sql: &str) -> RequestShape {
     }
     let statements: Vec<&ast::Statement> = script.statements.statements.iter().collect();
     match statements.as_slice() {
-        [statement] if !is_a_script_step(&statement.kind) => {
+        [statement] if !is_a_script_step(statement) => {
             RequestShape::Statement(statement.kind.statement_type())
         }
         _ => match query_behind_temporary_functions(&statements) {
@@ -78,34 +71,22 @@ pub fn defines_procedure(sql: &str) -> bool {
     crate::parse_script(sql).is_ok_and(|script| {
         matches!(
             script.statements.statements.as_slice(),
-            [statement] if matches!(statement.kind, ast::StatementKind::CreateProcedure(_))
+            [statement] if matches!(statement.kind, S::CreateProcedure(_))
         )
     })
 }
 
-fn is_a_script_step(kind: &ast::StatementKind) -> bool {
-    match kind {
-        ast::StatementKind::Hinted(hinted) => is_a_script_step(&hinted.statement.kind),
-        ast::StatementKind::VariableDeclaration(_)
-        | ast::StatementKind::SingleAssignment(_)
-        | ast::StatementKind::ParameterAssignment(_)
-        | ast::StatementKind::SystemVariableAssignment(_)
-        | ast::StatementKind::AssignmentFromStruct(_)
-        | ast::StatementKind::BeginEndBlock(_)
-        | ast::StatementKind::If(_)
-        | ast::StatementKind::Case(_)
-        | ast::StatementKind::While(_)
-        | ast::StatementKind::Repeat(_)
-        | ast::StatementKind::ForIn(_)
-        | ast::StatementKind::Break(_)
-        | ast::StatementKind::Continue(_)
-        | ast::StatementKind::Return(_)
-        | ast::StatementKind::Raise(_)
-        | ast::StatementKind::Call(_)
-        | ast::StatementKind::ExecuteImmediate(_)
-        | ast::StatementKind::CreateProcedure(_) => true,
-        _ => false,
-    }
+fn is_a_script_step(statement: &ast::Statement) -> bool {
+    let kind = &statement.unhinted().kind;
+    statement_kind_rejected_by_dynamic_sql(kind).is_some()
+        || matches!(
+            kind,
+            S::ParameterAssignment(_)
+                | S::SystemVariableAssignment(_)
+                | S::Break(_)
+                | S::Continue(_)
+                | S::CreateProcedure(_)
+        )
 }
 
 /// The final statement of `statements` when every statement before it, at least one,
@@ -121,7 +102,7 @@ pub fn query_behind_temporary_functions<'a>(
         && declarations
             .iter()
             .all(|statement| declares_temporary_function(statement));
-    (all_declarations && !declares_temporary_function(query) && !is_a_script_step(&query.kind))
+    (all_declarations && !declares_temporary_function(query) && !is_a_script_step(query))
         .then_some(*query)
 }
 
@@ -129,7 +110,7 @@ pub fn query_behind_temporary_functions<'a>(
 pub fn declares_temporary_function(statement: &ast::Statement) -> bool {
     matches!(
         &statement.kind,
-        ast::StatementKind::CreateFunction(function)
+        S::CreateFunction(function)
             if function.scope == ast::CreateScope::Temporary
     )
 }
@@ -158,22 +139,20 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
 #[must_use]
 pub fn statement_kind_rejected_by_dynamic_sql(kind: &ast::StatementKind) -> Option<&'static str> {
     match kind {
-        ast::StatementKind::Hinted(hinted) => {
-            statement_kind_rejected_by_dynamic_sql(&hinted.statement.kind)
-        }
-        ast::StatementKind::BeginEndBlock(_) => Some("BeginEndBlock"),
-        ast::StatementKind::If(_) => Some("IfStatement"),
-        ast::StatementKind::Case(_) => Some("CaseStatement"),
-        ast::StatementKind::While(_) => Some("WhileStatement"),
-        ast::StatementKind::Repeat(_) => Some("RepeatStatement"),
-        ast::StatementKind::ForIn(_) => Some("ForInStatement"),
-        ast::StatementKind::VariableDeclaration(_) => Some("VariableDeclaration"),
-        ast::StatementKind::SingleAssignment(_) => Some("SingleAssignment"),
-        ast::StatementKind::AssignmentFromStruct(_) => Some("AssignmentFromStruct"),
-        ast::StatementKind::Call(_) => Some("CallStatement"),
-        ast::StatementKind::ExecuteImmediate(_) => Some("ExecuteImmediateStatement"),
-        ast::StatementKind::Raise(_) => Some("RaiseStatement"),
-        ast::StatementKind::Return(_) => Some("ReturnStatement"),
+        S::Hinted(hinted) => statement_kind_rejected_by_dynamic_sql(&hinted.statement.kind),
+        S::BeginEndBlock(_) => Some("BeginEndBlock"),
+        S::If(_) => Some("IfStatement"),
+        S::Case(_) => Some("CaseStatement"),
+        S::While(_) => Some("WhileStatement"),
+        S::Repeat(_) => Some("RepeatStatement"),
+        S::ForIn(_) => Some("ForInStatement"),
+        S::VariableDeclaration(_) => Some("VariableDeclaration"),
+        S::SingleAssignment(_) => Some("SingleAssignment"),
+        S::AssignmentFromStruct(_) => Some("AssignmentFromStruct"),
+        S::Call(_) => Some("CallStatement"),
+        S::ExecuteImmediate(_) => Some("ExecuteImmediateStatement"),
+        S::Raise(_) => Some("RaiseStatement"),
+        S::Return(_) => Some("ReturnStatement"),
         _ => None,
     }
 }
@@ -183,10 +162,15 @@ pub(crate) fn validate_procedure_body<'a>(
     body: &'a ast::Script,
 ) -> Result<()> {
     let mut declared = DeclaredVariables {
-        arguments: argument_names(procedure),
+        arguments: procedure
+            .parameters
+            .parameters
+            .iter()
+            .filter_map(|parameter| parameter.name.as_ref())
+            .collect(),
         ..DeclaredVariables::default()
     };
-    check_statement_list(&body.statements, Declarations::Forbidden, &mut declared)?;
+    check_declarations(&body.statements, false, &mut declared)?;
     if let Some(shadowed) = declared.first_shadowed_argument {
         return Err(Error::duplicate_name(
             Some(shadowed.span),
@@ -196,17 +180,8 @@ pub(crate) fn validate_procedure_body<'a>(
             ),
         ));
     }
-    check_re_raises(&body.statements, Handler::None)?;
+    check_re_raises(&body.statements, false)?;
     check_labels(&body.statements, &mut Labels::default())
-}
-
-fn argument_names(procedure: &ast::CreateProcedureStatement) -> Vec<&ast::Identifier> {
-    procedure
-        .parameters
-        .parameters
-        .iter()
-        .filter_map(|parameter| parameter.name.as_ref())
-        .collect()
 }
 
 /// Returns the declaration a script found for `variable`, or the `Undeclared variable`
@@ -248,12 +223,12 @@ pub fn reject_repeated_into_targets(targets: &[ast::Identifier], script_sql: &st
 fn reject_repeated_target(
     targets: &[ast::Identifier],
     script_sql: &str,
-    sentence: impl FnOnce(&ast::Identifier) -> String,
+    message: impl FnOnce(&ast::Identifier) -> String,
 ) -> Result<()> {
     let mut seen = NameSet::default();
     match targets.iter().find(|target| !seen.insert(&target.name)) {
         Some(target) => {
-            Err(Error::duplicate_name(Some(target.span), sentence(target)).with_source(script_sql))
+            Err(Error::duplicate_name(Some(target.span), message(target)).with_source(script_sql))
         }
         None => Ok(()),
     }
@@ -306,22 +281,6 @@ pub enum SuppliedParameters<'a> {
     Named(&'a [&'a str]),
 }
 
-impl SuppliedParameters<'_> {
-    fn positional(self) -> usize {
-        match self {
-            SuppliedParameters::Positional(count) => count,
-            SuppliedParameters::Named(_) => 0,
-        }
-    }
-
-    fn holds(self, name: &str) -> bool {
-        match self {
-            SuppliedParameters::Named(names) => names.iter().any(|held| held.eq_ignore_case(name)),
-            SuppliedParameters::Positional(_) => false,
-        }
-    }
-}
-
 /// Rejects a statement that uses a positional parameter beyond those supplied, or a
 /// named parameter that was not supplied.
 pub fn reject_unsupplied_placeholders(
@@ -329,44 +288,37 @@ pub fn reject_unsupplied_placeholders(
     sql: &str,
     supplied: SuppliedParameters<'_>,
 ) -> Result<()> {
-    let mut highest_positional = 0u32;
-    let mut named: Vec<&str> = Vec::new();
+    let (supplied_count, supplied_names) = match supplied {
+        SuppliedParameters::Positional(count) => (count, &[][..]),
+        SuppliedParameters::Named(names) => (0, names),
+    };
+    let mut highest_position = 0u32;
+    let mut unknown_name = None;
     for node in statement.descendants() {
         match node {
             Node::Expr(ast::Expr::PositionalParameter { position, .. }) => {
-                highest_positional = highest_positional.max(*position);
+                highest_position = highest_position.max(*position);
             }
-            Node::Expr(ast::Expr::NamedParameter { name, .. }) => named.push(&name.name),
+            Node::Expr(ast::Expr::NamedParameter { name, .. })
+                if unknown_name.is_none()
+                    && !supplied_names.iter().any(|n| n.eq_ignore_case(&name.name)) =>
+            {
+                unknown_name = Some(&name.name);
+            }
             _ => {}
         }
     }
-    let held = supplied.positional();
-    if highest_positional as usize > held {
-        return Err(Error::parameter_not_found(
-            Some(statement.span),
-            format!(
-                "Script has {highest_positional} positional parameters but only {held} were \
-                 supplied"
-            ),
+    let message = if highest_position as usize > supplied_count {
+        format!(
+            "Script has {highest_position} positional parameters but only {supplied_count} were \
+             supplied"
         )
-        .with_source(sql));
-    }
-    for name in named {
-        if !supplied.holds(name) {
-            return Err(Error::parameter_not_found(
-                Some(statement.span),
-                format!("Unknown named query parameter: {name}"),
-            )
-            .with_source(sql));
-        }
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Declarations {
-    AllowedAtTheStart,
-    Forbidden,
+    } else if let Some(name) = unknown_name {
+        format!("Unknown named query parameter: {name}")
+    } else {
+        return Ok(());
+    };
+    Err(Error::parameter_not_found(Some(statement.span), message).with_source(sql))
 }
 
 #[derive(Default)]
@@ -374,29 +326,30 @@ struct DeclaredVariables<'a> {
     arguments: Vec<&'a ast::Identifier>,
     variables: Vec<&'a ast::Identifier>,
     first_shadowed_argument: Option<&'a ast::Identifier>,
-    session_variables: Vec<&'a str>,
+    session_variables: &'a [&'a str],
     scope_depth: usize,
 }
 
 impl<'a> DeclaredVariables<'a> {
-    fn declare(&mut self, name: &'a ast::Identifier, replace_session: bool) -> Result<()> {
-        if self.first_shadowed_argument.is_none()
-            && self
-                .arguments
+    fn declare(
+        &mut self,
+        name: &'a ast::Identifier,
+        replaces_session_variable: bool,
+    ) -> Result<()> {
+        let is_among = |declared: &[&ast::Identifier]| {
+            declared
                 .iter()
-                .any(|held| held.name.eq_ignore_case(&name.name))
-        {
+                .any(|other| other.name.eq_ignore_case(&name.name))
+        };
+        if self.first_shadowed_argument.is_none() && is_among(&self.arguments) {
             self.first_shadowed_argument = Some(name);
         }
-        if self
-            .variables
-            .iter()
-            .any(|held| held.name.eq_ignore_case(&name.name))
-            || (!replace_session
+        if is_among(&self.variables)
+            || (!replaces_session_variable
                 && self
                     .session_variables
                     .iter()
-                    .any(|held| held.eq_ignore_case(&name.name)))
+                    .any(|variable| variable.eq_ignore_case(&name.name)))
         {
             return Err(Error::duplicate_name(
                 Some(name.span),
@@ -406,32 +359,22 @@ impl<'a> DeclaredVariables<'a> {
         self.variables.push(name);
         Ok(())
     }
-
-    fn leave_scope_of(&mut self, name: &ast::Identifier) {
-        if let Some(at) = self
-            .variables
-            .iter()
-            .rposition(|held| held.name.eq_ignore_case(&name.name))
-        {
-            self.variables.remove(at);
-        }
-    }
 }
 
-fn check_statement_list<'a>(
+fn check_declarations<'a>(
     list: &'a ast::StatementList,
-    declarations: Declarations,
+    allowed_at_the_start: bool,
     declared: &mut DeclaredVariables<'a>,
 ) -> Result<()> {
     declared.scope_depth += 1;
-    let mut still_at_the_start = declarations == Declarations::AllowedAtTheStart;
-    let in_scope_before_this_list = declared.variables.len();
+    let mut allowed = allowed_at_the_start;
+    let enclosing_variables = declared.variables.len();
     for statement in list {
-        let ast::StatementKind::VariableDeclaration(declaration) = &statement.kind else {
-            still_at_the_start = false;
+        let S::VariableDeclaration(declaration) = &statement.kind else {
+            allowed = false;
             continue;
         };
-        if !still_at_the_start {
+        if !allowed {
             return Err(Error::invalid_clause(
                 Some(statement.span),
                 "Variable declarations are allowed only at the start of a block or script",
@@ -442,151 +385,126 @@ fn check_statement_list<'a>(
         }
     }
     for statement in list {
-        check_nested_lists_of(statement, declared)?;
+        let statement = statement.unhinted();
+        match &statement.kind {
+            S::CreateProcedure(_) => {
+                let mut declared = DeclaredVariables::default();
+                for body in nested_lists(statement) {
+                    check_declarations(body, false, &mut declared)?;
+                }
+            }
+            S::ForIn(for_in) => {
+                declared.declare(&for_in.variable, false)?;
+                check_declarations(&for_in.statements, false, declared)?;
+                declared.variables.pop();
+            }
+            S::BeginEndBlock(block) => {
+                check_declarations(&block.statements, true, declared)?;
+                if let Some(handlers) = &block.handlers {
+                    check_declarations(&handlers.handler.statements, false, declared)?;
+                }
+            }
+            _ => {
+                for nested in nested_lists(statement) {
+                    check_declarations(nested, false, declared)?;
+                }
+            }
+        }
     }
-    declared.variables.truncate(in_scope_before_this_list);
+    declared.variables.truncate(enclosing_variables);
     declared.scope_depth -= 1;
     Ok(())
 }
 
-fn check_nested_lists_of<'a>(
-    statement: &'a ast::Statement,
-    declared: &mut DeclaredVariables<'a>,
-) -> Result<()> {
-    match &statement.kind {
-        ast::StatementKind::Hinted(hinted) => check_nested_lists_of(&hinted.statement, declared),
-        ast::StatementKind::ForIn(for_in) => {
-            declared.declare(&for_in.variable, false)?;
-            let body = check_statement_list(&for_in.statements, Declarations::Forbidden, declared);
-            declared.leave_scope_of(&for_in.variable);
-            body
-        }
-        ast::StatementKind::CreateProcedure(_) => {
-            let enclosing = std::mem::take(declared);
-            let body = check_nested_lists_under(statement, declared);
-            *declared = enclosing;
-            body
-        }
-        _ => check_nested_lists_under(statement, declared),
-    }
-}
-
-fn check_nested_lists_under<'a>(
-    statement: &'a ast::Statement,
-    declared: &mut DeclaredVariables<'a>,
-) -> Result<()> {
-    for_each_nested_list(statement, |nested, declarations| {
-        check_statement_list(nested, declarations, declared)
-    })
-}
-
 fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
     for statement in list {
-        check_statement_kind(statement)?;
+        let statement = statement.unhinted();
+        if let Some(error) = crate::bigquery::unanalyzed_statement_error(statement) {
+            return Err(error);
+        }
+        if matches!(statement.kind, S::CreateProcedure(_)) {
+            continue;
+        }
+        for nested in nested_lists(statement) {
+            check_statement_kinds(nested)?;
+        }
     }
     Ok(())
 }
 
-fn check_statement_kind(statement: &ast::Statement) -> Result<()> {
-    let statement = statement.unhinted();
-    if let Some(error) = crate::bigquery::unanalyzed_statement_error(statement) {
-        return Err(error);
-    }
-    if matches!(statement.kind, ast::StatementKind::CreateProcedure(_)) {
-        return Ok(());
-    }
-    for_each_nested_list(statement, |nested, _| check_statement_kinds(nested))
+/// The statement lists directly inside a statement, in source order.
+fn nested_lists(statement: &ast::Statement) -> impl Iterator<Item = &ast::StatementList> {
+    let (first, elseifs, whens, last) = match &statement.unhinted().kind {
+        S::BeginEndBlock(block) => {
+            let handler = block.handlers.as_ref().map(|list| &list.handler.statements);
+            (Some(&block.statements), &[][..], &[][..], handler)
+        }
+        S::If(branches) => {
+            let elseifs = branches.elseif_clauses.as_ref();
+            (
+                Some(&branches.then_list),
+                elseifs.map_or(&[][..], |list| &list.clauses[..]),
+                &[][..],
+                branches.else_list.as_ref(),
+            )
+        }
+        S::Case(branches) => (
+            None,
+            &[][..],
+            &branches.when_then.clauses[..],
+            branches.else_list.as_ref(),
+        ),
+        S::While(loop_) => (Some(&loop_.statements), &[][..], &[][..], None),
+        S::Repeat(loop_) => (Some(&loop_.statements), &[][..], &[][..], None),
+        S::ForIn(loop_) => (Some(&loop_.statements), &[][..], &[][..], None),
+        S::CreateProcedure(procedure) => {
+            let body = procedure.body.as_ref().map(|body| &body.statements);
+            (body, &[][..], &[][..], None)
+        }
+        _ => (None, &[][..], &[][..], None),
+    };
+    let elseifs = elseifs.iter().map(|clause| &clause.statements);
+    let whens = whens.iter().map(|clause| &clause.statements);
+    first.into_iter().chain(elseifs).chain(whens).chain(last)
 }
 
-fn for_each_nested_list<'a>(
-    statement: &'a ast::Statement,
-    mut visit: impl FnMut(&'a ast::StatementList, Declarations) -> Result<()>,
-) -> Result<()> {
-    match &statement.kind {
-        ast::StatementKind::Hinted(hinted) => {
-            return for_each_nested_list(&hinted.statement, visit);
-        }
-        ast::StatementKind::BeginEndBlock(block) => {
-            visit(&block.statements, Declarations::AllowedAtTheStart)?;
-            if let Some(handlers) = &block.handlers {
-                visit(&handlers.handler.statements, Declarations::Forbidden)?;
-            }
-        }
-        ast::StatementKind::If(branches) => {
-            visit(&branches.then_list, Declarations::Forbidden)?;
-            for clause in branches
-                .elseif_clauses
-                .iter()
-                .flat_map(|list| &list.clauses)
-            {
-                visit(&clause.statements, Declarations::Forbidden)?;
-            }
-            if let Some(list) = &branches.else_list {
-                visit(list, Declarations::Forbidden)?;
-            }
-        }
-        ast::StatementKind::Case(branches) => {
-            for clause in &branches.when_then.clauses {
-                visit(&clause.statements, Declarations::Forbidden)?;
-            }
-            if let Some(list) = &branches.else_list {
-                visit(list, Declarations::Forbidden)?;
-            }
-        }
-        ast::StatementKind::While(loop_) => visit(&loop_.statements, Declarations::Forbidden)?,
-        ast::StatementKind::Repeat(loop_) => visit(&loop_.statements, Declarations::Forbidden)?,
-        ast::StatementKind::ForIn(loop_) => visit(&loop_.statements, Declarations::Forbidden)?,
-        ast::StatementKind::CreateProcedure(procedure) => {
-            if let Some(body) = &procedure.body {
-                visit(&body.statements, Declarations::Forbidden)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Handler {
-    None,
-    Enclosing,
-}
-
-fn check_re_raises(list: &ast::StatementList, handler: Handler) -> Result<()> {
+fn check_re_raises(list: &ast::StatementList, in_handler: bool) -> Result<()> {
     for statement in list {
-        check_re_raises_of(statement, handler)?;
-    }
-    Ok(())
-}
-
-fn check_re_raises_of(statement: &ast::Statement, handler: Handler) -> Result<()> {
-    match &statement.kind {
-        ast::StatementKind::Raise(raise) => {
-            if raise.message.is_none() && handler == Handler::None {
+        match &statement.kind {
+            S::Raise(raise) if raise.message.is_none() && !in_handler => {
                 return Err(Error::invalid_clause(
                     Some(statement.span),
                     "Cannot re-raise an existing exception outside of an exception handler",
                 ));
             }
-            Ok(())
-        }
-        ast::StatementKind::BeginEndBlock(block) => {
-            check_re_raises(&block.statements, handler)?;
-            match &block.handlers {
-                Some(handlers) => check_re_raises(&handlers.handler.statements, Handler::Enclosing),
-                None => Ok(()),
+            S::BeginEndBlock(block) => {
+                check_re_raises(&block.statements, in_handler)?;
+                if let Some(handlers) = &block.handlers {
+                    check_re_raises(&handlers.handler.statements, true)?;
+                }
+            }
+            S::CreateProcedure(_) => {}
+            _ => {
+                for nested in nested_lists(statement) {
+                    check_re_raises(nested, in_handler)?;
+                }
             }
         }
-        ast::StatementKind::CreateProcedure(_) => Ok(()),
-        _ => for_each_nested_list(statement, |nested, _| check_re_raises(nested, handler)),
     }
+    Ok(())
 }
 
 const MAX_NESTING: usize = 50;
 
 fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
     for statement in list {
-        if depth > MAX_NESTING && is_scripting_statement(&statement.kind) {
+        let kind = &statement.unhinted().kind;
+        let is_scripting_statement = match kind {
+            S::Break(_) | S::Continue(_) => true,
+            S::Call(_) | S::ExecuteImmediate(_) => false,
+            _ => statement_kind_rejected_by_dynamic_sql(kind).is_some(),
+        };
+        if depth > MAX_NESTING && is_scripting_statement {
             return Err(Error::resource_exhausted(
                 Some(statement.span),
                 format!(
@@ -596,169 +514,114 @@ fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
             ));
         }
         let nested_depth = match statement.kind {
-            ast::StatementKind::CreateProcedure(_) => depth,
+            S::CreateProcedure(_) => depth,
             _ => depth + 1,
         };
-        for_each_nested_list(statement, |nested, _| check_nesting(nested, nested_depth))?;
+        for nested in nested_lists(statement) {
+            check_nesting(nested, nested_depth)?;
+        }
     }
     Ok(())
 }
 
-fn is_scripting_statement(kind: &ast::StatementKind) -> bool {
-    match kind {
-        ast::StatementKind::Hinted(hinted) => is_scripting_statement(&hinted.statement.kind),
-        ast::StatementKind::Break(_) | ast::StatementKind::Continue(_) => true,
-        ast::StatementKind::Call(_) | ast::StatementKind::ExecuteImmediate(_) => false,
-        _ => statement_kind_rejected_by_dynamic_sql(kind).is_some(),
-    }
-}
-
-struct EnclosingLabel<'a> {
-    name: &'a ast::Identifier,
-    is_loop: bool,
-}
-
 #[derive(Default)]
 struct Labels<'a> {
-    enclosing: Vec<EnclosingLabel<'a>>,
+    /// Each enclosing label and whether it labels a loop.
+    enclosing: Vec<(&'a ast::Identifier, bool)>,
     loops: usize,
 }
 
-impl<'a> Labels<'a> {
-    fn find(&self, name: &ast::Identifier) -> Option<&EnclosingLabel<'a>> {
+impl Labels<'_> {
+    /// Whether the innermost statement labelled `name` is a loop, if there is one.
+    fn labels_a_loop(&self, name: &ast::Identifier) -> Option<bool> {
         self.enclosing
             .iter()
             .rev()
-            .find(|held| held.name.name.eq_ignore_case(&name.name))
-    }
-
-    fn in_construct<T>(
-        &mut self,
-        label: Option<&'a ast::Label>,
-        is_loop: bool,
-        body: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<T> {
-        if let Some(label) = label {
-            if self.find(&label.name).is_some() {
-                return Err(Error::duplicate_name(
-                    Some(label.span),
-                    format!("Label {} already exists", label.name.name),
-                ));
-            }
-            self.enclosing.push(EnclosingLabel {
-                name: &label.name,
-                is_loop,
-            });
-        }
-        self.loops += usize::from(is_loop);
-        let outcome = body(self);
-        self.loops -= usize::from(is_loop);
-        if label.is_some() {
-            self.enclosing.pop();
-        }
-        outcome
+            .find(|(label, _)| label.name.eq_ignore_case(&name.name))
+            .map(|(_, is_loop)| *is_loop)
     }
 }
 
 fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Result<()> {
     for statement in list {
-        check_labels_of(statement, labels)?;
+        let (label, is_loop) = match &statement.kind {
+            S::Break(jump) => {
+                check_jump(
+                    statement.span,
+                    jump.keyword.text(),
+                    jump.label.as_ref(),
+                    false,
+                    labels,
+                )?;
+                continue;
+            }
+            S::Continue(jump) => {
+                check_jump(
+                    statement.span,
+                    jump.keyword.text(),
+                    jump.label.as_ref(),
+                    true,
+                    labels,
+                )?;
+                continue;
+            }
+            S::CreateProcedure(_) => continue,
+            S::BeginEndBlock(block) => (&block.label, false),
+            S::While(loop_) => (&loop_.label, true),
+            S::Repeat(loop_) => (&loop_.label, true),
+            S::ForIn(loop_) => (&loop_.label, true),
+            _ => (&None, false),
+        };
+        if let Some(label) = label {
+            if labels.labels_a_loop(&label.name).is_some() {
+                return Err(Error::duplicate_name(
+                    Some(label.span),
+                    format!("Label {} already exists", label.name.name),
+                ));
+            }
+            labels.enclosing.push((&label.name, is_loop));
+        }
+        labels.loops += usize::from(is_loop);
+        for nested in nested_lists(statement) {
+            check_labels(nested, labels)?;
+        }
+        labels.loops -= usize::from(is_loop);
+        if label.is_some() {
+            labels.enclosing.pop();
+        }
     }
     Ok(())
-}
-
-fn check_labels_of<'a>(statement: &'a ast::Statement, labels: &mut Labels<'a>) -> Result<()> {
-    match &statement.kind {
-        ast::StatementKind::Break(jump) => {
-            return check_jump(
-                statement.span,
-                jump.keyword.text(),
-                jump.label.as_ref(),
-                JumpTarget::AnyLabelledConstruct,
-                labels,
-            );
-        }
-        ast::StatementKind::Continue(jump) => {
-            return check_jump(
-                statement.span,
-                jump.keyword.text(),
-                jump.label.as_ref(),
-                JumpTarget::LoopOnly,
-                labels,
-            );
-        }
-        ast::StatementKind::BeginEndBlock(block) => {
-            return labels.in_construct(block.label.as_ref(), false, |labels| {
-                check_labels(&block.statements, labels)?;
-                match &block.handlers {
-                    Some(handlers) => check_labels(&handlers.handler.statements, labels),
-                    None => Ok(()),
-                }
-            });
-        }
-        ast::StatementKind::While(loop_) => {
-            return check_loop_labels(loop_.label.as_ref(), &loop_.statements, labels);
-        }
-        ast::StatementKind::Repeat(loop_) => {
-            return check_loop_labels(loop_.label.as_ref(), &loop_.statements, labels);
-        }
-        ast::StatementKind::ForIn(loop_) => {
-            return check_loop_labels(loop_.label.as_ref(), &loop_.statements, labels);
-        }
-        ast::StatementKind::CreateProcedure(_) => return Ok(()),
-        _ => {}
-    }
-    for_each_nested_list(statement, |nested, _| check_labels(nested, labels))
-}
-
-fn check_loop_labels<'a>(
-    label: Option<&'a ast::Label>,
-    body: &'a ast::StatementList,
-    labels: &mut Labels<'a>,
-) -> Result<()> {
-    labels.in_construct(label, true, |labels| check_labels(body, labels))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JumpTarget {
-    AnyLabelledConstruct,
-    LoopOnly,
 }
 
 fn check_jump(
     span: Span,
     keyword: &str,
     label: Option<&ast::Label>,
-    target: JumpTarget,
+    is_continue: bool,
     labels: &Labels<'_>,
 ) -> Result<()> {
     let Some(label) = label else {
         if labels.loops > 0 {
             return Ok(());
         }
-        let unlabelled = match target {
-            JumpTarget::AnyLabelledConstruct => " without label",
-            JumpTarget::LoopOnly => "",
-        };
+        let unlabelled = if is_continue { "" } else { " without label" };
         return Err(Error::invalid_clause(
             Some(span),
             format!("{keyword}{unlabelled} is only allowed inside of a loop body"),
         ));
     };
-    let Some(found) = labels.find(&label.name) else {
-        return Err(Error::name_not_found(
+    match labels.labels_a_loop(&label.name) {
+        None => Err(Error::name_not_found(
             Some(span),
             format!(
                 "Label {} does not exist or is out of scope",
                 label.name.name
             ),
-        ));
-    };
-    if target == JumpTarget::LoopOnly && !found.is_loop {
-        return Err(Error::invalid_clause(
+        )),
+        Some(false) if is_continue => Err(Error::invalid_clause(
             Some(span),
             format!("{keyword} with label must refer to a loop"),
-        ));
+        )),
+        Some(_) => Ok(()),
     }
-    Ok(())
 }
