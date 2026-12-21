@@ -452,7 +452,7 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         reject_malformed_created_name(object, name, scope)?;
         if scope == ast::CreateScope::Temporary
-            && self.analyze_options.temporary_table_holder() == crate::TemporaryTableHolder::None
+            && self.analyze_options.temporary_table_holder == crate::TemporaryTableHolder::None
         {
             return Err(Error::bigquery_restriction(
                 None,

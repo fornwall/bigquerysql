@@ -67,7 +67,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     let recursion_error = crate::bigquery::with_recursive::check_placement(
         stmt,
         analyzer.src,
-        analyzer.analyze_options.temporary_table_holder(),
+        analyzer.analyze_options.temporary_table_holder,
     )
     .err();
     // A missing table's error precedes the misplaced recursion's.

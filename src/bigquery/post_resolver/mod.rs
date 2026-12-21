@@ -111,7 +111,7 @@ pub(crate) fn validate(
     context: Context<'_>,
     mut deferred: DeferredErrors,
 ) -> Result<()> {
-    let checking = Checking::of(stmt, context.options.stored_bodies());
+    let checking = Checking::of(stmt, context.options.stored_bodies);
     let contents = Contents::of(stmt);
     // an option's value can hold a WITH of its own
     if contents.with || contents.option_or_hint {

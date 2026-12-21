@@ -117,7 +117,7 @@ impl Analyzer<'_> {
             ));
         }
         if stmt.is_temp {
-            return Err(match self.analyze_options.temporary_table_holder() {
+            return Err(match self.analyze_options.temporary_table_holder {
                 crate::TemporaryTableHolder::None => Error::bigquery_restriction(
                     None,
                     "Use of LOAD DATA statement with TEMP TABLE requires a script or session",

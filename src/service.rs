@@ -4,12 +4,11 @@
 //! The crate root analyzes SQL as the BigQuery language defines it. A program that also runs
 //! requests needs the rules BigQuery applies around that analysis, with the exact messages it
 //! returns: what it evaluates in a request and [looks up](prefetch) before analyzing it, how
-//! it [analyzes again](stored_body) the stored query of a view, the body of a routine and the
-//! definition of a property graph when a statement reads them, which statement type a job
-//! reports, how [scripts](script), [sessions](session), [system variables](system_variable),
-//! [locations](location) and [datasets and tables](resource) behave, and the
-//! [messages](message) of errors an executor detects itself. None of it is needed to parse or
-//! analyze SQL.
+//! it [analyzes again](stored_body) the stored query of a view and the body of a routine when a
+//! statement reads them, which statement type a job reports, how [scripts](script),
+//! [sessions](session), [system variables](system_variable), [locations](location) and
+//! [datasets and tables](resource) behave, and the [messages](message) of errors an executor
+//! detects itself. None of it is needed to parse or analyze SQL.
 
 use crate::analyzer::{self, Request};
 use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, ast};
@@ -162,8 +161,8 @@ pub mod prefetch {
     }
 }
 
-/// Stored bodies: the queries of views and the statements of routines and property graphs that
-/// a statement reads, which BigQuery analyzes again when they are read, and the errors a
+/// Stored bodies: the queries of views and the statements of routines that a statement reads,
+/// which BigQuery analyzes again when they are read, and the errors a
 /// reading statement reports for them.
 pub mod stored_body {
     use crate::analyzer::{self, Request};
@@ -194,23 +193,6 @@ pub mod stored_body {
             .look_up_tables(&reads)?;
         }
         analyzer::analyze(&statement, sql, catalog, options)
-    }
-
-    /// Analyzes a stored property graph's definition as a statement reading the graph does.
-    ///
-    /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
-    pub fn analyze_property_graph(
-        sql: &str,
-        catalog: &dyn Catalog,
-        options: &AnalyzeOptions,
-    ) -> Result<Analysis> {
-        let statement = crate::parse(sql)?;
-        analyzer::analyze(
-            &statement,
-            sql,
-            catalog,
-            &options.clone().reading_a_stored_property_graph(),
-        )
     }
 
     /// Analyzes a stored routine's statement as a call reads it: what it names first, then the

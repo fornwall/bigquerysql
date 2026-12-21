@@ -26,16 +26,16 @@ pub struct AnalyzeOptions {
     parameters: QueryParameters,
     parameter_values: Option<Arc<BTreeMap<ParameterBinding, Value>>>,
     default_time_zone: TimeZone,
-    time_zone_offsets: Option<Arc<dyn TimeZoneOffsets>>,
-    temporary_table_holder: TemporaryTableHolder,
-    stored_bodies: StoredBodies,
-    reads_a_stored_property_graph: bool,
-    deferred_procedure_options: bool,
+    pub(crate) time_zone_offsets: Option<Arc<dyn TimeZoneOffsets>>,
+    pub(crate) temporary_table_holder: TemporaryTableHolder,
+    pub(crate) stored_bodies: StoredBodies,
+    pub(crate) deferred_procedure_options: bool,
 }
 
-/// Which checks analysis applies to the query of a `CREATE VIEW` and the body of a
-/// `CREATE FUNCTION` or `CREATE TABLE FUNCTION`: those BigQuery applies when it creates the
-/// object, or those it applies each time a statement reads the view or calls the function.
+/// Which checks analysis applies to the query of a `CREATE VIEW`, the body of a
+/// `CREATE FUNCTION` or `CREATE TABLE FUNCTION` and the definition of a
+/// `CREATE PROPERTY GRAPH`: those BigQuery applies when it creates the object, or those it
+/// applies each time a statement reads the view or graph or calls the function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoredBodies {
     /// Analyze the statement as BigQuery does when it creates the object: the rules BigQuery
@@ -45,7 +45,9 @@ pub enum StoredBodies {
     AsCreated,
     /// Analyze the stored statement as BigQuery does when a statement reads the view or calls
     /// the function: every rule applies to the body, and the views and functions it uses are
-    /// offered to [`Catalog::read_stored_body`](crate::Catalog::read_stored_body).
+    /// offered to [`Catalog::read_stored_body`](crate::Catalog::read_stored_body). An edge of
+    /// a property graph may have keys of other types than its nodes' keys, as when a table
+    /// has changed since; it then connects no nodes.
     AsRead,
 }
 
@@ -70,7 +72,6 @@ impl Default for AnalyzeOptions {
             time_zone_offsets: None,
             temporary_table_holder: TemporaryTableHolder::None,
             stored_bodies: StoredBodies::AsCreated,
-            reads_a_stored_property_graph: false,
             deferred_procedure_options: false,
         }
     }
@@ -91,10 +92,6 @@ impl AnalyzeOptions {
     pub fn with_deferred_procedure_options(mut self, deferred: bool) -> Self {
         self.deferred_procedure_options = deferred;
         self
-    }
-
-    pub(crate) fn deferred_procedure_options(&self) -> bool {
-        self.deferred_procedure_options
     }
 
     /// Sets which query parameters a statement may reference and their types.
@@ -165,11 +162,6 @@ impl AnalyzeOptions {
         self
     }
 
-    /// Returns the caller-provided named-zone lookup, if configured.
-    pub(crate) fn time_zone_offsets(&self) -> Option<&dyn TimeZoneOffsets> {
-        self.time_zone_offsets.as_deref()
-    }
-
     /// Sets whether the statement runs in a script or session, where `CREATE TEMP TABLE` is
     /// allowed. The default is a statement that runs on its own.
     #[must_use]
@@ -178,36 +170,13 @@ impl AnalyzeOptions {
         self
     }
 
-    /// Returns the configured temporary-table context.
-    pub(crate) fn temporary_table_holder(&self) -> TemporaryTableHolder {
-        self.temporary_table_holder
-    }
-
-    /// Sets whether a `CREATE VIEW`, `CREATE FUNCTION` or `CREATE TABLE FUNCTION` statement is
-    /// analyzed as BigQuery creates the object or as BigQuery reads it back; see
-    /// [`StoredBodies`]. The default is [`StoredBodies::AsCreated`].
+    /// Sets whether a `CREATE VIEW`, `CREATE FUNCTION`, `CREATE TABLE FUNCTION` or
+    /// `CREATE PROPERTY GRAPH` statement is analyzed as BigQuery creates the object or as
+    /// BigQuery reads it back; see [`StoredBodies`]. The default is [`StoredBodies::AsCreated`].
     #[must_use]
     pub fn with_stored_bodies(mut self, stored_bodies: StoredBodies) -> Self {
         self.stored_bodies = stored_bodies;
         self
-    }
-
-    /// Returns the configured phase for stored-body validation.
-    pub(crate) fn stored_bodies(&self) -> StoredBodies {
-        self.stored_bodies
-    }
-
-    /// Reads a stored property graph's definition rather than creating it: an edge whose key type
-    /// has drifted from its node's stays a valid graph, and simply matches nothing.
-    #[must_use]
-    pub(crate) fn reading_a_stored_property_graph(mut self) -> Self {
-        self.reads_a_stored_property_graph = true;
-        self
-    }
-
-    /// Whether this analysis reads a stored property graph's definition.
-    pub(crate) fn reads_a_stored_property_graph(&self) -> bool {
-        self.reads_a_stored_property_graph
     }
 }
 

@@ -216,7 +216,7 @@ impl Analyzer<'_> {
             declarations,
         )?;
 
-        let checks_types = !self.analyze_options.reads_a_stored_property_graph();
+        let checks_types = self.analyze_options.stored_bodies == crate::StoredBodies::AsCreated;
         let node_reference = |reference: &Option<ast::GraphNodeTableReference>| {
             reference
                 .as_ref()

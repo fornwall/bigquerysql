@@ -588,7 +588,7 @@ impl Analyzer<'_> {
                 ));
             }
         }
-        if !self.analyze_options.deferred_procedure_options() {
+        if !self.analyze_options.deferred_procedure_options {
             self.reject_procedure_options(stmt, &code, &mut option_list)?;
         }
 

@@ -225,11 +225,11 @@ impl<'a> Analyzer<'a> {
     }
 
     fn defer_body(&mut self) {
-        self.defers_body = self.analyze_options.stored_bodies() == crate::StoredBodies::AsCreated;
+        self.defers_body = self.analyze_options.stored_bodies == crate::StoredBodies::AsCreated;
     }
 
     fn stored_body_history_timestamps(&self) -> r::HistoryBoundsEvaluation {
-        match self.analyze_options.stored_bodies() {
+        match self.analyze_options.stored_bodies {
             crate::StoredBodies::AsCreated => r::HistoryBoundsEvaluation::Stored,
             crate::StoredBodies::AsRead => r::HistoryBoundsEvaluation::AtStatementTime,
         }
@@ -377,7 +377,7 @@ impl Analyzer<'_> {
     fn fold_env(&self) -> value::FoldEnv<'_> {
         value::FoldEnv::new(
             self.analyze_options.default_time_zone(),
-            self.analyze_options.time_zone_offsets(),
+            self.analyze_options.time_zone_offsets.as_deref(),
             Some(&self.undeclared),
             Some((self.src, &self.float_literals)),
         )

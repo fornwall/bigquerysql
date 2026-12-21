@@ -6,7 +6,7 @@ use super::{
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, StoredBodies, Type,
+    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, SimpleTable, StoredBodies, Type,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
 };
 use std::cell::Cell;
@@ -138,6 +138,29 @@ fn a_stored_body_read_back_reports_what_its_creation_deferred() {
             assert_eq!(error.to_string(), message, "for `{sql}`");
         }
     }
+}
+
+#[test]
+fn a_property_graph_read_back_keeps_an_edge_whose_key_type_changed() {
+    let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
+    let table = |name, columns: [(&str, Type); 2]| {
+        SimpleTable::new(
+            name,
+            columns.map(|(name, ty)| Column::new(name, ty)).to_vec(),
+        )
+    };
+    let catalog = SimpleCatalog::new()
+        .with_table(table("node", [("id", Type::Int64), ("x", Type::Int64)]))
+        .with_table(table("edge", [("a", Type::Int64), ("b", Type::String)]));
+    let sql = "CREATE PROPERTY GRAPH g NODE TABLES (node KEY (id)) EDGE TABLES (\
+               edge KEY (a, b) SOURCE KEY (a) REFERENCES node (id) \
+               DESTINATION KEY (b) REFERENCES node (id))";
+    assert_eq!(
+        tree(&catalog, sql).unwrap_err().message(),
+        "Data types and/or annotations of the referencing columns in the edge table do not match \
+         those of the referenced columns in the node table"
+    );
+    tree_with(&catalog, &as_read, sql).unwrap();
 }
 
 // BigQuery refuses a view as a history TABLE argument, at the view's creation too, and
