@@ -1,7 +1,6 @@
 use super::{
-    AnalysisKind, Analyzer, Error, ErrorPriority, NamedColumn, Result, Scope, Type,
-    UpdateItemAndPath, are_field_paths_overlapping, ast, is_same_field_path, join, r,
-    reject_returning,
+    Analyzer, Error, ErrorPriority, NamedColumn, Result, Scope, Type, UpdateItemAndPath,
+    are_field_paths_overlapping, ast, is_same_field_path, join, r, reject_on_conflict,
 };
 
 pub(super) enum UpdateValue {
@@ -28,51 +27,35 @@ impl NestedKind {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum NestedDml<'a> {
-    Delete(&'a ast::DeleteStatement),
-    Update(&'a ast::UpdateStatement),
-    Insert(&'a ast::InsertStatement),
+pub(super) struct NestedDml<'a> {
+    pub(super) kind: NestedKind,
+    pub(super) target: &'a ast::Expr,
+    alias: Option<&'a ast::Alias>,
+    hint: Option<&'a ast::Hint>,
+    statement: &'a ast::StatementKind,
 }
 
 impl<'a> NestedDml<'a> {
-    pub(super) fn of(stmt: &'a ast::Statement) -> Self {
-        match &stmt.kind {
-            ast::StatementKind::Delete(stmt) => Self::Delete(stmt),
-            ast::StatementKind::Update(stmt) => Self::Update(stmt),
-            ast::StatementKind::Insert(stmt) => Self::Insert(stmt),
+    pub(super) fn of(statement: &'a ast::Statement) -> Self {
+        let statement = &statement.kind;
+        let (kind, target, alias, hint) = match statement {
+            ast::StatementKind::Delete(stmt) => {
+                (NestedKind::Delete, &stmt.target, &stmt.alias, &stmt.hint)
+            }
+            ast::StatementKind::Update(stmt) => {
+                (NestedKind::Update, &stmt.target, &stmt.alias, &stmt.hint)
+            }
+            ast::StatementKind::Insert(stmt) => {
+                (NestedKind::Insert, &stmt.target, &None, &stmt.hint)
+            }
             _ => unreachable!("the nested DML production only parses DELETE, UPDATE, INSERT"),
-        }
-    }
-
-    pub(super) fn kind(self) -> NestedKind {
-        match self {
-            Self::Delete(_) => NestedKind::Delete,
-            Self::Update(_) => NestedKind::Update,
-            Self::Insert(_) => NestedKind::Insert,
-        }
-    }
-
-    pub(super) fn target(self) -> &'a ast::Expr {
-        match self {
-            Self::Delete(stmt) => &stmt.target,
-            Self::Update(stmt) => &stmt.target,
-            Self::Insert(stmt) => &stmt.target,
-        }
-    }
-
-    fn alias(self) -> Option<&'a ast::Alias> {
-        match self {
-            Self::Delete(stmt) => stmt.alias.as_ref(),
-            Self::Update(stmt) => stmt.alias.as_ref(),
-            Self::Insert(_) => None,
-        }
-    }
-
-    fn hint(self) -> Option<&'a ast::Hint> {
-        match self {
-            Self::Delete(stmt) => stmt.hint.as_ref(),
-            Self::Update(stmt) => stmt.hint.as_ref(),
-            Self::Insert(stmt) => stmt.hint.as_ref(),
+        };
+        NestedDml {
+            kind,
+            target,
+            alias: alias.as_ref(),
+            hint: hint.as_ref(),
+            statement,
         }
     }
 }
@@ -86,16 +69,16 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let Type::Array(element_type) = target.ty() else {
             return Err(Error::type_mismatch(
-                Some(nested.target().span()),
+                Some(nested.target.span()),
                 format!(
                     "Update target {path} for nested {} must be of type ARRAY, but was {}",
-                    nested.kind().name(),
+                    nested.kind.name(),
                     target.ty().short_type_name(),
                 ),
             ));
         };
-        let alias = nested.alias().map_or_else(
-            || match nested.target() {
+        let alias = nested.alias.map_or_else(
+            || match nested.target {
                 ast::Expr::Path(path) => path.names.last().unwrap().name.as_str(),
                 ast::Expr::DotIdentifier { name, .. } => name.name.as_str(),
                 _ => "$element",
@@ -108,12 +91,12 @@ impl Analyzer<'_> {
             vec![NamedColumn::value_table_of(element.clone())],
             Vec::new(),
         );
-        if let Some(hint) = nested.hint() {
+        if let Some(hint) = nested.hint {
             return Err(Error::invalid_clause(
                 Some(hint.span),
                 format!(
                     "Nested {} statement does not support hints",
-                    nested.kind().name()
+                    nested.kind.name()
                 ),
             ));
         }
@@ -121,10 +104,10 @@ impl Analyzer<'_> {
             ErrorPriority::DmlFeature,
             "Nested UPDATE not yet supported.",
         );
-        match nested {
-            NestedDml::Delete(stmt) => {
+        match nested.statement {
+            ast::StatementKind::Delete(stmt) => {
                 if let Some(using) = &stmt.using {
-                    return Err(self.table_missing_from_the_statement().unwrap_or_else(|| {
+                    return Err(self.missing_table_error().unwrap_or_else(|| {
                         Error::invalid_clause(
                             Some(using.span),
                             "Nested DELETE statement does not support USING clause",
@@ -132,45 +115,34 @@ impl Analyzer<'_> {
                     }));
                 }
                 if let Some(offset) = &stmt.with_offset {
-                    return Err(Error::analysis_of(
-                        AnalysisKind::FeatureNotEnabled,
+                    return Err(Error::feature_not_enabled(
                         Some(offset.span),
                         "DELETE does not support WITH OFFSET",
                     ));
                 }
-                let Some(predicate) = &stmt.where_expr else {
-                    return Err(Error::invalid_clause(
-                        Some(stmt.span),
-                        "DELETE must have a WHERE clause",
-                    ));
-                };
-                self.resolve_dml_predicate(predicate, &scope, "WHERE clause")?;
-                self.resolve_assert_rows_modified(&stmt.assert_rows_modified)?;
-                reject_returning(&stmt.returning)?;
+                self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
+                self.resolve_assert_and_returning(
+                    "DELETE",
+                    &stmt.assert_rows_modified,
+                    &stmt.returning,
+                )?;
             }
-            NestedDml::Update(stmt) => {
+            ast::StatementKind::Update(stmt) => {
                 if let Some(offset) = &stmt.with_offset {
-                    return Err(Error::analysis_of(
-                        AnalysisKind::FeatureNotEnabled,
+                    return Err(Error::feature_not_enabled(
                         Some(offset.span),
                         "UPDATE ... SET does not support WITH OFFSET",
                     ));
                 }
-                let Some(predicate) = &stmt.where_expr else {
-                    return Err(Error::invalid_clause(
-                        Some(stmt.span),
-                        "UPDATE must have a WHERE clause",
-                    ));
-                };
-                self.resolve_dml_predicate(predicate, &scope, "UPDATE scope")?;
-                self.resolve_assert_rows_modified(&stmt.assert_rows_modified)?;
-                reject_returning(&stmt.returning)?;
-                let mut already = Vec::with_capacity(stmt.items.items.len());
-                for item in &stmt.items.items {
-                    already.push(self.resolve_update_item(item, None, &scope, &scope, &already)?);
-                }
+                self.resolve_dml_where("UPDATE", stmt.span, &stmt.where_expr, &scope)?;
+                self.resolve_assert_and_returning(
+                    "UPDATE",
+                    &stmt.assert_rows_modified,
+                    &stmt.returning,
+                )?;
+                self.resolve_update_items(&stmt.items, None, &scope, &scope, true)?;
             }
-            NestedDml::Insert(stmt) => {
+            ast::StatementKind::Insert(stmt) => {
                 let mode = match stmt.insert_mode {
                     ast::InsertMode::Default => None,
                     ast::InsertMode::Ignore => Some("IGNORE"),
@@ -195,16 +167,14 @@ impl Analyzer<'_> {
                     }
                     None => unreachable!("the nested INSERT grammar requires a source"),
                 }
-                self.resolve_assert_rows_modified(&stmt.assert_rows_modified)?;
-                reject_returning(&stmt.returning)?;
-                if let Some(conflict) = &stmt.on_conflict {
-                    return Err(Error::analysis_of(
-                        AnalysisKind::FeatureNotEnabled,
-                        Some(conflict.span),
-                        "ON CONFLICT is not supported",
-                    ));
-                }
+                self.resolve_assert_and_returning(
+                    "INSERT",
+                    &stmt.assert_rows_modified,
+                    &stmt.returning,
+                )?;
+                reject_on_conflict(&stmt.on_conflict)?;
             }
+            _ => unreachable!("`NestedDml::of` takes only DELETE, UPDATE and INSERT"),
         }
         Ok(())
     }
@@ -231,9 +201,9 @@ pub(super) fn verify_update_item_overlap(
     target: &r::Expr,
     path: &str,
     nested: Option<NestedDml<'_>>,
-    already: &[UpdateItemAndPath],
+    earlier: &[UpdateItemAndPath],
 ) -> Result<()> {
-    for prior in already {
+    for prior in earlier {
         if is_same_field_path(target, &prior.target) {
             let message = match (nested, &prior.value) {
                 (None, UpdateValue::Set(_)) => {
@@ -245,10 +215,10 @@ pub(super) fn verify_update_item_overlap(
                 (Some(nested), UpdateValue::Set(_)) => format!(
                     "Update item {path} cannot be updated with a nested {} and also assigned a \
                      value",
-                    nested.kind().name(),
+                    nested.kind.name(),
                 ),
                 (Some(nested), UpdateValue::Nested(prior)) => {
-                    let kind = nested.kind();
+                    let kind = nested.kind;
                     if kind >= *prior {
                         continue;
                     }
