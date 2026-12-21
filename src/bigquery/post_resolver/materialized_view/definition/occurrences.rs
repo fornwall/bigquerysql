@@ -1,14 +1,14 @@
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(super) struct Key {
     pub(super) body: usize,
     pub(super) namespace: usize,
     pub(super) ancestors: Ancestors,
-    pub(super) context: BlockContext,
     pub(super) binding: usize,
 }
 
+type Occurrence = (Key, BlockContext);
 type Source = (SourceId, String);
 
 #[derive(Default)]
@@ -20,30 +20,36 @@ struct Summary {
 
 #[derive(Default)]
 pub(super) struct Occurrences {
-    summaries: HashMap<Key, Summary>,
-    finishing: HashMap<usize, Vec<(Key, usize)>>,
+    summaries: HashMap<Occurrence, Summary>,
+    finishing: HashMap<usize, Vec<(Occurrence, usize)>>,
 }
 
 impl Occurrences {
+    /// Whether to visit the body `key` names, read in `block`, and the namespace of its columns.
+    /// A body visited twice adds the sources found in it without another visit.
     pub(super) fn enter(
         &mut self,
+        definition: &mut Definition<'_>,
+        block: usize,
         key: Key,
         depth: usize,
-        sources: &mut Vec<Source>,
         namespace: usize,
-    ) -> (bool, usize, bool) {
+    ) -> (bool, usize) {
+        let block = &mut definition.blocks[block];
+        let key = (key, block.context);
         let summary = self.summaries.entry(key).or_default();
         if summary.count >= 2 {
-            sources.extend(summary.sources.iter().cloned());
-            return (false, summary.namespace, !summary.sources.is_empty());
+            definition.sources.extend(summary.sources.iter().cloned());
+            block.has_table |= !summary.sources.is_empty();
+            return (false, summary.namespace);
         }
         summary.count += 1;
         summary.namespace = namespace;
         self.finishing
             .entry(depth)
             .or_default()
-            .push((key, sources.len()));
-        (true, namespace, false)
+            .push((key, definition.sources.len()));
+        (true, namespace)
     }
 
     pub(super) fn finish(&mut self, depth: usize, sources: &[Source]) {

@@ -1,6 +1,7 @@
 use super::*;
 mod normalized;
 mod occurrences;
+use occurrences::Key;
 use r::visit::Node;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -299,19 +300,12 @@ impl<'a> Definition<'a> {
                 result.nodes.push(node);
                 node.children(&mut children);
                 pending.extend(children.drain(..).rev().map(|child| visit.reaching(child)));
-                let (follow, source_namespace, has_table) = occurrences.enter(
-                    occurrences::Key {
-                        body: std::ptr::from_ref(body.expr) as usize,
-                        namespace: 0,
-                        ancestors: Ancestors::default(),
-                        context: result.blocks[block].context,
-                        binding: 0,
-                    },
-                    pending.len(),
-                    &mut result.sources,
-                    namespace_count,
-                );
-                result.blocks[block].has_table |= has_table;
+                let key = Key {
+                    body: std::ptr::from_ref(body.expr) as usize,
+                    ..Key::default()
+                };
+                let (follow, source_namespace) =
+                    occurrences.enter(&mut result, block, key, pending.len(), namespace_count);
                 if follow {
                     namespace_count += 1;
                     let body_visit = Visit {
@@ -356,31 +350,23 @@ impl<'a> Definition<'a> {
                                     &entry.subquery,
                                     source_namespace,
                                 );
-                                result.aliases.extend(
-                                    reference
-                                        .column_list
-                                        .iter()
-                                        .zip(entry.subquery.column_list())
-                                        .map(|(output, input)| {
-                                            (
-                                                (namespace, output.id),
-                                                vec![(source_namespace, input.id)],
-                                            )
-                                        }),
-                                );
-                                let (follow, _, has_table) = occurrences.enter(
-                                    occurrences::Key {
-                                        body: std::ptr::from_ref(entry) as usize,
-                                        namespace: source_namespace,
-                                        ancestors: visit.ancestors,
-                                        context: result.blocks[block].context,
-                                        binding: 0,
-                                    },
+                                let inputs = entry.subquery.column_list();
+                                for (output, input) in reference.column_list.iter().zip(inputs) {
+                                    result.alias(namespace, output, source_namespace, input);
+                                }
+                                let key = Key {
+                                    body: std::ptr::from_ref(entry) as usize,
+                                    namespace: source_namespace,
+                                    ancestors: visit.ancestors,
+                                    ..Key::default()
+                                };
+                                let (follow, _) = occurrences.enter(
+                                    &mut result,
+                                    block,
+                                    key,
                                     pending.len(),
-                                    &mut result.sources,
                                     source_namespace,
                                 );
-                                result.blocks[block].has_table |= has_table;
                                 if follow {
                                     pending.push(visit.entering(
                                         Node::Scan(&entry.subquery),
@@ -402,19 +388,18 @@ impl<'a> Definition<'a> {
                                     "a stored view body that is not a resolved query",
                                 ));
                             };
-                            let (follow, source_namespace, has_table) = occurrences.enter(
-                                occurrences::Key {
-                                    body: Rc::as_ptr(body) as usize,
-                                    namespace: 0,
-                                    ancestors: visit.ancestors,
-                                    context: result.blocks[block].context,
-                                    binding: 0,
-                                },
+                            let key = Key {
+                                body: Rc::as_ptr(body) as usize,
+                                ancestors: visit.ancestors,
+                                ..Key::default()
+                            };
+                            let (follow, source_namespace) = occurrences.enter(
+                                &mut result,
+                                block,
+                                key,
                                 pending.len(),
-                                &mut result.sources,
                                 namespace_count,
                             );
-                            result.blocks[block].has_table |= has_table;
                             namespace_count += usize::from(follow);
                             result.normalized.input(
                                 scan,
@@ -422,20 +407,18 @@ impl<'a> Definition<'a> {
                                 &query.query,
                                 source_namespace,
                             );
-                            result.aliases.extend(
-                                table
-                                    .column_list
-                                    .iter()
-                                    .zip(&table.column_index_list)
-                                    .filter_map(|(output, index)| {
-                                        query.output_columns.get(*index).map(|input| {
-                                            (
-                                                (namespace, output.id),
-                                                vec![(source_namespace, input.column.id)],
-                                            )
-                                        })
-                                    }),
-                            );
+                            for (output, index) in
+                                table.column_list.iter().zip(&table.column_index_list)
+                            {
+                                if let Some(input) = query.output_columns.get(*index) {
+                                    result.alias(
+                                        namespace,
+                                        output,
+                                        source_namespace,
+                                        &input.column,
+                                    );
+                                }
+                            }
                             if follow {
                                 pending.push(visit.entering(
                                     Node::Scan(&query.query),
@@ -452,20 +435,15 @@ impl<'a> Definition<'a> {
                         ));
                     }
                     r::Scan::Project(project) => {
-                        for column in &project.exprs {
-                            if direct_aggregate_output_column(&column.expr).is_none() {
+                        for computed in &project.exprs {
+                            if let Some(input) = direct_aggregate_output_column(&computed.expr) {
+                                result.alias(namespace, &computed.column, namespace, input);
+                            } else {
                                 visit.ancestors.projected = true;
                                 visit.ancestors.projected_input |=
-                                    reads_a_column_of(&column.expr, project.input.column_list());
+                                    reads_a_column_of(&computed.expr, project.input.column_list());
                             }
                         }
-                        result
-                            .aliases
-                            .extend(project.exprs.iter().filter_map(|computed| {
-                                direct_aggregate_output_column(&computed.expr).map(|input| {
-                                    ((namespace, computed.column.id), vec![(namespace, input.id)])
-                                })
-                            }));
                     }
                     r::Scan::Filter(_) => visit.ancestors.filtered = true,
                     r::Scan::Aggregate(aggregate) => {
@@ -571,19 +549,19 @@ impl<'a> Definition<'a> {
                                     pending.push(visit.reaching(Node::Expr(expr)));
                                 }
                             }
-                            let (follow, source_namespace, has_table) = occurrences.enter(
-                                occurrences::Key {
-                                    body: std::ptr::from_ref(body) as usize,
-                                    namespace: 0,
-                                    ancestors: visit.ancestors,
-                                    context: result.blocks[block].context,
-                                    binding,
-                                },
+                            let key = Key {
+                                body: std::ptr::from_ref(body) as usize,
+                                ancestors: visit.ancestors,
+                                binding,
+                                ..Key::default()
+                            };
+                            let (follow, source_namespace) = occurrences.enter(
+                                &mut result,
+                                block,
+                                key,
                                 pending.len(),
-                                &mut result.sources,
                                 namespace_count,
                             );
-                            result.blocks[block].has_table |= has_table;
                             result
                                 .normalized
                                 .input(scan, namespace, body, source_namespace);
@@ -626,15 +604,10 @@ impl<'a> Definition<'a> {
                         result
                             .normalized
                             .input(scan, namespace, &relation.scan, *source_namespace);
-                        result.aliases.extend(
-                            argument
-                                .column_list
-                                .iter()
-                                .zip(&relation.argument_column_list)
-                                .map(|(output, input)| {
-                                    ((namespace, output.id), vec![(*source_namespace, input.id)])
-                                }),
-                        );
+                        let inputs = &relation.argument_column_list;
+                        for (output, input) in argument.column_list.iter().zip(inputs) {
+                            result.alias(namespace, output, *source_namespace, input);
+                        }
                         pending.push(visit.entering(
                             Node::Scan(&relation.scan),
                             *source_scope,
@@ -707,6 +680,18 @@ impl<'a> Definition<'a> {
             }
         }
         Ok(result)
+    }
+
+    /// Records that `output` is a copy of `input`.
+    fn alias(
+        &mut self,
+        namespace: usize,
+        output: &r::ResolvedColumn,
+        source_namespace: usize,
+        input: &r::ResolvedColumn,
+    ) {
+        self.aliases
+            .insert((namespace, output.id), vec![(source_namespace, input.id)]);
     }
 
     pub(super) fn normalized_sources(
