@@ -1,4 +1,4 @@
-use crate::analyzer::{Analyzer, Scope, WrittenStatement, column_default, types};
+use crate::analyzer::{Analyzer, Scope, column_default, types};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -6,22 +6,13 @@ use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
 
-fn generated_column_rejection() -> Error {
-    Error::unsupported("generated columns")
-}
-
-#[derive(PartialEq, Clone, Copy)]
-enum ColumnResolutionPass {
-    Plain,
-    Default,
-    Generated,
-}
-
-fn resolution_pass_of(column: &ast::ColumnDefinition) -> ColumnResolutionPass {
+/// The order in which column definitions are resolved: plain columns, those with a default,
+/// then generated ones.
+fn resolution_pass(column: &ast::ColumnDefinition) -> u8 {
     match column.schema.info.as_deref() {
-        None => ColumnResolutionPass::Plain,
-        Some(ast::ColumnInfo::Default(_)) => ColumnResolutionPass::Default,
-        Some(ast::ColumnInfo::Generated(_)) => ColumnResolutionPass::Generated,
+        None => 0,
+        Some(ast::ColumnInfo::Default(_)) => 1,
+        Some(ast::ColumnInfo::Generated(_)) => 2,
     }
 }
 
@@ -30,7 +21,8 @@ impl Analyzer<'_> {
         &mut self,
         columns: &[&ast::ColumnDefinition],
         table_name: &str,
-        written: WrittenStatement,
+        statement: &str,
+        option_target: OptionTarget,
         already_defined: &[r::ColumnDefinition],
     ) -> Result<Vec<r::ColumnDefinition>> {
         let default_scope = column_default::scope_rejecting_every_column(
@@ -41,49 +33,25 @@ impl Analyzer<'_> {
         for definition in already_defined {
             names.insert(&definition.name);
         }
-        for (at, column) in columns.iter().enumerate() {
-            if !names.insert(&column.name.name) {
-                return Err(Error::duplicate_name(
-                    Some(column.span),
-                    format!(
-                        "Duplicate column name {} in {}",
-                        column.name.name,
-                        written.name()
-                    ),
-                ));
-            }
-            if resolution_pass_of(column) == ColumnResolutionPass::Plain {
-                resolved[at] = Some(self.resolve_column_definition(
-                    column,
-                    table_name,
-                    &default_scope,
-                    written.column_option_site(),
-                )?);
-            }
-        }
-        for pass in [
-            ColumnResolutionPass::Default,
-            ColumnResolutionPass::Generated,
-        ] {
+        for pass in 0..=2 {
             for (at, column) in columns.iter().enumerate() {
-                if resolution_pass_of(column) == pass {
+                if pass == 0 && !names.insert(&column.name.name) {
+                    return Err(Error::duplicate_name(
+                        Some(column.span),
+                        format!("Duplicate column name {} in {statement}", column.name.name),
+                    ));
+                }
+                if resolution_pass(column) == pass {
                     resolved[at] = Some(self.resolve_column_definition(
                         column,
                         table_name,
                         &default_scope,
-                        written.column_option_site(),
+                        option_target,
                     )?);
                 }
             }
         }
-        Ok(resolved
-            .into_iter()
-            .map(|definition| {
-                definition.expect(
-                    "every column must be resolved by its plain, default, or generated pass",
-                )
-            })
-            .collect())
+        Ok(resolved.into_iter().flatten().collect())
     }
 
     pub(in crate::analyzer) fn resolve_column_definition(
@@ -93,19 +61,17 @@ impl Analyzer<'_> {
         default_scope: &Scope,
         option_target: OptionTarget,
     ) -> Result<r::ColumnDefinition> {
-        let written_default = match column.schema.info.as_deref() {
-            Some(ast::ColumnInfo::Generated(_)) => return Err(generated_column_rejection()),
+        let default = match column.schema.info.as_deref() {
+            Some(ast::ColumnInfo::Generated(_)) => {
+                return Err(Error::unsupported("generated columns"));
+            }
             Some(ast::ColumnInfo::Default(expr)) => Some(expr),
             None => None,
         };
-        let (ty, annotations) =
-            self.resolve_column_type_and_annotations(&column.schema, option_target)?;
-        let default_value = match written_default {
-            Some(expr) => {
-                Some(self.resolve_column_default_value(expr, Some(&ty), default_scope)?)
-            }
-            None => None,
-        };
+        let (ty, annotations) = self.resolve_column_schema(&column.schema, true, option_target)?;
+        let default_value = default
+            .map(|expr| self.resolve_column_default_value(expr, Some(&ty), default_scope))
+            .transpose()?;
         let resolved = self.new_column(table_name, column.name.name.clone(), ty.clone());
         Ok(r::ColumnDefinition {
             name: column.name.name.clone(),
@@ -116,25 +82,15 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(in crate::analyzer) fn resolve_column_type_and_annotations(
+    /// The type and annotations of a column or, in recursion, of one of its elements or fields,
+    /// which take attributes and options unless `annotations_allowed` is false.
+    pub(in crate::analyzer) fn resolve_column_schema(
         &mut self,
         schema: &ast::ColumnSchema,
+        annotations_allowed: bool,
         option_target: OptionTarget,
     ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
-        assert!(
-            !matches!(schema.info.as_deref(), Some(ast::ColumnInfo::Generated(_))),
-            "generated columns require expression-based type inference",
-        );
-        self.resolve_column_schema_at(schema, true, option_target)
-    }
-
-    fn resolve_column_schema_at(
-        &mut self,
-        schema: &ast::ColumnSchema,
-        want_annotations: bool,
-        option_target: OptionTarget,
-    ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
-        if !want_annotations {
+        if !annotations_allowed {
             if let Some(attributes) = &schema.attributes {
                 return Err(Error::invalid_clause(
                     Some(attributes.span),
@@ -172,7 +128,7 @@ impl Analyzer<'_> {
             )?,
             ast::ColumnSchemaKind::Array(element) => {
                 let (element_ty, element_annotations) =
-                    self.resolve_column_schema_at(element, want_annotations, option_target)?;
+                    self.resolve_column_schema(element, annotations_allowed, option_target)?;
                 if let Some(a) = element_annotations {
                     child_list.push(a);
                 }
@@ -181,9 +137,9 @@ impl Analyzer<'_> {
             ast::ColumnSchemaKind::Struct(fields) => {
                 let mut resolved = Vec::with_capacity(fields.len());
                 for (index, field) in fields.iter().enumerate() {
-                    let (field_ty, field_annotations) = self.resolve_column_schema_at(
+                    let (field_ty, field_annotations) = self.resolve_column_schema(
                         &field.schema,
-                        want_annotations,
+                        annotations_allowed,
                         option_target,
                     )?;
                     resolved.push(crate::types::StructField {
@@ -205,7 +161,7 @@ impl Analyzer<'_> {
             }
             ast::ColumnSchemaKind::Range(element) => {
                 let (element_ty, element_annotations) =
-                    self.resolve_column_schema_at(element, false, option_target)?;
+                    self.resolve_column_schema(element, false, option_target)?;
                 if element_annotations.is_some() {
                     return Err(Error::unsupported(
                         "RANGE column elements with collation or type parameters",
@@ -315,9 +271,7 @@ pub(in crate::analyzer) fn column_annotations_collation(
     }
 }
 
-pub(in crate::analyzer) fn written_columns(
-    elements: &[ast::TableElement],
-) -> Vec<&ast::ColumnDefinition> {
+pub(super) fn column_definitions(elements: &[ast::TableElement]) -> Vec<&ast::ColumnDefinition> {
     elements
         .iter()
         .filter_map(|element| match element {
@@ -325,6 +279,15 @@ pub(in crate::analyzer) fn written_columns(
             ast::TableElement::Constraint(_) => None,
         })
         .collect()
+}
+
+pub(super) fn table_constraints(
+    elements: &[ast::TableElement],
+) -> impl Iterator<Item = &ast::TableConstraint> + Clone {
+    elements.iter().filter_map(|element| match element {
+        ast::TableElement::Column(_) => None,
+        ast::TableElement::Constraint(constraint) => Some(&**constraint),
+    })
 }
 
 pub(in crate::analyzer) fn column_attributes(

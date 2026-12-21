@@ -1,5 +1,5 @@
-use super::{create_modifiers, create_statement_options, identifier_vector};
-use crate::analyzer::{Analyzer, ExprContext, Scope, WrittenStatement, join};
+use super::{create_mode, create_scope, identifier_vector};
+use crate::analyzer::{Analyzer, ExprContext, Scope, join};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
 use crate::ast;
@@ -68,10 +68,13 @@ impl Analyzer<'_> {
                 "CREATE PROPERTY GRAPH with an OPTIONS clause",
             ));
         }
-        let (create_scope, create_mode) = create_statement_options(
-            create_modifiers!(stmt),
-            WrittenStatement::CreatePropertyGraph.name(),
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            "CREATE PROPERTY GRAPH",
         )?;
+        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
 
         self.look_up_every_element_table(stmt)?;
 

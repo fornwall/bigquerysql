@@ -1,4 +1,4 @@
-use super::{create_modifiers, create_statement_options, identifier_vector};
+use super::{create_mode, create_scope, identifier_vector};
 use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
@@ -43,38 +43,32 @@ fn reject_temporary_entity(stmt: &ast::CreateEntityStatement) -> Result<()> {
 }
 
 fn reject_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Result<()> {
-    let wrote_set_options = matches!(action, ast::AlterAction::SetOptions { .. });
-    let wrote_a_body = matches!(action, ast::AlterAction::SetAs { .. });
-    Err(match entity.alter_actions() {
-        AlterActions::OnlySetOptions if wrote_set_options => return Ok(()),
-        AlterActions::OnlySetOptions => Error::product_restriction(
-            Some(action.span()),
-            format!(
-                "ALTER {} only supports SET OPTIONS operation",
-                entity.written()
-            ),
+    let alter_actions = entity.alter_actions();
+    let allowed = match action {
+        ast::AlterAction::SetOptions { .. } => alter_actions != AlterActions::OnlySetAs,
+        ast::AlterAction::SetAs { .. } => matches!(
+            alter_actions,
+            AlterActions::OnlySetAs | AlterActions::SetOptionsOrSetAs
         ),
-        AlterActions::OnlySetAs if wrote_a_body => return Ok(()),
-        AlterActions::OnlySetAs => Error::product_restriction(
-            Some(action.span()),
-            format!("ALTER {} only supports SET AS operation", entity.written()),
+        _ => false,
+    };
+    if allowed {
+        return Ok(());
+    }
+    let restriction = match alter_actions {
+        AlterActions::OnlySetOptions => "only supports SET OPTIONS operation".to_string(),
+        AlterActions::OnlySetAs => "only supports SET AS operation".to_string(),
+        AlterActions::SetOptionsOrSetAs
+        | AlterActions::OwnGrammar
+        | AlterActions::ExactlyOneSetOptions => format!(
+            "does not support {}",
+            crate::analyzer::alter::written_alter_action(action)
         ),
-        AlterActions::SetOptionsOrSetAs if wrote_set_options || wrote_a_body => return Ok(()),
-        AlterActions::OwnGrammar if wrote_set_options => return Ok(()),
-        AlterActions::SetOptionsOrSetAs | AlterActions::OwnGrammar => Error::product_restriction(
-            Some(action.span()),
-            format!(
-                "ALTER {} does not support {}",
-                entity.written(),
-                crate::analyzer::alter::written_alter_action(action)
-            ),
-        ),
-        AlterActions::ExactlyOneSetOptions if wrote_set_options => return Ok(()),
-        AlterActions::ExactlyOneSetOptions => unreachable!(
-            "an entity whose alter action list must be one SET OPTIONS answered before any \
-             action was read"
-        ),
-    })
+    };
+    Err(Error::product_restriction(
+        Some(action.span()),
+        format!("ALTER {} {restriction}", entity.written()),
+    ))
 }
 
 impl Analyzer<'_> {
@@ -91,9 +85,14 @@ impl Analyzer<'_> {
         }
         reject_entity_feature(entity, DdlVerb::Create)?;
         reject_entity_verb(entity, DdlVerb::Create, stmt.span)?;
-        let written = format!("CREATE {}", stmt.entity_type.name);
-        let (create_scope, create_mode) =
-            create_statement_options(create_modifiers!(stmt), &written)?;
+        let statement = format!("CREATE {}", stmt.entity_type.name);
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            &statement,
+        )?;
+        let create_scope = create_scope(stmt.span, stmt.scope, &statement)?;
         reject_temporary_entity(stmt)?;
         let (entity_body_json, entity_body_text) = match &stmt.body {
             Some(body) => self.resolve_entity_body(body)?,

@@ -1,9 +1,6 @@
-use super::{
-    ColumnDefinitionList, QueryOutput, QueryProducer, create_modifiers, create_statement_options,
-    identifier_vector,
-};
+use super::{QueryOutput, QueryProducer, create_mode, create_scope, identifier_vector};
 use crate::analyzer::with::{SubqueryName, references_table_path};
-use crate::analyzer::{Analyzer, ParameterlessBody, WrittenStatement};
+use crate::analyzer::{Analyzer, ParameterlessBody};
 use crate::ast;
 use crate::bigquery::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -19,12 +16,7 @@ impl Analyzer<'_> {
         match stmt.kind {
             ast::ViewKind::View => Ok(r::Statement::CreateView(r::CreateViewStmt {
                 hint_list: Vec::new(),
-                base: self.resolve_create_view_base(
-                    stmt,
-                    WrittenStatement::CreateView,
-                    "VIEW",
-                    OptionTarget::View,
-                )?,
+                base: self.resolve_create_view_base(stmt, "VIEW", OptionTarget::View)?,
             })),
             ast::ViewKind::Materialized => self.resolve_create_materialized_view(stmt),
             ast::ViewKind::Approx => Err(Error::product_restriction(
@@ -46,7 +38,6 @@ impl Analyzer<'_> {
         }
         let base = self.resolve_create_view_base(
             stmt,
-            WrittenStatement::CreateMaterializedView,
             "MATERIALIZED VIEW",
             OptionTarget::MaterializedView,
         )?;
@@ -74,15 +65,19 @@ impl Analyzer<'_> {
     fn resolve_create_view_base(
         &mut self,
         stmt: &ast::CreateViewStatement,
-        written: WrittenStatement,
         object_type: &str,
-        option_names_are_measured_at: OptionTarget,
+        option_target: OptionTarget,
     ) -> Result<r::CreateViewBase> {
-        let (create_scope, create_mode) =
-            create_statement_options(create_modifiers!(stmt), written.name())?;
+        let statement = format!("CREATE {object_type}");
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            &statement,
+        )?;
+        let create_scope = create_scope(stmt.span, stmt.scope, &statement)?;
         let table_name = stmt.name.to_sql();
-        let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(option_names_are_measured_at))?;
+        let option_list = self.resolve_options_list(stmt.options.as_ref(), Some(option_target))?;
         let mut base = r::CreateViewBase {
             name_path: identifier_vector(&stmt.name),
             create_scope,
@@ -119,9 +114,8 @@ impl Analyzer<'_> {
                         Some(name) => QueryProducer::RecursiveView(name),
                         None => QueryProducer::Named("$view"),
                     },
-                    &table_name,
                     stmt.columns.as_ref(),
-                    ColumnDefinitionList::Wanted,
+                    Some(&table_name),
                 )
             },
         )?;

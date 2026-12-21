@@ -1,21 +1,15 @@
+use super::columns::column_definitions;
 use super::{
-    CREATE_AS_PRODUCER, ColumnDefinitionList, QueryOutput, QueryProducer, create_modifiers,
-    create_statement_options, identifier_vector, written_columns,
+    CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode, create_scope, identifier_vector,
 };
-use crate::TemporaryTableHolder;
-use crate::analyzer::{Analyzer, WrittenStatement};
+use crate::analyzer::Analyzer;
 use crate::ascii::NameSet;
 use crate::ast;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::model;
 use crate::bigquery::tables_before_analysis::{ReadingStatement, TablesLookedUpFirst};
-use crate::bigquery::temporary_table::{
-    CREATE_TEMPORARY_MODEL_NEEDS_A_SCRIPT_OR_SESSION, TEMPORARY_MODELS_MAY_NOT_BE_QUALIFIED,
-    names_its_temporary_table, names_nothing,
-};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-
-const MODEL_OBJECT_TYPE: &str = "MODEL";
 
 const THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT: &str =
     "The AS SELECT clause cannot be used with INPUT and OUTPUT";
@@ -25,7 +19,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateModelStatement,
     ) -> Result<r::Statement> {
-        self.reject_created_model_name(stmt)?;
+        self.reject_created_name("model", &stmt.name, stmt.scope)?;
         reject_repeated_alias(stmt)?;
         if model::writes_no_training_option(stmt) {
             if model::transform_calls_a_function_or_repeats_a_name(stmt) {
@@ -46,10 +40,13 @@ impl Analyzer<'_> {
                 model::TRAINING_OPTIONS_CANNOT_BE_EMPTY,
             ));
         }
-        let (create_scope, create_mode) = create_statement_options(
-            create_modifiers!(stmt),
-            WrittenStatement::CreateModel.name(),
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            "CREATE MODEL",
         )?;
+        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE MODEL")?;
         reject_unsupported_model_clauses(stmt)?;
 
         let model_name = stmt.name.to_sql();
@@ -67,23 +64,9 @@ impl Analyzer<'_> {
         let mut query = None;
         let mut output_column_list = Vec::new();
         if let Some(body) = &stmt.query {
-            let (
-                QueryOutput {
-                    scan,
-                    output_column_list: outputs,
-                    ..
-                },
-                _,
-            ) = self.resolve_query_and_output_columns(
-                body,
-                MODEL_OBJECT_TYPE,
-                QueryProducer::Named(CREATE_AS_PRODUCER),
-                &model_name,
-                None,
-                ColumnDefinitionList::Unwanted,
-            )?;
-            output_column_list = outputs;
-            query = Some(scan);
+            let output = self.resolve_model_query(body, CREATE_AS_PRODUCER)?;
+            output_column_list = output.output_column_list;
+            query = Some(output.scan);
             if stmt.transform.is_some() {
                 return Err(transform_clause_rejection());
             }
@@ -91,25 +74,11 @@ impl Analyzer<'_> {
 
         let mut aliased_query_list = Vec::new();
         for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
-            let (
-                QueryOutput {
-                    scan,
-                    output_column_list,
-                    ..
-                },
-                _,
-            ) = self.resolve_query_and_output_columns(
-                &aliased.query,
-                MODEL_OBJECT_TYPE,
-                QueryProducer::Named(&aliased.name.name),
-                &aliased.name.name,
-                None,
-                ColumnDefinitionList::Unwanted,
-            )?;
+            let output = self.resolve_model_query(&aliased.query, &aliased.name.name)?;
             aliased_query_list.push(r::CreateModelAliasedQuery {
                 alias: aliased.name.name.clone(),
-                query: scan,
-                output_column_list,
+                query: output.scan,
+                output_column_list: output.output_column_list,
             });
         }
 
@@ -129,32 +98,10 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// Rejects the model's name before anything else the statement writes, as BigQuery does: a
-    /// name of empty pieces, a qualified temporary model, and a temporary model outside a script
-    /// or session.
-    fn reject_created_model_name(&self, stmt: &ast::CreateModelStatement) -> Result<()> {
-        if names_nothing(&stmt.name) {
-            return Err(Error::invalid_clause(
-                Some(stmt.name.span),
-                format!("Invalid model name \"{}\"", stmt.name.written_path()),
-            ));
-        }
-        if stmt.scope != ast::CreateScope::Temporary {
-            return Ok(());
-        }
-        if !names_its_temporary_table(&stmt.name) {
-            return Err(Error::invalid_clause(
-                Some(stmt.name.span),
-                TEMPORARY_MODELS_MAY_NOT_BE_QUALIFIED,
-            ));
-        }
-        match self.analyze_options.temporary_table_holder() {
-            TemporaryTableHolder::ScriptOrSession => Ok(()),
-            TemporaryTableHolder::None => Err(Error::product_restriction(
-                None,
-                CREATE_TEMPORARY_MODEL_NEEDS_A_SCRIPT_OR_SESSION,
-            )),
-        }
+    fn resolve_model_query(&mut self, query: &ast::Query, producer: &str) -> Result<QueryOutput> {
+        let producer = QueryProducer::Named(producer);
+        self.resolve_query_and_output_columns(query, "MODEL", producer, None, None)
+            .map(|(output, _)| output)
     }
 
     fn resolve_model_columns(
@@ -167,17 +114,17 @@ impl Analyzer<'_> {
             "the parser rejects constraints in INPUT and OUTPUT",
         );
         self.resolve_column_definitions(
-            &written_columns(&list.elements),
+            &column_definitions(&list.elements),
             model_name,
-            WrittenStatement::CreateModel,
+            "CREATE MODEL",
+            OptionTarget::Column,
             &[],
         )
     }
 }
 
 fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<()> {
-    let reject =
-        |span: Span, message: &str| Err(Error::invalid_clause(Some(span), message.to_string()));
+    let reject = |span: Span, message: &str| Err(Error::invalid_clause(Some(span), message));
     if stmt.is_remote {
         if let (Some(body), Some(_)) = (&stmt.query, &stmt.input_output) {
             return reject(body.span, THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT);
@@ -255,8 +202,8 @@ fn reject_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
 
 // SHORTCUT: resolve TRANSFORM as GoogleSQL's `ResolveModelTransformSelectList` does. That
 // needs the select-list resolution to run over a bare list rather than over a `SELECT`,
-// keeping only the empty-OVER() analytic groups, and the query's column definitions
-// (`ColumnDefinitionList::Wanted`), which `transform_input_column_list` is built from.
+// keeping only the empty-OVER() analytic groups, and the query's column definitions, which
+// `transform_input_column_list` is built from.
 fn transform_clause_rejection() -> Error {
     Error::unsupported(
         "a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model \

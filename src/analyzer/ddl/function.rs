@@ -1,6 +1,7 @@
+use super::{create_mode, create_scope};
 use crate::analyzer::{
-    Analyzer, QUERY_PRODUCER, Scope, WrittenStatement, aggregate, functions, is_internal_alias,
-    project_scan, select::select_as, types,
+    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan,
+    select::select_as, types,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
@@ -204,10 +205,13 @@ impl Analyzer<'_> {
             ));
         }
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
-        let (create_scope, create_mode) = super::create_statement_options(
-            super::create_modifiers!(stmt),
-            WrittenStatement::CreateFunction.name(),
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            "CREATE FUNCTION",
         )?;
+        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE FUNCTION")?;
         if stmt.is_remote || stmt.connection.is_some() {
             return Err(Error::unsupported(
                 "`REMOTE` / `WITH CONNECTION` on CREATE FUNCTION (connections are not modelled)",
@@ -353,10 +357,13 @@ impl Analyzer<'_> {
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
-        let (create_scope, create_mode) = super::create_statement_options(
-            super::create_modifiers!(stmt),
-            WrittenStatement::CreateTableFunction.name(),
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            "CREATE TABLE FUNCTION",
         )?;
+        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection
             && stmt.language.is_none()
         {
@@ -521,10 +528,13 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateProcedureStatement,
     ) -> Result<r::Statement> {
-        let (create_scope, create_mode) = super::create_statement_options(
-            super::create_modifiers!(stmt),
-            WrittenStatement::CreateProcedure.name(),
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            "CREATE PROCEDURE",
         )?;
+        let create_scope = create_scope(stmt.span, stmt.scope, "CREATE PROCEDURE")?;
         if create_scope == r::CreateScope::CreateTemp {
             return Err(Error::product_restriction(
                 Some(stmt.span),

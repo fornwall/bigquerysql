@@ -1,4 +1,4 @@
-use super::{exclusive_create_mode, identifier_vector};
+use super::{create_mode, identifier_vector};
 use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::reject_unpositioned_option_names;
 use crate::analyzer::scope::Scope;
@@ -47,11 +47,11 @@ impl Analyzer<'_> {
                 return Err(Error::product_restriction(Some(stmt.span), sentence));
             }
         }
-        let create_mode = exclusive_create_mode(
+        let create_mode = create_mode(
             stmt.span,
             stmt.is_or_replace,
             stmt.is_if_not_exists,
-            || "CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS",
+            "CREATE INDEX",
         )?;
         reject_unsupported_index_clause(kind, stmt)?;
 

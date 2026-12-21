@@ -1,7 +1,7 @@
 use super::Analyzer;
-use super::ddl::{CreateTableAst, CreateTableParts, identifier_vector};
+use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector};
 use super::hint_or_option::reject_unpositioned_option_names;
-use super::{WrittenStatement, output_columns};
+use super::output_columns;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::data_movement::{
@@ -135,31 +135,26 @@ impl Analyzer<'_> {
             base,
             partition_by_list,
             cluster_by_list,
-            query,
-            with_partition_columns,
-        } = self.resolve_create_table_base(
-            CreateTableAst {
-                span: stmt.span,
-                name: &stmt.name,
-                elements: stmt.elements.as_ref(),
-                options: stmt.options.as_ref(),
-                collate: stmt.collate.as_ref(),
-                partition_by: stmt.partition_by.as_ref(),
-                cluster_by: stmt.cluster_by.as_ref(),
-                with_partition_columns: None,
-                with_connection: stmt.with_connection.as_ref(),
-                scope: ast::CreateScope::Default,
-                is_or_replace: false,
-                is_if_not_exists: false,
-                query: None,
-                like_path: None,
-            },
-            WrittenStatement::LoadData,
-        )?;
-        assert!(
-            query.is_none() && with_partition_columns.is_none(),
-            "LOAD DATA passes neither a query nor a WITH PARTITION COLUMNS clause to the base",
-        );
+            ..
+        } = self.resolve_create_table_base(CreateTableClauses {
+            statement: "LOAD DATA",
+            option_target: OptionTarget::LoadDataTable,
+            column_option_target: OptionTarget::LoadDataColumn,
+            span: stmt.span,
+            name: &stmt.name,
+            elements: stmt.elements.as_ref(),
+            options: stmt.options.as_ref(),
+            collate: stmt.collate.as_ref(),
+            partition_by: stmt.partition_by.as_ref(),
+            cluster_by: stmt.cluster_by.as_ref(),
+            with_partition_columns: None,
+            with_connection: stmt.with_connection.as_ref(),
+            scope: ast::CreateScope::Default,
+            is_or_replace: false,
+            is_if_not_exists: false,
+            query: None,
+            like_path: None,
+        })?;
 
         Ok(r::Statement::LoadData(r::LoadDataStmt {
             hint_list: Vec::new(),

@@ -8,18 +8,6 @@ pub(crate) const SESSION_DATASET: &str = "_SESSION";
 /// `project._SESSION.table`.
 pub const SESSION_IS_NOT_ALLOWED_HERE: &str = "Use of _SESSION is not allowed here";
 
-pub(crate) const CREATE_TEMPORARY_TABLE_NEEDS_A_SCRIPT_OR_SESSION: &str =
-    "Use of CREATE TEMPORARY TABLE requires a script or session";
-
-pub(crate) const TEMPORARY_TABLES_MAY_NOT_BE_QUALIFIED: &str =
-    "Temporary tables may not be qualified";
-
-pub(crate) const CREATE_TEMPORARY_MODEL_NEEDS_A_SCRIPT_OR_SESSION: &str =
-    "Use of CREATE TEMPORARY MODEL requires a script or session";
-
-pub(crate) const TEMPORARY_MODELS_MAY_NOT_BE_QUALIFIED: &str =
-    "Temporary models may not be qualified";
-
 pub(crate) const TEMPORARY_TABLE_OPTIONS_ARE_NOT_SUPPORTED: &str =
     "OPTIONS on temporary tables are not supported";
 

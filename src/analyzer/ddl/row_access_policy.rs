@@ -1,41 +1,37 @@
-use super::{create_modifiers, create_statement_options, identifier_vector};
-use crate::analyzer::{Analyzer, WrittenStatement};
+use super::{create_mode, identifier_vector};
+use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::ast::unparse::expression_sql;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-
-const NEW_SYNTAX_PREDICATE_CLAUSE: &str = "CREATE ROW ACCESS POLICY statement";
-const LEGACY_SYNTAX_PREDICATE_CLAUSE: &str = "CREATE ROW POLICY statement";
-const BOOL_CLAUSE: &str = "USING clause";
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_create_row_access_policy(
         &mut self,
         stmt: &ast::CreateRowAccessPolicyStatement,
     ) -> Result<r::Statement> {
-        let written = if stmt.has_access_keyword {
-            WrittenStatement::CreateRowAccessPolicy
+        let statement = if stmt.has_access_keyword {
+            "CREATE ROW ACCESS POLICY"
         } else {
-            WrittenStatement::CreateRowPolicy
+            "CREATE ROW POLICY"
         };
-        let (_, create_mode) = create_statement_options(
-            create_modifiers!(stmt, ast::CreateScope::Default),
-            written.name(),
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            statement,
         )?;
-        reject_policy_syntax_mismatch(stmt, written, create_mode)?;
+        reject_policy_syntax_mismatch(stmt, create_mode)?;
 
-        let predicate_clause = if stmt.has_access_keyword {
-            NEW_SYNTAX_PREDICATE_CLAUSE
-        } else {
-            LEGACY_SYNTAX_PREDICATE_CLAUSE
-        };
-        let (table_scan, predicate) = self.resolve_table_and_predicate(
-            &stmt.target,
-            &stmt.filter_using.predicate,
-            predicate_clause,
+        let predicate = &stmt.filter_using.predicate;
+        let (table_scan, target_scope) = self.scan_table_operand(&stmt.target, None)?;
+        let resolved = self.resolve_expr_in_clause(
+            "CREATE ROW ACCESS POLICY statement",
+            predicate,
+            &target_scope,
         )?;
-        let predicate_str = expression_sql(self.src, &stmt.filter_using.predicate)?;
+        let predicate_expr = self.coerce_to_bool(resolved, "USING clause", predicate.span())?;
+        let predicate_str = expression_sql(self.src, predicate)?;
         let grantee_expr_list = match &stmt.grant_to {
             Some(grant_to) => self.resolve_grantees(&grant_to.grantees)?,
             None => Vec::new(),
@@ -49,7 +45,7 @@ impl Analyzer<'_> {
                 target_name_path: identifier_vector(&stmt.target),
                 grantee_expr_list,
                 table_scan,
-                predicate,
+                predicate: predicate_expr,
                 predicate_str,
             },
         ))
@@ -87,23 +83,10 @@ impl Analyzer<'_> {
             },
         ))
     }
-
-    fn resolve_table_and_predicate(
-        &mut self,
-        target: &ast::PathExpression,
-        predicate: &ast::Expr,
-        clause: &'static str,
-    ) -> Result<(r::TableScan, r::Expr)> {
-        let (table_scan, target_scope) = self.scan_table_operand(target, None)?;
-        let resolved = self.resolve_expr_in_clause(clause, predicate, &target_scope)?;
-        let resolved = self.coerce_to_bool(resolved, BOOL_CLAUSE, predicate.span())?;
-        Ok((table_scan, resolved))
-    }
 }
 
 fn reject_policy_syntax_mismatch(
     stmt: &ast::CreateRowAccessPolicyStatement,
-    written: WrittenStatement,
     create_mode: r::CreateMode,
 ) -> Result<()> {
     if !stmt.has_access_keyword {
@@ -133,8 +116,7 @@ fn reject_policy_syntax_mismatch(
         return Err(Error::invalid_clause(
             Some(stmt.span),
             format!(
-                "{} with {} but policy name not specified",
-                written.name(),
+                "CREATE ROW ACCESS POLICY with {} but policy name not specified",
                 create_mode.label(),
             ),
         ));

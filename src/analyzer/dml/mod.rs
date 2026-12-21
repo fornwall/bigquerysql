@@ -1,7 +1,6 @@
 use super::ddl::AssignedColumn;
 use super::{
-    Analyzer, ExprContext, LimitOperandClause, NamedColumn, Scope, TableNames, WrittenStatement,
-    join, prune, types,
+    Analyzer, ExprContext, LimitOperandClause, NamedColumn, Scope, TableNames, join, prune, types,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
@@ -85,7 +84,7 @@ fn element_update_error(ty: &Type, at: Span) -> Error {
 
 impl Analyzer<'_> {
     pub(super) fn resolve_insert(&mut self, stmt: &ast::InsertStatement) -> Result<r::Statement> {
-        let path = non_nested_target(&stmt.target, WrittenStatement::Insert)?;
+        let path = non_nested_target(&stmt.target, "INSERT")?;
         let (mut table_scan, names) = self.scan_table(path, None)?;
         table_scan.hint_list = self.resolve_hint(stmt.hint.as_ref())?;
 
@@ -253,7 +252,7 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_delete(&mut self, stmt: &ast::DeleteStatement) -> Result<r::Statement> {
         let (mut table_scan, scope) =
-            self.resolve_dml_target(&stmt.target, stmt.alias.as_ref(), WrittenStatement::Delete)?;
+            self.resolve_dml_target(&stmt.target, stmt.alias.as_ref(), "DELETE")?;
         table_scan.hint_list = self.resolve_hint(stmt.hint.as_ref())?;
         if let Some(offset) = &stmt.with_offset {
             return Err(Error::invalid_clause(
@@ -324,7 +323,7 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_update(&mut self, stmt: &ast::UpdateStatement) -> Result<r::Statement> {
         let (mut table_scan, target_scope) =
-            self.resolve_dml_target(&stmt.target, stmt.alias.as_ref(), WrittenStatement::Update)?;
+            self.resolve_dml_target(&stmt.target, stmt.alias.as_ref(), "UPDATE")?;
         table_scan.hint_list = self.resolve_hint(stmt.hint.as_ref())?;
         if let Some(offset) = &stmt.with_offset {
             return Err(Error::invalid_clause(
@@ -702,9 +701,9 @@ impl Analyzer<'_> {
         &mut self,
         target: &ast::Expr,
         alias: Option<&ast::Alias>,
-        written: WrittenStatement,
+        statement: &str,
     ) -> Result<(r::TableScan, Scope)> {
-        let path = non_nested_target(target, written)?;
+        let path = non_nested_target(target, statement)?;
         self.scan_table_operand(path, alias)
     }
 
@@ -957,10 +956,10 @@ impl AccessList {
     }
 }
 
-fn non_nested_target(
-    target: &ast::Expr,
-    written: WrittenStatement,
-) -> Result<&ast::PathExpression> {
+fn non_nested_target<'a>(
+    target: &'a ast::Expr,
+    statement: &str,
+) -> Result<&'a ast::PathExpression> {
     if let ast::Expr::Path(path) = target {
         return Ok(path);
     }
@@ -981,10 +980,7 @@ fn non_nested_target(
     };
     Err(Error::invalid_clause(
         Some(span),
-        format!(
-            "Non-nested {} statement requires a table name",
-            written.name()
-        ),
+        format!("Non-nested {statement} statement requires a table name"),
     ))
 }
 

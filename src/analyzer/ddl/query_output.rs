@@ -15,29 +15,25 @@ pub(in crate::analyzer) const CREATE_AS_PRODUCER: &str = "$create_as";
 
 const CREATE_AS_CAST_PRODUCER: &str = "$create_as_cast";
 
-fn declares_query_type(nc: &NamedColumn, definition: &r::ColumnDefinition) -> bool {
-    nc.column.ty.equals(&definition.ty)
-}
-
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn note_ddl_value_table(&mut self, object: &str, is_value_table: bool) {
-        if !is_value_table {
-            return;
+        if is_value_table {
+            self.deferred_errors.defer(
+                ErrorPriority::DdlValueTable,
+                format!("CREATE {object} AS SELECT AS [VALUE|STRUCT] is unsupported"),
+            );
         }
-        self.deferred_errors.defer(
-            ErrorPriority::DdlValueTable,
-            format!("CREATE {object} AS SELECT AS [VALUE|STRUCT] is unsupported"),
-        );
     }
 
+    /// Resolves the query a created `object_type` stores and names its output columns, by
+    /// `explicit` where given. The column definitions of `table_name` follow, if there is one.
     pub(in crate::analyzer) fn resolve_query_and_output_columns(
         &mut self,
         query: &ast::Query,
         object_type: &str,
         producer: QueryProducer<'_>,
-        table_name: &str,
         explicit: Option<&ast::ColumnWithOptionsList>,
-        column_definitions: ColumnDefinitionList,
+        table_name: Option<&str>,
     ) -> Result<(QueryOutput, Vec<r::ColumnDefinition>)> {
         let (scan, namelist) = match producer {
             QueryProducer::RecursiveView(name) => self.resolve_recursive_view_query(name, query)?,
@@ -119,10 +115,9 @@ impl Analyzer<'_> {
             }
         };
 
-        let column_definition_list = if column_definitions == ColumnDefinitionList::Unwanted {
-            Vec::new()
-        } else {
-            namelist
+        let column_definition_list = match table_name {
+            None => Vec::new(),
+            Some(table_name) => namelist
                 .iter()
                 .zip(&output_column_list)
                 .enumerate()
@@ -139,7 +134,7 @@ impl Analyzer<'_> {
                     ),
                     default_value: None,
                 })
-                .collect()
+                .collect(),
         };
         Ok((
             QueryOutput {
@@ -151,63 +146,61 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(super) fn resolve_and_adapt_query(
+    /// Resolves a query whose output columns are assigned to `definitions`.
+    pub(super) fn resolve_query_into_columns(
         &mut self,
         query: &ast::Query,
         definitions: &[r::ColumnDefinition],
-        site: AdaptSite<'_>,
+        declared: DeclaredColumns<'_>,
     ) -> Result<QueryOutput> {
         let (scan, namelist) = self.resolve_statement_query(query, CREATE_AS_PRODUCER)?;
-        match site {
-            AdaptSite::LikeTable(path) => {
-                if namelist.len() != definitions.len() {
-                    return Err(Error::invalid_clause(
-                        Some(path.span),
-                        "The number of columns in the LIKE table does not match the number of \
-                         columns produced by the query",
-                    ));
-                }
-            }
-            AdaptSite::WrittenColumns { elements_span, .. } => {
+        let (span, columns) = match declared {
+            DeclaredColumns::LikeTable(path) => (path.span, "LIKE table"),
+            DeclaredColumns::List { span, .. } => {
                 if crate::analyzer::select::select_as::is_value_table(&namelist) {
                     return Err(Error::invalid_clause(
-                        Some(elements_span),
+                        Some(span),
                         "Column definition list cannot be specified when creating a value table",
                     ));
                 }
-                if namelist.len() != definitions.len() {
-                    return Err(Error::invalid_clause(
-                        Some(elements_span),
-                        "The number of columns in the column definition list does not match the \
-                         number of columns produced by the query",
-                    ));
-                }
+                (span, "column definition list")
             }
+        };
+        if namelist.len() != definitions.len() {
+            return Err(Error::invalid_clause(
+                Some(span),
+                format!(
+                    "The number of columns in the {columns} does not match the number of columns \
+                     produced by the query"
+                ),
+            ));
         }
         for (i, (nc, definition)) in namelist.iter().zip(definitions).enumerate() {
             let from = &nc.column.ty;
             let to = &definition.ty;
-            let assignment = types::assignment_coercion(
-                from,
-                to,
-                crate::analyzer::produces_untyped_literal(&scan, &nc.column),
-            );
-            if matches!(assignment, types::AssignmentCoercion::Incompatible) {
-                let tail = format!(
-                    "{}' has type {} which cannot be coerced from query output type {}",
-                    to_identifier_literal(&definition.name),
-                    to.short_type_name(),
-                    from.short_type_name(),
-                );
-                return Err(match site {
-                    AdaptSite::LikeTable(path) => Error::type_mismatch(
-                        Some(path.span),
-                        format!("{}'s column '{tail}", path.to_sql()),
-                    ),
-                    AdaptSite::WrittenColumns { columns, .. } => {
-                        Error::type_mismatch(Some(columns[i].span), format!("Column '{tail}"))
+            let untyped = crate::analyzer::produces_untyped_literal(&scan, &nc.column);
+            if matches!(
+                types::assignment_coercion(from, to, untyped),
+                types::AssignmentCoercion::Incompatible
+            ) {
+                let (span, column) = match declared {
+                    DeclaredColumns::LikeTable(path) => {
+                        (path.span, format!("{}'s column", path.to_sql()))
                     }
-                });
+                    DeclaredColumns::List { columns, .. } => {
+                        (columns[i].span, "Column".to_string())
+                    }
+                };
+                return Err(Error::type_mismatch(
+                    Some(span),
+                    format!(
+                        "{column} '{}' has type {} which cannot be coerced from query output type \
+                         {}",
+                        to_identifier_literal(&definition.name),
+                        to.short_type_name(),
+                        from.short_type_name(),
+                    ),
+                ));
             }
         }
         let (scan, adapted) =
@@ -235,7 +228,7 @@ impl Analyzer<'_> {
         if namelist
             .iter()
             .zip(definitions)
-            .all(|(nc, definition)| declares_query_type(nc, definition))
+            .all(|(nc, definition)| nc.column.ty.equals(&definition.ty))
         {
             return Ok((scan, namelist.iter().map(|nc| nc.column.clone()).collect()));
         }
@@ -311,19 +304,14 @@ pub(in crate::analyzer) struct AssignedColumn<'a> {
     pub(in crate::analyzer) at: Option<Span>,
 }
 
+/// Where the columns that a query's output is assigned to are declared.
 #[derive(Clone, Copy)]
-pub(super) enum AdaptSite<'a> {
+pub(super) enum DeclaredColumns<'a> {
     LikeTable(&'a ast::PathExpression),
-    WrittenColumns {
+    List {
         columns: &'a [&'a ast::ColumnDefinition],
-        elements_span: Span,
+        span: Span,
     },
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(in crate::analyzer) enum ColumnDefinitionList {
-    Wanted,
-    Unwanted,
 }
 
 #[derive(Clone, Copy)]

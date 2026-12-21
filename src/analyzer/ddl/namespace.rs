@@ -1,8 +1,5 @@
-use super::{
-    create_modifiers, create_statement_options, exclusive_create_mode, identifier_vector,
-    resolve_default_collation,
-};
-use crate::analyzer::{Analyzer, WrittenStatement};
+use super::{create_mode, create_scope, identifier_vector, resolve_default_collation};
+use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::namespace::{
@@ -23,14 +20,11 @@ impl Analyzer<'_> {
                 "OR REPLACE is not allowed with CREATE SCHEMA.",
             ));
         }
-        let (create_scope, create_mode) = create_statement_options(
-            create_modifiers!(stmt, ast::CreateScope::Default),
-            WrittenStatement::CreateSchema.name(),
-        )?;
+        let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, "CREATE SCHEMA")?;
         Ok(r::Statement::CreateSchema(r::CreateSchemaStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
-            create_scope,
+            create_scope: r::CreateScope::CreateDefaultScope,
             create_mode,
             option_list: self
                 .resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::Schema))?,
@@ -47,10 +41,18 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateConnectionStatement,
     ) -> Result<r::Statement> {
-        let create_mode =
-            exclusive_create_mode(stmt.span, stmt.is_or_replace, stmt.is_if_not_exists, || {
-                CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE
-            })?;
+        if stmt.is_or_replace && stmt.is_if_not_exists {
+            return Err(Error::invalid_clause(
+                Some(stmt.span),
+                CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE,
+            ));
+        }
+        let create_mode = create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            "CREATE CONNECTION",
+        )?;
         let option_list = self.resolve_options_list(
             stmt.options.as_ref(),
             Some(Namespace::CreateConnection.option_target()),
@@ -73,10 +75,9 @@ impl Analyzer<'_> {
                 EXTERNAL_SCHEMA_REJECTS_OR_REPLACE,
             ));
         }
-        let (create_scope, create_mode) = create_statement_options(
-            create_modifiers!(stmt),
-            Namespace::CreateExternalSchema.written(),
-        )?;
+        let statement = Namespace::CreateExternalSchema.written();
+        let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, statement)?;
+        let create_scope = create_scope(stmt.span, stmt.scope, statement)?;
         let name_path = identifier_vector(&stmt.name);
         reject_unplaceable_dataset_namespace(&name_path)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;

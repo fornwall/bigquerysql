@@ -250,7 +250,7 @@ impl Analyzer<'_> {
             "SET DATA TYPE parses neither a DEFAULT value nor a generated expression",
         );
         let (mut updated_type, updated_annotations) =
-            self.resolve_column_type_and_annotations(schema, OptionTarget::Column)?;
+            self.resolve_column_schema(schema, true, OptionTarget::Column)?;
         if let Some(annotations) = &updated_annotations {
             for (present, what) in [
                 (

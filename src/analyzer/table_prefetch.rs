@@ -150,7 +150,7 @@ fn read_statement_snapshot_times(
     analyze_options: &AnalyzeOptions,
 ) -> Result<()> {
     if let ast::StatementKind::CreateTable(create) = &stmt.kind {
-        super::ddl::reject_malformed_created_table_name(create)
+        super::ddl::reject_malformed_created_name("table", &create.name, create.scope)
             .map_err(|error| error.with_source(src))?;
     }
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
