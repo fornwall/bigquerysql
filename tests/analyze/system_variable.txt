@@ -78,6 +78,26 @@ SELECT @@`dataset_id`
 # Stack trace element fields have their types
 SELECT @@error.stack_trace[OFFSET(0)].nosuchfield
   Field name nosuchfield does not exist in STRUCT<line INT64, column INT64, filename STRING, ...> at [1:39]
+SELECT @@error.stack_trace[OFFSET(0)].line = STRUCT(1)
+  No matching signature for operator = for argument types: INT64, STRUCT<INT64>
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRUCT<INT64>} at [1:8]
+SELECT @@error.stack_trace[OFFSET(0)].column = STRUCT(1)
+  No matching signature for operator = for argument types: INT64, STRUCT<INT64>
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRUCT<INT64>} at [1:8]
+SELECT @@error.stack_trace[OFFSET(0)].filename = STRUCT(1)
+  No matching signature for operator = for argument types: STRING, STRUCT<INT64>
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRING, STRUCT<INT64>} at [1:8]
+SELECT @@error.stack_trace[OFFSET(0)].location = STRUCT(1)
+  No matching signature for operator = for argument types: STRING, STRUCT<INT64>
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRING, STRUCT<INT64>} at [1:8]
 
 # Stored bodies cannot read system variables
 CREATE VIEW d.v AS SELECT @@project_id AS p

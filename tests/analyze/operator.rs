@@ -113,27 +113,6 @@ fn timestamp_from_unix_functions_are_not_implemented() {
 }
 
 #[test]
-fn subscript_wrappers_are_not_functions() {
-    for (name, kind, argument) in [
-        ("OFFSET", "array", "position"),
-        ("ORDINAL", "array", "position"),
-        ("SAFE_OFFSET", "array", "position"),
-        ("SAFE_ORDINAL", "array", "position"),
-        ("KEY", "map", "key"),
-        ("SAFE_KEY", "map", "key"),
-    ] {
-        assert_outcomes(&[(
-            format!("SELECT {name}(0)"),
-            format!(
-                "{name} is not a function. It can only be used for {kind} element access \
-                 using {kind}[{name}({argument})] at [1:8]"
-            )
-            .as_str(),
-        )]);
-    }
-}
-
-#[test]
 fn concat_operator_lists_its_four_overloads() {
     let listing = |types: &str| {
         format!(
@@ -244,35 +223,6 @@ fn diagnostic_type_sets_keep_literals_and_parameters_apart() {
         ),
     ] {
         let got = rejected_with(&catalog(), sql, &options).upstream_string();
-        assert!(got.ends_with(tail), "for `{sql}`: {got}");
-    }
-    for (sql, tail) in [
-        (
-            "SELECT COALESCE(x, y, 1) FROM (SELECT 'a' AS x, 'b' AS y)",
-            "Input types for <T1>: {INT64, STRING}",
-        ),
-        (
-            "SELECT COALESCE(ARRAY<INT64>[], [1], 'a')",
-            "Input types for <T1>: {STRING, ARRAY<INT64>, ARRAY<INT64>}",
-        ),
-        (
-            "SELECT COALESCE(CAST(NULL AS STRING), x, 1) FROM (SELECT 'a' AS x)",
-            "Input types for <T1>: {INT64, STRING}",
-        ),
-        (
-            "SELECT COALESCE(CAST(NULL AS STRING), 'a', 1)",
-            "Input types for <T1>: {INT64, STRING, STRING}",
-        ),
-        (
-            "SELECT COALESCE(CAST('a' AS STRING), x, 1) FROM (SELECT 'b' AS x)",
-            "Input types for <T1>: {INT64, STRING}",
-        ),
-        (
-            "SELECT COALESCE(DATE '2020-01-01', d, 1) FROM (SELECT CURRENT_DATE() AS d)",
-            "Input types for <T1>: {INT64, DATE}",
-        ),
-    ] {
-        let got = rejected(sql).message().to_string();
         assert!(got.ends_with(tail), "for `{sql}`: {got}");
     }
 }
@@ -445,5 +395,4 @@ fn grouping_is_not_defined_for_ungroupable_types() {
             format!("Grouping is not defined for arguments of type {ty} at [1:8]"),
         ));
     }
-    assert_outcomes(&cases);
 }

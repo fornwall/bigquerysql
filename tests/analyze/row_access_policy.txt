@@ -39,3 +39,27 @@ CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
       TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
     predicate: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
     predicate_str: Key = 1
+
+# A predicate the unparser cannot render is unsupported
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key BETWEEN 1 AND 2)
+  unsupported: rendering `Key BETWEEN 1 AND 2` back to SQL (only the expression kinds `parser/unparser.cc` reaches for a row access policy predicate are ported)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key IN (1, 2))
+  unsupported: rendering `Key IN (1, 2)` back to SQL (only the expression kinds `parser/unparser.cc` reaches for a row access policy predicate are ported)
+
+# Alter row access policy is refused at the statement
+ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2
+  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
+  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
+  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL
+  Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]
+ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2
+  ProductRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
+  ProductRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
+  ProductRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL
+  ProductRestriction: Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]

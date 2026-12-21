@@ -1,0 +1,11 @@
+# Allows distinct agrees with what analysis accepts
+SELECT COUNT(DISTINCT x) FROM UNNEST([1]) AS x
+SELECT STDDEV_SAMP(DISTINCT x) FROM UNNEST([1.0]) AS x
+SELECT CORR(DISTINCT x, x) FROM UNNEST([1.0]) AS x
+  DISTINCT is not allowed for function CORR at [1:8]
+SELECT GROUPING(DISTINCT x) FROM UNNEST([1]) AS x GROUP BY x
+  Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]
+SELECT UPPER(DISTINCT 'a')
+  Non-aggregate function UPPER cannot be called with DISTINCT at [1:8]
+SELECT LAG(DISTINCT x) OVER (ORDER BY x) FROM UNNEST([1]) AS x
+  DISTINCT is not allowed for analytic function lag at [1:8]

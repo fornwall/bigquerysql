@@ -308,6 +308,18 @@ SELECT STRUCT(1 AS a)[ORDINAL(-9223372036854775808)]
 # The `SAFE.` prefix must not reach the wrapper guard.
 SELECT SAFE.OFFSET(0)
   Function not found: OFFSET at [1:8]
+SELECT OFFSET(0)
+  OFFSET is not a function. It can only be used for array element access using array[OFFSET(position)] at [1:8]
+SELECT ORDINAL(0)
+  ORDINAL is not a function. It can only be used for array element access using array[ORDINAL(position)] at [1:8]
+SELECT SAFE_OFFSET(0)
+  SAFE_OFFSET is not a function. It can only be used for array element access using array[SAFE_OFFSET(position)] at [1:8]
+SELECT SAFE_ORDINAL(0)
+  SAFE_ORDINAL is not a function. It can only be used for array element access using array[SAFE_ORDINAL(position)] at [1:8]
+SELECT KEY(0)
+  KEY is not a function. It can only be used for map element access using map[KEY(key)] at [1:8]
+SELECT SAFE_KEY(0)
+  SAFE_KEY is not a function. It can only be used for map element access using map[SAFE_KEY(key)] at [1:8]
 
 # Concat operator lowers by operand type
 SELECT b"a" || b"b" AS v
@@ -391,6 +403,42 @@ SELECT COALESCE(1, TRUE, 'x', b'x', DATE '2020-01-01', TIME '12:00:00', 1, TRUE)
     Signature: COALESCE([T1, ...])
       Unable to find common supertype for templated argument <T1>
         Input types for <T1>: {INT64, BOOL, STRING, BYTES, DATE, TIME} at [1:8]
+SELECT COALESCE(x, y, 1) FROM (SELECT 'a' AS x, 'b' AS y)
+  No matching signature for function COALESCE
+    Argument types: STRING, STRING, INT64
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRING} at [1:8]
+SELECT COALESCE(ARRAY<INT64>[], [1], 'a')
+  No matching signature for function COALESCE
+    Argument types: ARRAY<INT64>, ARRAY<INT64>, STRING
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRING, ARRAY<INT64>, ARRAY<INT64>} at [1:8]
+SELECT COALESCE(CAST(NULL AS STRING), x, 1) FROM (SELECT 'a' AS x)
+  No matching signature for function COALESCE
+    Argument types: STRING, STRING, INT64
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRING} at [1:8]
+SELECT COALESCE(CAST(NULL AS STRING), 'a', 1)
+  No matching signature for function COALESCE
+    Argument types: STRING, STRING, INT64
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRING, STRING} at [1:8]
+SELECT COALESCE(CAST('a' AS STRING), x, 1) FROM (SELECT 'b' AS x)
+  No matching signature for function COALESCE
+    Argument types: STRING, STRING, INT64
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, STRING} at [1:8]
+SELECT COALESCE(DATE '2020-01-01', d, 1) FROM (SELECT CURRENT_DATE() AS d)
+  No matching signature for function COALESCE
+    Argument types: DATE, DATE, INT64
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, DATE} at [1:8]
 
 # Literal null operands are refused after the call resolves
 SELECT 1 + NULL
@@ -796,3 +844,11 @@ SELECT json_col IS NOT DISTINCT FROM json_col FROM JSONTable
   Grouping is not defined for arguments of type JSON at [1:8]
 SELECT NULL IS DISTINCT FROM CAST(NULL AS GEOGRAPHY)
   Grouping is not defined for arguments of type GEOGRAPHY at [1:8]
+SELECT CAST(NULL AS ARRAY<GEOGRAPHY>) IS DISTINCT FROM CAST(NULL AS ARRAY<GEOGRAPHY>)
+  Grouping is not defined for arguments of type ARRAY<GEOGRAPHY> at [1:8]
+SELECT CAST(NULL AS STRUCT<a GEOGRAPHY>) IS DISTINCT FROM CAST(NULL AS STRUCT<a GEOGRAPHY>)
+  Grouping is not defined for arguments of type STRUCT<a GEOGRAPHY> at [1:8]
+SELECT CAST(NULL AS STRUCT<s STRUCT<g GEOGRAPHY>>) IS DISTINCT FROM CAST(NULL AS STRUCT<s STRUCT<g GEOGRAPHY>>)
+  Grouping is not defined for arguments of type STRUCT<s STRUCT<g GEOGRAPHY>> at [1:8]
+SELECT CAST(NULL AS ARRAY<JSON>) IS DISTINCT FROM CAST(NULL AS ARRAY<JSON>)
+  Grouping is not defined for arguments of type ARRAY<JSON> at [1:8]

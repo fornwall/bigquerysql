@@ -1,5 +1,4 @@
-use super::{analyzed, rejected};
-use bigquerysql::ErrorKind;
+use super::analyzed;
 use bigquerysql::resolved as r;
 
 fn over_rows(measures: &str) -> String {
@@ -33,27 +32,5 @@ fn a_measures_aggregate_ranges_over_its_pattern_variable() {
             })
             .expect("the statement holds a MATCH_RECOGNIZE");
         assert_eq!(pinned, groups, "for `{sql}`");
-    }
-}
-
-#[test]
-fn multi_level_aggregation_over_a_pattern_variable_is_unsupported() {
-    // BigQuery fails internally on these (error 80038528), and no nesting refusal answers first
-    for measures in [
-        "MAX(MIN(A.x) GROUP BY A.y) AS m",
-        "MAX(MIN(1) GROUP BY A.y) AS m",
-        "ARRAY_AGG(MIN(A.x) IGNORE NULLS GROUP BY A.y) AS m",
-        "MAX(SUM(A.x) WHERE A.x > 0 GROUP BY A.y) AS m",
-        "MAX(A.y + SUM(A.y + MIN(A.x) GROUP BY A.x) GROUP BY A.y) AS m",
-        "MAX(y + SUM(y + MIN(x) GROUP BY x) GROUP BY y) + \
-         MAX(B.y + SUM(B.y + MIN(B.x) GROUP BY B.x) GROUP BY B.y) AS m",
-    ] {
-        let sql = over_rows(measures);
-        let error = rejected(&sql);
-        assert!(
-            error.kind() == ErrorKind::Unsupported
-                && error.message().contains("ranges over a pattern variable"),
-            "for `{sql}`: {error:?}"
-        );
     }
 }

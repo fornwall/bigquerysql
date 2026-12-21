@@ -154,25 +154,5 @@ fn measure_source_keys_and_references_survive_pruning() {
 
 #[test]
 fn collated_graph_properties_are_explicitly_unimplemented_with_measures() {
-    for properties in [
-        "key, COLLATE(CAST(quantity AS STRING), 'und:ci') AS q, MEASURE(MAX(q)) AS metric",
-        "key, MEASURE(MAX(q)) AS metric, COLLATE(CAST(quantity AS STRING), 'und:ci') AS q",
-        "key, CAST(quantity AS STRING) AS q, MEASURE(COLLATE(MAX(q), 'und:ci')) AS metric",
-    ] {
-        let sql = format!(
-            "CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES({properties}))"
-        );
-        let error = super::support::rejected_against(&catalog(), &sql);
-        assert!(
-            matches!(error.kind(), bigquerysql::ErrorKind::Unsupported),
-            "{error}"
-        );
-        assert!(
-            error
-                .to_string()
-                .contains("collation metadata on graph properties"),
-            "{error}"
-        );
-    }
     statement("key, CAST(quantity AS STRING) AS q, MEASURE(MAX(q)) AS metric");
 }

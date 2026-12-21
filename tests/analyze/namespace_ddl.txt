@@ -44,6 +44,14 @@ CREATE EXTERNAL SCHEMA `bigquerytest-503519.ds` OPTIONS(external_source = 'x')
 # Upper case and underscores pass in the domain half and are refused in the id half.
 DROP EXTERNAL SCHEMA `foo_bar.com:baz.ds`
 DROP EXTERNAL SCHEMA `google.com:foo.ds`
+DROP EXTERNAL SCHEMA `google.com:FOO.ds`
+  Invalid project ID 'google.com:FOO'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+DROP EXTERNAL SCHEMA `google.com:.ds`
+  Invalid project ID 'google.com:'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+DROP EXTERNAL SCHEMA `a.b:c:d.ds`
+  Invalid project ID 'a.b:c:d'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+DROP EXTERNAL SCHEMA `google.com:foo:bar.ds`
+  Invalid project ID 'google.com:foo:bar'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 
 # A connection clause is resolved before the option map
 # Every WITH CONNECTION site raises the catalog's own sentence.
@@ -143,6 +151,61 @@ UNDROP SCHEMA zz_no_such_ds FOR SYSTEM_TIME AS OF 1 OPTIONS(zz_not_an_option = 1
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:51]
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF '2026-09-16'
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+# Unlike a table snapshot, NULL answers as INT64 and no type is cast.
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF 1
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF 1.5
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type FLOAT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type FLOAT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF 1/0
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type FLOAT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF NUMERIC '1'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type NUMERIC at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF BIGNUMERIC '1'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type BIGNUMERIC at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF TRUE
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type BOOL at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF b'x'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type BYTES at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF TIME '12:00:00'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type TIME at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF DATE '2026-09-16'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CURRENT_DATE()
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF DATETIME '2026-09-16'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CURRENT_DATETIME()
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF JSON '1'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type JSON at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF [1,2]
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type ARRAY<INT64> at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF STRUCT(1 AS a)
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRUCT<a INT64> at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF INTERVAL 1 DAY
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INTERVAL at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF RANGE<DATE> '[2026-01-01, 2026-02-01)'
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type RANGE<DATE> at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF ST_GEOGPOINT(0,0)
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type GEOGRAPHY at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF NULL
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF ERROR('x')
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF IF(TRUE, NULL, NULL)
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF RAND()
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type FLOAT64 at [1:40]
+UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF GENERATE_UUID()
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:40]
 
 # An undrop snapshot constness is read after the option map
 # The sentence lacks the tail a table snapshot's carries.
@@ -302,3 +365,33 @@ ALTER SCHEMA opt_schema SET OPTIONS(replica_kms_key = 'key', description = GENER
 ALTER SCHEMA opt_schema SET OPTIONS(description = GENERATE_UUID(), description = 'literal')
   'description' is specified more than once in schema OPTIONS
   BigQuery: Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in schema OPTIONS
+
+# A colon without a dotted domain is in the dataset name
+DROP EXTERNAL SCHEMA `FOO:bar.ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+DROP EXTERNAL SCHEMA `foo_bar:baz.ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "foo_bar:baz.ds".
+DROP EXTERNAL SCHEMA `google-com:foo.ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "google-com:foo.ds".
+DROP EXTERNAL SCHEMA `:foo.ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name ":foo.ds".
+DROP EXTERNAL SCHEMA `zz:ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "zz:ds".
+DROP EXTERNAL SCHEMA `bigquerytest-503519.zz:ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "bigquerytest-503519.zz:ds".
+DROP EXTERNAL SCHEMA `a.b.zz:ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "a.b.zz:ds".
+DROP EXTERNAL SCHEMA `goo.com:foo.zz:ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "goo.com:foo.zz:ds".
+DROP EXTERNAL SCHEMA `a:b.c.ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "a:b.c.ds".
+UNDROP SCHEMA `FOO:bar.ds`
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+UNDROP SCHEMA `FOO:bar.ds` OPTIONS(zz_not_an_option = 1)
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+UNDROP SCHEMA `FOO:bar.ds` FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+CREATE EXTERNAL SCHEMA `FOO:bar.ds` OPTIONS(external_source = 'x')
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+ALTER EXTERNAL SCHEMA `FOO:bar.ds` SET OPTIONS(description = 'x')
+  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".

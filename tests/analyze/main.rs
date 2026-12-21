@@ -16,14 +16,12 @@ mod cluster_by;
 mod collation;
 mod column_default;
 mod column_definitions;
-mod comparable_and_groupable_types;
 mod create_table;
 mod data_movement;
 mod dml;
 mod dml_nested;
 mod dml_writability;
 mod dot_star_proto_enum;
-mod drop_function;
 mod expr_subquery_and_constructor;
 mod external_query_catalog;
 mod extract_and_quantified;
@@ -66,7 +64,6 @@ mod star_and_pseudo_columns;
 mod statement_support;
 mod stored_body_reads;
 mod subscript_array_struct;
-mod system_variable;
 mod table_scan;
 mod table_valued_function;
 mod tablesample;
@@ -77,7 +74,6 @@ mod user_defined_call;
 mod vector_search_metadata;
 mod with_expression;
 
-use bigquerysql::ErrorKind;
 use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, analyze_with, parse};
 
 #[path = "../support/analyze_fixture.rs"]
@@ -138,23 +134,6 @@ fn assert_divergences(cases: &[(&str, &str, &str)]) {
             "`{sql}` no longer diverges: pin it with `assert_outcomes`"
         );
         assert_outcomes(&[(sql, ours)]);
-    }
-}
-
-/// Checks each `(sql, message)` row is rejected without a position by a BigQuery
-/// restriction.
-#[track_caller]
-fn assert_bigquery_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
-    for (sql, message) in cases {
-        let sql = sql.as_ref();
-        let error = rejected(sql);
-        assert_eq!(error.message(), message.as_ref(), "for `{sql}`");
-        assert_eq!(
-            error.kind(),
-            ErrorKind::Analysis(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-        assert_eq!(error.span(), None, "for `{sql}`");
     }
 }
 

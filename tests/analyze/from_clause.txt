@@ -190,6 +190,26 @@ SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s), s.a AS e
 # A path into a preceding scan is refused as a query error
 SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
   NameNotFound: Unrecognized name: no_such_col at [1:11]
+# A path into a preceding scan never reaches the catalog, so none of its refusals is a
+# TableNotFound, which smallquery reports as a 404.
+SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
+  NameNotFound: Unrecognized name: no_such_col at [1:11]
+SELECT e FROM (SELECT 1 AS arr) AS tt, tt.arr AS e
+  TypeMismatch: Values referenced in FROM clause must be arrays. tt.arr has type INT64 at [1:40]
+SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.no_such AS e
+  NameNotFound: Name no_such not found inside tt at [1:47]
+SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS tt
+  DuplicateName: Duplicate alias tt found at [1:51]
+SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS e
+  DuplicateName: Duplicate alias e found at [1:71]
+SELECT e FROM (SELECT [1,2] AS arr) AS tt RIGHT JOIN tt.arr AS e ON true
+  InvalidClause: Array scan is not allowed with RIGHT JOIN: tt.arr at [1:54]
+SELECT e FROM (SELECT [1,2] AS arr) AS tt FULL JOIN tt.arr AS e ON true
+  InvalidClause: Array scan is not allowed with FULL JOIN: tt.arr at [1:53]
+SELECT e FROM (SELECT [1,2] AS arr) AS tt NATURAL JOIN tt.arr AS e
+  InvalidClause: Array scan is not allowed with NATURAL JOIN: tt.arr at [1:56]
+SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e TABLESAMPLE SYSTEM (10 PERCENT)
+  InvalidClause: TABLESAMPLE is not allowed with array scans at [1:56]
 
 # An implicit column or field cannot head an array path
 SELECT 1 FROM (SELECT s.sq_scratch FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), sq_scratch.sweep

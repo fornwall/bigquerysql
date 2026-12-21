@@ -57,3 +57,25 @@ CREATE TABLE t (a INTERVAL DEFAULT INTERVAL '1' DAY)
 CREATE TABLE t (a JSON DEFAULT JSON '{"a":1}')
 CREATE TABLE t (a JSON DEFAULT JSON '{"a":1}'.a)
 CREATE TABLE t (a STRING DEFAULT CAST(CURRENT_DATE() AS STRING))
+
+# A refused default names its outermost refused call
+# An allowed call or constructor is descended into; a refused call answers before its
+# arguments.
+CREATE TABLE t (a INT64 DEFAULT LENGTH(UPPER('a')))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
+CREATE TABLE t (a INT64 DEFAULT ABS(LENGTH('a')))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'ABS'
+CREATE TABLE t (a INT64 DEFAULT CAST(CAST(LENGTH('a') AS STRING) AS INT64))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
+CREATE TABLE t (a INT64 DEFAULT CAST(UPPER('a') AS INT64) + LENGTH('a'))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call '+'
+CREATE TABLE t (a INT64 DEFAULT COALESCE(LENGTH('a'), 1))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'COALESCE'
+CREATE TABLE t (a ARRAY<INT64> DEFAULT [LENGTH('a')])
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
+CREATE TABLE t (a ARRAY<STRUCT<x INT64>> DEFAULT [STRUCT(LENGTH('a') AS x)])
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
+CREATE TABLE t (a STRUCT<x ARRAY<INT64>> DEFAULT STRUCT([LENGTH('a')] AS x))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
+CREATE TABLE t (a STRUCT<x INT64> DEFAULT STRUCT(LENGTH('a') AS x))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'

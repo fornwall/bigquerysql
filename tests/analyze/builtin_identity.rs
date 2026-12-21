@@ -97,5 +97,4 @@ fn allows_distinct_agrees_with_what_analysis_accepts() {
             "{name}"
         );
     }
-    super::assert_outcomes(&cases.map(|(_, sql, outcome)| (sql, outcome)));
 }

@@ -2,58 +2,6 @@ use super::{ACCEPTED, assert_outcomes_against, rejected};
 use bigquerysql::AnalysisKind;
 use bigquerysql::ErrorKind;
 
-// A path into a preceding scan never reaches the catalog, so none of its refusals is a
-// TableNotFound, which smallquery reports as a 404.
-#[test]
-fn a_path_into_a_preceding_scan_is_refused_as_a_query_error() {
-    for (sql, reply) in [
-        (
-            "SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e",
-            "Unrecognized name: no_such_col at [1:11]",
-        ),
-        (
-            "SELECT e FROM (SELECT 1 AS arr) AS tt, tt.arr AS e",
-            "Values referenced in FROM clause must be arrays. tt.arr has type INT64 at [1:40]",
-        ),
-        (
-            "SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.no_such AS e",
-            "Name no_such not found inside tt at [1:47]",
-        ),
-        (
-            "SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS tt",
-            "Duplicate alias tt found at [1:51]",
-        ),
-        (
-            "SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS e",
-            "Duplicate alias e found at [1:71]",
-        ),
-        (
-            "SELECT e FROM (SELECT [1,2] AS arr) AS tt RIGHT JOIN tt.arr AS e ON true",
-            "Array scan is not allowed with RIGHT JOIN: tt.arr at [1:54]",
-        ),
-        (
-            "SELECT e FROM (SELECT [1,2] AS arr) AS tt FULL JOIN tt.arr AS e ON true",
-            "Array scan is not allowed with FULL JOIN: tt.arr at [1:53]",
-        ),
-        (
-            "SELECT e FROM (SELECT [1,2] AS arr) AS tt NATURAL JOIN tt.arr AS e",
-            "Array scan is not allowed with NATURAL JOIN: tt.arr at [1:56]",
-        ),
-        (
-            "SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e TABLESAMPLE SYSTEM (10 PERCENT)",
-            "TABLESAMPLE is not allowed with array scans at [1:56]",
-        ),
-    ] {
-        let error = rejected(sql);
-        assert_eq!(error.to_string(), reply, "for `{sql}`");
-        assert_ne!(
-            error.kind(),
-            ErrorKind::Analysis(AnalysisKind::TableNotFound),
-            "for `{sql}`"
-        );
-    }
-}
-
 const IMPLICIT_HEAD_SUBQUERY: &str =
     "(SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s))";
 

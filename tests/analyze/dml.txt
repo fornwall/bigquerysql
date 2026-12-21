@@ -53,6 +53,18 @@ UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE true
 UPDATE deep SET st.a = 1, n = 2 WHERE true
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.st.a = 1 WHEN MATCHED THEN UPDATE SET T.st.a = 2
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.st.b.c = 2
+UPDATE deep SET st.a = 1, st.a = 2 WHERE true
+  Update item st.a assigned more than once at [1:27]
+UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')), st.a = 2 WHERE true
+  Update item st.a overlaps with st at [1:49]
+UPDATE deep SET st.b.c = 1, st.b = STRUCT(2, 'x') WHERE true
+  Update item st.b overlaps with st.b.c at [1:29]
+UPDATE deep SET st.a = 1, st.a = 2 WHERE true
+  DuplicateName: Update item st.a assigned more than once at [1:27]
+UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')), st.a = 2 WHERE true
+  DuplicateName: Update item st.a overlaps with st at [1:49]
+UPDATE deep SET st.b.c = 1, st.b = STRUCT(2, 'x') WHERE true
+  DuplicateName: Update item st.b overlaps with st.b.c at [1:29]
 
 # Merge rejects actions in the wrong match clause
 MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN MATCHED THEN INSERT (Key) VALUES (S.Key)
@@ -247,3 +259,17 @@ INSERT INTO KeyValue (Key) SELECT []
   Could not cast literal [] to type INT64 at [1:35]
 INSERT INTO KeyValue (Key, Value) SELECT [], 1
   Query column 2 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:35]
+
+# Update generalized fields are rejected before the base and value resolve
+UPDATE protos SET p.(pkg.ext) = 'x' WHERE true
+  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:22]
+UPDATE deep SET missing.(pkg.field) = unknown_rhs WHERE TRUE
+  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:26]
+UPDATE deep SET missing[OFFSET(0)].(pkg.field) = 1 WHERE TRUE
+  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
+UPDATE deep SET (UPDATE missing.(pkg.field) SET x = unknown_rhs WHERE TRUE) WHERE TRUE
+  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:34]
+UPDATE deep SET (UPDATE missing[0].(pkg.field) SET x = 1 WHERE TRUE) WHERE TRUE
+  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
+MERGE deep T USING (SELECT 1 AS x) S ON TRUE WHEN MATCHED THEN UPDATE SET missing.(pkg.field) = unknown_rhs
+  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:84]

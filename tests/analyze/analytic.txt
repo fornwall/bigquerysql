@@ -307,6 +307,42 @@ SELECT LEAD(DISTINCT x) OVER (ORDER BY x) AS c FROM UNNEST([1,2,3]) AS x
   DISTINCT is not allowed for analytic function lead at [1:8]
 SELECT CORR(DISTINCT x, x) OVER () AS c FROM UNNEST([1.0,2.0]) AS x
   DISTINCT is not allowed for function CORR at [1:8]
+SELECT BIT_AND(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function bit_and does not support DISTINCT.
+SELECT BIT_OR(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function bit_or does not support DISTINCT.
+SELECT BIT_XOR(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function bit_xor does not support DISTINCT.
+SELECT COUNTIF(DISTINCT x > 1) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function countif does not support DISTINCT.
+SELECT LOGICAL_AND(DISTINCT x > 1) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function logical_and does not support DISTINCT.
+SELECT LOGICAL_OR(DISTINCT x > 1) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function logical_or does not support DISTINCT.
+SELECT STDDEV_POP(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function stddev_pop does not support DISTINCT.
+SELECT STDDEV_SAMP(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function stddev_samp does not support DISTINCT.
+SELECT VAR_POP(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function var_pop does not support DISTINCT.
+SELECT VAR_SAMP(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function var_samp does not support DISTINCT.
+SELECT STDDEV(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function stddev does not support DISTINCT.
+SELECT VARIANCE(DISTINCT x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+  Analytic function variance does not support DISTINCT.
+SELECT BIT_AND(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT BIT_OR(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT BIT_XOR(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT COUNTIF(x > 1) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT LOGICAL_AND(x > 1) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT LOGICAL_OR(x > 1) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT STDDEV_POP(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT STDDEV_SAMP(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT VAR_POP(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT VAR_SAMP(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT STDDEV(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
+SELECT VARIANCE(x) OVER () AS c FROM UNNEST([1,2,3]) AS x
 
 # Qualify reports an ungrouped column before a missing analytic
 SELECT x FROM (SELECT 1 AS x, 2 AS y) t GROUP BY x QUALIFY t.y > 0

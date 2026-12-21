@@ -133,6 +133,13 @@ CREATE TABLE a.b.t (x INT64)
 # The precision ceiling is the maximum precision plus the scale.
 CREATE TABLE sq_scratch.s22 (n NUMERIC(35, 9))
   tree: (precision=35,scale=9)
+CREATE TABLE sq_scratch.tp10 (s BIGNUMERIC(5, 2))
+CREATE TABLE sq_scratch.tp18 (n BIGNUMERIC(5))
+CREATE TABLE sq_scratch.s21 (n NUMERIC(29, 0))
+CREATE TABLE sq_scratch.s23 (n NUMERIC(38, 9))
+CREATE TABLE sq_scratch.t6 (s STRING(0x5))
+CREATE TABLE sq_scratch.q17 (s STRING(10)) AS (SELECT 'abcdefghijklmn' AS s)
+CREATE TABLE sq_scratch.rm (n NUMERIC(5, 2) OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
 
 # An external table accepts the default connection
 # A table-valued function's connection argument refuses `DEFAULT`.
@@ -249,3 +256,72 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', b STRING CO
   Collation 'binary' is unsupported.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci') OPTIONS (format = 'nope', uris = ['gs://sq-probe-bucket/b.csv'])
   'nope' is not a valid value; failed to set 'format' in external table OPTIONS
+
+# An external table column takes only a description from its tables options
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = 'd')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = CONCAT('a', 'b'))) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 NOT NULL OPTIONS(description = 'd')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+# A name from the table's own list is known at a column, but refused there.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'tags' in OPTIONS for field a
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(Tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'Tags' in OPTIONS for field a
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(uris = NULL)) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'uris' in OPTIONS for field a
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(format = 'CSV', tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'format' in OPTIONS for field a
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')], tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'tags' in OPTIONS for field a
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [(CAST(CURRENT_DATE() AS STRING), 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'tags' in OPTIONS for field a
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRUCT<x INT64 OPTIONS(tags = [('a', 'b')])>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'tags' in OPTIONS for field a.x
+# Columns are checked last to first.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')]), b INT64 OPTIONS(format = 'CSV')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unsupported option 'format' in OPTIONS for field b
+# A name only a native table's list holds is unknown, which is reported first.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unknown option: rounding_mode at [1:61]
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')], nope = 1)) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Unknown option: nope at [1:80]
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(format = 1)) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Option format value has type INT64 which cannot be coerced to expected type STRING at [1:68]
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = 'a', description = 'b')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  'description' is specified more than once in OPTIONS for field a
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = (SELECT 'x'))) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in OPTIONS for field a
+# The checks every created column gets apply too, in the same order.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING(MAX) OPTIONS(tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Field 'a' has unsupported type parameter MAX
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a ARRAY<INT64 OPTIONS(description = 'd')>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  OPTIONS cannot be applied to the ARRAY element in field 'a'; please move it to after ARRAY<>.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a ARRAY<INT64> NOT NULL) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an empty array.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'binary') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Collation 'binary' is unsupported.
+
+# A temp external table is refused before anything resolves
+CREATE TEMP EXTERNAL TABLE et OPTIONS(uris=['gs://b/y'])
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://b/y'])
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE OR REPLACE TEMP EXTERNAL TABLE IF NOT EXISTS et OPTIONS(uris=['gs://b/y'])
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMP EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://b/y'])
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'])
+  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMP EXTERNAL TABLE et OPTIONS(uris=['gs://b/y'])
+  ProductRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://b/y'])
+  ProductRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE OR REPLACE TEMP EXTERNAL TABLE IF NOT EXISTS et OPTIONS(uris=['gs://b/y'])
+  ProductRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMP EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])
+  ProductRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://b/y'])
+  ProductRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
+CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'])
+  ProductRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]

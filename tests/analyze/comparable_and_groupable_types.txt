@@ -37,6 +37,18 @@ SELECT arr IS NULL FROM nested
   tree: $is_null(ColumnRef(nested.arr#1) [ARRAY<INT64>]) [BOOL]
 SELECT st IS NOT NULL FROM nested
   tree: $is_null(ColumnRef(nested.st#2)
+SELECT COALESCE(arr, 1) FROM nested
+  No matching signature for function COALESCE
+    Argument types: ARRAY<INT64>, INT64
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, ARRAY<INT64>} at [1:8]
+SELECT COALESCE(st, (1, 2, 3)) FROM nested
+  No matching signature for function COALESCE
+    Argument types: STRUCT<a INT64, b STRING>, STRUCT<INT64, INT64, INT64>
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRUCT<a INT64, b STRING>, STRUCT<INT64, INT64, INT64>} at [1:8]
 
 # A set operation column must support grouping
 # every operation but UNION ALL; the EXCEPT ALL row outranks `EXCEPT ALL is not supported`

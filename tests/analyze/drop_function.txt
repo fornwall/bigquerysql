@@ -34,3 +34,10 @@ DROP FUNCTION ds.f(INT32)
 # Drop table function refuses a signature
 DROP TABLE FUNCTION ds.f()
   Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table functions don't support overloading at [1:25]
+
+# A drop function table argument is unsupported
+# BigQuery answers both with internal error 21631273, which states no behavior to model.
+DROP FUNCTION ds.f(x ANY TABLE)
+  unsupported: a table argument in DROP FUNCTION (BigQuery returns internal error 21631273 for both `ANY TABLE` and `TABLE<...>` arguments, so there is no behavior to follow)
+DROP FUNCTION ds.f(x TABLE<z INT64>)
+  unsupported: a table argument in DROP FUNCTION (BigQuery returns internal error 21631273 for both `ANY TABLE` and `TABLE<...>` arguments, so there is no behavior to follow)

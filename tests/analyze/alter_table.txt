@@ -205,6 +205,25 @@ ALTER MODEL m SET OPTIONS(description = 'a'), RENAME COLUMN c TO d
   unsupported: `ALTER MODEL ... RENAME COLUMN` (GoogleSQL rejects it as `ALTER MODEL does not support RENAME COLUMN`, while BigQuery rejects it with a different message)
 ALTER SCHEMA s SET OPTIONS(description = 'a'), RENAME COLUMN c TO d
   unsupported: `ALTER SCHEMA ... RENAME COLUMN` (GoogleSQL rejects it as `ALTER SCHEMA does not support RENAME COLUMN`, while BigQuery rejects it with a different message)
+# BigQuery's positions are for the statements asked with qualified names.
+ALTER VIEW v SET AS JSON '{}'
+  unsupported: `ALTER VIEW ... SET AS` (GoogleSQL rejects it as `ALTER VIEW does not support SET AS`, while BigQuery rejects it with a different message)
+  BigQuery: ALTER VIEW SET AS is not supported at [1:36]
+ALTER SCHEMA s ALTER COLUMN c SET OPTIONS(description = 'd')
+  unsupported: `ALTER SCHEMA ... ALTER COLUMN SET OPTIONS` (GoogleSQL rejects it as `ALTER SCHEMA does not support ALTER COLUMN SET OPTIONS`, while BigQuery rejects it with a different message)
+  BigQuery: ALTER COLUMN SET OPTIONS not supported in ALTER SCHEMA at [1:25]
+ALTER MODEL m REBUILD
+  unsupported: `ALTER MODEL ... REBUILD` (GoogleSQL rejects it as `ALTER MODEL does not support REBUILD`, while BigQuery rejects it with a different message)
+  BigQuery: REBUILD not supported in ALTER MODEL at [1:48]
+ALTER TABLE t REBUILD
+  unsupported: `ALTER TABLE ... REBUILD` (GoogleSQL rejects it as `ALTER TABLE does not support REBUILD`, while BigQuery rejects it with a different message)
+  BigQuery: REBUILD not supported in ALTER TABLE at [1:48]
+ALTER TABLE t SET AS JSON '{}'
+  unsupported: `ALTER TABLE ... SET AS` (GoogleSQL rejects it as `ALTER TABLE does not support SET AS`, while BigQuery rejects it with a different message)
+  BigQuery: ALTER TABLE SET AS is not supported at [1:48]
+ALTER MODEL m ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()
+  unsupported: `ALTER MODEL ... ALTER COLUMN SET GENERATED` (GoogleSQL rejects it as `ALTER MODEL does not support ALTER COLUMN SET GENERATED`, while BigQuery rejects it with a different message)
+  BigQuery: ALTER COLUMN SET GENERATED not supported in ALTER MODEL at [1:48]
 
 # A set options before another action is refused
 ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
@@ -314,3 +333,136 @@ CREATE TABLE t (a ARRAY<ARRAY<INT64>>)
   Arrays of arrays are not supported at [1:19]
 CREATE TABLE t (a STRUCT<x ARRAY<ARRAY<INT64>>>)
   Arrays of arrays are not supported at [1:28]
+
+# A rename column refusal names the action beside it
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, SET OPTIONS(description='d')
+  ALTER TABLE does not support combining SET OPTIONS with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, RENAME TO u
+  ALTER TABLE does not support combining RENAME TO with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD COLUMN b INT64
+  ALTER TABLE does not support combining ADD COLUMN with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, DROP COLUMN Value
+  ALTER TABLE does not support combining DROP COLUMN with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD PRIMARY KEY (Key)
+  ALTER TABLE does not support combining ADD CONSTRAINT with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, DROP CONSTRAINT c
+  ALTER TABLE does not support combining DROP CONSTRAINT with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, DROP PRIMARY KEY
+  ALTER TABLE does not support combining DROP PRIMARY KEY with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, SET DEFAULT COLLATE 'und:ci'
+  ALTER TABLE does not support combining SET DEFAULT COLLATE with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER COLUMN Value SET OPTIONS(description='d')
+  ALTER TABLE does not support combining ALTER COLUMN SET OPTIONS with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER COLUMN Value DROP NOT NULL
+  ALTER TABLE does not support combining ALTER COLUMN DROP NOT NULL with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER COLUMN Value DROP DEFAULT
+  ALTER TABLE does not support combining ALTER COLUMN DROP DEFAULT with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER COLUMN Value SET DATA TYPE STRING
+  ALTER TABLE does not support combining ALTER COLUMN SET DATA TYPE with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER COLUMN Value SET DEFAULT 'x'
+  ALTER TABLE does not support combining ALTER COLUMN SET DEFAULT with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER COLUMN Value DROP GENERATED
+  ALTER TABLE does not support combining ALTER COLUMN DROP GENERATED with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER COLUMN Value SET GENERATED ALWAYS AS IDENTITY ()
+  ALTER TABLE does not support combining ALTER COLUMN SET GENERATED with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD REPLICA r
+  ALTER TABLE does not support combining ADD REPLICA with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, add replica r
+  ALTER TABLE does not support combining ADD replica with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, DROP REPLICA r
+  ALTER TABLE does not support combining DROP REPLICA with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER REPLICA r SET OPTIONS(a=1)
+  ALTER TABLE does not support combining ALTER REPLICA with RENAME COLUMN at [1:46]
+# Upstream raises the combining gate first; BigQuery answers the action's own refusal.
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER CONSTRAINT c SET OPTIONS(a=1)
+  ALTER TABLE does not support combining ALTER CONSTRAINT SET OPTIONS with RENAME COLUMN at [1:46]
+  BigQuery: ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:60]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ALTER CONSTRAINT c NOT ENFORCED
+  ALTER TABLE does not support combining ALTER CONSTRAINT [NOT] ENFORCED with RENAME COLUMN at [1:46]
+  BigQuery: ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:60]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, REBUILD
+  ALTER TABLE does not support combining REBUILD with RENAME COLUMN at [1:46]
+  BigQuery: REBUILD not supported in ALTER TABLE at [1:60]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, SET AS JSON '{}'
+  ALTER TABLE does not support combining SET AS with RENAME COLUMN at [1:46]
+  BigQuery: ALTER TABLE SET AS is not supported at [1:60]
+
+# An added or renamed column name is checked after other rules
+# An ADD COLUMN IF NOT EXISTS naming a column the table held before the statement is exempt
+# from the reserved prefixes, a DROP COLUMN beside it notwithstanding; a RENAME COLUMN IF
+# EXISTS naming a missing column is not.
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN t STRUCT<a INT64, `_change_type` INT64>
+  Invalid field name "_change_type". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING COLLATE 'und:ci'
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS `_CHANGE_TYPE` STRING
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN `__DREMEL_PK_MERGED_STRUCT_1` STRING
+  Invalid field name "__DREMEL_PK_MERGED_STRUCT_1". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+ALTER TABLE KeyValue ADD COLUMN t STRUCT<`_FILE_x` INT64>
+  Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN `_FILE_x` INT64
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN `_FILE_x` INT64, ADD COLUMN `_CHANGE_TYPE` STRING
+  Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+ALTER TABLE KeyValue DROP COLUMN Key, ADD COLUMN `_CHANGE_TYPE` STRING
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ALTER COLUMN Key SET DATA TYPE NUMERIC
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS Key STRUCT<`_CHANGE_TYPE` INT64>, ADD COLUMN `_CHANGE_TYPE` STRING
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN b INT64 NOT NULL
+  Cannot add required fields to an existing schema. (field: b)
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING NOT NULL
+  Cannot add required fields to an existing schema. (field: _CHANGE_TYPE)
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN c ARRAY<INT64> NOT NULL
+  NOT NULL cannot be applied to ARRAY field 'c'. NULL arrays are always stored as an empty array.
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN c INT64 OPTIONS(labels = [('a', 'b')])
+  Unsupported option 'labels' in OPTIONS for field c
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN a INT64 DEFAULT 1
+  Add field with default value to an existing table schema is not supported; Field: a. You can achieve the same result by executing the following 3 statements: ⏎1. ALTER TABLE my_table ADD COLUMN a; ⏎2. ALTER TABLE my_table ALTER COLUMN a SET DEFAULT 1; ⏎3. UPDATE my_table SET a = 1 WHERE TRUE; ⏎
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN Key STRING
+  Column already exists: Key at [1:67]
+ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN `_CHANGE_TYPE` INT64
+  Duplicate column name _CHANGE_TYPE in ALTER TABLE ADD COLUMN at [1:67]
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPE`
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_change_TYPEs`
+  Invalid field name "_change_TYPEs". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_PARTITIONTIME`
+  Invalid field name "_PARTITIONTIME". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+ALTER TABLE KeyValue RENAME COLUMN IF EXISTS nope TO `_CHANGE_TYPE`
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue RENAME COLUMN Key TO j, RENAME COLUMN j TO `_CHANGE_TYPE`
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_FILE_x`, RENAME COLUMN Value TO `_CHANGE_TYPE`
+  Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+ALTER TABLE KeyValue RENAME COLUMN Value TO `_CHANGE_TYPE`, RENAME COLUMN Key TO `_FILE_x`
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue RENAME COLUMN Key TO `a.b`, RENAME COLUMN Value TO `_CHANGE_TYPE`
+  Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+ALTER TABLE KeyValue RENAME COLUMN Value TO `_CHANGE_TYPE`, RENAME COLUMN Key TO `a.b`
+  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+ALTER TABLE KeyValue RENAME COLUMN Key TO `a😀b`
+  Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+ALTER TABLE KeyValue RENAME COLUMN IF EXISTS nope TO `a.b`
+  Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPE.x`
+  Invalid field name "_CHANGE_TYPE.x". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+ALTER TABLE KeyValue RENAME COLUMN Key TO `a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+  Invalid field name "a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+ALTER TABLE KeyValue RENAME COLUMN Key TO `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+  Invalid field name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+  Invalid field name "_CHANGE_TYPEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
+ALTER TABLE KeyValue RENAME COLUMN nope TO `_CHANGE_TYPE`
+  ALTER TABLE RENAME COLUMN not found: nope at [1:36]
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPE`, RENAME COLUMN nope TO j
+  ALTER TABLE RENAME COLUMN not found: nope at [1:73]
+ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS Key STRUCT<`_CHANGE_TYPE` INT64>
+ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRUCT<`_FILE_x` INT64>
+ALTER TABLE KeyValue DROP COLUMN Key, ADD COLUMN IF NOT EXISTS Key STRUCT<`_CHANGE_TYPE` INT64>
+ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE`
+ALTER TABLE KeyValue RENAME COLUMN Key TO `éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé`

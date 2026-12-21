@@ -139,39 +139,3 @@ fn a_default_value_may_only_call_an_allowed_function() {
     });
     assert_outcomes(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
 }
-
-#[test]
-fn a_refused_default_names_its_outermost_refused_call() {
-    // An allowed call or constructor is descended into; a refused call answers before its
-    // arguments.
-    let refused = [
-        ("INT64", "LENGTH(UPPER('a'))", "LENGTH"),
-        ("INT64", "ABS(LENGTH('a'))", "ABS"),
-        (
-            "INT64",
-            "CAST(CAST(LENGTH('a') AS STRING) AS INT64)",
-            "LENGTH",
-        ),
-        ("INT64", "CAST(UPPER('a') AS INT64) + LENGTH('a')", "+"),
-        ("INT64", "COALESCE(LENGTH('a'), 1)", "COALESCE"),
-        ("ARRAY<INT64>", "[LENGTH('a')]", "LENGTH"),
-        (
-            "ARRAY<STRUCT<x INT64>>",
-            "[STRUCT(LENGTH('a') AS x)]",
-            "LENGTH",
-        ),
-        (
-            "STRUCT<x ARRAY<INT64>>",
-            "STRUCT([LENGTH('a')] AS x)",
-            "LENGTH",
-        ),
-        ("STRUCT<x INT64>", "STRUCT(LENGTH('a') AS x)", "LENGTH"),
-    ]
-    .map(|(ty, default, call)| {
-        (
-            format!("CREATE TABLE t (a {ty} DEFAULT {default})"),
-            unsupported_call(call),
-        )
-    });
-    assert_outcomes(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
-}

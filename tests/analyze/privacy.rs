@@ -1,10 +1,7 @@
 use super::{
     ACCEPTED, assert_outcomes, assert_outcomes_against, assert_outcomes_with, catalog, rejected,
 };
-use bigquerysql::ErrorKind;
-use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type,
-};
+use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type};
 
 const NO_THRESHOLD_SOURCE: &str = "SELECT WITH AGGREGATION_THRESHOLD must query at least one \
     table with privacy policy or specify threshold and privacy_unit_column options.";
@@ -377,32 +374,6 @@ fn dp_argument_values_resolve_before_their_names_are_bound() {
 
 #[test]
 fn dp_var_pop_stddev_pop_and_approx_aggregates_are_not_found() {
-    for (call, dp_name) in [
-        ("VAR_POP(x)", "$differential_privacy_var_pop"),
-        ("STDDEV_POP(x)", "$differential_privacy_stddev_pop"),
-        (
-            "APPROX_QUANTILES(x, 2)",
-            "$differential_privacy_approx_quantiles",
-        ),
-        (
-            "APPROX_COUNT_DISTINCT(label, max_contributions_per_group => 4)",
-            "$differential_privacy_approx_count_distinct",
-        ),
-    ] {
-        let error = rejected(&format!("SELECT WITH DIFFERENTIAL_PRIVACY {call} FROM t"));
-        assert_eq!(
-            error.to_string(),
-            format!("Function not found: `{dp_name}` at [1:34]"),
-            "for `{call}`",
-        );
-        assert_eq!(
-            error.kind(),
-            ErrorKind::Analysis(AnalysisKind::NameNotFound)
-        );
-        assert!(
-            bigquerysql::dialect::is_unregistered_differential_privacy_function(error.message())
-        );
-    }
     for registered_or_absent in ["sum", "count_star", "percentile_cont", "max"] {
         assert!(
             !bigquerysql::dialect::is_unregistered_differential_privacy_function(&format!(

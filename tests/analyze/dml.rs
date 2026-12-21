@@ -1,10 +1,6 @@
-use super::{
-    ACCEPTED, analyzed, analyzed_against, assert_outcomes, assert_outcomes_against, catalog,
-    rejected, resolved,
-};
-use bigquerysql::ErrorKind;
+use super::{ACCEPTED, analyzed, analyzed_against, assert_outcomes_against, catalog, resolved};
 use bigquerysql::dialect::ErrorExt as _;
-use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type, resolved as r};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r};
 
 #[test]
 fn an_insert_without_a_column_list_writes_every_column() {
@@ -12,34 +8,6 @@ fn an_insert_without_a_column_list_writes_every_column() {
         resolved("INSERT INTO KeyValue VALUES (1, 'a')"),
         resolved("INSERT INTO KeyValue (Key, Value) VALUES (1, 'a')"),
     );
-}
-
-#[test]
-fn update_generalized_fields_are_rejected_before_the_base_and_value_resolve() {
-    for sql in [
-        "UPDATE protos SET p.(pkg.ext) = 'x' WHERE true",
-        "UPDATE deep SET missing.(pkg.field) = unknown_rhs WHERE TRUE",
-        "UPDATE deep SET missing[OFFSET(0)].(pkg.field) = 1 WHERE TRUE",
-        "UPDATE deep SET (UPDATE missing.(pkg.field) SET x = unknown_rhs WHERE TRUE) WHERE TRUE",
-        "UPDATE deep SET (UPDATE missing[0].(pkg.field) SET x = 1 WHERE TRUE) WHERE TRUE",
-        "MERGE deep T USING (SELECT 1 AS x) S ON TRUE WHEN MATCHED THEN UPDATE SET missing.(pkg.field) = unknown_rhs",
-    ] {
-        let error = rejected(sql);
-        assert_eq!(
-            error.kind(),
-            ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled),
-            "{sql}"
-        );
-        assert_eq!(
-            error.message(),
-            "UPDATE ... SET does not support generalized field access",
-            "{sql}"
-        );
-        let start = sql.find("pkg.").unwrap();
-        let end = start + sql[start..].find(')').unwrap();
-        assert_eq!(error.span().unwrap().start, start, "{sql}");
-        assert_eq!(error.span().unwrap().end, end, "{sql}");
-    }
 }
 
 #[test]
@@ -58,32 +26,6 @@ fn a_field_path_target_implies_a_read_of_the_column_it_is_rooted_at() {
         access("UPDATE deep SET st.a = 1 WHERE true"),
         [r::ObjectAccess::ReadWrite],
     );
-}
-
-#[test]
-fn overlapping_update_items_are_refused_within_one_clause() {
-    let overlapping = [
-        (
-            "UPDATE deep SET st.a = 1, st.a = 2 WHERE true",
-            "Update item st.a assigned more than once at [1:27]",
-        ),
-        (
-            "UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')), st.a = 2 WHERE true",
-            "Update item st.a overlaps with st at [1:49]",
-        ),
-        (
-            "UPDATE deep SET st.b.c = 1, st.b = STRUCT(2, 'x') WHERE true",
-            "Update item st.b overlaps with st.b.c at [1:29]",
-        ),
-    ];
-    assert_outcomes(&overlapping);
-    for (sql, _) in overlapping {
-        assert_eq!(
-            rejected(sql).kind(),
-            ErrorKind::Analysis(AnalysisKind::DuplicateName),
-            "for `{sql}`"
-        );
-    }
 }
 
 #[test]

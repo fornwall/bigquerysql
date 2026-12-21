@@ -190,3 +190,13 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = (1.0), delta = CAST(CAST(1e-5
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = i, group_selection_strategy = LAPLACE_THRESHOLD) COUNT(*) FROM (SELECT 1 AS i)
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = CAST('2' AS INT64), privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = (2), privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
+
+# Dp var pop stddev pop and approx aggregates are not found
+SELECT WITH DIFFERENTIAL_PRIVACY VAR_POP(x) FROM t
+  NameNotFound: Function not found: `$differential_privacy_var_pop` at [1:34]
+SELECT WITH DIFFERENTIAL_PRIVACY STDDEV_POP(x) FROM t
+  NameNotFound: Function not found: `$differential_privacy_stddev_pop` at [1:34]
+SELECT WITH DIFFERENTIAL_PRIVACY APPROX_QUANTILES(x, 2) FROM t
+  NameNotFound: Function not found: `$differential_privacy_approx_quantiles` at [1:34]
+SELECT WITH DIFFERENTIAL_PRIVACY APPROX_COUNT_DISTINCT(label, max_contributions_per_group => 4) FROM t
+  NameNotFound: Function not found: `$differential_privacy_approx_count_distinct` at [1:34]

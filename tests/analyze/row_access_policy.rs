@@ -1,9 +1,8 @@
-use super::{assert_outcomes, catalog, rejected, udf_stub::StubFunction};
+use super::{catalog, udf_stub::StubFunction};
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Catalog, Column, QueryParameters, SimpleCatalog, SimpleTable,
-    Type,
+    AnalyzeOptions, Catalog, Column, QueryParameters, SimpleCatalog, SimpleTable, Type,
     catalog::{UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunctionSignature},
     resolved as r,
     resolved::ArgumentCardinality,
@@ -17,26 +16,6 @@ fn predicate_str(sql: &str, catalog: &dyn Catalog, options: &AnalyzeOptions) -> 
     {
         r::Statement::CreateRowAccessPolicy(c) => c.predicate_str,
         other => panic!("expected a row access policy for `{sql}`, got {other:?}"),
-    }
-}
-
-#[test]
-fn a_predicate_the_unparser_cannot_render_is_unsupported() {
-    for (predicate, feature) in [
-        (
-            "Key BETWEEN 1 AND 2",
-            "rendering `Key BETWEEN 1 AND 2` back to SQL",
-        ),
-        ("Key IN (1, 2)", "rendering `Key IN (1, 2)` back to SQL"),
-    ] {
-        let sql = format!(
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ({predicate})"
-        );
-        let error = rejected(&sql);
-        assert!(
-            error.kind() == ErrorKind::Unsupported && error.message().starts_with(feature),
-            "for `{sql}`: {error:?}"
-        );
     }
 }
 
@@ -159,36 +138,6 @@ fn a_predicate_too_deep_for_the_parser_never_reaches_the_unparser() {
              resolution",
         );
     });
-}
-
-#[test]
-fn alter_row_access_policy_is_refused_at_the_statement() {
-    let cases = [
-        (
-            "ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2",
-            "Statement not supported: AlterRowAccessPolicyStatement at [1:1]",
-        ),
-        (
-            "ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL",
-            "Statement not supported: AlterRowAccessPolicyStatement at [1:1]",
-        ),
-        (
-            "ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2",
-            "Statement not supported: AlterRowAccessPolicyStatement at [1:1]",
-        ),
-        (
-            "ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL",
-            "Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]",
-        ),
-    ];
-    assert_outcomes(&cases);
-    for (sql, _) in cases {
-        assert_eq!(
-            rejected(sql).kind(),
-            ErrorKind::Analysis(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-    }
 }
 
 #[test]

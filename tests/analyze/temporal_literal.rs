@@ -1,6 +1,4 @@
-use super::{
-    ACCEPTED, assert_outcomes_with, catalog, rejected, rejected_with, resolved, resolved_with,
-};
+use super::{ACCEPTED, assert_outcomes_with, catalog, rejected_with, resolved, resolved_with};
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalyzeOptions, Column, SimpleCatalog, SimpleTable, TimeZone, Type, ZoneOffset};
 use std::sync::Arc;
@@ -398,17 +396,6 @@ fn casts_fold_only_at_microsecond_precision() {
             dump.contains("Cast(Literal(String(")
         };
         assert!(as_expected, "for `{sql}`:\n{dump}");
-    }
-}
-
-#[test]
-fn arrays_are_not_orderable() {
-    for sql in [
-        "SELECT MIN(a) FROM (SELECT [1,2] AS a)",
-        "SELECT RANK() OVER (ORDER BY a) FROM (SELECT [1,2] AS a)",
-    ] {
-        let refused = rejected(sql).message().to_string();
-        assert!(refused.contains("ARRAY"), "for `{sql}`: {refused}");
     }
 }
 
