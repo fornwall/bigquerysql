@@ -1,16 +1,13 @@
 use super::catalog;
-use super::{
-    assert_cases,
-    catalog_stub::{CatalogAnswers, StubCatalog},
-    tree,
-};
+use super::{assert_cases, tree};
+use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
     AnalysisKind, SimpleCatalog, Type,
-    catalog::{CatalogError, Constant},
+    catalog::{CatalogError, Constant, Table},
 };
 use std::sync::Arc;
 
@@ -55,8 +52,6 @@ fn a_table_scan_resolves_its_own_column_index_list() {
 
 #[test]
 fn a_table_scan_carries_the_handle_the_catalog_returned() {
-    use bigquerysql::Catalog;
-
     let catalog = catalog();
     let stmt = analyze("SELECT x FROM t", &catalog)
         .expect("resolves")
@@ -80,16 +75,16 @@ fn a_table_scan_carries_the_handle_the_catalog_returned() {
 #[test]
 fn a_catalog_failure_is_reported_in_the_catalogs_own_words() {
     struct Unreachable;
-    impl CatalogAnswers for Unreachable {
-        fn unanswered(&self, path: &[&str]) -> CatalogError {
-            CatalogError::Failed(
-                format!("Deadline exceeded fetching metadata for {}", path.join("."),).into(),
-            )
+    impl Catalog for Unreachable {
+        fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+            Err(CatalogError::Failed(
+                format!("Deadline exceeded fetching metadata for {}", path.join(".")).into(),
+            ))
         }
     }
 
-    let err = analyze("SELECT x FROM ds.t", &StubCatalog(Unreachable))
-        .expect_err("the catalog could not be asked");
+    let err =
+        analyze("SELECT x FROM ds.t", &Unreachable).expect_err("the catalog could not be asked");
     assert_eq!(
         err.upstream_string(),
         "ERROR: Deadline exceeded fetching metadata for ds.t [at 1:15]",
@@ -141,11 +136,7 @@ fn an_unknown_name_still_reports_unrecognized_name() {
 #[test]
 fn a_constant_lookup_that_fails_is_not_a_missing_name() {
     struct Outage;
-    impl CatalogAnswers for Outage {
-        fn unanswered(&self, _path: &[&str]) -> CatalogError {
-            CatalogError::NotFound
-        }
-
+    impl Catalog for Outage {
         fn find_type(&self, _path: &[&str]) -> Result<Type, CatalogError> {
             Err(CatalogError::Failed("Deadline exceeded".into()))
         }
@@ -158,15 +149,14 @@ fn a_constant_lookup_that_fails_is_not_a_missing_name() {
         }
     }
 
-    let err = analyze("SELECT whatever", &StubCatalog(Outage))
-        .expect_err("the catalog could not be asked");
+    let err = analyze("SELECT whatever", &Outage).expect_err("the catalog could not be asked");
     assert_eq!(
         err.kind(),
         ErrorKind::Analysis(AnalysisKind::CatalogFailure)
     );
     assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:8]");
 
-    let err = analyze("SELECT CAST(NULL AS Whatever)", &StubCatalog(Outage))
+    let err = analyze("SELECT CAST(NULL AS Whatever)", &Outage)
         .expect_err("the type catalog could not be asked");
     assert_eq!(
         err.kind(),

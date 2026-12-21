@@ -1,9 +1,6 @@
 use super::analyzed_against;
-use super::{
-    assert_cases,
-    catalog_stub::{CatalogAnswers, StubCatalog},
-    tree,
-};
+use super::{assert_cases, tree};
+use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalysisKind, Column, SimpleCatalog, SimpleTable, Type,
@@ -36,25 +33,21 @@ fn a_primary_key_breaking_the_contract_stands_the_rule_down() {
         }
     }
     struct Only(Arc<Odd>);
-    impl CatalogAnswers for Only {
-        fn unanswered(&self, _path: &[&str]) -> CatalogError {
-            CatalogError::NotFound
-        }
-
+    impl Catalog for Only {
         fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
             match path.last() {
                 Some(name) if name.eq_ignore_ascii_case("odd") => {
                     Ok(Arc::clone(&self.0) as Arc<dyn Table>)
                 }
-                _ => Err(self.unanswered(path)),
+                _ => Err(CatalogError::NotFound),
             }
         }
     }
     for key in [vec![], vec![7], vec![0, 0]] {
-        let catalog = StubCatalog(Only(Arc::new(Odd {
+        let catalog = Only(Arc::new(Odd {
             columns: vec![Column::new("k", Type::Int64), Column::new("j", Type::Int64)],
             key,
-        })));
+        }));
         analyzed_against(
             &catalog,
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES odd(k) NOT ENFORCED)",

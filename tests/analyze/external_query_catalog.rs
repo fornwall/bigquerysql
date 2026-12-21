@@ -1,19 +1,15 @@
+use bigquerysql::Catalog;
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
 use bigquerysql::{
     AnalyzeOptions, Column, QueryParameters, Type, analyze_with, catalog::CatalogError,
 };
 
-use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{analyzed_against, assert_well_formed};
 
 struct ExternalSchema;
 
-impl CatalogAnswers for ExternalSchema {
-    fn unanswered(&self, _path: &[&str]) -> CatalogError {
-        CatalogError::NotFound
-    }
-
+impl Catalog for ExternalSchema {
     fn resolve_external_query(
         &self,
         connection_id: &r::Expr,
@@ -46,7 +42,7 @@ fn string_value(expr: &r::Expr) -> &str {
 #[test]
 fn the_external_schema_provider_receives_the_arguments_and_owns_the_schema() {
     let statement = analyzed_against(
-        &StubCatalog(ExternalSchema),
+        &ExternalSchema,
         "SELECT remote_integer FROM EXTERNAL_QUERY('project.us.connection', \
          'SELECT remote_integer FROM remote_table', \
          '{\"default_type_for_decimal_columns\":\"numeric\"}')",
@@ -71,11 +67,7 @@ fn the_external_schema_provider_receives_the_arguments_and_owns_the_schema() {
 
 struct ParameterSchema;
 
-impl CatalogAnswers for ParameterSchema {
-    fn unanswered(&self, _path: &[&str]) -> CatalogError {
-        CatalogError::NotFound
-    }
-
+impl Catalog for ParameterSchema {
     fn resolve_external_query(
         &self,
         connection_id: &r::Expr,
@@ -95,7 +87,7 @@ fn parameterized_external_query() -> r::Statement {
         ("connection", Type::String),
         ("query", Type::String),
     ]));
-    let statement = analyze_with(sql, &StubCatalog(ParameterSchema), &options)
+    let statement = analyze_with(sql, &ParameterSchema, &options)
         .expect("resolves")
         .into_statement();
     assert_well_formed(sql, &statement);

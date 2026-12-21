@@ -1,9 +1,6 @@
 use super::{analyzed_against, tree_with};
-use super::{
-    assert_cases,
-    catalog_stub::{CatalogAnswers, StubCatalog},
-    tree,
-};
+use super::{assert_cases, tree};
+use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, SimpleTable, StoredBodies, Type,
@@ -50,11 +47,7 @@ struct FailingView {
     reads: Cell<usize>,
 }
 
-impl CatalogAnswers for FailingView {
-    fn unanswered(&self, _path: &[&str]) -> CatalogError {
-        CatalogError::NotFound
-    }
-
+impl Catalog for FailingView {
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         match path {
             ["v"] => Ok(Arc::new(View(vec![Column::new("a", Type::Int64)]))),
@@ -80,7 +73,7 @@ impl CatalogAnswers for FailingView {
 #[test]
 fn a_read_views_refusal_follows_name_resolution_and_precedes_bigquery_rules() {
     assert_cases(
-        |sql| tree(&StubCatalog(FailingView::default()), sql),
+        |sql| tree(&FailingView::default(), sql),
         "
         SELECT a FROM v
           SAFE with function length is not supported.
@@ -98,7 +91,7 @@ fn a_read_views_refusal_follows_name_resolution_and_precedes_bigquery_rules() {
 
 #[test]
 fn statements_that_store_or_read_no_view_never_read_its_body() {
-    let catalog = StubCatalog(FailingView::default());
+    let catalog = FailingView::default();
     for sql in [
         "SELECT 1 AS a",
         "CREATE VIEW w AS SELECT a FROM v",
@@ -106,13 +99,13 @@ fn statements_that_store_or_read_no_view_never_read_its_body() {
     ] {
         analyzed_against(&catalog, sql);
     }
-    assert_eq!(catalog.0.reads.get(), 0);
+    assert_eq!(catalog.reads.get(), 0);
 }
 
 #[test]
 fn a_stored_body_read_back_reports_what_its_creation_deferred() {
     let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
-    let view = StubCatalog(FailingView::default());
+    let view = FailingView::default();
     let error = tree_with(&view, &as_read, "CREATE VIEW w AS SELECT a FROM v").unwrap_err();
     assert_eq!(error.to_string(), BODY_ERROR);
     for (body, message) in [
@@ -163,7 +156,7 @@ fn a_property_graph_read_back_keeps_an_edge_whose_key_type_changed() {
 // answers a pipe CALL over a view with an internal error.
 #[test]
 fn a_history_call_over_a_view_is_unsupported() {
-    let catalog = StubCatalog(FailingView::default());
+    let catalog = FailingView::default();
     for sql in [
         "SELECT a FROM APPENDS(TABLE v, NULL, NULL)",
         "CREATE VIEW w AS SELECT a FROM APPENDS(TABLE v, NULL, NULL)",

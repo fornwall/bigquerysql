@@ -1,9 +1,8 @@
-use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::request;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    Column, SimpleCatalog, SimpleTable, Type,
-    catalog::{CatalogError, SnapshotChecks, SnapshotEvaluation, Table, TableSnapshot},
+    Catalog, Column, SimpleCatalog, SimpleTable, Type,
+    catalog::{CatalogError, SnapshotChecks, Table, TableSnapshot},
     resolved as r,
 };
 use std::cell::RefCell;
@@ -17,23 +16,16 @@ struct RequestCatalog {
 }
 
 impl RequestCatalog {
-    fn answering(
-        values: Vec<Result<r::Value, CatalogError>>,
-        reject_windows: bool,
-    ) -> StubCatalog<Self> {
-        StubCatalog(Self {
+    fn answering(values: Vec<Result<r::Value, CatalogError>>, reject_windows: bool) -> Self {
+        Self {
             values: RefCell::new(values.into()),
             events: RefCell::new(Vec::new()),
             reject_windows,
-        })
+        }
     }
 }
 
-impl CatalogAnswers for RequestCatalog {
-    fn unanswered(&self, _path: &[&str]) -> CatalogError {
-        CatalogError::NotFound
-    }
-
+impl Catalog for RequestCatalog {
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         self.events
             .borrow_mut()
@@ -47,10 +39,7 @@ impl CatalogAnswers for RequestCatalog {
         )))
     }
 
-    fn read_table_snapshot(
-        &self,
-        snapshot: &TableSnapshot<'_>,
-    ) -> Result<SnapshotEvaluation, CatalogError> {
+    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
         let table = snapshot.table_path.join(".");
         self.events
             .borrow_mut()
@@ -58,7 +47,7 @@ impl CatalogAnswers for RequestCatalog {
         if self.reject_windows && snapshot.checks == SnapshotChecks::TimeAndTable {
             return Err(CatalogError::Failed(format!("window:{table}").into()));
         }
-        Ok(SnapshotEvaluation::Evaluated)
+        Ok(())
     }
 
     fn evaluate_request_option(
@@ -111,7 +100,7 @@ fn successful_request_keeps_the_evaluated_key_as_a_literal() {
             float_literal_id: Default::default(),
         }
     );
-    assert_eq!(catalog.0.events.borrow().len(), 1);
+    assert_eq!(catalog.events.borrow().len(), 1);
 }
 
 #[test]
@@ -129,7 +118,7 @@ fn duplicate_keys_evaluate_in_written_order_before_the_duplicate_check() {
         error.message(),
         "'kms_key_name' is specified more than once in table OPTIONS"
     );
-    let events = catalog.0.events.borrow();
+    let events = catalog.events.borrow();
     assert!(events[0].to_lowercase().contains("reverse"), "{events:?}");
     assert!(events[1].to_lowercase().contains("lower"), "{events:?}");
 }
@@ -150,7 +139,7 @@ fn a_key_failure_precedes_source_lookup_as_a_catalog_failure() {
         ErrorKind::Analysis(bigquerysql::AnalysisKind::CatalogFailure)
     );
     assert_eq!(error.message(), "key runtime failure");
-    assert_eq!(catalog.0.events.borrow().len(), 1);
+    assert_eq!(catalog.events.borrow().len(), 1);
 }
 
 #[test]
@@ -158,7 +147,7 @@ fn request_evaluation_orders_times_keys_tables_then_windows() {
     let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], true);
     let error = request("CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('dab')) AS SELECT nope FROM z AS z FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() CROSS JOIN a AS a FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()", &catalog).unwrap_err();
     assert_eq!(error.message(), "window:a");
-    let events = catalog.0.events.borrow();
+    let events = catalog.events.borrow();
     assert_eq!(&events[..2], ["TimeOnly:z", "TimeOnly:a"]);
     assert!(events[2].starts_with("key:"), "{events:?}");
     let window = events
@@ -180,7 +169,6 @@ fn missing_source_precedes_existing_snapshot_window() {
     assert!(error.to_string().contains("missing"), "{error}");
     assert!(
         !catalog
-            .0
             .events
             .borrow()
             .iter()
@@ -200,7 +188,7 @@ fn a_hinted_ctas_evaluates_the_key_before_hint_validation() {
     )
     .unwrap_err();
     assert_eq!(error.message(), "hinted key failure");
-    assert_eq!(catalog.0.events.borrow().len(), 1);
+    assert_eq!(catalog.events.borrow().len(), 1);
 }
 
 #[test]
@@ -319,17 +307,14 @@ fn a_key_bigquery_cannot_fold_is_refused_before_evaluation() {
             format!("{message}; failed to set 'kms_key_name' in OPTIONS()"),
             "for `{expression}`"
         );
-        assert!(catalog.0.events.borrow().is_empty());
+        assert!(catalog.events.borrow().is_empty());
     }
 }
 
 #[test]
 fn request_option_literals_use_the_evaluators_time_zone() {
     struct ZonedCatalog;
-    impl CatalogAnswers for ZonedCatalog {
-        fn unanswered(&self, _: &[&str]) -> CatalogError {
-            CatalogError::NotFound
-        }
+    impl Catalog for ZonedCatalog {
         fn request_option_time_zone(&self) -> Option<bigquerysql::TimeZone> {
             Some(bigquerysql::TimeZone::parse("+03").unwrap())
         }
@@ -353,7 +338,7 @@ fn request_option_literals_use_the_evaluators_time_zone() {
     }
     request(
         "CREATE TABLE d.t OPTIONS(kms_key_name=FORMAT_TIMESTAMP('%s', TIMESTAMP '1970-01-01 03:00:00')) AS SELECT 1 x",
-        &StubCatalog(ZonedCatalog),
+        &ZonedCatalog,
     )
     .unwrap();
 }
@@ -361,10 +346,7 @@ fn request_option_literals_use_the_evaluators_time_zone() {
 #[test]
 fn an_evaluated_option_must_keep_its_composite_type() {
     struct TypedCatalog(r::Value);
-    impl CatalogAnswers for TypedCatalog {
-        fn unanswered(&self, _path: &[&str]) -> CatalogError {
-            CatalogError::NotFound
-        }
+    impl Catalog for TypedCatalog {
         fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
             Ok(Arc::new(SimpleTable::new(
                 "source",
@@ -391,18 +373,16 @@ fn an_evaluated_option_must_keep_its_composite_type() {
         ])]),
     ] {
         assert_eq!(
-            request(sql, &StubCatalog(TypedCatalog(value)))
-                .unwrap_err()
-                .to_string(),
+            request(sql, &TypedCatalog(value)).unwrap_err().to_string(),
             "The request option evaluator returned a value with an incompatible type"
         );
     }
     request(
         sql,
-        &StubCatalog(TypedCatalog(r::Value::Array(vec![r::Value::Struct(vec![
+        &TypedCatalog(r::Value::Array(vec![r::Value::Struct(vec![
             r::Value::String("key".to_owned()),
             r::Value::String("value".to_owned()),
-        ])]))),
+        ])])),
     )
     .unwrap();
 }

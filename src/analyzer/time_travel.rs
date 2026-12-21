@@ -1,7 +1,7 @@
 use super::{Analyzer, Scope, types, value};
 use crate::ast;
 use crate::ast::visit::Visitable;
-use crate::catalog::{CatalogError, SnapshotChecks, SnapshotEvaluation, TableSnapshot};
+use crate::catalog::{CatalogError, SnapshotChecks, TableSnapshot};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
@@ -76,26 +76,25 @@ impl Analyzer<'_> {
         crate::bigquery::time_travel::validate_snapshot_expression(&table_name, expression)?;
         let as_timestamp = snapshot_cast_to_timestamp(expression);
         let table_path = super::name_strs(source);
-        let evaluation = self.catalog.read_table_snapshot(&TableSnapshot {
+        let checked = self.catalog.read_table_snapshot(&TableSnapshot {
             table_path: &table_path,
             expression,
             as_timestamp: as_timestamp.as_ref(),
             checks,
         });
-        match evaluation {
-            Ok(SnapshotEvaluation::NotEvaluated) if expression.is_null_literal() => {
-                Err(crate::bigquery::time_travel::null_snapshot(&table_name))
-            }
-            Ok(SnapshotEvaluation::NotEvaluated | SnapshotEvaluation::Evaluated)
-            | Err(CatalogError::NotFound) => match as_timestamp {
-                Some(_) => Ok(()),
-                None => Err(crate::bigquery::time_travel::invalid_snapshot_cast(
-                    &table_name,
-                    expression.ty(),
-                )),
-            },
-            Err(CatalogError::Failed(message)) => Err(Error::from_catalog_failure(None, message)),
+        if let Err(CatalogError::Failed(failure)) = checked {
+            return Err(Error::from_catalog_failure(None, failure));
         }
+        if expression.is_null_literal() {
+            return Err(crate::bigquery::time_travel::null_snapshot(&table_name));
+        }
+        if as_timestamp.is_none() {
+            return Err(crate::bigquery::time_travel::invalid_snapshot_cast(
+                &table_name,
+                expression.ty(),
+            ));
+        }
+        Ok(())
     }
 
     pub(super) fn table_snapshot_as_timestamp(

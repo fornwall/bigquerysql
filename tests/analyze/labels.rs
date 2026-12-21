@@ -1,8 +1,6 @@
+use super::tree;
 use super::*;
-use super::{
-    catalog_stub::{CatalogAnswers, StubCatalog},
-    tree,
-};
+use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{CatalogError, DdlOptionEvaluation};
 use bigquerysql::resolved as r;
@@ -32,11 +30,7 @@ fn a_refused_label_is_an_invalid_value() {
 /// standing for `NULL`.
 struct EvaluatesToOneLabel(Option<&'static str>, Option<&'static str>);
 
-impl CatalogAnswers for EvaluatesToOneLabel {
-    fn unanswered(&self, _path: &[&str]) -> CatalogError {
-        CatalogError::NotFound
-    }
-
+impl Catalog for EvaluatesToOneLabel {
     fn evaluate_ddl_option(&self, _value: &r::Expr) -> Result<DdlOptionEvaluation, CatalogError> {
         let text =
             |text: Option<&str>| text.map_or(r::Value::Null, |text| r::Value::String(text.into()));
@@ -67,14 +61,14 @@ fn a_computed_label_value_is_checked_once_the_catalog_evaluates_it() {
         ),
     ];
     for (sql, catalog, message) in cases {
-        let error = request(sql, &StubCatalog(catalog)).unwrap_err();
+        let error = request(sql, &catalog).unwrap_err();
         assert_eq!(error.to_string(), message, "for `{sql}`");
         // Without an evaluating catalog the value passes unchecked.
         tree(&super::catalog(), sql).unwrap();
     }
     let accepted = request(
         "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a',CAST(NULL AS STRING))])",
-        &StubCatalog(EvaluatesToOneLabel(Some("a"), None)),
+        &EvaluatesToOneLabel(Some("a"), None),
     );
     assert!(accepted.is_ok(), "{accepted:?}");
 }

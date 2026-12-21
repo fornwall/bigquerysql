@@ -135,30 +135,21 @@ fn snapshots_hide_routine_arguments_but_see_constants() {
 
 struct SnapshotReadingCatalog {
     table: std::sync::Arc<dyn bigquerysql::catalog::Table>,
-    reading: Result<bigquerysql::catalog::SnapshotEvaluation, bigquerysql::catalog::CatalogError>,
+    reading: Result<(), bigquerysql::catalog::CatalogError>,
     read: std::cell::RefCell<Vec<(String, Type, Option<Type>)>>,
 }
 
 impl SnapshotReadingCatalog {
-    fn answering(
-        reading: Result<
-            bigquerysql::catalog::SnapshotEvaluation,
-            bigquerysql::catalog::CatalogError,
-        >,
-    ) -> super::catalog_stub::StubCatalog<Self> {
-        super::catalog_stub::StubCatalog(SnapshotReadingCatalog {
+    fn answering(reading: Result<(), bigquerysql::catalog::CatalogError>) -> Self {
+        SnapshotReadingCatalog {
             table: std::sync::Arc::new(SimpleTable::new("t", vec![Column::new("x", Type::Int64)])),
             reading,
             read: std::cell::RefCell::new(Vec::new()),
-        })
+        }
     }
 }
 
-impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
-    fn unanswered(&self, _path: &[&str]) -> bigquerysql::catalog::CatalogError {
-        bigquerysql::catalog::CatalogError::NotFound
-    }
-
+impl bigquerysql::Catalog for SnapshotReadingCatalog {
     fn find_table(
         &self,
         path: &[&str],
@@ -173,7 +164,7 @@ impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
     fn read_table_snapshot(
         &self,
         snapshot: &bigquerysql::catalog::TableSnapshot<'_>,
-    ) -> Result<bigquerysql::catalog::SnapshotEvaluation, bigquerysql::catalog::CatalogError> {
+    ) -> Result<(), bigquerysql::catalog::CatalogError> {
         self.read.borrow_mut().push((
             snapshot.table_path.join("."),
             snapshot.expression.ty().clone(),
@@ -185,7 +176,7 @@ impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
 
 #[test]
 fn a_catalog_reads_a_snapshot_before_the_type_rules() {
-    use bigquerysql::catalog::{CatalogError, SnapshotEvaluation};
+    use bigquerysql::catalog::CatalogError;
 
     // The catalog's refusal is unpositioned and outranks every rule after it.
     let refused = "the value the catalog refused";
@@ -205,7 +196,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
     );
     // The catalog is handed the cast to TIMESTAMP exactly when one exists.
     assert_eq!(
-        *refusing.0.read.borrow(),
+        *refusing.read.borrow(),
         [
             ("t".to_owned(), Type::Date, Some(Type::Timestamp)),
             ("t".to_owned(), Type::Float64, None),
@@ -214,24 +205,23 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
         ],
     );
 
-    // A catalog that evaluated the snapshot owns the NULL rule, leaving the missing cast and the
-    // type rule.
-    let evaluated = SnapshotReadingCatalog::answering(Ok(SnapshotEvaluation::Evaluated));
+    // A catalog that accepts the snapshot leaves the NULL, missing cast and type rules.
+    let accepting = SnapshotReadingCatalog::answering(Ok(()));
     assert_cases(
-        |sql| tree(&evaluated, sql),
+        |sql| tree(&accepting, sql),
         "
         SELECT * FROM t FOR SYSTEM_TIME AS OF CAST('x' AS DATE)
           FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]
         SELECT * FROM t FOR SYSTEM_TIME AS OF NULL
-          'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP
+          'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.
         SELECT * FROM t FOR SYSTEM_TIME AS OF 1/0
           'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from FLOAT64 to TIMESTAMP
         SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
         ",
     );
 
-    // A catalog that finds no table leaves the lookup to the scan, after the missing cast and the
-    // type rule.
+    // A catalog that finds no table leaves the lookup to the scan, after the NULL, missing cast and
+    // type rules.
     let missing = SnapshotReadingCatalog::answering(Err(CatalogError::NotFound));
     assert_cases(
         |sql| tree(&missing, sql),
@@ -241,7 +231,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
         SELECT * FROM u FOR SYSTEM_TIME AS OF CAST('x' AS DATE)
           FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]
         SELECT * FROM u FOR SYSTEM_TIME AS OF NULL
-          'FOR SYSTEM_TIME AS OF' expression for table 'u' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP
+          'FOR SYSTEM_TIME AS OF' expression for table 'u' is NULL.
         ",
     );
 }

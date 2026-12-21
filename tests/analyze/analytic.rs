@@ -78,9 +78,8 @@ fn grouping_makes_select_passes_revisit_a_subquery() {
 }
 
 fn table_resolutions(sql: &str) -> usize {
-    use super::catalog_stub::{CatalogAnswers, StubCatalog};
     use bigquerysql::{
-        Column, SimpleTable, Type,
+        Catalog, Column, SimpleTable, Type,
         catalog::{CatalogError, Table},
     };
     use std::cell::Cell;
@@ -88,11 +87,7 @@ fn table_resolutions(sql: &str) -> usize {
 
     struct CountingCatalog(Cell<usize>);
 
-    impl CatalogAnswers for CountingCatalog {
-        fn unanswered(&self, _path: &[&str]) -> CatalogError {
-            CatalogError::NotFound
-        }
-
+    impl Catalog for CountingCatalog {
         fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
             assert_eq!(path, ["t"]);
             self.0.set(self.0.get() + 1);
@@ -103,10 +98,10 @@ fn table_resolutions(sql: &str) -> usize {
         }
     }
 
-    let catalog = StubCatalog(CountingCatalog(Cell::new(0)));
+    let catalog = CountingCatalog(Cell::new(0));
     let statement = analyze(sql, &catalog).unwrap_or_else(|error| panic!("{sql}: {error}"));
     super::assert_well_formed(sql, statement.statement());
-    catalog.0.0.get()
+    catalog.0.get()
 }
 
 #[test]

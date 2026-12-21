@@ -10,8 +10,6 @@ mod cases;
 mod cast;
 mod catalog_downcast;
 mod catalog_failures;
-#[path = "../support/catalog_stub.rs"]
-mod catalog_stub;
 mod cluster_by;
 mod collation;
 mod column_default;

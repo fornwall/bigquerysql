@@ -91,10 +91,7 @@ impl bigquerysql::catalog::Table for InconsistentGeneration {
 
 struct InconsistentCatalog(std::sync::Arc<InconsistentGeneration>);
 
-impl super::catalog_stub::CatalogAnswers for InconsistentCatalog {
-    fn unanswered(&self, _path: &[&str]) -> bigquerysql::catalog::CatalogError {
-        bigquerysql::catalog::CatalogError::NotFound
-    }
+impl bigquerysql::Catalog for InconsistentCatalog {
     fn find_table(
         &self,
         _path: &[&str],
@@ -111,8 +108,7 @@ fn embedding_metadata_must_name_an_embedding_result_column() {
             columns: vec![Column::new("text", Type::String)],
             target: target.to_owned(),
         };
-        let catalog =
-            super::catalog_stub::StubCatalog(InconsistentCatalog(std::sync::Arc::new(table)));
+        let catalog = InconsistentCatalog(std::sync::Arc::new(table));
         let error = tree(
             &catalog,
             "SELECT * FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')",

@@ -1,10 +1,9 @@
-use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, Column, SimpleTable, Type,
+    AnalysisKind, Catalog, Column, SimpleTable, Type,
     catalog::{
-        CatalogError, CatalogFailure, DdlOptionEvaluation, MaterializedViewPredicate,
-        SnapshotEvaluation, Table, TableSnapshot,
+        CatalogError, CatalogFailure, DdlOptionEvaluation, MaterializedViewPredicate, Table,
+        TableSnapshot,
     },
     resolved as r,
 };
@@ -47,11 +46,7 @@ impl FailingCatalog {
     }
 }
 
-impl CatalogAnswers for FailingCatalog {
-    fn unanswered(&self, _path: &[&str]) -> CatalogError {
-        CatalogError::NotFound
-    }
-
+impl Catalog for FailingCatalog {
     fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         self.check(CallSite::Table)?;
         Ok(Arc::new(SimpleTable::new(
@@ -60,12 +55,8 @@ impl CatalogAnswers for FailingCatalog {
         )))
     }
 
-    fn read_table_snapshot(
-        &self,
-        _snapshot: &TableSnapshot<'_>,
-    ) -> Result<SnapshotEvaluation, CatalogError> {
-        self.check(CallSite::Snapshot)?;
-        Ok(SnapshotEvaluation::NotEvaluated)
+    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
+        self.check(CallSite::Snapshot)
     }
 
     fn evaluate_request_option(
@@ -114,7 +105,7 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
         let first = CatalogFailure::from_error(Refusal(1));
         let second = CatalogFailure::from_error(Refusal(2));
         let analyze = |failure: CatalogFailure| {
-            let catalog = StubCatalog(FailingCatalog { site, failure });
+            let catalog = FailingCatalog { site, failure };
             super::request(sql, &catalog).unwrap_err()
         };
         let first_error = analyze(first.clone());

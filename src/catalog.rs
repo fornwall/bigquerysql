@@ -332,12 +332,9 @@ pub trait Catalog {
     /// [`SnapshotChecks::TimeAndTable`] asks for it, checks that the table existed then.
     ///
     /// Analysis has no clock or storage, so these checks belong to the caller; return `Err` to
-    /// reject the read. The default leaves the snapshot unevaluated.
-    fn read_table_snapshot(
-        &self,
-        _snapshot: &TableSnapshot<'_>,
-    ) -> Result<SnapshotEvaluation, CatalogError> {
-        Ok(SnapshotEvaluation::NotEvaluated)
+    /// reject the read. The default checks nothing.
+    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
+        Ok(())
     }
 
     /// The default time zone for resolving options evaluated before analysis, overriding the
@@ -508,15 +505,6 @@ pub enum SnapshotChecks {
     TimeOnly,
     /// Evaluate the snapshot time and check that the table existed at that time.
     TimeAndTable,
-}
-
-/// Whether [`Catalog::read_table_snapshot`] performed the requested checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotEvaluation {
-    /// The catalog did not evaluate the snapshot.
-    NotEvaluated,
-    /// The catalog evaluated the snapshot and found it valid.
-    Evaluated,
 }
 
 /// The error a [`Catalog`] lookup or hook returns.
