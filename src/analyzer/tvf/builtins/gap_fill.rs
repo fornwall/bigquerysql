@@ -1,36 +1,31 @@
+use super::BuiltinCall;
+use super::range::column_index;
 use crate::analyzer::{Analyzer, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
-use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
 };
 use crate::encoding::interval;
-use crate::error::Result;
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
-use crate::resolved::BuiltinTableValuedFunction as B;
 use crate::types::{StructField, Type};
 
+const TIME_COLUMN: usize = 1;
+const BUCKET_WIDTH: usize = 2;
+const PARTITIONING_COLUMNS: usize = 3;
+const VALUE_COLUMNS: usize = 4;
+const ORIGIN: usize = 5;
+const IGNORE_NULL_VALUES: usize = 6;
+
 pub(super) fn signature() -> TableValuedFunctionSignature {
-    let methods = Type::Array(
-        Type::Struct(
-            vec![
-                StructField {
-                    name: None,
-                    ty: Type::String,
-                },
-                StructField {
-                    name: None,
-                    ty: Type::String,
-                },
-            ]
-            .into(),
-        )
-        .into(),
-    );
+    let field = StructField {
+        name: None,
+        ty: Type::String,
+    };
+    let methods = Type::Array(Type::Struct(vec![field.clone(), field].into()).into());
     TableValuedFunctionSignature {
         arguments: vec![
             Argument::any_relation().with_name("table"),
@@ -50,124 +45,96 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
 
 pub(super) fn resolve(
     analyzer: &mut Analyzer<'_>,
-    tvf: &ast::Tvf,
-    arguments: &[r::TvfArgument],
-    concrete: &[r::ConcreteTvfArgument],
-) -> Result<Vec<Column>> {
-    let invalid = |reason: String| super::invalid(tvf, B::GapFill, &reason);
-    let expressions: Vec<&r::Expr> = arguments
-        .iter()
-        .skip(1)
-        .map(|argument| {
-            argument
-                .as_expr()
-                .expect("the signature requires scalar arguments")
-        })
-        .collect();
-    for (index, expr) in expressions.iter().enumerate() {
-        let argument_number = index + 2;
-        let r::Expr::Literal { value, .. } = expr else {
-            if argument_number == 3 {
-                continue;
+    call: &BuiltinCall<'_>,
+) -> Result<Vec<Column>, String> {
+    for index in 1..call.bound.arguments.len() {
+        let number = index + 1;
+        match call.literal(index) {
+            None if index != BUCKET_WIDTH => {
+                return Err(format!("Argument {number} must a literal"));
             }
-            return Err(invalid(format!(
-                "Argument {argument_number} must a literal"
-            )));
-        };
-        if *value == r::Value::Null && matches!(argument_number, 2 | 3 | 7) {
-            return Err(invalid(format!(
-                "Argument {argument_number} must be non-NULL"
-            )));
+            Some(r::Value::Null)
+                if matches!(index, TIME_COLUMN | BUCKET_WIDTH | IGNORE_NULL_VALUES) =>
+            {
+                return Err(format!("Argument {number} must be non-NULL"));
+            }
+            _ => {}
         }
     }
-    let r::ConcreteTvfArgument::Relation(input) = &concrete[0] else {
-        unreachable!("the signature requires a relation")
-    };
-    let r::Expr::Literal {
-        value: r::Value::String(time_name),
-        ..
-    } = expressions[0]
-    else {
-        unreachable!("the time column name is a non-NULL string literal")
-    };
-    let time_index = super::range::column_index(input, time_name).map_err(invalid)?;
+    let (_, input) = call.input();
+    let time_name = call
+        .string(TIME_COLUMN)
+        .expect("the signature requires a string");
+    let time_index = column_index(input, time_name)?;
     let time_type = input[time_index].ty();
     if !matches!(time_type, Type::Timestamp | Type::Datetime | Type::Date) {
-        return Err(invalid(format!(
+        return Err(format!(
             "Column {time_name} is not of TIMESTAMP, DATE or DATETIME type"
-        )));
+        ));
     }
-    let r::Expr::Literal {
-        value: origin,
-        ty: origin_type,
-        ..
-    } = expressions[4]
-    else {
-        unreachable!("origin is a literal")
-    };
-    if *origin != r::Value::Null && origin_type != time_type {
-        return Err(invalid(format!(
+    if let Some(origin) = call.expr(ORIGIN)
+        && !origin.is_null_literal()
+        && origin.ty() != time_type
+    {
+        return Err(format!(
             "Type of origin argument ({}) doesn't match time column type ({})",
-            origin_type.short_type_name(),
+            origin.ty().short_type_name(),
             time_type.short_type_name()
-        )));
+        ));
     }
 
-    let partitions = string_array(expressions[2]).map_err(invalid)?;
-    check_duplicates(&partitions, "partitioning").map_err(invalid)?;
+    let partitions = array(call, PARTITIONING_COLUMNS)
+        .iter()
+        .map(|value| match value {
+            r::Value::String(name) => Ok(name.as_str()),
+            _ => Err("Unexpected NULL element".to_string()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    check_duplicates(&partitions, "partitioning")?;
     let mut output = vec![input[time_index].clone()];
     let mut used = vec![time_index];
-    let mut partition_rejection = None;
+    let mut partition_error = None;
     for name in partitions {
-        let index = super::range::column_index(input, name).map_err(invalid)?;
+        let index = column_index(input, name)?;
         let ty = input[index].ty();
         if let Some(description) = types::unpartitionable_description(ty) {
-            return Err(invalid(format!(
+            return Err(format!(
                 "Column {name} ({description}) is not allowed for partitioning"
-            )));
+            ));
         }
         if matches!(ty, Type::Array(_) | Type::Struct(_)) {
-            partition_rejection.get_or_insert_with(|| {
+            partition_error.get_or_insert_with(|| {
                 format!(
                     "Column {name} ({}) is not allowed for partitioning",
                     ty.external_name()
                 )
             });
         }
-        add_column(input, index, name, &mut used, &mut output).map_err(invalid)?;
+        add_column(input, index, name, &mut used, &mut output)?;
     }
-    let values = value_methods(expressions[3]).map_err(invalid)?;
-    check_duplicates(
-        &values.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
-        "value",
-    )
-    .map_err(invalid)?;
+    let values = array(call, VALUE_COLUMNS)
+        .iter()
+        .map(value_method)
+        .collect::<Result<Vec<_>, _>>()?;
+    let names: Vec<_> = values.iter().map(|(name, _)| *name).collect();
+    check_duplicates(&names, "value")?;
     for (name, method) in values {
-        let index = super::range::column_index(input, name).map_err(invalid)?;
+        let index = column_index(input, name)?;
         let ty = input[index].ty();
         if method.eq_ignore_case("linear") && !ty.is_numeric() {
-            return Err(invalid(format!(
+            return Err(format!(
                 "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
                  numeric types are allowed",
                 ty.external_name()
-            )));
+            ));
         }
-        add_column(input, index, name, &mut used, &mut output).map_err(invalid)?;
+        add_column(input, index, name, &mut used, &mut output)?;
     }
-    match interval_literal(expressions[1]) {
-        Some(width) => {
-            if let Some(reason) = invalid_width(time_type, width) {
-                analyzer
-                    .deferred_errors
-                    .defer(ErrorPriority::BuiltinTvf, reason);
-            }
-        }
-        None => analyzer.deferred_errors.defer(
-            ErrorPriority::BuiltinTvf,
-            "Argument 3 must be a valid INTERVAL literal",
-        ),
-    }
-    if let Some(reason) = partition_rejection {
+    let width_error = match call.expr(BUCKET_WIDTH).and_then(interval_literal) {
+        Some(width) => invalid_width(time_type, width).map(Into::into),
+        None => Some("Argument 3 must be a valid INTERVAL literal".into()),
+    };
+    if let Some(reason) = width_error.or(partition_error) {
         analyzer
             .deferred_errors
             .defer(ErrorPriority::BuiltinTvf, reason);
@@ -175,59 +142,34 @@ pub(super) fn resolve(
     Ok(output)
 }
 
-fn string_array(expr: &r::Expr) -> std::result::Result<Vec<&str>, String> {
-    let r::Expr::Literal { value, .. } = expr else {
-        unreachable!("the caller requires a literal")
-    };
-    match value {
-        r::Value::Null => Ok(Vec::new()),
-        r::Value::Array(values) => values
-            .iter()
-            .map(|value| match value {
-                r::Value::String(name) => Ok(name.as_str()),
-                r::Value::Null => Err("Unexpected NULL element".into()),
-                _ => unreachable!("the signature requires string elements"),
-            })
-            .collect(),
+fn array<'a>(call: &BuiltinCall<'a>, index: usize) -> &'a [r::Value] {
+    match call.literal(index) {
+        Some(r::Value::Array(values)) => values,
+        Some(r::Value::Null) => &[],
         _ => unreachable!("the signature requires an array"),
     }
 }
 
-fn value_methods(expr: &r::Expr) -> std::result::Result<Vec<(&str, &str)>, String> {
-    let r::Expr::Literal { value, .. } = expr else {
-        unreachable!("the caller requires a literal")
+fn value_method(value: &r::Value) -> Result<(&str, &str), String> {
+    let r::Value::Struct(fields) = value else {
+        return Err("Unexpected NULL element".into());
     };
-    let values = match value {
-        r::Value::Null => return Ok(Vec::new()),
-        r::Value::Array(values) => values,
-        _ => unreachable!("the signature requires an array"),
+    let r::Value::String(name) = &fields[0] else {
+        return Err("Unexpected NULL column name".into());
     };
-    values
+    let r::Value::String(method) = &fields[1] else {
+        return Err("Unexpected NULL gap filling method".into());
+    };
+    if !["null", "locf", "linear"]
         .iter()
-        .map(|value| {
-            let fields = match value {
-                r::Value::Null => return Err("Unexpected NULL element".into()),
-                r::Value::Struct(fields) => fields,
-                _ => unreachable!("the signature requires struct elements"),
-            };
-            let r::Value::String(name) = &fields[0] else {
-                return Err("Unexpected NULL column name".into());
-            };
-            let r::Value::String(method) = &fields[1] else {
-                return Err("Unexpected NULL gap filling method".into());
-            };
-            if !["null", "locf", "linear"]
-                .iter()
-                .any(|allowed| method.eq_ignore_case(allowed))
-            {
-                return Err(format!("Unsupported gap filling method '{method}'"));
-            }
-            Ok((name.as_str(), method.as_str()))
-        })
-        .collect()
+        .any(|allowed| method.eq_ignore_case(allowed))
+    {
+        return Err(format!("Unsupported gap filling method '{method}'"));
+    }
+    Ok((name, method))
 }
 
-fn check_duplicates(names: &[&str], kind: &str) -> std::result::Result<(), String> {
+fn check_duplicates(names: &[&str], kind: &str) -> Result<(), String> {
     let mut seen = NameSet::default();
     match names.iter().find(|name| !seen.insert(name)) {
         Some(name) => Err(format!("Duplicate column {name} in {kind} columns")),
@@ -241,7 +183,7 @@ fn add_column(
     name: &str,
     used: &mut Vec<usize>,
     output: &mut Vec<Column>,
-) -> std::result::Result<(), String> {
+) -> Result<(), String> {
     if used.contains(&index) {
         return Err(format!(
             "Column {name} can only be used once, either as a time, partitioning, or value column"

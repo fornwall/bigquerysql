@@ -13,7 +13,7 @@ impl Analyzer<'_> {
         tvf: &ast::Tvf,
         scope: &Scope,
         is_pipe_call: bool,
-    ) -> Result<(r::GraphExpandCall, BoundArguments)> {
+    ) -> Result<ResolvedTvfCall> {
         if !(1..=3).contains(&tvf.args.len()) {
             return Err(Error::no_matching_signature(
                 Some(tvf.span),
@@ -22,12 +22,12 @@ impl Analyzer<'_> {
             ));
         }
         let mut signature = graph_expand_signature();
-        let written: Vec<_> = tvf.args.iter().map(written_argument_name).collect();
+        let names: Vec<_> = tvf.args.iter().map(written_argument_name).collect();
         let mut resolutions = Vec::with_capacity(tvf.args.len());
         let mut graph = None;
         for (at, argument) in tvf.args.iter().enumerate() {
             if at > 0
-                && let Some(entry) = written[at]
+                && let Some(entry) = names[at]
                 && declared_tvf_slot(&signature.arguments, entry.name).is_none()
             {
                 return Err(not_found_in_signature(SQL_NAME, entry));
@@ -44,12 +44,8 @@ impl Analyzer<'_> {
             if at == 0
                 && let Some(reference) = resolution.argument.as_expr()
             {
-                if written[at].is_some() || !is_written_string_reference(reference) {
-                    return Err(Error::invalid_clause_argument(
-                        resolution.span,
-                        "Unexpected TVF argument type found, expecting literal, query parameter, \
-                         or variable of type STRING",
-                    ));
+                if names[at].is_some() || !is_constant_string(reference) {
+                    return Err(unexpected_argument_type(argument.span));
                 }
                 graph = self.graph_named_by(tvf, reference)?;
                 if is_pipe_call {
@@ -64,23 +60,18 @@ impl Analyzer<'_> {
         {
             return Err(Error::unsupported(NON_SCALAR_GRAPH_EXPAND_ARGUMENT));
         }
-        if let Some(error) = duplicate_or_trailing_positional(SQL_NAME, &written) {
+        if let Some(error) = duplicate_or_trailing_positional(SQL_NAME, &names) {
             return Err(error);
         }
-        let path = super::super::name_strs(&tvf.name);
-        let call_site = WrittenCall {
+        let call = Call {
             tvf,
-            path: &path,
             sql_name: SQL_NAME,
+            is_catalog_function: false,
+            argument_names: &names,
             implicit_index: None,
-            written: &written,
         };
-        let (_, resolutions) = match_signatures(
-            &call_site,
-            std::slice::from_ref(&signature),
-            resolutions,
-            OmittedArguments::KeepEverySlot,
-        )?;
+        let (_, resolutions) =
+            match_signatures(&call, std::slice::from_ref(&signature), resolutions)?;
         let Some(graph) = graph else {
             return Err(graph_expand_invalid_graph(
                 tvf,
@@ -88,33 +79,36 @@ impl Analyzer<'_> {
             ));
         };
         let start_node =
-            written_literal(tvf, &resolutions[START_NODE_SLOT], "start_node", "STRING")?;
-        let flatten_results = written_literal(
+            literal_argument(tvf, &resolutions[START_NODE_SLOT], "start_node", "STRING")?.map(
+                |value| match value {
+                    r::Value::String(name) => name.as_str(),
+                    _ => unreachable!("signature matching allows only a STRING start_node"),
+                },
+            );
+        let flatten_results = literal_argument(
             tvf,
             &resolutions[FLATTEN_RESULTS_SLOT],
             "flatten_results",
             "BOOL",
-        )?;
-        let start_node = start_node.map(|value| match value {
-            r::Value::String(name) => name.as_str(),
-            _ => unreachable!("signature matching admits only a STRING start_node"),
-        });
-        let flatten_results = flatten_results.is_none_or(|value| match value {
+        )?
+        .is_none_or(|value| match value {
             r::Value::Bool(flatten) => *flatten,
-            _ => unreachable!("signature matching admits only a BOOL flatten_results"),
+            _ => unreachable!("signature matching allows only a BOOL flatten_results"),
         });
         let (result_schema, call) = expand_graph(tvf, &*graph, start_node, flatten_results)?;
-        signature.result = TableValuedFunctionResult::RelationWithSchema(result_schema);
+        signature.result = TableValuedFunctionResult::RelationWithSchema(result_schema.clone());
         let (concrete, arguments) = self.materialize_tvf_arguments(tvf, &signature, resolutions)?;
-        Ok((
-            call,
-            BoundArguments {
+        Ok(ResolvedTvfCall {
+            identity: r::TableValuedFunctionIdentity::GraphExpand(call),
+            bound: BoundArguments {
                 signature,
                 concrete,
                 arguments,
                 implicit_index: None,
             },
-        ))
+            result_schema,
+            history_bounds: None,
+        })
     }
 
     fn graph_named_by(
@@ -163,7 +157,7 @@ fn graph_expand_signature() -> TableValuedFunctionSignature {
     }
 }
 
-fn written_literal<'a>(
+fn literal_argument<'a>(
     tvf: &ast::Tvf,
     resolution: &'a TvfArgumentResolution,
     name: &str,
@@ -220,15 +214,15 @@ fn expand_graph(
              starting node.",
         ));
     }
-    let publishes_a_property = walk
+    let has_result_column = walk
         .reached
         .iter()
         .any(|node| !node.element().property_definitions().is_empty())
         || walk
             .followed
             .iter()
-            .any(|followed| edge_publishes_columns(followed.edge));
-    if !publishes_a_property {
+            .any(|followed| edge_has_result_columns(followed.edge));
+    if !has_result_column {
         return Err(graph_expand_invalid_graph(
             tvf,
             "No columns are selected. Please ensure at least one property is defined on a node \
@@ -269,19 +263,23 @@ fn expand_graph(
              resolved type yet",
         ));
     }
-    let mut published = Published::new(tvf, flatten_results);
-    let values = published.element(root.element())?;
+    let mut columns = ResultColumns {
+        tvf,
+        flatten_results,
+        schema: Vec::new(),
+    };
+    let values = columns.add_element(root.element())?;
     let joined = match joining_edge {
         None => None,
         Some(followed) => {
             let edge = followed.edge;
-            let edge_values = if edge_publishes_columns(edge) {
-                published.element(edge.element())?
+            let edge_values = if edge_has_result_columns(edge) {
+                columns.add_element(edge.element())?
             } else {
                 Vec::new()
             };
             let left = followed.left();
-            let values = published.element(left.element())?;
+            let values = columns.add_element(left.element())?;
             let entered_keys = join_keys(edge, followed.direction.entered(edge))?;
             let left_keys = join_keys(edge, followed.direction.left(edge))?;
             Some(r::GraphExpandJoin::new(
@@ -296,7 +294,7 @@ fn expand_graph(
         }
     };
     let call = r::GraphExpandCall::new(Arc::clone(root), values, joined);
-    Ok((published.schema, call))
+    Ok((columns.schema, call))
 }
 
 fn expansion_root<'g>(
@@ -408,22 +406,15 @@ impl<'g> Walk<'g> {
     }
 }
 
-struct Published<'c> {
+/// The columns of the expansion's result.
+struct ResultColumns<'c> {
     tvf: &'c ast::Tvf,
     flatten_results: bool,
     schema: Vec<Column>,
 }
 
-impl<'c> Published<'c> {
-    fn new(tvf: &'c ast::Tvf, flatten_results: bool) -> Self {
-        Published {
-            tvf,
-            flatten_results,
-            schema: Vec::new(),
-        }
-    }
-
-    fn element(&mut self, element: &GraphElementTable) -> Result<Vec<GraphPropertyValue>> {
+impl ResultColumns<'_> {
+    fn add_element(&mut self, element: &GraphElementTable) -> Result<Vec<GraphPropertyValue>> {
         let mut definitions: Vec<&GraphPropertyDefinition> =
             element.property_definitions().iter().collect();
         stable_sort::sort_by(&mut definitions, |left, right| {
@@ -435,7 +426,7 @@ impl<'c> Published<'c> {
         let mut values = Vec::with_capacity(definitions.len());
         for definition in &definitions {
             values.push(definition.value().clone());
-            self.column(
+            self.add_column(
                 element,
                 definition.declaration().name(),
                 definition.declaration().ty(),
@@ -453,13 +444,13 @@ impl<'c> Published<'c> {
                     .eq_ignore_case(column.name())
             }) {
                 values.push(GraphPropertyValue::InputColumn(*key));
-                self.column(element, column.name(), column.ty())?;
+                self.add_column(element, column.name(), column.ty())?;
             }
         }
         Ok(values)
     }
 
-    fn column(&mut self, element: &GraphElementTable, name: &str, ty: &Type) -> Result<()> {
+    fn add_column(&mut self, element: &GraphElementTable, name: &str, ty: &Type) -> Result<()> {
         let name = if self.flatten_results {
             format!("{}_{name}", element.name())
         } else {
@@ -517,7 +508,7 @@ fn same_columns(left: &[usize], right: &[usize]) -> bool {
         && right.iter().all(|column| left.contains(column))
 }
 
-fn edge_publishes_columns(edge: &GraphEdgeTable) -> bool {
+fn edge_has_result_columns(edge: &GraphEdgeTable) -> bool {
     let columns = edge.element().input_table().columns();
     let is_an_endpoint_column = |definition: &GraphPropertyDefinition| {
         let GraphPropertyValue::InputColumn(input_column) = definition.value() else {

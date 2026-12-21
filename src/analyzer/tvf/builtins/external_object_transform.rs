@@ -1,5 +1,5 @@
+use super::BuiltinCall;
 use crate::analyzer::Analyzer;
-use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
@@ -7,7 +7,6 @@ use crate::catalog::{
 };
 use crate::error::{Error, Result};
 use crate::resolved as r;
-use crate::resolved::BuiltinTableValuedFunction as B;
 use crate::types::Type;
 
 pub(super) fn signature() -> TableValuedFunctionSignature {
@@ -20,50 +19,13 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     }
 }
 
-pub(super) fn resolve(
-    analyzer: &mut Analyzer<'_>,
-    tvf: &ast::Tvf,
-    arguments: &[r::TvfArgument],
-    concrete: &[r::ConcreteTvfArgument],
-) -> Result<Vec<Column>> {
-    let invalid = |reason: String| super::invalid(tvf, B::ExternalObjectTransform, &reason);
-    let values = match concrete.get(1) {
-        Some(r::ConcreteTvfArgument::Scalar {
-            literal_value: Some(r::Value::Array(values)),
-            ..
-        }) if !values.is_empty() => values,
-        _ => {
-            return Err(invalid(
-                "Second argument of EXTERNAL_OBJECT_TRANSFORM should be a non-empty string array \
-                 literal."
-                    .into(),
-            ));
-        }
-    };
-    let mut seen = false;
-    for value in values {
-        let r::Value::String(value) = value else {
-            return Err(invalid(
-                "Second argument of EXTERNAL_OBJECT_TRANSFORM may not contain NULL.".into(),
-            ));
-        };
-        if value != "SIGNED_URL" {
-            return Err(invalid(format!(
-                "Second argument of EXTERNAL_OBJECT_TRANSFORM contains an unsupported transform \
-                 type: {value}. Supported types are: SIGNED_URL."
-            )));
-        }
-        if std::mem::replace(&mut seen, true) {
-            return Err(invalid(
-                "Second argument of EXTERNAL_OBJECT_TRANSFORM contains duplicate transform types: \
-                 SIGNED_URL."
-                    .into(),
-            ));
-        }
-    }
-    let relation = arguments[0]
-        .as_relation()
-        .expect("the signature requires a relation");
+pub(super) fn resolve(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) -> Result<Vec<Column>> {
+    check_transform_types(call.literal(1)).map_err(|reason| {
+        call.error(&format!(
+            "Second argument of EXTERNAL_OBJECT_TRANSFORM {reason}"
+        ))
+    })?;
+    let (relation, columns) = call.input();
     let reason = match &*relation.scan {
         r::Scan::Table(table) => match table.table.is_external_object_table() {
             Some(true) => None,
@@ -89,10 +51,30 @@ pub(super) fn resolve(
             .deferred_errors
             .defer(ErrorPriority::BuiltinTvf, reason);
     }
-    let r::ConcreteTvfArgument::Relation(columns) = &concrete[0] else {
-        unreachable!("the signature requires a relation")
-    };
-    let mut columns = columns.clone();
+    let mut columns = columns.to_vec();
     columns.push(Column::new("signed_url", Type::String));
     Ok(columns)
+}
+
+fn check_transform_types(types: Option<&r::Value>) -> std::result::Result<(), String> {
+    let types = match types {
+        Some(r::Value::Array(types)) if !types.is_empty() => types,
+        _ => return Err("should be a non-empty string array literal.".into()),
+    };
+    for (index, ty) in types.iter().enumerate() {
+        match ty {
+            r::Value::String(ty) if ty != "SIGNED_URL" => {
+                return Err(format!(
+                    "contains an unsupported transform type: {ty}. Supported types are: \
+                     SIGNED_URL."
+                ));
+            }
+            r::Value::String(_) if index > 0 => {
+                return Err("contains duplicate transform types: SIGNED_URL.".into());
+            }
+            r::Value::String(_) => {}
+            _ => return Err("may not contain NULL.".into()),
+        }
+    }
+    Ok(())
 }

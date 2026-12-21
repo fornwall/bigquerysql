@@ -1,73 +1,53 @@
-use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
+use super::BuiltinCall;
+use super::gap_fill::interval_literal;
+use crate::analyzer::Analyzer;
+use crate::analyzer::value::{Folded, fold_cast};
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
-    Column, TableKind, TableValuedFunctionArgument, TableValuedFunctionResult,
+    Column, TableKind, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
 };
 use crate::encoding::{interval, temporal};
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved as r;
+use crate::resolved::BuiltinTableValuedFunction;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
-
-use super::super::super::Analyzer;
 
 pub(super) fn signature() -> TableValuedFunctionSignature {
     TableValuedFunctionSignature {
         arguments: vec![
-            TableValuedFunctionArgument::any_relation(),
-            TableValuedFunctionArgument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
-            TableValuedFunctionArgument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
+            Argument::any_relation(),
+            Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
+            Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
         ],
         result: TableValuedFunctionResult::AnyRelation,
     }
 }
 
-enum Input<'a> {
-    BaseTable(&'a r::TableScan),
-    Wildcard(&'a r::TableScan),
-    Derived,
-}
-
 pub(super) fn resolve(
     analyzer: &mut Analyzer<'_>,
-    tvf: &ast::Tvf,
-    arguments: &[r::TvfArgument],
-    concrete: &[r::ConcreteTvfArgument],
-    implicit_index: Option<usize>,
+    call: &BuiltinCall<'_>,
 ) -> Result<(Vec<Column>, r::HistoryBounds)> {
-    let r::ConcreteTvfArgument::Relation(input) = &concrete[0] else {
-        unreachable!("history TVF signatures begin with a relation")
-    };
-    let relation = arguments[0]
-        .as_relation()
-        .expect("a relation signature matched a relation argument");
-    let written_as_table_clause = implicit_index.is_none()
-        && matches!(
-            tvf.args.first().map(|argument| &argument.value),
-            Some(ast::TvfArgumentValue::Table(_))
-        );
-    let source = match &*relation.scan {
+    let (relation, input) = call.input();
+    let is_table_clause = call.bound.implicit_index.is_none()
+        && matches!(call.tvf.args[0].value, ast::TvfArgumentValue::Table(_));
+    let table = match &*relation.scan {
         r::Scan::Table(scan) => match scan.table.kind() {
-            Some(TableKind::BaseTable | TableKind::Snapshot) => Input::BaseTable(scan),
-            Some(TableKind::Wildcard) => Input::Wildcard(scan),
-            Some(TableKind::View) if written_as_table_clause => {
-                return Err(Error::unsupported(
+            Some(TableKind::BaseTable | TableKind::Snapshot | TableKind::Wildcard) => Some(scan),
+            Some(TableKind::InformationSchemaView) => None,
+            Some(TableKind::View) => {
+                return Err(Error::unsupported(if is_table_clause {
                     "a history TVF whose TABLE argument names a view, which BigQuery rejects, \
                      in a stored body too, as `Change history are not supported on \
-                     <project>:<dataset>.<view>`",
-                ));
-            }
-            Some(TableKind::View) => {
-                return Err(Error::unsupported(
+                     <project>:<dataset>.<view>`"
+                } else {
                     "a history TVF over a read of a view, which BigQuery answers with an \
-                     internal error",
-                ));
+                     internal error"
+                }));
             }
-            Some(TableKind::InformationSchemaView) => Input::Derived,
             Some(TableKind::External) => {
                 return Err(Error::unsupported("change history of external tables"));
             }
@@ -77,22 +57,18 @@ pub(super) fn resolve(
                 ));
             }
         },
-        _ => Input::Derived,
+        _ => None,
     };
-    let evaluation = analyzer.history_timestamps;
-    let algebrized = evaluation != r::HistoryBoundsEvaluation::Stored;
-    let read = match source {
-        Input::BaseTable(scan) | Input::Wildcard(scan) => Some(scan),
-        Input::Derived => None,
-    };
-    if read.is_some_and(|scan| scan.for_system_time_expr.is_some()) {
+    if table.is_some_and(|scan| scan.for_system_time_expr.is_some()) {
         return Err(Error::unsupported(
             "a history TVF over a table read FOR SYSTEM_TIME AS OF, which BigQuery answers \
              with an internal error",
         ));
     }
-    match source {
-        Input::Wildcard(scan) if written_as_table_clause => {
+    if let Some(scan) = table
+        && is_table_clause
+    {
+        if scan.table.kind() == Some(TableKind::Wildcard) {
             return Err(Error::catalog_failure(
                 None,
                 format!(
@@ -101,103 +77,87 @@ pub(super) fn resolve(
                 ),
             ));
         }
-        Input::BaseTable(scan)
-            if written_as_table_clause && tvf.name.names[0].name.eq_ignore_case("CHANGES") =>
-        {
-            match scan.table.change_history_enabled() {
-                Some(true) => {}
-                Some(false) => {
-                    let table = analyzer
-                        .catalog
-                        .numbered_table_name(&*scan.table)
-                        .unwrap_or_else(|| scan.written_path.to_string());
-                    return Err(Error::catalog_failure(
-                        None,
-                        format!(
-                            "Change history is not enabled for table {table}. Please refer to \
-                             https://cloud.google.com/bigquery/docs/change-history#change_history_functions \
-                             for more details."
-                        ),
-                    ));
-                }
-                None => {
-                    return Err(Error::unsupported(
-                        "CHANGES requires the catalog's change-history setting",
-                    ));
-                }
-            }
+        if call.builtin == BuiltinTableValuedFunction::Changes {
+            check_change_history(analyzer, scan)?;
         }
-        _ => {}
     }
-    let history_input = match source {
-        Input::BaseTable(_) if written_as_table_clause => r::HistoryInput::TableArgument,
-        Input::BaseTable(_) | Input::Wildcard(_) => r::HistoryInput::TableRead,
-        Input::Derived => r::HistoryInput::NotABaseTable,
+    let evaluation = analyzer.history_timestamps;
+    if evaluation != r::HistoryBoundsEvaluation::Stored {
+        if table.is_some() {
+            check_timestamps(analyzer, call);
+        } else {
+            analyzer.deferred_errors.defer(
+                ErrorPriority::BuiltinTvf,
+                "CDC streams are only supported over a base table",
+            );
+        }
+    }
+    let mut columns: Vec<Column> = match table {
+        Some(scan) => scan
+            .table
+            .columns()
+            .iter()
+            .filter(|column| !column.is_pseudo_column())
+            .cloned()
+            .collect(),
+        None => input.to_vec(),
     };
-    match (read, algebrized) {
-        (Some(_), true) => check_timestamps(analyzer, tvf, arguments, implicit_index),
-        (Some(_), false) => {}
-        (None, true) => analyzer.deferred_errors.defer(
-            ErrorPriority::BuiltinTvf,
-            "CDC streams are only supported over a base table",
-        ),
-        (None, false) => {}
-    }
-    let mut columns = read.map_or_else(
-        || input.clone(),
-        |scan| {
-            scan.table
-                .columns()
-                .iter()
-                .filter(|column| !column.is_pseudo_column())
-                .cloned()
-                .collect()
-        },
-    );
     columns.push(Column::new("_CHANGE_TYPE", Type::String));
     columns.push(Column::new("_CHANGE_TIMESTAMP", Type::Timestamp));
-    Ok((
-        columns,
-        r::HistoryBounds {
-            input: history_input,
-            evaluation,
-        },
-    ))
+    let input = match table {
+        None => r::HistoryInput::NotABaseTable,
+        Some(_) if is_table_clause => r::HistoryInput::TableArgument,
+        Some(_) => r::HistoryInput::TableRead,
+    };
+    Ok((columns, r::HistoryBounds { input, evaluation }))
 }
 
-fn check_timestamps(
-    analyzer: &mut Analyzer<'_>,
-    tvf: &ast::Tvf,
-    arguments: &[r::TvfArgument],
-    implicit_index: Option<usize>,
-) {
-    let start = arguments.get(1).and_then(r::TvfArgument::as_expr);
-    let end = arguments.get(2).and_then(r::TvfArgument::as_expr);
-    let ordered = start.zip(end).and_then(|(start, end)| {
+fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<()> {
+    match scan.table.change_history_enabled() {
+        Some(true) => Ok(()),
+        Some(false) => {
+            let table = analyzer
+                .catalog
+                .numbered_table_name(&*scan.table)
+                .unwrap_or_else(|| scan.written_path.to_string());
+            Err(Error::catalog_failure(
+                None,
+                format!(
+                    "Change history is not enabled for table {table}. Please refer to \
+                     https://cloud.google.com/bigquery/docs/change-history#change_history_functions \
+                     for more details."
+                ),
+            ))
+        }
+        None => Err(Error::unsupported(
+            "CHANGES requires the catalog's change-history setting",
+        )),
+    }
+}
+
+fn check_timestamps(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) {
+    let bounds = [call.expr(1), call.expr(2)];
+    let ordered = bounds[0].zip(bounds[1]).and_then(|(start, end)| {
         let start = timestamp(start, analyzer)?;
         let end = if end.is_null_literal() {
-            Some(TimestampValue::StatementTime { shift: 0 })
+            KnownTimestamp {
+                is_relative: true,
+                picos: 0,
+            }
         } else {
-            timestamp(end, analyzer)
-        }?;
-        match (start, end) {
-            (TimestampValue::Literal(start), TimestampValue::Literal(end)) => Some(start < end),
-            (
-                TimestampValue::StatementTime { shift: start },
-                TimestampValue::StatementTime { shift: end },
-            ) => Some(start < end),
-            _ => None,
-        }
+            timestamp(end, analyzer)?
+        };
+        (start.is_relative == end.is_relative).then_some(start.picos < end.picos)
     });
     if ordered == Some(false) {
         analyzer.deferred_errors.defer(
             ErrorPriority::BuiltinTvf,
             format!(
                 "{} TVF requires that start timestamp value be less than end timestamp value",
-                tvf.name.names[0].name.to_upper()
+                call.builtin.name()
             ),
         );
-    } else if let Some((slot, subquery)) = [start, end]
+    } else if let Some((slot, subquery)) = bounds
         .into_iter()
         .zip(1..)
         .find_map(|(expr, slot)| Some((slot, first_subquery(expr?)?)))
@@ -207,15 +167,13 @@ fn check_timestamps(
                 unreachable!("a stored body's history call is never checked for its timestamps")
             }
             r::HistoryBoundsEvaluation::AtStatementTime => {
-                let written = written_timestamp(tvf, slot, implicit_index)
-                    .span()
-                    .text(analyzer.src);
+                let source = source_argument(call, slot).span().text(analyzer.src);
                 analyzer.deferred_errors.defer(
                     ErrorPriority::BuiltinTvf,
                     format!(
                         "EvaluateExpressionWithConstantArguments expects the expression to \
                          contain only functions, field accessors, struct/proto \
-                         constructors, and constants. The actual expression {written} \
+                         constructors, and constants. The actual expression {source} \
                          contains node {} subquery which is neither.",
                         subquery.subquery_type.label()
                     ),
@@ -236,55 +194,51 @@ fn first_subquery(expr: &r::Expr) -> Option<&r::SubqueryExpr> {
     })
 }
 
-fn written_timestamp(tvf: &ast::Tvf, slot: usize, implicit_index: Option<usize>) -> &ast::Expr {
-    let written_at = slot - usize::from(implicit_index.is_some_and(|implicit| implicit < slot));
-    match tvf.args.get(written_at).map(|argument| &argument.value) {
+fn source_argument<'a>(call: &BuiltinCall<'a>, slot: usize) -> &'a ast::Expr {
+    let index = slot - usize::from(call.bound.implicit_index.is_some_and(|index| index < slot));
+    match call.tvf.args.get(index).map(|argument| &argument.value) {
         Some(ast::TvfArgumentValue::Expr(expr)) => expr,
-        _ => unreachable!(
-            "a subquery-bearing history timestamp is written as an expression, at argument \
-             {written_at}"
-        ),
+        _ => unreachable!("argument {index}, a timestamp with a subquery, is an expression"),
     }
 }
 
-enum TimestampValue {
-    Literal(i128),
-    StatementTime { shift: i128 },
+/// A timestamp whose value, or whose distance from the statement's start, is known before
+/// execution.
+struct KnownTimestamp {
+    /// Whether `picos` counts from the statement's start instead of from the epoch.
+    is_relative: bool,
+    picos: i128,
 }
 
-fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<TimestampValue> {
+fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<KnownTimestamp> {
     let mut shifts = Vec::new();
-    let value = loop {
-        match expr {
+    let literal = loop {
+        let (source, width, subtracts) = match expr {
             r::Expr::Literal {
                 value: r::Value::Timestamp(value),
                 ..
-            } => break *value,
+            } => break Some(*value),
             r::Expr::Constant { constant, .. } => {
                 let r::Value::Timestamp(value) = constant.value()? else {
                     return None;
                 };
-                break *value;
+                break Some(*value);
             }
             r::Expr::FunctionCall {
                 function: Function::Builtin(B::CurrentTimestamp),
                 ..
-            } => return statement_time_shift(shifts),
+            } => break None,
             r::Expr::FunctionCall {
                 function: Function::Builtin(B::Timestamp),
                 args,
                 ..
             } if args.len() == 1 && matches!(args[0], r::Expr::Literal { .. }) => {
-                let crate::analyzer::value::Folded::To(r::Value::Timestamp(value)) =
-                    crate::analyzer::value::fold_cast(
-                        &args[0],
-                        &Type::Timestamp,
-                        analyzer.fold_env(),
-                    )
+                let Folded::To(r::Value::Timestamp(value)) =
+                    fold_cast(&args[0], &Type::Timestamp, analyzer.fold_env())
                 else {
                     return None;
                 };
-                break value;
+                break Some(value);
             }
             r::Expr::FunctionCall {
                 function: Function::Builtin(function @ (B::TimestampAdd | B::TimestampSub)),
@@ -306,13 +260,7 @@ fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<TimestampVal
                     return None;
                 };
                 let width = interval::from_integer(*count, *part).ok()?;
-                let width = interval_picos(width)?;
-                shifts.push(if *function == B::TimestampSub {
-                    -width
-                } else {
-                    width
-                });
-                expr = source;
+                (source, width, *function == B::TimestampSub)
             }
             r::Expr::FunctionCall {
                 function: Function::Builtin(function @ (B::InternalAdd | B::InternalSubtract)),
@@ -322,37 +270,31 @@ fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<TimestampVal
                 let [source, width] = args.as_slice() else {
                     return None;
                 };
-                let width = interval_picos(super::gap_fill::interval_literal(width)?)?;
-                shifts.push(if *function == B::InternalSubtract {
-                    -width
-                } else {
-                    width
-                });
-                expr = source;
+                let width = interval_literal(width)?;
+                (source, width, *function == B::InternalSubtract)
             }
             _ => return None,
-        }
+        };
+        let width = interval_picos(width)?;
+        shifts.push(if subtracts { -width } else { width });
+        expr = source;
     };
-    let mut value = value;
-    for shift in shifts.into_iter().rev() {
-        value = value.checked_add(shift)?;
-        if !temporal::TIMESTAMP_PICOS.contains(&value) {
-            return None;
-        }
-    }
-    Some(TimestampValue::Literal(value))
-}
-
-fn statement_time_shift(shifts: Vec<i128>) -> Option<TimestampValue> {
-    let earliest = *temporal::TIMESTAMP_PICOS.start();
-    let mut shift: i128 = 0;
-    for width in shifts.into_iter().rev() {
-        shift = shift.checked_add(width)?;
-        if !(earliest..=0).contains(&shift) {
-            return None;
-        }
-    }
-    Some(TimestampValue::StatementTime { shift })
+    let range = match literal {
+        Some(_) => temporal::TIMESTAMP_PICOS,
+        None => *temporal::TIMESTAMP_PICOS.start()..=0,
+    };
+    let picos = shifts
+        .into_iter()
+        .rev()
+        .try_fold(literal.unwrap_or(0), |picos: i128, shift| {
+            picos
+                .checked_add(shift)
+                .filter(|picos| range.contains(picos))
+        })?;
+    Some(KnownTimestamp {
+        is_relative: literal.is_none(),
+        picos,
+    })
 }
 
 fn interval_picos(width: interval::Interval) -> Option<i128> {

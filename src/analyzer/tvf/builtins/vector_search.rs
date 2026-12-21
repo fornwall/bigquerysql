@@ -1,6 +1,6 @@
+use super::BuiltinCall;
 use crate::analyzer::Analyzer;
 use crate::ascii::EqIgnoreCase as _;
-use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     CatalogError, Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
@@ -8,8 +8,17 @@ use crate::catalog::{
 };
 use crate::error::{Error, Result};
 use crate::resolved as r;
-use crate::resolved::BuiltinTableValuedFunction as B;
 use crate::types::{StructField, Type};
+
+const COLUMN_TO_SEARCH: usize = 1;
+const QUERY: usize = 2;
+const QUERY_COLUMN: usize = 3;
+const QUERY_VALUE: usize = 4;
+const LEXICAL_COLUMNS: usize = 5;
+const LEXICAL_VALUE: usize = 6;
+const TOP_K: usize = 7;
+const DISTANCE_TYPE: usize = 8;
+const OPTIONS: usize = 9;
 
 pub(super) fn signature() -> TableValuedFunctionSignature {
     TableValuedFunctionSignature {
@@ -42,81 +51,47 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     }
 }
 
-pub(super) fn resolve(
-    analyzer: &mut Analyzer<'_>,
-    tvf: &ast::Tvf,
-    arguments: &[r::TvfArgument],
-    concrete: &[r::ConcreteTvfArgument],
-) -> Result<Vec<Column>> {
-    if tvf.args.len() == 2
-        && matches!(arguments.get(2), Some(r::TvfArgument::Omitted))
-        && matches!(arguments.get(4), Some(r::TvfArgument::Omitted))
-    {
-        return Err(super::invalid(
-            tvf,
-            B::VectorSearch,
-            "VECTOR_SEARCH expects at least 3 arguments but 2 was passed.",
-        ));
+impl<'a> BuiltinCall<'a> {
+    fn query_columns(&self) -> Option<&'a [Column]> {
+        match &self.bound.concrete[QUERY] {
+            r::ConcreteTvfArgument::Relation(columns) => Some(columns),
+            _ => None,
+        }
     }
-    let base = relation_columns(&concrete[0]);
-    let query = concrete.get(2).and_then(|arg| match arg {
-        r::ConcreteTvfArgument::Relation(columns) => Some(columns.as_slice()),
-        _ => None,
-    });
-    let generated_column = string(&concrete[1]).and_then(|name| {
-        base.iter()
-            .find(|column| column.name().eq_ignore_case(name))
-            .filter(|column| generated_embedding_type(column.ty()))
-    });
-    let generation_metadata = generated_column.map(|column| {
-        source_table(
-            &arguments[0]
-                .as_relation()
-                .expect("the signature requires a relation")
-                .scan,
-        )
-        .map_or(Err(CatalogError::NotFound), |table| {
-            checked_generation_metadata(table, column.name())
-        })
-    });
-    let generation = generation_metadata
-        .as_ref()
-        .and_then(|metadata| metadata.as_ref().ok())
-        .map(Option::is_some);
-    if let Some(reason) = bigquery_error(arguments, concrete, base, query, generation) {
-        analyzer
-            .deferred_errors
-            .defer(ErrorPriority::BuiltinTvf, reason);
-    } else if let Some(r::Value::Array(values)) = literal(&concrete[5])
-        && values.contains(&r::Value::Null)
-    {
-        analyzer.deferred_errors.defer_error(
-            ErrorPriority::BuiltinTvf,
-            Error::unsupported(
-                "VECTOR_SEARCH with a NULL lexical column name (BigQuery's error for it is not known)",
-            ),
-        );
-    } else if generation == Some(true) && generated_query_needs_diagnostic(concrete, query) {
-        analyzer.deferred_errors.defer_error(
-            ErrorPriority::BuiltinTvf,
-            Error::unsupported(
-                "VECTOR_SEARCH generated embedding input rejection diagnostics have not been \
-                 measured",
-            ),
-        );
-    } else if let Some(Err(error)) = generation_metadata {
-        let error = match error {
-            CatalogError::Failed(message) => Error::from_catalog_failure(None, message),
-            CatalogError::NotFound => Error::unsupported(
-                "VECTOR_SEARCH generation metadata is unavailable from the catalog",
-            ),
-        };
+
+    fn is_specified(&self, index: usize) -> bool {
+        !matches!(self.bound.arguments[index], r::TvfArgument::Omitted)
+            && self.literal(index) != Some(&r::Value::Null)
+    }
+
+    fn check_literal_or_parameter(
+        &self,
+        index: usize,
+        name: &str,
+    ) -> std::result::Result<(), String> {
+        match self.expr(index) {
+            None | Some(r::Expr::Literal { .. } | r::Expr::Parameter { .. }) => Ok(()),
+            Some(_) => Err(format!(
+                "Invalid {name} argument of VECTOR_SEARCH, should be a literal value or query \
+                 parameter"
+            )),
+        }
+    }
+}
+
+pub(super) fn resolve(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) -> Result<Vec<Column>> {
+    let is_omitted = |index: usize| matches!(call.bound.arguments[index], r::TvfArgument::Omitted);
+    if call.tvf.args.len() == 2 && is_omitted(QUERY) && is_omitted(QUERY_VALUE) {
+        return Err(call.error("VECTOR_SEARCH expects at least 3 arguments but 2 was passed."));
+    }
+    if let Err(error) = check(call) {
         analyzer
             .deferred_errors
             .defer_error(ErrorPriority::BuiltinTvf, error);
     }
+    let (_, base) = call.input();
     let mut result = Vec::with_capacity(3);
-    if let Some(query) = query {
+    if let Some(query) = call.query_columns() {
         result.push(struct_column("query", query));
     }
     result.push(struct_column("base", base));
@@ -124,18 +99,52 @@ pub(super) fn resolve(
     Ok(result)
 }
 
-fn checked_generation_metadata(
+/// Checks what BigQuery checks after resolution.
+fn check(call: &BuiltinCall<'_>) -> Result<()> {
+    let (relation, base) = call.input();
+    let generation = call
+        .string(COLUMN_TO_SEARCH)
+        .and_then(|name| column_named(base, name))
+        .filter(|column| is_generated_embedding(column.ty()))
+        .map(|column| match source_table(&relation.scan) {
+            Some(table) => generation_metadata(table, column.name()),
+            None => Err(CatalogError::NotFound),
+        });
+    let is_generated = match &generation {
+        Some(Ok(metadata)) => Some(metadata.is_some()),
+        _ => None,
+    };
+    check_arguments(call, is_generated)
+        .map_err(|reason| Error::product_restriction(None, reason))?;
+    if let Some(r::Value::Array(values)) = call.literal(LEXICAL_COLUMNS)
+        && values.contains(&r::Value::Null)
+    {
+        return Err(Error::unsupported(
+            "VECTOR_SEARCH with a NULL lexical column name (BigQuery's error for it is not known)",
+        ));
+    }
+    if is_generated == Some(true) && !has_generated_query_input(call) {
+        return Err(Error::unsupported(
+            "VECTOR_SEARCH generated embedding input rejection diagnostics have not been measured",
+        ));
+    }
+    match generation {
+        Some(Err(CatalogError::Failed(message))) => Err(Error::from_catalog_failure(None, message)),
+        Some(Err(CatalogError::NotFound)) => Err(Error::unsupported(
+            "VECTOR_SEARCH generation metadata is unavailable from the catalog",
+        )),
+        Some(Ok(_)) | None => Ok(()),
+    }
+}
+
+fn generation_metadata(
     table: &r::TableScan,
     column: &str,
 ) -> std::result::Result<Option<VectorSearchEmbedding>, CatalogError> {
     let metadata = table.table.vector_search_embedding(column)?;
     if let Some(metadata) = &metadata
-        && !table
-            .table
-            .columns()
-            .iter()
-            .find(|column| column.name().eq_ignore_case(&metadata.embedding_column))
-            .is_some_and(|column| embedding_result_type(column.ty()))
+        && !column_named(table.table.columns(), &metadata.embedding_column)
+            .is_some_and(|column| is_embedding_result(column.ty()))
     {
         return Err(CatalogError::Failed(
             format!(
@@ -147,6 +156,12 @@ fn checked_generation_metadata(
         ));
     }
     Ok(metadata)
+}
+
+fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {
+    columns
+        .iter()
+        .find(|column| column.name().eq_ignore_case(name))
 }
 
 fn struct_column(name: &str, columns: &[Column]) -> Column {
@@ -162,87 +177,52 @@ fn struct_column(name: &str, columns: &[Column]) -> Column {
     )
 }
 
-fn relation_columns(argument: &r::ConcreteTvfArgument) -> &[Column] {
-    match argument {
-        r::ConcreteTvfArgument::Relation(columns) => columns,
-        _ => unreachable!("the signature requires a relation"),
-    }
-}
-
-fn literal(argument: &r::ConcreteTvfArgument) -> Option<&r::Value> {
-    match argument {
-        r::ConcreteTvfArgument::Scalar { literal_value, .. } => literal_value.as_ref(),
-        _ => None,
-    }
-}
-
-fn string(argument: &r::ConcreteTvfArgument) -> Option<&str> {
-    match literal(argument) {
-        Some(r::Value::String(value)) => Some(value),
-        _ => None,
-    }
-}
-
-fn specified(argument: &r::ConcreteTvfArgument) -> bool {
-    !matches!(argument, r::ConcreteTvfArgument::Omitted)
-        && !matches!(literal(argument), Some(r::Value::Null))
-}
-
-fn literal_or_parameter(argument: &r::TvfArgument) -> bool {
-    matches!(
-        argument,
-        r::TvfArgument::Omitted
-            | r::TvfArgument::Expr(r::Expr::Literal { .. } | r::Expr::Parameter { .. })
-    )
-}
-
-fn vector(ty: &Type) -> bool {
+fn is_vector(ty: &Type) -> bool {
     matches!(ty, Type::Array(element) if **element == Type::Float64)
 }
 
-fn query_input_type(ty: &Type, generated_embedding: bool) -> bool {
-    vector(ty) || (generated_embedding && generated_embedding_type(ty))
+/// Whether a query of this type can search a column, which generates its embeddings from the
+/// source values or not.
+fn is_query_input(ty: &Type, generated: bool) -> bool {
+    is_vector(ty) || (generated && is_generated_embedding(ty))
 }
 
-fn embedding_result_type(ty: &Type) -> bool {
+/// Whether the query column is known without `query_column_to_search`: a usable column with the
+/// name of the searched one, or else the only usable column.
+fn has_default_query_column(query: &[Column], searched: Option<&str>, generated: bool) -> bool {
+    let usable: Vec<_> = query
+        .iter()
+        .filter(|column| is_query_input(column.ty(), generated))
+        .collect();
+    let is_searched =
+        |column: &&Column| searched.is_some_and(|searched| column.name().eq_ignore_case(searched));
+    usable.len() == 1 || usable.iter().any(is_searched)
+}
+
+fn has_generated_query_input(call: &BuiltinCall<'_>) -> bool {
+    match (call.query_columns(), call.string(QUERY_COLUMN)) {
+        (Some(query), Some(name)) => {
+            column_named(query, name).is_none_or(|column| is_query_input(column.ty(), true))
+        }
+        (Some(query), None) => has_default_query_column(query, call.string(COLUMN_TO_SEARCH), true),
+        (None, _) => {
+            !call.is_specified(QUERY_VALUE)
+                || call
+                    .expr(QUERY_VALUE)
+                    .is_none_or(|value| is_query_input(value.ty(), true))
+        }
+    }
+}
+
+fn is_embedding_result(ty: &Type) -> bool {
     matches!(ty, Type::Struct(fields) if fields.len() == 2
         && fields[0].name.as_deref().is_some_and(|name| name.eq_ignore_case("result"))
-        && vector(&fields[0].ty)
+        && is_vector(&fields[0].ty)
         && fields[1].name.as_deref().is_some_and(|name| name.eq_ignore_case("status"))
         && fields[1].ty == Type::String)
 }
 
-fn generated_query_needs_diagnostic(
-    concrete: &[r::ConcreteTvfArgument],
-    query: Option<&[Column]>,
-) -> bool {
-    if let Some(query) = query {
-        if let Some(name) = string(&concrete[3]) {
-            return query
-                .iter()
-                .find(|column| column.name().eq_ignore_case(name))
-                .is_some_and(|column| !query_input_type(column.ty(), true));
-        }
-        if let Some(name) = string(&concrete[1])
-            && query.iter().any(|column| {
-                column.name().eq_ignore_case(name) && query_input_type(column.ty(), true)
-            })
-        {
-            return false;
-        }
-        return query
-            .iter()
-            .filter(|column| query_input_type(column.ty(), true))
-            .count()
-            != 1;
-    }
-    let r::ConcreteTvfArgument::Scalar { ty, .. } = &concrete[4] else {
-        return false;
-    };
-    specified(&concrete[4]) && !query_input_type(ty, true)
-}
-
-fn generated_embedding_type(ty: &Type) -> bool {
+fn is_generated_embedding(ty: &Type) -> bool {
     if ty == &Type::String {
         return true;
     }
@@ -278,276 +258,218 @@ fn source_table(mut scan: &r::Scan) -> Option<&r::TableScan> {
     }
 }
 
-fn bigquery_error(
-    arguments: &[r::TvfArgument],
-    concrete: &[r::ConcreteTvfArgument],
-    base: &[Column],
-    query: Option<&[Column]>,
-    generation: Option<bool>,
-) -> Option<String> {
-    let relation = arguments[0]
-        .as_relation()
-        .expect("the signature requires a relation");
-    if let Some(reason) = base_query_error(&relation.scan) {
-        return Some(reason);
-    }
+fn check_arguments(
+    call: &BuiltinCall<'_>,
+    is_generated: Option<bool>,
+) -> std::result::Result<(), String> {
+    let (relation, base) = call.input();
+    check_base_query(&relation.scan)?;
     for (column, resolved) in base.iter().zip(&relation.argument_column_list) {
-        if column.name() != resolved.name.as_ref() {
-            return Some(format!(
-                "Column names in the 1st argument query for VECTOR_SEARCH cannot be renamed: {}",
-                column.name()
-            ));
+        if column.name() != &*resolved.name {
+            return Err(renamed_base_column(column.name()));
         }
     }
-    if !literal_or_parameter(&arguments[1]) {
-        return Some(invalid_literal("column_to_search"));
+    call.check_literal_or_parameter(COLUMN_TO_SEARCH, "column_to_search")?;
+    if !call.is_specified(COLUMN_TO_SEARCH) {
+        return Err("2nd argument of VECTOR_SEARCH must be specified.".into());
     }
-    if !specified(&concrete[1]) {
-        return Some("2nd argument of VECTOR_SEARCH must be specified.".into());
-    }
-    let column_name = string(&concrete[1]);
-    let mut generated_embedding = false;
-    if let Some(name) = column_name {
+    let searched = call.string(COLUMN_TO_SEARCH);
+    let mut generated = false;
+    if let Some(name) = searched {
         if name.contains('.') {
-            return Some(
+            return Err(
                 "Nested column_to_search argument of VECTOR_SEARCH is not supported.".into(),
             );
         }
-        let Some(column) = base
-            .iter()
-            .find(|column| column.name().eq_ignore_case(name))
-        else {
-            return Some(format!(
-                "{name} should exist in 1st argument of VECTOR_SEARCH."
+        let column = column_named(base, name)
+            .ok_or_else(|| format!("{name} should exist in 1st argument of VECTOR_SEARCH."))?;
+        generated = is_generated_embedding(column.ty());
+        if generated && is_generated == Some(false) {
+            return Err(format!(
+                "No generation expression found for the column_to_search: {name}."
             ));
-        };
-        if !vector(column.ty()) {
-            if generated_embedding_type(column.ty()) {
-                if generation == Some(false) {
-                    return Some(format!(
-                        "No generation expression found for the column_to_search: {name}."
-                    ));
-                }
-                generated_embedding = true;
-            } else {
-                return Some(format!(
-                    "column_to_search argument of VECTOR_SEARCH: {name} should be of type \
-                     ARRAY<FLOAT64>, STRING, or ObjectRef."
-                ));
-            }
+        }
+        if !generated && !is_vector(column.ty()) {
+            return Err(format!(
+                "column_to_search argument of VECTOR_SEARCH: {name} should be of type \
+                 ARRAY<FLOAT64>, STRING, or ObjectRef."
+            ));
         }
     }
-    if let Some(reason) = lexical_columns_error(&arguments[5], &concrete[5], base) {
-        return Some(reason);
-    }
-    for (offset, name) in [
-        (3, "query_column_to_search"),
-        (6, "lexical_search_query_value"),
-        (7, "top_k"),
-        (8, "distance_type"),
-        (9, "options"),
+    check_lexical_columns(call, base)?;
+    for (index, name) in [
+        (QUERY_COLUMN, "query_column_to_search"),
+        (LEXICAL_VALUE, "lexical_search_query_value"),
+        (TOP_K, "top_k"),
+        (DISTANCE_TYPE, "distance_type"),
+        (OPTIONS, "options"),
     ] {
-        if !literal_or_parameter(&arguments[offset]) {
-            return Some(invalid_literal(name));
-        }
-        if matches!(offset, 6 | 8) && string(&concrete[offset]) == Some("") {
-            return Some(format!("{name} argument of VECTOR_SEARCH cannot be empty."));
+        call.check_literal_or_parameter(index, name)?;
+        if matches!(index, LEXICAL_VALUE | DISTANCE_TYPE) && call.string(index) == Some("") {
+            return Err(format!("{name} argument of VECTOR_SEARCH cannot be empty."));
         }
     }
-    if let Some(distance) = string(&concrete[8])
+    if let Some(distance) = call.string(DISTANCE_TYPE)
         && !["EUCLIDEAN", "COSINE", "DOT_PRODUCT"]
             .iter()
             .any(|supported| distance.eq_ignore_case(supported))
     {
-        return Some(format!(
+        return Err(format!(
             "distance_type argument of VECTOR_SEARCH should be one of: EUCLIDEAN, COSINE, \
              DOT_PRODUCT. Got {distance}."
         ));
     }
-    if let Some(options) = string(&concrete[9])
-        && let Some(reason) = options_error(options)
-    {
-        return Some(reason);
+    if let Some(options) = call.string(OPTIONS) {
+        check_options(options)?;
     }
-    let query_column = string(&concrete[3]);
-    if let Some(query) = query {
-        if let Some(name) = query_column {
+
+    let query = call.query_columns();
+    let query_error = match (query, call.string(QUERY_COLUMN), searched) {
+        (Some(query), Some(name), _) => {
             if name.contains('.') {
-                return Some(
+                return Err(
                     "Nested query_column_to_search argument of VECTOR_SEARCH is not supported."
                         .into(),
                 );
             }
-            let Some(column) = query
-                .iter()
-                .find(|column| column.name().eq_ignore_case(name))
-            else {
-                return Some(format!(
-                    "{name} should exist in 3rd argument of VECTOR_SEARCH."
-                ));
-            };
-            if !query_input_type(column.ty(), generated_embedding) {
-                if generated_embedding {
-                    return None;
-                }
-                return Some(format!(
+            let column = column_named(query, name)
+                .ok_or_else(|| format!("{name} should exist in 3rd argument of VECTOR_SEARCH."))?;
+            (!is_query_input(column.ty(), generated)).then(|| {
+                format!(
                     "query_column_to_search argument of VECTOR_SEARCH: {name} should be of type \
                      ARRAY<FLOAT64>."
-                ));
-            }
-        } else if let Some(name) = column_name
-            && !query.iter().any(|column| {
-                column.name().eq_ignore_case(name)
-                    && query_input_type(column.ty(), generated_embedding)
+                )
             })
-            && query
-                .iter()
-                .filter(|column| query_input_type(column.ty(), generated_embedding))
-                .count()
-                != 1
+        }
+        (Some(query), None, Some(name))
+            if !has_default_query_column(query, searched, generated) =>
         {
-            if generated_embedding {
-                return None;
-            }
-            return Some(format!(
+            Some(format!(
                 "One and only one column of ARRAY<FLOAT64> type should exist in 3rd argument of \
                  VECTOR_SEARCH when query_column_to_search is not specified and no ARRAY<FLOAT64> \
                  column with the same name as {name} exists in the 3rd argument."
-            ));
+            ))
         }
+        _ => None,
+    };
+    // `check` reports a query that a generated embedding cannot take.
+    match query_error {
+        Some(_) if generated => return Ok(()),
+        Some(error) => return Err(error),
+        None => {}
     }
-    let query_value = specified(&concrete[4]);
-    if query.is_some() && query_value {
-        return Some(
+
+    let has_query_value = call.is_specified(QUERY_VALUE);
+    if query.is_some() && has_query_value {
+        return Err(
             "Exactly one of query_value and query data subquery should be specified.".into(),
         );
     }
-    if query.is_none() && !query_value {
-        return Some(
+    if query.is_none() && !has_query_value {
+        return Err(
             "One of the query data subquery or query_value of VECTOR_SEARCH must be specified."
                 .into(),
         );
     }
-    if query_value {
-        if specified(&concrete[3]) {
-            return Some(
+    if has_query_value {
+        if call.is_specified(QUERY_COLUMN) {
+            return Err(
                 "query_column_to_search is not allowed when query_value is specified.".into(),
             );
         }
-        if let r::ConcreteTvfArgument::Scalar { ty, .. } = &concrete[4]
-            && !query_input_type(ty, generated_embedding)
+        if call
+            .expr(QUERY_VALUE)
+            .is_some_and(|value| !is_query_input(value.ty(), generated))
         {
-            if generated_embedding {
-                return None;
+            if generated {
+                return Ok(());
             }
-            return Some("query_value must be of type ARRAY<FLOAT64>".into());
+            return Err("query_value must be of type ARRAY<FLOAT64>".into());
         }
     }
-    let lexical_columns = specified(&concrete[5]);
-    let lexical_value = specified(&concrete[6]);
-    if lexical_columns && !query_value {
-        return Some(
-            "lexical_search_columns is not supported when query_value is not specified.".into(),
-        );
-    }
-    if lexical_value && !query_value {
-        return Some(
-            "lexical_search_query_value is not supported when query_value is not specified.".into(),
-        );
-    }
-    if lexical_columns && !lexical_value {
-        return Some(
+    let error = match (
+        has_query_value,
+        call.is_specified(LEXICAL_COLUMNS),
+        call.is_specified(LEXICAL_VALUE),
+    ) {
+        (false, true, _) => {
+            "lexical_search_columns is not supported when query_value is not specified."
+        }
+        (false, false, true) => {
+            "lexical_search_query_value is not supported when query_value is not specified."
+        }
+        (true, true, false) => {
             "lexical_search_query_value is required when both query_value and \
              lexical_search_columns are specified."
-                .into(),
-        );
-    }
-    if lexical_value && !lexical_columns {
-        return Some(
+        }
+        (true, false, true) => {
             "lexical_search_columns is required when lexical_search_query_value is specified."
-                .into(),
-        );
-    }
-    None
+        }
+        (_, false, false) | (true, true, true) => return Ok(()),
+    };
+    Err(error.into())
 }
 
-fn invalid_literal(name: &str) -> String {
-    format!(
-        "Invalid {name} argument of VECTOR_SEARCH, should be a literal value or query parameter"
-    )
-}
-
-fn lexical_columns_error(
-    argument: &r::TvfArgument,
-    concrete: &r::ConcreteTvfArgument,
+fn check_lexical_columns(
+    call: &BuiltinCall<'_>,
     base: &[Column],
-) -> Option<String> {
-    if !literal_or_parameter(argument) {
-        return Some(invalid_literal("lexical_search_columns"));
-    }
-    let Some(r::Value::Array(columns)) = literal(concrete) else {
-        return None;
+) -> std::result::Result<(), String> {
+    call.check_literal_or_parameter(LEXICAL_COLUMNS, "lexical_search_columns")?;
+    let Some(r::Value::Array(columns)) = call.literal(LEXICAL_COLUMNS) else {
+        return Ok(());
     };
     if columns.is_empty() {
-        return Some("Argument lexical_search_columns in VECTOR_SEARCH cannot be empty.".into());
+        return Err("Argument lexical_search_columns in VECTOR_SEARCH cannot be empty.".into());
     }
     for name in columns {
         let r::Value::String(name) = name else {
-            return None;
+            return Ok(());
         };
         if name.contains('.') {
-            return Some(
+            return Err(
                 "Nested columns are not supported in lexical_search_columns argument of \
                  VECTOR_SEARCH."
                     .into(),
             );
         }
-        let Some(column) = base
-            .iter()
-            .find(|column| column.name().eq_ignore_case(name))
-        else {
-            return Some(
-                "Columns provided in lexical_search_columns should exist in the 1st argument of \
-                 VECTOR_SEARCH."
-                    .into(),
-            );
-        };
-        if column.ty() != &Type::String {
-            return Some(format!(
+        let column = column_named(base, name).ok_or(
+            "Columns provided in lexical_search_columns should exist in the 1st argument of \
+             VECTOR_SEARCH.",
+        )?;
+        if *column.ty() != Type::String {
+            return Err(format!(
                 "Columns in lexical_search_columns of VECTOR_SEARCH should be of type STRING but \
                  '{name}' is of type {}.",
                 column.ty()
             ));
         }
     }
-    None
+    Ok(())
 }
 
-fn base_query_error(mut scan: &r::Scan) -> Option<String> {
+fn renamed_base_column(name: &str) -> String {
+    format!("Column names in the 1st argument query for VECTOR_SEARCH cannot be renamed: {name}")
+}
+
+fn check_base_query(mut scan: &r::Scan) -> std::result::Result<(), String> {
+    const UNSUPPORTED_PATTERN: &str =
+        "Unsupported query pattern in the 1st argument query for VECTOR_SEARCH.";
     let mut has_project = false;
     loop {
-        match scan {
-            r::Scan::Table(_) => return None,
+        scan = match scan {
+            r::Scan::Table(_) => return Ok(()),
+            r::Scan::Project(_) if has_project => return Err(UNSUPPORTED_PATTERN.into()),
             r::Scan::Project(project) => {
-                if std::mem::replace(&mut has_project, true) {
-                    return Some(
-                        "Unsupported query pattern in the 1st argument query for VECTOR_SEARCH."
-                            .into(),
-                    );
-                }
+                has_project = true;
                 for computed in &project.exprs {
                     match &computed.expr {
                         r::Expr::ColumnRef { column, .. } => {
                             if computed.column.name != column.name {
-                                return Some(format!(
-                                    "Column names in the 1st argument query for VECTOR_SEARCH \
-                                     cannot be renamed: {}",
-                                    computed.column.name
-                                ));
+                                return Err(renamed_base_column(&computed.column.name));
                             }
                         }
                         _ => {
-                            return Some(
+                            return Err(
                                 "Columns with functions or nested field expressions are not \
                                  allowed in the 1st argument query for VECTOR_SEARCH."
                                     .into(),
@@ -555,70 +477,51 @@ fn base_query_error(mut scan: &r::Scan) -> Option<String> {
                         }
                     }
                 }
-                scan = &project.input;
+                &project.input
             }
-            r::Scan::Filter(filter) => scan = &filter.input,
-            r::Scan::Join(_) => {
-                return Some(
-                    "Unsupported query pattern in the 1st argument query for VECTOR_SEARCH.".into(),
-                );
-            }
+            r::Scan::Filter(filter) => &filter.input,
+            r::Scan::Join(_) => return Err(UNSUPPORTED_PATTERN.into()),
             _ => {
-                return Some(
+                return Err(
                     "Only SELECT expressions and WHERE clauses are allowed in the 1st argument \
                      query for VECTOR_SEARCH."
                         .into(),
                 );
             }
-        }
+        };
     }
 }
 
-fn options_error(options: &str) -> Option<String> {
+fn check_options(options: &str) -> std::result::Result<(), String> {
     if options.is_empty() {
-        return Some("options argument of VECTOR_SEARCH cannot be empty.".into());
+        return Err("options argument of VECTOR_SEARCH cannot be empty.".into());
     }
     let malformed = || format!("Malformated options: {options}");
-    let Ok(fields) = crate::encoding::json::object_fields(options) else {
-        return Some(malformed());
-    };
     let mut brute_force = false;
     let mut fraction = None;
-    for (name, value) in fields {
-        match name.as_str() {
-            "use_brute_force" | "useBruteForce" => match value.as_str() {
-                "true" => brute_force = true,
-                "false" | "null" => {}
-                _ => return Some(malformed()),
-            },
-            "fraction_lists_to_search" | "fractionListsToSearch" => {
-                if value != "null" {
-                    let number = value
-                        .strip_prefix('"')
-                        .and_then(|value| value.strip_suffix('"'))
-                        .unwrap_or(&value);
-                    let Ok(number) = number.parse::<f64>() else {
-                        return Some(malformed());
-                    };
-                    fraction = Some(number);
-                }
+    for (name, value) in crate::encoding::json::object_fields(options).map_err(|_| malformed())? {
+        match (name.as_str(), value.as_str()) {
+            ("use_brute_force" | "useBruteForce", "true") => brute_force = true,
+            ("use_brute_force" | "useBruteForce", "false" | "null")
+            | ("fraction_lists_to_search" | "fractionListsToSearch", "null") => {}
+            ("fraction_lists_to_search" | "fractionListsToSearch", value) => {
+                let number = value
+                    .strip_prefix('"')
+                    .and_then(|value| value.strip_suffix('"'))
+                    .unwrap_or(value);
+                fraction = Some(number.parse::<f64>().map_err(|_| malformed())?);
             }
-            _ => return Some(malformed()),
+            _ => return Err(malformed()),
         }
     }
-    if let Some(fraction) = fraction {
-        if brute_force {
-            return Some(
-                "fraction_lists_to_search should not be specified when use_brute_force is set."
-                    .into(),
-            );
-        }
-        if fraction <= 0.0 || fraction > 1.0 {
-            return Some(format!(
-                "fraction_lists_to_search in options of VECTOR_SEARCH should be in the range of \
-                 (0, 1]. Got {fraction}."
-            ));
-        }
+    match fraction {
+        Some(_) if brute_force => Err(
+            "fraction_lists_to_search should not be specified when use_brute_force is set.".into(),
+        ),
+        Some(fraction) if fraction <= 0.0 || fraction > 1.0 => Err(format!(
+            "fraction_lists_to_search in options of VECTOR_SEARCH should be in the range of \
+             (0, 1]. Got {fraction}."
+        )),
+        _ => Ok(()),
     }
-    None
 }

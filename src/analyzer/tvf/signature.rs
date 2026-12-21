@@ -238,26 +238,29 @@ fn input_argument_types_text(
     listed.join(", ")
 }
 
-pub(super) struct WrittenCall<'a> {
+/// A call being matched to the signatures of its function.
+pub(super) struct Call<'a> {
     pub(super) tvf: &'a ast::Tvf,
-    pub(super) path: &'a [&'a str],
     pub(super) sql_name: &'a str,
+    /// Whether the catalog provides the function, whose calls leave trailing omitted arguments out.
+    pub(super) is_catalog_function: bool,
+    pub(super) argument_names: &'a [Option<WrittenName<'a>>],
+    /// The slot that the input table of a pipe `CALL` fills.
     pub(super) implicit_index: Option<usize>,
-    pub(super) written: &'a [Option<WrittenName<'a>>],
 }
 
 pub(super) fn tvf_signature_error(
-    call: &WrittenCall<'_>,
+    call: &Call<'_>,
     signatures: &[TableValuedFunctionSignature],
     mismatches: &[SignatureMismatch],
     resolutions: &[&TvfArgumentResolution],
 ) -> Error {
-    let WrittenCall {
+    let Call {
         tvf,
-        path,
         sql_name,
+        argument_names,
         implicit_index,
-        written,
+        ..
     } = *call;
     let ([signature], [mismatch]) = (signatures, mismatches) else {
         return Error::no_matching_signature(
@@ -286,9 +289,9 @@ pub(super) fn tvf_signature_error(
         }
         SignatureMismatch::Argument { index, reason } => {
             let named = r::BuiltinTableValuedFunction::lookup(sql_name).is_none()
-                && tvf_argument_slots(&signature.arguments, written, implicit_index)
+                && tvf_argument_slots(&signature.arguments, argument_names, implicit_index)
                     .iter()
-                    .zip(written)
+                    .zip(argument_names)
                     .any(|(slot, entry)| slot == index && entry.is_some());
             let name = named
                 .then(|| signature.arguments[*index].name.as_deref())
@@ -297,7 +300,10 @@ pub(super) fn tvf_signature_error(
         }
         SignatureMismatch::Signature(reason) => reason.clone(),
     };
-    let mut message = format!("No matching signature for {}", path.join("."));
+    let mut message = format!(
+        "No matching signature for {}",
+        crate::analyzer::name_strs(&tvf.name).join(".")
+    );
     if resolutions.is_empty() {
         message.push_str(" with no arguments");
     } else {
