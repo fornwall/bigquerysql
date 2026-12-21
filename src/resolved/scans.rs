@@ -445,14 +445,6 @@ tree_types! {
     }
 }
 
-#[derive(Debug)]
-pub(crate) enum ColumnLists<'a> {
-    Absent,
-    Plain(&'a mut Vec<ResolvedColumn>),
-    Shared(&'a mut SharedColumns),
-    Indexed(&'a mut Vec<ResolvedColumn>, &'a mut Vec<usize>),
-}
-
 labelled_enum! {
     /// The unit of a `TABLESAMPLE` size.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]

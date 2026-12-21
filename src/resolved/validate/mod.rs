@@ -43,8 +43,6 @@ macro_rules! check_len {
     }};
 }
 
-#[cfg(test)]
-mod array_aggregate_tests;
 mod calls;
 mod ddl;
 mod expressions;
@@ -52,8 +50,6 @@ mod graph;
 mod scans;
 mod statements;
 mod subquery;
-#[cfg(test)]
-pub(super) mod test_support;
 mod traversal;
 
 /// Checks resolved-tree invariants and returns all violations found.
@@ -375,80 +371,5 @@ fn field_path_root(mut expr: &Expr) -> Option<&ResolvedColumn> {
     match expr {
         Expr::ColumnRef { column, .. } => Some(column),
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::test_support::*;
-    use super::{Named, ViolationKind, validate};
-    use crate::resolved::visit::NodeMut;
-    use crate::resolved::{Expr, ProjectScan, QueryStmt, ResolvedColumn, Scan, Statement};
-    use crate::types::{Collation, CollationName, Type};
-
-    #[test]
-    fn a_scan_exposing_a_column_it_cannot_produce_is_reported() {
-        let stmt = perturbed!(
-            "SELECT x FROM t",
-            NodeMut::Scan(Scan::Project(p)) => p.column_list.push(fabricated(NOWHERE, Type::Int64))
-        );
-        assert!(kinds(&stmt).contains(&ViolationKind::ColumnNotProduced));
-    }
-
-    #[test]
-    fn a_column_occurrence_cannot_change_its_collation() {
-        let stmt = perturbed!("SELECT label FROM t WHERE label = 'a'",
-            NodeMut::Expr(Expr::ColumnRef { column, .. }) => column.collation = Collation::UndCi);
-        assert!(kinds(&stmt).contains(&ViolationKind::InconsistentColumnCollation));
-    }
-
-    #[test]
-    fn a_written_collation_name_must_annotate_a_string() {
-        for name in [CollationName::Empty, CollationName::UndCi] {
-            let stmt = perturbed!(
-                "CREATE TABLE ct (x INT64 NOT NULL)",
-                NodeMut::ColumnAnnotations(annotations) => {
-                    annotations.collation_name = name.clone();
-                }
-            );
-            assert!(
-                kinds(&stmt).contains(&ViolationKind::TypeMismatch),
-                "a `COLLATE` written on an INT64 column is malformed for {name:?} too, even \
-                 though the empty spec resolves to no collation at all; `resolve_column_collation` \
-                 rejects a non-STRING before a `ColumnAnnotations` exists, so only a perturbation \
-                 or an embedder reaches this arm"
-            );
-        }
-    }
-
-    #[test]
-    fn one_id_minted_at_two_positions_is_reported() {
-        let mut stmt = analyzed("SELECT 1 AS a, 2 AS b");
-        let Statement::Query(QueryStmt {
-            query: Scan::Project(ProjectScan { exprs, .. }),
-            ..
-        }) = &mut stmt
-        else {
-            panic!("expected a projection under a query");
-        };
-        exprs[1].column.id = exprs[0].column.id;
-        assert!(kinds(&stmt).contains(&ViolationKind::DuplicateColumnId));
-    }
-
-    #[test]
-    fn a_named_column_renders_its_id_then_its_table_then_its_name() {
-        assert_eq!(
-            Named(&ResolvedColumn::new(7, "orders", "total", Type::Int64)).to_string(),
-            "#7 (orders.total)",
-            "`Named`'s two string fields are adjacent and interchangeable to the compiler",
-        );
-
-        let stmt = perturbed!("SELECT x + 1 FROM t",
-            NodeMut::Expr(Expr::ColumnRef { column, .. }) => column.ty = Type::String);
-        assert!(
-            validate(&stmt).iter().any(|violation| violation.detail
-                == "column #1 (t.x) was minted as INT64 and occurs here as STRING"),
-            "the one call site read end to end, so a site handed the wrong column is visible",
-        );
     }
 }

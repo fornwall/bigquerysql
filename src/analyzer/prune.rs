@@ -54,19 +54,32 @@ fn grouping_set_repeats_group_by_keys(node: Node<'_>) -> bool {
 }
 
 fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet, shared_columns: &mut r::ColumnPruner) {
-    if let r::Scan::Pivot(pivot) = scan {
-        pivot
-            .pivot_column_list
-            .retain(|column| referenced.contains(&column.column.id));
-    }
-    match scan.column_lists_mut() {
-        r::ColumnLists::Absent => {}
-        r::ColumnLists::Shared(columns) => {
-            shared_columns.retain(columns, |c| referenced.contains(&c.id));
+    match scan {
+        r::Scan::Table(scan) => {
+            prune_indexed(
+                &mut scan.column_list,
+                &mut scan.column_index_list,
+                referenced,
+            );
         }
-        r::ColumnLists::Plain(columns) => columns.retain(|c| referenced.contains(&c.id)),
-        r::ColumnLists::Indexed(columns, indexes) => {
-            prune_indexed(columns, indexes, referenced);
+        r::Scan::Tvf(scan) => {
+            prune_indexed(
+                &mut scan.column_list,
+                &mut scan.column_index_list,
+                referenced,
+            );
+        }
+        r::Scan::Join(scan) => {
+            shared_columns.retain(&mut scan.column_list, |c| referenced.contains(&c.id));
+        }
+        _ => {
+            if let r::Scan::Pivot(pivot) = scan {
+                let pivoted = &mut pivot.pivot_column_list;
+                pivoted.retain(|pivoted| referenced.contains(&pivoted.column.id));
+            }
+            if let Some(columns) = scan.column_list_mut() {
+                columns.retain(|c| referenced.contains(&c.id));
+            }
         }
     }
 }
