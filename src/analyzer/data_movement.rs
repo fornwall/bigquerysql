@@ -4,14 +4,11 @@ use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::data_movement::{
-    EXPORT_DATA_URI, EXPORT_METADATA_READS_ICEBERG_ONLY, LOAD_DATA_CREATES_NO_ICEBERG_TABLE,
-    LOAD_DATA_TEMP_TABLE_NEEDS_A_SESSION, LOAD_DATA_URIS, LOAD_DATA_URIS_ARE_MISSING, Movement,
-    missing_export_data_option, names_an_iceberg_table_option,
-};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result};
 use crate::resolved as r;
+
+const ICEBERG_TABLE_OPTIONS: [&str; 3] = ["file_format", "storage_uri", "table_format"];
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
 
@@ -29,15 +26,18 @@ impl Analyzer<'_> {
         let entries = option_entries(stmt.options.as_ref());
         for entry in entries
             .iter()
-            .filter(|entry| entry.name.name.eq_ignore_case(EXPORT_DATA_URI))
+            .filter(|entry| entry.name.name.eq_ignore_case("uri"))
         {
             self.resolve_request_option(entry, OptionTarget::ExportData)?;
         }
-        reject_connection(Movement::ExportData, stmt.with_connection.as_ref())?;
-        if !sets_option(entries, EXPORT_DATA_URI) {
+        reject_connection(
+            stmt.with_connection.as_ref(),
+            "EXPORT DATA doesn't support using a Connection for the current storage",
+        )?;
+        if !sets_option(entries, "uri") {
             return Err(Error::product_restriction(
                 None,
-                missing_export_data_option(EXPORT_DATA_URI),
+                "Option 'uri' is missing or empty.",
             ));
         }
 
@@ -67,7 +67,10 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entries = option_entries(stmt.options.as_ref());
         reject_unpositioned_option_names(OptionTarget::ExportModel, entries)?;
-        reject_connection(Movement::ExportModel, stmt.with_connection.as_ref())?;
+        reject_connection(
+            stmt.with_connection.as_ref(),
+            "EXPORT MODEL statement does not support WITH CONNECTION clause.",
+        )?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::ExportModel))?;
         self.find_model(&stmt.name)?;
@@ -82,11 +85,14 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::ExportMetadataStatement,
     ) -> Result<r::Statement> {
-        reject_connection(Movement::ExportMetadata, stmt.with_connection.as_ref())?;
+        reject_connection(
+            stmt.with_connection.as_ref(),
+            "EXPORT METADATA statement does not support WITH CONNECTION clause.",
+        )?;
         self.scan_table(&stmt.name, None)?;
         Err(Error::product_restriction(
             None,
-            EXPORT_METADATA_READS_ICEBERG_ONLY,
+            "EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg",
         ))
     }
 
@@ -94,34 +100,40 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::AuxLoadDataStatement,
     ) -> Result<r::Statement> {
-        reject_connection(Movement::LoadData, stmt.with_connection.as_ref())?;
         let from_files = &stmt.from_files.options.entries;
         reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
         let from_files_option_list = from_files
             .iter()
             .map(|entry| self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles))
             .collect::<Result<Vec<_>>>()?;
-        if option_entries(stmt.options.as_ref())
+        let options = option_entries(stmt.options.as_ref());
+        if ICEBERG_TABLE_OPTIONS
             .iter()
-            .any(|entry| names_an_iceberg_table_option(&entry.name.name))
+            .any(|name| sets_option(options, name))
         {
             return Err(Error::product_restriction(
                 None,
-                LOAD_DATA_CREATES_NO_ICEBERG_TABLE,
+                "Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.",
             ));
         }
         if stmt.is_temp_table {
             return Err(match self.analyze_options.temporary_table_holder() {
                 crate::TemporaryTableHolder::None => {
-                    Error::product_restriction(None, LOAD_DATA_TEMP_TABLE_NEEDS_A_SESSION)
+                    Error::product_restriction(
+                        None,
+                        "Use of LOAD DATA statement with TEMP TABLE requires a script or session",
+                    )
                 }
                 crate::TemporaryTableHolder::ScriptOrSession => {
                     Error::unsupported("resolving LOAD DATA INTO TEMP TABLE in a script or session")
                 }
             });
         }
-        if !sets_option(from_files, LOAD_DATA_URIS) {
-            return Err(Error::product_restriction(None, LOAD_DATA_URIS_ARE_MISSING));
+        if !sets_option(from_files, "uris") {
+            return Err(Error::product_restriction(
+                None,
+                "required option uris missing",
+            ));
         }
         reject_unsupported_load_data_clause(stmt)?;
 
@@ -163,32 +175,48 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_connection(movement: Movement, clause: Option<&ast::WithConnectionClause>) -> Result<()> {
-    match (clause, movement.connection_rejection()) {
-        (Some(_), Some(message)) => Err(Error::product_restriction(None, message)),
-        _ => Ok(()),
+fn reject_connection(
+    clause: Option<&ast::WithConnectionClause>,
+    message: &'static str,
+) -> Result<()> {
+    match clause {
+        Some(_) => Err(Error::product_restriction(None, message)),
+        None => Ok(()),
     }
 }
 
 fn reject_unsupported_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
     if let Some(partitions) = &stmt.partitions {
         return Err(Error::unsupported(format!(
-            "the {} clause of {} (BigQuery accepts it, but whether its filter may name only \
+            "the {} clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only \
              the destination's columns, as in GoogleSQL, is not known)",
             if partitions.is_overwrite {
                 "OVERWRITE PARTITIONS"
             } else {
                 "PARTITIONS"
-            },
-            Movement::LoadData.written()
+            }
         )));
     }
     if stmt.with_partition_columns.is_some() {
-        return Err(Error::unsupported(format!(
-            "the WITH PARTITION COLUMNS clause of {} (GoogleSQL shares it with CREATE EXTERNAL \
-             TABLE, and BigQuery's response to it on a LOAD DATA is not known)",
-            Movement::LoadData.written()
-        )));
+        return Err(Error::unsupported(
+            "the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE \
+             EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)",
+        ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_data_declares_the_iceberg_table_options_it_rejects() {
+        for name in ICEBERG_TABLE_OPTIONS {
+            assert!(
+                crate::bigquery::ddl_option::lookup(OptionTarget::LoadDataTable, name).is_some(),
+                "{name} keeps its own type-mismatch message"
+            );
+        }
+    }
 }

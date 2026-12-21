@@ -9,6 +9,7 @@ mod collation;
 mod column_default;
 mod column_walk;
 mod composite_grouping;
+mod connection_and_schema;
 mod constraints;
 mod dml;
 mod dml_subquery;
@@ -26,7 +27,6 @@ mod liveness;
 mod materialized_view;
 mod measure_rewriter;
 mod multilevel;
-mod namespace;
 mod null_order;
 mod option_values;
 mod partition_by;
@@ -107,9 +107,9 @@ pub(crate) fn validate(
     hints::statement_hint_on_a_ddl_job(stmt)?;
     body_variable::variable_in_a_stored_body(stmt)?;
     entity::generic_statement(stmt)?;
-    namespace::rejected_statement(stmt)?;
+    connection_and_schema::unsupported_modifier(stmt)?;
     option_values::connection_and_schema_option_values(stmt)?;
-    namespace::undrop_snapshot(stmt)?;
+    connection_and_schema::undrop_snapshot(stmt)?;
     let contents = Contents::of(stmt);
     // an option's value can hold a WITH of its own
     if contents.with || contents.option_or_hint {
@@ -136,8 +136,8 @@ pub(crate) fn validate(
     alter::alter_object_mixed_actions(stmt)?;
     option_values::alter_schema_options(stmt)?;
     alter::alter_object_set_options_order(stmt)?;
-    namespace::unplaceable_connection_name(stmt)?;
-    namespace::required_option(stmt)?;
+    connection_and_schema::connection_name(stmt)?;
+    connection_and_schema::required_option(stmt)?;
     cluster_by::cluster_by_unsupported_shapes(stmt)?;
     constraints::key_constraints(stmt)?;
     let mut values = option_values::OptionValueChecker::new(context.request_catalog);

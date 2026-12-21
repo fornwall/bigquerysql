@@ -1,4 +1,4 @@
-pub(crate) mod data_movement;
+pub(crate) mod dataset_name;
 pub(crate) mod dcl;
 pub(crate) mod ddl_option;
 pub(crate) mod ddl_pseudo_column;
@@ -8,7 +8,6 @@ pub(crate) mod field_name;
 pub(crate) mod index;
 pub(crate) mod materialized_view_sources;
 pub(crate) mod model;
-pub(crate) mod namespace;
 pub(crate) mod option_setting;
 pub(crate) mod post_resolver;
 pub(crate) mod privacy_option;

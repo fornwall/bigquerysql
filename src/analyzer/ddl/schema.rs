@@ -1,11 +1,8 @@
 use super::{create_mode, create_scope, identifier_vector, resolve_default_collation};
 use crate::analyzer::Analyzer;
 use crate::ast;
+use crate::bigquery::dataset_name::dataset_name_error;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::namespace::{
-    CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE, EXTERNAL_SCHEMA_REJECTS_OR_REPLACE, Namespace,
-    dataset_namespace_rejection,
-};
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -44,7 +41,7 @@ impl Analyzer<'_> {
         if stmt.is_or_replace && stmt.is_if_not_exists {
             return Err(Error::invalid_clause(
                 Some(stmt.span),
-                CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE,
+                "OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION.",
             ));
         }
         let create_mode = create_mode(
@@ -53,10 +50,8 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             "CREATE CONNECTION",
         )?;
-        let option_list = self.resolve_options_list(
-            stmt.options.as_ref(),
-            Some(Namespace::CreateConnection.option_target()),
-        )?;
+        let option_list =
+            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::Connection))?;
         Ok(r::Statement::CreateConnection(r::CreateConnectionStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
@@ -72,19 +67,17 @@ impl Analyzer<'_> {
         if stmt.is_or_replace {
             return Err(Error::invalid_clause(
                 Some(stmt.span),
-                EXTERNAL_SCHEMA_REJECTS_OR_REPLACE,
+                "OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA.",
             ));
         }
-        let statement = Namespace::CreateExternalSchema.written();
+        let statement = "CREATE EXTERNAL SCHEMA";
         let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, statement)?;
         let create_scope = create_scope(stmt.span, stmt.scope, statement)?;
         let name_path = identifier_vector(&stmt.name);
-        reject_unplaceable_dataset_namespace(&name_path)?;
+        check_dataset_name(&name_path)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
-        let option_list = self.resolve_options_list(
-            Some(&stmt.options),
-            Some(Namespace::CreateExternalSchema.option_target()),
-        )?;
+        let option_list =
+            self.resolve_options_list(Some(&stmt.options), Some(OptionTarget::ExternalSchema))?;
         Ok(r::Statement::CreateExternalSchema(
             r::CreateExternalSchemaStmt {
                 hint_list: Vec::new(),
@@ -102,16 +95,14 @@ impl Analyzer<'_> {
         stmt: &ast::UndropStatement,
     ) -> Result<r::Statement> {
         let name_path = identifier_vector(&stmt.name);
-        reject_unplaceable_dataset_namespace(&name_path)?;
+        check_dataset_name(&name_path)?;
         let for_system_time_expr = stmt
             .for_system_time
             .as_ref()
             .map(|clause| self.resolve_undrop_for_system_time(clause))
             .transpose()?;
-        let option_list = self.resolve_options_list(
-            stmt.options.as_ref(),
-            Some(Namespace::UndropSchema.option_target()),
-        )?;
+        let option_list =
+            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::UndropSchema))?;
         Ok(r::Statement::Undrop(r::UndropStmt {
             hint_list: Vec::new(),
             schema_object_kind: ast::SchemaObjectKind::Schema.name().to_string(),
@@ -123,10 +114,8 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn reject_unplaceable_dataset_namespace(
-    name_path: &[String],
-) -> Result<()> {
-    match dataset_namespace_rejection(name_path) {
+pub(in crate::analyzer) fn check_dataset_name(name_path: &[String]) -> Result<()> {
+    match dataset_name_error(name_path) {
         Some(message) => Err(Error::product_restriction(None, message)),
         None => Ok(()),
     }

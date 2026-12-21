@@ -7,11 +7,11 @@ pub(super) mod function;
 mod index;
 mod keys;
 mod model;
-pub(super) mod namespace;
 mod partitioning;
 pub(super) mod property_graph;
 mod query_output;
 mod row_access_policy;
+pub(super) mod schema;
 mod view;
 
 pub(super) use columns::{

@@ -38,7 +38,7 @@ impl Analyzer<'_> {
             ));
         }
         if stmt.object_kind == ast::SchemaObjectKind::ExternalSchema {
-            super::namespace::reject_unplaceable_dataset_namespace(&identifier_vector(&stmt.name))?;
+            super::schema::check_dataset_name(&identifier_vector(&stmt.name))?;
         }
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),

@@ -89,7 +89,7 @@ impl Analyzer<'_> {
         }
         let name_path = identifier_vector(&stmt.name);
         if object == r::AlterObject::ExternalSchema {
-            super::ddl::namespace::reject_unplaceable_dataset_namespace(&name_path)?;
+            super::ddl::schema::check_dataset_name(&name_path)?;
         }
 
         let actions = &stmt.actions.actions;
