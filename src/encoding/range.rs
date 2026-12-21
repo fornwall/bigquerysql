@@ -1,6 +1,6 @@
 //! `RANGE` values: their endpoints, text and JSON forms, and parser.
 
-use super::temporal;
+use super::{temporal, trim_ascii_space};
 use crate::ascii::EqIgnoreCase as _;
 use std::cmp::Ordering;
 use std::fmt;
@@ -23,6 +23,20 @@ impl RangeElement {
             RangeElement::Date => "DATE",
             RangeElement::Datetime => "DATETIME",
             RangeElement::Timestamp => "TIMESTAMP",
+        }
+    }
+
+    /// An endpoint's date, and time after `separator`, in UTC.
+    fn civil_text(self, value: i128, separator: char) -> String {
+        match self {
+            RangeElement::Date => temporal::render_date(
+                i32::try_from(value).expect("a DATE endpoint is inside the DATE domain"),
+            ),
+            RangeElement::Datetime => {
+                let (days, nanos) = temporal::civil_nanos_parts(value);
+                temporal::render_datetime(days, nanos, separator)
+            }
+            RangeElement::Timestamp => temporal::render_civil_picos(value, separator),
         }
     }
 
@@ -70,10 +84,17 @@ impl RangeValue {
     /// `UNBOUNDED` for open endpoints and `TIMESTAMP` endpoints printed at the
     /// UTC offsets given in seconds.
     pub fn sql_text(&self, start_offset_seconds: i32, end_offset_seconds: i32) -> String {
+        let text = |endpoint, offset_seconds| match (self.element, endpoint) {
+            (_, None) => UNBOUNDED.to_string(),
+            (RangeElement::Timestamp, Some(picos)) => {
+                temporal::render_timestamp(picos, offset_seconds)
+            }
+            (element, Some(value)) => element.civil_text(value, ' '),
+        };
         format!(
             "[{}, {})",
-            self.endpoint_sql(self.start, start_offset_seconds),
-            self.endpoint_sql(self.end, end_offset_seconds)
+            text(self.start, start_offset_seconds),
+            text(self.end, end_offset_seconds)
         )
     }
 
@@ -91,56 +112,26 @@ impl RangeValue {
     /// ISO 8601 endpoint strings (UTC with `Z` for `TIMESTAMP`) and `null`
     /// for unbounded ones.
     pub fn json_object(&self) -> String {
-        format!(
-            "{{\"start\":{},\"end\":{}}}",
-            self.endpoint_json(self.start),
-            self.endpoint_json(self.end)
-        )
+        let (start, end) = (self.json_endpoint(self.start), self.json_endpoint(self.end));
+        format!("{{\"start\":{start},\"end\":{end}}}")
     }
 
     /// [`json_object`](Self::json_object) with its members in key order, as a
     /// stored `JSON` value keeps them.
     pub fn json_object_sorted(&self) -> String {
-        format!(
-            "{{\"end\":{},\"start\":{}}}",
-            self.endpoint_json(self.end),
-            self.endpoint_json(self.start)
-        )
+        let (start, end) = (self.json_endpoint(self.start), self.json_endpoint(self.end));
+        format!("{{\"end\":{end},\"start\":{start}}}")
     }
 
-    fn endpoint_sql(&self, endpoint: Option<i128>, offset_seconds: i32) -> String {
-        let Some(value) = endpoint else {
-            return UNBOUNDED.to_string();
+    fn json_endpoint(&self, endpoint: Option<i128>) -> String {
+        let zone = match self.element {
+            RangeElement::Timestamp => "Z",
+            RangeElement::Date | RangeElement::Datetime => "",
         };
-        match self.element {
-            RangeElement::Date => temporal::render_date(date_of(value)),
-            RangeElement::Datetime => {
-                let (days, nanos) = temporal::civil_nanos_parts(value);
-                temporal::render_datetime(days, nanos, ' ')
-            }
-            RangeElement::Timestamp => temporal::render_timestamp(value, offset_seconds),
+        match endpoint {
+            Some(value) => format!("\"{}{zone}\"", self.element.civil_text(value, 'T')),
+            None => "null".to_string(),
         }
-    }
-
-    fn endpoint_json(&self, endpoint: Option<i128>) -> String {
-        let Some(value) = endpoint else {
-            return "null".to_string();
-        };
-        let mut civil = match self.element {
-            RangeElement::Date => temporal::render_date(date_of(value)),
-            RangeElement::Datetime => {
-                let (days, nanos) = temporal::civil_nanos_parts(value);
-                temporal::render_datetime(days, nanos, 'T')
-            }
-            RangeElement::Timestamp => {
-                let mut utc = temporal::render_civil_picos(value, 'T');
-                utc.push('Z');
-                utc
-            }
-        };
-        civil.insert(0, '"');
-        civil.push('"');
-        civil
     }
 }
 
@@ -180,10 +171,6 @@ pub fn from_stored_endpoints(
         start: widen(start),
         end: widen(end),
     }
-}
-
-fn date_of(value: i128) -> i32 {
-    i32::try_from(value).expect("a DATE endpoint is an epoch day inside the DATE domain")
 }
 
 impl PartialOrd for RangeValue {
@@ -248,13 +235,11 @@ pub fn parse(
     element: RangeElement,
     decode_timestamp: &mut dyn FnMut(&str) -> Decoded,
 ) -> Result<RangeValue, ParseFailure> {
-    let (start_text, end_text) = split(body)?;
-    let start = endpoint(start_text, element, decode_timestamp)?;
-    let end = endpoint(end_text, element, decode_timestamp)?;
+    let (start, end) = split(body)?;
     let value = RangeValue {
         element,
-        start,
-        end,
+        start: parse_endpoint(start, element, decode_timestamp)?,
+        end: parse_endpoint(end, element, decode_timestamp)?,
     };
     if !value.is_ordered() {
         return Err(ParseFailure::Invalid(UNORDERED.to_string()));
@@ -262,44 +247,32 @@ pub fn parse(
     Ok(value)
 }
 
-fn malformed(detail: String) -> ParseFailure {
-    ParseFailure::Invalid(format!("Failed to parse range: {detail}"))
-}
-
-const EXACTLY: &str = "range must be formatted exactly as [START, END)";
-
 fn split(body: &str) -> Result<(&str, &str), ParseFailure> {
-    let inner = body
-        .strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(')'))
-        .ok_or_else(|| malformed(format!("{EXACTLY} (found {body})")))?;
-    let divided = || {
-        malformed(format!(
-            "{EXACTLY} with two parts, START and END, divided with \", \""
+    let error = |detail: String| {
+        ParseFailure::Invalid(format!(
+            "Failed to parse range: range must be formatted exactly as [START, END) {detail}"
         ))
     };
-    let mut parts = inner.split(',');
-    let start = parts.next().expect("splitting always yields one part");
-    let after_comma = parts.next().ok_or_else(divided)?;
-    if parts.next().is_some() {
-        return Err(divided());
-    }
-    let end = after_comma.strip_prefix(' ').ok_or_else(divided)?;
-    if start != super::trim_ascii_space(start) {
-        return Err(malformed(format!(
-            "{EXACTLY} with START having no leading or trailing spaces, but found: \"{start}\""
-        )));
-    }
-    if end != super::trim_ascii_space(end) {
-        return Err(malformed(format!(
-            "{EXACTLY} with END having no leading or trailing spaces, but found: \
-             \"{after_comma}\""
-        )));
+    let not_two_parts = || error("with two parts, START and END, divided with \", \"".to_string());
+    let (start, after_comma) = body
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(')'))
+        .ok_or_else(|| error(format!("(found {body})")))?
+        .split_once(',')
+        .filter(|(_, rest)| !rest.contains(','))
+        .ok_or_else(not_two_parts)?;
+    let end = after_comma.strip_prefix(' ').ok_or_else(not_two_parts)?;
+    for (name, part, found) in [("START", start, start), ("END", end, after_comma)] {
+        if part != trim_ascii_space(part) {
+            return Err(error(format!(
+                "with {name} having no leading or trailing spaces, but found: \"{found}\""
+            )));
+        }
     }
     Ok((start, end))
 }
 
-fn endpoint(
+fn parse_endpoint(
     text: &str,
     element: RangeElement,
     decode_timestamp: &mut dyn FnMut(&str) -> Decoded,
@@ -339,20 +312,19 @@ mod tests {
         panic!("a DATE or DATETIME range decodes its own endpoints")
     }
 
+    fn read(body: &str, element: RangeElement) -> Result<RangeValue, String> {
+        parse(body, element, &mut no_timestamps).map_err(|failure| match failure {
+            ParseFailure::Invalid(message) => message,
+            ParseFailure::Undecidable(zone) => panic!("{body} asked for the zone {zone}"),
+        })
+    }
+
     fn rejection(body: &str, element: RangeElement) -> String {
-        match parse(body, element, &mut no_timestamps) {
-            Ok(value) => panic!("{body} resolved to {value:?}"),
-            Err(ParseFailure::Invalid(message)) => message,
-            Err(ParseFailure::Undecidable(zone)) => panic!("{body} asked for the zone {zone}"),
-        }
+        read(body, element).unwrap_err()
     }
 
     fn accepted(body: &str, element: RangeElement) -> RangeValue {
-        match parse(body, element, &mut no_timestamps) {
-            Ok(value) => value,
-            Err(ParseFailure::Invalid(message)) => panic!("{body}: {message}"),
-            Err(ParseFailure::Undecidable(zone)) => panic!("{body} asked for the zone {zone}"),
-        }
+        read(body, element).unwrap()
     }
 
     #[test]
@@ -394,12 +366,11 @@ mod tests {
             ("[2020-01-01, 2020-02-01\t)", "END", " 2020-02-01\t"),
         ];
         for (body, which, found) in cases {
-            let tail = format!(
-                "with {which} having no leading or trailing spaces, but found: \"{found}\""
-            );
             assert_eq!(
                 rejection(body, RangeElement::Date),
-                format!("{HEAD} {tail}"),
+                format!(
+                    "{HEAD} with {which} having no leading or trailing spaces, but found: \"{found}\""
+                ),
                 "{body}"
             );
         }
@@ -495,9 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn the_four_text_forms_round_trip_the_measured_spellings() {
-        let sorted = "the JSON document names its two members in sorted order, not in the order \
-                      the range declares them";
+    fn a_range_renders_as_sql_and_as_json() {
         let date = accepted("[2020-01-01, 2020-02-01)", RangeElement::Date);
         assert_eq!(date.sql_text(0, 0), "[2020-01-01, 2020-02-01)");
         assert_eq!(
@@ -511,7 +480,6 @@ mod tests {
         assert_eq!(
             date.json_object_sorted(),
             "{\"end\":\"2020-02-01\",\"start\":\"2020-01-01\"}",
-            "{sorted}"
         );
 
         let datetime = accepted(
@@ -529,9 +497,7 @@ mod tests {
         assert_eq!(
             datetime.json_object_sorted(),
             "{\"end\":null,\"start\":\"2020-01-01T12:34:56.789\"}",
-            "{sorted}"
         );
-        assert_ne!(datetime.json_object_sorted(), datetime.json_object());
 
         let unbounded = RangeValue {
             element: RangeElement::Date,
@@ -555,7 +521,7 @@ mod tests {
             RangeElement::Timestamp,
             &mut decode,
         )
-        .unwrap_or_else(|_| panic!("the decoder answered"));
+        .unwrap();
         assert_eq!(value.sql_text(0, 0), "[2020-01-01 00:00:00+00, UNBOUNDED)");
         assert_eq!(
             value.format_t(0, 0),
@@ -621,10 +587,7 @@ mod tests {
             inverted.json_object(),
             "{\"start\":\"2020-02-01\",\"end\":\"2020-01-01\"}"
         );
-        assert!(
-            inverted > date(Some(18_262), Some(18_322)),
-            "an inverted range orders lexicographically like any other"
-        );
+        assert!(inverted > date(Some(18_262), Some(18_322)));
 
         assert!(!date(Some(1), Some(1)).is_ordered());
         assert!(date(Some(1), Some(2)).is_ordered());

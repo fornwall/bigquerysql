@@ -38,6 +38,20 @@ fn split_sign(text: &str) -> (bool, &str) {
     }
 }
 
+/// Takes one of `chars` off the front of `text`.
+fn take_char<const N: usize>(text: &mut &str, chars: [char; N]) -> Option<()> {
+    *text = text.strip_prefix(chars)?;
+    Some(())
+}
+
+/// Takes up to `max` digits off the front of `text`.
+fn take_digits<'a>(text: &mut &'a str, max: usize) -> &'a str {
+    let digits = text.bytes().take(max).take_while(u8::is_ascii_digit);
+    let (digits, rest) = text.split_at(digits.count());
+    *text = rest;
+    digits
+}
+
 fn strip_hex_prefix(unsigned: &str) -> Option<&str> {
     unsigned
         .strip_prefix("0x")

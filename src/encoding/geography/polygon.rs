@@ -1,49 +1,40 @@
-use super::{Error, cross, dot, parse_coordinate, same_point, vector};
+use super::{Error, MAX_VERTICES, cross, dot, parse_vertices, trim_ascii_space, vector};
 
 pub(super) fn from_text(
     body: &str,
     oriented: bool,
     nested: bool,
 ) -> Result<Vec<Vec<[f64; 2]>>, Error> {
-    if body.bytes().filter(|byte| *byte == b',').count() >= 4096 {
+    if body.matches(',').count() >= MAX_VERTICES {
         return Err(Error::Unsupported);
     }
     let mut rings = Vec::new();
-    let mut remaining = super::super::trim_ascii_space(body);
+    let mut remaining = trim_ascii_space(body);
     loop {
         let ring = remaining.strip_prefix('(').ok_or(Error::Unsupported)?;
         let (coordinates, rest) = ring.split_once(')').ok_or(Error::Unsupported)?;
-        let mut vertices = coordinates
-            .split(',')
-            .map(parse_coordinate)
-            .collect::<Result<Vec<_>, _>>()?;
-        vertices.dedup_by(|a, b| same_point(*a, *b));
+        let mut vertices = parse_vertices(coordinates)?;
         if vertices.len() < 4 || vertices.first() != vertices.last() {
             return Err(Error::Unsupported);
         }
         vertices.pop();
         rings.push(vertices);
-        remaining = super::super::trim_ascii_space(rest);
+        remaining = trim_ascii_space(rest);
         if remaining.is_empty() {
             break;
         }
-        remaining =
-            super::super::trim_ascii_space(remaining.strip_prefix(',').ok_or(Error::Unsupported)?);
+        remaining = trim_ascii_space(remaining.strip_prefix(',').ok_or(Error::Unsupported)?);
     }
     normalize(&mut rings, oriented, nested)?;
     Ok(rings)
 }
 
 fn normalize(rings: &mut [Vec<[f64; 2]>], oriented: bool, nested: bool) -> Result<(), Error> {
-    let sum = rings[0]
-        .iter()
-        .map(|point| vector(*point))
-        .fold([0.0; 3], |mut sum, point| {
-            for i in 0..3 {
-                sum[i] += point[i];
-            }
-            sum
-        });
+    let mut sum = [0.0; 3];
+    for &point in &rings[0] {
+        let point = vector(point);
+        sum = std::array::from_fn(|axis| sum[axis] + point[axis]);
+    }
     let center = unit(sum)?;
     let axis = if center[0].abs() < center[1].abs() {
         [1.0, 0.0, 0.0]
@@ -61,21 +52,14 @@ fn normalize(rings: &mut [Vec<[f64; 2]>], oriented: bool, nested: bool) -> Resul
         return Err(Error::Unsupported);
     }
     let separation = 1e-12 / min_denominator.powi(2);
-    let projected = rings
+    let project = |point: &[f64; 2]| {
+        let point = vector(*point);
+        [x_axis, y_axis].map(|axis| dot(point, axis) / dot(point, center))
+    };
+    let projected: Vec<Vec<[f64; 2]>> = rings
         .iter()
-        .map(|ring| {
-            ring.iter()
-                .map(|point| {
-                    let point = vector(*point);
-                    let denominator = dot(point, center);
-                    [
-                        dot(point, x_axis) / denominator,
-                        dot(point, y_axis) / denominator,
-                    ]
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
+        .map(|ring| ring.iter().map(project).collect())
+        .collect();
     for (ring_index, ring) in projected.iter().enumerate() {
         for index in 0..ring.len() {
             let a = ring[index];
@@ -192,11 +176,10 @@ fn separated(
     separation: f64,
 ) -> Result<bool, Error> {
     for axis in 0..2 {
-        let scale = a[axis]
-            .abs()
-            .max(b[axis].abs())
-            .max(c[axis].abs())
-            .max(d[axis].abs());
+        let scale = [a, b, c, d]
+            .map(|point| point[axis].abs())
+            .into_iter()
+            .fold(0.0, f64::max);
         let margin = separation + 64.0 * f64::EPSILON * scale;
         if a[axis].max(b[axis]) + margin < c[axis].min(d[axis])
             || c[axis].max(d[axis]) + margin < a[axis].min(b[axis])

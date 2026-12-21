@@ -7,6 +7,7 @@
 //! 12 digits, as many as their nonzero digits need.
 
 use super::civil::{civil_from_days, days_from_civil, days_in_month};
+use super::{take_char, take_digits};
 use std::fmt::Write as _;
 
 /// The epoch day of 0001-01-01, the first `DATE`.
@@ -14,8 +15,6 @@ pub const MIN_EPOCH_DAY: i32 = -719_162;
 /// The epoch day of 9999-12-31, the last `DATE`.
 pub const MAX_EPOCH_DAY: i32 = 2_932_896;
 
-const SUBSECOND_DIGITS: usize = 6;
-const PICOSECOND_DIGITS: usize = 12;
 const MIDNIGHT: TimeParts = TimeParts {
     hour: 0,
     minute: 0,
@@ -74,39 +73,29 @@ pub enum ZoneOffsetForm {
 
 /// Parses `YYYY-M-D` (a four-digit year, one- or two-digit month and day)
 /// naming a real calendar day, without surrounding whitespace.
-pub fn parse_date(text: &str) -> Option<DateParts> {
-    let bytes = text.as_bytes();
-    let mut idx = 0;
-    let date = scan_date(bytes, &mut idx, 4)?;
-    (idx == bytes.len() && date_fields_in_range(date)).then_some(date)
+pub fn parse_date(mut text: &str) -> Option<DateParts> {
+    let date = scan_date(&mut text, 4)?;
+    (text.is_empty() && date_fields_in_range(date)).then_some(date)
 }
 
 /// Parses `H:M:S[.F]` (one- or two-digit fields, up to six fractional digits)
 /// with fields in range, without surrounding whitespace.
-pub fn parse_time(text: &str) -> Option<TimeParts> {
-    let bytes = text.as_bytes();
-    let mut idx = 0;
-    let time = scan_time(bytes, &mut idx)?;
-    (idx == bytes.len() && time_fields_in_range(time)).then_some(time)
+pub fn parse_time(mut text: &str) -> Option<TimeParts> {
+    let time = scan_time(&mut text)?;
+    (text.is_empty() && time_fields_in_range(time)).then_some(time)
 }
 
 /// Parses a [`parse_date`] date, optionally followed by ` `, `T` or `t` and
 /// a [`parse_time`] time; the time defaults to midnight.
-pub fn parse_datetime(text: &str) -> Option<(DateParts, TimeParts)> {
-    let bytes = text.as_bytes();
-    let mut idx = 0;
-    let date = scan_date(bytes, &mut idx, 4)?;
-    let time = if idx == bytes.len() {
+pub fn parse_datetime(mut text: &str) -> Option<(DateParts, TimeParts)> {
+    let date = scan_date(&mut text, 4)?;
+    let time = if text.is_empty() {
         MIDNIGHT
     } else {
-        scan_date_time_separator(bytes, &mut idx)?;
-        let time = scan_time(bytes, &mut idx)?;
-        if idx != bytes.len() {
-            return None;
-        }
-        time
+        take_char(&mut text, [' ', 'T', 't'])?;
+        parse_time(text)?
     };
-    (date_fields_in_range(date) && time_fields_in_range(time)).then_some((date, time))
+    date_fields_in_range(date).then_some((date, time))
 }
 
 /// Splits timestamp text into fields without range-checking them.
@@ -114,22 +103,20 @@ pub fn parse_datetime(text: &str) -> Option<(DateParts, TimeParts)> {
 /// The text is a date (with a four- or five-digit year), optionally followed
 /// by ` `, `T` or `t` and then a time, a zone, or both. A zone is `Z`, ` UTC`,
 /// an offset such as `+05:30`, or a space and a zone name. `None` means the
-/// text has another shape.
-pub fn scan_timestamp(text: &str) -> Option<TimestampParts<'_>> {
-    let bytes = text.as_bytes();
-    let mut idx = 0;
-    let date = scan_date(bytes, &mut idx, 5)?;
+/// text has another form.
+pub fn scan_timestamp(mut text: &str) -> Option<TimestampParts<'_>> {
+    let date = scan_date(&mut text, 5)?;
     let mut time = MIDNIGHT;
     let mut zone = None;
-    if idx != bytes.len() {
-        scan_date_time_separator(bytes, &mut idx)?;
-        if bytes[idx].is_ascii_digit() {
-            time = scan_time(bytes, &mut idx)?;
-        } else if bytes[idx] != b'+' && bytes[idx] != b'-' {
+    if !text.is_empty() {
+        take_char(&mut text, [' ', 'T', 't'])?;
+        if text.starts_with(|c: char| c.is_ascii_digit()) {
+            time = scan_time(&mut text)?;
+        } else if !text.starts_with(['+', '-']) || text.len() < 2 {
             return None;
         }
-        if idx != bytes.len() {
-            zone = Some(scan_zone(text, idx)?);
+        if !text.is_empty() {
+            zone = Some(parse_zone(text)?);
         }
     }
     Some(TimestampParts { date, time, zone })
@@ -158,81 +145,56 @@ pub fn epoch_day(date: DateParts) -> Option<i32> {
 
 /// Reads an optionally `UTC`-prefixed fixed offset, `±H[H][[:]M[M]]`.
 pub fn parse_zone_offset(text: &str) -> ZoneOffsetForm {
-    let after_prefix = text.strip_prefix(UTC).unwrap_or(text);
-    let bytes = after_prefix.as_bytes();
-    let sign: i64 = match bytes.first() {
-        Some(b'+') => 1,
-        Some(b'-') => -1,
-        _ => return ZoneOffsetForm::NotAnOffset,
+    let scan = || {
+        let mut rest = text.strip_prefix(UTC).unwrap_or(text);
+        let is_west = rest.starts_with('-');
+        take_char(&mut rest, ['+', '-'])?;
+        let hours = take_number(&mut rest, 1, 2)?;
+        let minutes = if rest.is_empty() {
+            0
+        } else {
+            take_char(&mut rest, [':']);
+            take_number(&mut rest, 1, 2)?
+        };
+        rest.is_empty().then_some((is_west, hours, minutes))
     };
-    let mut idx = 1;
-    let Some(hour) = digits(bytes, &mut idx, 1, 2) else {
-        return ZoneOffsetForm::NotAnOffset;
-    };
-    let minute = if idx == bytes.len() {
-        0
-    } else {
-        let _optional_delimiter = literal_byte(bytes, &mut idx, b':');
-        match digits(bytes, &mut idx, 1, 2) {
-            Some(minute) => minute,
-            None => return ZoneOffsetForm::NotAnOffset,
+    match scan() {
+        None => ZoneOffsetForm::NotAnOffset,
+        Some((_, hours, minutes)) if minutes > 59 || hours * 60 + minutes > 14 * 60 => {
+            ZoneOffsetForm::OutOfRange
         }
-    };
-    if idx != bytes.len() {
-        return ZoneOffsetForm::NotAnOffset;
+        Some((is_west, hours, minutes)) => {
+            let seconds = (hours * 60 + minutes) as i32 * 60;
+            ZoneOffsetForm::Offset(if is_west { -seconds } else { seconds })
+        }
     }
-    if hour > 14 || minute > 59 || hour * 60 + minute > 14 * 60 {
-        return ZoneOffsetForm::OutOfRange;
-    }
-    let seconds = i32::try_from(sign * (hour * 60 + minute) * 60)
-        .expect("an offset bounded at ±14:00 is under a day of seconds");
-    ZoneOffsetForm::Offset(seconds)
 }
 
-fn digits(bytes: &[u8], idx: &mut usize, min: usize, max: usize) -> Option<i64> {
-    let start = *idx;
-    let mut value: i64 = 0;
-    while *idx - start < max && *idx < bytes.len() && bytes[*idx].is_ascii_digit() {
-        value = value
-            .checked_mul(10)?
-            .checked_add(i64::from(bytes[*idx] - b'0'))?;
-        *idx += 1;
-    }
-    (*idx - start >= min).then_some(value)
+/// Takes `min` to `max` digits, few enough for a `u32`.
+fn take_number(text: &mut &str, min: usize, max: usize) -> Option<u32> {
+    let digits = take_digits(text, max);
+    (digits.len() >= min).then(|| digits.parse().expect("a few digits fit"))
 }
 
-fn literal_byte(bytes: &[u8], idx: &mut usize, byte: u8) -> bool {
-    if bytes.get(*idx) == Some(&byte) {
-        *idx += 1;
-        return true;
-    }
-    false
+fn scan_date(text: &mut &str, max_year_digits: usize) -> Option<DateParts> {
+    let year = take_number(text, 4, max_year_digits)? as i32;
+    take_char(text, ['-'])?;
+    let month = take_number(text, 1, 2)?;
+    take_char(text, ['-'])?;
+    let day = take_number(text, 1, 2)?;
+    Some(DateParts { year, month, day })
 }
 
-fn scan_date(bytes: &[u8], idx: &mut usize, max_year_digits: usize) -> Option<DateParts> {
-    const AT_MOST_FIVE_DIGITS: &str = "a run of at most five ASCII digits";
-    let year = digits(bytes, idx, 4, max_year_digits)?;
-    literal_byte(bytes, idx, b'-').then_some(())?;
-    let month = digits(bytes, idx, 1, 2)?;
-    literal_byte(bytes, idx, b'-').then_some(())?;
-    let day = digits(bytes, idx, 1, 2)?;
-    Some(DateParts {
-        year: i32::try_from(year).expect(AT_MOST_FIVE_DIGITS),
-        month: u32::try_from(month).expect(AT_MOST_FIVE_DIGITS),
-        day: u32::try_from(day).expect(AT_MOST_FIVE_DIGITS),
-    })
-}
-
-fn scan_time(bytes: &[u8], idx: &mut usize) -> Option<TimeParts> {
-    let hour = digits(bytes, idx, 1, 2)?;
-    literal_byte(bytes, idx, b':').then_some(())?;
-    let minute = digits(bytes, idx, 1, 2)?;
-    literal_byte(bytes, idx, b':').then_some(())?;
-    let second = digits(bytes, idx, 1, 2)?;
-    let subsecond_micros = if literal_byte(bytes, idx, b'.') {
-        let start = *idx;
-        let written = digits(bytes, idx, 1, SUBSECOND_DIGITS)?;
-        written * 10i64.pow((SUBSECOND_DIGITS - (*idx - start)) as u32)
+fn scan_time(text: &mut &str) -> Option<TimeParts> {
+    let hour = take_number(text, 1, 2)?.into();
+    take_char(text, [':'])?;
+    let minute = take_number(text, 1, 2)?.into();
+    take_char(text, [':'])?;
+    let second = take_number(text, 1, 2)?.into();
+    let subsecond_micros = if take_char(text, ['.']).is_some() {
+        let length = text.len();
+        let fraction = i64::from(take_number(text, 1, 6)?);
+        fraction * 10_i64.pow(6 - (length - text.len()) as u32)
     } else {
         0
     };
@@ -244,31 +206,19 @@ fn scan_time(bytes: &[u8], idx: &mut usize) -> Option<TimeParts> {
     })
 }
 
-fn scan_date_time_separator(bytes: &[u8], idx: &mut usize) -> Option<()> {
-    if !(literal_byte(bytes, idx, b' ')
-        || literal_byte(bytes, idx, b'T')
-        || literal_byte(bytes, idx, b't'))
-    {
-        return None;
-    }
-    (bytes.len() - *idx >= 2).then_some(())
-}
-
-fn scan_zone(text: &str, mut idx: usize) -> Option<&str> {
-    let bytes = text.as_bytes();
-    if text[idx..].starts_with(" UTC") {
-        idx += 4;
-        if idx == bytes.len() {
-            return Some(UTC);
-        }
-    }
-    match bytes[idx] {
-        b'+' | b'-' => Some(&text[idx..]),
-        b'Z' | b'z' => (idx + 1 == bytes.len()).then_some(UTC),
+/// Reads the nonempty rest of a timestamp after its date and time.
+fn parse_zone(text: &str) -> Option<&str> {
+    let text = match text.strip_prefix(" UTC") {
+        Some("") => return Some(UTC),
+        Some(rest) => rest,
+        None => text,
+    };
+    match text.as_bytes()[0] {
+        b'+' | b'-' => Some(text),
+        b'Z' | b'z' => (text.len() == 1).then_some(UTC),
         b' ' => {
-            let name = idx + 1;
-            (name < bytes.len() && bytes[name] != b'+' && bytes[name] != b'-')
-                .then(|| &text[name..])
+            let name = &text[1..];
+            (!name.is_empty() && !name.starts_with(['+', '-'])).then_some(name)
         }
         _ => None,
     }
@@ -299,8 +249,6 @@ const PICOS_PER_DAY: i128 = 86_400 * PICOS_PER_SECOND;
 pub const TIMESTAMP_PICOS: std::ops::RangeInclusive<i128> =
     MIN_EPOCH_DAY as i128 * PICOS_PER_DAY..=(MAX_EPOCH_DAY as i128 + 1) * PICOS_PER_DAY - 1;
 
-const NANOS_PER_SUBSECOND_UNIT: i64 = 1_000;
-
 /// Whole seconds since midnight; a leap second counts as the next minute's
 /// first.
 pub fn seconds_of_day(time: TimeParts) -> i64 {
@@ -318,7 +266,7 @@ pub(crate) fn subsecond_nanos(time: TimeParts) -> i64 {
     if time.second == 60 {
         0
     } else {
-        time.subsecond_micros * NANOS_PER_SUBSECOND_UNIT
+        time.subsecond_micros * 1_000
     }
 }
 
@@ -359,8 +307,9 @@ pub fn nanos_of_day(nanos: i128) -> u64 {
         .expect("a remainder modulo one day is non-negative and below 2^47")
 }
 
-fn push_fraction(out: &mut String, mut fraction: i128, mut width: usize) {
-    while width > 0 && fraction % 1000 == 0 {
+/// Writes a `fraction` of `width` digits, without its trailing groups of three zeros.
+pub(super) fn push_fraction(out: &mut String, mut fraction: u64, mut width: usize) {
+    while width > 0 && fraction.is_multiple_of(1000) {
         fraction /= 1000;
         width -= 3;
     }
@@ -369,45 +318,55 @@ fn push_fraction(out: &mut String, mut fraction: i128, mut width: usize) {
     }
 }
 
-/// The `YYYY-MM-DD` text of an epoch day.
-pub fn render_date(days: i32) -> String {
-    let mut out = String::with_capacity(10);
-    push_date(&mut out, days);
+fn push_date(out: &mut String, days: i64) {
+    let (y, m, d) = civil_from_days(days);
+    let _ = write!(out, "{y:04}-{m:02}-{d:02}");
+}
+
+fn push_time(out: &mut String, seconds: i64, fraction: u64, width: usize) {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let _ = write!(out, "{hours:02}:{minutes:02}:{seconds:02}");
+    push_fraction(out, fraction, width);
+}
+
+/// Renders `seconds` since 1970-01-01T00:00:00 and a `fraction` of `width` digits.
+fn render_civil(seconds: i64, fraction: u64, width: usize, separator: char) -> String {
+    let mut out = String::with_capacity(32);
+    push_date(&mut out, seconds.div_euclid(SECONDS_PER_DAY));
+    out.push(separator);
+    push_time(
+        &mut out,
+        seconds.rem_euclid(SECONDS_PER_DAY),
+        fraction,
+        width,
+    );
     out
 }
 
-fn push_date(out: &mut String, days: i32) {
-    let (y, m, d) = civil_from_days(i64::from(days));
-    let _ = write!(out, "{y:04}-{m:02}-{d:02}");
+/// The `YYYY-MM-DD` text of an epoch day.
+pub fn render_date(days: i32) -> String {
+    let mut out = String::with_capacity(10);
+    push_date(&mut out, days.into());
+    out
 }
 
 /// The `HH:MM:SS[.F]` text of a time of day; the fraction keeps at most
 /// microseconds, truncating finer digits.
 pub fn render_time(nanos_of_day: u64) -> String {
-    let mut out = String::with_capacity(15);
-    push_time(&mut out, nanos_of_day);
-    out
+    render_micros_of_day((nanos_of_day / 1_000) as i64)
 }
 
-fn push_time(out: &mut String, nanos_of_day: u64) {
-    let (seconds, nanos) = (nanos_of_day / 1_000_000_000, nanos_of_day % 1_000_000_000);
-    let _ = write!(
-        out,
-        "{:02}:{:02}:{:02}",
-        seconds / 3600,
-        (seconds / 60) % 60,
-        seconds % 60
-    );
-    push_fraction(out, i128::from(nanos / 1000), SUBSECOND_DIGITS);
+fn render_micros_of_day(micros: i64) -> String {
+    let mut out = String::with_capacity(15);
+    let fraction = (micros % MICROS_PER_SECOND) as u64;
+    push_time(&mut out, micros / MICROS_PER_SECOND, fraction, 6);
+    out
 }
 
 /// [`render_date`] and [`render_time`] joined by `separator`, ` ` or `T`.
 pub(crate) fn render_datetime(days: i32, nanos_of_day: u64, separator: char) -> String {
-    let mut out = String::with_capacity(26);
-    push_date(&mut out, days);
-    out.push(separator);
-    push_time(&mut out, nanos_of_day);
-    out
+    let micros = i64::from(days) * MICROS_PER_DAY + (nanos_of_day / 1_000) as i64;
+    render_datetime_micros(micros, separator)
 }
 
 /// The offset with its seconds dropped, as BigQuery applies an offset to a
@@ -452,60 +411,37 @@ pub fn render_timestamp(picos: i128, offset_seconds: i32) -> String {
 /// `YYYY-MM-DD`, `separator`, then `HH:MM:SS[.F]` for picoseconds since
 /// 1970-01-01T00:00:00, with up to twelve fractional digits and no zone.
 pub(crate) fn render_civil_picos(civil_picos: i128, separator: char) -> String {
-    let seconds = civil_picos.div_euclid(PICOS_PER_SECOND);
-    let days = seconds.div_euclid(86_400);
-    let second_of_day = seconds.rem_euclid(86_400);
-    let (y, m, d) = civil_from_days(i64::try_from(days).expect("a validated instant's day number"));
-    let mut out = String::with_capacity(32);
-    let _ = write!(
-        out,
-        "{y:04}-{m:02}-{d:02}{separator}{:02}:{:02}:{:02}",
-        second_of_day / 3600,
-        (second_of_day / 60) % 60,
-        second_of_day % 60
-    );
-    push_fraction(
-        &mut out,
-        civil_picos.rem_euclid(PICOS_PER_SECOND),
-        PICOSECOND_DIGITS,
-    );
-    out
+    let seconds = i64::try_from(civil_picos.div_euclid(PICOS_PER_SECOND))
+        .expect("a TIMESTAMP's seconds fit an `i64`");
+    let picos = civil_picos.rem_euclid(PICOS_PER_SECOND) as u64;
+    render_civil(seconds, picos, 12, separator)
 }
 
-const MICROS_PER_DAY: i64 = 86_400_000_000;
-const NANOS_PER_MICRO: u64 = 1_000;
-const PICOS_PER_MICRO: i128 = 1_000_000;
-
-fn micros_of_day_to_nanos(micros: i64) -> u64 {
-    micros.rem_euclid(MICROS_PER_DAY).unsigned_abs() * NANOS_PER_MICRO
-}
+const SECONDS_PER_DAY: i64 = 86_400;
+const MICROS_PER_SECOND: i64 = 1_000_000;
+const MICROS_PER_DAY: i64 = SECONDS_PER_DAY * MICROS_PER_SECOND;
 
 /// [`render_time`] for microseconds since midnight, taken modulo a day.
 pub fn render_time_micros(micros: i64) -> String {
-    render_time(micros_of_day_to_nanos(micros))
+    render_micros_of_day(micros.rem_euclid(MICROS_PER_DAY))
 }
 
 /// [`render_date`] and [`render_time`] joined by `separator`, ` ` or `T`, for
 /// civil microseconds since 1970-01-01T00:00:00.
-///
-/// # Panics
-///
-/// When the day does not fit an `i32`.
 pub fn render_datetime_micros(micros: i64, separator: char) -> String {
-    let days = i32::try_from(micros.div_euclid(MICROS_PER_DAY))
-        .expect("a DATETIME value's day number is inside the DATE domain");
-    render_datetime(days, micros_of_day_to_nanos(micros), separator)
+    let fraction = micros.rem_euclid(MICROS_PER_SECOND) as u64;
+    render_civil(micros.div_euclid(MICROS_PER_SECOND), fraction, 6, separator)
 }
 
 /// [`render_timestamp`] for microseconds since the Unix epoch.
 pub fn render_timestamp_micros(micros: i64, offset_seconds: i32) -> String {
-    render_timestamp(i128::from(micros) * PICOS_PER_MICRO, offset_seconds)
+    render_timestamp(i128::from(micros) * 1_000_000, offset_seconds)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        DateParts, PICOS_PER_SECOND, TIMESTAMP_PICOS, TimeParts, ZoneOffsetForm, digits, epoch_day,
+        DateParts, PICOS_PER_SECOND, TIMESTAMP_PICOS, TimeParts, ZoneOffsetForm, epoch_day,
         parse_date, parse_datetime, parse_time, parse_timestamp, parse_zone_offset, render_date,
         render_datetime_micros, render_time_micros, render_timestamp, render_timestamp_micros,
         scan_timestamp,
@@ -553,25 +489,9 @@ mod tests {
     }
 
     #[test]
-    fn a_digit_run_rejects_int64_overflow() {
-        for (input, want) in [
-            ("9223372036854775807", Some(i64::MAX)),
-            ("9223372036854775808", None),
-            ("99999999999999999999", None),
-        ] {
-            let mut idx = 0;
-            assert_eq!(
-                digits(input.as_bytes(), &mut idx, 1, input.len()),
-                want,
-                "{input}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_timestamp_zone_tail_is_a_name_an_offset_or_nothing() {
+    fn a_timestamp_ends_in_a_zone_name_an_offset_or_neither() {
         assert_eq!(parse_timestamp("2020-01-01").map(|p| p.zone), Some(None));
-        for (tail, want) in [
+        for (zone, want) in [
             (" UTC Europe/Paris", Some(Some("Europe/Paris"))),
             (" UTC America/New_York", Some(Some("America/New_York"))),
             (" UTC UTC", Some(Some("UTC"))),
@@ -588,8 +508,8 @@ mod tests {
             ("Zx", None),
             (" +05:30", None),
         ] {
-            let text = format!("2020-01-01 00:00:00{tail}");
-            assert_eq!(parse_timestamp(&text).map(|p| p.zone), want, "{tail:?}");
+            let text = format!("2020-01-01 00:00:00{zone}");
+            assert_eq!(parse_timestamp(&text).map(|p| p.zone), want, "{zone:?}");
         }
     }
 

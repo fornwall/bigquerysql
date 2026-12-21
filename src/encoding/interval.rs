@@ -5,8 +5,9 @@
 //! BigQuery's messages.
 
 use super::int64::parse_base_10;
-use crate::ascii::is_space;
-
+use super::temporal::push_fraction;
+use super::{split_sign, take_char, take_digits};
+use crate::ascii::is_space_char;
 use crate::types::DateTimestampPart;
 
 /// An `INTERVAL` value.
@@ -22,7 +23,6 @@ pub struct Interval {
 
 /// Months in a year.
 pub const MONTHS_IN_YEAR: i64 = 12;
-const MONTHS_IN_QUARTER: i64 = 3;
 const DAYS_IN_WEEK: i64 = 7;
 /// Microseconds in a millisecond.
 pub const MICROS_IN_MILLI: i64 = 1000;
@@ -71,23 +71,6 @@ pub fn validate<T: PartialOrd + std::fmt::Display>(
     ))
 }
 
-fn from_months(months: i64) -> Result<Interval, String> {
-    from_months_days_nanos(months, 0, 0)
-}
-
-fn from_days(days: i64) -> Result<Interval, String> {
-    from_months_days_nanos(0, days, 0)
-}
-
-fn from_micros(micros: i64) -> Result<Interval, String> {
-    validate(micros, -MAX_MICROS, MAX_MICROS, "microseconds")?;
-    Ok(Interval {
-        months: 0,
-        days: 0,
-        nanos: i128::from(micros) * 1000,
-    })
-}
-
 fn from_months_days_nanos(months: i64, days: i64, nanos: i128) -> Result<Interval, String> {
     validate(months, -MAX_MONTHS, MAX_MONTHS, "months")?;
     validate(days, -MAX_DAYS, MAX_DAYS, "days")?;
@@ -120,55 +103,35 @@ fn add(a: i64, b: i64) -> Result<i64, String> {
 /// assert_eq!(render(-14, 3, 4_500_000_000), "-1-2 3 0:0:4.500");
 /// ```
 pub fn render(months: i64, days: i64, nanos: i128) -> String {
-    use std::fmt::Write as _;
-
+    let sign = |is_negative| if is_negative { "-" } else { "" };
     let total_months = months.unsigned_abs();
-    let years = total_months / 12;
-    let rem_months = total_months % 12;
-
-    let negative_nanos = nanos < 0;
-    let mut total_nanos = nanos.unsigned_abs();
-    let nanos_in_hour = NANOS_IN_HOUR.unsigned_abs();
-    let nanos_in_minute = NANOS_IN_MINUTE.unsigned_abs();
-    let nanos_in_second = NANOS_IN_SECOND.unsigned_abs();
-    let hours = total_nanos / nanos_in_hour;
-    total_nanos -= hours * nanos_in_hour;
-    let minutes = total_nanos / nanos_in_minute;
-    total_nanos -= minutes * nanos_in_minute;
-    let seconds = total_nanos / nanos_in_second;
-    total_nanos -= seconds * nanos_in_second;
-
+    let total_nanos = nanos.unsigned_abs();
+    let seconds = total_nanos / 1_000_000_000;
     let mut out = format!(
-        "{}{years}-{rem_months} {days} {}{hours}:{minutes}:{seconds}",
-        if months < 0 { "-" } else { "" },
-        if negative_nanos { "-" } else { "" },
+        "{}{}-{} {days} {}{}:{}:{}",
+        sign(months < 0),
+        total_months / 12,
+        total_months % 12,
+        sign(nanos < 0),
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60,
     );
-    if total_nanos != 0 {
-        let millis = total_nanos / 1_000_000;
-        total_nanos -= millis * 1_000_000;
-        let _ = write!(out, ".{millis:03}");
-        if total_nanos != 0 {
-            let micros = total_nanos / 1000;
-            let nanos = total_nanos % 1000;
-            let _ = write!(out, "{micros:03}");
-            if nanos != 0 {
-                let _ = write!(out, "{nanos:03}");
-            }
-        }
-    }
+    push_fraction(&mut out, (total_nanos % 1_000_000_000) as u64, 9);
     out
 }
 
-const MAX_FRACTION_DIGITS: usize = 9;
+fn time_nanos(hours: i64, minutes: i64, seconds: i64) -> i128 {
+    NANOS_IN_HOUR * i128::from(hours)
+        + NANOS_IN_MINUTE * i128::from(minutes)
+        + NANOS_IN_SECOND * i128::from(seconds)
+}
 
-fn nanos_from_fraction_digits(input: &str, digits: &str) -> Result<i128, String> {
-    let Some(nano_fractions) = parse_base_10(digits) else {
-        return Err(parsing_error(input));
-    };
-    let Some(widen) = MAX_FRACTION_DIGITS.checked_sub(digits.len()) else {
-        return Err(parsing_error(input));
-    };
-    Ok(i128::from(nano_fractions) * 10i128.pow(widen as u32))
+/// The nanoseconds of one to nine digits after a decimal point.
+fn fraction_nanos(digits: &str) -> Option<i128> {
+    let scale = 9_usize.checked_sub(digits.len())?;
+    let fraction: u32 = digits.parse().ok()?;
+    Some(i128::from(fraction) * 10_i128.pow(scale as u32))
 }
 
 /// Reads the text of a single-part interval literal, `INTERVAL 'text' part`.
@@ -181,54 +144,59 @@ fn nanos_from_fraction_digits(input: &str, digits: &str) -> Result<i128, String>
 /// When the text is malformed, `part` is not an interval part, or the result
 /// is out of range.
 pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<Interval, String> {
-    use DateTimestampPart::{
-        Day, Hour, Microsecond, Millisecond, Minute, Month, Quarter, Second, Week, Year,
-    };
-    let bytes = input.as_bytes();
-    if bytes.is_empty() || is_space(bytes[0]) || is_space(bytes[bytes.len() - 1]) {
+    if input.trim_matches(is_space_char) != input {
         return Err(parsing_error(input));
     }
     if part == DateTimestampPart::Second && input.contains('.') {
-        let mut s = input;
-        let sign = take_sign(&mut s);
-        let seconds_text = split_digits(&mut s).unwrap_or("");
-        let Some(digits) = fraction(&mut s) else {
-            return Err(parsing_error(input));
-        };
-        if !s.is_empty() {
-            return Err(parsing_error(input));
-        }
-        let seconds = match seconds_text {
-            "" => 0,
-            digits => parse_base_10(digits).ok_or_else(|| parsing_error(input))?,
-        };
-        let nano_fractions = nanos_from_fraction_digits(input, digits)?;
-        let mut nanos = NANOS_IN_SECOND * i128::from(seconds) + nano_fractions;
-        if sign == Some('-') {
-            nanos = -nanos;
-        }
+        let nanos = decimal_seconds(input).ok_or_else(|| parsing_error(input))?;
         return from_months_days_nanos(0, 0, nanos);
     }
-
-    let Some(value) = parse_base_10(input) else {
-        return Err(parsing_error(input));
-    };
-    match part {
-        Year => from_months(multiply(MONTHS_IN_YEAR, value)?),
-        Quarter => from_months(multiply(MONTHS_IN_QUARTER, value)?),
-        Month => from_months(value),
-        Week => from_days(multiply(DAYS_IN_WEEK, value)?),
-        Day => from_days(value),
-        Hour => from_micros(multiply(MICROS_IN_HOUR, value)?),
-        Minute => from_micros(multiply(MICROS_IN_MINUTE, value)?),
-        Second => from_micros(multiply(MICROS_IN_SECOND, value)?),
-        Millisecond => from_micros(multiply(MICROS_IN_MILLI, value)?),
-        Microsecond => from_micros(value),
-        other => Err(format!(
+    let value = parse_base_10(input).ok_or_else(|| parsing_error(input))?;
+    of_part(value, part).unwrap_or_else(|| {
+        Err(format!(
             "Unsupported interval datetime field {}",
-            other.name()
-        )),
-    }
+            part.name()
+        ))
+    })
+}
+
+fn decimal_seconds(text: &str) -> Option<i128> {
+    let (is_negative, mut rest) = split_sign(text);
+    let seconds = match take_digits(&mut rest, usize::MAX) {
+        "" => 0,
+        digits => digits.parse().ok()?,
+    };
+    take_char(&mut rest, ['.'])?;
+    let nanos = time_nanos(0, 0, seconds) + fraction_nanos(take_digits(&mut rest, usize::MAX))?;
+    rest.is_empty()
+        .then_some(if is_negative { -nanos } else { nanos })
+}
+
+/// `value` of an interval part; `None` for other parts.
+fn of_part(value: i64, part: DateTimestampPart) -> Option<Result<Interval, String>> {
+    use DateTimestampPart::{
+        Day, Hour, Microsecond, Millisecond, Minute, Month, Quarter, Second, Week, Year,
+    };
+    let months = |unit| from_months_days_nanos(multiply(unit, value)?, 0, 0);
+    let days = |unit| from_months_days_nanos(0, multiply(unit, value)?, 0);
+    let micros = |unit| {
+        let micros = multiply(unit, value)?;
+        validate(micros, -MAX_MICROS, MAX_MICROS, "microseconds")?;
+        from_months_days_nanos(0, 0, i128::from(micros) * 1000)
+    };
+    Some(match part {
+        Year => months(MONTHS_IN_YEAR),
+        Quarter => months(3),
+        Month => months(1),
+        Week => days(DAYS_IN_WEEK),
+        Day => days(1),
+        Hour => micros(MICROS_IN_HOUR),
+        Minute => micros(MICROS_IN_MINUTE),
+        Second => micros(MICROS_IN_SECOND),
+        Millisecond => micros(MICROS_IN_MILLI),
+        Microsecond => micros(1),
+        _ => return None,
+    })
 }
 
 /// The interval `INTERVAL value part` denotes for an integer `value`.
@@ -237,21 +205,14 @@ pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<
 ///
 /// When `part` is not an interval part or the result is out of range.
 pub fn from_integer(value: i64, part: DateTimestampPart) -> Result<Interval, String> {
-    use DateTimestampPart::{
-        Day, Hour, Microsecond, Millisecond, Minute, Month, Quarter, Second, Week, Year,
-    };
+    // BigQuery words the overflow of these differently than for a quoted value.
     match part {
-        Year => from_ymdhms(value, 0, 0, 0, 0, 0),
-        Quarter => from_ymdhms(0, multiply(MONTHS_IN_QUARTER, value)?, 0, 0, 0, 0),
-        Month => from_ymdhms(0, value, 0, 0, 0, 0),
-        Week => from_ymdhms(0, 0, multiply(DAYS_IN_WEEK, value)?, 0, 0, 0),
-        Day => from_ymdhms(0, 0, value, 0, 0, 0),
-        Hour => from_ymdhms(0, 0, 0, value, 0, 0),
-        Minute => from_ymdhms(0, 0, 0, 0, value, 0),
-        Second => from_ymdhms(0, 0, 0, 0, 0, value),
-        Millisecond => from_micros(multiply(MICROS_IN_MILLI, value)?),
-        Microsecond => from_micros(value),
-        other => Err(format!("Invalid interval datetime field {}", other.name())),
+        DateTimestampPart::Year => from_ymdhms(value, 0, 0, 0, 0, 0),
+        DateTimestampPart::Hour => from_ymdhms(0, 0, 0, value, 0, 0),
+        DateTimestampPart::Minute => from_ymdhms(0, 0, 0, 0, value, 0),
+        DateTimestampPart::Second => from_ymdhms(0, 0, 0, 0, 0, value),
+        _ => of_part(value, part)
+            .unwrap_or_else(|| Err(format!("Invalid interval datetime field {}", part.name()))),
     }
 }
 
@@ -270,10 +231,7 @@ pub fn from_ymdhms(
     seconds: i64,
 ) -> Result<Interval, String> {
     let months = add(months, multiply(years, MONTHS_IN_YEAR)?)?;
-    let nanos = NANOS_IN_HOUR * i128::from(hours)
-        + NANOS_IN_MINUTE * i128::from(minutes)
-        + NANOS_IN_SECOND * i128::from(seconds);
-    from_months_days_nanos(months, days, nanos)
+    from_months_days_nanos(months, days, time_nanos(hours, minutes, seconds))
 }
 
 /// Reads the text of a ranged interval literal, `INTERVAL 'text' from TO to`,
@@ -289,99 +247,114 @@ pub fn parse_range_from_string(
     to: DateTimestampPart,
 ) -> Result<Interval, String> {
     use DateTimestampPart::{Day, Hour, Minute, Month, Second, Year};
-    let invalid_fields = || {
-        Err(format!(
-            "Invalid interval datetime fields: {} TO {}",
-            from.name(),
-            to.name()
-        ))
+    let index = |part| {
+        [Year, Month, Day, Hour, Minute, Second]
+            .iter()
+            .position(|&field| field == part)
     };
-    let mut f = Fields::default();
-    let mut s = input;
-    let has_fraction = to == Second && input.contains('.');
-    let mut parsed = match (from, to) {
-        (Year, Month) => year_head(&mut s, &mut f),
-        (Year, Day) => year_head(&mut s, &mut f).and_then(|()| space_days(&mut s, &mut f)),
-        (Year, Hour | Minute | Second) => year_head(&mut s, &mut f)
-            .and_then(|()| space_days(&mut s, &mut f))
-            .and_then(|()| space_time(&mut s, &mut f, time_to(to))),
-        (Month, Day) => month_head(&mut s, &mut f).and_then(|()| space_days(&mut s, &mut f)),
-        (Month, Hour | Minute | Second) => month_head(&mut s, &mut f)
-            .and_then(|()| space_days(&mut s, &mut f))
-            .and_then(|()| space_time(&mut s, &mut f, time_to(to))),
-        (Day, Hour | Minute | Second) => {
-            days_field(&mut s, &mut f).and_then(|()| space_time(&mut s, &mut f, time_to(to)))
+    let (first, last) = match (index(from), index(to)) {
+        (Some(first), Some(last)) if first < last => (first, last),
+        _ => {
+            return Err(format!(
+                "Invalid interval datetime fields: {} TO {}",
+                from.name(),
+                to.name()
+            ));
         }
-        (Hour, Minute | Second) => time_run(&mut s, &mut f, TimeFrom::Hour, time_to(to)),
-        (Minute, Second) => time_run(&mut s, &mut f, TimeFrom::Minute, TimeTo::Second),
-        _ => return invalid_fields(),
     };
-    if has_fraction {
-        parsed = parsed.and_then(|()| fraction_tail(&mut s, &mut f));
-    }
-    if parsed.is_none() || !s.is_empty() {
-        return Err(parsing_error(input));
-    }
+    let fields = scan_fields(input, first, last).ok_or_else(|| parsing_error(input))?;
+    let [years, months, days, hours, minutes, seconds] = fields.values;
 
-    let years_as_months = multiply(MONTHS_IN_YEAR, f.years)?;
-    let mut months = add(years_as_months, f.months)?;
-    if f.sign_months == Some('-') {
+    let mut months = add(multiply(MONTHS_IN_YEAR, years)?, months)?;
+    if fields.negative_months {
         months = -months;
     }
-    let mut nanos = NANOS_IN_HOUR * i128::from(f.hours)
-        + NANOS_IN_MINUTE * i128::from(f.minutes)
-        + NANOS_IN_SECOND * i128::from(f.seconds);
-    if !f.fraction_digits.is_empty() {
-        nanos += nanos_from_fraction_digits(input, f.fraction_digits)?;
+    let mut nanos = time_nanos(hours, minutes, seconds);
+    if let Some(digits) = fields.fraction {
+        nanos += fraction_nanos(digits).ok_or_else(|| parsing_error(input))?;
     }
-    if f.sign_nanos == Some('-') {
+    if fields.negative_time {
         nanos = -nanos;
     }
-    from_months_days_nanos(months, f.days, nanos)
+    from_months_days_nanos(months, days, nanos)
 }
 
-fn time_to(to: DateTimestampPart) -> TimeTo {
-    match to {
-        DateTimestampPart::Hour => TimeTo::Hour,
-        DateTimestampPart::Minute => TimeTo::Minute,
-        _ => TimeTo::Second,
+#[derive(Default)]
+struct Fields<'a> {
+    /// The years, months, days, hours, minutes and seconds.
+    values: [i64; 6],
+    /// The digits after the seconds' decimal point.
+    fraction: Option<&'a str>,
+    negative_months: bool,
+    negative_time: bool,
+}
+
+/// Reads the fields of `values` with the indexes `first..=last`, separated as in `Y-M D H:M:S`.
+fn scan_fields(mut text: &str, first: usize, last: usize) -> Option<Fields<'_>> {
+    const DAYS: usize = 2;
+    const HOURS: usize = 3;
+    const SEPARATORS: [char; 6] = [' ', '-', ' ', ' ', ':', ':'];
+
+    let has_fraction = last == 5 && text.contains('.');
+    let mut fields = Fields::default();
+    for index in first..=last {
+        if index > first {
+            take_char(&mut text, [SEPARATORS[index]])?;
+        }
+        fields.values[index] = if index == DAYS {
+            take_signed(&mut text)?
+        } else {
+            if index == first || index == HOURS {
+                let (is_negative, unsigned) = split_sign(text);
+                text = unsigned;
+                if index < DAYS {
+                    fields.negative_months = is_negative;
+                } else {
+                    fields.negative_time = is_negative;
+                }
+            }
+            take_digits(&mut text, usize::MAX).parse().ok()?
+        };
     }
+    if has_fraction {
+        take_char(&mut text, ['.'])?;
+        let digits = take_digits(&mut text, usize::MAX);
+        fields.fraction = (!digits.is_empty()).then_some(digits);
+        fields.fraction?;
+    }
+    text.is_empty().then_some(fields)
+}
+
+fn take_signed(text: &mut &str) -> Option<i64> {
+    let (_, mut rest) = split_sign(text);
+    let digits = take_digits(&mut rest, usize::MAX);
+    // BigQuery takes any number of leading zeros, but not after a `+`.
+    if text.starts_with('+') && digits.len() > 31 {
+        return None;
+    }
+    let number = text[..text.len() - rest.len()].parse().ok()?;
+    *text = rest;
+    Some(number)
 }
 
 /// Parses `input` as `CAST(input AS INTERVAL)` does: an ISO 8601 duration
 /// starting with `P`, or the form that [`render`] produces, possibly with
 /// leading or trailing parts omitted (`1-2 3 4:5:6`, `1-2 3`, `3 4:5`,
-/// `4:5:6`), the shape read off its punctuation.
+/// `4:5:6`), which its punctuation tells apart.
 ///
 /// # Errors
 ///
 /// When `input` is neither form or the result is out of range.
 pub fn parse(input: &str) -> Result<Interval, String> {
-    if input.starts_with('P') {
-        return Iso8601Parser::default().parse(input);
-    }
-    parse_inferring_parts(input)
-}
-
-fn parse_inferring_parts(input: &str) -> Result<Interval, String> {
     use DateTimestampPart::{Day, Hour, Minute, Month, Second, Year};
 
-    let mut previous = 0u8;
-    let mut spaces = 0usize;
-    let mut colons = 0usize;
-    let mut dashes = 0usize;
-    for &c in input.as_bytes() {
-        if c == b' ' {
-            spaces += 1;
-        } else if c == b':' {
-            colons += 1;
-        } else if c == b'-' && previous.is_ascii_digit() {
-            dashes += 1;
-        }
-        previous = c;
+    if let Some(iso8601) = input.strip_prefix('P') {
+        return parse_iso8601(input, iso8601);
     }
-
-    let (from, to) = match (spaces, colons, dashes) {
+    let count = |separator| input.matches(separator).count();
+    let is_dash = |pair: &&[u8]| pair[0].is_ascii_digit() && pair[1] == b'-';
+    let dashes = input.as_bytes().windows(2).filter(is_dash).count();
+    let (from, to) = match (count(' '), count(':'), dashes) {
         (2, 2, 1) => (Year, Second),
         (2, 1, 1) => (Year, Minute),
         (2, 0, 1) => (Year, Hour),
@@ -398,294 +371,93 @@ fn parse_inferring_parts(input: &str) -> Result<Interval, String> {
     parse_range_from_string(input, from, to)
 }
 
-#[derive(Default)]
-struct Iso8601Parser<'a> {
-    input: &'a str,
-    digits: &'a str,
-    decimal_point: &'a str,
-    decimal_digits: &'a str,
-}
-
-const EOF: char = '\0';
-
-fn print_char(c: char) -> String {
-    if c == EOF {
-        return "end of input".to_string();
+/// Parses `text`, the ISO 8601 duration `input` after its `P`.
+fn parse_iso8601(input: &str, mut text: &str) -> Result<Interval, String> {
+    // BigQuery also stops at a NUL character.
+    const END: char = '\0';
+    let quoted = |c| match c {
+        END => "end of input".to_string(),
+        c => format!("'{c}'"),
+    };
+    let error = |detail: String| Err(format!("{}: {detail}", parsing_error(input)));
+    if text.is_empty() {
+        return error("At least one datetime part must be defined in the interval".to_string());
     }
-    format!("'{c}'")
-}
 
-impl<'a> Iso8601Parser<'a> {
-    fn parse(&mut self, input: &'a str) -> Result<Interval, String> {
-        let iso = |detail: &str| Err(format!("{}: {detail}", parsing_error(input)));
-        self.input = input;
-        if self.get_char() != 'P' {
-            return iso("Interval must start with 'P'");
+    let [mut years, mut months, mut weeks, mut days] = [0; 4];
+    let [mut hours, mut minutes, mut seconds] = [0; 3];
+    let mut fraction_nanoseconds = 0;
+    let mut in_time = false;
+    loop {
+        let next = text.chars().next().unwrap_or(END);
+        if next == END {
+            break;
         }
-        if self.input.is_empty() {
-            return iso("At least one datetime part must be defined in the interval");
+        if !next.is_ascii_digit() {
+            text = &text[next.len_utf8()..];
+        }
+        match next {
+            '0'..='9' | '-' => {}
+            'T' if in_time => {
+                return error("Unexpected duplicate time separator 'T'".to_string());
+            }
+            'T' => {
+                in_time = true;
+                continue;
+            }
+            _ => return error(format!("Unexpected {}", quoted(next))),
         }
 
-        let mut in_time_part = false;
-        let mut years: i64 = 0;
-        let mut months: i64 = 0;
-        let mut weeks: i64 = 0;
-        let mut days: i64 = 0;
-        let mut hours: i64 = 0;
-        let mut minutes: i64 = 0;
-        let mut seconds: i64 = 0;
-        let mut nano_fractions: i128 = 0;
-        loop {
-            let mut sign = false;
-            let c = self.input.chars().next().unwrap_or(EOF);
-            if c == EOF {
-                break;
-            }
-            if !c.is_ascii_digit() {
-                let c = self.get_char();
-                if c == '-' {
-                    sign = true;
-                } else if c == 'T' {
-                    if in_time_part {
-                        return iso("Unexpected duplicate time separator 'T'");
-                    }
-                    in_time_part = true;
-                    continue;
-                } else {
-                    return iso(&format!("Unexpected {}", print_char(c)));
-                }
-            }
-            self.parse_number(input)?;
-            let Some(number) = parse_base_10(self.digits) else {
-                return iso(&format!("Cannot convert '{}' to integer", self.digits));
-            };
-            let number = if sign { -number } else { number };
-            let c = self.get_char();
-            if in_time_part {
-                match c {
-                    'H' => hours = add(hours, number)?,
-                    'M' => minutes = add(minutes, number)?,
-                    'S' => {
-                        seconds = add(seconds, number)?;
-                        if !self.decimal_point.is_empty() {
-                            let fraction =
-                                nanos_from_fraction_digits(self.input, self.decimal_digits)?;
-                            nano_fractions += if sign { -fraction } else { fraction };
-                        }
-                    }
-                    _ => {
-                        return iso(&format!(
-                            "Unexpected {} in the time portion of interval",
-                            print_char(c)
-                        ));
-                    }
-                }
-            } else {
-                match c {
-                    'Y' => years = add(years, number)?,
-                    'M' => months = add(months, number)?,
-                    'W' => weeks = add(weeks, number)?,
-                    'D' => days = add(days, number)?,
-                    _ => {
-                        return iso(&format!(
-                            "Unexpected {} in the date portion of interval",
-                            print_char(c)
-                        ));
-                    }
-                }
-            }
-            if !self.decimal_point.is_empty() && c != 'S' {
-                return iso(&format!(
-                    "Fractional values are only allowed for seconds part 'S', but were used for {}",
-                    print_char(c)
+        let digits = take_digits(&mut text, usize::MAX);
+        if digits.is_empty() {
+            let found = text
+                .chars()
+                .next()
+                .map_or_else(|| "end of string".to_string(), quoted);
+            return error(format!("Expected number at {found}"));
+        }
+        let fraction =
+            take_char(&mut text, ['.', ',']).map(|()| take_digits(&mut text, usize::MAX));
+        let Ok(number) = digits.parse::<i64>() else {
+            return error(format!("Cannot convert '{digits}' to integer"));
+        };
+        let unit = text.chars().next().unwrap_or(END);
+        text = text.get(unit.len_utf8()..).unwrap_or("");
+        let total = match (in_time, unit) {
+            (false, 'Y') => &mut years,
+            (false, 'M') => &mut months,
+            (false, 'W') => &mut weeks,
+            (false, 'D') => &mut days,
+            (true, 'H') => &mut hours,
+            (true, 'M') => &mut minutes,
+            (true, 'S') => &mut seconds,
+            _ => {
+                let portion = if in_time { "time" } else { "date" };
+                let unit = quoted(unit);
+                return error(format!(
+                    "Unexpected {unit} in the {portion} portion of interval"
                 ));
             }
-        }
-
-        let year_months = multiply(MONTHS_IN_YEAR, years)?;
-        let months = add(months, year_months)?;
-        let week_days = multiply(DAYS_IN_WEEK, weeks)?;
-        let days = add(days, week_days)?;
-        let nanos = NANOS_IN_HOUR * i128::from(hours)
-            + NANOS_IN_MINUTE * i128::from(minutes)
-            + NANOS_IN_SECOND * i128::from(seconds)
-            + nano_fractions;
-        from_months_days_nanos(months, days, nanos)
-    }
-
-    fn parse_number(&mut self, full_input_for_error: &str) -> Result<(), String> {
-        self.digits = "";
-        self.decimal_point = "";
-        self.decimal_digits = "";
-        let mut rest = self.input;
-        let Some(digits) = split_digits(&mut rest) else {
-            return Err(format!(
-                "{}: Expected number at {}",
-                parsing_error(full_input_for_error),
-                match self.input.chars().next() {
-                    None => "end of string".to_string(),
-                    Some(c) => print_char(c),
-                }
-            ));
         };
-        self.digits = digits;
-        if let Some(separator) = rest.get(..1).filter(|s| *s == "." || *s == ",") {
-            self.decimal_point = separator;
-            rest = &rest[1..];
-            self.decimal_digits = split_digits(&mut rest).unwrap_or("");
-        }
-        self.input = rest;
-        Ok(())
-    }
-
-    fn get_char(&mut self) -> char {
-        match self.input.chars().next() {
-            None => EOF,
-            Some(c) => {
-                self.input = &self.input[c.len_utf8()..];
-                c
+        let sign = if next == '-' { -1 } else { 1 };
+        *total = add(*total, sign * number)?;
+        if let Some(digits) = fraction {
+            if unit != 'S' {
+                return error(format!(
+                    "Fractional values are only allowed for seconds part 'S', but were used for {}",
+                    quoted(unit)
+                ));
             }
+            // BigQuery's message quotes only what follows the number.
+            let nanos = fraction_nanos(digits).ok_or_else(|| parsing_error(text))?;
+            fraction_nanoseconds += i128::from(sign) * nanos;
         }
     }
-}
 
-fn take_sign(s: &mut &str) -> Option<char> {
-    let c = s.as_bytes().first().copied()?;
-    if c == b'-' || c == b'+' {
-        *s = &s[1..];
-        return Some(char::from(c));
-    }
-    None
-}
-
-fn split_digits<'a>(s: &mut &'a str) -> Option<&'a str> {
-    let end = s
-        .as_bytes()
-        .iter()
-        .position(|c| !c.is_ascii_digit())
-        .unwrap_or(s.len());
-    if end == 0 {
-        return None;
-    }
-    let (digits, rest) = s.split_at(end);
-    *s = rest;
-    Some(digits)
-}
-
-fn take_uint(s: &mut &str) -> Option<i64> {
-    let mut rest = *s;
-    let digits = split_digits(&mut rest)?;
-    let value = digits.parse::<i64>().ok()?;
-    *s = rest;
-    Some(value)
-}
-
-fn take_int(s: &mut &str) -> Option<i64> {
-    let mut rest = *s;
-    let sign = take_sign(&mut rest);
-    let digits = split_digits(&mut rest)?;
-    if sign == Some('+') && digits.len() + 1 > 32 {
-        return None;
-    }
-    let value = s[..s.len() - rest.len()].parse::<i64>().ok()?;
-    *s = rest;
-    Some(value)
-}
-
-fn expect(s: &mut &str, c: char) -> Option<()> {
-    let rest = s.strip_prefix(c)?;
-    *s = rest;
-    Some(())
-}
-
-#[derive(Default)]
-struct Fields<'a> {
-    sign_months: Option<char>,
-    sign_nanos: Option<char>,
-    years: i64,
-    months: i64,
-    days: i64,
-    hours: i64,
-    minutes: i64,
-    seconds: i64,
-    fraction_digits: &'a str,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TimeFrom {
-    Hour,
-    Minute,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TimeTo {
-    Hour,
-    Minute,
-    Second,
-}
-
-fn year_head(s: &mut &str, f: &mut Fields) -> Option<()> {
-    f.sign_months = take_sign(s);
-    f.years = take_uint(s)?;
-    expect(s, '-')?;
-    f.months = take_uint(s)?;
-    Some(())
-}
-
-fn month_head(s: &mut &str, f: &mut Fields) -> Option<()> {
-    f.sign_months = take_sign(s);
-    f.months = take_uint(s)?;
-    Some(())
-}
-
-fn days_field(s: &mut &str, f: &mut Fields) -> Option<()> {
-    f.days = take_int(s)?;
-    Some(())
-}
-
-fn space_days(s: &mut &str, f: &mut Fields) -> Option<()> {
-    expect(s, ' ')?;
-    days_field(s, f)
-}
-
-fn time_run(s: &mut &str, f: &mut Fields, from: TimeFrom, to: TimeTo) -> Option<()> {
-    f.sign_nanos = take_sign(s);
-    match from {
-        TimeFrom::Hour => {
-            f.hours = take_uint(s)?;
-            if to == TimeTo::Hour {
-                return Some(());
-            }
-            expect(s, ':')?;
-            f.minutes = take_uint(s)?;
-            if to == TimeTo::Minute {
-                return Some(());
-            }
-            expect(s, ':')?;
-            f.seconds = take_uint(s)?;
-        }
-        TimeFrom::Minute => {
-            f.minutes = take_uint(s)?;
-            expect(s, ':')?;
-            f.seconds = take_uint(s)?;
-        }
-    }
-    Some(())
-}
-
-fn space_time(s: &mut &str, f: &mut Fields, to: TimeTo) -> Option<()> {
-    expect(s, ' ')?;
-    time_run(s, f, TimeFrom::Hour, to)
-}
-
-fn fraction<'a>(s: &mut &'a str) -> Option<&'a str> {
-    expect(s, '.')?;
-    split_digits(s)
-}
-
-fn fraction_tail<'a>(s: &mut &'a str, f: &mut Fields<'a>) -> Option<()> {
-    f.fraction_digits = fraction(s)?;
-    Some(())
+    let months = add(months, multiply(MONTHS_IN_YEAR, years)?)?;
+    let days = add(days, multiply(DAYS_IN_WEEK, weeks)?)?;
+    let nanos = time_nanos(hours, minutes, seconds) + fraction_nanoseconds;
+    from_months_days_nanos(months, days, nanos)
 }
 
 #[cfg(test)]
@@ -700,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn a_part_qualified_image_is_read_against_that_part() {
+    fn a_part_reads_its_text() {
         #[rustfmt::skip]
         let cases = [
             ("0.123456789", P::Second, Ok((0, 0, 123_456_789))),
@@ -708,13 +480,11 @@ mod tests {
             ("0.1234567890", P::Second, Err("Invalid INTERVAL value '0.1234567890'".to_string())),
             ("1", P::DayOfWeek, Err("Unsupported interval datetime field DAYOFWEEK".to_string())),
         ];
-        for (image, part, want) in cases {
+        for (text, part, want) in cases {
             assert_eq!(
-                triple(parse_from_string(image, part)),
+                triple(parse_from_string(text, part)),
                 want,
-                "{image:?} {part:?}: an INTERVAL keeps nanoseconds, because BigQuery has neither \
-                 TIMESTAMP_NANOS nor ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE, and the enforcement \
-                 wants the second"
+                "{text:?} {part:?}"
             );
         }
     }
@@ -726,15 +496,16 @@ mod tests {
                 assert_eq!(
                     triple(from_integer(value, part)).ok(),
                     triple(parse_from_string(&value.to_string(), part)).ok(),
-                    "{value} {part:?}: the two accept the same integers, and only their rejections \
-                     are worded apart"
+                    "{value} {part:?}"
                 );
             }
         }
     }
 
     #[test]
-    fn an_integer_and_its_quoted_spelling_are_rejected_in_different_words() {
+    fn an_integer_and_its_quoted_text_fail_with_different_messages() {
+        // Both columns are BigQuery's answers (bigquerytest-503519, 2026-10-14), without the
+        // `; error in INTERVAL expression` it appends to the first.
         let max = i64::MAX;
         #[rustfmt::skip]
         let cases = [
@@ -753,18 +524,10 @@ mod tests {
             (P::DayOfWeek, 1, "Invalid interval datetime field DAYOFWEEK".to_string(), "Unsupported interval datetime field DAYOFWEEK".to_string()),
         ];
         for (part, value, integer, quoted) in cases {
-            let part_name = part.name();
-            assert_eq!(
-                triple(from_integer(value, part)),
-                Err(integer.clone()),
-                "real_bigquery on bigquerytest-503519, 2026-10-14: `SELECT INTERVAL {value} \
-                 {part_name}` executes to `{integer}; error in INTERVAL expression`"
-            );
+            assert_eq!(triple(from_integer(value, part)), Err(integer));
             assert_eq!(
                 triple(parse_from_string(&value.to_string(), part)),
-                Err(quoted.clone()),
-                "real_bigquery on bigquerytest-503519, 2026-10-14: `SELECT INTERVAL '{value}' \
-                 {part_name}` is rejected at [1:8] with `{quoted}`"
+                Err(quoted)
             );
         }
     }
@@ -805,11 +568,11 @@ mod tests {
             ("99999999999999999999-1", P::Year, P::Month,
              Err("Invalid INTERVAL value '99999999999999999999-1'".to_string())),
         ];
-        for (image, from, to, want) in cases {
+        for (text, from, to, want) in cases {
             assert_eq!(
-                triple(parse_range_from_string(image, from, to)),
+                triple(parse_range_from_string(text, from, to)),
                 want,
-                "{image:?}"
+                "{text:?}"
             );
         }
     }
@@ -835,15 +598,15 @@ mod tests {
             ("é", None, "é"),
         ] {
             let mut rest = input;
-            assert_eq!(super::take_int(&mut rest), value, "{input:?}");
+            assert_eq!(super::take_signed(&mut rest), value, "{input:?}");
             assert_eq!(rest, remaining, "{input:?}");
         }
     }
 
     #[test]
-    fn the_part_inferring_overload_reads_the_shape_off_the_punctuation() {
+    fn the_punctuation_tells_the_parts() {
         let nanos_per_hour = 3_600_000_000_000i128;
-        for (image, want) in [
+        for (text, want) in [
             ("1-2 3 4:5:6", (14, 3, 14_706 * 1_000_000_000)),
             ("-1-2 -3 +4:5:6.78900", (-14, -3, 14_706_789_000_000)),
             ("1-2 3 4:5", (14, 3, 14_700 * 1_000_000_000)),
@@ -858,23 +621,23 @@ mod tests {
             ("-1 2:3:4.5678", (0, -1, 7_384_567_800_000)),
             ("-1:2:3", (0, 0, -3_723 * 1_000_000_000)),
         ] {
-            assert_eq!(triple(parse(image)), Ok(want), "{image:?}");
+            assert_eq!(triple(parse(text)), Ok(want), "{text:?}");
         }
 
-        for image in ["10", "0", "1 2", "1:2"] {
+        for text in ["10", "0", "1 2", "1:2"] {
             assert_eq!(
-                triple(parse(image)),
-                Err(format!("Invalid INTERVAL value '{image}'")),
-                "{image:?}"
+                triple(parse(text)),
+                Err(format!("Invalid INTERVAL value '{text}'")),
+                "{text:?}"
             );
         }
-        for image in ["1:2:3 2", "1-2  1:2:3", "1-2-3", "1:2<3", "  1-2  "] {
-            assert!(parse(image).is_err(), "{image:?}");
+        for text in ["1:2:3 2", "1-2  1:2:3", "1-2-3", "1:2<3", "  1-2  "] {
+            assert!(parse(text).is_err(), "{text:?}");
         }
     }
 
     #[test]
-    fn inferred_parts_accept_only_supported_punctuation_shapes() {
+    fn only_some_combinations_of_punctuation_name_parts() {
         #[rustfmt::skip]
         const ROWS: [(i64, i64, i64); 11] = [
             (2, 2, 1), (2, 1, 1), (2, 0, 1), (1, 0, 1), (0, 0, 1), (2, 0, 0),
@@ -883,20 +646,20 @@ mod tests {
         let alphabet = *b"1-: .";
         let mut reached: Vec<(i64, i64, i64)> = Vec::new();
         for len in 0..=7u32 {
-            let mut image = vec![b'1'; len as usize];
+            let mut bytes = vec![b'1'; len as usize];
             for n in 0..alphabet.len().pow(len) {
                 let mut n = n;
-                for slot in &mut image {
+                for slot in &mut bytes {
                     *slot = alphabet[n % alphabet.len()];
                     n /= alphabet.len();
                 }
-                let text = std::str::from_utf8(&image).expect("ASCII");
+                let text = std::str::from_utf8(&bytes).unwrap();
                 if parse(text).is_err() {
                     continue;
                 }
                 let mut p = 0u8;
                 let mut counts = (0i64, 0i64, 0i64);
-                for &c in &image {
+                for &c in &bytes {
                     match c {
                         b' ' => counts.0 += 1,
                         b':' => counts.1 += 1,
@@ -923,7 +686,7 @@ mod tests {
     }
 
     #[test]
-    fn an_iso8601_image_is_recognised_by_its_leading_p() {
+    fn an_iso8601_duration_starts_with_p() {
         #[rustfmt::skip]
         let accepted = [
             ("PT", (0, 0, 0)), ("P-1Y2Y-1Y", (0, 0, 0)), ("P100Y1M-1M-99Y", (12, 0, 0)),
@@ -933,8 +696,8 @@ mod tests {
             ("P-3D-2M-1YT-6.789S-5M-4H", (-14, -3, -14_706_789_000_000)),
             ("P10000Y100Y-200Y", (118_800, 0, 0)), ("P-3660000D-1D2D", (0, -3_659_999, 0)),
         ];
-        for (image, want) in accepted {
-            assert_eq!(triple(parse(image)), Ok(want), "{image:?}");
+        for (text, want) in accepted {
+            assert_eq!(triple(parse(text)), Ok(want), "{text:?}");
         }
 
         #[rustfmt::skip]
@@ -956,11 +719,11 @@ mod tests {
             ("PT99999999999999999999999999999H",
              "Cannot convert '99999999999999999999999999999' to integer"),
         ];
-        for (image, want) in rejected {
+        for (text, want) in rejected {
             assert_eq!(
-                triple(parse(image)),
-                Err(format!("Invalid INTERVAL value '{image}': {want}")),
-                "{image:?}"
+                triple(parse(text)),
+                Err(format!("Invalid INTERVAL value '{text}': {want}")),
+                "{text:?}"
             );
         }
 
@@ -970,21 +733,21 @@ mod tests {
             ("P-10001Y", "Interval field months '-120012' is out of range -120000 to 120000"),
             ("PT0.1234567890S", "Invalid INTERVAL value ''"),
         ];
-        for (image, message) in out_of_range {
-            assert_eq!(triple(parse(image)), Err(message.to_string()), "{image:?}");
+        for (text, message) in out_of_range {
+            assert_eq!(triple(parse(text)), Err(message.to_string()), "{text:?}");
         }
 
-        for image in ["p1Y", " P1Y"] {
+        for text in ["p1Y", " P1Y"] {
             assert_eq!(
-                triple(parse(image)),
-                Err(format!("Invalid INTERVAL value '{image}'")),
-                "{image:?}"
+                triple(parse(text)),
+                Err(format!("Invalid INTERVAL value '{text}'")),
+                "{text:?}"
             );
         }
     }
 
     #[test]
-    fn bigquery_ends_an_iso8601_interval_image_at_a_nul_byte() {
+    fn an_iso8601_duration_ends_at_a_nul_character() {
         assert_eq!(triple(parse("P\u{0}1Y")), Ok((0, 0, 0)));
         assert_eq!(triple(parse("P1Y\u{0}")), Ok((12, 0, 0)));
         assert_eq!(
@@ -1031,8 +794,8 @@ mod tests {
             (-1, 2, -3), (120_000, 3_660_000, 1_000), (-120_000, -3_660_000, -100_000),
         ];
         for (months, days, nanos) in cases {
-            let image = render(months, days, nanos);
-            assert_eq!(triple(parse(&image)), Ok((months, days, nanos)), "{image}");
+            let text = render(months, days, nanos);
+            assert_eq!(triple(parse(&text)), Ok((months, days, nanos)), "{text}");
         }
     }
 

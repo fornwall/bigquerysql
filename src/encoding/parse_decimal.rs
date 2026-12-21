@@ -1,6 +1,7 @@
 //! The input normalization of `PARSE_NUMERIC` and `PARSE_BIGNUMERIC`.
 
-use crate::ascii::is_space;
+use super::{take_char, take_digits};
+use crate::ascii::is_space_char;
 
 /// Rewrites `PARSE_NUMERIC` input into the plain form that
 /// [`decimal::from_string`](super::decimal::from_string) reads: drops
@@ -11,79 +12,42 @@ use crate::ascii::is_space;
 /// whatever their position. The result may still not be a number (`"."`
 /// becomes `" ."`); the decimal parser decides that.
 pub fn plain_form(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 1);
+    let is_sign = |c| matches!(c, '+' | '-');
+    let mut rest = input.trim_start_matches(|c| is_sign(c) || is_space_char(c));
+    let signs = &input[..input.len() - rest.len()];
+    // The first character makes room for a trailing sign.
+    let mut out = String::from(" ");
+    out.extend(signs.chars().filter(|&c| is_sign(c)));
 
-    out.push(b' ');
-
-    let mut index = 0;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if byte == b'+' || byte == b'-' {
-            out.push(byte);
-        } else if !is_space(byte) {
-            break;
-        }
-        index += 1;
-    }
-
-    let mut whole_part_empty = true;
-    let mut has_digit = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if byte.is_ascii_digit() {
-            out.push(byte);
-            has_digit = true;
-        } else if byte != b',' {
-            break;
-        }
-        whole_part_empty = false;
-        index += 1;
-    }
-    if !whole_part_empty && !has_digit {
+    let after_whole = rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == ',');
+    let whole = &rest[..rest.len() - after_whole.len()];
+    let digits = whole.replace(',', "");
+    if digits.is_empty() && !whole.is_empty() {
         return None;
     }
+    out.push_str(&digits);
+    rest = after_whole;
 
-    if index < bytes.len() && bytes[index] == b'.' {
-        out.push(b'.');
-        index += 1;
+    if take_char(&mut rest, ['.']).is_some() {
+        out.push('.');
     }
-    copy_leading_digits(bytes, &mut index, &mut out);
-
-    if index < bytes.len() && (bytes[index] == b'e' || bytes[index] == b'E') {
-        out.push(bytes[index]);
-        index += 1;
-        if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
-            out.push(bytes[index]);
-            index += 1;
+    out.push_str(take_digits(&mut rest, usize::MAX));
+    if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
+        out.push_str(&rest[..1]);
+        rest = exponent;
+        if let Some(sign) = rest.chars().next().filter(|&c| is_sign(c)) {
+            out.push(sign);
+            rest = &rest[1..];
         }
-        copy_leading_digits(bytes, &mut index, &mut out);
+        out.push_str(take_digits(&mut rest, usize::MAX));
     }
 
-    skip_whitespace(bytes, &mut index);
-    if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
-        out[0] = bytes[index];
-        index += 1;
+    rest = rest.trim_start_matches(is_space_char);
+    if rest.starts_with(is_sign) {
+        out.replace_range(..1, &rest[..1]);
+        rest = rest[1..].trim_start_matches(is_space_char);
     }
-    skip_whitespace(bytes, &mut index);
-
-    if index < bytes.len() {
-        return None;
-    }
-    Some(String::from_utf8(out).expect("every copied byte is ASCII"))
-}
-
-fn copy_leading_digits(bytes: &[u8], index: &mut usize, out: &mut Vec<u8>) {
-    while *index < bytes.len() && bytes[*index].is_ascii_digit() {
-        out.push(bytes[*index]);
-        *index += 1;
-    }
-}
-
-fn skip_whitespace(bytes: &[u8], index: &mut usize) {
-    while *index < bytes.len() && is_space(bytes[*index]) {
-        *index += 1;
-    }
+    rest.is_empty().then_some(out)
 }
 
 #[cfg(test)]

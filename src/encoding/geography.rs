@@ -1,12 +1,15 @@
-//! `GEOGRAPHY` values in the shapes this crate represents, with BigQuery's
+//! `GEOGRAPHY` values of the kinds this crate represents, with BigQuery's
 //! WKT text form.
 //!
 //! Coordinates are `[longitude, latitude]` pairs in degrees on the sphere.
 
 use super::double::format_g;
-use crate::ascii::EqIgnoreCase as _;
+use super::trim_ascii_space;
+use crate::ascii::{EqIgnoreCase as _, is_space_char};
 
 mod polygon;
+
+const MAX_VERTICES: usize = 4096;
 
 /// A `GEOGRAPHY` value: the empty set, a point, a line, a point with a line,
 /// or a polygon.
@@ -41,7 +44,7 @@ pub enum Geography {
 pub enum Error {
     /// BigQuery rejects the input; the message is BigQuery's.
     Invalid(String),
-    /// The input may be valid, but its shape is outside what [`Geography`]
+    /// The input may be valid, but not of a kind that [`Geography`]
     /// represents, such as multi-polygons or several lines.
     Unsupported,
 }
@@ -66,15 +69,23 @@ impl std::error::Error for Error {}
 /// [`Error::Invalid`] when a coordinate is not finite or the latitude is
 /// outside `[-90, 90]`.
 pub fn point(longitude: f64, latitude: f64) -> Result<Geography, Error> {
-    checked_point(longitude, latitude, "ST_GeogPoint", true)
+    let hint = "; check if longitude and latitude arguments order is correct";
+    normalized([longitude, latitude], "ST_GeogPoint", hint).map(at)
 }
 
-fn checked_point(
-    longitude: f64,
-    latitude: f64,
+fn at([longitude, latitude]: [f64; 2]) -> Geography {
+    Geography::Point {
+        longitude,
+        latitude,
+    }
+}
+
+/// `point` with its longitude in `[-180, 180]`.
+fn normalized(
+    [longitude, latitude]: [f64; 2],
     function: &str,
-    order_hint: bool,
-) -> Result<Geography, Error> {
+    order_hint: &str,
+) -> Result<[f64; 2], Error> {
     for (name, value) in [("latitude", latitude), ("longitude", longitude)] {
         if !value.is_finite() {
             let kind = if value.is_nan() { "NaN" } else { "+-inf" };
@@ -84,22 +95,14 @@ fn checked_point(
         }
     }
     if !(-90.0..=90.0).contains(&latitude) {
-        let hint = if order_hint {
-            "; check if longitude and latitude arguments order is correct"
-        } else {
-            ""
-        };
         return Err(Error::Invalid(format!(
-            "{function} failed: Latitude must be between -90 and 90 degrees. Actual value was {}{hint}",
+            "{function} failed: Latitude must be between -90 and 90 degrees. Actual value was {}{order_hint}",
             format_g(latitude, 15, false, false)
         )));
     }
     let longitude = longitude % 720.0;
     let longitude = longitude - (longitude / 360.0).round_ties_even() * 360.0;
-    Ok(Geography::Point {
-        longitude,
-        latitude,
-    })
+    Ok([longitude, latitude])
 }
 
 // SHORTCUT: polygon boundaries must lie inside a common hemisphere with a cosine
@@ -119,7 +122,7 @@ fn checked_point(
 /// # Errors
 ///
 /// [`Error::Invalid`] with BigQuery's message for invalid input, and
-/// [`Error::Unsupported`] for input whose shape [`Geography`] cannot
+/// [`Error::Unsupported`] for input that [`Geography`] cannot
 /// represent.
 pub fn from_text(text: &str, oriented: bool) -> Result<Geography, Error> {
     from_text_at_depth(text, oriented, 0)
@@ -129,158 +132,121 @@ fn from_text_at_depth(text: &str, oriented: bool, depth: usize) -> Result<Geogra
     if depth > 64 {
         return Err(Error::Unsupported);
     }
-    let text = super::trim_ascii_space(text);
-    let kind_end = text
-        .bytes()
-        .position(|c| !c.is_ascii_alphabetic())
-        .unwrap_or(text.len());
-    let (kind, body) = text.split_at(kind_end);
-    let body = super::trim_ascii_space(body);
-    if body.eq_ignore_case("EMPTY")
-        && ["POINT", "LINESTRING", "POLYGON", "GEOMETRYCOLLECTION"]
-            .iter()
-            .any(|candidate| kind.eq_ignore_case(candidate))
-    {
+    let text = trim_ascii_space(text);
+    let body = text.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let kind = text[..text.len() - body.len()].to_ascii_uppercase();
+    let body = trim_ascii_space(body);
+    let parse: fn(&str, bool, usize) -> Result<Geography, Error> = match kind.as_str() {
+        "POINT" => |body, _, _| parse_coordinate(body).map(at),
+        "LINESTRING" => |body, _, _| parse_line(body),
+        "POLYGON" => |body, oriented, depth| {
+            polygon::from_text(body, oriented, depth != 0).map(Geography::Polygon)
+        },
+        "GEOMETRYCOLLECTION" => parse_collection,
+        _ => return Err(Error::Unsupported),
+    };
+    if body.eq_ignore_case("EMPTY") {
         return Ok(Geography::Empty);
     }
     let body = body
         .strip_prefix('(')
-        .and_then(|s| s.strip_suffix(')'))
+        .and_then(|body| body.strip_suffix(')'))
         .ok_or(Error::Unsupported)?;
-    if kind.eq_ignore_case("POLYGON") {
-        return polygon::from_text(body, oriented, depth != 0).map(Geography::Polygon);
-    }
-    if kind.eq_ignore_case("LINESTRING") {
-        if body.bytes().filter(|byte| *byte == b',').count() >= 4096 {
-            return Err(Error::Unsupported);
-        }
-        let mut vertices = body
-            .split(',')
-            .map(parse_coordinate)
-            .collect::<Result<Vec<_>, _>>()?;
-        if vertices.len() < 2 {
-            return Err(Error::Unsupported);
-        }
-        vertices.dedup_by(|a, b| same_point(*a, *b));
-        if vertices.len() == 1 {
-            return Ok(Geography::Point {
-                longitude: vertices[0][0],
-                latitude: vertices[0][1],
-            });
-        }
-        validate_line(&vertices)?;
-        return Ok(Geography::LineString(vertices));
-    }
-    if kind.eq_ignore_case("GEOMETRYCOLLECTION") {
-        let mut points = Vec::new();
-        let mut lines = Vec::new();
-        let mut start = 0;
-        let mut nesting = 0usize;
-        for (index, byte) in body
-            .bytes()
-            .enumerate()
-            .chain(std::iter::once((body.len(), b',')))
-        {
-            match byte {
-                b'(' => nesting = nesting.checked_add(1).ok_or(Error::Unsupported)?,
-                b')' => nesting = nesting.checked_sub(1).ok_or(Error::Unsupported)?,
-                b',' if nesting == 0 => {
-                    match from_text_at_depth(&body[start..index], oriented, depth + 1)? {
-                        Geography::Empty => {}
-                        Geography::Point {
-                            longitude,
-                            latitude,
-                        } => points.push([longitude, latitude]),
-                        Geography::LineString(line) => lines.push(line),
-                        Geography::PointAndLine { point, line } => {
-                            points.push(point);
-                            lines.push(line);
-                        }
-                        Geography::Polygon(_) => return Err(Error::Unsupported),
-                    }
-                    start = index + 1;
-                }
-                _ => {}
-            }
-        }
-        if nesting != 0 || lines.len() > 1 {
-            return Err(Error::Unsupported);
-        }
-        if let Some(first) = points.first().copied() {
-            if points.iter().any(|point| !same_point(first, *point)) {
-                return Err(Error::Unsupported);
-            }
-            points.truncate(1);
-        }
-        return match (points.pop(), lines.pop()) {
-            (None, None) => Ok(Geography::Empty),
-            (Some([longitude, latitude]), None) => Ok(Geography::Point {
-                longitude,
-                latitude,
-            }),
-            (None, Some(line)) => Ok(Geography::LineString(line)),
-            (Some(point), Some(line)) if line.iter().any(|vertex| same_point(point, *vertex)) => {
-                Ok(Geography::LineString(line))
-            }
-            (Some(point), Some(line)) => {
-                for edge in line.windows(2) {
-                    if dot(vector(point), cross(vector(edge[0]), vector(edge[1]))).abs() < 1e-12 {
-                        return Err(Error::Unsupported);
-                    }
-                }
-                Ok(Geography::PointAndLine { point, line })
-            }
+    parse(body, oriented, depth)
+}
+
+fn parse_line(body: &str) -> Result<Geography, Error> {
+    let vertices = parse_vertices(body)?;
+    if let [point] = vertices[..] {
+        return if body.contains(',') {
+            Ok(at(point))
+        } else {
+            Err(Error::Unsupported)
         };
     }
-    if !kind.eq_ignore_case("POINT") {
+    validate_line(&vertices)?;
+    Ok(Geography::LineString(vertices))
+}
+
+fn parse_collection(body: &str, oriented: bool, depth: usize) -> Result<Geography, Error> {
+    let mut points = Vec::new();
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut nesting = 0_usize;
+    for (index, byte) in body.bytes().chain(*b",").enumerate() {
+        match byte {
+            b'(' => nesting += 1,
+            b')' => nesting = nesting.checked_sub(1).ok_or(Error::Unsupported)?,
+            b',' if nesting == 0 => {
+                match from_text_at_depth(&body[start..index], oriented, depth + 1)? {
+                    Geography::Empty => {}
+                    Geography::Point {
+                        longitude,
+                        latitude,
+                    } => points.push([longitude, latitude]),
+                    Geography::LineString(line) => lines.push(line),
+                    Geography::PointAndLine { point, line } => {
+                        points.push(point);
+                        lines.push(line);
+                    }
+                    Geography::Polygon(_) => return Err(Error::Unsupported),
+                }
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    points.dedup();
+    if nesting != 0 || lines.len() > 1 || points.len() > 1 {
         return Err(Error::Unsupported);
     }
-    let [longitude, latitude] = parse_coordinate(body)?;
-    Ok(Geography::Point {
-        longitude,
-        latitude,
+    Ok(match (points.pop(), lines.pop()) {
+        (None, None) => Geography::Empty,
+        (Some(point), None) => at(point),
+        (None, Some(line)) => Geography::LineString(line),
+        (Some(point), Some(line)) if line.contains(&point) => Geography::LineString(line),
+        (Some(point), Some(line)) => {
+            let is_on_great_circle = |edge: &[[f64; 2]]| {
+                dot(vector(point), cross(vector(edge[0]), vector(edge[1]))).abs() < 1e-12
+            };
+            if line.windows(2).any(is_on_great_circle) {
+                return Err(Error::Unsupported);
+            }
+            Geography::PointAndLine { point, line }
+        }
     })
 }
 
-fn parse_coordinate(body: &str) -> Result<[f64; 2], Error> {
-    let mut coordinates = body
-        .split(crate::ascii::is_space_char)
-        .filter(|coordinate| !coordinate.is_empty());
-    let longitude = coordinates.next().ok_or(Error::Unsupported)?;
-    let latitude = coordinates.next().ok_or(Error::Unsupported)?;
-    if coordinates.next().is_some() {
+/// Reads `longitude latitude, ...` without repeating consecutive vertices.
+fn parse_vertices(text: &str) -> Result<Vec<[f64; 2]>, Error> {
+    if text.matches(',').count() >= MAX_VERTICES {
         return Err(Error::Unsupported);
     }
-    let parse = |text: &str| {
-        if !text
-            .bytes()
-            .all(|c| c.is_ascii_digit() || b"+-.eE".contains(&c))
-        {
-            return Err(Error::Unsupported);
-        }
-        let value = text.parse::<f64>().map_err(|_| Error::Unsupported)?;
-        if !value.is_finite() {
-            return Err(Error::Unsupported);
-        }
-        Ok(value)
-    };
-    let Geography::Point {
-        longitude,
-        latitude,
-    } = checked_point(
-        parse(longitude)?,
-        parse(latitude)?,
-        "ST_GeogFromText",
-        false,
-    )?
-    else {
-        unreachable!()
-    };
-    Ok([longitude, latitude])
+    let mut vertices = text
+        .split(',')
+        .map(parse_coordinate)
+        .collect::<Result<Vec<_>, _>>()?;
+    vertices.dedup();
+    Ok(vertices)
 }
 
-fn same_point(a: [f64; 2], b: [f64; 2]) -> bool {
-    a == b
+fn parse_coordinate(text: &str) -> Result<[f64; 2], Error> {
+    let mut coordinates = text
+        .split(is_space_char)
+        .filter(|coordinate| !coordinate.is_empty())
+        .map(|coordinate| {
+            let is_decimal = |c: u8| c.is_ascii_digit() || b"+-.eE".contains(&c);
+            coordinate
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite() && coordinate.bytes().all(is_decimal))
+        });
+    match (coordinates.next(), coordinates.next(), coordinates.next()) {
+        (Some(Some(longitude)), Some(Some(latitude)), None) => {
+            normalized([longitude, latitude], "ST_GeogFromText", "")
+        }
+        _ => Err(Error::Unsupported),
+    }
 }
 
 fn vector([longitude, latitude]: [f64; 2]) -> [f64; 3] {
@@ -354,21 +320,11 @@ impl Geography {
                 render_coordinate(point),
                 render_line(&line)
             ),
-            Self::Polygon(rings) => format!(
-                "POLYGON({})",
-                rings
-                    .iter()
-                    .map(|ring| format!(
-                        "({})",
-                        ring.iter()
-                            .chain(ring.first())
-                            .map(|point| render_coordinate(*point))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            Self::Polygon(rings) => {
+                let ring = |ring: &Vec<_>| render_vertices(ring.iter().chain(ring.first()));
+                let rings: Vec<_> = rings.iter().map(ring).collect();
+                format!("POLYGON({})", rings.join(", "))
+            }
         }
     }
 }
@@ -382,14 +338,14 @@ fn render_coordinate(point: [f64; 2]) -> String {
 }
 
 fn render_line(vertices: &[[f64; 2]]) -> String {
-    format!(
-        "LINESTRING({})",
-        vertices
-            .iter()
-            .map(|point| render_coordinate(*point))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+    format!("LINESTRING{}", render_vertices(vertices))
+}
+
+fn render_vertices<'a>(vertices: impl IntoIterator<Item = &'a [f64; 2]>) -> String {
+    let vertices = vertices
+        .into_iter()
+        .map(|vertex| render_coordinate(*vertex));
+    format!("({})", vertices.collect::<Vec<_>>().join(", "))
 }
 
 #[cfg(test)]
