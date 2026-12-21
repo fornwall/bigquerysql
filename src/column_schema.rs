@@ -16,138 +16,94 @@ use crate::types::{
     NUMERIC_MAX_SCALE, ParameterBound, StructField, Type, TypeParameterTree, TypeParameters,
 };
 
-/// A column's scalar type. `Int32`, `Uint32`, `Uint64` and `Float32` are
-/// carriers a backend may hold a value in; the REST schema names each as its
-/// 64-bit counterpart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ScalarType {
+macro_rules! scalar_types {
+    ($(#[doc = $doc:literal] $scalar:ident => $rest_name:literal,)+) => {
+        /// A column's scalar type. `Int32`, `Uint32`, `Uint64` and `Float32` are
+        /// carriers a backend may hold a value in; the REST schema names each as its
+        /// 64-bit counterpart.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum ScalarType {
+            $(#[doc = $doc] $scalar,)+
+            /// `RANGE` of the given element type.
+            Range(RangeElement),
+        }
+
+        impl ScalarType {
+            /// The REST `TableFieldSchema.type` spelling, which names every integer
+            /// `INTEGER` and every float `FLOAT`.
+            pub fn legacy_type_name(self) -> &'static str {
+                match self {
+                    $(Self::$scalar => $rest_name,)+
+                    Self::Range(_) => "RANGE",
+                }
+            }
+
+            /// The [`Type`] of this scalar; a carrier keeps its own width.
+            pub fn to_type(self) -> Type {
+                match self {
+                    $(Self::$scalar => Type::$scalar,)+
+                    Self::Range(element) => {
+                        Type::Range(Arc::new(range_endpoint_type(element).to_type()))
+                    }
+                }
+            }
+
+            pub(crate) fn from_type(ty: &Type) -> Option<Self> {
+                Some(match ty {
+                    $(Type::$scalar => Self::$scalar,)+
+                    Type::Range(element) => Self::Range(match **element {
+                        Type::Date => RangeElement::Date,
+                        Type::Datetime => RangeElement::Datetime,
+                        Type::Timestamp => RangeElement::Timestamp,
+                        _ => return None,
+                    }),
+                    _ => return None,
+                })
+            }
+        }
+    };
+}
+
+scalar_types! {
     /// `BOOL`.
-    Bool,
+    Bool => "BOOLEAN",
     /// A 32-bit integer carrier for `INT64`.
-    Int32,
+    Int32 => "INTEGER",
     /// `INT64`.
-    Int64,
+    Int64 => "INTEGER",
     /// An unsigned 32-bit integer carrier for `INT64`.
-    Uint32,
+    Uint32 => "INTEGER",
     /// An unsigned 64-bit integer carrier for `INT64`.
-    Uint64,
+    Uint64 => "INTEGER",
     /// A 32-bit float carrier for `FLOAT64`.
-    Float32,
+    Float32 => "FLOAT",
     /// `FLOAT64`.
-    Float64,
+    Float64 => "FLOAT",
     /// `NUMERIC`.
-    Numeric,
+    Numeric => "NUMERIC",
     /// `BIGNUMERIC`.
-    BigNumeric,
+    BigNumeric => "BIGNUMERIC",
     /// `STRING`.
-    String,
+    String => "STRING",
     /// `BYTES`.
-    Bytes,
+    Bytes => "BYTES",
     /// `DATE`.
-    Date,
+    Date => "DATE",
     /// `DATETIME`.
-    Datetime,
+    Datetime => "DATETIME",
     /// `TIME`.
-    Time,
+    Time => "TIME",
     /// `TIMESTAMP`.
-    Timestamp,
+    Timestamp => "TIMESTAMP",
     /// `JSON`.
-    Json,
+    Json => "JSON",
     /// `INTERVAL`.
-    Interval,
+    Interval => "INTERVAL",
     /// `GEOGRAPHY`.
-    Geography,
-    /// `RANGE` of the given element type.
-    Range(RangeElement),
+    Geography => "GEOGRAPHY",
 }
 
 impl ScalarType {
-    /// The REST `TableFieldSchema.type` spelling, which names every integer
-    /// `INTEGER` and every float `FLOAT`.
-    pub fn legacy_type_name(self) -> &'static str {
-        match self {
-            Self::Bool => "BOOLEAN",
-            Self::Int32 | Self::Int64 | Self::Uint32 | Self::Uint64 => "INTEGER",
-            Self::Float32 | Self::Float64 => "FLOAT",
-            Self::Numeric => "NUMERIC",
-            Self::BigNumeric => "BIGNUMERIC",
-            Self::String => "STRING",
-            Self::Bytes => "BYTES",
-            Self::Date => "DATE",
-            Self::Datetime => "DATETIME",
-            Self::Time => "TIME",
-            Self::Timestamp => "TIMESTAMP",
-            Self::Json => "JSON",
-            Self::Interval => "INTERVAL",
-            Self::Geography => "GEOGRAPHY",
-            Self::Range(_) => "RANGE",
-        }
-    }
-
-    /// The [`Type`] of this scalar; a carrier keeps its own width.
-    pub fn to_type(self) -> Type {
-        match self {
-            Self::Bool => Type::Bool,
-            Self::Int32 => Type::Int32,
-            Self::Int64 => Type::Int64,
-            Self::Uint32 => Type::Uint32,
-            Self::Uint64 => Type::Uint64,
-            Self::Float32 => Type::Float32,
-            Self::Float64 => Type::Float64,
-            Self::Numeric => Type::Numeric,
-            Self::BigNumeric => Type::BigNumeric,
-            Self::String => Type::String,
-            Self::Bytes => Type::Bytes,
-            Self::Date => Type::Date,
-            Self::Datetime => Type::Datetime,
-            Self::Time => Type::Time,
-            Self::Timestamp => Type::Timestamp,
-            Self::Json => Type::Json,
-            Self::Interval => Type::Interval,
-            Self::Geography => Type::Geography,
-            Self::Range(element) => Type::Range(Arc::new(range_endpoint_type(element).to_type())),
-        }
-    }
-
-    pub(crate) fn from_type(ty: &Type) -> Option<Self> {
-        Some(match ty {
-            Type::Bool => Self::Bool,
-            Type::Int32 => Self::Int32,
-            Type::Int64 => Self::Int64,
-            Type::Uint32 => Self::Uint32,
-            Type::Uint64 => Self::Uint64,
-            Type::Float32 => Self::Float32,
-            Type::Float64 => Self::Float64,
-            Type::Numeric => Self::Numeric,
-            Type::BigNumeric => Self::BigNumeric,
-            Type::String => Self::String,
-            Type::Bytes => Self::Bytes,
-            Type::Date => Self::Date,
-            Type::Datetime => Self::Datetime,
-            Type::Time => Self::Time,
-            Type::Timestamp => Self::Timestamp,
-            Type::Json => Self::Json,
-            Type::Interval => Self::Interval,
-            Type::Geography => Self::Geography,
-            Type::Range(element) => Self::Range(match **element {
-                Type::Date => RangeElement::Date,
-                Type::Datetime => RangeElement::Datetime,
-                Type::Timestamp => RangeElement::Timestamp,
-                _ => return None,
-            }),
-            Type::Array(_)
-            | Type::Struct(_)
-            | Type::Uuid
-            | Type::Proto(_)
-            | Type::Enum(_)
-            | Type::GraphElement(_)
-            | Type::GraphPath(_)
-            | Type::Measure(_)
-            | Type::DatePart
-            | Type::NormalizeMode => return None,
-        })
-    }
-
     /// The SQL name of this scalar, `RANGE<DATE>` for a RANGE. The four width
     /// carriers have no SQL spelling: they are named by their width (`INT32`)
     /// for messages, and [`ScalarType::is_sql_type`] is false for them.
