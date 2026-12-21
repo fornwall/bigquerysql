@@ -3,8 +3,7 @@ use super::literal::{
     collapse_explicit_literal_struct, is_error_call, is_untyped_null, lit, retype_error_call,
 };
 use crate::analyzer::value::{
-    FoldEnv, Folded, fold_cast, fold_float_image_to_decimal, literal_debug_string,
-    zone_database_unsupported,
+    CastFailure, FoldEnv, decimal_value, fold_cast, literal_debug_string, zone_offsets_unsupported,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -134,17 +133,17 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
             (r::Value::Array(elements), _) if elements.is_empty() && !has_explicit_type => {
                 return Err(cast_failure(at, "[]", target));
             }
-            (r::Value::String(image), _)
+            (r::Value::String(text), _)
                 if !has_explicit_type && is_literal_only_coercion(e.ty(), target) =>
             {
                 folded_cast_value(&e, target, env, || {
-                    cast_failure(at, &format!("{image:?}"), target)
+                    cast_failure(at, &format!("{text:?}"), target)
                 })?
             }
             (r::Value::Float64(v), Type::Numeric | Type::BigNumeric)
                 if !has_explicit_type && *e.ty() == Type::Float64 =>
             {
-                decimal_of_written_float(&e, *v, *float_literal_id, target, env)?
+                decimal_of_float_literal(&e, *v, *float_literal_id, target, env)?
             }
             _ if !has_explicit_type && is_float_literal_coercion(e.ty(), target) => {
                 return Err(unsupported_float32_literal_coercion());
@@ -196,19 +195,18 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal_with_collation(
     Ok(r::Expr::collated_cast(expr, target.clone(), collation))
 }
 
-fn decimal_of_written_float(
+fn decimal_of_float_literal(
     e: &r::Expr,
     value: f64,
     float_literal_id: r::FloatLiteralId,
     target: &Type,
     env: FoldEnv<'_>,
 ) -> Result<r::Value> {
-    if let Some(spelling) = env.float_literal_spelling(float_literal_id) {
-        return fold_float_image_to_decimal(&spelling, target)
-            .ok_or_else(|| no_decimal_value_for_image(&spelling, target));
+    if let Some(text) = env.float_literal_text(float_literal_id) {
+        return decimal_value(&text, target).ok_or_else(|| no_decimal_value(&text, target));
     }
     folded_cast_value(e, target, env, || {
-        no_decimal_value_for_image(&crate::encoding::double::render(value), target)
+        no_decimal_value(&crate::encoding::double::render(value), target)
     })
 }
 
@@ -218,11 +216,12 @@ pub(in crate::analyzer) fn folded_cast_value(
     env: FoldEnv<'_>,
     on_failure: impl FnOnce() -> Error,
 ) -> Result<r::Value> {
-    match fold_cast(e, target, env) {
-        Folded::To(converted) => Ok(converted),
-        Folded::NeedsZoneDatabase(zone) => Err(zone_database_unsupported(&zone, target)),
-        Folded::FailedFieldsNulled(_) | Folded::Failed | Folded::Unfoldable => Err(on_failure()),
-    }
+    fold_cast(e, target, env).map_err(|failure| match failure {
+        CastFailure::NeedsZoneOffsets(zone) => zone_offsets_unsupported(&zone, target),
+        CastFailure::Invalid | CastFailure::InvalidFields(_) | CastFailure::Unfoldable => {
+            on_failure()
+        }
+    })
 }
 
 fn struct_field_count_mismatch(from: &Type, to: &Type) -> Error {
@@ -289,10 +288,10 @@ pub(in crate::analyzer) fn unsupported_float32_literal_coercion() -> Error {
     )
 }
 
-fn no_decimal_value_for_image(image: &str, target: &Type) -> Error {
+fn no_decimal_value(text: &str, target: &Type) -> Error {
     Error::unsupported(format!(
-        "the literal {image} has no {target} value (BigQuery rejects it as `Invalid {target} \
-         value: {image}` without a position, an error bigquerysql cannot raise from inside a \
+        "the literal {text} has no {target} value (BigQuery rejects it as `Invalid {target} \
+         value: {text}` without a position, an error bigquerysql cannot raise from inside a \
          literal coercion)"
     ))
 }

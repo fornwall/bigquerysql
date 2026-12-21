@@ -8,7 +8,7 @@ use crate::hash::FastMap;
 use crate::resolved as r;
 
 use super::super::{Analyzer, NamedColumn};
-use crate::analyzer::expr::literal::{invalid_int_literal, parse_int_literal};
+use crate::analyzer::expr::literal::int_literal;
 
 mod cost;
 mod element;
@@ -631,9 +631,7 @@ fn literal_int(expr: &ast::Expr) -> Result<Option<i64>> {
     let ast::Expr::IntLiteral { text, span } = expr.unparenthesized() else {
         return Ok(None);
     };
-    parse_int_literal(text, false)
-        .map(Some)
-        .ok_or_else(|| invalid_int_literal(text, false, *span))
+    int_literal(text, false, *span).map(Some)
 }
 
 fn invalid<T>(span: Span, message: impl Into<String>) -> Result<T> {

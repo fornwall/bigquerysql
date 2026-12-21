@@ -1,4 +1,4 @@
-use crate::analyzer::expr::literal::{invalid_int_literal, parse_int_literal};
+use crate::analyzer::expr::literal::int_literal;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::types::{
@@ -48,10 +48,7 @@ fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Option<Paramete
         .map(|parameter| match parameter {
             ast::TypeParameter::Max(_) => Ok(Some(ParameterBound::MaxKeyword)),
             ast::TypeParameter::Literal(ast::Expr::IntLiteral { text, span }) => {
-                match parse_int_literal(text, false) {
-                    Some(value) => Ok(Some(ParameterBound::Written(value))),
-                    None => Err(invalid_int_literal(text, false, *span)),
-                }
+                int_literal(text, false, *span).map(|value| Some(ParameterBound::Written(value)))
             }
             ast::TypeParameter::Literal(_) => Ok(None),
         })

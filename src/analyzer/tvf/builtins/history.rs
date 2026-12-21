@@ -1,7 +1,7 @@
 use super::BuiltinCall;
 use super::gap_fill::interval_literal;
 use crate::analyzer::Analyzer;
-use crate::analyzer::value::{Folded, fold_cast};
+use crate::analyzer::value::fold_cast;
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
@@ -233,7 +233,7 @@ fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<KnownTimesta
                 args,
                 ..
             } if args.len() == 1 && matches!(args[0], r::Expr::Literal { .. }) => {
-                let Folded::To(r::Value::Timestamp(value)) =
+                let Ok(r::Value::Timestamp(value)) =
                     fold_cast(&args[0], &Type::Timestamp, analyzer.fold_env())
                 else {
                     return None;

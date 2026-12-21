@@ -23,7 +23,7 @@ mod data_movement;
 mod ddl;
 mod dml;
 mod expr;
-mod float_images;
+mod float_literals;
 pub(crate) mod functions;
 mod graph;
 mod hint_or_option;
@@ -195,7 +195,7 @@ struct Analyzer<'a> {
     templated_functions: templated_function::TemplatedFunctions<'a>,
     warnings: WarningSink,
     undeclared: undeclared::UndeclaredParameterLog,
-    float_images: float_images::FloatLiteralImages,
+    float_literals: float_literals::FloatLiterals,
     struct_field_spans: std::collections::BTreeMap<usize, Vec<Span>>,
     /// Where the literal is written that computes a select-list column, by column id.
     literal_column_spans: FastMap<usize, Span>,
@@ -247,7 +247,7 @@ impl<'a> Analyzer<'a> {
             templated_functions: templated_function::TemplatedFunctions::default(),
             warnings: WarningSink::default(),
             undeclared: undeclared::UndeclaredParameterLog::default(),
-            float_images: float_images::FloatLiteralImages::default(),
+            float_literals: float_literals::FloatLiterals::default(),
             struct_field_spans: std::collections::BTreeMap::new(),
             literal_column_spans: FastMap::default(),
         }
@@ -444,23 +444,9 @@ impl Analyzer<'_> {
             self.analyze_options.default_time_zone(),
             self.analyze_options.time_zone_offsets(),
             Some(&self.undeclared),
-            Some((self.src, &self.float_images)),
+            Some((self.src, &self.float_literals)),
         )
         .with_struct_field_spans(&self.struct_field_spans)
-    }
-
-    fn record_float_literal_image(
-        &mut self,
-        digits: Span,
-        negated: bool,
-        text: &str,
-    ) -> r::FloatLiteralId {
-        debug_assert_eq!(
-            digits.text(self.src),
-            text,
-            "a float literal's image is its source text"
-        );
-        self.float_images.record(digits, negated)
     }
 
     fn new_column_id(&mut self) -> usize {

@@ -19,84 +19,49 @@ fn prefixed_literal_type_name(src: &str, span: crate::Span) -> String {
     src.get(span.start..end).unwrap_or_default().to_upper()
 }
 
-pub(in crate::analyzer) fn parse_int_literal(text: &str, negative: bool) -> Option<i64> {
+pub(in crate::analyzer) fn parse_int_literal(text: &str, negated: bool) -> Option<i64> {
     let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
     let radix = if hex.is_some() { 16 } else { 10 };
     let digits = hex.unwrap_or(text);
-    if negative {
+    if negated {
         i64::from_str_radix(&format!("-{digits}"), radix).ok()
     } else {
         i64::from_str_radix(digits, radix).ok()
     }
 }
 
-pub(in crate::analyzer) fn invalid_int_literal(
+/// The value of an integer literal, or of one after a minus sign.
+pub(in crate::analyzer) fn int_literal(
     text: &str,
-    negative: bool,
+    negated: bool,
     span: crate::Span,
-) -> Error {
-    let kind = if text.starts_with("0x") || text.starts_with("0X") {
-        "hex integer"
-    } else {
-        "integer"
-    };
-    let sign = if negative { "-" } else { "" };
-    Error::invalid_literal(Some(span), format!("Invalid {kind} literal: {sign}{text}"))
+) -> Result<i64> {
+    parse_int_literal(text, negated).ok_or_else(|| {
+        let kind = if text.starts_with("0x") || text.starts_with("0X") {
+            "hex integer"
+        } else {
+            "integer"
+        };
+        let sign = if negated { "-" } else { "" };
+        Error::invalid_literal(Some(span), format!("Invalid {kind} literal: {sign}{text}"))
+    })
 }
 
-pub(in crate::analyzer) fn invalid_float_literal(
-    text: &str,
-    negative: bool,
-    span: crate::Span,
-) -> Error {
-    let sign = if negative { "-" } else { "" };
-    Error::invalid_literal(
-        Some(span),
-        format!("Invalid floating point literal: {sign}{text}"),
-    )
-}
-
-pub(super) fn negated_literal(operand: &ast::Expr, span: crate::Span) -> Result<Option<r::Expr>> {
-    match operand {
-        ast::Expr::IntLiteral { text, .. } => {
-            let v = parse_int_literal(text, true)
-                .ok_or_else(|| invalid_int_literal(text, true, span))?;
-            Ok(Some(lit(r::Value::Int64(v), Type::Int64)))
-        }
-        ast::Expr::FloatLiteral { text, .. } => {
-            let v: f64 = format!("-{text}")
-                .parse()
-                .map_err(|_| invalid_float_literal(text, true, span))?;
-            Ok(Some(lit(r::Value::Float64(v), Type::Float64)))
-        }
-        _ => Ok(None),
-    }
-}
-
-pub(super) fn float_literal_image(operand: &ast::Expr) -> Option<std::borrow::Cow<'_, str>> {
-    let mut operand = operand;
+/// The text of a float literal, with the sign right before it; parentheses and plus signs around
+/// the literal do not count.
+pub(super) fn float_literal_text(mut operand: &ast::Expr) -> Option<std::borrow::Cow<'_, str>> {
     loop {
         match operand.unparenthesized() {
-            ast::Expr::FloatLiteral { text, .. } => {
-                return Some(std::borrow::Cow::Borrowed(text));
-            }
+            ast::Expr::FloatLiteral { text, .. } => return Some(text.as_str().into()),
             ast::Expr::Unary {
-                op: ast::UnaryOp::Plus,
-                operand: inner,
-                ..
-            } => operand = inner,
-            ast::Expr::Unary {
-                op: ast::UnaryOp::Minus,
-                operand: inner,
-                ..
-            } => {
-                return match &**inner {
-                    ast::Expr::FloatLiteral { text, .. } => {
-                        Some(std::borrow::Cow::Owned(format!("-{text}")))
-                    }
-                    _ => None,
-                };
-            }
+                op, operand: inner, ..
+            } => match (op, &**inner) {
+                (ast::UnaryOp::Plus, inner) => operand = inner,
+                (ast::UnaryOp::Minus, ast::Expr::FloatLiteral { text, .. }) => {
+                    return Some(format!("-{text}").into());
+                }
+                _ => return None,
+            },
             _ => return None,
         }
     }
@@ -286,20 +251,41 @@ impl crate::analyzer::Analyzer<'_> {
 }
 
 impl crate::analyzer::Analyzer<'_> {
+    /// Resolves an integer or float literal, or one after a minus sign; `None` for any other
+    /// expression.
+    pub(super) fn resolve_number_literal(
+        &mut self,
+        literal: &ast::Expr,
+        negated: bool,
+        span: crate::Span,
+    ) -> Result<Option<r::Expr>> {
+        Ok(match literal {
+            ast::Expr::IntLiteral { text, .. } => {
+                let value = int_literal(text, negated, span)?;
+                Some(lit(r::Value::Int64(value), Type::Int64))
+            }
+            ast::Expr::FloatLiteral { text, span: digits } => {
+                let value: f64 = text.parse().map_err(|_| {
+                    let sign = if negated { "-" } else { "" };
+                    Error::invalid_literal(
+                        Some(span),
+                        format!("Invalid floating point literal: {sign}{text}"),
+                    )
+                })?;
+                Some(crate::analyzer::types::float_lit(
+                    if negated { -value } else { value },
+                    self.float_literals.record(*digits, negated),
+                ))
+            }
+            _ => None,
+        })
+    }
+
     pub(super) fn resolve_simple_literal(&mut self, expr: &ast::Expr) -> Result<r::Expr> {
+        if let Some(number) = self.resolve_number_literal(expr, false, expr.span())? {
+            return Ok(number);
+        }
         match expr {
-            ast::Expr::IntLiteral { text, span } => {
-                let v = parse_int_literal(text, false)
-                    .ok_or_else(|| invalid_int_literal(text, false, *span))?;
-                Ok(lit(r::Value::Int64(v), Type::Int64))
-            }
-            ast::Expr::FloatLiteral { text, span } => {
-                let v: f64 = text
-                    .parse()
-                    .map_err(|_| invalid_float_literal(text, false, *span))?;
-                let id = self.record_float_literal_image(*span, false, text);
-                Ok(crate::analyzer::types::float_lit(v, id))
-            }
             ast::Expr::StringLiteral { value, .. } => {
                 Ok(lit(r::Value::String(value.clone()), Type::String))
             }
@@ -328,11 +314,11 @@ impl crate::analyzer::Analyzer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::float_literal_image;
+    use super::float_literal_text;
     use crate::parse_expression;
 
     #[test]
-    fn the_image_is_the_one_upstream_would_have_cached() {
+    fn a_float_literal_keeps_its_text_through_parentheses_and_plus_signs() {
         for (sql, expected) in [
             ("2.0", Some("2.0")),
             (".5e2", Some(".5e2")),
@@ -358,7 +344,7 @@ mod tests {
         ] {
             let parsed = parse_expression(sql).expect("parses");
             assert_eq!(
-                float_literal_image(&parsed).as_deref(),
+                float_literal_text(&parsed).as_deref(),
                 expected,
                 "for `{sql}`"
             );

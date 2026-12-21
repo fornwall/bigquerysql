@@ -1,5 +1,4 @@
 use super::cast::cast_operators_are_not_supported;
-use super::literal::negated_literal;
 use super::written_span;
 use crate::analyzer::functions;
 use crate::analyzer::types::{CoercionMode, coerce_null, explicit_lit, is_untyped_null};
@@ -31,20 +30,9 @@ impl Analyzer<'_> {
             return Err(cast_operators_are_not_supported(span));
         }
         if matches!(op, ast::UnaryOp::Minus)
-            && let Some(mut folded) = negated_literal(operand, span)?
+            && let Some(literal) = self.resolve_number_literal(operand, true, span)?
         {
-            if let (
-                r::Expr::Literal {
-                    value: r::Value::Float64(_),
-                    float_literal_id,
-                    ..
-                },
-                ast::Expr::FloatLiteral { text, span },
-            ) = (&mut folded, operand)
-            {
-                *float_literal_id = self.record_float_literal_image(*span, true, text);
-            }
-            return Ok(folded);
+            return Ok(literal);
         }
         let inner = self.resolve_expr(operand, scope)?;
         self.resolve_unary(op, inner, written_span(operand), span)

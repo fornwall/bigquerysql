@@ -118,17 +118,15 @@ impl Analyzer<'_> {
             ..
         } = expression
         {
-            return Ok(
-                match value::fold_cast(&expression, &Type::Timestamp, self.fold_env()) {
-                    value::Folded::To(value) => r::Expr::Literal {
-                        value,
-                        ty: Type::Timestamp,
-                        has_explicit_type,
-                        float_literal_id: Default::default(),
-                    },
-                    _ => r::Expr::cast(expression, Type::Timestamp),
-                },
-            );
+            if let Ok(value) = value::fold_cast(&expression, &Type::Timestamp, self.fold_env()) {
+                return Ok(r::Expr::Literal {
+                    value,
+                    ty: Type::Timestamp,
+                    has_explicit_type,
+                    float_literal_id: Default::default(),
+                });
+            }
+            return Ok(r::Expr::cast(expression, Type::Timestamp));
         }
         Err(snapshot_type_error(expression.ty(), span))
     }

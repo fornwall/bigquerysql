@@ -1,686 +1,490 @@
+use crate::encoding::{hex, rfc4648, text};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
+use crate::resolved::Value as V;
+use crate::{AnalyzeOptions, Type};
 use std::borrow::Cow;
 
+/// The value of a constant expression, for the functions whose results are known to match
+/// BigQuery's.
 pub(crate) fn folded_constant(expr: &r::Expr) -> Option<Cow<'_, r::Value>> {
-    folded_constant_impl(expr, None)
+    fold(expr, None)
 }
 
+/// [`folded_constant`], with query parameters replaced by their values.
 pub(crate) fn folded_constant_with_parameters<'a>(
     expr: &'a r::Expr,
-    options: &'a crate::AnalyzeOptions,
+    options: &'a AnalyzeOptions,
 ) -> Option<Cow<'a, r::Value>> {
-    folded_constant_impl(expr, Some(options))
+    fold(expr, Some(options))
 }
 
-fn folded_constant_impl<'a>(
-    expr: &'a r::Expr,
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Cow<'a, r::Value>> {
+fn fold<'a>(expr: &'a r::Expr, options: Option<&'a AnalyzeOptions>) -> Option<Cow<'a, r::Value>> {
     match expr {
         r::Expr::Literal { value, .. } => Some(Cow::Borrowed(value)),
         r::Expr::Constant { constant, .. } => constant.value().map(Cow::Borrowed),
         r::Expr::Parameter { binding, .. } => {
             options?.query_parameter_value(binding).map(Cow::Borrowed)
         }
-        r::Expr::MakeStruct { fields, .. } => folded_owned_values(fields, options)
-            .map(r::Value::Struct)
-            .map(Cow::Owned),
+        r::Expr::MakeStruct { fields, .. } => {
+            Some(Cow::Owned(V::Struct(fold_all(fields, options)?)))
+        }
         r::Expr::GetStructField {
             expr, field_idx, ..
-        } => match folded_constant_impl(expr, options)? {
-            Cow::Borrowed(r::Value::Struct(fields)) => fields.get(*field_idx).map(Cow::Borrowed),
-            Cow::Owned(r::Value::Struct(fields)) => {
-                fields.into_iter().nth(*field_idx).map(Cow::Owned)
-            }
-            value if matches!(*value, r::Value::Null) => Some(value),
-            _ => None,
+        } => match fold(expr, options)? {
+            Cow::Borrowed(V::Struct(fields)) => fields.get(*field_idx).map(Cow::Borrowed),
+            Cow::Owned(V::Struct(fields)) => fields.into_iter().nth(*field_idx).map(Cow::Owned),
+            value => Some(value).filter(|value| is_null(value)),
         },
         r::Expr::Cast {
-            expr: operand,
-            format: None,
-            ..
-        } => {
-            folded_constant_impl(operand, options).filter(|value| matches!(**value, r::Value::Null))
-        }
-        // A call whose value a collation decides folds only without one.
+            expr, format: None, ..
+        } => fold(expr, options).filter(|value| is_null(value)),
         r::Expr::FunctionCall {
             function: Function::Builtin(function),
             args,
-            collation_list: collation,
+            collation_list,
             error_mode,
             ..
         } => {
-            use BuiltinFunction as B;
-            let (function, args, error_mode) = (*function, args.as_slice(), *error_mode);
-            match function {
-                B::InternalMakeArray => folded_owned_values(args, options)
-                    .map(r::Value::Array)
-                    .map(Cow::Owned),
-                B::InternalArrayAtOffset
-                | B::InternalArrayAtOrdinal
-                | B::InternalSafeArrayAtOffset
-                | B::InternalSafeArrayAtOrdinal => {
-                    let [array, index] = args else {
-                        return None;
-                    };
-                    folded_array_element(
-                        function,
-                        folded_constant_impl(array, options)?,
-                        folded_constant_impl(index, options)?.as_ref(),
-                    )
-                }
-                B::Nullif if collation.operation().is_none() => folded_nullif(args, options),
-                B::Coalesce | B::Ifnull => folded_coalesce(args, options),
-                B::If => folded_if(args, options),
-                B::InternalCaseNoValue => folded_case(args, options),
-                B::InternalCaseWithValue if collation.operation().is_none() => {
-                    folded_case_with_value(args, options)
-                }
-                B::Trim | B::Ltrim | B::Rtrim => {
-                    folded_trim(function, &folded_arguments(args, options)?).map(Cow::Owned)
-                }
-                B::Lower | B::Upper => {
-                    folded_case_mapping(function == B::Upper, folded_only_argument(args, options)?)
-                }
-                B::Reverse => folded_reverse(folded_only_argument(args, options)?),
-                B::Length | B::ByteLength | B::CharLength => {
-                    folded_length(function, folded_only_argument(args, options)?)
-                }
-                B::ToHex
-                | B::FromHex
-                | B::ToBase32
-                | B::FromBase32
-                | B::ToBase64
-                | B::FromBase64 => {
-                    folded_encoding(function, folded_only_argument(args, options)?, error_mode)
-                }
-                B::Left | B::Right => {
-                    let [input, length] = args else {
-                        return None;
-                    };
-                    folded_left_or_right(
-                        function,
-                        folded_constant_impl(input, options)?,
-                        folded_constant_impl(length, options)?,
-                        error_mode,
-                    )
-                    .map(Cow::Owned)
-                }
-                B::Substr => {
-                    folded_substring(&folded_arguments(args, options)?, error_mode).map(Cow::Owned)
-                }
-                B::Translate => {
-                    folded_translate(&folded_arguments(args, options)?, error_mode).map(Cow::Owned)
-                }
-                B::Replace if collation.operation().is_none() => {
-                    let [input, pattern, replacement] = args else {
-                        return None;
-                    };
-                    folded_replace(
-                        folded_constant_impl(input, options)?.as_ref(),
-                        folded_constant_impl(pattern, options)?.as_ref(),
-                        folded_constant_impl(replacement, options)?.as_ref(),
-                    )
-                    .map(Cow::Owned)
-                }
-                B::Concat => folded_concat(folded_arguments(args, options)?).map(Cow::Owned),
-                _ => None,
-            }
+            let collated = collation_list.operation().is_some();
+            fold_call(*function, args, collated, *error_mode, options)
         }
         _ => None,
     }
 }
 
-fn folded_arguments<'a>(
-    args: &'a [r::Expr],
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Vec<Cow<'a, r::Value>>> {
+fn fold_all(args: &[r::Expr], options: Option<&AnalyzeOptions>) -> Option<Vec<r::Value>> {
     args.iter()
-        .map(|argument| folded_constant_impl(argument, options))
+        .map(|argument| fold(argument, options).map(Cow::into_owned))
         .collect()
 }
 
-fn folded_owned_values(
-    args: &[r::Expr],
-    options: Option<&crate::AnalyzeOptions>,
-) -> Option<Vec<r::Value>> {
-    args.iter()
-        .map(|argument| folded_constant_impl(argument, options).map(Cow::into_owned))
-        .collect()
+fn is_null(value: &r::Value) -> bool {
+    matches!(value, V::Null)
 }
 
-fn folded_only_argument<'a>(
-    args: &'a [r::Expr],
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Cow<'a, r::Value>> {
-    let [argument] = args else {
-        return None;
-    };
-    folded_constant_impl(argument, options)
-}
-
-fn any_null(values: &[Cow<'_, r::Value>]) -> bool {
-    values.iter().any(|value| matches!(**value, r::Value::Null))
-}
-
-fn value_equality_is_sql_equality(ty: &crate::Type) -> bool {
+/// Whether two values of the type are equal in SQL exactly when they are equal here.
+fn compares_as_value(ty: &Type) -> bool {
     matches!(
         ty,
-        crate::Type::Bool
-            | crate::Type::Int64
-            | crate::Type::String
-            | crate::Type::Bytes
-            | crate::Type::Date
-            | crate::Type::Datetime
-            | crate::Type::Time
-            | crate::Type::Timestamp
+        Type::Bool
+            | Type::Int64
+            | Type::String
+            | Type::Bytes
+            | Type::Date
+            | Type::Datetime
+            | Type::Time
+            | Type::Timestamp
     )
 }
 
-fn folded_nullif<'a>(
-    args: &'a [r::Expr],
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Cow<'a, r::Value>> {
-    let [first, second] = args else {
-        return None;
-    };
-    if !value_equality_is_sql_equality(first.ty()) {
-        return None;
-    }
-    let first = folded_constant_impl(first, options)?;
-    let second = folded_constant_impl(second, options)?;
-    Some(if first == second {
-        Cow::Owned(r::Value::Null)
-    } else {
-        first
-    })
-}
-
-fn folded_coalesce<'a>(
-    args: &'a [r::Expr],
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Cow<'a, r::Value>> {
-    for argument in args {
-        let value = folded_constant_impl(argument, options)?;
-        if !matches!(*value, r::Value::Null) {
-            return Some(value);
-        }
-    }
-    Some(Cow::Owned(r::Value::Null))
-}
-
-fn folded_if<'a>(
-    args: &'a [r::Expr],
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Cow<'a, r::Value>> {
-    let [condition, when_true, when_false] = args else {
-        return None;
-    };
-    let selected = match *folded_constant_impl(condition, options)? {
-        r::Value::Bool(true) => when_true,
-        r::Value::Bool(false) | r::Value::Null => when_false,
-        _ => return None,
-    };
-    folded_constant_impl(selected, options)
-}
-
-/// Folds `CASE WHEN condition THEN value ... ELSE otherwise END`.
-fn folded_case<'a>(
-    args: &'a [r::Expr],
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Cow<'a, r::Value>> {
-    let (otherwise, branches) = args.split_last()?;
-    let (pairs, remainder) = branches.as_chunks::<2>();
-    if !remainder.is_empty() {
-        return None;
-    }
-    for [condition, value] in pairs {
-        match *folded_constant_impl(condition, options)? {
-            r::Value::Bool(true) => return folded_constant_impl(value, options),
-            r::Value::Bool(false) | r::Value::Null => {}
-            _ => return None,
-        }
-    }
-    folded_constant_impl(otherwise, options)
-}
-
-/// Folds `CASE base WHEN when THEN value ... ELSE otherwise END`.
-fn folded_case_with_value<'a>(
-    args: &'a [r::Expr],
-    options: Option<&'a crate::AnalyzeOptions>,
-) -> Option<Cow<'a, r::Value>> {
-    let (base, args) = args.split_first()?;
-    if !value_equality_is_sql_equality(base.ty()) {
-        return None;
-    }
-    let base = folded_constant_impl(base, options)?;
-    let (otherwise, branches) = args.split_last()?;
-    let (pairs, remainder) = branches.as_chunks::<2>();
-    if !remainder.is_empty() {
-        return None;
-    }
-    for [when, value] in pairs {
-        let when = folded_constant_impl(when, options)?;
-        if !matches!(*base, r::Value::Null) && !matches!(*when, r::Value::Null) && base == when {
-            return folded_constant_impl(value, options);
-        }
-    }
-    folded_constant_impl(otherwise, options)
-}
-
-fn folded_case_mapping(upper: bool, value: Cow<'_, r::Value>) -> Option<Cow<'_, r::Value>> {
-    match value.as_ref() {
-        r::Value::Null => Some(value),
-        r::Value::String(text) => Some(Cow::Owned(r::Value::String(
-            crate::encoding::text::case_map_str(text, upper),
-        ))),
-        r::Value::Bytes(bytes) => Some(Cow::Owned(r::Value::Bytes(
-            crate::encoding::text::case_map_bytes(bytes, upper),
-        ))),
-        _ => None,
-    }
-}
-
-fn folded_reverse(value: Cow<'_, r::Value>) -> Option<Cow<'_, r::Value>> {
-    match value.as_ref() {
-        r::Value::Null => Some(value),
-        r::Value::String(text) => Some(Cow::Owned(r::Value::String(text.chars().rev().collect()))),
-        r::Value::Bytes(_) => {
-            let r::Value::Bytes(mut bytes) = value.into_owned() else {
-                unreachable!()
-            };
-            bytes.reverse();
-            Some(Cow::Owned(r::Value::Bytes(bytes)))
-        }
-        _ => None,
-    }
-}
-
-/// Folds `LENGTH`, `BYTE_LENGTH` and `CHAR_LENGTH`.
-fn folded_length(function: BuiltinFunction, value: Cow<'_, r::Value>) -> Option<Cow<'_, r::Value>> {
-    let length = match value.as_ref() {
-        r::Value::Null => return Some(value),
-        r::Value::String(text) if function != BuiltinFunction::ByteLength => text.chars().count(),
-        r::Value::String(text) => text.len(),
-        r::Value::Bytes(bytes) if function != BuiltinFunction::CharLength => bytes.len(),
-        _ => return None,
-    };
-    i64::try_from(length)
-        .ok()
-        .map(r::Value::Int64)
-        .map(Cow::Owned)
-}
-
-/// Folds the `TO_` and `FROM_` hex, base32 and base64 conversions.
-fn folded_encoding(
+fn fold_call<'a>(
     function: BuiltinFunction,
-    value: Cow<'_, r::Value>,
+    args: &'a [r::Expr],
+    collated: bool,
     error_mode: r::ErrorMode,
-) -> Option<Cow<'_, r::Value>> {
+    options: Option<&'a AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
     use BuiltinFunction as B;
-    match (function, value.as_ref()) {
-        (_, r::Value::Null) => Some(value),
-        (B::ToHex | B::ToBase32 | B::ToBase64, r::Value::Bytes(bytes)) => {
-            let mut text = String::new();
-            if function == B::ToHex {
-                crate::encoding::hex::to_hex(&mut text, bytes);
-            } else {
-                crate::encoding::rfc4648::to_rfc4648(&mut text, bytes, function == B::ToBase32);
-            }
-            Some(Cow::Owned(r::Value::String(text)))
-        }
-        (B::FromHex | B::FromBase32 | B::FromBase64, r::Value::String(text)) => {
-            let mut bytes = Vec::new();
-            let result = if function == B::FromHex {
-                crate::encoding::hex::from_hex(&mut bytes, text)
-            } else {
-                crate::encoding::rfc4648::from_rfc4648(&mut bytes, text, function == B::FromBase32)
+
+    match function {
+        B::InternalMakeArray => Some(Cow::Owned(V::Array(fold_all(args, options)?))),
+        B::Nullif if !collated => {
+            let [first, second] = args else {
+                return None;
             };
-            match result {
-                Ok(()) => Some(Cow::Owned(r::Value::Bytes(bytes))),
-                Err(_) if error_mode == r::ErrorMode::SafeErrorMode => {
-                    Some(Cow::Owned(r::Value::Null))
-                }
-                Err(_) => None,
+            if !compares_as_value(first.ty()) {
+                return None;
             }
+            let (first, second) = (fold(first, options)?, fold(second, options)?);
+            Some(if first == second {
+                Cow::Owned(V::Null)
+            } else {
+                first
+            })
         }
+        B::Coalesce | B::Ifnull => {
+            for argument in args {
+                let value = fold(argument, options)?;
+                if !is_null(&value) {
+                    return Some(value);
+                }
+            }
+            Some(Cow::Owned(V::Null))
+        }
+        B::If | B::InternalCaseNoValue => fold_case(args, options, |condition| match condition {
+            V::Bool(holds) => Some(*holds),
+            V::Null => Some(false),
+            _ => None,
+        }),
+        B::InternalCaseWithValue if !collated => {
+            let (base, args) = args.split_first()?;
+            if !compares_as_value(base.ty()) {
+                return None;
+            }
+            let base = fold(base, options)?;
+            fold_case(args, options, |when| Some(!is_null(when) && *base == *when))
+        }
+        B::InternalArrayAtOffset
+        | B::InternalArrayAtOrdinal
+        | B::InternalSafeArrayAtOffset
+        | B::InternalSafeArrayAtOrdinal
+        | B::Trim
+        | B::Ltrim
+        | B::Rtrim
+        | B::Lower
+        | B::Upper
+        | B::Reverse
+        | B::Length
+        | B::ByteLength
+        | B::CharLength
+        | B::ToHex
+        | B::FromHex
+        | B::ToBase32
+        | B::FromBase32
+        | B::ToBase64
+        | B::FromBase64
+        | B::Left
+        | B::Right
+        | B::Substr
+        | B::Translate
+        | B::Concat => fold_strict_call(function, args, error_mode, options),
+        B::Replace if !collated => fold_strict_call(function, args, error_mode, options),
         _ => None,
     }
 }
 
-/// Folds `LEFT` and `RIGHT` as the substring they select.
-fn folded_left_or_right(
-    function: BuiltinFunction,
-    input: Cow<'_, r::Value>,
-    length: Cow<'_, r::Value>,
-    error_mode: r::ErrorMode,
-) -> Option<r::Value> {
-    let position = match length.as_ref() {
-        r::Value::Int64(length) if function == BuiltinFunction::Right && *length > 0 => -*length,
-        r::Value::Int64(_) | r::Value::Null => 1,
-        _ => return None,
+/// Folds `condition, value, ..., otherwise` to the value of the first condition that holds.
+fn fold_case<'a>(
+    args: &'a [r::Expr],
+    options: Option<&'a AnalyzeOptions>,
+    holds: impl Fn(&r::Value) -> Option<bool>,
+) -> Option<Cow<'a, r::Value>> {
+    let (otherwise, branches) = args.split_last()?;
+    let (branches, []) = branches.as_chunks::<2>() else {
+        return None;
     };
-    folded_substring(
-        &[input, Cow::Owned(r::Value::Int64(position)), length],
-        error_mode,
-    )
+    for [condition, value] in branches {
+        let condition = fold(condition, options)?;
+        if holds(&condition)? {
+            return fold(value, options);
+        }
+    }
+    fold(otherwise, options)
 }
 
-fn folded_replace(
-    input: &r::Value,
-    pattern: &r::Value,
-    replacement: &r::Value,
-) -> Option<r::Value> {
-    match (input, pattern, replacement) {
-        (r::Value::Null, _, _) | (_, r::Value::Null, _) | (_, _, r::Value::Null) => {
-            Some(r::Value::Null)
+/// Folds a function that evaluates every argument and is NULL when one of them is.
+fn fold_strict_call<'a>(
+    function: BuiltinFunction,
+    args: &'a [r::Expr],
+    error_mode: r::ErrorMode,
+    options: Option<&'a AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
+    use BuiltinFunction as B;
+
+    let mut values = args
+        .iter()
+        .map(|argument| fold(argument, options))
+        .collect::<Option<Vec<_>>>()?;
+    if values.iter().any(|value| is_null(value)) {
+        return Some(Cow::Owned(V::Null));
+    }
+    if function == B::Concat {
+        return concat(values).map(Cow::Owned);
+    }
+    if let [array, index] = &values[..]
+        && let (V::Array(_), V::Int64(index)) = (&**array, &**index)
+    {
+        let index = *index;
+        return array_element(function, values.swap_remove(0), index);
+    }
+    let values: Vec<&r::Value> = values.iter().map(AsRef::as_ref).collect();
+    let result = match (function, &values[..]) {
+        (B::Lower | B::Upper, [V::String(input)]) => {
+            Some(V::String(text::case_map_str(input, function == B::Upper)))
         }
-        (r::Value::String(input), r::Value::String(pattern), r::Value::String(replacement)) => {
-            Some(r::Value::String(if pattern.is_empty() {
+        (B::Lower | B::Upper, [V::Bytes(input)]) => {
+            Some(V::Bytes(text::case_map_bytes(input, function == B::Upper)))
+        }
+        (B::Reverse, [V::String(input)]) => Some(V::String(input.chars().rev().collect())),
+        (B::Reverse, [V::Bytes(input)]) => Some(V::Bytes(input.iter().rev().copied().collect())),
+        (B::Length | B::CharLength, [V::String(input)]) => {
+            Some(V::Int64(input.chars().count() as i64))
+        }
+        (B::ByteLength, [V::String(input)]) => Some(V::Int64(input.len() as i64)),
+        (B::Length | B::ByteLength, [V::Bytes(input)]) => Some(V::Int64(input.len() as i64)),
+        (B::ToHex, [V::Bytes(input)]) => {
+            let mut out = String::new();
+            hex::to_hex(&mut out, input);
+            Some(V::String(out))
+        }
+        (B::ToBase32 | B::ToBase64, [V::Bytes(input)]) => {
+            let mut out = String::new();
+            rfc4648::to_rfc4648(&mut out, input, function == B::ToBase32);
+            Some(V::String(out))
+        }
+        (B::FromHex, [V::String(input)]) => {
+            let mut out = Vec::new();
+            let decoded = hex::from_hex(&mut out, input).is_ok();
+            decoded.then_some(V::Bytes(out))
+        }
+        (B::FromBase32 | B::FromBase64, [V::String(input)]) => {
+            let mut out = Vec::new();
+            let decoded = rfc4648::from_rfc4648(&mut out, input, function == B::FromBase32).is_ok();
+            decoded.then_some(V::Bytes(out))
+        }
+        (B::Trim | B::Ltrim | B::Rtrim, [V::String(input), rest @ ..]) => {
+            let set = match rest {
+                [] => None,
+                [V::String(set)] => Some(set.as_str()),
+                _ => return None,
+            };
+            let trimmed = text::trim_str(input, set, function != B::Rtrim, function != B::Ltrim);
+            Some(V::String(trimmed.to_owned()))
+        }
+        (B::Trim | B::Ltrim | B::Rtrim, [V::Bytes(input), V::Bytes(set)]) => {
+            let set = text::byte_set(set);
+            let trimmed = text::trim_bytes(input, &set, function != B::Rtrim, function != B::Ltrim);
+            Some(V::Bytes(trimmed.to_vec()))
+        }
+        (B::Left, [input, V::Int64(length)]) => substring(input, 1, Some(*length)),
+        (B::Right, [input, V::Int64(length)]) => {
+            substring(input, if *length > 0 { -*length } else { 1 }, Some(*length))
+        }
+        (B::Substr, [input, V::Int64(position)]) => substring(input, *position, None),
+        (B::Substr, [input, V::Int64(position), V::Int64(length)]) => {
+            substring(input, *position, Some(*length))
+        }
+        (B::Translate, [V::String(input), V::String(from), V::String(to)]) => {
+            text::char_table(from, to).ok().and_then(|table| {
+                let mut out = String::new();
+                text::translate_str(&mut out, &table, input).ok()?;
+                Some(V::String(out))
+            })
+        }
+        (B::Translate, [V::Bytes(input), V::Bytes(from), V::Bytes(to)]) => {
+            text::byte_table(from, to).ok().and_then(|table| {
+                let mut out = Vec::new();
+                text::translate_bytes(&mut out, &table, input).ok()?;
+                Some(V::Bytes(out))
+            })
+        }
+        (B::Replace, [V::String(input), V::String(from), V::String(to)]) => {
+            Some(V::String(if from.is_empty() {
                 input.clone()
             } else {
-                input.replace(pattern, replacement)
+                input.replace(from, to)
             }))
         }
-        (r::Value::Bytes(input), r::Value::Bytes(pattern), r::Value::Bytes(replacement)) => {
-            let mut remaining = input.as_slice();
-            let mut output = Vec::new();
-            if !pattern.is_empty() {
-                while let Some(index) = remaining
-                    .windows(pattern.len())
-                    .position(|part| part == pattern)
-                {
-                    output.extend_from_slice(&remaining[..index]);
-                    output.extend_from_slice(replacement);
-                    remaining = &remaining[index + pattern.len()..];
-                }
-            }
-            output.extend_from_slice(remaining);
-            Some(r::Value::Bytes(output))
-        }
-        _ => None,
-    }
-}
-
-fn folded_translate(values: &[Cow<'_, r::Value>], error_mode: r::ErrorMode) -> Option<r::Value> {
-    use crate::encoding::text::{byte_table, char_table, translate_bytes, translate_str};
-
-    let [input, source, target] = values else {
-        return None;
-    };
-    if any_null(values) {
-        return Some(r::Value::Null);
-    }
-    let result = match (input.as_ref(), source.as_ref(), target.as_ref()) {
-        (r::Value::String(input), r::Value::String(source), r::Value::String(target)) => {
-            char_table(source, target).and_then(|table| {
-                let mut out = String::new();
-                translate_str(&mut out, &table, input).map_err(str::to_owned)?;
-                Ok(r::Value::String(out))
-            })
-        }
-        (r::Value::Bytes(input), r::Value::Bytes(source), r::Value::Bytes(target)) => {
-            byte_table(source, target).and_then(|table| {
-                let mut out = Vec::new();
-                translate_bytes(&mut out, &table, input).map_err(str::to_owned)?;
-                Ok(r::Value::Bytes(out))
-            })
+        (B::Replace, [V::Bytes(input), V::Bytes(from), V::Bytes(to)]) => {
+            Some(V::Bytes(replace_bytes(input, from, to)))
         }
         _ => return None,
     };
     match result {
-        Ok(value) => Some(value),
-        Err(_) if error_mode == r::ErrorMode::SafeErrorMode => Some(r::Value::Null),
-        Err(_) => None,
+        None if error_mode == r::ErrorMode::SafeErrorMode => Some(Cow::Owned(V::Null)),
+        result => result.map(Cow::Owned),
     }
 }
 
-fn folded_trim(function: BuiltinFunction, values: &[Cow<'_, r::Value>]) -> Option<r::Value> {
-    use crate::encoding::text::{byte_set, trim_bytes, trim_str};
-
-    if !(1..=2).contains(&values.len()) {
-        return None;
-    }
-    if any_null(values) {
-        return Some(r::Value::Null);
-    }
-    let left = function != BuiltinFunction::Rtrim;
-    let right = function != BuiltinFunction::Ltrim;
-    match values[0].as_ref() {
-        r::Value::String(input) => {
-            let set = match values.get(1).map(AsRef::as_ref) {
-                Some(r::Value::String(set)) => Some(set.as_str()),
-                None => None,
-                _ => return None,
-            };
-            Some(r::Value::String(
-                trim_str(input, set, left, right).to_owned(),
-            ))
+fn replace_bytes(input: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut rest = input;
+    let mut out = Vec::new();
+    if !from.is_empty() {
+        while let Some(at) = rest.windows(from.len()).position(|part| part == from) {
+            out.extend_from_slice(&rest[..at]);
+            out.extend_from_slice(to);
+            rest = &rest[at + from.len()..];
         }
-        r::Value::Bytes(input) => {
-            let r::Value::Bytes(set) = values.get(1)?.as_ref() else {
-                return None;
-            };
-            Some(r::Value::Bytes(
-                trim_bytes(input, &byte_set(set), left, right).to_vec(),
-            ))
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
+/// `SUBSTR(input, position, length)`; `None` when the call is an error.
+fn substring(input: &r::Value, position: i64, length: Option<i64>) -> Option<r::Value> {
+    let saturate = |value: u64| usize::try_from(value).unwrap_or(usize::MAX);
+    let length = match length {
+        None => usize::MAX,
+        Some(length) => saturate(u64::try_from(length).ok()?),
+    };
+    let start = |size: usize| match u64::try_from(position) {
+        Ok(position) => saturate(position.saturating_sub(1)).min(size),
+        Err(_) => size.saturating_sub(saturate(position.unsigned_abs())),
+    };
+    match input {
+        V::String(text) => {
+            let start = start(text.chars().count());
+            Some(V::String(text.chars().skip(start).take(length).collect()))
+        }
+        V::Bytes(bytes) => {
+            let rest = &bytes[start(bytes.len())..];
+            Some(V::Bytes(rest[..length.min(rest.len())].to_vec()))
         }
         _ => None,
     }
 }
 
-fn folded_substring(values: &[Cow<'_, r::Value>], error_mode: r::ErrorMode) -> Option<r::Value> {
-    if !(2..=3).contains(&values.len()) {
-        return None;
-    }
-    if any_null(values) {
-        return Some(r::Value::Null);
-    }
-    let r::Value::Int64(position) = *values[1] else {
-        return None;
-    };
-    let length = if let Some(length) = values.get(2) {
-        let r::Value::Int64(length) = **length else {
-            return None;
-        };
-        if length < 0 {
-            return (error_mode == r::ErrorMode::SafeErrorMode).then_some(r::Value::Null);
-        }
-        usize::try_from(length).unwrap_or(usize::MAX)
-    } else {
-        usize::MAX
-    };
-    let range = |size: usize| {
-        let start = if position < 0 {
-            size.saturating_sub(usize::try_from(position.unsigned_abs()).unwrap_or(usize::MAX))
-        } else {
-            usize::try_from(position.saturating_sub(1).max(0))
-                .unwrap_or(usize::MAX)
-                .min(size)
-        };
-        start..start.saturating_add(length).min(size)
-    };
-    match values[0].as_ref() {
-        r::Value::String(text) => {
-            let range = range(text.chars().count());
-            Some(r::Value::String(
-                text.chars().skip(range.start).take(range.len()).collect(),
-            ))
-        }
-        r::Value::Bytes(bytes) => Some(r::Value::Bytes(bytes[range(bytes.len())].to_vec())),
-        _ => None,
-    }
-}
-
-fn folded_array_element<'a>(
+fn array_element(
     function: BuiltinFunction,
-    array: Cow<'a, r::Value>,
-    index: &r::Value,
-) -> Option<Cow<'a, r::Value>> {
-    if matches!(*array, r::Value::Null) || matches!(index, r::Value::Null) {
-        return Some(Cow::Owned(r::Value::Null));
-    }
-    let r::Value::Int64(index) = index else {
-        return None;
-    };
-    let ordinal = matches!(
-        function,
-        BuiltinFunction::InternalArrayAtOrdinal | BuiltinFunction::InternalSafeArrayAtOrdinal
-    );
-    let safe = matches!(
-        function,
-        BuiltinFunction::InternalSafeArrayAtOffset | BuiltinFunction::InternalSafeArrayAtOrdinal
-    );
-    let index = index
-        .checked_sub(i64::from(ordinal))
-        .and_then(|index| usize::try_from(index).ok());
-    let selected = match array {
-        Cow::Borrowed(r::Value::Array(elements)) => index
-            .and_then(|index| elements.get(index))
-            .map(Cow::Borrowed),
-        Cow::Owned(r::Value::Array(elements)) => index
-            .and_then(|index| elements.into_iter().nth(index))
-            .map(Cow::Owned),
+    array: Cow<'_, r::Value>,
+    index: i64,
+) -> Option<Cow<'_, r::Value>> {
+    use BuiltinFunction as B;
+
+    let first = match function {
+        B::InternalArrayAtOffset | B::InternalSafeArrayAtOffset => 0,
+        B::InternalArrayAtOrdinal | B::InternalSafeArrayAtOrdinal => 1,
         _ => return None,
     };
-    selected.or_else(|| safe.then_some(Cow::Owned(r::Value::Null)))
+    let index = index
+        .checked_sub(first)
+        .and_then(|index| usize::try_from(index).ok());
+    let element = index.and_then(|index| match array {
+        Cow::Borrowed(V::Array(elements)) => elements.get(index).map(Cow::Borrowed),
+        Cow::Owned(V::Array(elements)) => elements.into_iter().nth(index).map(Cow::Owned),
+        _ => None,
+    });
+    let safe = matches!(
+        function,
+        B::InternalSafeArrayAtOffset | B::InternalSafeArrayAtOrdinal
+    );
+    element.or_else(|| safe.then_some(Cow::Owned(V::Null)))
 }
 
-fn folded_concat(values: Vec<Cow<'_, r::Value>>) -> Option<r::Value> {
-    if any_null(&values) {
-        return Some(r::Value::Null);
-    }
+fn concat(values: Vec<Cow<'_, r::Value>>) -> Option<r::Value> {
     let mut values = values.into_iter();
-    let first = values.next()?;
-    if !matches!(&*first, r::Value::String(_) | r::Value::Bytes(_)) {
-        return None;
+    let mut joined = values.next()?.into_owned();
+    for value in values {
+        match (&mut joined, &*value) {
+            (V::String(joined), V::String(part)) => joined.push_str(part),
+            (V::Bytes(joined), V::Bytes(part)) => joined.extend_from_slice(part),
+            _ => return None,
+        }
     }
-    match first.into_owned() {
-        r::Value::String(first) => values
-            .try_fold(first, |mut joined, value| {
-                let r::Value::String(part) = &*value else {
-                    return None;
-                };
-                joined.push_str(part);
-                Some(joined)
-            })
-            .map(r::Value::String),
-        r::Value::Bytes(first) => values
-            .try_fold(first, |mut joined, value| {
-                let r::Value::Bytes(part) = &*value else {
-                    return None;
-                };
-                joined.extend_from_slice(part);
-                Some(joined)
-            })
-            .map(r::Value::Bytes),
-        _ => None,
-    }
+    matches!(joined, V::String(_) | V::Bytes(_)).then_some(joined)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::{Collation, StructField};
+    use BuiltinFunction as B;
+    use std::sync::Arc;
 
-    fn concat(args: Vec<r::Expr>) -> r::Expr {
-        call(BuiltinFunction::Concat, args)
-    }
-
-    fn call(function: BuiltinFunction, args: Vec<r::Expr>) -> r::Expr {
+    fn call_with(
+        function: B,
+        args: &[r::Expr],
+        collation_list: r::OperationCollation,
+        error_mode: r::ErrorMode,
+    ) -> r::Expr {
         r::Expr::FunctionCall {
             hint_list: Vec::new(),
             function: Function::Builtin(function),
             written_alias: r::WrittenAlias::Canonical,
-            args,
-            collation_list: Default::default(),
-            ty: crate::Type::String,
-            error_mode: r::ErrorMode::DefaultErrorMode,
+            args: args.to_vec(),
+            collation_list,
+            ty: Type::String,
+            error_mode,
             signature: r::CallSignature::each_argument_required(),
         }
     }
 
-    fn literal(value: r::Value, ty: crate::Type) -> r::Expr {
-        r::Expr::Literal {
-            value,
-            ty,
-            has_explicit_type: true,
-            float_literal_id: Default::default(),
-        }
+    fn call(function: B, args: &[r::Expr]) -> r::Expr {
+        call_with(
+            function,
+            args,
+            Default::default(),
+            r::ErrorMode::DefaultErrorMode,
+        )
+    }
+
+    fn collated_call(function: B, args: &[r::Expr]) -> r::Expr {
+        let und_ci = r::OperationCollation::one(Collation::UndCi);
+        call_with(function, args, und_ci, r::ErrorMode::DefaultErrorMode)
+    }
+
+    fn literal(value: r::Value, ty: Type) -> r::Expr {
+        crate::analyzer::types::explicit_lit(value, ty)
+    }
+
+    fn text(value: &str) -> r::Expr {
+        literal(V::String(value.to_owned()), Type::String)
+    }
+
+    fn int(value: i64) -> r::Expr {
+        literal(V::Int64(value), Type::Int64)
+    }
+
+    fn null() -> r::Expr {
+        literal(V::Null, Type::String)
+    }
+
+    fn unknown(ty: Type) -> r::Expr {
+        r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "unknown", ty))
+    }
+
+    #[track_caller]
+    fn assert_unknown(expr: &r::Expr) {
+        assert_eq!(folded_constant(expr), None);
+    }
+
+    #[track_caller]
+    fn assert_known(expr: &r::Expr) {
+        assert_eq!(
+            folded_constant(expr).as_deref(),
+            Some(&V::String("known".to_owned()))
+        );
     }
 
     #[test]
-    fn safe_encoding_folding_keeps_unknown_arguments_unknown() {
-        for (function, ty) in [
-            (BuiltinFunction::ToHex, crate::Type::Bytes),
-            (BuiltinFunction::FromHex, crate::Type::String),
-            (BuiltinFunction::ToBase32, crate::Type::Bytes),
-            (BuiltinFunction::FromBase32, crate::Type::String),
-            (BuiltinFunction::ToBase64, crate::Type::Bytes),
-            (BuiltinFunction::FromBase64, crate::Type::String),
-        ] {
-            let unknown = r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "unknown", ty));
-            let mut expression = call(function, vec![unknown]);
-            let r::Expr::FunctionCall { error_mode, .. } = &mut expression else {
-                unreachable!()
-            };
-            *error_mode = r::ErrorMode::SafeErrorMode;
-            assert!(folded_constant(&expression).is_none());
+    fn an_unknown_argument_makes_a_call_unknown_even_beside_null_or_under_safe() {
+        let bytes = || literal(V::Bytes(b"6b".to_vec()), Type::Bytes);
+        let mut calls = vec![
+            (B::Substr, vec![text("known"), int(1), int(-1)]),
+            (B::Replace, vec![text("a"), text("a"), text("a")]),
+            (B::Nullif, vec![text("known"), text("known")]),
+            (B::Concat, vec![text("known"), text("known")]),
+            (B::Left, vec![text("known"), int(-1)]),
+            (B::Right, vec![text("known"), int(-1)]),
+        ];
+        for function in [B::ToHex, B::ToBase32, B::ToBase64] {
+            calls.push((function, vec![bytes()]));
         }
-    }
-
-    #[test]
-    fn trimming_requires_every_argument_to_be_known_even_beside_null() {
         for function in [
-            BuiltinFunction::Trim,
-            BuiltinFunction::Ltrim,
-            BuiltinFunction::Rtrim,
+            B::FromHex,
+            B::FromBase32,
+            B::FromBase64,
+            B::Lower,
+            B::Upper,
+            B::Reverse,
+            B::Length,
+            B::ByteLength,
+            B::CharLength,
         ] {
-            for ty in [crate::Type::String, crate::Type::Bytes] {
-                for unknown_index in 0..2 {
-                    let mut args = vec![literal(r::Value::Null, ty.clone()); 2];
-                    args[unknown_index] = r::Expr::local_column_ref(r::ResolvedColumn::new(
-                        1,
-                        "t",
-                        "unknown",
-                        ty.clone(),
-                    ));
-                    assert!(folded_constant(&call(function, args)).is_none());
-                }
-            }
+            calls.push((function, vec![text("6b")]));
         }
-    }
-
-    #[test]
-    fn left_and_right_require_known_arguments_before_null_or_safe_error_folding() {
-        for function in [BuiltinFunction::Left, BuiltinFunction::Right] {
-            for error_mode in [r::ErrorMode::DefaultErrorMode, r::ErrorMode::SafeErrorMode] {
-                for unknown_index in 0..2 {
-                    for known_value in [r::Value::Null, r::Value::Int64(-1)] {
-                        if unknown_index == 1 && !matches!(known_value, r::Value::Null) {
-                            continue;
-                        }
-                        let mut args = vec![
-                            literal(r::Value::Null, crate::Type::String),
-                            literal(r::Value::Null, crate::Type::Int64),
-                        ];
-                        args[1 - unknown_index] =
-                            literal(known_value, args[1 - unknown_index].ty().clone());
-                        args[unknown_index] = r::Expr::local_column_ref(r::ResolvedColumn::new(
-                            1,
-                            "t",
-                            "unknown",
-                            args[unknown_index].ty().clone(),
-                        ));
-                        let mut expression = call(function, args);
-                        let r::Expr::FunctionCall {
-                            error_mode: mode, ..
-                        } = &mut expression
-                        else {
-                            unreachable!()
-                        };
-                        *mode = error_mode;
-                        assert!(folded_constant(&expression).is_none());
+        for function in [B::Trim, B::Ltrim, B::Rtrim] {
+            calls.push((function, vec![text("known"), text("k")]));
+            calls.push((function, vec![bytes(), bytes()]));
+        }
+        for (function, args) in calls {
+            for unknown_index in 0..args.len() {
+                for nulls in 0..1 << args.len() {
+                    let args: Vec<_> = args
+                        .iter()
+                        .enumerate()
+                        .map(|(index, arg)| match arg.ty().clone() {
+                            ty if index == unknown_index => unknown(ty),
+                            ty if nulls & (1 << index) != 0 => literal(V::Null, ty),
+                            _ => arg.clone(),
+                        })
+                        .collect();
+                    for mode in [r::ErrorMode::DefaultErrorMode, r::ErrorMode::SafeErrorMode] {
+                        let call = call_with(function, &args, Default::default(), mode);
+                        assert_unknown(&call);
+                        let text = r::Expr::cast(call, Type::String);
+                        assert_unknown(&self::call(B::Concat, &[null(), text]));
                     }
                 }
             }
@@ -688,391 +492,148 @@ mod tests {
     }
 
     #[test]
-    fn substring_requires_known_arguments_before_null_or_safe_error_folding() {
-        for error_mode in [r::ErrorMode::DefaultErrorMode, r::ErrorMode::SafeErrorMode] {
-            for unknown_index in 0..3 {
-                for null_index in 0..3 {
-                    if unknown_index == null_index {
-                        continue;
-                    }
-                    let mut args = vec![
-                        literal(r::Value::String("known".to_owned()), crate::Type::String),
-                        literal(r::Value::Int64(1), crate::Type::Int64),
-                        literal(r::Value::Int64(-1), crate::Type::Int64),
-                    ];
-                    args[unknown_index] = r::Expr::local_column_ref(r::ResolvedColumn::new(
-                        1,
-                        "t",
-                        "unknown",
-                        args[unknown_index].ty().clone(),
-                    ));
-                    let mut expression = call(BuiltinFunction::Substr, args);
-                    let r::Expr::FunctionCall {
-                        error_mode: mode, ..
-                    } = &mut expression
-                    else {
-                        unreachable!()
-                    };
-                    *mode = error_mode;
-                    assert!(folded_constant(&expression).is_none());
-                    let r::Expr::FunctionCall { args, .. } = &mut expression else {
-                        unreachable!()
-                    };
-                    args[null_index] = literal(r::Value::Null, args[null_index].ty().clone());
-                    assert!(folded_constant(&expression).is_none());
-                }
-            }
-        }
+    fn values_whose_sql_equality_differs_from_ours_are_not_compared() {
+        let (yes, no) = (text("yes"), text("no"));
+        let decimal = |digits: &str| literal(V::Decimal(digits.to_owned()), Type::Numeric);
+        let float = literal(V::Float64(1.0), Type::Float64);
+        assert_unknown(&call(B::Nullif, &[float.clone(), float]));
+        assert_unknown(&call(
+            B::InternalCaseWithValue,
+            &[decimal("1.0"), decimal("1.00"), yes.clone(), no.clone()],
+        ));
+        assert_unknown(&collated_call(B::Nullif, &[text("a"), text("A")]));
+        assert_unknown(&collated_call(
+            B::Replace,
+            &[text("a"), text("A"), text("")],
+        ));
+        assert_unknown(&collated_call(
+            B::InternalCaseWithValue,
+            &[text("A"), text("a"), yes, no],
+        ));
     }
 
     #[test]
-    fn string_transforms_preserve_unknown_arguments_even_beside_null() {
-        for function in [
-            BuiltinFunction::Lower,
-            BuiltinFunction::Upper,
-            BuiltinFunction::Reverse,
-            BuiltinFunction::Length,
-            BuiltinFunction::ByteLength,
-            BuiltinFunction::CharLength,
-        ] {
-            let unknown =
-                r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
-            let mut transformed = call(function, vec![unknown]);
-            if !matches!(
-                function,
-                BuiltinFunction::Lower | BuiltinFunction::Upper | BuiltinFunction::Reverse
-            ) {
-                let r::Expr::FunctionCall { ty, .. } = &mut transformed else {
-                    unreachable!()
-                };
-                *ty = crate::Type::Int64;
-            }
-            assert!(folded_constant(&transformed).is_none());
-            assert!(
-                folded_constant(&concat(vec![
-                    literal(r::Value::Null, crate::Type::String),
-                    r::Expr::cast(transformed, crate::Type::String),
-                ]))
-                .is_none()
-            );
-        }
-    }
-
-    #[test]
-    fn replacement_requires_known_operands_even_beside_null() {
-        for unknown_index in 0..3 {
-            for null_index in 0..3 {
-                if unknown_index == null_index {
-                    continue;
-                }
-                let mut args =
-                    vec![literal(r::Value::String("a".to_owned()), crate::Type::String); 3];
-                args[unknown_index] = r::Expr::local_column_ref(r::ResolvedColumn::new(
-                    1,
-                    "t",
-                    "s",
-                    crate::Type::String,
-                ));
-                args[null_index] = literal(r::Value::Null, crate::Type::String);
-                assert!(folded_constant(&call(BuiltinFunction::Replace, args)).is_none());
-            }
-        }
-    }
-
-    #[test]
-    fn replacement_does_not_fold_collated_values_as_raw_strings() {
-        let mut expression = call(
-            BuiltinFunction::Replace,
-            ["a", "A", ""]
-                .into_iter()
-                .map(|value| literal(r::Value::String(value.to_owned()), crate::Type::String))
-                .collect(),
-        );
-        let r::Expr::FunctionCall { collation_list, .. } = &mut expression else {
-            unreachable!();
-        };
-        *collation_list = r::OperationCollation::one(crate::types::Collation::UndCi);
-        assert!(folded_constant(&expression).is_none());
-    }
-
-    #[test]
-    fn nullif_requires_both_operands_to_be_known_even_when_first_is_null() {
-        let unknown =
-            r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
-        for first in [r::Value::Null, r::Value::String("known".to_owned())] {
-            assert!(
-                folded_constant(&call(
-                    BuiltinFunction::Nullif,
-                    vec![literal(first, crate::Type::String), unknown.clone()],
-                ))
-                .is_none()
-            );
-        }
-    }
-
-    #[test]
-    fn nullif_leaves_unmeasured_comparison_types_unknown() {
-        let value = literal(r::Value::Float64(1.0), crate::Type::Float64);
-        assert!(
-            folded_constant(&call(BuiltinFunction::Nullif, vec![value.clone(), value])).is_none()
-        );
-    }
-
-    #[test]
-    fn nullif_does_not_compare_collated_strings_as_raw_values() {
-        let mut expression = call(
-            BuiltinFunction::Nullif,
-            vec![
-                literal(r::Value::String("a".to_owned()), crate::Type::String),
-                literal(r::Value::String("A".to_owned()), crate::Type::String),
-            ],
-        );
-        let r::Expr::FunctionCall { collation_list, .. } = &mut expression else {
-            unreachable!();
-        };
-        *collation_list = r::OperationCollation::one(crate::types::Collation::UndCi);
-        assert!(folded_constant(&expression).is_none());
-    }
-
-    #[test]
-    fn projected_struct_fields_require_every_constructor_input_to_be_known() {
-        let known = literal(r::Value::String("known".to_owned()), crate::Type::String);
-        let unknown =
-            r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
-        let ty = crate::Type::Struct(std::sync::Arc::new(vec![
-            crate::types::StructField::named("a", crate::Type::String),
-            crate::types::StructField::named("b", crate::Type::String),
+    fn a_struct_field_is_known_when_every_field_is() {
+        let ty = Type::Struct(Arc::new(vec![
+            StructField::named("a", Type::String),
+            StructField::named("b", Type::String),
         ]));
+        let make = |fields: [r::Expr; 2]| r::Expr::MakeStruct {
+            fields: fields.to_vec(),
+            ty: ty.clone(),
+        };
         for fields in [
-            vec![known.clone(), unknown.clone()],
-            vec![unknown, known.clone()],
+            [text("known"), unknown(Type::String)],
+            [unknown(Type::String), text("known")],
         ] {
-            let constructor = r::Expr::MakeStruct {
-                fields,
-                ty: ty.clone(),
-            };
-            assert!(folded_constant(&constructor).is_none());
+            let constructor = make(fields);
+            assert_unknown(&constructor);
             for field_idx in 0..2 {
-                let projection = r::Expr::GetStructField {
+                assert_unknown(&r::Expr::GetStructField {
                     expr: Box::new(constructor.clone()),
                     field_idx,
-                    ty: crate::Type::String,
+                    ty: Type::String,
                     field_expr_is_positional: false,
-                };
-                assert!(folded_constant(&projection).is_none());
+                });
             }
         }
         assert_eq!(
-            folded_constant(&r::Expr::MakeStruct {
-                fields: vec![known, literal(r::Value::Null, crate::Type::String)],
-                ty,
-            })
-            .as_deref(),
-            Some(&r::Value::Struct(vec![
-                r::Value::String("known".to_owned()),
-                r::Value::Null,
-            ])),
+            folded_constant(&make([text("known"), null()])).as_deref(),
+            Some(&V::Struct(vec![V::String("known".to_owned()), V::Null])),
         );
     }
 
     #[test]
-    fn selectors_require_known_decisions_and_selected_values() {
-        let unknown_string =
-            r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
-        let unknown_bool =
-            r::Expr::local_column_ref(r::ResolvedColumn::new(2, "t", "b", crate::Type::Bool));
-        let null = literal(r::Value::Null, crate::Type::String);
-        let known = literal(r::Value::String("known".to_owned()), crate::Type::String);
-        let yes = literal(r::Value::Bool(true), crate::Type::Bool);
-        for function in [BuiltinFunction::Coalesce, BuiltinFunction::Ifnull] {
-            for args in [
-                vec![unknown_string.clone(), known.clone()],
-                vec![null.clone(), unknown_string.clone()],
-            ] {
-                assert!(folded_constant(&call(function, args)).is_none());
-            }
-            assert_eq!(
-                folded_constant(&call(function, vec![known.clone(), unknown_string.clone()]))
-                    .as_deref(),
-                Some(&r::Value::String("known".to_owned())),
-            );
+    fn a_selection_needs_its_decisions_and_the_value_it_selects() {
+        let known = || text("known");
+        let column = || unknown(Type::String);
+        let condition = || unknown(Type::Bool);
+        let yes = || literal(V::Bool(true), Type::Bool);
+        for function in [B::Coalesce, B::Ifnull] {
+            assert_unknown(&call(function, &[column(), known()]));
+            assert_unknown(&call(function, &[null(), column()]));
+            assert_known(&call(function, &[known(), column()]));
         }
+        for function in [B::If, B::InternalCaseNoValue] {
+            assert_unknown(&call(function, &[condition(), known(), known()]));
+            assert_unknown(&call(function, &[yes(), column(), known()]));
+        }
+        assert_unknown(&call(
+            B::InternalCaseNoValue,
+            &[condition(), known(), yes(), known(), null()],
+        ));
+        assert_known(&call(
+            B::InternalCaseNoValue,
+            &[yes(), known(), condition(), known(), null()],
+        ));
         for args in [
-            vec![unknown_bool.clone(), known.clone(), known.clone()],
-            vec![yes.clone(), unknown_string.clone(), known.clone()],
+            [column(), known(), known(), null()],
+            [known(), column(), known(), null()],
+            [known(), known(), column(), null()],
+            [known(), null(), null(), column()],
         ] {
-            assert!(folded_constant(&call(BuiltinFunction::If, args)).is_none());
+            assert_unknown(&call(B::InternalCaseWithValue, &args));
         }
-        for args in [
-            vec![unknown_bool.clone(), known.clone(), known.clone()],
-            vec![yes.clone(), unknown_string, known.clone()],
-            vec![
-                unknown_bool.clone(),
-                known.clone(),
-                yes.clone(),
-                known.clone(),
-                null.clone(),
-            ],
-        ] {
-            assert!(folded_constant(&call(BuiltinFunction::InternalCaseNoValue, args)).is_none());
-        }
-        assert_eq!(
-            folded_constant(&call(
-                BuiltinFunction::InternalCaseNoValue,
-                vec![yes, known.clone(), unknown_bool, known, null],
-            ))
-            .as_deref(),
-            Some(&r::Value::String("known".to_owned())),
-        );
+        assert_known(&call(
+            B::InternalCaseWithValue,
+            &[known(), known(), known(), column(), null(), column()],
+        ));
     }
 
     #[test]
-    fn simple_case_requires_known_decisions_and_selected_values() {
-        let unknown =
-            r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
-        let known = literal(r::Value::String("known".to_owned()), crate::Type::String);
-        let null = literal(r::Value::Null, crate::Type::String);
-        for args in [
-            vec![unknown.clone(), known.clone(), known.clone(), null.clone()],
-            vec![known.clone(), unknown.clone(), known.clone(), null.clone()],
-            vec![known.clone(), known.clone(), unknown.clone(), null.clone()],
-            vec![known.clone(), null.clone(), null.clone(), unknown.clone()],
-        ] {
-            assert!(folded_constant(&call(BuiltinFunction::InternalCaseWithValue, args)).is_none());
-        }
-        assert_eq!(
-            folded_constant(&call(
-                BuiltinFunction::InternalCaseWithValue,
-                vec![
-                    known.clone(),
-                    known.clone(),
-                    known,
-                    unknown.clone(),
-                    null,
-                    unknown,
-                ],
-            ))
-            .as_deref(),
-            Some(&r::Value::String("known".to_owned())),
+    fn an_array_element_needs_a_known_array_and_a_valid_index() {
+        let array = call(
+            B::InternalMakeArray,
+            &[text("known"), unknown(Type::String)],
         );
-    }
-
-    #[test]
-    fn simple_case_does_not_use_structural_equality_for_decimal_or_collated_operands() {
-        let yes = literal(r::Value::String("yes".to_owned()), crate::Type::String);
-        let no = literal(r::Value::String("no".to_owned()), crate::Type::String);
-        let decimal = call(
-            BuiltinFunction::InternalCaseWithValue,
-            vec![
-                literal(r::Value::Decimal("1.0".to_owned()), crate::Type::Numeric),
-                literal(r::Value::Decimal("1.00".to_owned()), crate::Type::Numeric),
-                yes.clone(),
-                no.clone(),
-            ],
-        );
-        assert!(folded_constant(&decimal).is_none());
-        let mut collated = call(
-            BuiltinFunction::InternalCaseWithValue,
-            vec![
-                literal(r::Value::String("A".to_owned()), crate::Type::String),
-                literal(r::Value::String("a".to_owned()), crate::Type::String),
-                yes,
-                no,
-            ],
-        );
-        let r::Expr::FunctionCall { collation_list, .. } = &mut collated else {
-            unreachable!()
-        };
-        *collation_list = r::OperationCollation::one(crate::types::Collation::UndCi);
-        assert!(folded_constant(&collated).is_none());
-    }
-
-    #[test]
-    fn array_selection_preserves_unknown_inputs_and_unsafe_bounds() {
-        let known = literal(r::Value::String("known".to_owned()), crate::Type::String);
-        let unknown =
-            r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
-        let mut constructor = call(BuiltinFunction::InternalMakeArray, vec![known, unknown]);
-        let r::Expr::FunctionCall { ty, .. } = &mut constructor else {
-            unreachable!()
-        };
-        *ty = crate::Type::Array(std::sync::Arc::new(crate::Type::String));
-        assert!(
-            folded_constant(&call(
-                BuiltinFunction::InternalArrayAtOffset,
-                vec![constructor, literal(r::Value::Int64(0), crate::Type::Int64)],
-            ))
-            .is_none()
+        assert_unknown(&call(B::InternalArrayAtOffset, &[array, int(0)]));
+        let array = literal(
+            V::Array(vec![V::String("known".to_owned())]),
+            Type::Array(Arc::new(Type::String)),
         );
         for (function, index) in [
-            (BuiltinFunction::InternalArrayAtOffset, -1),
-            (BuiltinFunction::InternalArrayAtOffset, 1),
-            (BuiltinFunction::InternalArrayAtOrdinal, 0),
-            (BuiltinFunction::InternalArrayAtOrdinal, i64::MIN),
+            (B::InternalArrayAtOffset, -1),
+            (B::InternalArrayAtOffset, 1),
+            (B::InternalArrayAtOrdinal, 0),
+            (B::InternalArrayAtOrdinal, i64::MIN),
         ] {
-            let array = literal(
-                r::Value::Array(vec![r::Value::String("known".to_owned())]),
-                crate::Type::Array(std::sync::Arc::new(crate::Type::String)),
-            );
-            assert!(
-                folded_constant(&call(
-                    function,
-                    vec![array, literal(r::Value::Int64(index), crate::Type::Int64)],
-                ))
-                .is_none()
-            );
+            assert_unknown(&call(function, &[array.clone(), int(index)]));
         }
     }
 
     #[test]
-    fn concat_null_requires_every_argument_to_be_foldable() {
-        let null = r::Expr::Literal {
-            value: r::Value::Null,
-            ty: crate::Type::String,
-            has_explicit_type: true,
-            float_literal_id: Default::default(),
-        };
-        let unknown =
-            r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
-        for args in [
-            vec![null.clone(), unknown.clone()],
-            vec![unknown.clone(), null.clone()],
-            vec![null.clone(), concat(vec![null.clone(), unknown])],
-        ] {
-            assert!(folded_constant(&concat(args)).is_none());
-        }
+    fn concat_of_known_nulls_is_null() {
+        let inner = call(B::Concat, &[null()]);
         assert_eq!(
-            folded_constant(&concat(vec![null.clone(), concat(vec![null])])).as_deref(),
-            Some(&r::Value::Null),
+            folded_constant(&call(B::Concat, &[null(), inner])).as_deref(),
+            Some(&V::Null),
         );
+        let inner = call(B::Concat, &[null(), unknown(Type::String)]);
+        assert_unknown(&call(B::Concat, &[null(), inner]));
     }
 
     #[test]
-    fn concatenation_reuses_owned_string_and_bytes_buffers() {
+    fn concat_appends_to_the_first_value() {
         let mut buffer = String::with_capacity(16);
         buffer.push_str("first");
-        let string_address = buffer.as_ptr();
-        let joined = folded_concat(vec![
-            Cow::Owned(r::Value::String(buffer)),
-            Cow::Borrowed(&r::Value::String("last".into())),
-        ]);
-        let Some(r::Value::String(joined)) = joined else {
-            panic!("string concatenation returns a string");
+        let address = buffer.as_ptr();
+        let last = V::String("last".to_owned());
+        let Some(V::String(joined)) =
+            concat(vec![Cow::Owned(V::String(buffer)), Cow::Borrowed(&last)])
+        else {
+            panic!("concatenated strings are a string");
         };
-        assert_eq!(joined, "firstlast");
-        assert_eq!(joined.as_ptr(), string_address);
+        assert_eq!((joined.as_str(), joined.as_ptr()), ("firstlast", address));
 
         let mut buffer = Vec::with_capacity(16);
         buffer.extend_from_slice(b"first");
-        let bytes_address = buffer.as_ptr();
-        let joined = folded_concat(vec![
-            Cow::Owned(r::Value::Bytes(buffer)),
-            Cow::Borrowed(&r::Value::Bytes(b"last".to_vec())),
-        ]);
-        let Some(r::Value::Bytes(joined)) = joined else {
-            panic!("bytes concatenation returns bytes");
+        let address = buffer.as_ptr();
+        let last = V::Bytes(b"last".to_vec());
+        let Some(V::Bytes(joined)) =
+            concat(vec![Cow::Owned(V::Bytes(buffer)), Cow::Borrowed(&last)])
+        else {
+            panic!("concatenated bytes are bytes");
         };
-        assert_eq!(joined, b"firstlast");
-        assert_eq!(joined.as_ptr(), bytes_address);
+        assert_eq!((&joined[..], joined.as_ptr()), (&b"firstlast"[..], address));
     }
 }

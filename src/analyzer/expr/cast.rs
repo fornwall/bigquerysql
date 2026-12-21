@@ -4,7 +4,8 @@ use crate::analyzer::types::{
     explicit_lit, is_error_call, is_untyped_empty_array, is_untyped_null, resolve_cast_type,
     retype_error_call,
 };
-use crate::analyzer::{Analyzer, Scope, value};
+use crate::analyzer::value::{self, CastFailure};
+use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
@@ -241,36 +242,25 @@ impl Analyzer<'_> {
         {
             return Ok(Some(Folding::To(value.clone())));
         }
-        let float_image = match (inner, target) {
-            (
-                r::Expr::Literal {
-                    value: r::Value::Float64(_),
-                    ..
-                },
-                Type::Numeric | Type::BigNumeric,
-            ) => literal::float_literal_image(written),
-            _ => None,
+        let r::Expr::Literal { value, .. } = inner else {
+            return Ok(None);
         };
-        if let Some(image) = float_image {
+        if let (r::Value::Float64(_), Type::Numeric | Type::BigNumeric) = (value, target)
+            && let Some(text) = literal::float_literal_text(written)
+        {
             return Ok(Some(
-                value::fold_float_image_to_decimal(&image, target)
-                    .map_or(Folding::Abandoned, Folding::To),
+                value::decimal_value(&text, target).map_or(Folding::Abandoned, Folding::To),
             ));
         }
-        if !matches!(inner, r::Expr::Literal { .. }) {
-            return Ok(None);
-        }
         Ok(match value::fold_cast(inner, target, self.fold_env()) {
-            value::Folded::To(folded) => Some(Folding::To(folded)),
-            value::Folded::NeedsZoneDatabase(zone) => {
-                return Err(value::zone_database_unsupported(&zone, target));
+            Ok(folded) => Some(Folding::To(folded)),
+            Err(CastFailure::NeedsZoneOffsets(zone)) => {
+                return Err(value::zone_offsets_unsupported(&zone, target));
             }
-            value::Folded::FailedFieldsNulled(folded) if is_safe => Some(Folding::To(folded)),
-            value::Folded::Failed if is_safe => Some(Folding::To(r::Value::Null)),
-            value::Folded::FailedFieldsNulled(_) | value::Folded::Failed => {
-                Some(Folding::Abandoned)
-            }
-            value::Folded::Unfoldable => None,
+            Err(CastFailure::InvalidFields(folded)) if is_safe => Some(Folding::To(folded)),
+            Err(CastFailure::Invalid) if is_safe => Some(Folding::To(r::Value::Null)),
+            Err(CastFailure::InvalidFields(_) | CastFailure::Invalid) => Some(Folding::Abandoned),
+            Err(CastFailure::Unfoldable) => None,
         })
     }
 
