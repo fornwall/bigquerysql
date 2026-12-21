@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use crate::analysis::assert_outcomes_against;
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
@@ -10,7 +9,7 @@ use bigquerysql::{
     resolved as r,
 };
 
-fn catalog() -> SimpleCatalog {
+pub(crate) fn catalog() -> SimpleCatalog {
     let id = Arc::new(GraphPropertyDeclaration::new("id", Type::Int64));
     let person = Arc::new(GraphElementLabel::new("Person", vec![Arc::clone(&id)]));
     let input: Arc<dyn Table> = Arc::new(SimpleTable::new(
@@ -103,35 +102,6 @@ fn omitted_columns_exposes_named_elements_when_the_feature_is_enabled() {
     assert_eq!(table.column_list.len(), 1);
     assert_eq!(table.column_list[0].name.as_ref(), "n");
     assert_eq!(table.column_list[0].table_name.as_ref(), "$element_table");
-}
-
-#[test]
-fn the_graph_table_shape_clause_keeps_upstreams_refusals() {
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1))",
-                "A name must be explicitly defined for this column at [1:47]",
-            ),
-            (
-                "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1 AS id, 2 AS id))",
-                "Ambiguous name: id at [1:47]",
-            ),
-            (
-                "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(*))",
-                "Argument * can only be used in COUNT(*) at [1:47]",
-            ),
-            (
-                "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(n.* EXCEPT(id)))",
-                "Dot-star is only supported in SELECT expression at [1:47]",
-            ),
-            (
-                "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(* EXCEPT(n)))",
-                "Unhandled select-list expression for node kind StarWithModifiers at [1:47]",
-            ),
-        ],
-    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use super::support::{analyzed, assert_outcomes, catalog, inner_linear, outer_linear};
+use super::support::{analyzed, catalog, inner_linear, outer_linear};
 use crate::analysis::assert_outcomes_with;
 use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
@@ -57,96 +57,6 @@ fn for_flattens_an_array_and_exposes_element_and_offset_columns() {
 }
 
 #[test]
-fn for_keeps_array_type_and_name_errors_at_the_operator_boundary() {
-    assert_outcomes(&[
-        (
-            "GRAPH g FOR x IN 1 RETURN x",
-            "Expression in graph FOR operator must be of type ARRAY  at [1:18]",
-        ),
-        (
-            "GRAPH g LET x = [1] FOR x IN x RETURN x",
-            "Ambiguous name: x at [1:21]",
-        ),
-    ]);
-}
-
-#[test]
-fn bigquery_refuses_every_graph_tablesample_that_resolves() {
-    assert_outcomes(&[
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 PERCENT) RETURN x",
-            "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE SOME_RANDOM (5 PERCENT) RETURN x",
-            "Unsupported sampling method SOME_RANDOM for TABLESAMPLE.",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE SYSTEM (5 ROWS) RETURN x",
-            "Units for SYSTEM sampling must be PERCENT.",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(10) RETURN x",
-            "REPEATABLE clause is unsupported.",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT RETURN x",
-            "WITH WEIGHT is unsupported with TABLESAMPLE.",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w \
-             REPEATABLE(10) RETURN x",
-            "REPEATABLE clause is unsupported.",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE SYSTEM (5 PERCENT) RETURN x",
-            "TABLESAMPLE SYSTEM can only be applied directly to base tables.",
-        ),
-        (
-            "SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) gt TABLESAMPLE SYSTEM (1 PERCENT)",
-            "TABLESAMPLE SYSTEM can only be applied directly to base tables.",
-        ),
-        (
-            "GRAPH g LET weight = 1 TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT RETURN weight",
-            "WITH WEIGHT is unsupported with TABLESAMPLE.",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY x) WITH WEIGHT AS w \
-             REPEATABLE(2) RETURN x, w",
-            "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
-        ),
-        (
-            "SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) \
-             TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT AS w",
-            "WITH WEIGHT is unsupported with TABLESAMPLE.",
-        ),
-        (
-            "SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) \
-             TABLESAMPLE SYSTEM (1 PERCENT) TABLESAMPLE BERNOULLI (2 PERCENT)",
-            "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
-        ),
-    ]);
-}
-
-#[test]
-fn tablesample_operand_gates_are_the_ordinary_clauses() {
-    assert_outcomes(&[
-        (
-            "GRAPH g TABLESAMPLE BERNOULLI (101 PERCENT) RETURN 1",
-            "PERCENT value must be in the range [0, 100] at [1:32]",
-        ),
-        (
-            "GRAPH g TABLESAMPLE BERNOULLI (100.5 PERCENT) RETURN 1",
-            "PERCENT value must be in the range [0, 100] at [1:32]",
-        ),
-        (
-            "GRAPH g TABLESAMPLE BERNOULLI (5.5 ROWS) RETURN 1",
-            "ROWS expects an integer literal or parameter at [1:32]",
-        ),
-    ]);
-}
-
-#[test]
 fn a_sample_operand_parameter_is_type_checked_rather_than_coerced() {
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
         ("i", Type::Int64),
@@ -197,31 +107,6 @@ fn a_sample_operand_parameter_is_type_checked_rather_than_coerced() {
 
 #[test]
 fn tablesample_partition_by_is_checked_like_any_partition_by() {
-    assert_outcomes(&[
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 ROWS PARTITION BY x) RETURN x",
-            "The TABLESAMPLE BERNOULLI method does not support PARTITION BY. Remove \
-             PARTITION BY, or use the TABLESAMPLE RESERVOIR method at [1:49]",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE RESERVOIR (5 PERCENT PARTITION BY x) RETURN x",
-            "TABLESAMPLE with PERCENT does not support PARTITION BY. Remove PARTITION BY, \
-             or use TABLESAMPLE RESERVOIR with ROWS at [1:52]",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY 1) RETURN x",
-            "PARTITION BY expression must not be constant at [1:62]",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY SUM(x)) RETURN x",
-            "Aggregate function SUM not allowed in PARTITION BY at [1:62]",
-        ),
-        (
-            "GRAPH g TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY PARSE_JSON('1')) RETURN 1",
-            "PARTITION BY expression must be groupable, but type is JSON at [1:52]",
-        ),
-    ]);
-
     let error = analyze(
         "GRAPH g LET a = [1, 2] TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY a) RETURN 1 AS x",
         &catalog(),
@@ -244,32 +129,6 @@ fn a_colliding_weight_name_is_reported_at_the_star() {
         error.upstream_string(),
         "ERROR: Ambiguous name: weight [at 1:77]"
     );
-}
-
-#[test]
-fn with_weight_hides_a_same_named_column_through_its_range_variable() {
-    // the FLOAT64 weight range variable is the target of the field access, hiding an INT64 column
-    // of the same name where there is one
-    assert_outcomes(&[
-        (
-            "GRAPH g LET weight = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT \
-                 RETURN weight.id",
-            "Cannot access field id on a value with type FLOAT64 at [1:84]",
-        ),
-        (
-            "GRAPH g LET n = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT AS n RETURN n.id",
-            "Cannot access field id on a value with type FLOAT64 at [1:79]",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT AS n RETURN n.id",
-            "Cannot access field id on a value with type FLOAT64 at [1:79]",
-        ),
-        (
-            "GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT \
-                 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT RETURN x",
-            "Duplicate alias weight found at [1:99]",
-        ),
-    ]);
 }
 
 #[test]
@@ -332,21 +191,6 @@ fn graph_set_operation_aligns_strict_outputs_by_name() {
         set.input_item_list[1].output_column_list[1].name.as_ref(),
         "y"
     );
-}
-
-#[test]
-fn graph_set_strict_errors_match_the_reference_analyzer() {
-    assert_outcomes(&[
-        (
-            "GRAPH g RETURN 1 AS x UNION ALL RETURN 2 AS y",
-            "GQL set operation requires all input queries to have identical column names, but \
-             the first query has [x] and query 2 has [y] at [1:23]",
-        ),
-        (
-            "GRAPH g RETURN 1 AS x UNION ALL RETURN 's' AS x",
-            "Column x in UNION ALL has incompatible types: INT64, STRING at [1:33]",
-        ),
-    ]);
 }
 
 #[test]

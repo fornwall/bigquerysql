@@ -1,0 +1,150 @@
+# Catalog measure values cannot escape as statement outputs
+SELECT m FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+SELECT * FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+SELECT STRUCT(m) FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+SELECT AS VALUE m FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+SELECT AS STRUCT STRUCT(m) AS s FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+CREATE VIEW sq.v AS SELECT m FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+CREATE TABLE sq.t AS SELECT m FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+
+# Measure container boundaries apply before result pruning
+# BigQuery dry runs on 2026-10-24 via bq_oracle.py; a catalog measure stands for the real
+# GRAPH_EXPAND measure column
+SELECT AS STRUCT m FROM measures
+  SELECT AS STRUCT cannot contain MEASURE at [1:8]
+SELECT (SELECT AS STRUCT m).m FROM measures
+  SELECT AS STRUCT cannot contain MEASURE at [1:16]
+SELECT ARRAY_LENGTH(ARRAY(SELECT m)) FROM measures
+  Cannot use array subquery with column of type MEASURE<INT64> at [1:21]
+SELECT ARRAY_LENGTH(ARRAY(SELECT STRUCT(m))) FROM measures
+  Cannot use array subquery with column of type STRUCT<m MEASURE<INT64>> at [1:21]
+SELECT ARRAY_LENGTH([m]) FROM measures
+  No matching signature for operator ARRAY[...]
+    Argument types: MEASURE<INT64>
+    Signature: [T1, ...][]
+      Argument 1: expected T1, found MEASURE<INT64>: which is not allowed for ANY arguments at [1:21]
+SELECT ARRAY_LENGTH([STRUCT(m)]) FROM measures
+  No matching signature for operator ARRAY[...]
+    Argument types: STRUCT<m MEASURE<INT64>>
+    Signature: [T1, ...][]
+      Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:21]
+SELECT TO_JSON_STRING(STRUCT(m)) FROM measures
+  No matching signature for function TO_JSON_STRING
+    Argument types: STRUCT<m MEASURE<INT64>>
+    Signature: TO_JSON_STRING(T1, [BOOL])
+      Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]
+
+# Only agg may receive direct measure arguments
+# BigQuery dry runs on 2026-10-24 via bq_oracle.py; catalog measure substitutes a GRAPH_EXPAND
+# measure
+SELECT m IS NULL FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:8]
+SELECT m + 1 FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:8]
+SELECT ARRAY_AGG(m) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:18]
+SELECT CAST(m AS INT64) FROM measures
+  Invalid cast from MEASURE<INT64> to INT64 at [1:13]
+
+# Internal structs can project other fields without exposing measures
+SELECT STRUCT(m, 1 AS n).n FROM measures
+SELECT 1 FROM (SELECT m FROM measures)
+
+# Measure argument refusal follows resolution and precedes signature matching
+# BigQuery dry runs on 2026-10-24 via bq_oracle.py against the active graph fixture; named
+# arguments remain in written order
+SELECT EDIT_DISTANCE(m,'a',wrong=>1) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:22]
+SELECT EDIT_DISTANCE('a','b',max_distance=>m) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:30]
+SELECT MAKE_INTERVAL(day=>m,year=>m) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:22]
+SELECT MAKE_INTERVAL(wrong=>1,day=>m) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:31]
+SELECT MAKE_INTERVAL(day=>m,day=>1) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:22]
+# BigQuery dry runs on 2026-10-24 via bq_oracle.py against
+# sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
+SELECT ABS(m,1) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:12]
+SELECT ABS(wrong=>m) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:12]
+SELECT SUBSTR(DATE '2020-01-01',m) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:33]
+SELECT IF(1,m,1) FROM measures
+  MEASURE-typed arguments are only permitted in the AGG function at [1:13]
+SELECT IF(unknown_name,m,1) FROM measures
+  Unrecognized name: unknown_name at [1:11]
+SELECT IF(m,unknown_name,1) FROM measures
+  Unrecognized name: unknown_name at [1:13]
+SELECT ABS(m,missing) FROM measures
+  Unrecognized name: missing at [1:14]
+
+# Nested measure signature refusal follows argument names and precedes unification
+# BigQuery dry runs on 2026-10-24 via bq_oracle.py against
+# sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
+SELECT ABS(wrong=>STRUCT(m)) FROM measures
+  No matching signature for function ABS
+    Argument types: wrong => STRUCT<m MEASURE<INT64>>
+    Signature: ABS(INT64)
+      Named argument `wrong` does not exist in signature
+    Signature: ABS(FLOAT64)
+      Named argument `wrong` does not exist in signature
+    Signature: ABS(NUMERIC)
+      Named argument `wrong` does not exist in signature
+    Signature: ABS(BIGNUMERIC)
+      Named argument `wrong` does not exist in signature at [1:8]
+SELECT TO_JSON_STRING(STRUCT(m),1) FROM measures
+  No matching signature for function TO_JSON_STRING
+    Argument types: STRUCT<m MEASURE<INT64>>, INT64
+    Signature: TO_JSON_STRING(T1, [BOOL])
+      Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]
+SELECT TO_JSON_STRING(STRUCT(m),format=>true) FROM measures
+  No matching signature for function TO_JSON_STRING
+    Argument types: STRUCT<m MEASURE<INT64>>, format => BOOL
+    Signature: TO_JSON_STRING(T1, [BOOL])
+      Named argument `format` does not exist in signature at [1:8]
+SELECT IFNULL(STRUCT(m),1) FROM measures
+  No matching signature for function IFNULL
+    Argument types: STRUCT<m MEASURE<INT64>>, INT64
+    Signature: IFNULL(T1, T1)
+      Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]
+SELECT COALESCE(1,STRUCT(m)) FROM measures
+  No matching signature for function COALESCE
+    Argument types: INT64, STRUCT<m MEASURE<INT64>>
+    Signature: COALESCE([T1, ...])
+      Argument 2: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]
+
+# Measure array type inference and coercion precede constructor matching
+# BigQuery dry runs on 2026-10-24 via bq_oracle.py against
+# sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
+SELECT [m,1] FROM measures
+  Array elements of types {INT64, MEASURE<INT64>} do not have a common supertype; each MEASURE type is unique and does not coerce to other MEASURE types at [1:8]
+SELECT ARRAY<INT64>[m] FROM measures
+  Array element type MEASURE<INT64> does not coerce to INT64 at [1:21]
+
+# Distinct measure types still reject a common array element type
+# BigQuery dry runs on 2026-10-24: independently expanded graph measures retain distinct types,
+# repeated references preserve the same identity
+SELECT [m,m] FROM measures
+  No matching signature for operator ARRAY[...]
+    Argument types: MEASURE<INT64>, MEASURE<INT64>
+    Signature: [T1, ...][]
+      Argument 1: expected T1, found MEASURE<INT64>: which is not allowed for ANY arguments at [1:8]
+SELECT [m,NULL] FROM measures
+  No matching signature for operator ARRAY[...]
+    Argument types: MEASURE<INT64>, MEASURE<INT64>
+    Signature: [T1, ...][]
+      Argument 1: expected T1, found MEASURE<INT64>: which is not allowed for ANY arguments at [1:8]
+SELECT IF(1,STRUCT(m),STRUCT(m)) FROM measures
+  No matching signature for function IF
+    Argument types: INT64, STRUCT<m MEASURE<INT64>>, STRUCT<m MEASURE<INT64>>
+    Signature: IF(BOOL, T1, T1)
+      Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]

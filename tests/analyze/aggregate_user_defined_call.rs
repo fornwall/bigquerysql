@@ -23,7 +23,7 @@ fn argument(name: &str, ty: Type, is_not_aggregate: bool) -> UserDefinedArgument
     }
 }
 
-fn catalog() -> SimpleCatalog {
+pub(crate) fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
         .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
         .with_function(
@@ -56,89 +56,6 @@ fn catalog() -> SimpleCatalog {
             )
             .aggregate(),
         )
-}
-
-#[test]
-fn an_aggregate_routine_call_is_hoisted_like_any_aggregate() {
-    assert_eq!(
-        analyzed_against(&catalog(), "SELECT f(x) AS r FROM t").debug_string(),
-        "\
-QueryStmt
-  output_columns:
-    r := $aggregate.r#2 [INT64]
-  ProjectScan [$aggregate.r#2]
-    AggregateScan [$aggregate.r#2]
-      aggregate: r#2 := f(ColumnRef(t.x#1) [INT64]) [INT64]
-      TableScan(t) [t.x#1] column_index_list=[0]
-",
-    );
-}
-
-#[test]
-fn a_routine_call_refuses_modifiers_and_over_clauses() {
-    // measured against temporary functions of the same shapes
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT f(1) AS r",
-                "Aggregate function f not allowed in SELECT without FROM clause at [1:8]",
-            ),
-            (
-                "SELECT 1 AS r FROM t WHERE f(x) > 1",
-                "Aggregate function f not allowed in WHERE clause at [1:28]",
-            ),
-            (
-                "SELECT f(DISTINCT x) AS r FROM t",
-                "SQL function inliner cannot inline aggregate function f with DISTINCT \
-                 modifier at [1:8]",
-            ),
-            (
-                "SELECT SAFE.f(x) AS r FROM t",
-                "SQL function inliner cannot inline aggregate function f with SAFE mode \
-                 modifier at [1:8]",
-            ),
-            (
-                "SELECT f(x HAVING MAX x) AS r FROM t",
-                "SQL function inliner cannot inline aggregate function f with HAVING \
-                 modifier at [1:8]",
-            ),
-            (
-                "SELECT f(x IGNORE NULLS) AS r FROM t",
-                "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function f \
-                 at [1:8]",
-            ),
-            (
-                "SELECT f(x ORDER BY x) AS r FROM t",
-                "Aggregate function f does not support ORDER BY in arguments at [1:12]",
-            ),
-            (
-                "SELECT f(x LIMIT 1) AS r FROM t",
-                "Aggregate function f does not support LIMIT in arguments at [1:12]",
-            ),
-            (
-                "SELECT f(SUM(x)) AS r FROM t",
-                "Multi-level aggregation requires the enclosing aggregate function to have \
-                 one or more GROUP BY modifiers. at [1:8]",
-            ),
-            (
-                "SELECT h(x, x) AS r FROM t",
-                "Argument 2 to h must be a literal or query parameter at [1:13]",
-            ),
-            (
-                "SELECT h(x, 1 + 1) AS r FROM t",
-                "Argument 2 to h must be a literal or query parameter at [1:13]",
-            ),
-            (
-                "SELECT f(x) OVER () AS r FROM t",
-                "Aggregate function f does not support an OVER clause at [1:8]",
-            ),
-            (
-                "SELECT scalar(x) OVER () AS r FROM t",
-                "Function scalar does not support an OVER clause at [1:8]",
-            ),
-        ],
-    );
 }
 
 #[test]
@@ -225,28 +142,6 @@ fn a_sql_declaration_refuses_argument_annotations() {
             }
         }
     }
-}
-
-#[test]
-fn a_templated_aggregate_declaration_is_refused_unpositioned() {
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "CREATE AGGREGATE FUNCTION d.f(x ANY TYPE) AS (SUM(x))",
-                "ANY TYPE arguments are not supported for aggregate functions",
-            ),
-            (
-                "CREATE TEMP AGGREGATE FUNCTION f(x ANY TYPE) AS (SUM(x))",
-                "User defined aggregate function does not support template argument",
-            ),
-            (
-                "CREATE AGGREGATE FUNCTION d.f(x INT64, y ANY TYPE) AS (SUM(x))",
-                "ANY TYPE arguments are not supported for aggregate functions",
-            ),
-            ("CREATE FUNCTION d.f(x ANY TYPE) AS (x)", ACCEPTED),
-        ],
-    );
 }
 
 #[test]

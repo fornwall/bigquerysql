@@ -1,0 +1,279 @@
+# String functions keep their string and bytes overloads apart
+SELECT REPLACE(s, 'a', 'b') FROM t
+  tree: replace(STRING, STRING, STRING) -> STRING
+SELECT TRIM(s) FROM t
+  tree: trim(STRING) -> STRING
+SELECT TRIM(b, b' ') FROM t
+  tree: trim(BYTES, BYTES) -> BYTES
+SELECT LTRIM(s, '_') FROM t
+  tree: ltrim(STRING, STRING) -> STRING
+SELECT RTRIM(s) FROM t
+  tree: rtrim(STRING) -> STRING
+SELECT LPAD(s, 4) FROM t
+  tree: lpad(STRING, INT64) -> STRING
+SELECT LEFT(s, 2) FROM t
+  tree: left(STRING, INT64) -> STRING
+SELECT REPEAT(s, 2) FROM t
+  tree: repeat(STRING, INT64) -> STRING
+SELECT ASCII(b) FROM t
+  tree: ascii(BYTES) -> INT64
+SELECT UNICODE(s) FROM t
+  tree: unicode(STRING) -> INT64
+SELECT CHR(i) FROM t
+  tree: chr(INT64) -> STRING
+SELECT SAFE_CONVERT_BYTES_TO_STRING(b) FROM t
+  tree: safe_convert_bytes_to_string(BYTES) -> STRING
+SELECT SPLIT(s) FROM t
+  tree: split(STRING) -> ARRAY<STRING>
+SELECT SPLIT(b, b',') FROM t
+  tree: split(BYTES, BYTES) -> ARRAY<BYTES>
+SELECT ARRAY_TO_STRING(SPLIT(s), '-') FROM t
+  tree: array_to_string(ARRAY<STRING>, STRING) -> STRING
+SELECT INSTR(s, 'a') FROM t
+  tree: instr(STRING, STRING) -> INT64
+SELECT INSTR(b, b'a', 1, 2) FROM t
+  tree: instr(BYTES, BYTES, INT64, INT64) -> INT64
+SELECT SOUNDEX(s) FROM t
+  tree: soundex(STRING) -> STRING
+SELECT TRANSLATE(b, b'a', b'b') FROM t
+  tree: translate(BYTES, BYTES, BYTES) -> BYTES
+SELECT INITCAP(s, ' ') FROM t
+  tree: initcap(STRING, STRING) -> STRING
+# The BYTES row of TRIM requires its delimiter, so it fails on arity rather than coercion.
+SELECT TRIM(flag) FROM t
+  No matching signature for function TRIM
+    Argument types: BOOL
+    Signature: TRIM(STRING, [STRING])
+      Argument 1: Unable to coerce type BOOL to expected type STRING
+    Signature: TRIM(BYTES, BYTES)
+      Signature requires at least 2 arguments, found 1 argument at [1:8]
+SELECT UNICODE(flag) FROM t
+  No matching signature for function UNICODE
+    Argument types: BOOL
+    Signature: UNICODE(STRING)
+      Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]
+SELECT INSTR(flag, 'a') FROM t
+  No matching signature for function INSTR
+    Argument types: BOOL, STRING
+    Signature: INSTR(STRING, STRING, [INT64], [INT64])
+      Argument 1: Unable to coerce type BOOL to expected type STRING
+    Signature: INSTR(BYTES, BYTES, [INT64], [INT64])
+      Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]
+SELECT INITCAP(b) FROM t
+  No matching signature for function INITCAP
+    Argument types: BYTES
+    Signature: INITCAP(STRING, [STRING])
+      Argument 1: Unable to coerce type BYTES to expected type STRING at [1:8]
+
+# The code point conversions take a concrete int64 array
+SELECT TO_CODE_POINTS(s) FROM t
+  tree: to_code_points(STRING) -> ARRAY<INT64>
+SELECT CODE_POINTS_TO_STRING(TO_CODE_POINTS(s)) FROM t
+  tree: code_points_to_string(ARRAY<INT64>) -> STRING
+SELECT CODE_POINTS_TO_BYTES(TO_CODE_POINTS(b)) FROM t
+  tree: code_points_to_bytes(ARRAY<INT64>) -> BYTES
+SELECT CODE_POINTS_TO_STRING(flag) FROM t
+  No matching signature for function CODE_POINTS_TO_STRING
+    Argument types: BOOL
+    Signature: CODE_POINTS_TO_STRING(ARRAY<INT64>)
+      Argument 1: Unable to coerce type BOOL to expected type ARRAY<INT64> at [1:8]
+
+# The regexp family has optionals and an alias
+SELECT REGEXP_CONTAINS(s, 'a') FROM t
+  tree: regexp_contains(STRING, STRING) -> BOOL
+SELECT REGEXP_EXTRACT(s, 'a') FROM t
+  tree: regexp_extract(STRING, STRING) -> STRING
+SELECT REGEXP_EXTRACT(s, 'a', 1, 1) FROM t
+  tree: regexp_extract(STRING, STRING, INT64, INT64) -> STRING
+SELECT REGEXP_SUBSTR(s, 'a') FROM t
+  tree: regexp_extract(STRING, STRING) -> STRING
+SELECT REGEXP_INSTR(b, b'a', 1, 2, 3) FROM t
+  tree: regexp_instr(BYTES, BYTES, INT64, INT64, INT64) -> INT64
+SELECT REGEXP_REPLACE(s, 'a', 'b') FROM t
+  tree: regexp_replace(STRING, STRING, STRING) -> STRING
+SELECT REGEXP_EXTRACT_ALL(s, 'a') FROM t
+  tree: regexp_extract_all(STRING, STRING) -> ARRAY<STRING>
+SELECT REGEXP_EXTRACT(flag, 'a') FROM t
+  No matching signature for function REGEXP_EXTRACT
+    Argument types: BOOL, STRING
+    Signature: REGEXP_EXTRACT(STRING, STRING, [INT64], [INT64])
+      Argument 1: Unable to coerce type BOOL to expected type STRING
+    Signature: REGEXP_EXTRACT(BYTES, BYTES, [INT64], [INT64])
+      Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]
+SELECT REGEXP_INSTR(flag, 'a') FROM t
+  No matching signature for function REGEXP_INSTR
+    Argument types: BOOL, STRING
+    Signature: REGEXP_INSTR(STRING, STRING, [INT64], [INT64], [INT64])
+      Argument 1: Unable to coerce type BOOL to expected type STRING
+    Signature: REGEXP_INSTR(BYTES, BYTES, [INT64], [INT64], [INT64])
+      Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]
+
+# Format keeps every argument and positions its errors
+SELECT FORMAT('%d %s %f', i, s, n) FROM t
+  tree: format(STRING, INT64, STRING, NUMERIC) -> STRING
+SELECT FORMAT(s, flag) FROM t
+  tree: format(STRING, BOOL) -> STRING
+SELECT FORMAT(NULL, flag) FROM t
+  tree: format(STRING, BOOL) -> STRING
+SELECT FORMAT('%t / %T', STRUCT(1 AS a), [1, 2])
+SELECT FORMAT('%p', j) FROM t
+SELECT FORMAT('%-10.3f', 1.0)
+SELECT FORMAT('%*.*f', 8, 2, f) FROM t
+SELECT FORMAT('%%')
+SELECT FORMAT(flag) FROM t
+  No matching signature for function FORMAT
+    Argument types: BOOL
+    Signature: FORMAT(STRING, [ANY, ...])
+      Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]
+SELECT FORMAT('%d', 'a')
+  Invalid type for argument 2 to FORMAT; Expected INT64; Got STRING at [1:8]
+SELECT FORMAT('%d')
+  Too few arguments to FORMAT for pattern "%d"; Expected 2; Got 1 at [1:8]
+SELECT FORMAT('x', 1)
+  Too many arguments to FORMAT for pattern "x"; Expected 1; Got 2 at [1:8]
+SELECT FORMAT('%q', 1)
+  Invalid format specifier character "q" in FORMAT string: "%q" at [1:8]
+SELECT FORMAT('%')
+  Invalid FORMAT string: "%" at [1:8]
+
+# A format pattern is checked before arity and arguments
+SELECT FORMAT('%1', 1)
+  Invalid format specifier character "1" in FORMAT string: "%1" at [1:8]
+SELECT FORMAT('%10.5', 1)
+  Invalid format specifier character "5" in FORMAT string: "%10.5" at [1:8]
+SELECT FORMAT('%*', 1)
+  Invalid format specifier character "*" in FORMAT string: "%*" at [1:8]
+SELECT FORMAT('%*.', 'a')
+  Invalid format specifier character "." in FORMAT string: "%*." at [1:8]
+SELECT FORMAT('%5*d', 1, 2)
+  Invalid format specifier character "*" in FORMAT string: "%5*d" at [1:8]
+SELECT FORMAT('%', 1)
+  Invalid FORMAT string: "%" at [1:8]
+SELECT FORMAT('%\x0a', 1)
+  Invalid FORMAT string: "%\n" at [1:8]
+SELECT FORMAT('%é', 1)
+  Invalid format specifier character "é" in FORMAT string: "%é" at [1:8]
+SELECT FORMAT('%1\x0ad', 1)
+  Invalid format specifier character "1" in FORMAT string: "%1\nd" at [1:8]
+SELECT FORMAT('%\x09', 1)
+  Invalid format specifier character "\t" in FORMAT string: "%\t" at [1:8]
+SELECT FORMAT('%\x00', 1)
+  Invalid format specifier character "\x00" in FORMAT string: "%\x00" at [1:8]
+SELECT FORMAT('%\x0850d', 1)
+  Invalid format specifier character "\x08" in FORMAT string: "%\x08\x35\x30\x64" at [1:8]
+SELECT FORMAT('%q\\', 1)
+  Invalid format specifier character "q" in FORMAT string: "%q\\" at [1:8]
+SELECT FORMAT('%q"', 1)
+  Invalid format specifier character "q" in FORMAT string: '%q"' at [1:8]
+SELECT FORMAT("%q'", 1)
+  Invalid format specifier character "q" in FORMAT string: "%q'" at [1:8]
+SELECT FORMAT('%"', 1)
+  Invalid format specifier character '"' in FORMAT string: '%"' at [1:8]
+SELECT FORMAT('x"y', 1, 2)
+  Too many arguments to FORMAT for pattern 'x"y'; Expected 1; Got 3 at [1:8]
+SELECT FORMAT('%d%q', 'a')
+  Invalid format specifier character "q" in FORMAT string: "%d%q" at [1:8]
+SELECT FORMAT('%u')
+  Invalid format specifier character "u" in FORMAT string: "%u" at [1:8]
+SELECT FORMAT('%q%1048577d', 1, 2)
+  Invalid format specifier character "q" in FORMAT string: "%q%1048577d" at [1:8]
+SELECT FORMAT('%1048577d', 1)
+  Width 1048577 exceeds the maximum supported output width of FORMAT. Limit: 1048576 at [1:8]
+SELECT FORMAT('%1048577d%q', 1, 2)
+  Width 1048577 exceeds the maximum supported output width of FORMAT. Limit: 1048576 at [1:8]
+SELECT FORMAT('%9999999999999999999d', 1)
+  Width 9999999999999999999 exceeds the maximum supported output width of FORMAT. Limit: 1048576 at [1:8]
+SELECT FORMAT('%99999999999999999999d', 1)
+  Width 99999999999999999999 exceeds the maximum supported output width of FORMAT. Limit: 1048576 at [1:8]
+SELECT FORMAT('%.1048577q', 1)
+  Invalid format specifier character "q" in FORMAT string: "%.1048577q" at [1:8]
+SELECT FORMAT('%s')
+  Too few arguments to FORMAT for pattern "%s"; Expected 2; Got 1 at [1:8]
+SELECT FORMAT('%*d')
+  Too few arguments to FORMAT for pattern "%*d"; Expected 3; Got 1 at [1:8]
+SELECT FORMAT('%d', 'a', 2)
+  Too many arguments to FORMAT for pattern "%d"; Expected 2; Got 3 at [1:8]
+SELECT FORMAT('%*d', 'a', 1)
+  Invalid type for argument 2 to FORMAT; Expected INT64; Got STRING at [1:8]
+SELECT FORMAT('%.*f', 1.5, 1.0)
+  Invalid type for argument 2 to FORMAT; Expected INT64; Got FLOAT64 at [1:8]
+SELECT FORMAT('%f', i) FROM t
+  Invalid type for argument 2 to FORMAT; Expected FLOAT64; Got INT64 at [1:8]
+SELECT FORMAT('%s', i) FROM t
+  Invalid type for argument 2 to FORMAT; Expected STRING; Got INT64 at [1:8]
+SELECT FORMAT('%p', i) FROM t
+  Invalid type for argument 2 to FORMAT; Expected JSON; Got INT64 at [1:8]
+SELECT FORMAT('%s%d', 1, 'a')
+  Invalid type for argument 2 to FORMAT; Expected STRING; Got INT64 at [1:8]
+SELECT FORMAT('%1048576d', 1)
+SELECT FORMAT('%.1075f', 1.0)
+SELECT FORMAT('%.1048577d', 1)
+SELECT FORMAT('%.1048577s', 'a')
+SELECT FORMAT('%.2147483647g', 1.0)
+SELECT FORMAT('%.99999999999999999999999999999999f', 1.0)
+SELECT FORMAT('%.f', 1.0)
+SELECT FORMAT('%.*f', 2, 1.0)
+
+# The zstd functions take a level by position or name and a size limit by name
+SELECT ZSTD_COMPRESS(b) FROM t
+  tree: zstd_compress(BYTES, INT64) -> BYTES
+SELECT ZSTD_COMPRESS(s, level => 22) FROM t
+  tree: zstd_compress(STRING, INT64) -> BYTES
+SELECT ZSTD_DECOMPRESS_TO_STRING(b) FROM t
+  tree: zstd_decompress_to_string(BYTES, INT64) -> STRING
+# BigQuery dry runs on 2026-12-09.
+SELECT ZSTD_COMPRESS(b'x')
+SELECT ZSTD_COMPRESS('x', level => 22)
+SELECT ZSTD_COMPRESS(NULL)
+SELECT ZSTD_DECOMPRESS_TO_BYTES(b'x')
+SELECT ZSTD_DECOMPRESS_TO_STRING(b'x', size_limit => 10)
+SELECT ZSTD_COMPRESS()
+  No matching signature for function ZSTD_COMPRESS with no arguments
+    Signature: ZSTD_COMPRESS(BYTES, [INT64])
+      Signature requires at least 1 argument, found 0 arguments
+    Signature: ZSTD_COMPRESS(STRING, [INT64])
+      Signature requires at least 1 argument, found 0 arguments at [1:8]
+SELECT ZSTD_COMPRESS(b'x', 'a')
+  No matching signature for function ZSTD_COMPRESS
+    Argument types: BYTES, STRING
+    Signature: ZSTD_COMPRESS(BYTES, [INT64])
+      Argument 2: Unable to coerce type STRING to expected type INT64
+    Signature: ZSTD_COMPRESS(STRING, [INT64])
+      Argument 1: Unable to coerce type BYTES to expected type STRING at [1:8]
+SELECT ZSTD_COMPRESS(b'x', size_limit => 1)
+  No matching signature for function ZSTD_COMPRESS
+    Argument types: BYTES, size_limit => INT64
+    Signature: ZSTD_COMPRESS(BYTES, [[level=>]INT64])
+      Named argument `size_limit` does not exist in signature
+    Signature: ZSTD_COMPRESS(STRING, [[level=>]INT64])
+      Named argument `size_limit` does not exist in signature at [1:8]
+SELECT ZSTD_COMPRESS(b'x', level => 1, level => 2)
+  No matching signature for function ZSTD_COMPRESS
+    Argument types: BYTES, level => INT64, level => INT64
+    Signature: ZSTD_COMPRESS(BYTES, [[level=>]INT64])
+      Signature accepts at most 2 arguments, found 3 arguments
+    Signature: ZSTD_COMPRESS(STRING, [[level=>]INT64])
+      Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+SELECT ZSTD_DECOMPRESS_TO_BYTES(b'x', 10)
+  No matching signature for function ZSTD_DECOMPRESS_TO_BYTES
+    Argument types: BYTES, INT64
+    Signature: ZSTD_DECOMPRESS_TO_BYTES(BYTES, [size_limit => INT64])
+      Positional argument at 2 is invalid because argument `size_limit` can only be referred to by name at [1:8]
+SELECT ZSTD_DECOMPRESS_TO_BYTES(b'x', size_limit => 1.5)
+  No matching signature for function ZSTD_DECOMPRESS_TO_BYTES
+    Argument types: BYTES, size_limit => FLOAT64
+    Signature: ZSTD_DECOMPRESS_TO_BYTES(BYTES, [size_limit => INT64])
+      Named argument `size_limit`: Unable to coerce type FLOAT64 to expected type INT64 at [1:8]
+SELECT ZSTD_DECOMPRESS_TO_STRING(1)
+  No matching signature for function ZSTD_DECOMPRESS_TO_STRING
+    Argument types: INT64
+    Signature: ZSTD_DECOMPRESS_TO_STRING(BYTES, [size_limit => INT64])
+      Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]
+SELECT SAFE.ZSTD_COMPRESS(b'x')
+  SAFE with function zstd_compress is not supported.
+SELECT ZSTD_COMPRESS(DISTINCT b'x')
+  Non-aggregate function ZSTD_COMPRESS cannot be called with DISTINCT at [1:8]
+CREATE TABLE sq_scratch.zz_zstd (a BYTES DEFAULT ZSTD_COMPRESS(b'x'))
+  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'ZSTD_COMPRESS'
+CREATE TABLE sq_scratch.zz_zstd (a INT64) OPTIONS (description = ZSTD_DECOMPRESS_TO_STRING(b'x'))
+  Found unsupported function call 'ZSTD_DECOMPRESS_TO_STRING'; failed to evaluate 'description' in table OPTIONS

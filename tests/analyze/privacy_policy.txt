@@ -1,0 +1,382 @@
+# A policy option refusal follows resolution
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, foo = 0) COUNT(*) AS c FROM dp_v
+  Unknown differential privacy option: foo at [1:53]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, delta = 0) COUNT(*) AS c FROM dp_v
+  Duplicate differential privacy option specified for 'delta' at [1:53]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 'a') COUNT(*) AS c FROM dp_v
+  Differential privacy option delta value has type STRING which cannot be coerced to expected type FLOAT64 at [1:50]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = '1') COUNT(*) AS c FROM dp_v
+  Differential privacy option epsilon value has type STRING which cannot be coerced to expected type FLOAT64 at [1:52]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, max_rows_contributed = 3) COUNT(*) AS c FROM dp_v
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, delta = 0) COUNT(*) AS c FROM dp_v
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, min_privacy_units_per_group = 3) COUNT(*) AS c FROM dp_v
+  min_privacy_units_per_group is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1, max_rows_contributed = 1) COUNT(*) AS c FROM dp_v
+  At most one of the options max_groups_contributed or max_rows_contributed may be specified in differential privacy options, instead got: max_groups_contributed, max_rows_contributed at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(privacy_unit_column = nope) COUNT(*) AS c FROM dp_v
+  Unrecognized name: nope at [1:64]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(nope) AS c FROM dp_v
+  Unrecognized name: nope at [1:59]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) uid FROM dp_v
+  You must use GROUP BY or aggregation function in a SELECT WITH DIFFERENTIAL_PRIVACY query, but it was absent at [1:53]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) ARRAY_AGG(int64) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2) ARRAY_AGG(int64) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, privacy_unit_column = uid) ARRAY_AGG(int64) AS c FROM dp_v
+  Unsupported function in DIFFERENTIAL_PRIVACY clause: ARRAY_AGG at [1:82]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c, SAFE.SUM(int64) AS s FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+
+# Dp option refusals follow resolution in a fixed order
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1, max_rows_contributed = 1, privacy_unit_column = uid) COUNT(nope) AS c FROM t
+  Unrecognized name: nope at [1:129]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1, max_rows_contributed = 1, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY ROLLUP(int64)
+  GROUP BY ROLLUP is not supported in anonymization queries at [1:153]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(nope) AS c FROM t
+  Unrecognized name: nope at [1:101]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(min_privacy_units_per_group = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY ROLLUP(int64)
+  GROUP BY ROLLUP is not supported in anonymization queries at [1:132]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(nope) AS c FROM t
+  Unrecognized name: nope at [1:106]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy = PUBLIC_GROUPS, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY ROLLUP(int64)
+  GROUP BY ROLLUP is not supported in anonymization queries at [1:141]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) int64 FROM t
+  You must use GROUP BY or aggregation function in a SELECT WITH DIFFERENTIAL_PRIVACY query, but it was absent at [1:95]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) int64 FROM t
+  You must use GROUP BY or aggregation function in a SELECT WITH DIFFERENTIAL_PRIVACY query, but it was absent at [1:100]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(min_privacy_units_per_group = 3, max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(min_privacy_units_per_group = 3, max_groups_contributed = 1, max_rows_contributed = 1) COUNT(*) AS c FROM t
+  At most one of the options max_groups_contributed or max_rows_contributed may be specified in differential privacy options, instead got: max_groups_contributed, max_rows_contributed at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy = PUBLIC_GROUPS, min_privacy_units_per_group = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  min_privacy_units_per_group is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, min_privacy_units_per_group = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  min_privacy_units_per_group is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, group_selection_strategy = PUBLIC_GROUPS, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option group_selection_strategy PUBLIC_GROUPS has not been enabled at [1:73]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:42]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option group_selection_epsilon is not supported at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, min_privacy_units_per_group = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  min_privacy_units_per_group is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) ARRAY_AGG(int64) AS c FROM t
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy = PUBLIC_GROUPS) COUNT(*) AS c FROM t
+  Differential privacy option group_selection_strategy PUBLIC_GROUPS has not been enabled at [1:42]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:42]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c, SAFE.SUM(int64) AS s FROM t
+  Option group_selection_epsilon is not supported at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5) COUNT(*) AS c FROM dp_v GROUP BY uid
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: group_selection_epsilon
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3) COUNT(*) AS c FROM dp_v
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, max_rows_contributed = 3) COUNT(*) AS c FROM dp_v
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:69]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = -1, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:69]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 2147483648, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:69]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = CAST('abc' AS INT64), privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:69]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = NULL, privacy_unit_column = uid) COUNT(*) AS c FROM t
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = CAST('3' AS INT64), privacy_unit_column = uid) COUNT(*) AS c FROM t
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 1, privacy_unit_column = uid) COUNT(*) AS c FROM t
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(max_groups_contributed = 1, max_rows_contributed = 1, threshold = 2, privacy_unit_column = uid) COUNT(nope) AS c FROM t
+  Unrecognized name: nope at [1:145]
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(max_groups_contributed = 1, max_rows_contributed = 1, threshold = 2, privacy_unit_column = uid) int64 FROM t
+  You must use GROUP BY or aggregation function in a SELECT WITH AGGREGATION_THRESHOLD query, but it was absent at [1:139]
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 1+2, max_groups_contributed = 1, max_rows_contributed = 1, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  The aggregation threshold options specify mutually exclusive options max_rows_contributed and max_groups_contributed at [1:42]
+
+# Dp option refusals are ordered against nesting and sampling
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t TABLESAMPLE BERNOULLI(1 PERCENT)
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1, max_rows_contributed = 1, privacy_unit_column = uid) COUNT(*) AS c FROM t TABLESAMPLE BERNOULLI(1 PERCENT)
+  At most one of the options max_groups_contributed or max_rows_contributed may be specified in differential privacy options, instead got: max_groups_contributed, max_rows_contributed at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy = PUBLIC_GROUPS, privacy_unit_column = uid) COUNT(*) AS c FROM t TABLESAMPLE BERNOULLI(1 PERCENT)
+  Differential privacy option group_selection_strategy PUBLIC_GROUPS has not been enabled at [1:42]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM t TABLESAMPLE BERNOULLI(1 PERCENT)
+  Option group_selection_epsilon is not supported at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t TABLESAMPLE BERNOULLI(1 PERCENT)
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:42]
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v) TABLESAMPLE BERNOULLI(1 PERCENT)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS c FROM dp_v) TABLESAMPLE BERNOULLI(1 PERCENT)
+  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v) TABLESAMPLE SYSTEM (10 PERCENT)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
+  max_rows_contributed is not supported at [1:56]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t TABLESAMPLE SYSTEM (1 ROWS)
+  max_rows_contributed is not supported at [1:41]
+SELECT * FROM (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = n) COUNT(*) AS c FROM r)
+  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+SELECT * FROM (WITH RECURSIVE r AS (SELECT uid FROM dp_v UNION ALL SELECT uid FROM r WHERE false) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM r)
+  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+CREATE MATERIALIZED VIEW mv_probe (c) AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  max_rows_contributed is not supported at [1:82]
+CREATE MATERIALIZED VIEW mv_probe (c) AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+CREATE MATERIALIZED VIEW mv_probe (n) AS WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r
+  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+
+# A stored body defers the dp literal rule
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE VIEW v_probe AS SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t)
+CREATE TABLE FUNCTION f_probe() AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE FUNCTION sf_probe() AS ((SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, privacy_unit_column = uid) COUNT(*) FROM t))
+CREATE TABLE ctas_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option epsilon must be a literal.
+CREATE MATERIALIZED VIEW mv_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option epsilon must be a literal.
+CREATE VIEW v_probe AS SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Aggregation threshold option must be an INT64 literal.
+CREATE TABLE FUNCTION f_probe() AS SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Aggregation threshold option must be an INT64 literal.
+
+# Epsilon delta and bound are checked in written order
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = -0.0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is -0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = NULL, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option EPSILON must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('nan' AS FLOAT64), delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is nan
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('inf' AS FLOAT64), delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is inf
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('-inf' AS FLOAT64), delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is -inf
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1e400, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is inf
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1e300, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1e-300, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = NULL, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option DELTA must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 2
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1, privacy_unit_column = uid) COUNT(*) AS c FROM t
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = -1, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is -1
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = CAST('nan' AS FLOAT64), privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is nan
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = CAST('inf' AS FLOAT64), privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is inf
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-400, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1.0000001, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 1
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = NUMERIC '1.5', privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 1.5
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option EPSILON must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option DELTA must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option EPSILON must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, epsilon = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = NULL, delta = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option EPSILON must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, epsilon = NULL, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = NULL, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = NULL, epsilon = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option DELTA must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 1+2, epsilon = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option delta must be a literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, delta = 0, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option epsilon must be a literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, epsilon = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Delta must be finite, positive, and no greater than 1 but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5) COUNT(*) AS c FROM t
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) ARRAY_AGG(int64) AS c FROM t
+  Unsupported function in DIFFERENTIAL_PRIVACY clause: ARRAY_AGG at [1:96]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c, SAFE.SUM(int64) AS s FROM t
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:69]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 82000, privacy_unit_column = uid) COUNT(*) AS c FROM t
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 82001, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Anonymization option kappa must be an integer between 1 and 82000
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 2147483647, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Anonymization option kappa must be an integer between 1 and 82000
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, max_groups_contributed = 82001, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 82001, epsilon = CAST('nan' AS FLOAT64), delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Anonymization option kappa must be an integer between 1 and 82000
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, max_groups_contributed = 82001, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Anonymization option kappa must be an integer between 1 and 82000
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = NULL, max_groups_contributed = 82001, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option DELTA must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 82001) COUNT(*) AS c FROM t
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 82001, privacy_unit_column = uid) ARRAY_AGG(int64) AS c FROM t
+  Unsupported function in DIFFERENTIAL_PRIVACY clause: ARRAY_AGG at [1:128]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 82001, privacy_unit_column = uid) COUNT(*) AS c, SAFE.SUM(int64) AS s FROM t
+  Anonymization option kappa must be an integer between 1 and 82000
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 0, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Differential privacy option epsilon must be a literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Epsilon must be finite and positive, but is 0
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, privacy_unit_column = uid) SUM(int64, contribution_bounds_per_group => (0, 1)) AS c FROM t
+  Differential privacy option DELTA must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY int64
+  Differential privacy option DELTA must be set and non-NULL.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('nan' AS FLOAT64)) COUNT(*) AS c FROM dp_v
+  Epsilon must be finite and positive, but is nan
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('nan' AS FLOAT64)) ARRAY_AGG(int64) AS c FROM dp_v
+  Unsupported function in DIFFERENTIAL_PRIVACY clause: ARRAY_AGG at [1:76]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('nan' AS FLOAT64)) COUNT(*) AS c, SAFE.SUM(int64) AS s FROM dp_v
+  Epsilon must be finite and positive, but is nan
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS uid FROM dp_v)
+  Differential privacy option EPSILON must be set and non-NULL.
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('nan' AS FLOAT64), delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 82001, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE TABLE FUNCTION f_probe() AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+CREATE TABLE ctas_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is 0
+CREATE TABLE ctas_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, max_groups_contributed = 82001, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Anonymization option kappa must be an integer between 1 and 82000
+CREATE MATERIALIZED VIEW mv_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Epsilon must be finite and positive, but is 0
+
+# Dp option list refusals follow the select block
+SELECT nope FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t)
+  max_rows_contributed is not supported at [1:59]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(nope) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  max_rows_contributed is not supported at [1:159]
+SELECT c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t) ORDER BY nope
+  max_rows_contributed is not supported at [1:56]
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t), (SELECT nope)
+  max_rows_contributed is not supported at [1:56]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t LIMIT 'a'
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t UNION ALL SELECT nope
+  max_rows_contributed is not supported at [1:41]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t ORDER BY nope
+  Unrecognized name: nope at [1:125]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t HAVING nope
+  Unrecognized name: nope at [1:123]
+CREATE TABLE r1 (a STRING) AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  max_rows_contributed is not supported at [1:71]
+CREATE VIEW r2 (a, b) AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  max_rows_contributed is not supported at [1:66]
+CREATE TABLE r3 PARTITION BY nope AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  max_rows_contributed is not supported at [1:78]
+CREATE TEMP VIEW tv AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  max_rows_contributed is not supported at [1:64]
+@{a=1} CREATE VIEW hv AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  max_rows_contributed is not supported at [1:66]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(min_privacy_units_per_group = 3, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  min_privacy_units_per_group is not supported at [1:155]
+WITH w AS (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(min_privacy_units_per_group = 3, privacy_unit_column = uid) COUNT(*) AS uid FROM t) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM w
+  min_privacy_units_per_group is not supported at [1:52]
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(min_privacy_units_per_group = 3, privacy_unit_column = uid) COUNT(*) AS a FROM t), (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS b FROM t)
+  min_privacy_units_per_group is not supported at [1:56]
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_rows_contributed = 3, privacy_unit_column = uid) COUNT(*) AS c FROM t), (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r)
+  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(max_groups_contributed = 1, max_rows_contributed = 1, threshold = 2, privacy_unit_column = uid) COUNT(*) AS c FROM t LIMIT 'a'
+  The aggregation threshold options specify mutually exclusive options max_rows_contributed and max_groups_contributed at [1:42]
+
+# Policy then value refusals precede post resolver rules
+SELECT nope FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM t)
+  Unrecognized name: nope at [1:8]
+SELECT nope FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t)
+  Unrecognized name: nope at [1:8]
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM t), (SELECT nope)
+  Unrecognized name: nope at [1:146]
+CREATE TABLE q7 (a STRING) AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
+CREATE TABLE q6 PARTITION BY nope AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Unrecognized name: nope at [1:30]
+@{a=1} CREATE VIEW hv AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:67]
+CREATE TEMP VIEW tv AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:65]
+CREATE TEMP VIEW tv AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+@{a=1} CREATE VIEW hv AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:42]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 0, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:42]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy = PUBLIC_GROUPS, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Differential privacy option group_selection_strategy PUBLIC_GROUPS has not been enabled at [1:42]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS uid FROM t)
+  Option group_selection_epsilon is not supported at [1:1]
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS a FROM t), (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS b FROM t)
+  Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at [1:57]
+SELECT nope FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v)
+  Unrecognized name: nope at [1:8]
+CREATE TABLE q9 (a STRING) AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v
+  Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS a FROM dp_v), (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS b FROM t)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS a FROM t), (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS b FROM dp_v)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_epsilon = 0.5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS uid FROM dp_v)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+WITH w AS (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS uid FROM dp_v) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM w
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+WITH w AS (SELECT * FROM dp_v) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM w
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+WITH w AS (SELECT * FROM dp_v), x AS (SELECT * FROM w) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1) COUNT(*) AS c FROM x
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: max_groups_contributed
+
+# An unfoldable cast is not a literal privacy option
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('abc' AS FLOAT64), privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option epsilon must be a literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = CAST('abc' AS FLOAT64), privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Differential privacy option delta must be a literal.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = CAST('abc' AS INT64), privacy_unit_column = uid) COUNT(*) AS c FROM t
+  Aggregation threshold option must be an INT64 literal.
+
+# A nested privacy aggregate is plain data to the outer clause
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS uid FROM dp_v)
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS uid FROM dp_v)
+  A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS uid FROM dp_v)
+  Differential privacy option epsilon must be a literal.
+SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS uid FROM dp_v)
+  SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS uid FROM (SELECT 1 AS uid))
+  Differential privacy option epsilon must be a literal.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS uid FROM (SELECT 1 AS uid))
+  Aggregation threshold option must be an INT64 literal.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM (SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 2, privacy_unit_column = uid) COUNT(*) AS uid FROM (SELECT 1 AS uid))
+  Aggregation threshold option must be an INT64 literal.
+
+# A composite grouping refusal names the group by clause
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY CUBE(int64)
+  GROUP BY CUBE is not supported in anonymization queries at [1:126]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY GROUPING SETS(int64)
+  GROUP BY GROUPING SETS is not supported in anonymization queries at [1:126]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY ROLLUP(int64)
+  GROUP BY ROLLUP is not supported in anonymization queries at [1:126]

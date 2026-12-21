@@ -160,9 +160,16 @@ fn assert_bigquery_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) 
 
 #[test]
 fn case_files_have_their_recorded_outcomes() {
-    cases::assert_case_files("tests/analyze", |sql| {
-        let statement = bigquerysql::analyze(sql, &catalog())?.into_statement();
-        assert_well_formed(sql, &statement);
-        Ok(statement.debug_string())
+    cases::assert_case_files("tests/analyze", |topic| {
+        let catalog = match topic {
+            "aggregate_user_defined_call" => aggregate_user_defined_call::catalog(),
+            "dml_nested" => dml_nested::catalog(),
+            "dml_writability" => dml_writability::catalog(),
+            "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
+            "table_valued_function" => table_valued_function::catalog(),
+            "type_spelling" => type_spelling::catalog(),
+            _ => catalog(),
+        };
+        move |sql: &str| analysis::tree(&catalog, sql)
     });
 }

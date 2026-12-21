@@ -1,0 +1,166 @@
+# Graph values may cross internal query boundaries without becoming statement outputs
+SELECT 1 FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+SELECT 1 FROM (SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n))
+WITH t AS (SELECT n FROM GRAPH_TABLE(g MATCH(n:Person) RETURN n)) SELECT n.id FROM t
+GRAPH g MATCH(n:Person) RETURN n NEXT RETURN n.id
+
+# Published graph types are rejected when a stored body is created
+CREATE VIEW sq.v AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+CREATE MATERIALIZED VIEW sq.v AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+CREATE TABLE sq.t AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+CREATE TABLE FUNCTION sq.f() AS (SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n))
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+CREATE FUNCTION sq.f() AS ((SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n) LIMIT 1))
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+EXPORT DATA OPTIONS(uri='gs://bucket/rows*.json', format='JSON') AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+
+# Graph output rejection follows resolution and precedes bigquery output checks
+GRAPH g MATCH(n) RETURN n, missing
+  Unrecognized name: missing at [1:28]
+SELECT n, COLLATE('x','binary') AS c FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+SELECT n AS `a!` FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+SELECT n, STRUCT(1 AS x, 2 AS X) AS s FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+CREATE VIEW sq.v OPTIONS(unknown=1) AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Unknown option: unknown at [1:26]
+
+# Graph functions match graph element node edge and path signatures
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, b) AS s
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, b, a, b) AS s, ALL_DIFFERENT(a, b) AS d
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN ALL_DIFFERENT(a, b, a) AS s
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN ALL_DIFFERENT(e, e) AS s
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a) AS s
+  Function SAME() requires at least 2 arguments at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, e) AS s
+  No matching signature for function SAME
+    Argument types: GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>
+    Signature: SAME([GRAPH_ELEMENT, ...])
+      Unable to find common supertype for templated argument <graph_element>
+        Input types for <graph_element>: {GRAPH_EDGE(g)<since DATE>, GRAPH_NODE(g)<id INT64>} at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, NULL) AS s
+  No matching signature for function SAME
+    Argument types: GRAPH_NODE(g)<id INT64>, NULL
+    Signature: SAME([GRAPH_ELEMENT, ...])
+      Argument 2: expected GRAPH_ELEMENT, found NULL at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(NULL, NULL) AS s
+  No matching signature for function SAME
+    Argument types: NULL, NULL
+    Signature: SAME([GRAPH_ELEMENT, ...])
+      Argument 1: expected GRAPH_ELEMENT, found NULL at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, x => b) AS s
+  No matching signature for function SAME
+    Argument types: GRAPH_NODE(g)<id INT64>, x => GRAPH_NODE(g)<id INT64>
+    Signature: SAME([GRAPH_ELEMENT, ...])
+      Named argument `x` does not exist in signature at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAFE.SAME(a, b) AS s
+  Function SAME does not support SAFE error mode at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(a, b) OVER () AS s
+  Function SAME does not support an OVER clause at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SAME(DISTINCT a, b) AS s
+  Non-aggregate function SAME cannot be called with DISTINCT at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a, e, b)) AS s
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a)) AS s
+GRAPH g MATCH (a:Person)-[e]->(b:Person) LET p = PATH(a, e, b) RETURN PATH_LENGTH(p) AS s
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH(a) AS s
+  Returning expressions of type GRAPH_PATH is not allowed at [1:1]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH()) AS s
+  No matching signature for function PATH with no arguments
+    Signature: PATH(GRAPH_NODE, [[GRAPH_EDGE, GRAPH_NODE], ...])
+      Signature requires at least 1 argument, found 0 arguments at [1:61]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a, b, e)) AS s
+  No matching signature for function PATH
+    Argument types: GRAPH_NODE(g)<id INT64>, GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>
+    Signature: PATH(GRAPH_NODE, [[GRAPH_EDGE, GRAPH_NODE], ...])
+      Argument 2: expected GRAPH_EDGE, found GRAPH_NODE(g)<id INT64> at [1:61]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a, e, b, e)) AS s
+  No matching signature for function PATH
+    Argument types: GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>, GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>
+    Signature: PATH(GRAPH_NODE, [[GRAPH_EDGE, GRAPH_NODE], ...])
+      Wrong number of repeated arguments provided. Expected a multiple of 2 but got 3 repeated arguments at [1:61]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(e)) AS s
+  No matching signature for function PATH
+    Argument types: GRAPH_EDGE(g)<since DATE>
+    Signature: PATH(GRAPH_NODE, [[GRAPH_EDGE, GRAPH_NODE], ...])
+      Argument 1: expected GRAPH_NODE, found GRAPH_EDGE(g)<since DATE> at [1:61]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(PATH(a, NULL, b)) AS s
+  No matching signature for function PATH
+    Argument types: GRAPH_NODE(g)<id INT64>, NULL, GRAPH_NODE(g)<id INT64>
+    Signature: PATH(GRAPH_NODE, [[GRAPH_EDGE, GRAPH_NODE], ...])
+      Argument 2: expected GRAPH_EDGE, found NULL at [1:61]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH(SAFE.PATH(a)) AS s
+  Function PATH does not support SAFE error mode at [1:61]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN LABELS(1) AS s
+  No matching signature for function LABELS
+    Argument types: INT64
+    Signature: LABELS(GRAPH_ELEMENT)
+      Argument 1: expected GRAPH_ELEMENT, found INT64 at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN LABELS(NULL) AS s
+  No matching signature for function LABELS
+    Argument types: NULL
+    Signature: LABELS(GRAPH_ELEMENT)
+      Argument 1: expected GRAPH_ELEMENT, found NULL at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PROPERTY_NAMES(e, e) AS s
+  No matching signature for function PROPERTY_NAMES
+    Argument types: GRAPH_EDGE(g)<since DATE>, GRAPH_EDGE(g)<since DATE>
+    Signature: PROPERTY_NAMES(GRAPH_ELEMENT)
+      Signature accepts at most 1 argument, found 2 arguments at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN ELEMENT_ID() AS s
+  No matching signature for function ELEMENT_ID with no arguments
+    Signature: ELEMENT_ID(GRAPH_ELEMENT)
+      Signature requires at least 1 argument, found 0 arguments at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN SOURCE_NODE_ID(a) AS s
+  No matching signature for function SOURCE_NODE_ID
+    Argument types: GRAPH_NODE(g)<id INT64>
+    Signature: SOURCE_NODE_ID(GRAPH_EDGE)
+      Argument 1: expected GRAPH_EDGE, found GRAPH_NODE(g)<id INT64> at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN DESTINATION_NODE_ID(x => e) AS s
+  No matching signature for function DESTINATION_NODE_ID
+    Argument types: x => GRAPH_EDGE(g)<since DATE>
+    Signature: DESTINATION_NODE_ID(GRAPH_EDGE)
+      Named argument `x` does not exist in signature at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN NODES(a) AS s
+  No matching signature for function NODES
+    Argument types: GRAPH_NODE(g)<id INT64>
+    Signature: NODES(GRAPH_PATH)
+      Argument 1: expected GRAPH_PATH, found GRAPH_NODE(g)<id INT64> at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN IS_ACYCLIC(NULL) AS s
+  No matching signature for function IS_ACYCLIC
+    Argument types: NULL
+    Signature: IS_ACYCLIC(GRAPH_PATH)
+      Argument 1: expected GRAPH_PATH, found NULL at [1:49]
+GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN PATH_LENGTH() AS s
+  No matching signature for function PATH_LENGTH with no arguments
+    Signature: PATH_LENGTH(GRAPH_PATH)
+      Signature requires at least 1 argument, found 0 arguments at [1:49]
+
+# Invalid selective prefixes are rejected
+GRAPH g MATCH CHEAPEST 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
+  CHEAPEST search prefix must include at least one edge cost expression at [1:15]
+GRAPH g MATCH ALL CHEAPEST (a:Person)-[e:Knows COST 1]->(b:Person) RETURN 1 AS x
+  ALL CHEAPEST search is not supported at [1:15]
+
+# The name rules a graph pattern enforces keep upstreams words
+GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1} MATCH (x:Person)-[e:Knows]->(y:Person) RETURN 1 AS x
+  `e` is not a graph element column and cannot be redeclared at [1:59]
+GRAPH g MATCH (a:Person)-[e:Knows]->(b:Person) MATCH ((x:Person)-[e:Knows]->(y:Person)){1} RETURN 1 AS x
+  `e` is not a graph element column and cannot be redeclared at [1:54]
+GRAPH g MATCH a = (a:Person) RETURN 1 AS x
+  `a` is not a graph element column and cannot be redeclared at [1:15]
+GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1}, ((x:Person)-[e:Knows]->(y:Person)){2} RETURN 1 AS x
+  Variable name: e is ambiguous group variable in the GraphPattern at [1:15]
+GRAPH g MATCH (n:Person {id: 1} WHERE true) RETURN 1 AS x
+  WHERE clause cannot be used together with property specification at [1:33]
+GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1} MATCH ((x:Person)-[e:Knows]->(y:Person)){1} RETURN 1 AS value
+  Group variable e is multiply declared at [1:59]
+GRAPH g MATCH (n:Person COST 1) RETURN 1 AS x
+  Cost definition is only allowed on a graph edge pattern at [1:30]
+GRAPH g MATCH (a:Person)-[e:Knows COST 'abc']->(b:Person) RETURN 1 AS x
+  Cost expression must be a numerical type at [1:40]
+GRAPH g MATCH (a:Person)-[e:Knows COST NULL]->(b:Person) RETURN 1 AS x
+  COST expression cannot be NULL literal at [1:40]

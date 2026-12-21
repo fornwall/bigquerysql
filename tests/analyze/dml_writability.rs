@@ -2,7 +2,7 @@ use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
 use bigquerysql::ErrorKind;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r, types::StructField};
 
-fn catalog() -> SimpleCatalog {
+pub(crate) fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
         .with_table(SimpleTable::new(
             "stamped",
@@ -38,6 +38,21 @@ fn catalog() -> SimpleCatalog {
                 Column::pseudo("_OPEN", Type::Int64),
             ],
         ))
+        .with_table(SimpleTable::new(
+            "p",
+            vec![
+                Column::new("a", Type::Int64),
+                Column::new("b", Type::String),
+                Column::new(
+                    "arr",
+                    Type::Array(
+                        Type::Struct(vec![StructField::named("x", Type::Int64)].into()).into(),
+                    ),
+                ),
+                Column::pseudo("_PARTITIONTIME", Type::Timestamp),
+                Column::pseudo("_PARTITIONDATE", Type::Date).with_writable(false),
+            ],
+        ))
 }
 
 fn inserted_columns(columns: &[r::ResolvedColumn]) -> Vec<&str> {
@@ -46,37 +61,6 @@ fn inserted_columns(columns: &[r::ResolvedColumn]) -> Vec<&str> {
 
 #[test]
 fn a_non_writable_column_is_refused_where_it_is_written() {
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "INSERT INTO stamped(a, _PARTITIONTIME) VALUES(1, TIMESTAMP '2020-01-01')",
-                "Cannot INSERT value on non-writable column: _PARTITIONTIME at [1:24]",
-            ),
-            (
-                "MERGE stamped AS t USING source AS s ON t.a = s.a \
-                 WHEN NOT MATCHED THEN INSERT(a, _PARTITIONTIME) VALUES(1, TIMESTAMP '2020-01-01')",
-                "Cannot INSERT value on non-writable column: _PARTITIONTIME at [1:83]",
-            ),
-            (
-                "UPDATE stamped SET _PARTITIONTIME = nosuch WHERE true",
-                "Cannot UPDATE value on non-writable column: _PARTITIONTIME at [1:20]",
-            ),
-            (
-                "INSERT INTO generated VALUES(1, 2, 3)",
-                "Inserted row has wrong column count; Has 3, expected 2 at [1:29]",
-            ),
-            (
-                "INSERT INTO locked VALUES(1)",
-                "No writable column in target table at [1:1]",
-            ),
-            (
-                "MERGE locked t USING source s ON false WHEN NOT MATCHED THEN INSERT VALUES(1)",
-                "No writable column in target table at [1:62]",
-            ),
-            ("INSERT INTO open(a, _OPEN) VALUES(1, 2)", ACCEPTED),
-        ],
-    );
     let error = super::rejected_against(
         &catalog(),
         "INSERT INTO stamped(_PARTITIONTIME) VALUES(TIMESTAMP '2020-01-01')",
@@ -145,99 +129,6 @@ fn a_column_may_allow_only_an_update_to_default() {
             (
                 "MERGE t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = 1",
                 "Cannot UPDATE value on non-writable column: a at [1:67]",
-            ),
-        ],
-    );
-}
-
-fn partitioned_catalog() -> SimpleCatalog {
-    SimpleCatalog::new().with_table(SimpleTable::new(
-        "p",
-        vec![
-            Column::new("a", Type::Int64),
-            Column::new("b", Type::String),
-            Column::new(
-                "arr",
-                Type::Array(Type::Struct(vec![StructField::named("x", Type::Int64)].into()).into()),
-            ),
-            Column::pseudo("_PARTITIONTIME", Type::Timestamp),
-            Column::pseudo("_PARTITIONDATE", Type::Date).with_writable(false),
-        ],
-    ))
-}
-
-#[test]
-fn a_partitiondate_write_is_a_bigquery_refusal() {
-    assert_outcomes_against(
-        &partitioned_catalog(),
-        &[
-            (
-                "UPDATE p SET _PARTITIONDATE = DATE '2020-01-01' WHERE true",
-                "Unsupported column in UPDATE statement.",
-            ),
-            (
-                "UPDATE p SET _PARTITIONDATE = DEFAULT WHERE true",
-                "Unsupported column in UPDATE statement.",
-            ),
-            (
-                "INSERT p (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1)",
-                "Unsupported column '_PARTITIONDATE' in INSERT statement.",
-            ),
-            (
-                "INSERT p (_PARTITIONDATE, a) VALUES (DEFAULT, 1)",
-                "Unsupported column '_PARTITIONDATE' in INSERT statement.",
-            ),
-            (
-                "INSERT p (_PARTITIONDATE, a) SELECT DATE '2020-01-01', 1",
-                "Unsupported column '_PARTITIONDATE' in INSERT statement.",
-            ),
-            (
-                "MERGE p t USING (SELECT 1 a) s ON t.a = s.a WHEN MATCHED THEN UPDATE SET _PARTITIONDATE = DATE '2020-01-01'",
-                "Unsupported column in UPDATE statement.",
-            ),
-            (
-                "MERGE p t USING (SELECT 1 a) s ON t.a = s.a WHEN NOT MATCHED THEN INSERT (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1)",
-                "Unsupported column '_PARTITIONDATE' in INSERT clause.",
-            ),
-            (
-                "MERGE p t USING (SELECT 1 a) s ON t.a = s.a WHEN NOT MATCHED THEN INSERT (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1) WHEN MATCHED THEN UPDATE SET _PARTITIONDATE = DATE '2020-01-01'",
-                "Unsupported column in UPDATE statement.",
-            ),
-            (
-                "MERGE p t USING (SELECT 1 a) s ON t.a = s.a WHEN MATCHED THEN UPDATE SET _PARTITIONDATE = DATE '2020-01-01' WHEN NOT MATCHED THEN INSERT (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1)",
-                "Unsupported column in UPDATE statement.",
-            ),
-            (
-                "UPDATE p SET (DELETE arr WHERE x = 1), _PARTITIONDATE = DATE '2020-01-01' WHERE true",
-                "Nested UPDATE not yet supported.",
-            ),
-            (
-                "UPDATE p SET _PARTITIONDATE = DATE '2020-01-01', (DELETE arr WHERE x = 1) WHERE true",
-                "Nested UPDATE not yet supported.",
-            ),
-            (
-                "UPDATE p SET _PARTITIONDATE = nosuch WHERE true",
-                "Unrecognized name: nosuch at [1:31]",
-            ),
-            (
-                "UPDATE p SET _PARTITIONDATE = 1 WHERE true",
-                "Value of type INT64 cannot be assigned to _PARTITIONDATE, which has type DATE at [1:31]",
-            ),
-            (
-                "INSERT p (_PARTITIONDATE, a) VALUES (nosuch, 1)",
-                "Unrecognized name: nosuch at [1:38]",
-            ),
-            (
-                "INSERT p (_PARTITIONDATE, a) VALUES (1, 1)",
-                "Value has type INT64 which cannot be inserted into column _PARTITIONDATE, which has type DATE at [1:38]",
-            ),
-            (
-                "UPDATE p SET _PARTITIONDATE = DATE '2020-01-01' WHERE true ASSERT_ROWS_MODIFIED 1",
-                "Unsupported UPDATE statement.",
-            ),
-            (
-                "INSERT OR IGNORE p (_PARTITIONDATE, a) VALUES (DATE '2020-01-01', 1)",
-                "Unsupported INSERT statement mode.",
             ),
         ],
     );

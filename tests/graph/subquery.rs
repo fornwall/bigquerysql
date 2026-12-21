@@ -1,4 +1,4 @@
-use super::support::{analyzed, assert_outcomes, catalog};
+use super::support::{analyzed, catalog};
 use bigquerysql::analyze;
 use bigquerysql::resolved as r;
 
@@ -46,18 +46,6 @@ fn value_array_and_in_use_the_existing_subquery_kinds() {
     let exists = only_subquery_expr(&exists);
     assert_eq!(exists.subquery_type, r::SubqueryType::Exists);
     assert_eq!(exists.ty, bigquerysql::Type::Bool);
-}
-
-#[test]
-fn a_graph_subquery_leaves_the_enclosing_selects_star_expansion_in_place() {
-    for sql in [
-        "SELECT IF(TRUE, ANY_VALUE(STRUCT(x AS a, 2 AS b)), NULL).*, \
-         VALUE { GRAPH g RETURN 1 AS one } AS v FROM UNNEST([1]) AS x",
-        "SELECT IF(TRUE, ANY_VALUE(STRUCT(x AS a, 2 AS b)) OVER (), NULL).*, \
-         VALUE { GRAPH g RETURN 1 AS one } AS v FROM UNNEST([1]) AS x",
-    ] {
-        analyzed(sql);
-    }
 }
 
 #[test]
@@ -146,22 +134,4 @@ fn inline_call_keeps_a_window_key_naming_a_capture_correlated() {
         dump.contains("group PARTITION BY $graph_table.k#1 (correlated)"),
         "{dump}"
     );
-}
-
-#[test]
-fn an_inline_call_subquery_rejects_invalid_shapes() {
-    assert_outcomes(&[
-        (
-            "GRAPH g CALL { RETURN 1 AS one } RETURN 1 AS result",
-            "CALL with a subquery requires a name capture list at [1:14]",
-        ),
-        (
-            "GRAPH g CALL PER () { RETURN 1 AS one } RETURN 1 AS result",
-            "CALL PER on a subquery is not supported at [1:21]",
-        ),
-        (
-            "GRAPH g CALL () { GRAPH g RETURN 1 AS one } RETURN 1 AS result",
-            "CALL subquery cannot specify a graph reference at [1:25]",
-        ),
-    ]);
 }

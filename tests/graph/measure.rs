@@ -6,7 +6,7 @@ use bigquerysql::{
     types::{MeasureType, StructField},
 };
 
-fn catalog() -> SimpleCatalog {
+pub(crate) fn catalog() -> SimpleCatalog {
     let measure = Type::Measure(Arc::new(MeasureType::new(Type::Int64)));
     SimpleCatalog::new().with_table(SimpleTable::new(
         "measures",
@@ -16,21 +16,6 @@ fn catalog() -> SimpleCatalog {
 
 #[test]
 fn catalog_measure_values_cannot_escape_as_statement_outputs() {
-    for sql in [
-        "SELECT m FROM measures",
-        "SELECT * FROM measures",
-        "SELECT STRUCT(m) FROM measures",
-        "SELECT AS VALUE m FROM measures",
-        "SELECT AS STRUCT STRUCT(m) AS s FROM measures",
-        "CREATE VIEW sq.v AS SELECT m FROM measures",
-        "CREATE TABLE sq.t AS SELECT m FROM measures",
-    ] {
-        assert_eq!(
-            super::support::rejected_against(&catalog(), sql).to_string(),
-            "Returning expressions of type MEASURE is not allowed at [1:1]",
-            "{sql}",
-        );
-    }
     let nested = SimpleCatalog::new().with_table(SimpleTable::new(
         "nested",
         vec![Column::new(
@@ -48,194 +33,6 @@ fn catalog_measure_values_cannot_escape_as_statement_outputs() {
 }
 
 #[test]
-fn measure_container_boundaries_apply_before_result_pruning() {
-    // BigQuery dry runs on 2026-10-24 via bq_oracle.py; a catalog measure stands for the real
-    // GRAPH_EXPAND measure column
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT AS STRUCT m FROM measures",
-                "SELECT AS STRUCT cannot contain MEASURE at [1:8]",
-            ),
-            (
-                "SELECT (SELECT AS STRUCT m).m FROM measures",
-                "SELECT AS STRUCT cannot contain MEASURE at [1:16]",
-            ),
-            (
-                "SELECT ARRAY_LENGTH(ARRAY(SELECT m)) FROM measures",
-                "Cannot use array subquery with column of type MEASURE<INT64> at [1:21]",
-            ),
-            (
-                "SELECT ARRAY_LENGTH(ARRAY(SELECT STRUCT(m))) FROM measures",
-                "Cannot use array subquery with column of type STRUCT<m MEASURE<INT64>> at [1:21]",
-            ),
-            (
-                "SELECT ARRAY_LENGTH([m]) FROM measures",
-                "No matching signature for operator ARRAY[...]\n  Argument types: MEASURE<INT64>\n  Signature: [T1, ...][]\n    Argument 1: expected T1, found MEASURE<INT64>: which is not allowed for ANY arguments at [1:21]",
-            ),
-            (
-                "SELECT ARRAY_LENGTH([STRUCT(m)]) FROM measures",
-                "No matching signature for operator ARRAY[...]\n  Argument types: STRUCT<m MEASURE<INT64>>\n  Signature: [T1, ...][]\n    Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:21]",
-            ),
-            (
-                "SELECT TO_JSON_STRING(STRUCT(m)) FROM measures",
-                "No matching signature for function TO_JSON_STRING\n  Argument types: STRUCT<m MEASURE<INT64>>\n  Signature: TO_JSON_STRING(T1, [BOOL])\n    Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]",
-            ),
-        ],
-    );
-}
-
-#[test]
-fn only_agg_may_receive_direct_measure_arguments() {
-    // BigQuery dry runs on 2026-10-24 via bq_oracle.py; catalog measure substitutes a GRAPH_EXPAND
-    // measure
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT m IS NULL FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:8]",
-            ),
-            (
-                "SELECT m + 1 FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:8]",
-            ),
-            (
-                "SELECT ARRAY_AGG(m) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:18]",
-            ),
-            (
-                "SELECT CAST(m AS INT64) FROM measures",
-                "Invalid cast from MEASURE<INT64> to INT64 at [1:13]",
-            ),
-        ],
-    );
-}
-
-#[test]
-fn internal_structs_can_project_other_fields_without_exposing_measures() {
-    super::support::analyzed_against(&catalog(), "SELECT STRUCT(m, 1 AS n).n FROM measures");
-    super::support::analyzed_against(&catalog(), "SELECT 1 FROM (SELECT m FROM measures)");
-}
-
-#[test]
-fn measure_argument_refusal_follows_resolution_and_precedes_signature_matching() {
-    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against the active graph fixture; named
-    // arguments remain in written order
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT EDIT_DISTANCE(m,'a',wrong=>1) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:22]",
-            ),
-            (
-                "SELECT EDIT_DISTANCE('a','b',max_distance=>m) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:30]",
-            ),
-            (
-                "SELECT MAKE_INTERVAL(day=>m,year=>m) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:22]",
-            ),
-            (
-                "SELECT MAKE_INTERVAL(wrong=>1,day=>m) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:31]",
-            ),
-            (
-                "SELECT MAKE_INTERVAL(day=>m,day=>1) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:22]",
-            ),
-        ],
-    );
-    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against
-    // sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT ABS(m,1) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:12]",
-            ),
-            (
-                "SELECT ABS(wrong=>m) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:12]",
-            ),
-            (
-                "SELECT SUBSTR(DATE '2020-01-01',m) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:33]",
-            ),
-            (
-                "SELECT IF(1,m,1) FROM measures",
-                "MEASURE-typed arguments are only permitted in the AGG function at [1:13]",
-            ),
-            (
-                "SELECT IF(unknown_name,m,1) FROM measures",
-                "Unrecognized name: unknown_name at [1:11]",
-            ),
-            (
-                "SELECT IF(m,unknown_name,1) FROM measures",
-                "Unrecognized name: unknown_name at [1:13]",
-            ),
-            (
-                "SELECT ABS(m,missing) FROM measures",
-                "Unrecognized name: missing at [1:14]",
-            ),
-        ],
-    );
-}
-
-#[test]
-fn nested_measure_signature_refusal_follows_argument_names_and_precedes_unification() {
-    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against
-    // sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT ABS(wrong=>STRUCT(m)) FROM measures",
-                "No matching signature for function ABS\n  Argument types: wrong => STRUCT<m MEASURE<INT64>>\n  Signature: ABS(INT64)\n    Named argument `wrong` does not exist in signature\n  Signature: ABS(FLOAT64)\n    Named argument `wrong` does not exist in signature\n  Signature: ABS(NUMERIC)\n    Named argument `wrong` does not exist in signature\n  Signature: ABS(BIGNUMERIC)\n    Named argument `wrong` does not exist in signature at [1:8]",
-            ),
-            (
-                "SELECT TO_JSON_STRING(STRUCT(m),1) FROM measures",
-                "No matching signature for function TO_JSON_STRING\n  Argument types: STRUCT<m MEASURE<INT64>>, INT64\n  Signature: TO_JSON_STRING(T1, [BOOL])\n    Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]",
-            ),
-            (
-                "SELECT TO_JSON_STRING(STRUCT(m),format=>true) FROM measures",
-                "No matching signature for function TO_JSON_STRING\n  Argument types: STRUCT<m MEASURE<INT64>>, format => BOOL\n  Signature: TO_JSON_STRING(T1, [BOOL])\n    Named argument `format` does not exist in signature at [1:8]",
-            ),
-            (
-                "SELECT IFNULL(STRUCT(m),1) FROM measures",
-                "No matching signature for function IFNULL\n  Argument types: STRUCT<m MEASURE<INT64>>, INT64\n  Signature: IFNULL(T1, T1)\n    Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]",
-            ),
-            (
-                "SELECT COALESCE(1,STRUCT(m)) FROM measures",
-                "No matching signature for function COALESCE\n  Argument types: INT64, STRUCT<m MEASURE<INT64>>\n  Signature: COALESCE([T1, ...])\n    Argument 2: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]",
-            ),
-        ],
-    );
-}
-
-#[test]
-fn measure_array_type_inference_and_coercion_precede_constructor_matching() {
-    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against
-    // sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT [m,1] FROM measures",
-                "Array elements of types {INT64, MEASURE<INT64>} do not have a common supertype; each MEASURE type is unique and does not coerce to other MEASURE types at [1:8]",
-            ),
-            (
-                "SELECT ARRAY<INT64>[m] FROM measures",
-                "Array element type MEASURE<INT64> does not coerce to INT64 at [1:21]",
-            ),
-        ],
-    );
-}
-
-#[test]
 fn distinct_measure_types_still_reject_a_common_array_element_type() {
     let distinct = SimpleCatalog::new().with_table(SimpleTable::new(
         "independent",
@@ -249,25 +46,6 @@ fn distinct_measure_types_still_reject_a_common_array_element_type() {
         "Array elements of types {MEASURE<INT64>, MEASURE<INT64>} do not have a common supertype; each MEASURE type is unique and does not coerce to other MEASURE types at [1:8]",
         "BigQuery dry run on 2026-11-07 over two measures of one GRAPH_EXPAND node table: \
          distinct MEASURE types stay two members of the set though they print alike"
-    );
-    // BigQuery dry runs on 2026-10-24: independently expanded graph measures retain distinct types,
-    // repeated references preserve the same identity
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT [m,m] FROM measures",
-                "No matching signature for operator ARRAY[...]\n  Argument types: MEASURE<INT64>, MEASURE<INT64>\n  Signature: [T1, ...][]\n    Argument 1: expected T1, found MEASURE<INT64>: which is not allowed for ANY arguments at [1:8]",
-            ),
-            (
-                "SELECT [m,NULL] FROM measures",
-                "No matching signature for operator ARRAY[...]\n  Argument types: MEASURE<INT64>, MEASURE<INT64>\n  Signature: [T1, ...][]\n    Argument 1: expected T1, found MEASURE<INT64>: which is not allowed for ANY arguments at [1:8]",
-            ),
-            (
-                "SELECT IF(1,STRUCT(m),STRUCT(m)) FROM measures",
-                "No matching signature for function IF\n  Argument types: INT64, STRUCT<m MEASURE<INT64>>, STRUCT<m MEASURE<INT64>>\n  Signature: IF(BOOL, T1, T1)\n    Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]",
-            ),
-        ],
     );
 }
 

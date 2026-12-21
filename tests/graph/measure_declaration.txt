@@ -1,0 +1,13 @@
+# Measure property names are unique across the graph
+# BigQuery dry runs via bq_oracle.py on 2026-10-24 and native
+# graph_ddl_resolver.cc::ValidateIdentical(PropertyDeclarationWithIsMeasure)
+CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric))
+  Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:165]
+CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, quantity AS metric))
+  Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:84]
+CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity AS metric), nodes AS m KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric))
+  Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:141]
+CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, CAST(quantity AS STRING) AS metric))
+  Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:84]
+CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, unknown_name AS metric))
+  Unrecognized name: unknown_name at [1:155]

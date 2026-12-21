@@ -1,0 +1,11 @@
+# The graph table shape clause keeps upstreams refusals
+SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1))
+  A name must be explicitly defined for this column at [1:47]
+SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1 AS id, 2 AS id))
+  Ambiguous name: id at [1:47]
+SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(*))
+  Argument * can only be used in COUNT(*) at [1:47]
+SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(n.* EXCEPT(id)))
+  Dot-star is only supported in SELECT expression at [1:47]
+SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(* EXCEPT(n)))
+  Unhandled select-list expression for node kind StarWithModifiers at [1:47]

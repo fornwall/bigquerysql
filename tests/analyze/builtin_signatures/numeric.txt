@@ -1,0 +1,75 @@
+# The numeric additions keep their own overload sets
+SELECT IEEE_DIVIDE(i, i) FROM t
+  tree: ieee_divide(FLOAT64, FLOAT64) -> FLOAT64
+SELECT CBRT(i) FROM t
+  tree: cbrt(FLOAT64) -> FLOAT64
+SELECT CBRT(n) FROM t
+  tree: cbrt(NUMERIC) -> NUMERIC
+SELECT BIT_COUNT(i) FROM t
+  tree: bit_count(INT64) -> INT64
+SELECT BIT_COUNT(b) FROM t
+  tree: bit_count(BYTES) -> INT64
+SELECT CSCH(f) FROM t
+  tree: csch(FLOAT64) -> FLOAT64
+SELECT SECH(f) FROM t
+  tree: sech(FLOAT64) -> FLOAT64
+SELECT COTH(f) FROM t
+  tree: coth(FLOAT64) -> FLOAT64
+SELECT IEEE_DIVIDE(flag, 1) FROM t
+  No matching signature for function IEEE_DIVIDE
+    Argument types: BOOL, INT64
+    Signature: IEEE_DIVIDE(FLOAT64, FLOAT64)
+      Argument 1: Unable to coerce type BOOL to expected type FLOAT64 at [1:8]
+SELECT CBRT(flag) FROM t
+  No matching signature for function CBRT
+    Argument types: BOOL
+    Signature: CBRT(FLOAT64)
+      Argument 1: Unable to coerce type BOOL to expected type FLOAT64
+    Signature: CBRT(NUMERIC)
+      Argument 1: Unable to coerce type BOOL to expected type NUMERIC
+    Signature: CBRT(BIGNUMERIC)
+      Argument 1: Unable to coerce type BOOL to expected type BIGNUMERIC at [1:8]
+SELECT BIT_COUNT(flag) FROM t
+  No matching signature for function BIT_COUNT
+    Argument types: BOOL
+    Signature: BIT_COUNT(INT64)
+      Argument 1: Unable to coerce type BOOL to expected type INT64
+    Signature: BIT_COUNT(BYTES)
+      Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]
+
+# Greatest and least take one templated repeated slot
+SELECT GREATEST(i, i) FROM t
+  tree: greatest(INT64, INT64) -> INT64
+SELECT LEAST(i, f) FROM t
+  tree: least(FLOAT64, FLOAT64) -> FLOAT64
+SELECT GREATEST([1], [2])
+  GREATEST is not defined for arguments of type ARRAY<INT64> at [1:8]
+SELECT LEAST(1, [])
+  LEAST is not defined for arguments of type empty array at [1:8]
+
+# Round takes a rounding mode only as a string literal
+SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVEN')
+  tree: round(NUMERIC, INT64, ROUNDING_MODE) -> NUMERIC
+SELECT ROUND(BIGNUMERIC '1.5', 0, 'ROUND_HALF_AWAY_FROM_ZERO')
+  tree: round(BIGNUMERIC, INT64, ROUNDING_MODE) -> BIGNUMERIC
+# An unknown mode is refused at the argument, suggesting only valid modes.
+SELECT ROUND(NUMERIC '1.5', 0, 'NOT_A_MODE')
+  Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, 'ROUNDING_MODE_UNSPECIFIED')
+  Could not cast literal "ROUNDING_MODE_UNSPECIFIED" to type ROUNDING_MODE at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVE')
+  Could not cast literal "ROUND_HALF_EVE" to type ROUNDING_MODE; Did you mean 'ROUND_HALF_EVEN'? at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, 'round_half_even')
+  Could not cast literal "round_half_even" to type ROUNDING_MODE; Did you mean 'ROUND_HALF_EVEN'? (Note: ENUM values are case sensitive) at [1:32]
+SELECT SAFE.ROUND(NUMERIC '1.5', 0, 'NOT_A_MODE')
+  Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE at [1:37]
+SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_')
+  Could not cast literal "ROUND_HALF_" to type ROUNDING_MODE; Did you mean 'ROUND_HALF_EVEN'? at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF')
+  Could not cast literal "ROUND_HALF" to type ROUNDING_MODE at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_AWAY')
+  Could not cast literal "ROUND_HALF_AWAY" to type ROUNDING_MODE; Did you mean 'ROUND_HALF_EVEN'? at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_AWAY_FROM_ZERD')
+  Could not cast literal "ROUND_HALF_AWAY_FROM_ZERD" to type ROUNDING_MODE; Did you mean 'ROUND_HALF_AWAY_FROM_ZERO'? at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, '')
+  Could not cast literal "" to type ROUNDING_MODE at [1:32]

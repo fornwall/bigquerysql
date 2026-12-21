@@ -1,0 +1,87 @@
+# Json extract string array has string and json rows
+SELECT JSON_EXTRACT_STRING_ARRAY('["a"]')
+  tree: json_extract_string_array(STRING) -> ARRAY<STRING>
+SELECT JSON_EXTRACT_STRING_ARRAY('{"a":["foo"]}', '$.a')
+  tree: json_extract_string_array(STRING, STRING) -> ARRAY<STRING>
+SELECT JSON_EXTRACT_STRING_ARRAY(j) FROM t
+  tree: json_extract_string_array(JSON) -> ARRAY<STRING>
+SELECT JSON_EXTRACT_STRING_ARRAY(j, '$.a') FROM t
+  tree: json_extract_string_array(JSON, STRING) -> ARRAY<STRING>
+SELECT JSON_EXTRACT_STRING_ARRAY(NULL)
+  tree: json_extract_string_array(STRING) -> ARRAY<STRING>
+SELECT JSON_EXTRACT_STRING_ARRAY(1)
+  No matching signature for function JSON_EXTRACT_STRING_ARRAY
+    Argument types: INT64
+    Signature: JSON_EXTRACT_STRING_ARRAY(STRING, [STRING])
+      Argument 1: Unable to coerce type INT64 to expected type STRING
+    Signature: JSON_EXTRACT_STRING_ARRAY(JSON, [STRING])
+      Argument 1: Unable to coerce type INT64 to expected type JSON at [1:8]
+SELECT JSON_EXTRACT_STRING_ARRAY('["a"]', '$', '$')
+  No matching signature for function JSON_EXTRACT_STRING_ARRAY
+    Argument types: STRING, STRING, STRING
+    Signature: JSON_EXTRACT_STRING_ARRAY(STRING, [STRING])
+      Signature accepts at most 2 arguments, found 3 arguments
+    Signature: JSON_EXTRACT_STRING_ARRAY(JSON, [STRING])
+      Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+SELECT JSON_EXTRACT_STRING_ARRAY(COLLATE('["a"]', 'und:ci'))
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+
+# Safe json and string verdicts are per overload
+SELECT SAFE.JSON_EXTRACT_STRING_ARRAY(JSON '["a"]')
+SELECT SAFE.JSON_VALUE_ARRAY(JSON '[1]')
+SELECT SAFE.JSON_EXTRACT_ARRAY(JSON '[1]')
+SELECT SAFE.JSON_QUERY_ARRAY(JSON '[1]')
+SELECT SAFE.JSON_VALUE(JSON '1')
+SELECT SAFE.JSON_VALUE(CAST(NULL AS JSON), '$.a')
+SELECT SAFE.JSON_EXTRACT_SCALAR(JSON '1')
+SELECT SAFE.JSON_EXTRACT(JSON '1', '$')
+SELECT SAFE.JSON_QUERY(JSON '1', '$')
+SELECT SAFE.INT64(JSON '1')
+SELECT SAFE.BOOL(JSON 'true')
+SELECT SAFE.FLOAT64(JSON '1.0')
+SELECT SAFE.STRING(JSON '"a"')
+SELECT SAFE.STRING(TIMESTAMP '2020-01-01 00:00:00')
+SELECT SAFE.PARSE_JSON('1')
+SELECT SAFE.RANGE_BUCKET(1, [1, 2])
+SELECT SAFE.COLLATE('a', '')
+SELECT SAFE.FORMAT('%d', 1)
+SELECT SAFE.JSON_EXTRACT_STRING_ARRAY('["a"]')
+  SAFE with function json_extract_string_array is not supported.
+SELECT SAFE.JSON_VALUE_ARRAY('[1]')
+  SAFE with function json_value_array is not supported.
+SELECT SAFE.JSON_EXTRACT_ARRAY('[1]')
+  SAFE with function json_extract_array is not supported.
+SELECT SAFE.JSON_QUERY_ARRAY('[1]')
+  SAFE with function json_query_array is not supported.
+SELECT SAFE.JSON_VALUE('{"a":1}', '$.a')
+  SAFE with function json_value is not supported.
+SELECT SAFE.JSON_EXTRACT_SCALAR('1')
+  SAFE with function json_extract_scalar is not supported.
+SELECT SAFE.JSON_EXTRACT('{"a":1}', '$.a')
+  SAFE with function json_extract is not supported.
+SELECT SAFE.JSON_QUERY('{"a":1}', '$.a')
+  SAFE with function json_query is not supported.
+SELECT SAFE.JSON_VALUE(CAST(NULL AS STRING), '$.a')
+  SAFE with function json_value is not supported.
+SELECT SAFE.JSON_VALUE(NULL, '$.a')
+  SAFE with function json_value is not supported.
+SELECT SAFE.STRING(DATE '2020-01-01')
+  SAFE with function string is not supported.
+SELECT SAFE.STRING(TIME '12:00:00')
+  SAFE with function string is not supported.
+SELECT SAFE.STRING(DATETIME '2020-01-01 00:00:00')
+  SAFE with function string is not supported.
+SELECT SAFE.JSON_TYPE(JSON '1')
+  SAFE with function json_type is not supported.
+SELECT SAFE.LAX_INT64(JSON '1')
+  SAFE with function lax_int64 is not supported.
+SELECT SAFE.LAX_BOOL(JSON 'true')
+  SAFE with function lax_bool is not supported.
+SELECT SAFE.LAX_STRING(JSON '"a"')
+  SAFE with function lax_string is not supported.
+SELECT SAFE.LAX_FLOAT64(JSON '1.0')
+  SAFE with function lax_float64 is not supported.
+SELECT SAFE.TO_JSON(1)
+  SAFE with function to_json is not supported.
+SELECT SAFE.TO_JSON_STRING(1)
+  SAFE with function to_json_string is not supported.

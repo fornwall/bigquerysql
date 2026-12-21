@@ -1,14 +1,6 @@
-use super::{analyzed, assert_call_shapes, builtin_call, literal_values, output_types};
+use super::{analyzed, builtin_call, literal_values, output_types};
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::BuiltinFunction;
-
-#[test]
-fn st_area_returns_float64() {
-    assert_call_shapes(&[(
-        "SELECT ST_AREA(ST_GEOGPOINT(1, 2))",
-        "st_area(GEOGRAPHY) -> FLOAT64",
-    )]);
-}
 
 #[test]
 fn geography_functions_return_their_registered_types() {

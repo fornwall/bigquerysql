@@ -22,16 +22,21 @@ use bigquerysql::{AnalysisKind, Error, ErrorKind};
 
 const ACCEPTED: &str = "accepted";
 
-/// Checks the cases in each `.txt` file of `directory`, a path from the repository root; `run`
-/// renders the tree of an input it accepts.
+/// Checks the cases in each `<topic>.txt` of `directory`, a path from the repository root.
+/// `run_for` gives the check of a topic: it renders the tree of an input it accepts.
 #[track_caller]
-pub(crate) fn assert_case_files(directory: &str, run: impl Fn(&str) -> Result<String, Error>) {
+pub(crate) fn assert_case_files<R: Fn(&str) -> Result<String, Error>>(
+    directory: &str,
+    run_for: impl Fn(&str) -> R,
+) {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(directory).expect("the directory exists") {
         let path = entry.expect("a directory entry").path();
         if path.extension().is_some_and(|extension| extension == "txt") {
             let cases = std::fs::read_to_string(&path).expect("a case file is text");
-            found.extend(mismatches(&path.display().to_string(), &cases, &run));
+            let topic = path.file_stem().and_then(|stem| stem.to_str());
+            let run = run_for(topic.expect("a topic is text"));
+            found.extend(mismatches(&path.display().to_string(), &cases, run));
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
@@ -61,8 +66,7 @@ fn mismatches(file: &str, cases: &str, run: impl Fn(&str) -> Result<String, Erro
         let mut accepted = true;
         for expected in &expectations {
             if let Some(fragment) = expected.strip_prefix("tree: ") {
-                let whole = fragment.contains('\n');
-                if !tree.contains(fragment) || whole && tree.trim_end() != fragment {
+                if !tree_matches(tree, fragment) {
                     mismatch(format!("  lacks: {fragment}\n  tree: {tree}"));
                 }
             } else if let Some(bigquery) = expected.strip_prefix("BigQuery: ") {
@@ -83,6 +87,16 @@ fn mismatches(file: &str, cases: &str, run: impl Fn(&str) -> Result<String, Erro
         }
     }
     found
+}
+
+/// Whether `tree` is `expected` or, if that is one line, contains it up to the end of a word.
+fn tree_matches(tree: &str, expected: &str) -> bool {
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
+    tree.trim_end() == expected
+        || !expected.contains('\n')
+            && tree.match_indices(expected).any(|(start, _)| {
+                !expected.ends_with(in_word) || !tree[start + expected.len()..].starts_with(in_word)
+            })
 }
 
 /// [`ACCEPTED`], or the error with its kind where a case must name that.

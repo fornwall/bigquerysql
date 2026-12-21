@@ -1,94 +1,10 @@
-use super::{analyzed, assert_call_shapes, catalog};
-use crate::{ACCEPTED, assert_outcomes, assert_outcomes_against};
+use super::{analyzed, catalog};
+use crate::{ACCEPTED, assert_outcomes_against};
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
 
 #[test]
-fn the_numeric_additions_keep_their_own_overload_sets() {
-    assert_call_shapes(&[
-        (
-            "SELECT IEEE_DIVIDE(i, i) FROM t",
-            "ieee_divide(FLOAT64, FLOAT64) -> FLOAT64",
-        ),
-        ("SELECT CBRT(i) FROM t", "cbrt(FLOAT64) -> FLOAT64"),
-        ("SELECT CBRT(n) FROM t", "cbrt(NUMERIC) -> NUMERIC"),
-        ("SELECT BIT_COUNT(i) FROM t", "bit_count(INT64) -> INT64"),
-        ("SELECT BIT_COUNT(b) FROM t", "bit_count(BYTES) -> INT64"),
-        ("SELECT CSCH(f) FROM t", "csch(FLOAT64) -> FLOAT64"),
-        ("SELECT SECH(f) FROM t", "sech(FLOAT64) -> FLOAT64"),
-        ("SELECT COTH(f) FROM t", "coth(FLOAT64) -> FLOAT64"),
-    ]);
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT IEEE_DIVIDE(flag, 1) FROM t",
-                "No matching signature for function IEEE_DIVIDE\n  \
-                 Argument types: BOOL, INT64\n  \
-                 Signature: IEEE_DIVIDE(FLOAT64, FLOAT64)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type FLOAT64 at [1:8]",
-            ),
-            (
-                "SELECT CBRT(flag) FROM t",
-                "No matching signature for function CBRT\n  Argument types: BOOL\n  \
-                 Signature: CBRT(FLOAT64)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type FLOAT64\n  \
-                 Signature: CBRT(NUMERIC)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type NUMERIC\n  \
-                 Signature: CBRT(BIGNUMERIC)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type BIGNUMERIC at [1:8]",
-            ),
-            (
-                "SELECT BIT_COUNT(flag) FROM t",
-                "No matching signature for function BIT_COUNT\n  Argument types: BOOL\n  \
-                 Signature: BIT_COUNT(INT64)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type INT64\n  \
-                 Signature: BIT_COUNT(BYTES)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
-            ),
-        ],
-    );
-}
-
-#[test]
-fn greatest_and_least_take_one_templated_repeated_slot() {
-    assert_call_shapes(&[
-        (
-            "SELECT GREATEST(i, i) FROM t",
-            "greatest(INT64, INT64) -> INT64",
-        ),
-        (
-            "SELECT LEAST(i, f) FROM t",
-            "least(FLOAT64, FLOAT64) -> FLOAT64",
-        ),
-    ]);
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT GREATEST([1], [2])",
-                "GREATEST is not defined for arguments of type ARRAY<INT64> at [1:8]",
-            ),
-            (
-                "SELECT LEAST(1, [])",
-                "LEAST is not defined for arguments of type empty array at [1:8]",
-            ),
-        ],
-    );
-}
-
-#[test]
 fn round_takes_a_rounding_mode_only_as_a_string_literal() {
-    assert_call_shapes(&[
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVEN')",
-            "round(NUMERIC, INT64, ROUNDING_MODE) -> NUMERIC",
-        ),
-        (
-            "SELECT ROUND(BIGNUMERIC '1.5', 0, 'ROUND_HALF_AWAY_FROM_ZERO')",
-            "round(BIGNUMERIC, INT64, ROUNDING_MODE) -> BIGNUMERIC",
-        ),
-    ]);
     // The mode folds to the number the proto declares for its name.
     for (sql, number) in [
         (
@@ -156,54 +72,6 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
             ),
         ],
     );
-    // An unknown mode is refused at the argument, suggesting only valid modes.
-    assert_outcomes(&[
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'NOT_A_MODE')",
-            r#"Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE at [1:32]"#,
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'ROUNDING_MODE_UNSPECIFIED')",
-            r#"Could not cast literal "ROUNDING_MODE_UNSPECIFIED" to type ROUNDING_MODE at [1:32]"#,
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVE')",
-            "Could not cast literal \"ROUND_HALF_EVE\" to type ROUNDING_MODE; Did you mean \
-             'ROUND_HALF_EVEN'? at [1:32]",
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'round_half_even')",
-            "Could not cast literal \"round_half_even\" to type ROUNDING_MODE; Did you mean \
-             'ROUND_HALF_EVEN'? (Note: ENUM values are case sensitive) at [1:32]",
-        ),
-        (
-            "SELECT SAFE.ROUND(NUMERIC '1.5', 0, 'NOT_A_MODE')",
-            r#"Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE at [1:37]"#,
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_')",
-            "Could not cast literal \"ROUND_HALF_\" to type ROUNDING_MODE; Did you mean \
-             'ROUND_HALF_EVEN'? at [1:32]",
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF')",
-            r#"Could not cast literal "ROUND_HALF" to type ROUNDING_MODE at [1:32]"#,
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_AWAY')",
-            "Could not cast literal \"ROUND_HALF_AWAY\" to type ROUNDING_MODE; Did you mean \
-             'ROUND_HALF_EVEN'? at [1:32]",
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_AWAY_FROM_ZERD')",
-            "Could not cast literal \"ROUND_HALF_AWAY_FROM_ZERD\" to type ROUNDING_MODE; Did \
-             you mean 'ROUND_HALF_AWAY_FROM_ZERO'? at [1:32]",
-        ),
-        (
-            "SELECT ROUND(NUMERIC '1.5', 0, '')",
-            r#"Could not cast literal "" to type ROUNDING_MODE at [1:32]"#,
-        ),
-    ]);
 }
 
 #[test]

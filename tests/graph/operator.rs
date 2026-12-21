@@ -1,6 +1,4 @@
-use super::support::{
-    analyzed, assert_outcomes, catalog, graph_table, outer_linear, rejected_against,
-};
+use super::support::{analyzed, catalog, graph_table, outer_linear};
 use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved as r;
@@ -201,42 +199,4 @@ fn semantic_graph_input_does_not_make_an_ordinary_fromless_star_valid() {
     let error =
         analyze("SELECT *", &catalog()).expect_err("ordinary SELECT still has no semantic input");
     assert_eq!(error.message(), "SELECT * must have a FROM clause");
-}
-
-#[test]
-fn valid_graph_scalar_analytics_remain_unported_after_semantic_validation() {
-    // BigQuery dry runs over sq_scratch.ggraph_20261021_audit on 2026-10-21 accept window calls in
-    // LET and reject analytic calls without OVER, and dry runs over sq_scratch.zz_w2ev_g on
-    // 2026-10-29 accept one in a standalone ORDER BY; the unimplemented graph analytic scan must
-    // preserve argument and modifier validation
-    assert_outcomes(&[
-        (
-            "GRAPH g LET x = ROW_NUMBER() OVER () RETURN x",
-            "unsupported: analytic expression resolution in GQL LET",
-        ),
-        (
-            "GRAPH g LET x = ROW_NUMBER() RETURN x",
-            "Analytic function ROW_NUMBER cannot be called without an OVER clause at [1:17]",
-        ),
-        (
-            "GRAPH g LET k = 1 ORDER BY SUM(k) OVER () RETURN k",
-            "unsupported: analytic expression resolution in GQL standalone ORDER BY",
-        ),
-    ]);
-}
-
-#[test]
-fn graph_elements_without_a_common_supertype_are_listed_by_debug_string() {
-    for sql in [
-        "GRAPH g MATCH (a)-[e]->(b) RETURN [a, e] AS x",
-        "GRAPH g MATCH (a)-[e]->(b) RETURN [e, a] AS x",
-    ] {
-        assert_eq!(
-            rejected_against(&catalog(), sql).message(),
-            "Array elements of types {GRAPH_EDGE(g)<>, GRAPH_NODE(g)<>} do not have a common \
-             supertype",
-            "BigQuery lists the edge before the node whichever is written first (dry runs \
-             over a two-table property graph in sq_scratch, 2026-10-14), for `{sql}`",
-        );
-    }
 }

@@ -1,0 +1,11 @@
+# A graph subquery leaves the enclosing selects star expansion in place
+SELECT IF(TRUE, ANY_VALUE(STRUCT(x AS a, 2 AS b)), NULL).*, VALUE { GRAPH g RETURN 1 AS one } AS v FROM UNNEST([1]) AS x
+SELECT IF(TRUE, ANY_VALUE(STRUCT(x AS a, 2 AS b)) OVER (), NULL).*, VALUE { GRAPH g RETURN 1 AS one } AS v FROM UNNEST([1]) AS x
+
+# An inline call subquery rejects invalid shapes
+GRAPH g CALL { RETURN 1 AS one } RETURN 1 AS result
+  CALL with a subquery requires a name capture list at [1:14]
+GRAPH g CALL PER () { RETURN 1 AS one } RETURN 1 AS result
+  CALL PER on a subquery is not supported at [1:21]
+GRAPH g CALL () { GRAPH g RETURN 1 AS one } RETURN 1 AS result
+  CALL subquery cannot specify a graph reference at [1:25]

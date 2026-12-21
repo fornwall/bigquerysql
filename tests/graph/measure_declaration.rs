@@ -1,8 +1,7 @@
-use crate::analysis::assert_outcomes_against;
 use bigquerysql::resolved::{self as r, visit::Visitable};
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 
-fn catalog() -> SimpleCatalog {
+pub(crate) fn catalog() -> SimpleCatalog {
     SimpleCatalog::new().with_table(SimpleTable::new(
         "nodes",
         vec![
@@ -176,35 +175,4 @@ fn collated_graph_properties_are_explicitly_unimplemented_with_measures() {
         );
     }
     statement("key, CAST(quantity AS STRING) AS q, MEASURE(MAX(q)) AS metric");
-}
-
-#[test]
-fn measure_property_names_are_unique_across_the_graph() {
-    // BigQuery dry runs via bq_oracle.py on 2026-10-24 and native
-    // graph_ddl_resolver.cc::ValidateIdentical(PropertyDeclarationWithIsMeasure)
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric))",
-                "Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:165]",
-            ),
-            (
-                "CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, quantity AS metric))",
-                "Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:84]",
-            ),
-            (
-                "CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity AS metric), nodes AS m KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric))",
-                "Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:141]",
-            ),
-            (
-                "CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, CAST(quantity AS STRING) AS metric))",
-                "Property 'metric' is defined as MEASURE, but there are other declarations with the same name at [1:84]",
-            ),
-            (
-                "CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, unknown_name AS metric))",
-                "Unrecognized name: unknown_name at [1:155]",
-            ),
-        ],
-    );
 }

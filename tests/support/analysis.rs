@@ -9,6 +9,13 @@ pub(crate) use crate::well_formed::{analyzed_against, assert_well_formed};
 /// The expected outcome of a statement that resolves to a well-formed tree.
 pub(crate) const ACCEPTED: &str = "accepted";
 
+/// The debug string of the well-formed tree `sql` resolves to against `catalog`.
+pub(crate) fn tree(catalog: &dyn Catalog, sql: &str) -> Result<String, Error> {
+    let statement = bigquerysql::analyze(sql, catalog)?.into_statement();
+    assert_well_formed(sql, &statement);
+    Ok(statement.debug_string())
+}
+
 /// Resolves `sql` against the suite's catalog into a well-formed tree.
 #[track_caller]
 pub(crate) fn analyzed(sql: &str) -> r::Statement {

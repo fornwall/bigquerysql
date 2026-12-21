@@ -42,7 +42,7 @@ fn int64_property(name: &str) -> Arc<GraphPropertyDeclaration> {
     Arc::new(GraphPropertyDeclaration::new(name, Type::Int64))
 }
 
-fn catalog() -> SimpleCatalog {
+pub(crate) fn catalog() -> SimpleCatalog {
     let id = int64_property("id");
     let person = Arc::new(GraphElementLabel::new("Person", vec![Arc::clone(&id)]));
     let node = node_table(
@@ -645,44 +645,6 @@ fn named_graph_call_is_lateral_and_yield_renames_its_output() {
 }
 
 #[test]
-fn yield_rejects_missing_and_duplicate_tvf_outputs_with_quoted_names() {
-    // BigQuery dry runs 2026-10-14 against bigquerytest-503519 of the same YIELD lists over
-    // `CALL sq_scratch.zz_w2ev_tvf(n.id)`, a table function answering (value, label): a name is
-    // quoted as an identifier literal, and a repeated name is placed at its alias's AS, or at the
-    // name when it has no alias
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD missing RETURN 1 AS x",
-                "Name missing not found in the TVF output at [1:44]",
-            ),
-            (
-                "GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD `a b` RETURN 1 AS x",
-                "Name `a b` not found in the TVF output at [1:44]",
-            ),
-            (
-                "GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD `select` RETURN 1 AS x",
-                "Name `select` not found in the TVF output at [1:44]",
-            ),
-            (
-                "GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD value, value RETURN 1 AS x",
-                "Name value is already specified in the TVF output at [1:51]",
-            ),
-            (
-                "GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD value AS v, label AS v RETURN 1 AS x",
-                "Name v is already specified in the TVF output at [1:62]",
-            ),
-            (
-                "GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD value AS `a b`, label AS `a b` \
-                 RETURN 1 AS x",
-                "Name `a b` is already specified in the TVF output at [1:66]",
-            ),
-        ],
-    );
-}
-
-#[test]
 fn yield_of_a_name_the_tvf_returns_twice_is_ambiguous_and_quoted() {
     let twice = vec![
         Column::new("a b", Type::Int64),
@@ -856,80 +818,6 @@ fn a_system_variable_is_not_a_written_graph_reference() {
         "`variable` in that sentence is a script variable, not a system variable: \
          `GRAPH_EXPAND(@@project_id)` dry-ran on bigquerytest-503519 (2026-09-09) to exactly \
          this, the same sentence `GRAPH_EXPAND(LOWER('g'))` answers"
-    );
-}
-
-#[test]
-fn graph_expand_checks_arity_then_the_reference_then_the_lookup_then_the_signature() {
-    // the arity gate admits one to three arguments and runs first; the graph reference alone must
-    // be written as a STRING literal, query parameter or variable, and a second or third argument
-    // reaches signature matching whatever it is; the reference is emptied of blank segments and
-    // looked up before the signature decides. Whether a bare name is refused as unqualified is the
-    // catalog's own answer, and this one has no request project or default dataset to give it
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT * FROM GRAPH_EXPAND()",
-                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. at [1:15]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', 'ds.g', 'ds.g')",
-                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. at [1:15]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND(1, 'g', 'g', 'g')",
-                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. at [1:15]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND(1)",
-                "Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING at [1:28]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND(1, 'g')",
-                "Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING at [1:28]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND(LOWER('g'))",
-                "Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING at [1:28]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND('', 'g')",
-                "property_graph name cannot be empty",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND('g', 'g')",
-                "Not found: Property graph g",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND('p.ds.absent', 'g')",
-                "Not found: Property graph p.ds.absent",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g')",
-                "No matching signature for GRAPH_EXPAND\n  Argument types: STRING, STRING\n  \
-             Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])\n    \
-             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND('ds.g', 1)",
-                "No matching signature for GRAPH_EXPAND\n  Argument types: STRING, INT64\n  \
-             Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])\n    \
-             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]",
-            ),
-            (
-                "SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', TRUE)",
-                "No matching signature for GRAPH_EXPAND\n  Argument types: STRING, STRING, \
-             BOOL\n  Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])\n    \
-             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]",
-            ),
-        ],
     );
 }
 

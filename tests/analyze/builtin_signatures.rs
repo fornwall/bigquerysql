@@ -7,7 +7,6 @@ mod array;
 mod datetime;
 mod encryption;
 mod geography;
-mod json;
 mod numeric;
 mod registry;
 mod string;
@@ -137,4 +136,17 @@ fn literal_values(args: &[r::Expr]) -> Vec<r::Value> {
             other => panic!("not an untyped literal: {other:?}"),
         })
         .collect()
+}
+
+/// Each case file here shows a statement's first call, as [`call_shape`] renders it, above its
+/// tree.
+#[test]
+fn case_files_have_their_recorded_outcomes() {
+    crate::cases::assert_case_files("tests/analyze/builtin_signatures", |_| {
+        let catalog = catalog();
+        move |sql: &str| {
+            let tree = crate::analysis::tree(&catalog, sql)?;
+            Ok(format!("{}\n{tree}", call_shape(sql)))
+        }
+    });
 }
