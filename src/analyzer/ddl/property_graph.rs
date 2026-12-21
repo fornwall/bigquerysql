@@ -23,19 +23,12 @@ pub(in crate::analyzer) struct MeasureScalarProperty {
 const PROPERTIES_CLAUSE: &str = "PROPERTIES clause";
 
 impl GraphElementKind {
-    fn written(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             GraphElementKind::Node => "node",
             GraphElementKind::Edge => "edge",
         }
     }
-}
-
-struct NodeTable {
-    alias: String,
-    written_name: Box<str>,
-    columns: Vec<r::ResolvedColumn>,
-    key_offsets: Vec<usize>,
 }
 
 struct PropertyDeclaration {
@@ -44,18 +37,11 @@ struct PropertyDeclaration {
     is_measure: bool,
 }
 
-struct LabelsAndProperties {
+/// The labels and property declarations of a graph's element tables, repeats included.
+#[derive(Default)]
+struct GraphDeclarations {
     labels: Vec<(r::GraphElementLabel, Span)>,
-    declarations: Vec<PropertyDeclaration>,
-    definitions: Vec<r::GraphPropertyDefinition>,
-}
-
-struct ElementTable {
-    table: r::GraphElementTable,
-    labels: Vec<(r::GraphElementLabel, Span)>,
-    declarations: Vec<PropertyDeclaration>,
-    key_offsets: Vec<usize>,
-    written_name: Box<str>,
+    properties: Vec<PropertyDeclaration>,
 }
 
 impl Analyzer<'_> {
@@ -76,67 +62,74 @@ impl Analyzer<'_> {
         )?;
         let create_scope = create_scope(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
 
-        self.look_up_every_element_table(stmt)?;
-
-        let mut node_tables = Vec::new();
-        let mut edge_tables = Vec::new();
-        let mut labels = Vec::new();
-        let mut declarations = Vec::new();
-        let mut known_node_tables: Vec<NodeTable> = Vec::new();
-
-        for ast_table in &stmt.node_tables.tables {
-            let resolved = self.resolve_graph_element_table(
-                ast_table,
-                GraphElementKind::Node,
-                &known_node_tables,
-            )?;
-            known_node_tables.push(NodeTable {
-                alias: resolved.table.alias.clone(),
-                written_name: resolved.written_name,
-                columns: resolved.table.input_scan.column_list.clone(),
-                key_offsets: resolved.key_offsets,
-            });
-            labels.extend(resolved.labels);
-            declarations.extend(resolved.declarations);
-            node_tables.push(resolved.table);
+        let node_tables = &stmt.node_tables.tables[..];
+        let edge_tables = stmt
+            .edge_tables
+            .as_ref()
+            .map_or(&[][..], |list| &list.tables);
+        for table in node_tables.iter().chain(edge_tables) {
+            self.find_table(&table.name)?;
         }
-        if let Some(list) = &stmt.edge_tables {
-            for ast_table in &list.tables {
-                let resolved = self.resolve_graph_element_table(
-                    ast_table,
-                    GraphElementKind::Edge,
-                    &known_node_tables,
-                )?;
-                labels.extend(resolved.labels);
-                declarations.extend(resolved.declarations);
-                edge_tables.push(resolved.table);
+
+        let mut declarations = GraphDeclarations::default();
+        let mut node_table_list = Vec::with_capacity(node_tables.len());
+        for table in node_tables {
+            node_table_list.push(self.resolve_graph_element_table(
+                table,
+                GraphElementKind::Node,
+                &node_table_list,
+                &mut declarations,
+            )?);
+        }
+        let mut edge_table_list = Vec::with_capacity(edge_tables.len());
+        for table in edge_tables {
+            edge_table_list.push(self.resolve_graph_element_table(
+                table,
+                GraphElementKind::Edge,
+                &node_table_list,
+                &mut declarations,
+            )?);
+        }
+
+        let mut aliases = NameSet::default();
+        for (kind, tables, resolved) in [
+            (GraphElementKind::Node, node_tables, &node_table_list),
+            (GraphElementKind::Edge, edge_tables, &edge_table_list),
+        ] {
+            for (table, resolved) in tables.iter().zip(resolved) {
+                if !aliases.insert(&resolved.alias) {
+                    return Err(Error::duplicate_name(
+                        Some(table.span),
+                        format!(
+                            "The {} table '{}' is defined more than once; use a unique name",
+                            kind.name(),
+                            resolved.alias
+                        ),
+                    ));
+                }
             }
         }
 
-        let mut element_table_names = NameSet::default();
-        validate_no_duplicate_element_table(
-            &stmt.node_tables.tables,
-            &node_tables,
-            GraphElementKind::Node,
-            &mut element_table_names,
-        )?;
-        if let Some(list) = &stmt.edge_tables {
-            validate_no_duplicate_element_table(
-                &list.tables,
-                &edge_tables,
-                GraphElementKind::Edge,
-                &mut element_table_names,
-            )?;
+        let property_declaration_list = unique_property_declarations(declarations.properties)?;
+        let label_list = unique_labels(declarations.labels)?;
+        let name_path = identifier_vector(&stmt.name);
+        if create_mode == r::CreateMode::CreateDefault
+            && node_tables
+                .iter()
+                .chain(edge_tables)
+                .any(|table| identifier_vector(&table.name) == name_path)
+        {
+            return Err(Error::duplicate_name(
+                Some(stmt.name.span),
+                "The property graph's name is used by a table under the same name. Please use a \
+                 different name",
+            ));
         }
 
-        let declarations = dedupe_property_declarations(declarations)?;
-        let labels = dedupe_labels(labels)?;
-        validate_name_differs_from_every_element_table_path(stmt, create_mode)?;
-
         let definitions = || {
-            node_tables
+            node_table_list
                 .iter()
-                .chain(&edge_tables)
+                .chain(&edge_table_list)
                 .flat_map(|table| &table.property_definition_list)
         };
         if definitions().any(|definition| definition.is_measure)
@@ -150,31 +143,24 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreatePropertyGraph(
             r::CreatePropertyGraphStmt {
                 hint_list: Vec::new(),
-                name_path: identifier_vector(&stmt.name),
+                name_path,
                 create_scope,
                 create_mode,
-                node_table_list: node_tables,
-                edge_table_list: edge_tables,
-                label_list: labels,
-                property_declaration_list: declarations,
+                node_table_list,
+                edge_table_list,
+                label_list,
+                property_declaration_list,
             },
         ))
-    }
-
-    fn look_up_every_element_table(&self, stmt: &ast::CreatePropertyGraphStatement) -> Result<()> {
-        let edge_tables = stmt.edge_tables.iter().flat_map(|list| &list.tables);
-        for ast_table in stmt.node_tables.tables.iter().chain(edge_tables) {
-            self.find_table(&ast_table.name)?;
-        }
-        Ok(())
     }
 
     fn resolve_graph_element_table(
         &mut self,
         ast_table: &ast::GraphElementTable,
         kind: GraphElementKind,
-        known_node_tables: &[NodeTable],
-    ) -> Result<ElementTable> {
+        node_tables: &[r::GraphElementTable],
+        declarations: &mut GraphDeclarations,
+    ) -> Result<r::GraphElementTable> {
         if ast_table.options.is_some() {
             return Err(Error::unsupported(
                 "a graph element table with an OPTIONS clause",
@@ -193,7 +179,6 @@ impl Analyzer<'_> {
             ));
         }
 
-        let written_name = ast_table.name.written_path();
         let (input_scan, names) = self.scan_table(&ast_table.name, None)?;
         let alias = match &ast_table.alias {
             Some(alias) => alias.name.name.clone(),
@@ -206,50 +191,45 @@ impl Analyzer<'_> {
                 .clone(),
         };
 
-        let key_offsets = match &ast_table.key {
-            Some(key) => {
-                validate_columns_are_unique(key)?;
-                resolve_named_column_offsets(key, &input_scan.column_list, &written_name)?
+        let key_list = match (&ast_table.key, input_scan.table.graph_key()) {
+            (Some(key), _) => named_column_refs(key, &input_scan)?,
+            (None, Some(offsets)) => offsets
+                .iter()
+                .map(|offset| r::Expr::local_column_ref(input_scan.column_list[*offset].clone()))
+                .collect(),
+            (None, None) => {
+                return Err(Error::invalid_clause(
+                    Some(ast_table.span),
+                    format!(
+                        "The {} table '{}' does not have primary key defined; graph element \
+                         table keys must be explicitly defined",
+                        kind.name(),
+                        input_scan.written_path
+                    ),
+                ));
             }
-            None => input_scan
-                .table
-                .graph_key()
-                .map(<[usize]>::to_vec)
-                .ok_or_else(|| {
-                    Error::invalid_clause(
-                        Some(ast_table.span),
-                        format!(
-                            "The {} table '{written_name}' does not have primary key defined; \
-                             graph element table keys must be explicitly defined",
-                            kind.written()
-                        ),
-                    )
-                })?,
         };
-        let key_list = column_refs(&input_scan, &key_offsets);
 
         let scope = join::operand_scope(alias.clone(), names.columns, names.pseudo_columns);
-        let LabelsAndProperties {
-            labels,
+        let (label_name_list, property_definition_list) = self.resolve_labels_and_properties(
+            ast_table,
+            &alias,
+            &input_scan,
+            &scope,
             declarations,
-            definitions: property_definition_list,
-        } = self.resolve_labels_and_properties(ast_table, &alias, &input_scan, &scope)?;
+        )?;
 
-        let reading_a_stored_graph = self.analyze_options.reads_a_stored_property_graph();
-        let source_node_reference = resolve_node_table_reference(
-            ast_table.source.as_ref(),
-            &input_scan,
-            &written_name,
-            known_node_tables,
-            reading_a_stored_graph,
-        )?;
-        let dest_node_reference = resolve_node_table_reference(
-            ast_table.destination.as_ref(),
-            &input_scan,
-            &written_name,
-            known_node_tables,
-            reading_a_stored_graph,
-        )?;
+        let checks_types = !self.analyze_options.reads_a_stored_property_graph();
+        let node_reference = |reference: &Option<ast::GraphNodeTableReference>| {
+            reference
+                .as_ref()
+                .map(|reference| {
+                    resolve_node_table_reference(reference, &input_scan, node_tables, checks_types)
+                })
+                .transpose()
+        };
+        let source_node_reference = node_reference(&ast_table.source)?;
+        let dest_node_reference = node_reference(&ast_table.destination)?;
 
         if let Some(edge) = ast_table.inlined_edges.first() {
             return Err(Error::feature_not_enabled(
@@ -257,22 +237,32 @@ impl Analyzer<'_> {
                 "Inlined edge definition is not supported",
             ));
         }
-        validate_element_table(ast_table, kind)?;
+        let has_source = ast_table.source.is_some();
+        let has_destination = ast_table.destination.is_some();
+        let message = match (kind, has_source, has_destination) {
+            (GraphElementKind::Node, false, false) | (GraphElementKind::Edge, true, true) => None,
+            (GraphElementKind::Node, _, _) => {
+                Some("Node table cannot have source or destination references")
+            }
+            (GraphElementKind::Edge, false, false) => {
+                Some("Edge table must have its source node reference defined")
+            }
+            (GraphElementKind::Edge, _, _) => {
+                Some("Edge table must have its destination node reference defined")
+            }
+        };
+        if let Some(message) = message {
+            return Err(Error::invalid_clause(Some(ast_table.span), message));
+        }
 
-        Ok(ElementTable {
-            table: r::GraphElementTable {
-                label_name_list: labels.iter().map(|(label, _)| label.name.clone()).collect(),
-                alias,
-                input_scan,
-                key_list,
-                source_node_reference,
-                dest_node_reference,
-                property_definition_list,
-            },
-            labels,
-            declarations,
-            key_offsets,
-            written_name,
+        Ok(r::GraphElementTable {
+            alias,
+            input_scan,
+            key_list,
+            source_node_reference,
+            dest_node_reference,
+            label_name_list,
+            property_definition_list,
         })
     }
 
@@ -282,10 +272,10 @@ impl Analyzer<'_> {
         alias: &str,
         input_scan: &r::TableScan,
         scope: &Scope,
-    ) -> Result<LabelsAndProperties> {
-        let mut labels: Vec<(r::GraphElementLabel, Span)> = Vec::new();
+        declarations: &mut GraphDeclarations,
+    ) -> Result<(Vec<String>, Vec<r::GraphPropertyDefinition>)> {
+        let mut label_names = Vec::with_capacity(ast_table.label_properties.items.len());
         let mut definitions: Vec<r::GraphPropertyDefinition> = Vec::new();
-        let mut declarations: Vec<PropertyDeclaration> = Vec::new();
         for item in &ast_table.label_properties.items {
             if item.options.is_some() {
                 return Err(Error::feature_not_enabled(
@@ -297,7 +287,7 @@ impl Analyzer<'_> {
                 Some(label) => label.name.clone(),
                 None => alias.to_string(),
             };
-            let mut label_declarations: Vec<r::GraphPropertyDeclaration> = Vec::new();
+            let mut property_names: Vec<String> = Vec::new();
             for (definition, span) in
                 self.resolve_graph_properties(&item.properties, input_scan, scope)?
             {
@@ -305,9 +295,9 @@ impl Analyzer<'_> {
                     name: definition.property_declaration_name.clone(),
                     ty: definition.expr.ty().clone(),
                 };
-                if label_declarations
+                if property_names
                     .iter()
-                    .any(|held| held.name.eq_ignore_case(&declaration.name))
+                    .any(|earlier| earlier.eq_ignore_case(&declaration.name))
                 {
                     return Err(Error::duplicate_name(
                         Some(item.span),
@@ -317,31 +307,31 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                label_declarations.push(declaration.clone());
-                declarations.push(PropertyDeclaration {
+                property_names.push(declaration.name.clone());
+                declarations.properties.push(PropertyDeclaration {
                     resolved: declaration,
                     span,
                     is_measure: definition.is_measure,
                 });
                 merge_property_definition(&mut definitions, definition, span)?;
             }
-            labels.push((
+            label_names.push(name.clone());
+            declarations.labels.push((
                 r::GraphElementLabel {
-                    property_declaration_name_list: label_declarations
-                        .iter()
-                        .map(|declaration| declaration.name.clone())
-                        .collect(),
                     name,
+                    property_declaration_name_list: property_names,
                 },
                 item.span,
             ));
         }
-        validate_no_duplicate_label(ast_table, alias, &labels)?;
-        Ok(LabelsAndProperties {
-            labels,
-            declarations,
-            definitions,
-        })
+        let mut seen = NameSet::default();
+        if let Some(name) = label_names.iter().find(|name| !seen.insert(name)) {
+            return Err(Error::duplicate_name(
+                Some(ast_table.span),
+                format!("Duplicate label name '{name}' in the same element table '{alias}'"),
+            ));
+        }
+        Ok((label_names, definitions))
     }
 
     fn resolve_graph_properties(
@@ -359,14 +349,16 @@ impl Analyzer<'_> {
                     .collect())
             }
             ast::GraphPropertiesKind::Derived(list) => {
-                let mut resolved = Vec::new();
-                for property in &list.properties {
-                    if !is_measure_property(&property.expr) {
-                        resolved.push((
-                            self.resolve_derived_property(property, scope)?,
-                            property.expr.span(),
-                        ));
-                    }
+                let (measures, others): (Vec<_>, Vec<_>) = list
+                    .properties
+                    .iter()
+                    .partition(|property| is_measure_property(&property.expr));
+                let mut resolved = Vec::with_capacity(list.properties.len());
+                for property in others {
+                    resolved.push((
+                        self.resolve_derived_property(property, scope)?,
+                        property.expr.span(),
+                    ));
                 }
                 let context = GraphMeasureContext {
                     properties: resolved
@@ -382,19 +374,15 @@ impl Analyzer<'_> {
                             }
                         })
                         .collect(),
-                    measure_names: list
-                        .properties
+                    measure_names: measures
                         .iter()
-                        .filter(|property| is_measure_property(&property.expr))
-                        .map(property_name)
+                        .map(|property| property_name(property))
                         .collect::<Result<_>>()?,
                     aggregate_depth: 0,
                 };
                 let saved = self.graph_measure.replace(context);
-                let measures = list
-                    .properties
-                    .iter()
-                    .filter(|property| is_measure_property(&property.expr))
+                let measures = measures
+                    .into_iter()
                     .map(|property| {
                         self.resolve_derived_property(property, scope)
                             .map(|definition| (definition, property.expr.span()))
@@ -465,7 +453,10 @@ fn resolve_all_columns_properties(
                     ),
                 ));
             }
-            if excluded.iter().any(|held| held.eq_ignore_case(&name.name)) {
+            if excluded
+                .iter()
+                .any(|earlier| earlier.eq_ignore_case(&name.name))
+            {
                 return Err(Error::duplicate_name(
                     Some(name.span),
                     format!(
@@ -496,24 +487,15 @@ fn resolve_all_columns_properties(
 }
 
 fn resolve_node_table_reference(
-    reference: Option<&ast::GraphNodeTableReference>,
+    reference: &ast::GraphNodeTableReference,
     input_scan: &r::TableScan,
-    written_name: &str,
-    known_node_tables: &[NodeTable],
-    reading_a_stored_graph: bool,
-) -> Result<Option<r::GraphNodeTableReference>> {
-    let Some(reference) = reference else {
-        return Ok(None);
-    };
-    validate_columns_are_unique(&reference.edge_columns)?;
-    let edge_offsets = resolve_named_column_offsets(
-        &reference.edge_columns,
-        &input_scan.column_list,
-        written_name,
-    )?;
-    let node_table = known_node_tables
+    node_tables: &[r::GraphElementTable],
+    checks_types: bool,
+) -> Result<r::GraphNodeTableReference> {
+    let edge_columns = named_column_refs(&reference.edge_columns, input_scan)?;
+    let node_table = node_tables
         .iter()
-        .find(|held| held.alias.eq_ignore_case(&reference.table.name))
+        .find(|table| table.alias.eq_ignore_case(&reference.table.name))
         .ok_or_else(|| {
             Error::name_not_found(
                 Some(reference.table.span),
@@ -523,44 +505,39 @@ fn resolve_node_table_reference(
                 ),
             )
         })?;
-    let node_offsets = match &reference.node_columns {
-        Some(columns) => {
-            validate_columns_are_unique(columns)?;
-            resolve_named_column_offsets(columns, &node_table.columns, &node_table.written_name)?
-        }
-        None => node_table.key_offsets.clone(),
+    let node_columns = match &reference.node_columns {
+        Some(columns) => named_column_refs(columns, &node_table.input_scan)?,
+        None => node_table.key_list.clone(),
     };
-    if edge_offsets.len() != node_offsets.len() {
+    if edge_columns.len() != node_columns.len() {
         return Err(Error::invalid_clause_argument(
             Some(reference.span),
             format!(
                 "The number of referencing columns in the edge table does not match that of \
                  referenced columns in the node table; the former has a size of {} but the \
                  latter has a size of {}",
-                edge_offsets.len(),
-                node_offsets.len()
+                edge_columns.len(),
+                node_columns.len()
             ),
         ));
     }
-    for (edge, node) in edge_offsets.iter().zip(&node_offsets) {
-        if !reading_a_stored_graph
-            && input_scan.column_list[*edge].ty != node_table.columns[*node].ty
-        {
-            return Err(Error::type_mismatch(
-                Some(reference.span),
-                "Data types and/or annotations of the referencing columns in the edge table \
-                 do not match those of the referenced columns in the node table",
-            ));
-        }
-    }
-    Ok(Some(r::GraphNodeTableReference {
-        node_table_identifier: node_table.alias.clone(),
-        edge_table_column_list: column_refs(input_scan, &edge_offsets),
-        node_table_column_list: node_offsets
+    if checks_types
+        && edge_columns
             .iter()
-            .map(|offset| r::Expr::local_column_ref(node_table.columns[*offset].clone()))
-            .collect(),
-    }))
+            .zip(&node_columns)
+            .any(|(edge, node)| edge.ty() != node.ty())
+    {
+        return Err(Error::type_mismatch(
+            Some(reference.span),
+            "Data types and/or annotations of the referencing columns in the edge table do not \
+             match those of the referenced columns in the node table",
+        ));
+    }
+    Ok(r::GraphNodeTableReference {
+        node_table_identifier: node_table.alias.clone(),
+        edge_table_column_list: edge_columns,
+        node_table_column_list: node_columns,
+    })
 }
 
 fn property_name(property: &ast::GraphDerivedProperty) -> Result<String> {
@@ -615,141 +592,36 @@ fn is_measure_property(expr: &ast::Expr) -> bool {
     only.name.eq_ignore_case("MEASURE") && args.len() == 1
 }
 
-fn column_refs(scan: &r::TableScan, offsets: &[usize]) -> Vec<r::Expr> {
-    offsets
-        .iter()
-        .map(|offset| r::Expr::local_column_ref(scan.column_list[*offset].clone()))
-        .collect()
-}
-
-fn resolve_named_column_offsets(
-    columns: &ast::ColumnList,
-    available: &[r::ResolvedColumn],
-    table_name: &str,
-) -> Result<Vec<usize>> {
-    let mut offsets = Vec::with_capacity(columns.names.len());
-    for name in &columns.names {
-        let offset = available
-            .iter()
-            .position(|column| column.name.eq_ignore_case(&name.name))
-            .ok_or_else(|| {
-                Error::name_not_found(
-                    Some(name.span),
-                    format!("Column '{}' not found in table '{table_name}'", name.name),
-                )
-            })?;
-        offsets.push(offset);
-    }
-    Ok(offsets)
-}
-
-fn validate_columns_are_unique(columns: &ast::ColumnList) -> Result<()> {
+fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::Expr>> {
     let mut seen = NameSet::default();
-    match columns.names.iter().find(|name| !seen.insert(&name.name)) {
-        Some(name) => Err(Error::duplicate_name(
+    if let Some(name) = columns.names.iter().find(|name| !seen.insert(&name.name)) {
+        return Err(Error::duplicate_name(
             Some(name.span),
             format!(
                 "Duplicate column '{}' in the referenced column list",
                 name.name
             ),
-        )),
-        None => Ok(()),
+        ));
     }
-}
-
-fn validate_no_duplicate_label(
-    ast_table: &ast::GraphElementTable,
-    alias: &str,
-    labels: &[(r::GraphElementLabel, Span)],
-) -> Result<()> {
-    let mut seen = NameSet::default();
-    match labels.iter().find(|(label, _)| !seen.insert(&label.name)) {
-        Some((label, _)) => Err(Error::duplicate_name(
-            Some(ast_table.span),
-            format!(
-                "Duplicate label name '{}' in the same element table '{alias}'",
-                label.name
-            ),
-        )),
-        None => Ok(()),
-    }
-}
-
-fn validate_element_table(
-    ast_table: &ast::GraphElementTable,
-    kind: GraphElementKind,
-) -> Result<()> {
-    match kind {
-        GraphElementKind::Node => {
-            if ast_table.source.is_some() || ast_table.destination.is_some() {
-                return Err(Error::invalid_clause(
-                    Some(ast_table.span),
-                    "Node table cannot have source or destination references",
-                ));
-            }
-        }
-        GraphElementKind::Edge => {
-            if ast_table.source.is_none() && ast_table.destination.is_none() {
-                return Err(Error::invalid_clause(
-                    Some(ast_table.span),
-                    "Edge table must have its source node reference defined",
-                ));
-            }
-            if ast_table.source.is_none() || ast_table.destination.is_none() {
-                return Err(Error::invalid_clause(
-                    Some(ast_table.span),
-                    "Edge table must have its destination node reference defined",
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_name_differs_from_every_element_table_path(
-    stmt: &ast::CreatePropertyGraphStatement,
-    create_mode: r::CreateMode,
-) -> Result<()> {
-    if create_mode != r::CreateMode::CreateDefault {
-        return Ok(());
-    }
-    let name = identifier_vector(&stmt.name);
-    let element_tables = stmt
-        .node_tables
-        .tables
+    columns
+        .names
         .iter()
-        .chain(stmt.edge_tables.iter().flat_map(|list| list.tables.iter()));
-    for element_table in element_tables {
-        if identifier_vector(&element_table.name) == name {
-            return Err(Error::duplicate_name(
-                Some(stmt.name.span),
-                "The property graph's name is used by a table under the same name. \
-                 Please use a different name",
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_no_duplicate_element_table<'a>(
-    ast_tables: &[ast::GraphElementTable],
-    tables: &'a [r::GraphElementTable],
-    kind: GraphElementKind,
-    seen: &mut NameSet<'a>,
-) -> Result<()> {
-    for (ast_table, table) in ast_tables.iter().zip(tables) {
-        if !seen.insert(&table.alias) {
-            return Err(Error::duplicate_name(
-                Some(ast_table.span),
-                format!(
-                    "The {} table '{}' is defined more than once; use a unique name",
-                    kind.written(),
-                    table.alias
-                ),
-            ));
-        }
-    }
-    Ok(())
+        .map(|name| {
+            scan.column_list
+                .iter()
+                .find(|column| column.name.eq_ignore_case(&name.name))
+                .map(|column| r::Expr::local_column_ref(column.clone()))
+                .ok_or_else(|| {
+                    Error::name_not_found(
+                        Some(name.span),
+                        format!(
+                            "Column '{}' not found in table '{}'",
+                            name.name, scan.written_path
+                        ),
+                    )
+                })
+        })
+        .collect()
 }
 
 fn merge_property_definition(
@@ -757,14 +629,15 @@ fn merge_property_definition(
     definition: r::GraphPropertyDefinition,
     span: Span,
 ) -> Result<()> {
-    match definitions.iter().find(|held| {
-        held.property_declaration_name
+    match definitions.iter().find(|earlier| {
+        earlier
+            .property_declaration_name
             .eq_ignore_case(&definition.property_declaration_name)
     }) {
-        Some(held)
-            if held.is_measure == definition.is_measure
-                && held.expr == definition.expr
-                && held.option_list == definition.option_list =>
+        Some(earlier)
+            if earlier.is_measure == definition.is_measure
+                && earlier.expr == definition.expr
+                && earlier.option_list == definition.option_list =>
         {
             Ok(())
         }
@@ -783,22 +656,22 @@ fn merge_property_definition(
     }
 }
 
-fn dedupe_property_declarations(
+fn unique_property_declarations(
     declarations: Vec<PropertyDeclaration>,
 ) -> Result<Vec<r::GraphPropertyDeclaration>> {
-    let mut kept: Vec<PropertyDeclaration> = Vec::new();
+    let mut unique: Vec<PropertyDeclaration> = Vec::new();
     for declaration in declarations {
         let current = &declaration.resolved;
-        match kept
+        match unique
             .iter()
-            .find(|held| held.resolved.name.eq_ignore_case(&current.name))
+            .find(|earlier| earlier.resolved.name.eq_ignore_case(&current.name))
         {
-            Some(held) if declaration.is_measure || held.is_measure => {
+            Some(earlier) if declaration.is_measure || earlier.is_measure => {
                 return Err(Error::invalid_clause_argument(
                     Some(if declaration.is_measure {
                         declaration.span
                     } else {
-                        held.span
+                        earlier.span
                     }),
                     format!(
                         "Property '{}' is defined as MEASURE, but there are other declarations with the same name",
@@ -806,37 +679,39 @@ fn dedupe_property_declarations(
                     ),
                 ));
             }
-            Some(held) if held.resolved.ty == current.ty => {}
-            Some(held) => {
+            Some(earlier) if earlier.resolved.ty == current.ty => {}
+            Some(earlier) => {
                 return Err(Error::invalid_clause_argument(
                     Some(declaration.span),
                     format!(
                         "The property declaration of '{}' has type conflicts. There is an \
                          existing declaration of type {}. There is a conflicting one of type {}",
-                        current.name, current.ty, held.resolved.ty
+                        current.name, current.ty, earlier.resolved.ty
                     ),
                 ));
             }
-            None => kept.push(declaration),
+            None => unique.push(declaration),
         }
     }
-    Ok(kept
+    Ok(unique
         .into_iter()
         .map(|declaration| declaration.resolved)
         .collect())
 }
 
-fn dedupe_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::GraphElementLabel>> {
-    let mut kept: Vec<r::GraphElementLabel> = Vec::new();
+fn unique_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::GraphElementLabel>> {
+    let mut unique: Vec<r::GraphElementLabel> = Vec::new();
     for (label, span) in labels {
-        let Some(held) = kept
+        let Some(earlier) = unique
             .iter()
-            .find(|held| held.name.eq_ignore_case(&label.name))
+            .find(|earlier| earlier.name.eq_ignore_case(&label.name))
         else {
-            kept.push(label);
+            unique.push(label);
             continue;
         };
-        if held.property_declaration_name_list.len() != label.property_declaration_name_list.len() {
+        if earlier.property_declaration_name_list.len()
+            != label.property_declaration_name_list.len()
+        {
             return Err(Error::invalid_clause_argument(
                 Some(span),
                 format!(
@@ -847,13 +722,13 @@ fn dedupe_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::Gra
                     label.name,
                     label.property_declaration_name_list.len(),
                     label.property_declaration_name_list.join(", "),
-                    held.property_declaration_name_list.len(),
-                    held.property_declaration_name_list.join(", ")
+                    earlier.property_declaration_name_list.len(),
+                    earlier.property_declaration_name_list.join(", ")
                 ),
             ));
         }
         if !same_names(
-            &held.property_declaration_name_list,
+            &earlier.property_declaration_name_list,
             &label.property_declaration_name_list,
         ) {
             return Err(Error::invalid_clause_argument(
@@ -865,12 +740,12 @@ fn dedupe_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::Gra
                      property names under the same label",
                     label.name,
                     label.property_declaration_name_list.join(", "),
-                    held.property_declaration_name_list.join(", ")
+                    earlier.property_declaration_name_list.join(", ")
                 ),
             ));
         }
     }
-    Ok(kept)
+    Ok(unique)
 }
 
 fn validate_property_value_expr(expr: &r::Expr, span: Span) -> Result<()> {
@@ -878,15 +753,17 @@ fn validate_property_value_expr(expr: &r::Expr, span: Span) -> Result<()> {
         let Some(expr) = node.as_expr() else {
             continue;
         };
-        let message = match expr {
-            r::Expr::SubqueryExpr(_) => "Property value expression cannot contain a subquery",
-            r::Expr::FunctionCall { function, .. } if function.is_volatile() => {
-                "Property value expression cannot use volatile or non-deterministic functions"
-            }
-            r::Expr::AggregateFunctionCall(call) if call.function.is_volatile() => {
-                "Property value expression cannot use volatile or non-deterministic functions"
-            }
-            _ => continue,
+        let is_volatile = match expr {
+            r::Expr::FunctionCall { function, .. } => function.is_volatile(),
+            r::Expr::AggregateFunctionCall(call) => call.function.is_volatile(),
+            _ => false,
+        };
+        let message = if is_volatile {
+            "Property value expression cannot use volatile or non-deterministic functions"
+        } else if matches!(expr, r::Expr::SubqueryExpr(_)) {
+            "Property value expression cannot contain a subquery"
+        } else {
+            continue;
         };
         return Err(Error::invalid_clause_argument(Some(span), message));
     }
