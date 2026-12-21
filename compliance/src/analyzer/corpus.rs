@@ -3,8 +3,6 @@ use std::path::Path;
 
 use crate::feature::LanguageFeature;
 
-use crate::analyzer::ddl_pseudo_columns;
-
 use crate::corpus::format::{
     CaseSettings, RawCase, alternation_group_substitutions, expected_from_lines,
     is_alternation_group_header, next_alternation_group, read_cases, test_files,
@@ -43,14 +41,11 @@ pub struct Config {
     pub parameter_mode: ParameterMode,
     pub positional_parameter_types: Vec<bigquerysql::Type>,
     pub allow_undeclared_parameters: bool,
-    pub ddl_pseudo_column_mode: ddl_pseudo_columns::Mode,
+    pub ddl_pseudo_column_callback: bool,
     pub shared_column_id_sequence: bool,
     pub use_database: String,
     pub prepares_database: bool,
     pub parse_multiple: bool,
-    pub statement_context_is_module: bool,
-    pub generic_entity_types: BTreeSet<String>,
-    pub supported_statement_kinds: BTreeSet<String>,
     pub other_context: BTreeSet<&'static str>,
     pub unreproducible_options: BTreeSet<&'static str>,
     pub unrecognized_directives: BTreeSet<String>,
@@ -65,14 +60,11 @@ impl Default for Config {
             parameter_mode: ParameterMode::Named,
             positional_parameter_types: Vec::new(),
             allow_undeclared_parameters: false,
-            ddl_pseudo_column_mode: ddl_pseudo_columns::Mode::default(),
+            ddl_pseudo_column_callback: false,
             shared_column_id_sequence: false,
             use_database: "SampleCatalog".to_string(),
             prepares_database: false,
             parse_multiple: false,
-            statement_context_is_module: false,
-            generic_entity_types: BTreeSet::new(),
-            supported_statement_kinds: BTreeSet::new(),
             other_context: BTreeSet::new(),
             unreproducible_options: BTreeSet::new(),
             unrecognized_directives: BTreeSet::new(),
@@ -83,10 +75,6 @@ impl Default for Config {
 }
 
 impl Config {
-    fn unreproducible(&mut self, option: &'static str) {
-        self.unreproducible_options.insert(option);
-    }
-
     fn set_language_features(&mut self, value: &str) {
         crate::corpus::format::set_language_features(
             value,
@@ -109,12 +97,6 @@ pub struct Case {
 }
 
 impl Case {
-    /// Whether byte `offset` of the SQL is the `line:column` an error `position` names.
-    pub fn is_at(&self, offset: usize, position: &str) -> bool {
-        let at = bigquerysql::Position::in_source(&self.sql, offset);
-        position == format!("{}:{}", at.line, at.column)
-    }
-
     pub fn key(&self) -> String {
         crate::corpus::format::case_key(
             &self.file,
@@ -180,218 +162,140 @@ struct Settings {
     config: Config,
 }
 
+/// The driver options that change an answer in a way this crate does not reproduce, each with the
+/// value at which it does not. A flag is `on`, or `off` under its `no_` name.
+const UNREPRODUCIBLE_OPTIONS: &[(&str, &str)] = &[
+    ("additional_allowed_anonymization_options", "off"),
+    ("allow_aggregate_standalone_expression", "off"),
+    ("create_new_column_for_each_projected_output", "off"),
+    ("debug_string_linear_mode", "off"),
+    ("debug_string_use_box_glyphs", "off"),
+    ("default_anon_kappa_value", "off"),
+    ("disallow_duplicate_options", "off"),
+    ("enable_sample_annotation", "off"),
+    ("error_message_mode", "multi_line_with_caret"),
+    ("googlesql_idstring_allow_unicode_characters", "off"),
+    ("parse_location_record_type", "PARSE_LOCATION_RECORD_NONE"),
+    ("preserve_column_aliases", "on"),
+    ("preserve_unnecessary_cast", "off"),
+    ("prune_unused_columns", "on"),
+    (
+        "replace_table_not_found_error_with_tvf_error_if_applicable",
+        "off",
+    ),
+    ("show_extracted_table_names", "off"),
+    ("show_table_resolution_time", "off"),
+    ("suppress_functions", ""),
+    ("table_for_measure_expr_analysis", "off"),
+    ("use_constant_evaluator", "off"),
+    ("use_hints_allowlist", "off"),
+];
+
+/// Directives that leave the recorded analysis result alone, or whose effect on it is the
+/// subject of a rule in `overrides.txt`. Each also has a `no_` form.
+const IGNORED_DIRECTIVES: &[&str] = &[
+    "allow_internal_error_todo_bug",
+    "compare_column_visibility",
+    "create_table_like_not_scanned",
+    "debug_string_omit_pipe_input_scan_field",
+    "enable_literal_replacement",
+    "enabled_ast_rewrites",
+    "expect_error_location",
+    "java",
+    "privilege_restriction_table_not_scanned",
+    "run_deserializer",
+    "run_sqlbuilder",
+    "show_referenced_property_graphs",
+    "show_resolved_ast",
+    "show_sqlbuilder_output",
+    "show_strict_mode",
+    "sql_builder_target_syntax_mode",
+    "sqlbuilder_positional_parameter_mode",
+    "sqlbuilder_target_syntax_map_mode",
+    "statement_context",
+    "supported_generic_entity_types",
+    "supported_generic_sub_entity_types",
+    "supported_statement_kinds",
+    "test_extract_table_names",
+    "validate_column_visibility",
+];
+
 impl CaseSettings for Settings {
     fn apply(&mut self, name: &str, value: &str) {
-        match name {
-            "mode" => {
-                self.mode = match value {
-                    "" | "statement" => Mode::Statement,
-                    "expression" => Mode::Expression,
-                    "measure_expression" => Mode::MeasureExpression,
-                    "type" => Mode::Type,
-                    other => panic!(
-                        "[mode={other}] is a root `run_analyzer_test.cc` does not dispatch on; \
-                         give it a `Mode` variant and an `analyze_case` arm rather than letting \
-                         it be judged as a statement",
-                    ),
-                };
-            }
-            "language_features" => self.config.set_language_features(value),
-            "prune_unused_columns" => {}
-            "no_prune_unused_columns" => self.config.unreproducible("prune_unused_columns"),
-            "use_shared_column_id_sequence_number" => {
-                self.config.shared_column_id_sequence = true;
-            }
-            "use_database" => self.config.use_database = value.to_string(),
-            "prepare_database" => self.config.prepares_database = true,
-            "parse_multiple" => self.config.parse_multiple = true,
-            "no_parse_multiple" => self.config.parse_multiple = false,
-            "product_mode" => {
-                self.config.product_mode = match value {
-                    "external" => ProductMode::External,
-                    "internal" => ProductMode::Internal,
-                    _ => self.config.product_mode,
-                };
-            }
-            "parameter_mode" => {
-                self.config.parameter_mode = match value {
-                    "named" => ParameterMode::Named,
-                    "positional" => ParameterMode::Positional,
-                    "none" => ParameterMode::None,
-                    other => panic!(
-                        "[parameter_mode={other}] is a mode `AnalyzerOptions::set_parameter_mode` \
-                         does not have; give it a `ParameterMode` variant and an `options_for` arm \
-                         rather than letting the case be judged under the named mode",
-                    ),
-                };
-            }
-            "statement_context" => {
-                if !value.is_empty() && !value.eq_ignore_ascii_case("default") {
-                    self.config.statement_context_is_module = true;
-                }
-            }
-            "in_scope_expression_column_name" | "in_scope_expression_column_type" => {
-                self.config
-                    .other_context
-                    .insert("in_scope_expression_column");
-            }
-            "positional_parameter_types" => {
+        let config = &mut self.config;
+        match (name, value) {
+            ("mode", "" | "statement") => self.mode = Mode::Statement,
+            ("mode", "expression") => self.mode = Mode::Expression,
+            ("mode", "measure_expression") => self.mode = Mode::MeasureExpression,
+            ("mode", "type") => self.mode = Mode::Type,
+            ("language_features", _) => config.set_language_features(value),
+            ("use_shared_column_id_sequence_number", _) => config.shared_column_id_sequence = true,
+            ("use_database", _) => config.use_database = value.to_string(),
+            ("prepare_database", _) => config.prepares_database = true,
+            ("parse_multiple", _) => config.parse_multiple = true,
+            ("no_parse_multiple", _) => config.parse_multiple = false,
+            ("product_mode", "external") => config.product_mode = ProductMode::External,
+            ("product_mode", "") => {}
+            ("product_mode", "internal") => config.product_mode = ProductMode::Internal,
+            ("parameter_mode", "named") => config.parameter_mode = ParameterMode::Named,
+            ("parameter_mode", "positional") => config.parameter_mode = ParameterMode::Positional,
+            ("parameter_mode", "none") => config.parameter_mode = ParameterMode::None,
+            ("allow_undeclared_parameters", _) => config.allow_undeclared_parameters = true,
+            ("positional_parameter_types", _) => {
                 match crate::reference::parameters::positional_types(value) {
-                    Some(types) => self.config.positional_parameter_types = types,
-                    None => {
-                        self.config
-                            .other_context
-                            .insert("positional query parameters");
-                    }
+                    Some(types) => config.positional_parameter_types = types,
+                    None => _ = config.other_context.insert("positional query parameters"),
                 }
             }
-            "allow_undeclared_parameters" => {
-                self.config.allow_undeclared_parameters = true;
+            ("in_scope_expression_column_name" | "in_scope_expression_column_type", _) => {
+                config.other_context.insert("in_scope_expression_column");
             }
-            "supported_statement_kinds" => {
-                self.config.supported_statement_kinds = value
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|kind| !kind.is_empty())
-                    .map(str::to_string)
-                    .collect();
+            ("default_timezone", _) => _ = config.other_context.insert("default_timezone"),
+            ("default_table_for_subpipeline_stmt", _) => {
+                config.other_context.insert("default table for subpipeline");
             }
-            "supported_generic_entity_types" | "supported_generic_sub_entity_types" => {
-                self.config.generic_entity_types.extend(
-                    value
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|name| !name.is_empty())
-                        .map(str::to_string),
-                );
+            ("coerced_query_output_types", "") => {
+                config.other_context.remove("coerced_query_output_types");
             }
-            "default_timezone" => {
-                self.config.other_context.insert("default_timezone");
+            ("coerced_query_output_types", _) => {
+                config.other_context.insert("coerced_query_output_types");
             }
-            "coerced_query_output_types" => {
-                if value.is_empty() {
-                    self.config
-                        .other_context
-                        .remove("coerced_query_output_types");
-                } else {
-                    self.config
-                        .other_context
-                        .insert("coerced_query_output_types");
-                }
+            ("ddl_pseudo_column_mode", "callback") => config.ddl_pseudo_column_callback = true,
+            ("ddl_pseudo_column_mode", "" | "list" | "none") => {
+                config.ddl_pseudo_column_callback = false;
             }
-            "default_table_for_subpipeline_stmt" => {
-                self.config
-                    .other_context
-                    .insert("default table for subpipeline");
-            }
+            _ => self.apply_option(name, value),
+        }
+    }
+}
 
-            "parse_location_record_type" => {
-                if !value.is_empty() && !value.eq_ignore_ascii_case("PARSE_LOCATION_RECORD_NONE") {
-                    self.config.unreproducible("parse_location_record_type");
-                }
+impl Settings {
+    fn apply_option(&mut self, name: &str, value: &str) {
+        let (option, value) = match name.strip_prefix("no_") {
+            Some(option) => (option, "off"),
+            None => (name, value),
+        };
+        let known = UNREPRODUCIBLE_OPTIONS
+            .iter()
+            .find(|(name, _)| *name == option);
+        if let Some((option, reproduced)) = known {
+            let is_reproduced = match *reproduced {
+                "on" => value != "off",
+                "off" => value == "off",
+                default => value.is_empty() || value.eq_ignore_ascii_case(default),
+            };
+            if is_reproduced {
+                self.config.unreproducible_options.remove(option);
+            } else {
+                self.config.unreproducible_options.insert(option);
             }
-            "create_new_column_for_each_projected_output" => self
-                .config
-                .unreproducible("create_new_column_for_each_projected_output"),
-            "no_create_new_column_for_each_projected_output" => {}
-            "no_preserve_column_aliases" => self.config.unreproducible("preserve_column_aliases"),
-            "preserve_column_aliases" => {}
-            "preserve_unnecessary_cast" => self.config.unreproducible("preserve_unnecessary_cast"),
-            "no_preserve_unnecessary_cast" => {}
-            "enable_sample_annotation" => self.config.unreproducible("enable_sample_annotation"),
-            "use_constant_evaluator" => self.config.unreproducible("use_constant_evaluator"),
-            "suppress_functions" => {
-                if !value.is_empty() {
-                    self.config.unreproducible("suppress_functions");
-                }
-            }
-            "use_hints_allowlist" => self.config.unreproducible("use_hints_allowlist"),
-            "disallow_duplicate_options" => {
-                self.config.unreproducible("disallow_duplicate_options");
-            }
-            "additional_allowed_anonymization_options" => self
-                .config
-                .unreproducible("additional_allowed_anonymization_options"),
-            "default_anon_kappa_value" => self.config.unreproducible("default_anon_kappa_value"),
-            "replace_table_not_found_error_with_tvf_error_if_applicable"
-            | "no_replace_table_not_found_error_with_tvf_error_if_applicable" => self
-                .config
-                .unreproducible("replace_table_not_found_error_with_tvf_error"),
-            "allow_aggregate_standalone_expression" => self
-                .config
-                .unreproducible("allow_aggregate_standalone_expression"),
-            "table_for_measure_expr_analysis" => {
-                self.config.unreproducible("measure expression analysis");
-            }
-            "error_message_mode" => {
-                if !value.is_empty() && value != "multi_line_with_caret" {
-                    self.config.unreproducible("error_message_mode");
-                }
-            }
-            "ddl_pseudo_column_mode" => match ddl_pseudo_columns::Mode::parse(value) {
-                Some(mode) => self.config.ddl_pseudo_column_mode = mode,
-                None => {
-                    self.config
-                        .unrecognized_directives
-                        .insert(format!("{name}={value}"));
-                }
-            },
-            "show_extracted_table_names" => {
-                self.config.unreproducible("show_extracted_table_names");
-            }
-            "show_table_resolution_time" => {
-                self.config.unreproducible("show_table_resolution_time");
-            }
-
-            "run_sqlbuilder"
-            | "no_run_sqlbuilder"
-            | "show_sqlbuilder_output"
-            | "no_show_sqlbuilder_output"
-            | "sql_builder_target_syntax_mode"
-            | "sqlbuilder_target_syntax_map_mode"
-            | "sqlbuilder_positional_parameter_mode" => {}
-            "show_resolved_ast" | "no_show_resolved_ast" => {}
-            "debug_string_linear_mode" => self.config.unreproducible("debug_string_linear_mode"),
-            "no_debug_string_linear_mode" => {
-                self.config
-                    .unreproducible_options
-                    .remove("debug_string_linear_mode");
-            }
-            "debug_string_use_box_glyphs" => {
-                self.config.unreproducible("debug_string_use_box_glyphs");
-            }
-            "no_debug_string_use_box_glyphs" => {
-                self.config
-                    .unreproducible_options
-                    .remove("debug_string_use_box_glyphs");
-            }
-            "debug_string_omit_pipe_input_scan_field"
-            | "no_debug_string_omit_pipe_input_scan_field" => {}
-            "show_referenced_property_graphs" => {}
-            "googlesql_idstring_allow_unicode_characters" => self
-                .config
-                .unreproducible("googlesql_idstring_allow_unicode_characters"),
-            "show_strict_mode" => {}
-            "java" | "no_java" => {}
-            "run_deserializer" | "no_run_deserializer" => {}
-            "test_extract_table_names" | "no_test_extract_table_names" => {}
-            "enable_literal_replacement" | "no_enable_literal_replacement" => {}
-            "create_table_like_not_scanned" | "privilege_restriction_table_not_scanned" => {}
-            "allow_internal_error_todo_bug" => {}
-            "expect_error_location" | "no_expect_error_location" => {}
-            // Upstream resolved-AST validator switches; the recorded output is
-            // the analysis result either way.
-            "validate_column_visibility"
-            | "no_validate_column_visibility"
-            | "compare_column_visibility"
-            | "no_compare_column_visibility" => {}
-            "enabled_ast_rewrites" => {}
-
-            other => {
-                self.config
-                    .unrecognized_directives
-                    .insert(other.to_string());
-            }
+        } else if !IGNORED_DIRECTIVES.contains(&option) {
+            let directive = if value.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{name}={value}")
+            };
+            self.config.unrecognized_directives.insert(directive);
         }
     }
 }
@@ -536,30 +440,6 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
 }
 
 #[test]
-fn an_empty_statement_kind_directive_restores_the_upstream_default() {
-    let mut settings = Settings::default();
-    settings.apply("supported_statement_kinds", "");
-    assert!(settings.config.supported_statement_kinds.is_empty());
-    settings.apply(
-        "supported_statement_kinds",
-        "ALTER_TABLE_SET_OPTIONS, ALTER_TABLE",
-    );
-    assert_eq!(
-        settings.config.supported_statement_kinds,
-        BTreeSet::from([
-            "ALTER_TABLE".to_string(),
-            "ALTER_TABLE_SET_OPTIONS".to_string()
-        ]),
-    );
-    assert!(
-        settings.config.other_context.is_empty(),
-        "the list is read by the gates it opens and closes, not refused as unmodelled context",
-    );
-    settings.apply("supported_statement_kinds", "");
-    assert!(settings.config.supported_statement_kinds.is_empty());
-}
-
-#[test]
 fn an_empty_output_type_directive_leaves_query_outputs_unconstrained() {
     let mut settings = Settings::default();
     settings.apply("coerced_query_output_types", "");
@@ -663,14 +543,6 @@ fn a_type_root_reads_the_reparse_section_run_analyzer_test_can_record() {
         "a statement root without parse_multiple still takes the first section only: those \
          later sections are the SQLBuilder and rewriter outputs, not a second answer",
     );
-}
-
-#[test]
-#[should_panic(expected = "run_analyzer_test.cc` does not dispatch on")]
-fn a_mode_value_upstream_does_not_dispatch_on_fails_rather_than_defaulting() {
-    let mut settings = Settings::default();
-    let mut defaults = Settings::default();
-    crate::corpus::format::apply_directive("mode=graph_expression", &mut settings, &mut defaults);
 }
 
 #[test]
@@ -996,38 +868,6 @@ fn a_directive_restating_its_default_is_not_an_unreproducible_option() {
     assert!(!read("parse_location_record_type=PARSE_LOCATION_RECORD_CODE_SEARCH").is_empty());
     assert!(read("suppress_functions=").is_empty());
     assert!(!read("suppress_functions=IFERROR").is_empty());
-}
-
-#[test]
-fn the_statement_context_bigquery_has_is_the_one_an_empty_directive_names() {
-    let read = |directive: &str| {
-        let mut settings = Settings::default();
-        let mut defaults = Settings::default();
-        crate::corpus::format::apply_directive(directive, &mut settings, &mut defaults);
-        (
-            settings.config.statement_context_is_module,
-            settings.config.other_context,
-        )
-    };
-    assert!(
-        !read("statement_context=default").0,
-        "DEFAULT is the only statement context BigQuery has, so a case restating it is recorded \
-         under BigQuery's own configuration and owes a real answer",
-    );
-    assert!(
-        !read("statement_context=").0,
-        "`run_analyzer_test.cc:846` checks `!GetString(kStatementContext).empty()`, so the empty \
-         alternative in `[statement_context={{|module}}]` leaves CONTEXT_DEFAULT unchanged",
-    );
-    assert!(
-        read("statement_context=module").0,
-        "MODULE is upstream's module system, which BigQuery has no counterpart for",
-    );
-    assert!(
-        read("statement_context=module").1.is_empty(),
-        "module cases must reach the analyzer under BigQuery's CONTEXT_DEFAULT; \
-         `other_context` would skip them before comparing answers",
-    );
 }
 
 #[test]

@@ -3,31 +3,31 @@
 use std::collections::HashMap;
 
 use bigquerysql_compliance::analyzer::{
-    self, applicability, corpus::Expected, corpus::split_position, outcome::Evaluation,
+    self,
+    corpus::{Case, Expected, split_position},
     outcome::RESOLVED_SUCCESSFULLY,
+    overrides::feature_explaining,
 };
-use bigquerysql_compliance::feature::{self, LanguageFeature};
+use bigquerysql_compliance::feature;
 
-fn is_a_gate_sentence_of_a_feature_bigquery_has(recorded: &str) -> bool {
-    let (message, _) = split_position(recorded);
-    let Some(sentence) = message.strip_prefix("ERROR: ") else {
-        return false;
-    };
-    let unprefixed = sentence.strip_prefix("Syntax error: ").unwrap_or(sentence);
+fn is_error_without_a_feature_bigquery_has(error: &str) -> bool {
+    let (message, _) = split_position(error);
+    let sentence = message.trim_start_matches("ERROR: ");
+    let sentence = sentence.strip_prefix("Syntax error: ").unwrap_or(sentence);
     feature::enabled_features().any(|feature| {
         let info = feature.info();
-        info.is_analyzer_gate_error(sentence)
+        info.is_error_with(false, error)
             || info
                 .gate_errors
                 .iter()
-                .any(|gate| unprefixed.starts_with(gate))
+                .any(|gate| sentence.starts_with(gate))
     })
 }
 
 #[test]
-fn a_gate_override_never_stands_where_the_feature_on_recording_refuses_for_another_reason() {
+fn a_feature_off_override_never_stands_where_the_feature_on_recording_is_another_error() {
     let run = analyzer::score();
-    let mut by_input: HashMap<(&str, &str), Vec<&analyzer::corpus::Case>> = HashMap::new();
+    let mut by_input: HashMap<(&str, &str), Vec<&Case>> = HashMap::new();
     for case in &run.cases {
         by_input
             .entry((case.file.as_str(), case.sql.as_str()))
@@ -41,23 +41,13 @@ fn a_gate_override_never_stands_where_the_feature_on_recording_refuses_for_anoth
         if !evaluation.actual.starts_with(RESOLVED_SUCCESSFULLY) {
             continue;
         }
-        let accepted = Evaluation {
-            reason: evaluation.reason,
-            expected: evaluation.expected.clone(),
-            actual: RESOLVED_SUCCESSFULLY.to_string(),
-        };
-        let Some(why) =
-            applicability::recorded_gate_error_for_a_feature_bigquery_has(case, &accepted)
+        let Some(off) = feature_explaining(case, RESOLVED_SUCCESSFULLY, &evaluation.expected)
+            .filter(|feature| feature.enabled())
         else {
             continue;
         };
-        let gated = why
-            .strip_prefix("the case left FEATURE_")
-            .and_then(|rest| rest.split_once(" off"))
-            .and_then(|(name, _)| LanguageFeature::from_upstream_name(name))
-            .unwrap_or_else(|| panic!("{}: unreadable gate rule answer {why:?}", case.key()));
         let mut features = case.config.features.clone();
-        features.insert(gated);
+        features.insert(off);
         for sibling in &by_input[&(case.file.as_str(), case.sql.as_str())] {
             if sibling.mode != case.mode || sibling.config.features != features {
                 continue;
@@ -66,27 +56,26 @@ fn a_gate_override_never_stands_where_the_feature_on_recording_refuses_for_anoth
             let Some(Expected::Error { line, .. }) = &sibling.expected else {
                 continue;
             };
-            if is_a_gate_sentence_of_a_feature_bigquery_has(line) {
+            if is_error_without_a_feature_bigquery_has(line) {
                 continue;
             }
             unexplained.push(format!(
                 "{} (FEATURE_{}) beside {}: {line:?}",
                 case.key(),
-                gated.upstream_name(),
+                off.upstream_name(),
                 sibling.key(),
             ));
         }
     }
     assert!(
         unexplained.is_empty(),
-        "these rows are overridden because their recording is a feature's gate, but the same \
-         input recorded with that feature on refuses for a reason no feature BigQuery has \
-         explains, so the gate is not the input's only refusal and nothing establishes that \
-         BigQuery accepts it:\n{}",
+        "these rows are overridden because their recording is the error of a feature that is off, \
+         but the same input recorded with that feature on is an error no feature BigQuery has \
+         explains, so nothing establishes that BigQuery accepts it:\n{}",
         unexplained.join("\n"),
     );
     assert!(
         compared >= 100,
-        "only {compared} gate overrides have a feature-on recording to compare against",
+        "only {compared} feature-off overrides have a feature-on recording to compare against",
     );
 }

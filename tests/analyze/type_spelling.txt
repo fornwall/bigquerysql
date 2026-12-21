@@ -95,3 +95,42 @@ SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN ERROR('x') PRECEDING AND CURRENT ROW
   Window framing expression must be a literal or parameter at [1:45]
 SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN [] PRECEDING AND CURRENT ROW) FROM t
   Could not cast literal [] to type INT64 at [1:45]
+
+# A cast or constructor is an error at its first MAP type
+SELECT CAST(NULL AS MAP<STRING, STRING>)
+  MAP datatype is not supported at [1:21]
+SELECT SAFE_CAST(NULL AS MAP<STRING, INT64>)
+  MAP datatype is not supported at [1:26]
+SELECT CAST(missing AS MAP<STRING, INT64>)
+  MAP datatype is not supported at [1:24]
+SELECT CAST(NULL AS MAP<STRING(10), INT64>)
+  MAP datatype is not supported at [1:21]
+SELECT CAST(NULL AS MAP<STRING, INT64>(10))
+  MAP datatype is not supported at [1:21]
+SELECT CAST(NULL AS ARRAY<MAP<STRING, INT64>>)
+  MAP datatype is not supported at [1:27]
+SELECT CAST(NULL AS STRUCT<m MAP<STRING, INT64>>)
+  MAP datatype is not supported at [1:30]
+SELECT CAST(NULL AS MAP<STRING, MAP<STRING, INT64>>)
+  MAP datatype is not supported at [1:33]
+SELECT NEW MAP<INT64, STRING> {a: 1}
+  MAP datatype is not supported at [1:12]
+SELECT NEW MAP<MAP<STRING, INT64>, INT64> {}
+  MAP datatype is not supported at [1:16]
+SELECT missing, NEW MAP<STRING, INT64> {}
+  Unrecognized name: missing at [1:8]
+SELECT NEW MAP<STRING, INT64> {} FROM UNNEST(missing)
+  Unrecognized name: missing at [1:46]
+SELECT NEW MAP<MissingType, STRING(10)> {}
+  Type not found: MissingType at [1:16]
+SELECT NEW MAP<STRING(10), MissingType> {}
+  Parameterized types are not supported in braced constructor at [1:22]
+SELECT CAST(NULL AS MAP<STRING(0), MissingType>)
+  STRING length must be greater than 0 at [1:31]
+SELECT CAST(NULL AS MAP<STRING(10), MissingType>)
+  Type not found: MissingType at [1:37]
+SELECT CAST(NULL AS MAP<MissingType, INT64> COLLATE 'und:ci')
+  Collation is not supported on MAP or its key and value types at [1:45]
+SELECT CAST(NULL AS MAP<STRING COLLATE 'und:ci', INT64>)
+  Type with collation name is not supported in cast at [1:32]
+SELECT CAST(NULL AS STRUCT<m ARRAY<INT64>>)

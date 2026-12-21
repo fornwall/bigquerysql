@@ -11,3 +11,23 @@ CREATE AGGREGATE FUNCTION sq_scratch.zz_nh_agg(y INT64) AS (SUM(y HAVING MAX y))
 CREATE TABLE FUNCTION sq_scratch.zz_nh_tvf() AS SELECT SUM(x WHERE x > 0) OVER () AS a FROM UNNEST([1]) x
 CREATE TABLE FUNCTION sq_scratch.zz_nh_tvf() AS SELECT [x] AS a FROM UNNEST([1]) x UNION DISTINCT SELECT [2]
 CREATE TABLE FUNCTION sq_scratch.zz_nh_tvf() AS SELECT COLLATE('a', 'binary') AS a
+
+# A multi-level aggregate BigQuery cannot rewrite is an error once it resolves
+SELECT COUNT(* WHERE x > 0) OVER () FROM UNNEST([1]) AS x
+  WHERE clause is not supported inside Window function call
+SELECT AVG(x GROUP BY x) FROM UNNEST([1, 2, 3, 4]) AS x
+  Function avg has empty aggregate function list. This is not supported in multi-level aggregation.
+SELECT AVG(SUM(x) GROUP BY MOD(x, 2) HAVING SUM(x) > 2) FROM UNNEST([1, 2, 3, 4]) AS x
+  Function avg has both having expression and group by list. This is not supported in multi-level aggregation.
+SELECT SUM(SUM(x) GROUP BY MOD(x, 2)) FROM UNNEST([1, 2, 3, 4]) AS x
+SELECT ARRAY_AGG(SUM(x) GROUP BY MOD(x,2) ORDER BY SUM(x) DESC LIMIT 1) FROM UNNEST([1,2]) x
+  Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
+SELECT STRING_AGG(ANY_VALUE(x) GROUP BY x ORDER BY x) FROM UNNEST(['a','b']) x
+  Multi-level aggregation not supported in STRING_AGG with ORDER BY
+SELECT SUM(SUM(SUM(x) GROUP BY x) GROUP BY MOD(x, 2)) FROM UNNEST([1, 2, 3, 4]) AS x
+  In multi-level aggregation, we only support at most two levels of aggregation and the input to the inner aggregate function call should only contain scalar expressions. Aggregate function sum violates this requirement.
+SELECT SUM(SUM((SELECT x)) GROUP BY MOD(x, 2)) FROM UNNEST([1, 2]) AS x
+  In multi-level aggregation, we only support at most two levels of aggregation and the input to the inner aggregate function call should only contain scalar expressions. Aggregate function sum violates this requirement.
+SELECT SUM(SUM(x) GROUP BY x) FROM UNNEST([1, 2]) AS x GROUP BY ROLLUP(MOD(x, 2))
+  Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE.
+SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x, 2)) FROM UNNEST([1, 2]) AS x

@@ -3,21 +3,14 @@ use std::path::{Path, PathBuf};
 
 use crate::harness::status;
 
-pub mod applicability;
-mod civiltime;
 pub mod corpus;
-pub mod ddl_pseudo_columns;
 pub mod evidence;
 pub mod expectations;
-mod kll_configuration;
-mod option_names;
-mod options_context;
 pub mod outcome;
+pub mod overrides;
 mod pacific_time;
 pub mod report;
 mod tables_looked_up_first;
-mod type_configuration;
-mod value_table_targets;
 
 use corpus::{Case, Expected};
 use outcome::{Evaluation, Reach, Reason};
@@ -60,168 +53,6 @@ pub struct Run {
     pub syntax_verdicts: expectations::SyntaxVerdicts,
 }
 
-fn configuration_bigquery_lacks(evaluation: &Evaluation) -> Option<String> {
-    const CHECKS: &[fn(&Evaluation) -> Option<String>] = &[
-        applicability::statement_kind_bigquery_does_not_analyze,
-        applicability::connection_name_bigquery_cannot_place,
-        applicability::aggregate_shape_bigquery_refuses,
-        applicability::multilevel_rewrite_bigquery_refuses,
-        applicability::report_format_bigquery_refuses,
-        applicability::differential_privacy_function_bigquery_lacks,
-        applicability::generic_object_type_bigquery_lacks,
-        applicability::keyset_type_list_bigquery_lacks,
-        applicability::unpivot_correlation_wording_bigquery_keeps,
-        applicability::materialized_view_base_table_bigquery_adds,
-        applicability::ddl_pseudo_columns_in_a_ctas_bigquery_lacks,
-        applicability::measured_error,
-    ];
-    CHECKS.iter().find_map(|check| check(evaluation))
-}
-
-/// Why the recording of a case that fails its comparison does not apply to
-/// BigQuery at all, which makes its row `ignored`.
-fn recording_does_not_apply(case: &Case) -> Option<(Reason, String)> {
-    applicability::reserved_keyword_bigquery_lacks(case)
-        .map(|why| (Reason::ReservedKeywordBigQueryLacks, why))
-        .or_else(|| {
-            type_configuration::recorded_type_gate_bigquery_does_not_expose(case)
-                .map(|why| (Reason::InapplicableConfiguration, why))
-        })
-}
-
-/// The checks that read the case's own SQL or configuration, in the order they
-/// are asked. Each entry is one decision; the order between them is the file's,
-/// and a check reached later only sees what the earlier ones declined.
-type Reclassification = fn(&Case, &Evaluation) -> Option<String>;
-
-const RECLASSIFICATIONS: &[(Reclassification, Reason)] = &[
-    (
-        kll_configuration::unavailable_builtin,
-        Reason::InapplicableConfiguration,
-    ),
-    (
-        applicability::vector_configuration_bigquery_lacks,
-        Reason::InapplicableConfiguration,
-    ),
-    (
-        applicability::product_mode_bigquery_lacks,
-        Reason::ProductModeInternal,
-    ),
-    (
-        applicability::gate_error_for_a_feature_bigquery_lacks,
-        Reason::FeatureOnBigQueryLacksIt,
-    ),
-    (
-        applicability::missing_name_of_a_feature_bigquery_lacks,
-        Reason::FeatureOnBigQueryLacksIt,
-    ),
-    (
-        applicability::missing_name_of_a_feature_bigquery_has,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        applicability::recorded_error_of_a_feature_bigquery_lacks,
-        Reason::FeatureOnBigQueryLacksIt,
-    ),
-    (
-        applicability::lateral_reference_bigquery_lacks,
-        Reason::FeatureOnBigQueryLacksIt,
-    ),
-    (
-        applicability::grantee_list_shape_under_a_feature_bigquery_has,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        applicability::recorded_gate_error_for_a_feature_bigquery_has,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        civiltime::recorded_missing_builtin_with_disabled_feature,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        civiltime::recorded_date_part_error_without_extended_signature,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        civiltime::recorded_missing_builtin_answered_with_its_date_part_error,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        civiltime::recorded_gate_error_answered_with_a_date_part_error,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        applicability::recorded_body_clause_under_a_feature_bigquery_has,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        applicability::recorded_concat_listing_without_graph_paths,
-        Reason::FeatureOffBigQueryHasIt,
-    ),
-    (
-        applicability::recorded_module_context_error,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::procedure_option_bigquery_refuses,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::braced_constructor_bigquery_refuses,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::map_expression_type_bigquery_refuses,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::plain_create_index_bigquery_refuses,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::quantified_comparison_bigquery_refuses,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::like_subquery_bigquery_refuses,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::like_fixture_subquery_bigquery_refuses,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        applicability::measure_output_hint_bigquery_omits,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        option_names::unknown_option_bigquery_raises_first,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        option_names::missing_export_uri_bigquery_raises_first,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-    (
-        option_names::missing_training_options_bigquery_raises_first,
-        Reason::ConfigurationBigQueryLacks,
-    ),
-];
-
-pub fn comparison_reclassification(
-    case: &Case,
-    evaluation: &Evaluation,
-) -> Option<(Reason, String)> {
-    RECLASSIFICATIONS
-        .iter()
-        .find_map(|(check, reason)| check(case, evaluation).map(|why| (*reason, why)))
-        .or_else(|| {
-            configuration_bigquery_lacks(evaluation)
-                .map(|why| (Reason::ConfigurationBigQueryLacks, why))
-        })
-}
-
 impl Run {
     pub fn scan(dir: &Path) -> Run {
         let cases = corpus::read(dir);
@@ -245,21 +76,11 @@ impl Run {
         for case in &run.cases {
             let key = case.key();
             let overridden = run.syntax_verdicts.in_force.get(&key).map(String::as_str);
-            let mut evaluation = outcome::evaluate(case, &catalog, overridden);
-            let mut substituted = overridden.map(|_| SYNTAX_LEDGER_BUCKET);
-
-            if let Some(reason) = evaluation.reason
-                && reason.is_comparison()
-            {
-                if let Some((reason, why)) = comparison_reclassification(case, &evaluation) {
-                    evaluation.reason = Some(reason);
-                    evaluation.actual = format!("{}\n\n({why})", evaluation.actual);
-                    substituted = Some(reason.label());
-                } else if let Some((reason, why)) = recording_does_not_apply(case) {
-                    evaluation.reason = Some(reason);
-                    evaluation.actual = why;
-                }
-            }
+            let evaluation = outcome::evaluate(case, &catalog, overridden);
+            let substituted = match evaluation.reason {
+                Some(reason) if reason.is_override() => Some(reason.label()),
+                _ => overridden.map(|_| SYNTAX_LEDGER_BUCKET),
+            };
 
             let row = if let Some(reason) = evaluation.reason.filter(|reason| !reason.is_override())
             {

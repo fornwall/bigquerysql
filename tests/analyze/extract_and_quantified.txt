@@ -102,3 +102,117 @@ SELECT EXTRACT(YEAR FROM CAST('2020-01-01' AS STRING))
       Argument 1: Unable to coerce type STRING to expected type TIME
     Signature: EXTRACT(DATE_TIME_PART FROM INTERVAL)
       Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+
+# A quantified comparison or LIKE subquery is an error before its operands
+SELECT 1 = ANY UNNEST([1, 2])
+  Quantified comparisons (= ANY) are not supported at [1:10]
+SELECT 1 = ANY (SELECT 1)
+  Quantified comparisons (= ANY) are not supported at [1:10]
+SELECT 1 = SOME UNNEST([1, 2])
+  Quantified comparisons (= SOME) are not supported at [1:10]
+SELECT 1 = SOME (SELECT 1)
+  Quantified comparisons (= SOME) are not supported at [1:10]
+SELECT 1 = ALL UNNEST([1, 2])
+  Quantified comparisons (= ALL) are not supported at [1:10]
+SELECT 1 = ALL (SELECT 1)
+  Quantified comparisons (= ALL) are not supported at [1:10]
+SELECT missing = ANY (1)
+  Quantified comparisons (= ANY) are not supported at [1:16]
+SELECT unknown_function() = ANY (1)
+  Quantified comparisons (= ANY) are not supported at [1:27]
+SELECT 1 = ANY (missing)
+  Quantified comparisons (= ANY) are not supported at [1:10]
+SELECT 1 = ANY (SELECT missing)
+  Quantified comparisons (= ANY) are not supported at [1:10]
+SELECT 1 = ANY (SELECT 1, 2)
+  Quantified comparisons (= ANY) are not supported at [1:10]
+select 1 = any @{hint=1} (select 2)
+  Quantified comparisons (= ANY) are not supported at [1:10]
+SELECT (1 = ANY (1)) = ALL (TRUE)
+  Quantified comparisons (= ALL) are not supported at [1:22]
+SELECT 1 = ANY (1 = ALL (1))
+  Quantified comparisons (= ANY) are not supported at [1:10]
+select 1 > any ((select 1 union all select 2), 3)
+  Quantified comparisons (> ANY) are not supported at [1:10]
+SELECT missing, 1 = ANY (2)
+  Unrecognized name: missing at [1:8]
+SELECT 1 = ANY (2) FROM UNNEST(missing)
+  Unrecognized name: missing at [1:32]
+SELECT unknown_function(1 = ANY (1))
+  Function not found: unknown_function at [1:8]
+SELECT 1 = ANY (1,)
+  Syntax error: Unexpected ")" at [1:19]
+SELECT 1 = ANY ()
+  Syntax error: Unexpected ")" at [1:17]
+SELECT 'a' LIKE ALL ('a', '%')
+SELECT 'a' NOT LIKE ANY (SELECT 'a')
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:26]
+SELECT 'a' NOT LIKE SOME (SELECT 'a')
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE SOME (pattern1, pattern2, ...)? at [1:27]
+SELECT 'a' NOT LIKE ALL (SELECT 'a')
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ALL (pattern1, pattern2, ...)? at [1:26]
+SELECT missing LIKE ANY (SELECT 'a')
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:26]
+SELECT unknown_function() NOT LIKE SOME (SELECT 'a')
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE SOME (pattern1, pattern2, ...)? at [1:42]
+SELECT 'a' LIKE ALL (SELECT missing)
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ALL (pattern1, pattern2, ...)? at [1:22]
+SELECT (1 = ANY (1)) LIKE ANY (SELECT 'a')
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:32]
+SELECT 'a' LIKE ANY (SELECT 1 = ANY (1))
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:22]
+SELECT 'a' LIKE ANY (SELECT 'a' LIKE ALL (SELECT 'a'))
+  The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)? at [1:22]
+SELECT ('a' LIKE ANY (SELECT 'a')) = ANY (TRUE)
+  Quantified comparisons (= ANY) are not supported at [1:36]
+SELECT 1 = ANY (SELECT 'a' LIKE ANY (SELECT 'a'))
+  Quantified comparisons (= ANY) are not supported at [1:10]
+SELECT missing, 'a' LIKE ANY (SELECT 'a')
+  Unrecognized name: missing at [1:8]
+SELECT 'a' LIKE ANY (SELECT 'a') FROM UNNEST(missing)
+  Unrecognized name: missing at [1:46]
+SELECT 'a' LIKE ANY (SELECT)
+  Syntax error: Unexpected ")" at [1:28]
+SELECT 'a' LIKE ANY ((SELECT 'a'))
+SELECT 'a' LIKE ANY ((SELECT 'a'), 'b')
+SELECT 'a' LIKE ANY UNNEST(['a', 'b'])
+SELECT 1 = SOME (1, 2)
+  Quantified comparisons (= SOME) are not supported at [1:10]
+SELECT 1 = ALL (1, 2)
+  Quantified comparisons (= ALL) are not supported at [1:10]
+SELECT 1 != ANY (1, 2)
+  Quantified comparisons (!= ANY) are not supported at [1:10]
+SELECT 1 != SOME (1, 2)
+  Quantified comparisons (!= SOME) are not supported at [1:10]
+SELECT 1 != ALL (1, 2)
+  Quantified comparisons (!= ALL) are not supported at [1:10]
+SELECT 1 <> ANY (1, 2)
+  Quantified comparisons (<> ANY) are not supported at [1:10]
+SELECT 1 <> SOME (1, 2)
+  Quantified comparisons (<> SOME) are not supported at [1:10]
+SELECT 1 <> ALL (1, 2)
+  Quantified comparisons (<> ALL) are not supported at [1:10]
+SELECT 1 < ANY (1, 2)
+  Quantified comparisons (< ANY) are not supported at [1:10]
+SELECT 1 < SOME (1, 2)
+  Quantified comparisons (< SOME) are not supported at [1:10]
+SELECT 1 < ALL (1, 2)
+  Quantified comparisons (< ALL) are not supported at [1:10]
+SELECT 1 <= ANY (1, 2)
+  Quantified comparisons (<= ANY) are not supported at [1:10]
+SELECT 1 <= SOME (1, 2)
+  Quantified comparisons (<= SOME) are not supported at [1:10]
+SELECT 1 <= ALL (1, 2)
+  Quantified comparisons (<= ALL) are not supported at [1:10]
+SELECT 1 > ANY (1, 2)
+  Quantified comparisons (> ANY) are not supported at [1:10]
+SELECT 1 > SOME (1, 2)
+  Quantified comparisons (> SOME) are not supported at [1:10]
+SELECT 1 > ALL (1, 2)
+  Quantified comparisons (> ALL) are not supported at [1:10]
+SELECT 1 >= ANY (1, 2)
+  Quantified comparisons (>= ANY) are not supported at [1:10]
+SELECT 1 >= SOME (1, 2)
+  Quantified comparisons (>= SOME) are not supported at [1:10]
+SELECT 1 >= ALL (1, 2)
+  Quantified comparisons (>= ALL) are not supported at [1:10]

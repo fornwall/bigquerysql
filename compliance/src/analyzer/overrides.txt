@@ -1,0 +1,510 @@
+# Recorded outcomes BigQuery does not reproduce, and what it answers instead.
+#
+# A rule is a paragraph: its reason, the evidence, and the cases it applies to.
+#   + our output, `resolved` or an error without its `ERROR: `
+#   - the recorded output, or `tree`, `error` or `later error` (one no earlier than ours)
+#   ~ ours => recorded, the only differences between the two
+#   file: and sql: the case's file and SQL
+#   despite: a driver option the rule holds under, since our error comes before its effect
+# Each kind of line given must match, by any one of its lines (`~` by all together). `*` stands
+# for any text and case is ignored. The first matching rule decides.
+#
+# The case passes under `[configuration]`, `[product mode]` (it was recorded under
+# PRODUCT_INTERNAL) and `[feature X]` (it sets feature X differently from BigQuery). It leaves the
+# score under `[ignored ...]`, and fails under `[failing]`, where the recording stands. `{ours}`,
+# `{recorded}` and `{sql}` in the evidence are what the first `*` of the matching `+`, `-` and
+# `sql:` line stands for. Dry runs are of bigquerytest-503519.
+
+[ignored configuration]
+{ours} belongs to upstream's internal DOUBLE/UINT64 KLL names or its relative-rank feature (builtin_function_sketches.cc); BigQuery dry runs reject all eighteen names with Function not found and accept the five FLOAT64 controls (bigquerytest-503519, 2026-11-04); the refusal must name the actual call at its exact source position
+file: approx_aggregate_functions.test
++ Function not found: *; Did you mean *
++ Function not found: * [at *]
+
+[ignored configuration]
+[{recorded}] was disabled by this case's nonempty supported_statement_kinds list (run_analyzer_test.cc:660-679); BigQuery exposes no caller-defined statement-kind allowlist, so this driver rejection is not a service expectation
+- Statement not supported: * [at 1:1]
+
+[ignored configuration]
+the list names ALTER_TABLE_SET_OPTIONS without ALTER_TABLE, the one configuration under which upstream refuses every ALTER TABLE action but SET OPTIONS (resolver_alter_stmt.cc:836-838); BigQuery exposes no caller-defined statement-kind allowlist
+- ALTER TABLE supports only the SET OPTIONS action *
+
+[ignored configuration]
+the list leaves out ALTER_TABLE_SET_OPTIONS, without which upstream records a SET OPTIONS-only ALTER TABLE as an AlterTableStmt rather than the AlterTableSetOptionsStmt every kind's default forms (resolver_alter_stmt.cc:818-835); BigQuery exposes no caller-defined statement-kind allowlist
+file: alter_set_options.test
+- AlterTableStmt*
+
+[ignored configuration]
+the list leaves out GENERALIZED_QUERY, which only this driver can do; BigQuery exposes no caller-defined statement-kind allowlist
+- Generalized query statements are not supported so pipe * cannot be used *
+
+[ignored configuration]
+{ours} is registered only by GetAllowedHintsAndOptions (run_analyzer_test.cc:206-220); BigQuery dry runs reject the synthetic option names with Unknown option (bigquerytest-503519, 2026-11-03)
+file: typed_hints_and_options.test
+despite: use_hints_allowlist
++ Unknown option: * [at *]
+
+[ignored configuration]
+{ours} exercises GetAllowedHintsAndOptions' synthetic hint registry (run_analyzer_test.cc:222-244); BigQuery rejects these names with Unexpected identifier instead of applying that registry's types or qualifier policy (bigquerytest-503519, dry runs and execution, 2026-11-03)
+file: typed_hints_and_options.test
+despite: use_hints_allowlist
++ Unexpected identifier "*"
+
+[failing]
+Not measured.
+- Duplicate option specified for 'abc' [at *]
+
+[ignored configuration]
+the driver's disallow_duplicate_option_names gate rejects the repeated {recorded} name (run_analyzer_test.cc:700-704), while BigQuery rejects synthetic option {ours} first with Unknown option (bigquerytest-503519, dry runs, 2026-11-04); this is not BigQuery's check for duplicate supported options
+despite: disallow_duplicate_options
++ Unknown option: * [at *]
+- Duplicate option specified for '*' [at *]
+
+[ignored configuration]
+column_KitchenSink is the PROTO<googlesql_test.KitchenSinkPB> expression column run_analyzer_test.cc:796-801 adds to every analysis but measure_expression; BigQuery offers no expression columns, and has neither INT32 nor PROTO
++ Unrecognized name: column_KitchenSink [at *]
+
+[ignored configuration]
+column_int32 is the INT32 expression column run_analyzer_test.cc:796-801 adds to every analysis but measure_expression; BigQuery offers no expression columns, and has neither INT32 nor PROTO
++ Unrecognized name: column_int32 [at *]
+
+[ignored configuration]
+BigQuery-verified as absent: `SELECT CAST(NULL AS VECTOR)` dry-runs to `Type not found: VECTOR at [1:21]`, so the declarative VECTOR type is not in the catalog at all and resolver_stmt.cc:2272-2277 (`Vector type parameters are not supported`) is unreachable; the parameterised spelling `VECTOR<FLOAT32>` is not even in BigQuery's grammar, answering `Syntax error: Expected ")" or keyword FORMAT but got "<" at [1:27]`. options.proto:982 marks it in_development (2026-08-10). Dry runs on 2026-11-04 also reject nested and parameterized VECTOR types and the four builtins registered behind this feature in builtin_function_vector.cc:37-83. The calls fail before argument resolution; functions/vector-type-unavailable.yml pins those refusals and accepted ARRAY<FLOAT64> distance-function controls
++ Type not found: VECTOR [at *]
++ Function not found: ENCODE_VECTOR [at *]
++ Function not found: DECODE_VECTOR [at *]
++ Function not found: VECTOR_DIMENSION_COUNT [at *]
++ Function not found: VECTOR_ENCODING [at *]
+
+[ignored capability]
+table {sql}ValueTable as the target of CREATE ROW ACCESS POLICY: BigQuery looks that table up before anything else (`CREATE ROW ACCESS POLICY p ON sq_scratch.no_such_vt_target_review GRANT TO ("foo@google.com") FILTER USING (TRUE)` answers `Not found: Table bigquerytest-503519:sq_scratch.no_such_vt_target_review was not found in location US`; dry run on bigquerytest-503519, 2026-11-07), and BigQuery stores no value table (`CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported`); its value tables are WITH tables and stored table-function results, which no table path in this clause names
+sql: create row access policy on *ValueTable grant to *
+
+[ignored capability]
+table {recorded} as the source of CREATE TABLE CLONE: BigQuery looks that table up before anything else (`CREATE TABLE sq_scratch.vt_clone_dst CLONE sq_scratch.no_such_vt_source_review` answers `Not found: Table bigquerytest-503519:sq_scratch.no_such_vt_source_review was not found in location US`; dry run on bigquerytest-503519, 2026-11-07), and BigQuery stores no value table (`CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported`); its value tables are WITH tables and stored table-function results, which no table path in this clause names
+sql: create table *clone*
+- Cannot copy from value table: * [at *]
+
+[ignored capability]
+table {recorded} as the source of CREATE TABLE COPY: BigQuery looks that table up before anything else (`CREATE TABLE sq_scratch.vt_copy_dst COPY sq_scratch.no_such_vt_source_review` answers `Not found: Table bigquerytest-503519:sq_scratch.no_such_vt_source_review was not found in location US`; dry run on bigquerytest-503519, 2026-11-07), and BigQuery stores no value table (`CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported`); its value tables are WITH tables and stored table-function results, which no table path in this clause names
+sql: create table *copy*
+- Cannot copy from value table: * [at *]
+
+[ignored keyword]
+input uses ALIGN, which `EnableAllReservableKeywords()` reserves for the whole corpus (run_analyzer_test.cc:658) and BigQuery does not reserve at all; nothing was substituted for the recording, so this case is judged against nothing
+file: align_operator.test
+file: pipe_align_operator.test
+sql: *align*
+
+[failing]
+Not measured.
+file: builtin_nonaggregate_analytic_functions.test
+file: create_table.test
++ resolved
+- Type not found: *numeric [at *]
+
+[failing]
+Not measured.
+sql: select cast(null as Geography)
+
+[failing]
+Not measured inside another aggregate function.
+file: multi_level_aggregation_not_yet_supported.test
++ Function not found: ANON_SUM [at *]
+
+[failing]
+Not measured over a sample function.
++ Unsupported having modifier in the aggregate function afn_*
+
+[product mode]
+PRODUCT_EXTERNAL has none of these type names (simple_type.cc:111-120), and BigQuery answers the same.
++ Type not found: int32 [at *]
++ Type not found: uint32 [at *]
++ Type not found: uint64 [at *]
++ Type not found: float [at *]
++ Type not found: double [at *]
+
+[product mode]
+PRODUCT_INTERNAL reads a literal above INT64_MAX as UINT64. `SELECT 18446744073709551615` answers
+`Invalid integer literal: 18446744073709551615 at [1:8]`, and `SELECT 0x8000000000000000`
+`Invalid hex integer literal: 0x8000000000000000 at [1:8]` (dry runs, 2026-11-07).
++ Invalid integer literal: * [at *]
++ Invalid hex integer literal: * [at *]
+- tree
+- later error
+
+[product mode]
+PRODUCT_EXTERNAL registers no signature over these types (FunctionSignatureIsDisabled,
+builtin_function_internal_1.cc:1621-1632).
++ No matching signature for *types: INT32*
++ No matching signature for *types: UINT32*
++ No matching signature for *types: UINT64*
++ No matching signature for *types: FLOAT32*
++ No matching signature for *types: INT64, UINT64*
++ No matching signature for *types: FLOAT64, INT32*
++ No matching signature for *types: FLOAT64, UINT*
+
+[product mode]
+PRODUCT_INTERNAL names the types DOUBLE and FLOAT (type.cc:450-456).
+- error
+~ FLOAT64 => DOUBLE
+~ FLOAT32 => FLOAT
+
+[feature LATERAL_COLUMN_REFERENCES]
+BigQuery resolves a name another select-list item outputs as if that item were not there: every
+such case, dry-run verbatim on 2026-11-07, answers what we answer.
+file: lateral_column_alias.test
++ Unrecognized name: * [at *]
++ No matching signature for operator *
+
+[feature PARAMETERS_IN_GRANTEE_LIST]
+The feature moves the grantees to grantee_expr_list.
+~ +-grantee_expr_list=\n| +-Literal(type=STRING, value="foo@google.com")\n| +-Literal(type=STRING, value="mdbuser/bar")\n => +-grantee_list=[`foo@google.com`, `mdbuser/bar`]\n
+~ +-grantee_expr_list=\n| +-Literal(type=STRING, value="mdbgroup/foo")\n| +-Literal(type=STRING, value="bar@google.com")\n => +-grantee_list=[`mdbgroup/foo`, `bar@google.com`]\n
+~ +-grantee_expr_list=\n| +-Literal(type=STRING, value="foo@google.com")\n => +-grantee_list=[`foo@google.com`]\n
+~ +-grantee_expr_list=\n  +-Literal(type=STRING, value="user@google.com") => +-grantee_list=[`user@google.com`]
+
+[feature EXTENDED_DATE_TIME_SIGNATURES]
+Without the feature the error leaves out the operand type (builtin_function_internal_1.cc);
+BigQuery names it (dry runs, 2026-11-03).
++ * does not support the * date part when the argument is * type [at *]
+- * does not support the * date part [at *]
+
+[feature CREATE_AGGREGATE_FUNCTION]
+The feature lengthens the name of the clause.
+~ in SQL function body for non-AGGREGATE function => in SQL function body
+
+[feature SQL_GRAPH_PATH_TYPE]
+The feature registers a fourth `||` signature (builtin_function_internal_3.cc:1169-1175), which
+BigQuery lists last for `SELECT ["abc"] || [2]` (dry run, 2026-12-09).
+~ \n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    Argument 1: expected GRAPH_PATH, found ARRAY<STRING> =>
+
+[configuration]
+Upstream raises these errors under CONTEXT_MODULE alone (resolver_stmt.cc:414-434, 1367-1394), a
+statement context BigQuery does not have.
++ resolved
+- Statement not supported inside modules: *
+- Modules do not support CREATE OR REPLACE for *
+- Modules do not support IF NOT EXISTS for *
+- * requires the PUBLIC or PRIVATE modifier when used inside a module *
+
+[configuration]
+BigQuery has its own procedure options and resolves their values without query parameters.
+sql: create procedure *
++ Unknown option: * [at *]
++ Parameters are not supported [at *]
+
+[configuration]
+BigQuery has no braced constructors, which it reports at the constructor's start (dry runs of
+untyped, STRUCT, typed STRUCT, NEW and UPDATE constructors, 2026-10-24).
++ Braced constructors are not supported [at *]
+- tree
+
+[failing]
+Not measured in a function signature.
+sql: create *
+file: map_functions.test
++ MAP datatype is not supported [at *]
+
+[configuration]
+BigQuery reports the first MAP type of a cast or typed constructor (dry runs, 2026-10-24).
+file: map_functions.test
++ MAP datatype is not supported [at *]
+- tree
+
+[configuration]
+BigQuery reports a plain CREATE INDEX before its catalog, expressions and clauses (dry runs,
+2026-10-24).
+despite: disallow_duplicate_options
++ CREATE INDEX is not supported [at *]
+
+[configuration]
+BigQuery reports a quantified comparison before both operands (dry runs, 2026-10-24).
++ Quantified comparisons (*) are not supported [at *]
+
+[failing]
+Not measured over a collated pattern.
+sql: *ARRAY(select string_ci from CollatedTable*
++ The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. *
+
+[configuration]
+BigQuery reports a LIKE subquery before both operands (dry runs, 2026-10-24).
+despite: prune_unused_columns
++ The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. *
+
+[failing]
+Not measured.
+sql: create temp table function *
+~ of type MEASURE is not allowed [ => of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. [
+
+[configuration]
+BigQuery leaves out the hint GoogleSQL d48c569 added (dry runs of queries, views, tables and
+functions returning a GRAPH_EXPAND measure, 2026-11-07).
+~ of type MEASURE is not allowed [ => of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. [
+
+[failing]
+BigQuery may report another error first: a path no project holds, a value or a clause.
+sql: *a.b.c.T*
+sql: *myProject*
+sql: create temporary *options(*
+sql: *CONCAT(@*
+sql: *MATCH_RECOGNIZE*
+sql: *AS REPLICA OF *
+sql: *with connection *
+sql: *ADD COLUMN bar STRING,*
+sql: *a1 numeric(10, 5)*
+sql: create external *
++ Unknown option: * [at *]
+
+[configuration]
+BigQuery reads option names before a query body, a column type or an option value (dry runs,
+2026-11-08).
+despite: disallow_duplicate_options
++ Unknown option: * [at *]
+
+[configuration]
+BigQuery reports an EXPORT DATA without `uri` before its other options and its query (dry runs,
+2026-11-08).
++ Option 'uri' is missing or empty.
+
+[failing]
+BigQuery reports a lone temporary model, an invalid dataset or a property graph first.
+sql: create temp *
+sql: *a.b.`c.d`*
+sql: *graph *
++ training options cannot be empty
+
+[configuration]
+BigQuery reports a CREATE MODEL without options after it looks up its dataset and tables and before
+its clauses and names (dry runs, 2026-11-07 and 2026-11-08).
++ training options cannot be empty
+
+[configuration]
+BigQuery leaves these statement kinds out of SupportsStatementKind.
+despite: disallow_duplicate_options
++ Statement not supported: * [at *]
+
+[configuration]
+BigQuery cannot place a one-part connection name (dry run, 2026-09-17).
++ connection name "*" cannot be resolved: cannot determine project name or location.
+
+[configuration]
+BigQuery refuses these aggregate calls after it resolves them (dry runs, 2026-10-24).
++ WHERE clause is not supported inside Window function call
++ Function * has empty aggregate function list. This is not supported in multi-level aggregation.
++ Function * has both having expression and group by list. This is not supported in multi-level aggregation.
++ Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
++ Multi-level aggregation not supported in STRING_AGG with ORDER BY
++ Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE.
++ In multi-level aggregation, we only support at most two levels of aggregation and the input to the inner aggregate function call should only contain scalar expressions. Aggregate function * violates this requirement.
++ Unsupported having modifier in the aggregate function *.
++ WHERE clause not supported in ARRAY_AGG without IGNORE NULLS behavior
+- tree
+
+[configuration]
+BigQuery's differential privacy aggregates take no report_format (dry runs, 2026-10-21).
++ No matching signature for *`report_format`*
+
+[configuration]
+BigQuery has no differential privacy form of these aggregates (dry runs, 2026-10-21).
++ Function not found: `$differential_privacy_*
+
+[configuration]
+BigQuery has its own set of object types, where the corpus names one per case.
++ * is not a supported object type [at *]
++ * is not a supported nested object type [at *]
+
+[configuration]
+BigQuery lists two key types for `SELECT KEYS.NEW_KEYSET('invalid key type')` (dry run, 2026-10-24).
+~ 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', but => 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', 'FPE_FF1', but
+
+[configuration]
+GoogleSQL d48c569 reworded the error, and BigQuery has not (dry runs, 2026-11-07).
+~ in UNPIVOT IN clause is not allowed => in UNPIVOT IN clause are not allowed
+
+[configuration]
+BigQuery requires a base table of a materialized view.
++ *Materialized view query must reference at least one base table.*
+
+[configuration]
+BigQuery has no DDL pseudo-columns in CREATE TABLE AS SELECT.
+~ column=t1.x#1)\n+-cluster_by_list= => column=t1.x#1)\n+-pseudo_column_list=t1.[pseudo_column_int32#3, pseudo_column_kitchensink#4, pseudo_column_timestamp#5]\n+-cluster_by_list=
+~ column=t1.x#8)\n+-cluster_by_list= => column=t1.x#8)\n+-pseudo_column_list=t1.[pseudo_column_int32#9, pseudo_column_kitchensink#10, pseudo_column_timestamp#11]\n+-cluster_by_list=
+
+[configuration]
+BigQuery has no DDL pseudo-columns in CREATE TABLE AS SELECT.
++ Unrecognized name: pseudo_column_timestamp [at *]
+- CreateTableAsSelectStmt*
+
+[configuration]
+BigQuery reports the statement before it resolves names.
++ CREATE APPROX VIEW is not supported
++ CREATE TEMP EXTERNAL TABLE is not supported [at *]
++ CREATE TEMP PROCEDURE is not supported [at *]
+
+[configuration]
+BigQuery does not drop these objects (dry runs, 2026-09-17).
++ Unsupported target type * in DROP statement [at *]
+
+[configuration]
+BigQuery allows no templated argument in an aggregate function.
++ ANY TYPE arguments are not supported for aggregate functions
+
+[configuration]
+BigQuery samples a base table by SYSTEM percentages alone (dry runs and execution, 2026-10-24).
++ Unsupported sampling method * for TABLESAMPLE.
++ Units for SYSTEM sampling must be PERCENT.
+- tree
+
+[configuration]
+BigQuery allows recursion at the top level alone (dry runs and execution, 2026-10-24). It reports it
+before names resolve, where upstream fails inside the nested recursion (every query here, dry-run
+verbatim with its tables present, 2026-11-07).
++ WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+- tree
+- Table '*' must not be recursively referenced from inside an inner recursive query *
+- Recursive union subquery must contain a reference to the recursive input table *
+- Unrecognized name: *
+- Table not found: *
+- Unsupported WITH entry dependency cycle: *
+
+[configuration]
+BigQuery resolves neither shape of a recursive query (dry runs and execution, 2026-10-24).
++ Only UNION ALL is supported for WITH RECURSIVE.
++ WITH is not allowed inside WITH RECURSIVE.
+- tree
+
+[configuration]
+BigQuery reports it before names resolve and after it looks up tables (every pipe_with.test query
+here, dry-run verbatim with its tables present, 2026-11-07).
++ WITH RECURSIVE is not supported in pipe syntax.
+- QueryStmt*
+- Pipe WITH not supported *
+- RECURSIVE is not supported in the WITH clause *
+- Recursion depth modifier is not supported *
+- Unsupported WITH entry dependency cycle: *
+
+[configuration]
+BigQuery has the collations `und:ci` and `` (dry runs and execution, 2026-10-24).
++ Collation '*' in collate function is not supported.
++ Collation '*' is unsupported.
+- tree
+
+[configuration]
+BigQuery allows no type parameters in a cast from a typed operand (dry runs and execution,
+2026-10-24).
++ Parameterized types are not allowed in CAST expressions.
+- tree
+
+[configuration]
+BigQuery groups by a struct column and not by a struct constructor (dry runs and execution,
+2026-10-24).
++ Struct constructors are not supported within group by keys of type STRUCT.
+- tree
+
+[configuration]
+BigQuery runs SQL and JavaScript routines, and temporary ones in JavaScript alone.
++ Language "*" is unsupported
++ CREATE AGGREGATE FUNCTION with language * is not supported
++ Only 'js' or 'python' is supported as the 'language' for CREATE [TEMP] FUNCTION.
+
+[configuration]
+BigQuery checks the stored schema.
++ Illegal field name: field * has no name
++ Field * has maximum length *
+
+[configuration]
+A view with a privacy policy, which stands in for the sample catalog's anonymization tables, takes no
+other options.
++ Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: *
++ Differential Privacy Epsilon option must be a FLOAT64 literal.
+- tree
+
+[configuration]
+BigQuery checks the privacy options before it builds the clause.
++ Differential privacy option EPSILON must be set and non-NULL.
+- tree
+
+[configuration]
+Upstream allows the modifiers under CONTEXT_MODULE alone.
++ * with PUBLIC or PRIVATE modifiers is not supported [at *]
+
+[configuration]
+BigQuery has the two SELECT WITH modes the error names.
++ Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, AGGREGATION_THRESHOLD but got: * [at *]
+
+[configuration]
+BigQuery restricts the action lists of ALTER.
++ ALTER TABLE with constraint changes does not support IF EXISTS clause [at 1:1]
++ ALTER TABLE with schema changes does not support IF EXISTS clause [at 1:1]
++ ALTER * supports only one SET OPTIONS action
++ ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action
++ ALTER * does not support mixing * actions
+
+[configuration]
+BigQuery requires one of its five object types in GRANT and REVOKE.
++ object_type is required, but missing [at *]
+
+[failing]
+BigQuery answers `Set operations with private data are not supported.` first (dry runs, 2026-11-08).
+file: differential_privacy_set_operations_userid_consistency.test
+file: differential_privacy_set_operations_userid_presence.test
++ EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
++ INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+
+[configuration]
+BigQuery has the DISTINCT forms alone (dry runs, 2026-11-08).
++ EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
++ INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+
+[configuration]
+BigQuery raises upstream's rewrite errors, which the recording lists after the tree (dry runs over a
+GRAPH_EXPAND, 2026-11-07).
++ Measure type rewriter *
+- tree
+
+[configuration]
+BigQuery has three of the four path modes (dry run, 2026-08-14).
++ SIMPLE path mode not supported
+
+[configuration]
+BigQuery resolves no other form of these statements.
++ Unsupported INSERT statement mode.
++ Unsupported INSERT statement.
++ Unsupported DELETE statement.
++ Unsupported UPDATE statement.
++ TRUNCATE TABLE with WHERE clause is not supported. [at 1:1]
+
+[configuration]
+BigQuery enforces no keys.
++ Enforcement of primary keys is not supported
++ Enforcement of foreign keys is not supported yet
+
+[configuration]
+BigQuery casts no GEOGRAPHY to JSON (dry runs, 2026-10-24).
++ Invalid cast from *GEOGRAPHY* to JSON [at 1:13]
+- QueryStmt*
+
+[configuration]
+BigQuery validates CLUSTER BY and PARTITION BY after it resolves them.
++ Entries in the CLUSTER BY clause must be column names
++ CLUSTER BY columns may only have simple types, but column *
++ PARTITION BY expression must be *, a DATE column, *
++ Only a single PARTITION BY expression is supported but found *
+
+[configuration]
+BigQuery raises these for an element table once its tables and the elements before it resolve (dry
+runs of the 42 statements over copies of the catalog's tables, 2026-11-07).
+despite: enable_sample_annotation
++ Inlined edge definition is not supported [at *]
++ Dynamic label is not supported [at *]
++ Dynamic properties are not supported [at *]
+- CreatePropertyGraphStmt*
+- later error
+
+[configuration]
+BigQuery reports the clause before any rule over the whole graph (dry runs, 2026-11-07).
+despite: enable_sample_annotation
++ Dynamic label is not supported [at *]
+- If a dynamically labeled * table exists, any defined * table must also be dynamically labeled *
+- Cannot define more than one * table when using dynamic labels *

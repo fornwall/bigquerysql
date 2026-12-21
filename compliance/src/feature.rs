@@ -1,3 +1,5 @@
+use crate::corpus::format::split_position;
+
 #[derive(Debug)]
 pub struct FeatureInfo {
     pub feature: LanguageFeature,
@@ -14,25 +16,47 @@ pub struct FeatureInfo {
     pub names_bigquery_lacks: &'static [&'static str],
 }
 
-const NAME_HOLE: &str = "{name}";
-
-/// Whether `sentence` is the gate sentence `gate`, where `{name}` in `gate` stands for the one
-/// column name or ordinal upstream interpolates there.
-pub fn is_gate_sentence(gate: &str, sentence: &str) -> bool {
-    match gate.split_once(NAME_HOLE) {
-        None => gate == sentence,
-        Some((before, after)) => sentence
-            .strip_prefix(before)
-            .and_then(|rest| rest.strip_suffix(after))
-            .is_some_and(|name| !name.is_empty() && !name.contains(char::is_whitespace)),
-    }
+/// What the first `*` of `pattern` stands for in `text`, if `pattern` matches all of `text`:
+/// `*` matches any text, and case is ignored.
+pub fn wildcard<'a>(pattern: &str, text: &'a str) -> Option<&'a str> {
+    let Some((head, rest)) = pattern.split_once('*') else {
+        return text.eq_ignore_ascii_case(pattern).then_some("");
+    };
+    text.get(..head.len())?
+        .eq_ignore_ascii_case(head)
+        .then_some(())?;
+    let text = &text[head.len()..];
+    let ends = text.char_indices().map(|(at, _)| at).chain([text.len()]);
+    ends.filter(|end| wildcard(rest, &text[*end..]).is_some())
+        .map(|end| &text[..end])
+        .next()
 }
 
 impl FeatureInfo {
-    pub fn is_analyzer_gate_error(&self, sentence: &str) -> bool {
-        self.analyzer_gate_errors
+    /// Whether `error` is one that GoogleSQL raises only with this feature `on`, or off.
+    pub fn is_error_with(&self, on: bool, error: &str) -> bool {
+        let Some(message) = split_position(error).0.strip_prefix("ERROR: ") else {
+            return false;
+        };
+        let raised = if on {
+            self.analyzer_errors_it_raises
+        } else {
+            self.analyzer_gate_errors
+        };
+        let syntax_error = message.strip_prefix("Syntax error: ").unwrap_or(message);
+        raised
             .iter()
-            .any(|gate| is_gate_sentence(gate, sentence))
+            .any(|raised| wildcard(raised, message).is_some())
+            || on == self.enabled
+                && self
+                    .names_bigquery_lacks
+                    .iter()
+                    .any(|raised| wildcard(raised, message).is_some())
+            || !on
+                && self
+                    .gate_errors
+                    .iter()
+                    .any(|raised| syntax_error.starts_with(raised))
     }
 }
 
@@ -81,6 +105,7 @@ language_features! {
                only behind this feature (builtin_function_internal_3.cc:405, which also adds the \
                SUBSTRING alias at :224); options.proto:1265-1266 is a plain VERSION_1_3 feature, so the \
                annotations are silent",
+        analyzer_gate_errors: &["Function not found: LAST_DAY"],
     },
     AggregateFiltering => "AGGREGATE_FILTERING" {
         enabled: true,
@@ -568,6 +593,8 @@ language_features! {
             "Type not found: time",
             "Type not found: DATETIME",
             "Type not found: datetime",
+            "Function not found: *TIME*",
+            "Function not found: LAST_DAY",
         ],
     },
     CollationInExplicitCast => "COLLATION_IN_EXPLICIT_CAST" {
@@ -1452,6 +1479,7 @@ language_features! {
                TYPE_GEOGRAPHY's type_feature (simple_type.cc:211-212) is open; BigQuery \
                documents GEOGRAPHY as a GA data type with its own function family. \
                options.proto:393 is a bare declaration",
+        analyzer_gate_errors: &["Type not found: GEOGRAPHY"],
     },
     GeneralQuantifiedComparisons => "GENERAL_QUANTIFIED_COMPARISONS" {
         enabled: false,
@@ -1540,7 +1568,7 @@ language_features! {
                be used as an implicit grouping column of a PIVOT clause`",
         analyzer_gate_errors: &[
             "Grouping by expressions of type STRUCT is not allowed",
-            "Column {name} of type STRUCT cannot be used as an implicit grouping column of a PIVOT \
+            "Column * of type STRUCT cannot be used as an implicit grouping column of a PIVOT \
              clause",
         ],
     },
@@ -1656,6 +1684,7 @@ language_features! {
                to be followed by an INT64 expression or STRING literal at [1:17]`",
         analyzer_gate_errors: &[
             "Unexpected INTERVAL expression",
+            "Function not found: *_BUCKET*",
         ],
     },
     IsDistinct => "IS_DISTINCT" {
@@ -1772,6 +1801,7 @@ language_features! {
                dry runs against bigquerytest-503519 on 2026-11-07 accepted `SELECT\\n  JSON \"true\"`",
         analyzer_gate_errors: &[
             "JSON literals are not supported",
+            "Type not found: JSON",
         ],
     },
     JsonTypeComparison => "JSON_TYPE_COMPARISON" {
@@ -3004,6 +3034,7 @@ language_features! {
                is not one of them — it answers `Function not found: TIME_BUCKET; Did you mean \
                date_bucket?`, which is the feature\'s name and not a function\'s. \
                options.proto:643 is a bare declaration (2026-08-10)",
+        analyzer_gate_errors: &["Function not found: *_BUCKET*"],
     },
     TimestampNanos => "TIMESTAMP_NANOS" {
         enabled: false,
@@ -3397,35 +3428,18 @@ mod tests {
     }
 
     #[test]
-    fn a_name_hole_in_a_gate_sentence_stands_for_one_name_and_nothing_wider() {
-        let info = super::LanguageFeature::GroupByStruct.info();
-        let pivot = |name: &str, ty: &str| {
-            format!(
-                "Column {name} of type {ty} cannot be used as an implicit grouping column of a \
-                 PIVOT clause"
-            )
-        };
-        for (sentence, gate) in [
-            (pivot("x", "STRUCT"), true),
-            (pivot("1", "STRUCT"), true),
-            (pivot("x", "JSON"), false),
-            (pivot("", "STRUCT"), false),
-            (pivot("a b", "STRUCT"), false),
-            (format!("{} [at 7:1]", pivot("x", "STRUCT")), false),
-            (
-                "Grouping by expressions of type STRUCT is not allowed".to_string(),
-                true,
-            ),
-            (
-                "Grouping by expressions of type STRUCT is not allowed.".to_string(),
-                false,
-            ),
+    fn a_wildcard_pattern_matches_the_whole_text_and_yields_its_first_star() {
+        for (pattern, text, matched) in [
+            ("Type not found: x", "type NOT found: X", Some("")),
+            ("Type not found: x", "Type not found: xy", None),
+            ("found: *; Did*", "found: a; Did you", Some("a")),
+            ("*TIME*", "DATETIME_ADD", Some("DATE")),
+            ("a*a", "a", None),
         ] {
             assert_eq!(
-                info.is_analyzer_gate_error(&sentence),
-                gate,
-                "`{sentence}` against GROUP_BY_STRUCT's gate sentences: `{{name}}` matches one \
-                 column name or ordinal, and every other sentence matches only itself",
+                super::wildcard(pattern, text),
+                matched,
+                "{pattern} on {text}"
             );
         }
     }

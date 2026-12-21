@@ -135,3 +135,33 @@ CREATE SEARCH INDEX i ON KeyValue(ALL COLUMNS WITH COLUMN OPTIONS(Value OPTIONS(
   unsupported: ALL COLUMNS WITH COLUMN OPTIONS in CREATE SEARCH INDEX (GoogleSQL resolves the per-column options; BigQuery's response is not known)
 ALTER SEARCH INDEX i ON KeyValue ADD COLUMN c INT64
   unsupported: ADD COLUMN on ALTER SEARCH INDEX (BigQuery requires a BACKGROUND reservation for such an ALTER, so its response to this action is not known)
+
+# A plain CREATE INDEX is an error before its table, columns and clauses
+CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
+  CREATE INDEX is not supported at [1:1]
+CREATE UNIQUE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
+  CREATE INDEX is not supported at [1:1]
+CREATE OR REPLACE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
+  CREATE INDEX is not supported at [1:1]
+CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(missing + 1)
+  CREATE INDEX is not supported at [1:1]
+CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x) STORING(missing)
+  CREATE INDEX is not supported at [1:1]
+CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x) OPTIONS(unknown=missing)
+  CREATE INDEX is not supported at [1:1]
+CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(ALL COLUMNS)
+  CREATE INDEX is not supported at [1:1]
+CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x) PARTITION BY missing
+  CREATE INDEX is not supported at [1:1]
+CREATE INDEX IF NOT EXISTS sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
+  CREATE INDEX is not supported at [1:1]
+CREATE OR REPLACE INDEX IF NOT EXISTS sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
+  CREATE INDEX is not supported at [1:1]
+-- index position⏎  CREATE INDEX sq_completion_position20261024 ON sq_scratch.sq_completion_missing20261024(x)
+  CREATE INDEX is not supported at [2:3]
+CREATE INDEX sq_completion_syntax20261024 ON sq_scratch.sq_completion_missing20261024(x +)
+  Syntax error: Unexpected ")" at [1:90]
+CREATE INDEX sq_completion_syntax20261024 ON sq_scratch.sq_completion_missing20261024
+  Syntax error: Expected "(" but got end of statement at [1:86]
+CREATE INDEX sq_completion_syntax20261024 ON sq_scratch.sq_completion_missing20261024(x) OPTIONS(bad=)
+  Syntax error: Unexpected ")" at [1:102]

@@ -216,3 +216,23 @@ SELECT (1, CAST(NULL AS STRING)) AS s
   tree: MakeStruct(Literal(Int64(1)) [INT64], Literal(Null, has_explicit_type) [STRING]) [STRUCT<INT64, STRING>]
 SELECT (CAST(NULL AS INT64), CAST(NULL AS STRING)) AS s
   tree: Literal(Struct([Null, Null]), has_explicit_type) [STRUCT<INT64, STRING>]
+
+# A braced constructor is an error at its start
+SELECT UPDATE(STRUCT(1 AS x)){x: 2}
+  Braced constructors are not supported at [1:8]
+SELECT {x: 1}
+  Braced constructors are not supported at [1:8]
+SELECT STRUCT {x: 1}
+  Braced constructors are not supported at [1:8]
+SELECT STRUCT<m MAP<STRING, INT64>> {m: NULL}
+  Braced constructors are not supported at [1:8]
+SELECT NEW UnknownProto {x: 1}
+  Braced constructors are not supported at [1:8]
+SELECT STRUCT {x: missing}
+  Braced constructors are not supported at [1:8]
+SELECT 1 + STRUCT {x: 1}.x
+  Braced constructors are not supported at [1:12]
+SELECT⏎  STRUCT {x: 1}
+  Braced constructors are not supported at [2:3]
+SELECT missing, STRUCT {x: 1}
+  Unrecognized name: missing at [1:8]
