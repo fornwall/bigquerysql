@@ -338,7 +338,7 @@ impl Parser<'_> {
                 p.bump();
                 let value = p.parse_expr(0)?;
                 Ok(PipeSetItem {
-                    span: name.span.to(value.span()),
+                    span: name.span.to(value.span_with_parentheses()),
                     name,
                     value,
                 })

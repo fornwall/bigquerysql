@@ -1,5 +1,4 @@
 use crate::analyzer::expr::name::implicit_field_name;
-use crate::analyzer::expr::{written_span, written_spans};
 use crate::analyzer::types::{
     Arg, CoercionMode, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
     resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
@@ -27,7 +26,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let base = self.resolve_expr(array, scope)?;
-        self.resolve_array_element(base, position, bracket_loc, span, scope)
+        self.resolve_array_element(base, position.unparenthesized(), bracket_loc, span, scope)
     }
 
     pub(super) fn resolve_field_access_expr(
@@ -57,7 +56,7 @@ impl Analyzer<'_> {
             let e = self.resolve_expr(ast_e, scope)?;
             if matches!(e.ty(), Type::Array(_)) {
                 return Err(Error::type_mismatch(
-                    Some(written_span(ast_e)),
+                    Some(ast_e.span()),
                     format!(
                         "Cannot construct array with element type {} because nested arrays are not supported",
                         e.ty().short_type_name()
@@ -101,7 +100,7 @@ impl Analyzer<'_> {
                     e,
                     &element_ty,
                     CoercionMode::ImplicitCoercion,
-                    Some(written_span(ast_e)),
+                    Some(ast_e.span()),
                     AnalysisKind::TypeMismatch,
                     &|target, found| {
                         format!("Array element type {found} does not coerce to {target}")
@@ -111,7 +110,7 @@ impl Analyzer<'_> {
                     e,
                     &element_ty,
                     self.fold_env(),
-                    Some(written_span(ast_e)),
+                    Some(ast_e.span()),
                 )?,
             };
             args.push(coerced);
@@ -224,7 +223,7 @@ impl Analyzer<'_> {
                     if !e.ty().equals(target) {
                         if !implicitly_coerces_to(&e, target)? {
                             return Err(Error::type_mismatch(
-                                Some(written_span(arg.expr)),
+                                Some(arg.expr.span()),
                                 format!(
                                     "Struct field {} has type {} which does not coerce to {}",
                                     i + 1,
@@ -237,7 +236,7 @@ impl Analyzer<'_> {
                             e,
                             target,
                             self.fold_env(),
-                            Some(written_span(arg.expr)),
+                            Some(arg.expr.span()),
                         )?;
                     }
                     if let r::Expr::Literal {
@@ -292,7 +291,7 @@ impl Analyzer<'_> {
             }),
             None => {
                 self.struct_field_spans
-                    .insert(span.start, written_spans(args.iter().map(|arg| arg.expr)));
+                    .insert(span.start, args.iter().map(|arg| arg.expr.span()).collect());
                 Ok(r::Expr::MakeStruct { fields: exprs, ty })
             }
         }
@@ -450,7 +449,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let position_span = arg.unparenthesized().span();
+        let position_span = arg.span();
         self.resolve_operator(
             BuiltinFunction::InternalSubscript,
             vec![base, pos],

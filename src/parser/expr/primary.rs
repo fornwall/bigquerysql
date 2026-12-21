@@ -45,7 +45,7 @@ impl Parser<'_> {
         if !matches!(op, UnaryOp::Not) {
             self.reject_unparenthesized_not(&operand)?;
         }
-        let span = start.to(operand.span());
+        let span = start.to(operand.span_with_parentheses());
         Ok(Expr::Unary {
             op,
             operand: Spine::new(operand),
@@ -56,7 +56,7 @@ impl Parser<'_> {
     pub(in crate::parser) fn parse_unpack_expression(&mut self) -> Result<Expr> {
         let start = self.bump();
         let unpack = |operand: Expr| Expr::Unpack {
-            span: start.to(operand.span()),
+            span: start.to(operand.span_with_parentheses()),
             operand: Box::new(operand),
         };
         if self.at_column_list_spec() {
@@ -126,7 +126,7 @@ impl Parser<'_> {
                         if self.at_chained_call(&expr)? {
                             expr = self.finish_call(path, Some(expr))?;
                         } else {
-                            let span = expr.span().to(close);
+                            let span = expr.span_with_parentheses().to(close);
                             expr = Expr::DotGeneralizedField {
                                 expr: Spine::new(expr),
                                 path,
@@ -158,7 +158,7 @@ impl Parser<'_> {
                     let bracket_loc = self.bump();
                     let position = self.parse_expr(0)?;
                     let rbracket = self.expect(TokenKind::RBracket)?;
-                    let span = expr.span().to(rbracket);
+                    let span = expr.span_with_parentheses().to(rbracket);
                     expr = Expr::ArrayElement {
                         array: Spine::new(expr),
                         position: Box::new(position),
@@ -182,7 +182,7 @@ impl Parser<'_> {
             return Err(self.error(operator, "?:: must be separated by whitespace or comments"));
         }
         Ok(Expr::CastOperator {
-            span: operand.span().to(type_name.span),
+            span: operand.span_with_parentheses().to(type_name.span),
             operand: Spine::new(operand),
             type_name: Box::new(type_name),
             is_safe,
@@ -193,7 +193,7 @@ impl Parser<'_> {
         if self.at_chained_call(&base)? {
             return self.finish_call(path_of(name), Some(base));
         }
-        let span = base.span().to(name.span);
+        let span = base.span_with_parentheses().to(name.span);
         Ok(Expr::DotIdentifier {
             expr: Spine::new(base),
             name,
@@ -562,7 +562,10 @@ impl Parser<'_> {
         let start = self.bump();
         let format = self.parse_expr(0)?;
         let time_zone = self.parse_optional_at_time_zone()?;
-        let end = time_zone.as_ref().map_or_else(|| format.span(), Expr::span);
+        let end = time_zone.as_ref().map_or_else(
+            || format.span_with_parentheses(),
+            Expr::span_with_parentheses,
+        );
         Ok(FormatClause {
             format,
             time_zone,

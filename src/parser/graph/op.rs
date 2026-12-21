@@ -114,7 +114,7 @@ impl Parser<'_> {
         self.expect(TokenKind::Eq)?;
         let value = self.parse_expr(0)?;
         Ok(GqlLetVariableDefinition {
-            span: name.span.to(value.span()),
+            span: name.span.to(value.span_with_parentheses()),
             name,
             value,
         })
@@ -127,7 +127,7 @@ impl Parser<'_> {
         } else {
             let expr = self.parse_expr(0)?;
             WhereClause {
-                span: start.to(expr.span()),
+                span: start.to(expr.span_with_parentheses()),
                 expr,
             }
         };
@@ -140,7 +140,7 @@ impl Parser<'_> {
     fn parse_graph_page_clause<T>(&mut self, build: fn(Expr, Span) -> T) -> Result<T> {
         let start = self.bump();
         let value = self.parse_possibly_cast_int_literal_or_parameter()?;
-        let span = start.to(value.span());
+        let span = start.to(value.span_with_parentheses());
         Ok(build(value, span))
     }
 
@@ -168,7 +168,9 @@ impl Parser<'_> {
         self.expect(kw::IN)?;
         let expr = self.parse_expr(0)?;
         let with_offset = self.parse_with_offset_of(WithOffsetSite::GraphFor)?;
-        let span = start.to(expr.span()).to_end_of(&with_offset);
+        let span = start
+            .to(expr.span_with_parentheses())
+            .to_end_of(&with_offset);
         Ok(GqlFor {
             name,
             expr,
@@ -278,7 +280,7 @@ impl Parser<'_> {
         }
         let expr = self.parse_expr(0)?;
         let alias = self.parse_optional_alias_with_required_as()?;
-        let span = expr.span().to_end_of(&alias);
+        let span = expr.span_with_parentheses().to_end_of(&alias);
         Ok(SelectColumn::Expr {
             expr,
             alias,

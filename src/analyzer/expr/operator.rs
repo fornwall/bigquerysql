@@ -1,5 +1,4 @@
 use super::cast::cast_operators_are_not_supported;
-use super::written_span;
 use crate::analyzer::functions;
 use crate::analyzer::types::{CoercionMode, coerce_null, explicit_lit, is_untyped_null};
 use crate::analyzer::{Analyzer, Scope};
@@ -35,7 +34,7 @@ impl Analyzer<'_> {
             return Ok(literal);
         }
         let inner = self.resolve_expr(operand, scope)?;
-        self.resolve_unary(op, inner, written_span(operand), span)
+        self.resolve_unary(op, inner, operand.span(), span)
     }
 
     fn resolve_unary(
@@ -113,8 +112,8 @@ impl Analyzer<'_> {
         let lhs = self.resolve_expr(left, scope)?;
         let rhs = self.resolve_expr(right, scope)?;
         let spans = OperandSpans {
-            left: written_span(left),
-            right: written_span(right),
+            left: left.span(),
+            right: right.span(),
         };
         self.resolve_binary(op, lhs, rhs, spans, span)
     }
@@ -134,7 +133,9 @@ impl Analyzer<'_> {
             .into_iter()
             .map(|o| coerce_null(o, &Type::Bool, env))
             .collect();
-        let span = operands[0].span().to(operands[operands.len() - 1].span());
+        let span = operands[0]
+            .span_with_parentheses()
+            .to(operands[operands.len() - 1].span_with_parentheses());
         let name = if matches!(op, ast::BinaryOp::And) {
             BuiltinFunction::InternalAnd
         } else {
@@ -143,7 +144,7 @@ impl Analyzer<'_> {
         self.resolve_operator(
             name,
             resolved,
-            &|index| operands.get(index).map(written_span),
+            &|index| operands.get(index).map(ast::Expr::span),
             span,
         )
     }
@@ -168,8 +169,8 @@ impl Analyzer<'_> {
             BuiltinFunction::InternalBitwiseRightShift
         };
         let spans = OperandSpans {
-            left: written_span(left),
-            right: written_span(right),
+            left: left.span(),
+            right: right.span(),
         };
         self.resolve_operator(
             name,
@@ -289,12 +290,14 @@ impl Analyzer<'_> {
             .iter()
             .map(|o| self.resolve_expr(o, scope))
             .collect::<Result<_>>()?;
-        let null_operands =
-            reject_null_operands("||", resolved.iter().zip(operands.iter().map(written_span)));
+        let null_operands = reject_null_operands(
+            "||",
+            resolved.iter().zip(operands.iter().map(ast::Expr::span)),
+        );
         let mut call = self.resolve_operator(
             BuiltinFunction::InternalConcatOp,
             resolved,
-            &|index| operands.get(index).map(written_span),
+            &|index| operands.get(index).map(ast::Expr::span),
             span,
         )?;
         null_operands?;

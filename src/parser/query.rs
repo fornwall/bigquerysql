@@ -412,7 +412,7 @@ impl Parser<'_> {
         }
         let value = self.parse_int_literal_or_parameter(IntLiteralContext::Plain)?;
         Ok(IntOrUnbounded {
-            span: value.span(),
+            span: value.span_with_parentheses(),
             value: Some(value),
         })
     }
@@ -429,7 +429,7 @@ impl Parser<'_> {
         } else {
             let expr = self.parse_expr(0)?;
             Limit {
-                span: start.to(expr.span()),
+                span: start.to(expr.span_with_parentheses()),
                 expr: Some(expr),
                 all: None,
             }
@@ -437,7 +437,9 @@ impl Parser<'_> {
 
         let offset = self.parse_after_keyword(kw::OFFSET, |p| p.parse_expr(0))?;
 
-        let span = start.to(limit.span).to_opt(offset.as_ref().map(Expr::span));
+        let span = start
+            .to(limit.span)
+            .to_opt(offset.as_ref().map(Expr::span_with_parentheses));
         Ok(LimitOffset {
             limit,
             offset,
@@ -480,7 +482,7 @@ impl Parser<'_> {
         kind: OrderingItemKind,
     ) -> Result<OrderingExpression> {
         let expr = self.parse_expr(0)?;
-        let expr_span = expr.span();
+        let expr_span = expr.span_with_parentheses();
         let mut end = expr_span;
 
         let collate = self.parse_collate_clause()?;

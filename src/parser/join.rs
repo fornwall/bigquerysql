@@ -247,7 +247,7 @@ impl Parser<'_> {
         if let Some(start) = self.eat_span(kw::ON) {
             let expr = self.parse_expr(0)?;
             return Ok(Some(JoinCondition::On {
-                span: start.to(expr.span()),
+                span: start.to(expr.span_with_parentheses()),
                 expr,
             }));
         }

@@ -155,11 +155,11 @@ impl Parser<'_> {
     pub(super) fn parse_assert_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
         let expr = self.parse_expr(0)?;
-        let mut end = expr.span();
+        let mut end = expr.span_with_parentheses();
 
         let description = if self.eat(kw::AS) {
             let description = self.expect_string_literal()?;
-            end = description.span();
+            end = description.span_with_parentheses();
             Some(description)
         } else {
             None
@@ -193,7 +193,7 @@ impl Parser<'_> {
         let start = self.bump();
         self.expect(kw::IMMEDIATE)?;
         let sql = self.parse_expr(0)?;
-        let mut end = sql.span();
+        let mut end = sql.span_with_parentheses();
 
         let into_clause = if let Some(into_start) = self.eat_span(kw::INTO) {
             let first = self.parse_identifier()?;
@@ -235,7 +235,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        let span = expr.span().to_end_of(&alias);
+        let span = expr.span_with_parentheses().to_end_of(&alias);
         Ok(ExecuteUsingArgument { expr, alias, span })
     }
 }

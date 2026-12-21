@@ -131,7 +131,7 @@ impl Analyzer<'_> {
         let mut keys = Vec::with_capacity(order_by.items.len());
         for item in &order_by.items {
             let expr = self.resolve_ordering_expr(&item.expr, &ob_scope)?;
-            keys.push(classify_sort_key(expr, item.expr.span(), ordinals)?);
+            keys.push(classify_sort_key(expr, item.span, ordinals)?);
         }
         Ok(keys)
     }
@@ -156,7 +156,7 @@ impl Analyzer<'_> {
                         .filter(|i| *i < select_columns.len());
                     let Some(index) = index else {
                         return Err(Error::invalid_clause_argument(
-                            Some(item.expr.span()),
+                            Some(item.span),
                             format!("ORDER BY is out of SELECT column number range: {n}"),
                         ));
                     };
@@ -182,7 +182,7 @@ impl Analyzer<'_> {
                 }
             };
             reject_order_by_collate(item)?;
-            types::reject_unorderable_order_by(&column.ty, item.expr.span())?;
+            types::reject_unorderable_order_by(&column.ty, item.span)?;
             plan.items.push(order_by_item(
                 r::KeyColumnRef::local(column),
                 item.direction,

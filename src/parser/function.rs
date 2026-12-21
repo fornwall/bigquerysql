@@ -331,7 +331,7 @@ impl Parser<'_> {
             && name.is_none()
         {
             return Err(self.error(
-                default_start.to(default.span()),
+                default_start.to(default.span_with_parentheses()),
                 "Default expression is only allowed for named parameters",
             ));
         }

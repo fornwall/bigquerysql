@@ -315,7 +315,7 @@ impl Parser<'_> {
             let Some(bound) = lower.bound.filter(|_| self.at(TokenKind::RBrace)) else {
                 return Err(self.expected_one_of(&[","]));
             };
-            let span = bound.span();
+            let span = bound.span_with_parentheses();
             self.bump();
             return Ok(Quantifier {
                 kind: QuantifierKind::Fixed(bound),
@@ -341,7 +341,7 @@ impl Parser<'_> {
         }
         let bound = self.parse_int_literal_or_parameter(IntLiteralContext::Plain)?;
         Ok(QuantifierBound {
-            span: bound.span(),
+            span: bound.span_with_parentheses(),
             bound: Some(bound),
         })
     }

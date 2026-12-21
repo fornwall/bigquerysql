@@ -52,7 +52,7 @@ impl Analyzer<'_> {
                 slot,
                 expected.and_then(|argument| argument.name.as_deref()),
             )?;
-            resolution.span = Some(argument.span);
+            resolution.span = Some(argument_span(argument));
             if at == 0 && builtin == Some(r::BuiltinTableValuedFunction::ExternalQuery) {
                 builtins::check_connection_argument(argument, &resolution.argument)?;
             }

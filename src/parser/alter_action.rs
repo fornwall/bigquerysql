@@ -63,7 +63,7 @@ impl Parser<'_> {
         if self.eat(kw::AS) {
             let body = self.parse_generic_entity_body()?;
             return Ok(AlterAction::SetAs {
-                span: start.to(body.span()),
+                span: start.to(body.span_with_parentheses()),
                 body,
             });
         }

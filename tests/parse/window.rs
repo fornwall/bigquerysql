@@ -19,7 +19,7 @@ fn window_frame_bounds_retain_their_boundary_offset_and_span() {
         (
             "(1 + 2) FOLLOWING",
             BoundaryType::OffsetFollowing,
-            Some("(1 + 2)"),
+            Some("1 + 2"),
         ),
     ] {
         for prefix in ["ROWS ", "RANGE BETWEEN CURRENT ROW AND "] {

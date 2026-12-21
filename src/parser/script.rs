@@ -219,7 +219,7 @@ impl Parser<'_> {
         };
 
         let end = match (&default, &ty) {
-            (Some(expr), _) => expr.span(),
+            (Some(expr), _) => expr.span_with_parentheses(),
             (None, Some(ty)) => ty.span,
             (None, None) => unreachable!("one of the two arms always parsed something"),
         };
@@ -271,7 +271,7 @@ impl Parser<'_> {
         self.expect(kw::MESSAGE)?;
         self.expect(TokenKind::Eq)?;
         let message = self.parse_expr(0)?;
-        let span = start.to(message.span());
+        let span = start.to(message.span_with_parentheses());
         Ok(RaiseStatement {
             message: Some(message),
             span,

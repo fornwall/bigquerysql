@@ -364,7 +364,7 @@ impl Parser<'_> {
         let alias = self.parse_optional_alias_with_required_as()?;
         let options = self.parse_optional_options_list()?;
         Ok(GraphDerivedProperty {
-            span: expr.span().to(self.prev_span()),
+            span: expr.span_with_parentheses().to(self.prev_span()),
             expr,
             alias,
             options,
@@ -398,7 +398,7 @@ impl Parser<'_> {
                 ));
             }
             let (expr, _) = self.parse_expr_in_parens()?;
-            let span = expr.span();
+            let span = expr.span_with_parentheses();
             if is_label {
                 dynamic_label = Some(GraphDynamicLabel { expr, span });
             } else {

@@ -748,6 +748,16 @@ impl Dump for Expr {
 }
 
 impl Expr {
+    /// The expression's byte range in the original SQL, without any parentheses around it,
+    /// which is where BigQuery reports an error in it.
+    pub fn span(&self) -> Span {
+        self.unparenthesized().span_with_parentheses()
+    }
+
+    pub(crate) fn span_with_parentheses(&self) -> Span {
+        super::visit::NodeSpan::node_span(self)
+    }
+
     /// The expression inside any enclosing parentheses.
     pub fn unparenthesized(&self) -> &Expr {
         let mut e = self;

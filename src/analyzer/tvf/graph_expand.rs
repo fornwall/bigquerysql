@@ -40,7 +40,7 @@ impl Analyzer<'_> {
                 at,
                 None,
             )?;
-            resolution.span = Some(argument.span);
+            resolution.span = Some(argument_span(argument));
             if at == 0
                 && let Some(reference) = resolution.argument.as_expr()
             {

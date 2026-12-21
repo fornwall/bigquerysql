@@ -154,7 +154,7 @@ pub fn dataset_id_is_valid(text: &str) -> bool {
 
 /// An error about an assignment, at its variable or its value.
 fn assignment_error(at: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
-    Error::invalid_clause(Some(at.unparenthesized().span()), message).with_source(sql)
+    Error::invalid_clause(Some(at.span()), message).with_source(sql)
 }
 
 /// The error for assigning the invalid dataset ID `text` to `@@dataset_id`, at the

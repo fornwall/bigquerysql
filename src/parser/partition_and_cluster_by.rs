@@ -45,7 +45,7 @@ impl Parser<'_> {
     fn parse_by_expression_list(&mut self, start: Span) -> Result<(Vec<Expr>, Span)> {
         self.expect(kw::BY)?;
         let exprs = self.comma_separated(|p| p.parse_expr(0))?;
-        let span = start.to(list_span(&exprs, Expr::span));
+        let span = start.to(list_span(&exprs, Expr::span_with_parentheses));
         Ok((exprs, span))
     }
 }

@@ -28,7 +28,7 @@ impl SelectionList {
 
 pub(super) fn aliased_select_column(expr: Expr, as_span: Span, name: Identifier) -> SelectColumn {
     SelectColumn::Expr {
-        span: expr.span().to(name.span),
+        span: expr.span_with_parentheses().to(name.span),
         alias: Some(alias_after_as(as_span, name)),
         expr,
         order: None,
@@ -43,7 +43,7 @@ impl Parser<'_> {
     ) -> Result<T> {
         let start = self.expect(word)?;
         let expr = self.parse_expr(0)?;
-        let span = start.to(expr.span());
+        let span = start.to(expr.span_with_parentheses());
         Ok(build(expr, span))
     }
 
@@ -191,7 +191,7 @@ impl Parser<'_> {
         if self.at_dot_star() {
             self.bump();
             let star = self.bump();
-            let star_end = expr.span().to(star);
+            let star_end = expr.span_with_parentheses().to(star);
             if self.at_star_modifier() {
                 let modifiers = self.parse_star_modifiers()?;
                 return Ok(SelectColumn::DotStarWithModifiers {
@@ -215,7 +215,10 @@ impl Parser<'_> {
             None
         };
         Ok(SelectColumn::Expr {
-            span: expr.span().to_end_of(&alias).to_end_of(&order),
+            span: expr
+                .span_with_parentheses()
+                .to_end_of(&alias)
+                .to_end_of(&order),
             expr,
             alias,
             order,
@@ -265,7 +268,7 @@ impl Parser<'_> {
         self.expect(kw::AS)?;
         let name = self.parse_identifier()?;
         Ok(StarReplaceItem {
-            span: expr.span().to(name.span),
+            span: expr.span_with_parentheses().to(name.span),
             expr,
             name,
         })

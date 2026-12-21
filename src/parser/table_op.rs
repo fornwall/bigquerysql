@@ -91,7 +91,7 @@ impl Parser<'_> {
 
     fn parse_sample_size(&mut self) -> Result<SampleSize> {
         let value = self.parse_sample_value(true)?;
-        let start = value.span();
+        let start = value.span_with_parentheses();
 
         let (unit, mut end) = if self.at(kw::ROWS) {
             (SampleUnit::Rows, self.bump())
@@ -190,7 +190,7 @@ impl Parser<'_> {
             ));
         }
         Ok(Some(ForVersionClause {
-            span: start.to(expr.span()),
+            span: start.to(expr.span_with_parentheses()),
             expr,
         }))
     }
@@ -308,7 +308,7 @@ impl Parser<'_> {
         if self.at(TokenKind::LParen) {
             let open = self.bump();
             let columns = self.comma_separated(Self::parse_unpivot_column)?;
-            let span = list_span(&columns, Expr::span);
+            let span = list_span(&columns, Expr::span_with_parentheses);
             let close = self.expect(TokenKind::RParen)?;
             Ok((UnpivotColumnList { columns, span }, open.to(close)))
         } else {
@@ -334,7 +334,7 @@ impl Parser<'_> {
     fn parse_unpivot_in_item(&mut self) -> Result<UnpivotInItem> {
         if self.at(TokenKind::DoubleStar) {
             let unpack = self.parse_unpack_expression()?;
-            let span = unpack.span();
+            let span = unpack.span_with_parentheses();
             return Ok(UnpivotInItem {
                 columns: UnpivotColumnList {
                     columns: vec![unpack],
@@ -353,7 +353,7 @@ impl Parser<'_> {
         );
         let label = if as_span.is_some() || at_literal {
             let value = self.parse_unpivot_label_value()?;
-            let span = value.span();
+            let span = value.span_with_parentheses();
             let span = as_span.map_or(span, |a| a.to(span));
             Some(UnpivotInItemLabel { value, span })
         } else {

@@ -91,7 +91,7 @@ impl Parser<'_> {
             None => {
                 let offset = self.parse_expr(0)?;
                 (
-                    offset.span(),
+                    offset.span_with_parentheses(),
                     Some(offset),
                     BoundaryType::OffsetPreceding,
                     BoundaryType::OffsetFollowing,

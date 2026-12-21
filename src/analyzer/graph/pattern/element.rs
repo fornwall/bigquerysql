@@ -246,7 +246,7 @@ impl Analyzer<'_> {
             }));
             let value =
                 self.resolve_expr_in_clause("Property value expr", &property.value, &scope)?;
-            let value_span = property.value.unparenthesized().span();
+            let value_span = property.value.span();
             equalities.push(self.resolve_operator(
                 BuiltinFunction::InternalEqual,
                 vec![access, value],

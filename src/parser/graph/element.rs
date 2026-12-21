@@ -213,7 +213,7 @@ impl Parser<'_> {
             p.expect(TokenKind::Colon)?;
             let value = p.parse_expr(0)?;
             Ok(GraphPropertyNameAndValue {
-                span: name.span.to(value.span()),
+                span: name.span.to(value.span_with_parentheses()),
                 name,
                 value,
             })

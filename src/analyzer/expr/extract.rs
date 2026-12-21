@@ -74,7 +74,7 @@ impl Analyzer<'_> {
             ));
         }
 
-        let source_span = super::written_span(source);
+        let source_span = source.span();
         let call = self.resolve_operator(
             form.builtin(),
             args,
@@ -186,7 +186,7 @@ fn check_extract_post_resolution(
 }
 
 pub(super) fn resolve_date_part_argument(part: &ast::Expr) -> Result<DateTimestampPart> {
-    let (name, weekday) = match part {
+    let (name, weekday) = match part.unparenthesized() {
         ast::Expr::Path(path) => {
             if path.names.len() != 1 {
                 return Err(invalid_date_part_name(false, &path.to_sql(), path.span));
@@ -214,7 +214,7 @@ pub(super) fn resolve_date_part_argument(part: &ast::Expr) -> Result<DateTimesta
                     ),
                 ));
             }
-            let ast::Expr::Path(arg_path) = &args[0] else {
+            let ast::Expr::Path(arg_path) = args[0].unparenthesized() else {
                 return Err(Error::invalid_clause_argument(
                     Some(args[0].span()),
                     format!(

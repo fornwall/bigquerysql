@@ -209,7 +209,7 @@ impl Parser<'_> {
         let until_start = self.expect(kw::UNTIL)?;
         let condition = self.parse_expr(0)?;
         let until = UntilClause {
-            span: until_start.to(condition.span()),
+            span: until_start.to(condition.span_with_parentheses()),
             condition,
         };
 

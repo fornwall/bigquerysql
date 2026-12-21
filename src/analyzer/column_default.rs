@@ -35,7 +35,7 @@ impl Analyzer<'_> {
         column_type: Option<&Type>,
         scope: &Scope,
     ) -> Result<r::ColumnDefaultValue> {
-        let written = expr.unparenthesized().span();
+        let written = expr.span();
         let resolved = self.enclosed(
             |enclosure| enclosure.parameterless_body = Some(ParameterlessBody::ColumnDefault),
             |analyzer| analyzer.resolve_expr_in_clause(CLAUSE, expr, scope),

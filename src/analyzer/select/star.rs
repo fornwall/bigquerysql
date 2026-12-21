@@ -246,7 +246,7 @@ impl Analyzer<'_> {
             let name: Arc<str> = item.name.name.as_str().into();
             let context = ExprContext {
                 top_level_alias: Some(Arc::clone(&name)),
-                top_level_expr: Some(item.expr.unparenthesized().span()),
+                top_level_expr: Some(item.expr.span()),
                 ..kind.expr_context()
             };
             let resolved = self.in_context(context, |a| a.resolve_expr(&item.expr, scope))?;

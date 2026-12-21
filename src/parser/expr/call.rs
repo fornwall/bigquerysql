@@ -82,7 +82,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn finish_call(&mut self, path: PathExpression, base: Option<Expr>) -> Result<Expr> {
-        let start = base.as_ref().map_or(path.span, Expr::span);
+        let start = base.as_ref().map_or(path.span, Expr::span_with_parentheses);
         let call_args = self.parse_call_args()?;
         self.finish_whole_call(start, path, base, call_args)
     }
@@ -119,7 +119,7 @@ impl Parser<'_> {
         }
         let window = self.parse_over_clause()?;
         Ok(Expr::AnalyticFunctionCall {
-            span: call.span().to(window.span),
+            span: call.span_with_parentheses().to(window.span),
             function: Box::new(call),
             window: Box::new(window),
         })
@@ -205,7 +205,7 @@ impl Parser<'_> {
         let expr = self.parse_expr(0)?;
         Ok(HavingModifier {
             kind,
-            span: start.to(expr.span()),
+            span: start.to(expr.span_with_parentheses()),
             expr,
         })
     }
@@ -219,7 +219,7 @@ impl Parser<'_> {
         }
         let high = self.parse_expr(0)?;
         Ok(ClampedBetweenModifier {
-            span: start.to(high.span()),
+            span: start.to(high.span_with_parentheses()),
             low,
             high,
         })
@@ -260,7 +260,7 @@ impl Parser<'_> {
             return Ok(expr);
         };
         Ok(Expr::ExpressionWithAlias {
-            span: expr.span().to(alias.span),
+            span: expr.span_with_parentheses().to(alias.span),
             expr: Box::new(expr),
             alias,
         })
@@ -282,7 +282,7 @@ impl Parser<'_> {
         } else {
             self.parse_argument_value()?
         };
-        let span = name.span.to(value.span());
+        let span = name.span.to(value.span_with_parentheses());
         Ok(Expr::NamedArgument {
             name,
             value: Box::new(value),
@@ -313,7 +313,10 @@ impl Parser<'_> {
                 expr.unparenthesized(),
                 Expr::Path { .. } | Expr::StructConstructorWithParens { .. }
             ) {
-                return Err(self.error(expr.span(), "Expecting lambda argument list"));
+                return Err(self.error(
+                    expr.span_with_parentheses(),
+                    "Expecting lambda argument list",
+                ));
             }
             return self.finish_lambda(expr);
         }
@@ -326,7 +329,9 @@ impl Parser<'_> {
         }
         let body = self.parse_expr(0)?;
         Ok(Expr::Lambda {
-            span: params.span().to(body.span()),
+            span: params
+                .span_with_parentheses()
+                .to(body.span_with_parentheses()),
             params: Box::new(params),
             body: Box::new(body),
         })
@@ -362,7 +367,9 @@ impl Parser<'_> {
             p.expect(kw::AS)?;
             let path = p.parse_replace_fields_target()?;
             Ok(ReplaceFieldsArg {
-                span: value.span().to(path.span()),
+                span: value
+                    .span_with_parentheses()
+                    .to(path.span_with_parentheses()),
                 expr: value,
                 path,
             })

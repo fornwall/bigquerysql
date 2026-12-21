@@ -98,7 +98,9 @@ impl InfixOperator {
 
 fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
     Expr::Binary {
-        span: left.span().to(right.span()),
+        span: left
+            .span_with_parentheses()
+            .to(right.span_with_parentheses()),
         op,
         left: Spine::new(left),
         right: Box::new(right),
@@ -108,7 +110,9 @@ fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
 fn binary_at(op: BinaryOp, left: Expr, right: Expr, op_loc: Span) -> Expr {
     if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
         Expr::BitwiseShift {
-            span: left.span().to(right.span()),
+            span: left
+                .span_with_parentheses()
+                .to(right.span_with_parentheses()),
             op,
             left: Spine::new(left),
             right: Box::new(right),
@@ -120,7 +124,9 @@ fn binary_at(op: BinaryOp, left: Expr, right: Expr, op_loc: Span) -> Expr {
 }
 
 fn extend_chain(mut left: Expr, right: Expr, chain: OpenChain, previous: OpenChain) -> Expr {
-    let span = left.span().to(right.span());
+    let span = left
+        .span_with_parentheses()
+        .to(right.span_with_parentheses());
     if previous == chain {
         let ((
             Expr::Concat {
@@ -323,7 +329,7 @@ impl Parser<'_> {
                 ..
             }
         ) {
-            return Err(self.error(expr.span(), "Unexpected keyword NOT"));
+            return Err(self.error(expr.span_with_parentheses(), "Unexpected keyword NOT"));
         }
         Ok(())
     }

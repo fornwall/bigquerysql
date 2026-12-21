@@ -45,7 +45,7 @@ impl Parser<'_> {
             Expr::Path(self.parse_path_expression()?)
         };
         Ok(ConnectionClause {
-            span: connection_kw.to(name.span()),
+            span: connection_kw.to(name.span_with_parentheses()),
             value: ConnectionClauseValue::Name(name),
         })
     }
@@ -61,7 +61,7 @@ impl Parser<'_> {
             p.expect(TokenKind::Eq)?;
             let value = p.parse_expr(0)?;
             Ok(ConnectionKeyValuePair {
-                span: key.span.to(value.span()),
+                span: key.span.to(value.span_with_parentheses()),
                 key,
                 value,
             })

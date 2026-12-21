@@ -514,7 +514,7 @@ impl Parser<'_> {
         }
         let value = self.parse_signed_numerical_literal()?;
         Ok(Some(IdentityColumnBound {
-            span: start.to(value.span()),
+            span: start.to(value.span_with_parentheses()),
             value,
         }))
     }
@@ -532,7 +532,7 @@ impl Parser<'_> {
             let operand = self.parse_atom()?;
             return Ok(Expr::Unary {
                 op: UnaryOp::Minus,
-                span: minus.to(operand.span()),
+                span: minus.to(operand.span_with_parentheses()),
                 operand: Spine::new(operand),
             });
         }

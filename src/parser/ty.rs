@@ -218,7 +218,7 @@ impl Parser<'_> {
             return Ok(None);
         };
         let value = self.parse_string_literal_or_parameter()?;
-        let span = start.to(value.span());
+        let span = start.to(value.span_with_parentheses());
         Ok(Some(Collate { value, span }))
     }
 

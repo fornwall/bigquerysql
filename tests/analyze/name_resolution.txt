@@ -183,3 +183,68 @@ SELECT SAFE_ADD(BIGNUMERIC '1', BIGNUMERIC '2')
 SELECT CAST(BIGNUMERIC '1e30' AS NUMERIC)
 CREATE TABLE ds.bn (x BIGNUMERIC)
 SELECT x FROM UNNEST([1,2,3]) AS x QUALIFY ROW_NUMBER() OVER (ORDER BY x) = 1
+
+# An error in a parenthesized expression is located inside the parentheses
+# An ordering item and an AND or OR call keep the position of the opening parenthesis.
+SELECT * FROM UNNEST(('a'))
+  Values referenced in UNNEST must be arrays. UNNEST contains expression of type STRING at [1:23]
+SELECT * FROM UNNEST([1]) x WHERE (x)
+  WHERE clause should return type BOOL, but returns INT64 at [1:36]
+SELECT 1 FROM UNNEST([1]) x HAVING (('a'))
+  HAVING clause should return type BOOL, but returns STRING at [1:38]
+SELECT 1 FROM UNNEST([1]) x QUALIFY ('a')
+  QUALIFY clause should return type BOOL, but returns STRING at [1:38]
+SELECT * FROM UNNEST([1]) x JOIN UNNEST([1]) y ON (x)
+  JOIN ON clause should return type BOOL, but returns INT64 at [1:52]
+SELECT 1 LIMIT 1 OFFSET (('a'))
+  OFFSET expects an integer literal or parameter at [1:27]
+SELECT [1][OFFSET((1.5))]
+  Array position in [] must be coercible to INT64 type, but has type FLOAT64 at [1:20]
+SELECT SAFE_CAST(('a') AS ARRAY<INT64>)
+  Invalid cast from STRING to ARRAY<INT64> at [1:19]
+SELECT DATE_ADD(DATE '2020-01-01', INTERVAL ('a') DAY)
+  Could not cast literal "a" to type INT64 at [1:46]
+SELECT SUM(x) OVER (ORDER BY x ROWS (('a')) PRECEDING) FROM UNNEST([1]) x
+  Window framing expression for ROWS can only be of integer type, but has type STRING at [1:39]
+SELECT ARRAY_AGG(x LIMIT ('a')) FROM UNNEST([1]) x
+  LIMIT expects an integer literal or parameter at [1:27]
+FROM UNNEST([1]) x |> WHERE (x)
+  WHERE clause should return type BOOL, but returns INT64 at [1:30]
+ASSERT (('a'))
+  ASSERT expression should return type BOOL, but returns STRING at [1:10]
+CREATE FUNCTION f_new() RETURNS INT64 AS (('a'))
+  Function declared to return INT64 but the function body produces incompatible type STRING at [1:44]
+CREATE TABLE sq_scratch.zz (a INT64) OPTIONS(description=(1))
+  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:59]
+SELECT x FROM UNNEST([1]) x ORDER BY (2)
+  ORDER BY is out of SELECT column number range: 2 at [1:38]
+SELECT x FROM UNNEST([1]) x ORDER BY (STRUCT(x))
+  ORDER BY does not support expressions of type STRUCT<x INT64> at [1:38]
+SELECT ARRAY_AGG(x ORDER BY ([x])) FROM UNNEST([1]) x
+  ORDER BY does not support expressions of type ARRAY<INT64> at [1:29]
+SELECT (1) AND (2)
+  No matching signature for operator AND
+    Argument types: INT64, INT64
+    Signature: BOOL AND ([BOOL, ...])
+      Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]
+SELECT * FROM APPENDS(TABLE sq_scratch.gt_person, ('a'))
+  Could not cast literal "a" to type TIMESTAMP at [1:52]
+
+# Parentheses around a date part, normalization mode, interval or subscript change nothing
+SELECT DATE_TRUNC(DATE '2020-01-01', (DAY))
+SELECT DATE_TRUNC(DATE '2020-01-01', ((WEEK((MONDAY)))))
+SELECT EXTRACT((DAY) FROM DATE '2020-01-01')
+SELECT NORMALIZE('a', (NFC))
+SELECT DATE_ADD(DATE '2020-01-01', (INTERVAL (1) DAY))
+SELECT GENERATE_DATE_ARRAY('2020-01-01', '2020-02-01', (INTERVAL 1 DAY))
+SELECT DATE_DIFF(DATE '2020-01-01', DATE '2020-01-01', (nope))
+  A valid date part name is required but found nope at [1:57]
+SELECT [1][(OFFSET(0))]
+SELECT [1][(SAFE_ORDINAL((1)))]
+SELECT STRUCT(1 AS a)[((ORDINAL(1)))]
+SELECT STRUCT(1 AS a)[(f(1))]
+  Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL. at [1:24]
+SELECT JSON '{}'[(OFFSET(0))]
+  Subscript access using [OFFSET()] is not supported on values of type JSON at [1:17]
+SELECT [1][(KEY(0))]
+  Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on ARRAY<INT64> at [1:13]

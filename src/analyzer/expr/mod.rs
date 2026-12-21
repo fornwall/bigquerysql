@@ -27,14 +27,6 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use cast::cast_operators_are_not_supported;
 
-fn written_span(operand: &ast::Expr) -> crate::Span {
-    operand.unparenthesized().span()
-}
-
-fn written_spans<'a>(operands: impl IntoIterator<Item = &'a ast::Expr>) -> Vec<crate::Span> {
-    operands.into_iter().map(written_span).collect()
-}
-
 impl Analyzer<'_> {
     fn negate_if(&self, negated: bool, inner: r::Expr, at: crate::Span) -> Result<r::Expr> {
         if !negated {

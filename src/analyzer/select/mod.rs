@@ -179,7 +179,7 @@ impl SelectKind {
     fn item_context(self, name: &Arc<str>, top_level: Option<&ast::Expr>) -> ExprContext {
         ExprContext {
             top_level_alias: Some(Arc::clone(name)),
-            top_level_expr: top_level.map(|e| e.unparenthesized().span()),
+            top_level_expr: top_level.map(ast::Expr::span),
             ..self.expr_context()
         }
     }
@@ -428,7 +428,7 @@ impl Analyzer<'_> {
                 return Err(error);
             }
             if let Some(limit_offset) = limit_offset {
-                scan = analyzer.resolve_limit_offset_scan(scan, limit_offset, &Scope::empty())?;
+                scan = analyzer.resolve_limit_offset_scan(scan, limit_offset)?;
             }
             let (scan, names) = match &select.select_as {
                 None => (scan, names),
@@ -519,7 +519,7 @@ impl Analyzer<'_> {
             self.passthrough_or_compute(expr, query_alias, Arc::clone(&name))
         };
         let (source_span, name_is_written) = match kind {
-            SelectItemKind::Expr { ast, .. } => (ast.unparenthesized().span(), true),
+            SelectItemKind::Expr { ast, .. } => (ast.span(), true),
             SelectItemKind::Star {
                 span,
                 name_is_written,

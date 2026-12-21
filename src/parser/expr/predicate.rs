@@ -186,7 +186,7 @@ impl Parser<'_> {
             } else {
                 UnaryOp::IsUnknown
             };
-            let span = left.span().to(unknown);
+            let span = left.span_with_parentheses().to(unknown);
             *class = NonassocLeft::Reduced;
             return Ok(Expr::Unary {
                 op,
@@ -208,7 +208,7 @@ impl Parser<'_> {
             return Ok(binary(op, left, right));
         } else if self.eat(kw::LABELED) {
             let (label, tokens) = self.parse_graph_label_expr(0)?;
-            let span = left.span().to(tokens);
+            let span = left.span_with_parentheses().to(tokens);
             *class = NonassocLeft::Reduced;
             return Ok(Expr::GraphIsLabeled {
                 expr: Spine::new(left),
@@ -258,7 +258,10 @@ impl Parser<'_> {
         self.expect(kw::BETWEEN)?;
         let low = deferred_survives(&mut deferred, self.parse_expr(binding_power::COMPARISON))?;
         if self.at(kw::OR) {
-            return Err(self.error(low.span(), "Expression in BETWEEN must be parenthesized"));
+            return Err(self.error(
+                low.span_with_parentheses(),
+                "Expression in BETWEEN must be parenthesized",
+            ));
         }
         if !self.eat(kw::AND) {
             return Err(self.expected_one_of(AWAITING_BETWEEN_AND));
@@ -268,15 +271,21 @@ impl Parser<'_> {
             self.parse_expr(binding_power::COMPARISON + 1),
         )?;
         let reduction = deferred.or_else(|| {
-            (!is_allowed_in_comparison(&low))
-                .then(|| self.error(low.span(), "Expression in BETWEEN must be parenthesized"))
+            (!is_allowed_in_comparison(&low)).then(|| {
+                self.error(
+                    low.span_with_parentheses(),
+                    "Expression in BETWEEN must be parenthesized",
+                )
+            })
         });
         if let Err(unparenthesized_not) = self.reject_unparenthesized_not(&high) {
             raise_deferred(reduction)?;
             return Err(unparenthesized_not);
         }
 
-        let span = left.span().to(high.span());
+        let span = left
+            .span_with_parentheses()
+            .to(high.span_with_parentheses());
         state.pending_reduction = reduction;
         state.left = NonassocLeft::Open;
         Ok(Expr::Between {
@@ -320,7 +329,7 @@ impl Parser<'_> {
             raise_deferred(deferred)?;
             self.keep_predicate_hint(hint, &rhs, "IN clause")?
         };
-        let span = left.span().to(rhs_span);
+        let span = left.span_with_parentheses().to(rhs_span);
         Ok(Expr::In {
             operand: Box::new(left),
             hint,
@@ -488,7 +497,7 @@ impl Parser<'_> {
             QuantifiedOp::Like { .. } => "LIKE clause",
         };
         let hint = self.keep_predicate_hint(hint, &rhs, clause)?;
-        let span = left.span().to(rhs_span);
+        let span = left.span_with_parentheses().to(rhs_span);
         Ok(Expr::Quantified {
             left: Box::new(left),
             op,

@@ -209,7 +209,7 @@ impl Analyzer<'_> {
             part,
             part_to,
             span,
-        } = arg
+        } = arg.unparenthesized()
         else {
             return Err(Error::type_mismatch(
                 Some(arg.span()),
@@ -290,7 +290,7 @@ fn date_part_argument(arg: &ast::Expr) -> Result<r::Expr> {
 }
 
 fn normalize_mode_argument(arg: &ast::Expr) -> Result<r::Expr> {
-    let ast::Expr::Path(path) = arg else {
+    let ast::Expr::Path(path) = arg.unparenthesized() else {
         return Err(Error::invalid_clause_argument(
             Some(arg.span()),
             "Argument is not a valid NORMALIZE mode",

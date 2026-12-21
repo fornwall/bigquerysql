@@ -72,7 +72,7 @@ impl Parser<'_> {
         self.expect(TokenKind::Eq)?;
         let value = self.parse_expr(0)?;
         Ok(HintEntry {
-            span: start.to(value.span()),
+            span: start.to(value.span_with_parentheses()),
             qualifier,
             name,
             value: Box::new(value),

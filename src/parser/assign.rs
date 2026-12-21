@@ -19,7 +19,7 @@ impl Parser<'_> {
         if matches!(self.kind(), TokenKind::NamedParameter | TokenKind::AtSign) && !self.at_hint() {
             let parameter = self.parse_named_parameter()?;
             let value = self.parse_assigned_value()?;
-            let span = start.to(value.span());
+            let span = start.to(value.span_with_parentheses());
             return Ok(ParameterAssignment {
                 parameter,
                 value,
@@ -30,7 +30,7 @@ impl Parser<'_> {
         if matches!(self.kind(), TokenKind::SystemVariable | TokenKind::DoubleAt) {
             let variable = self.parse_system_variable()?;
             let value = self.parse_assigned_value()?;
-            let span = start.to(value.span());
+            let span = start.to(value.span_with_parentheses());
             return Ok(SystemVariableAssignment {
                 variable,
                 value,
@@ -59,7 +59,7 @@ impl Parser<'_> {
             return Err(self.expected_one_of(&[",", "="]));
         }
         let value = self.parse_expr(0)?;
-        let span = start.to(value.span());
+        let span = start.to(value.span_with_parentheses());
         Ok(SingleAssignment {
             variable,
             value,
@@ -80,7 +80,7 @@ impl Parser<'_> {
         let variables = self.continue_identifier_list(first)?;
         self.expect(TokenKind::RParen)?;
         let value = self.parse_assigned_value()?;
-        let span = start.to(value.span());
+        let span = start.to(value.span_with_parentheses());
         Ok(AssignmentFromStruct {
             variables,
             value,

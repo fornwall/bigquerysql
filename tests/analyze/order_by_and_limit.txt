@@ -319,3 +319,15 @@ SELECT x FROM UNNEST([1,2]) AS x QUALIFY ROW_NUMBER() OVER (ORDER BY 'abc') = 1
 SELECT x FROM UNNEST([1,2]) AS x ORDER BY 1
 SELECT DISTINCT x FROM UNNEST([1,2]) AS x ORDER BY 1
 SELECT 1 AS x UNION ALL SELECT 2 ORDER BY 1
+
+# A limit sees only the columns of enclosing queries
+FROM UNNEST([1]) x |> LIMIT x
+  Unrecognized name: x at [1:29]
+FROM UNNEST([1]) x |> LIMIT 1 OFFSET x
+  Unrecognized name: x at [1:38]
+SELECT 1 FROM UNNEST([1]) x LIMIT x
+  Unrecognized name: x at [1:35]
+SELECT (FROM UNNEST([1]) y |> LIMIT x) FROM UNNEST([1]) x
+  LIMIT expects an integer literal or parameter at [1:37]
+SELECT (SELECT y FROM UNNEST([1]) y LIMIT x) FROM UNNEST([1]) x
+  LIMIT expects an integer literal or parameter at [1:43]

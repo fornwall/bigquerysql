@@ -19,7 +19,7 @@ impl Parser<'_> {
     ) -> Result<Expr> {
         let start = self.bump();
         let value = self.parse_string_literal()?;
-        let span = start.to(value.span());
+        let span = start.to(value.span_with_parentheses());
         Ok(Expr::TypedLiteral {
             kind,
             value: Box::new(value),
@@ -30,7 +30,7 @@ impl Parser<'_> {
     pub(super) fn parse_range_literal(&mut self) -> Result<Expr> {
         let ty = Box::new(self.parse_type_without_suffixes()?);
         let value = self.expect_string_literal()?;
-        let span = ty.span.to(value.span());
+        let span = ty.span.to(value.span_with_parentheses());
         Ok(Expr::RangeLiteral {
             ty,
             value: Box::new(value),

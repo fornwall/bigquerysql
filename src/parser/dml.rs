@@ -365,7 +365,9 @@ impl Parser<'_> {
         }
         let value = self.parse_expression_or_default()?;
         Ok(UpdateSetValue {
-            span: target.span().to(value.span()),
+            span: target
+                .span_with_parentheses()
+                .to(value.span_with_parentheses()),
             target,
             value,
         })
@@ -484,7 +486,7 @@ impl Parser<'_> {
         };
         let value = self.parse_possibly_cast_int_literal_or_parameter()?;
         Ok(Some(AssertRowsModified {
-            span: start.to(value.span()),
+            span: start.to(value.span_with_parentheses()),
             value,
         }))
     }

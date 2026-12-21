@@ -638,6 +638,13 @@ fn pipe_input_slot(
     Ok(table)
 }
 
+fn argument_span(argument: &ast::TvfArgument) -> Span {
+    match &argument.value {
+        ast::TvfArgumentValue::Expr(expr) => expr.span(),
+        _ => argument.span,
+    }
+}
+
 fn plain(argument: r::TvfArgument) -> TvfArgumentResolution {
     TvfArgumentResolution {
         argument,

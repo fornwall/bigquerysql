@@ -13,6 +13,7 @@ macro_rules! visit_nodes {
         }
 
         pub(crate) trait NodeSpan {
+            /// The node's byte range, with the parentheses around an expression.
             fn node_span(&self) -> Span;
         }
 
@@ -152,16 +153,9 @@ macro_rules! visit_nodes {
         [ $( $wrap:ident($wrap_slot:tt) ),* $(,)? ]
         $( $var:ident { $( $field:ident : $slot:tt ),* $(,)? } ),* $(,)?
     }) => {
-        impl $ty {
-            /// The node's byte range in the original SQL.
-            pub fn span(&self) -> $crate::error::Span {
-                match self {
-                    $( $ty::$wrap(wrapped) =>
-                        $crate::visit_nodes::visit_nodes!(@span_of wrapped, $wrap_slot), )*
-                    $( $ty::$var { span, .. } => *span, )*
-                }
-            }
+        $crate::visit_nodes::visit_nodes!(@span_method $ty);
 
+        impl $ty {
             /// The variant's name, for diagnostics.
             pub fn kind_name(&self) -> &'static str {
                 match self {
@@ -173,7 +167,22 @@ macro_rules! visit_nodes {
 
         impl $crate::ast::visit::NodeSpan for $ty {
             fn node_span(&self) -> $crate::error::Span {
-                self.span()
+                match self {
+                    $( $ty::$wrap(wrapped) =>
+                        $crate::visit_nodes::visit_nodes!(@span_of wrapped, $wrap_slot), )*
+                    $( $ty::$var { span, .. } => *span, )*
+                }
+            }
+        }
+    };
+
+    // `Expr::span` leaves out parentheses.
+    (@span_method Expr) => {};
+    (@span_method $ty:ident) => {
+        impl $ty {
+            /// The node's byte range in the original SQL.
+            pub fn span(&self) -> $crate::error::Span {
+                $crate::ast::visit::NodeSpan::node_span(self)
             }
         }
     };

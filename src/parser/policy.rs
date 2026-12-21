@@ -208,7 +208,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_grantee_list(&mut self) -> Result<GranteeList> {
         let grantees = self.comma_separated(Self::parse_string_literal_or_parameter)?;
-        let span = list_span(&grantees, Expr::span);
+        let span = list_span(&grantees, Expr::span_with_parentheses);
         Ok(GranteeList { grantees, span })
     }
 }

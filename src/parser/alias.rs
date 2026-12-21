@@ -47,7 +47,7 @@ impl Parser<'_> {
         } else {
             self.parse_optional_alias()?
         };
-        let span = expr.span().to_end_of(&alias);
+        let span = expr.span_with_parentheses().to_end_of(&alias);
         Ok((expr, alias, span))
     }
 }

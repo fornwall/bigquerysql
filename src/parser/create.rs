@@ -282,7 +282,7 @@ impl Parser<'_> {
 
         let value = self.parse_expr(0)?;
 
-        let span = start.to(value.span());
+        let span = start.to(value.span_with_parentheses());
         Ok(CreateConstantStatement {
             name,
             value,

@@ -219,8 +219,7 @@ impl Analyzer<'_> {
             scan = wrap_in_order_by(scan, plan, column_list);
         }
         if let Some(limit_offset) = limit_offset {
-            let outer = Scope::empty().correlated_by(self.correlation.clone());
-            scan = self.resolve_limit_offset_scan(scan, limit_offset, &outer)?;
+            scan = self.resolve_limit_offset_scan(scan, limit_offset)?;
         }
         Ok(scan)
     }

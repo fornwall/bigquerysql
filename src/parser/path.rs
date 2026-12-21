@@ -228,7 +228,7 @@ impl Parser<'_> {
                         p.names.push(field);
                     } else {
                         path = Expr::DotIdentifier {
-                            span: path.span().to(field.span),
+                            span: path.span_with_parentheses().to(field.span),
                             expr: Spine::new(path),
                             name: field,
                         };
@@ -239,7 +239,7 @@ impl Parser<'_> {
                     let position = self.parse_expr(0)?;
                     let close = self.expect(TokenKind::RBracket)?;
                     path = Expr::ArrayElement {
-                        span: path.span().to(close),
+                        span: path.span_with_parentheses().to(close),
                         array: Spine::new(path),
                         position: Box::new(position),
                         bracket_loc,
@@ -266,7 +266,7 @@ impl Parser<'_> {
             self.bump();
             let field = self.parse_identifier()?;
             path = Expr::DotIdentifier {
-                span: path.span().to(field.span),
+                span: path.span_with_parentheses().to(field.span),
                 expr: Spine::new(path),
                 name: field,
             };
@@ -280,7 +280,7 @@ impl Parser<'_> {
         let field = self.parse_path_expression()?;
         let close = self.expect_end_of_extension_path()?;
         Ok(Expr::DotGeneralizedField {
-            span: base.span().to(close),
+            span: base.span_with_parentheses().to(close),
             expr: Spine::new(base),
             path: field,
         })

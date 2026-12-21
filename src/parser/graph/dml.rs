@@ -55,7 +55,7 @@ impl Parser<'_> {
         self.bump();
         let value = self.parse_expr(0)?;
         Ok(GqlSetItem::Property(GqlSetPropertyItem {
-            span: property_path.span.to(value.span()),
+            span: property_path.span.to(value.span_with_parentheses()),
             property_path,
             value,
         }))

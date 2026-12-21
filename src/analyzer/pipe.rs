@@ -72,7 +72,7 @@ impl Analyzer<'_> {
         match &operator.kind {
             ast::PipeOperatorKind::Where(clause) => self.resolve_pipe_where(scan, scope, clause),
             ast::PipeOperatorKind::LimitOffset(limit_offset) => {
-                let scan = self.resolve_limit_offset_scan(scan, limit_offset, &scope)?;
+                let scan = self.resolve_limit_offset_scan(scan, limit_offset)?;
                 Ok((scan, scope))
             }
             ast::PipeOperatorKind::OrderBy(order_by) => {

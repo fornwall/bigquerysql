@@ -1,4 +1,3 @@
-use crate::analyzer::expr::written_spans;
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -48,7 +47,10 @@ impl Analyzer<'_> {
                 for pattern in list {
                     args.push(self.resolve_expr(pattern, scope)?);
                 }
-                let spans = written_spans(std::iter::once(left).chain(list));
+                let spans = std::iter::once(left)
+                    .chain(list)
+                    .map(ast::Expr::span)
+                    .collect::<Vec<_>>();
                 self.resolve_operator(name, args, &|index| spans.get(index).copied(), like_loc)
             }
             ast::PredicateRhs::Subquery(query) => Err(Error::feature_not_enabled(
@@ -78,7 +80,7 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                let spans = written_spans([left, array_arg]);
+                let spans = [left, array_arg].map(ast::Expr::span);
                 self.resolve_operator(name, args, &|index| spans.get(index).copied(), like_loc)
             }
         }

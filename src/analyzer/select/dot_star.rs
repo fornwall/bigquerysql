@@ -158,7 +158,7 @@ impl Analyzer<'_> {
         } else {
             let context = ExprContext {
                 top_level_alias: Some(Arc::clone(&source.column.name)),
-                top_level_expr: Some(source.ast.unparenthesized().span()),
+                top_level_expr: Some(source.ast.span()),
                 ..self.expr_context.clone()
             };
             let expr = self.in_context(context, |a| a.resolve_expr(source.ast, scope))?;

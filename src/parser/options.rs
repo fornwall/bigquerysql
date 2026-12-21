@@ -45,7 +45,7 @@ impl Parser<'_> {
             self.parse_expr(0)?
         };
         Ok(OptionsEntry {
-            span: name.span.to(value.span()),
+            span: name.span.to(value.span_with_parentheses()),
             name,
             op,
             value,

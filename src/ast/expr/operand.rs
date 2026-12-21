@@ -22,7 +22,13 @@ impl Dump for PredicateRhs {
                 if let Some(first) = list.first()
                     && let Some(last) = list.last()
                 {
-                    d.list_node("InList", first.span().to(last.span()), list);
+                    d.list_node(
+                        "InList",
+                        first
+                            .span_with_parentheses()
+                            .to(last.span_with_parentheses()),
+                        list,
+                    );
                 }
             }
             PredicateRhs::Subquery(query) => query.dump(d),

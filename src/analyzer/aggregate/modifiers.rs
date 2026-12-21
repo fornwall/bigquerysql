@@ -120,7 +120,7 @@ impl Analyzer<'_> {
                     "GROUPING function not allowed in ORDER BY modifier of a multi-level aggregate.",
                 ));
             }
-            match classify_sort_key(expr, item.expr.span(), OrderByOrdinals::Allowed)? {
+            match classify_sort_key(expr, item.span, OrderByOrdinals::Allowed)? {
                 SortKey::Ordinal(_) => any_ordinal = true,
                 SortKey::Expr(expr) => resolved_order.push((item, expr)),
             }
@@ -151,7 +151,7 @@ impl Analyzer<'_> {
             if item.options.is_some() {
                 return Err(Error::unsupported("`OPTIONS` in aggregate ORDER BY"));
             }
-            types::reject_unorderable_order_by(expr.ty(), item.expr.span())?;
+            types::reject_unorderable_order_by(expr.ty(), item.span)?;
         }
 
         let mut order_by_item_list = Vec::new();
@@ -164,7 +164,7 @@ impl Analyzer<'_> {
                 expr => {
                     if multi_level {
                         return Err(Error::invalid_clause_argument(
-                            Some(item.expr.span()),
+                            Some(item.span),
                             "ORDER BY argument is neither an aggregate function nor a grouping key.",
                         ));
                     }

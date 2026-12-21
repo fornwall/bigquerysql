@@ -33,7 +33,7 @@ impl Parser<'_> {
     ) -> Result<BracedConstructorField> {
         let start = self.span();
         let key = self.parse_generalized_path_expression()?;
-        let key_span = key.span();
+        let key_span = key.span_with_parentheses();
         let (operation, value) = match self.braced_field_operation() {
             Some(operation) => (operation, self.parse_braced_field_colon_value(operation)?),
             None if self.at(TokenKind::LBrace) => (
@@ -66,7 +66,7 @@ impl Parser<'_> {
             let span = start.to(value.span);
             return Ok(BracedConstructorField {
                 lhs: BracedConstructorLhs {
-                    span: key.span(),
+                    span: key.span_with_parentheses(),
                     key,
                     operation,
                 },
@@ -75,7 +75,7 @@ impl Parser<'_> {
                 span,
             });
         }
-        let field_end = key.span();
+        let field_end = key.span_with_parentheses();
         let Expr::BracedConstructorExtendedExpr { expr, ctor, .. } = key.unparenthesized_mut()
         else {
             return Err(self.error(
@@ -84,7 +84,7 @@ impl Parser<'_> {
                  that computes the value",
             ));
         };
-        let key_span = expr.unparenthesized().span();
+        let key_span = expr.unparenthesized().span_with_parentheses();
         if !matches!(
             expr.unparenthesized(),
             Expr::Path(_)
@@ -139,7 +139,7 @@ impl Parser<'_> {
         }
         self.expect(TokenKind::Colon)?;
         let expr = self.parse_expr(0)?;
-        let span = expr.span();
+        let span = expr.span_with_parentheses();
         Ok(BracedConstructorFieldValue {
             expr,
             colon_prefixed: true,
@@ -180,7 +180,7 @@ impl Parser<'_> {
     fn parse_new_constructor_arg(&mut self) -> Result<NewConstructorArg> {
         let expr = self.parse_expr(0)?;
         if !self.eat(kw::AS) {
-            let span = expr.span();
+            let span = expr.span_with_parentheses();
             return Ok(NewConstructorArg {
                 expr,
                 name: None,
@@ -197,7 +197,7 @@ impl Parser<'_> {
             let span = id.span;
             (NewConstructorArgName::Identifier(id), span)
         };
-        let span = expr.span().to(end);
+        let span = expr.span_with_parentheses().to(end);
         Ok(NewConstructorArg {
             expr,
             name: Some(name),
@@ -215,7 +215,7 @@ impl Parser<'_> {
             _ => false,
         };
         let ctor = self.parse_braced_constructor()?;
-        let span = expr.span().to(ctor.span);
+        let span = expr.span_with_parentheses().to(ctor.span);
         if is_update_call {
             return Ok(Expr::UpdateConstructor {
                 function: Box::new(expr),

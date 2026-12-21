@@ -1014,7 +1014,7 @@ impl<'a> Analyzer<'a> {
                 "Window framing expression must be a literal or parameter",
             ));
         }
-        let coerced = self.coerce_window_offset(resolved, target, at, unit)?;
+        let coerced = self.coerce_window_offset(resolved, target, Some(offset.span()), unit)?;
         if let r::Expr::Literal { value, .. } = &coerced {
             if matches!(value, r::Value::Null) {
                 return Err(Error::invalid_clause_argument(

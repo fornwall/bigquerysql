@@ -1,4 +1,3 @@
-use super::{written_span, written_spans};
 use crate::analyzer::functions;
 use crate::analyzer::types::{
     Arg, add_cast_or_convert_literal, coerce_null, is_untyped_argument, is_untyped_parameter, lit,
@@ -33,7 +32,7 @@ impl Analyzer<'_> {
             self.resolve_expr(low, scope)?,
             self.resolve_expr(high, scope)?,
         ];
-        let spans = written_spans([operand, low, high]);
+        let spans = [operand, low, high].map(ast::Expr::span);
         let inner = self.resolve_operator(
             BuiltinFunction::InternalBetween,
             args,
@@ -65,7 +64,10 @@ impl Analyzer<'_> {
         for elem in list {
             args.push(self.resolve_expr(elem, scope)?);
         }
-        let spans = written_spans(std::iter::once(operand).chain(list));
+        let spans = std::iter::once(operand)
+            .chain(list)
+            .map(ast::Expr::span)
+            .collect::<Vec<_>>();
         let inner = self.resolve_operator(
             BuiltinFunction::InternalIn,
             args,
@@ -120,7 +122,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let spans = written_spans([operand, &unnest.args[0].expr]);
+        let spans = [operand.span(), unnest.args[0].expr.span()];
         let inner = self.resolve_operator(
             BuiltinFunction::InternalInArray,
             args,
@@ -213,7 +215,7 @@ impl Analyzer<'_> {
         let mut args = Vec::new();
         if let Some(o) = operand_resolved {
             let target = operand_target.as_ref().expect("operand present");
-            let at = operand.map(written_span);
+            let at = operand.map(ast::Expr::span);
             args.push(add_cast_or_convert_literal(o, target, self.fold_env(), at)?);
         }
         for ((w, t), (written_when, written_then)) in whens.into_iter().zip(thens).zip(when_thens) {
@@ -223,21 +225,21 @@ impl Analyzer<'_> {
                     w,
                     target,
                     self.fold_env(),
-                    Some(written_span(written_when)),
+                    Some(written_when.span()),
                 )?),
             }
             args.push(add_cast_or_convert_literal(
                 t,
                 &result_ty,
                 self.fold_env(),
-                Some(written_span(written_then)),
+                Some(written_then.span()),
             )?);
         }
         args.push(add_cast_or_convert_literal(
             else_resolved,
             &result_ty,
             self.fold_env(),
-            else_result.map(written_span),
+            else_result.map(ast::Expr::span),
         )?);
 
         let arms = when_thens.len();

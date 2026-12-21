@@ -97,7 +97,10 @@ impl Parser<'_> {
         } else {
             (None, None)
         };
-        let span = expr.span().to_end_of(&alias).to_end_of(&order);
+        let span = expr
+            .span_with_parentheses()
+            .to_end_of(&alias)
+            .to_end_of(&order);
         Ok(GroupingItem {
             kind: GroupingItemKind::Expr(expr),
             alias,
@@ -143,7 +146,7 @@ impl Parser<'_> {
         }
         let expr = self.parse_expr(0)?;
         Ok(GroupingSet {
-            span: expr.span(),
+            span: expr.span_with_parentheses(),
             kind: GroupingSetKind::Expr(expr),
         })
     }
