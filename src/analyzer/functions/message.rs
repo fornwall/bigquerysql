@@ -106,10 +106,10 @@ fn append_signatures(
 /// Appends one candidate signature to a `No matching signature` message, with the reason the
 /// call did not match it indented below.
 fn push_signature_listing(message: &mut String, signature: &str, reason: &str) {
-    message.push_str(SIGNATURE_LISTING);
+    message.push_str("\n  Signature: ");
     message.push_str(signature);
     for line in reason.split('\n') {
-        message.push_str(REASON_LINE);
+        message.push_str("\n    ");
         message.push_str(line);
     }
 }
@@ -135,30 +135,6 @@ pub(in crate::analyzer) fn push_user_defined_signature<'n>(
         &format!("{name}({})", arguments.join(", ")),
         reason,
     );
-}
-
-const SIGNATURE_LISTING: &str = "\n  Signature: ";
-
-const REASON_LINE: &str = "\n    ";
-
-const IN_DIFFERENTIAL_PRIVACY_CONTEXT: &str = " in DIFFERENTIAL_PRIVACY context";
-
-/// Whether `message` is a "No matching signature" error for a differential privacy
-/// aggregate whose every listed signature was rejected for its `report_format` argument,
-/// which no BigQuery differential privacy aggregate accepts.
-pub fn is_report_format_error(message: &str) -> bool {
-    let rejected = super::does_not_exist_in_signature("report_format");
-    message
-        .split_once(SIGNATURE_LISTING)
-        .is_some_and(|(call, listings)| {
-            call.starts_with("No matching signature for ")
-                && call.contains(IN_DIFFERENTIAL_PRIVACY_CONTEXT)
-                && listings.split(SIGNATURE_LISTING).all(|listing| {
-                    listing
-                        .split_once(REASON_LINE)
-                        .is_some_and(|(_, reason)| reason == rejected)
-                })
-        })
 }
 
 pub(super) fn no_matching_signature(
@@ -189,8 +165,8 @@ pub(super) fn no_matching_signature(
                 )
             };
             let mut message = format!(
-                "No matching signature for {qualifier} {sql_name}{IN_DIFFERENTIAL_PRIVACY_CONTEXT}\
-                 {suffix}"
+                "No matching signature for {qualifier} {sql_name} in DIFFERENTIAL_PRIVACY \
+                 context{suffix}"
             );
             append_signatures(&mut message, b, reasons, |signature| {
                 signature.differential_privacy_text(&sql_name)

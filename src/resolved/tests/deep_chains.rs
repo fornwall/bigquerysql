@@ -287,7 +287,7 @@ fn dressed_levels() -> Vec<(&'static str, Level)> {
             expr: Expr::AnalyticFunctionCall(Box::new(AnalyticCall {
                 hint_list: Vec::new(),
                 function: Function::Builtin(BuiltinFunction::RowNumber),
-                written_alias: WrittenAlias::Canonical,
+                alias: None,
                 args: Vec::new(),
                 distinct: false,
                 null_handling: NullHandlingModifier::IgnoreNulls,

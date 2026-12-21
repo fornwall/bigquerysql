@@ -20,7 +20,6 @@ pub(in crate::analyzer) use collation::{
     reject_sql_argument_annotations, scalar_collation_name,
 };
 pub(in crate::analyzer) use constraint::remove_wrapping_casts;
-pub use message::is_report_format_error;
 pub(super) use message::{
     argument_debug_string, argument_user_facing_name, check_bitwise_same_type,
     check_shift_first_argument, no_matching_signature_for_case, safe_error_mode_not_supported,
@@ -36,7 +35,7 @@ pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
 use crate::analyzer::value::FoldEnv;
 use crate::ascii;
 use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
+use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 
@@ -66,7 +65,7 @@ pub(super) fn resolve_synthetic_call(
     Ok(r::Expr::FunctionCall {
         hint_list: Vec::new(),
         function: Function::Builtin(function),
-        written_alias: r::WrittenAlias::Canonical,
+        alias: None,
         signature: match signature {
             None => r::CallSignature::each_argument_required(),
             Some(arguments) => r::CallSignature::of(arguments, &args),
@@ -76,15 +75,6 @@ pub(super) fn resolve_synthetic_call(
         error_mode: r::ErrorMode::DefaultErrorMode,
         collation_list,
     })
-}
-
-fn aggregate_or_over_only_call(name: &str) -> Option<BuiltinFunction> {
-    BuiltinFunction::aggregate_call(name).or_else(|| BuiltinFunction::over_only_call(name))
-}
-
-pub(super) fn rejects_distinct_by_name(name: &str) -> bool {
-    aggregate_or_over_only_call(name)
-        .is_some_and(|function| function.definition().rejects_distinct_by_name)
 }
 
 pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Span) -> Error {
@@ -100,7 +90,7 @@ pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Sp
 }
 
 pub(super) fn is_bigquery_routine(name: &str) -> bool {
-    BuiltinFunction::lookup_by_name_or_alias(name).is_some() || is_table_valued_routine(name)
+    BuiltinFunction::lookup(&[name]).is_some() || is_table_valued_routine(name)
 }
 
 pub(super) fn is_table_valued_routine(name: &str) -> bool {
@@ -181,7 +171,7 @@ fn resolve_scalar_shaped_call(call: Call<'_>, error_mode: r::ErrorMode) -> Resul
     Ok(r::Expr::FunctionCall {
         hint_list: Vec::new(),
         function: m.function,
-        written_alias: m.written_alias,
+        alias: m.alias,
         args: m.args,
         ty: m.ty,
         error_mode,
@@ -204,7 +194,7 @@ pub(super) fn resolve_aggregate_call(
     Ok(r::Expr::AggregateFunctionCall(Box::new(r::AggregateCall {
         hint_list: Vec::new(),
         function: m.function,
-        written_alias: m.written_alias,
+        alias: m.alias,
         args: m.args,
         distinct,
         null_handling: r::NullHandlingModifier::DefaultNullHandling,
@@ -220,67 +210,66 @@ pub(super) fn resolve_aggregate_call(
     })))
 }
 
-fn sql_and_kind(function: Option<BuiltinFunction>) -> (&'static signature::Sql, FunctionKind) {
-    function.map_or((&signature::CALL, FunctionKind::Scalar), |function| {
-        (function.sql(), function.kind())
-    })
-}
-
-pub(super) fn distinct_on_non_aggregate(name: &str, span: Span) -> Error {
-    let (sql, kind) = sql_and_kind(
-        BuiltinFunction::scalar_call(name)
-            .or_else(|| BuiltinFunction::over_only_call(name))
-            .or_else(|| BuiltinFunction::operator(name)),
-    );
+/// The error for `DISTINCT` in a call of `function` as `name`.
+pub(super) fn distinct_on_non_aggregate(
+    function: BuiltinFunction,
+    name: &str,
+    span: Span,
+) -> Error {
     Error::invalid_clause_argument(
         Some(span),
         format!(
             "Non-aggregate {} {} cannot be called with DISTINCT",
-            sql.qualifier(kind),
-            sql.sql_name(name)
+            function.sql().qualifier(function.kind()),
+            function.sql().sql_name(name)
         ),
     )
 }
 
-pub(super) fn over_clause_not_supported(name: &str, span: Span) -> Error {
-    let (sql, kind) = sql_and_kind(
-        BuiltinFunction::scalar_call(name)
-            .or_else(|| BuiltinFunction::aggregate_call(name))
-            .or_else(|| BuiltinFunction::operator(name)),
-    );
+/// The error for `OVER` on a call of `function` as `name`.
+pub(super) fn over_clause_not_supported(
+    function: BuiltinFunction,
+    name: &str,
+    span: Span,
+) -> Error {
     Error::invalid_clause(
         Some(span),
         format!(
             "{} does not support an OVER clause",
-            capitalized_qualified_name(sql, kind, name)
+            capitalized_qualified_name(function, name)
         ),
     )
 }
 
-pub(in crate::analyzer) fn capitalized_qualified_sql_name(function: BuiltinFunction) -> String {
-    capitalized_qualified_name(function.sql(), function.kind(), function.name())
-}
-
-fn capitalized_qualified_name(sql: &signature::Sql, kind: FunctionKind, name: &str) -> String {
-    let mut qualified = format!("{} {}", sql.qualifier(kind), sql.sql_name(name));
+/// `name`, which calls `function`, after its kind, as in `Aggregate function COUNT`.
+pub(in crate::analyzer) fn capitalized_qualified_name(
+    function: BuiltinFunction,
+    name: &str,
+) -> String {
+    let sql = function.sql();
+    let mut qualified = format!("{} {}", sql.qualifier(function.kind()), sql.sql_name(name));
     qualified[..1].make_ascii_uppercase();
     qualified
 }
 
-pub(super) fn analytic_called_without_over(name: &str, span: Span) -> Error {
-    let sql = BuiltinFunction::over_only_call(name).map_or(&signature::CALL, BuiltinFunction::sql);
+/// The error for a call of the analytic `function` as `name` without `OVER`.
+pub(super) fn analytic_called_without_over(
+    function: BuiltinFunction,
+    name: &str,
+    span: Span,
+) -> Error {
     Error::invalid_clause(
         Some(span),
         format!(
             "Analytic function {} cannot be called without an OVER clause",
-            sql.sql_name(name)
+            function.sql().sql_name(name)
         ),
     )
 }
 
 pub(super) struct ResolvedCall {
     function: Function,
-    written_alias: r::WrittenAlias,
+    alias: Option<u8>,
     args: Vec<r::Expr>,
     ty: crate::types::Type,
     signature: r::CallSignature,
@@ -298,7 +287,7 @@ impl ResolvedCall {
     ) -> ResolvedCall {
         ResolvedCall {
             function: Function::UserDefined(function),
-            written_alias: r::WrittenAlias::Canonical,
+            alias: None,
             args: matched.args,
             ty: matched.ty,
             signature: matched.signature,
@@ -383,7 +372,7 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     };
     Ok(ResolvedCall {
         function: Function::Builtin(b),
-        written_alias: b.written_alias(source_name),
+        alias: b.alias_index(source_name),
         args: coerced,
         ty: ret,
         signature,
@@ -434,7 +423,7 @@ pub(super) fn finish_analytic_call(
     r::Expr::AnalyticFunctionCall(Box::new(r::AnalyticCall {
         hint_list: Vec::new(),
         function: m.function,
-        written_alias: m.written_alias,
+        alias: m.alias,
         args: m.args,
         distinct,
         null_handling,
@@ -505,582 +494,350 @@ pub(crate) fn matches_fixed_signature(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Type;
-    use std::sync::Arc;
+    use Type::*;
 
-    fn env(zone: &crate::TimeZone) -> FoldEnv<'_> {
-        FoldEnv::new(zone, None, None, None)
-    }
+    const OPERAND: Span = Span { start: 7, end: 8 };
 
-    fn col(ty: Type) -> r::Expr {
+    fn column(ty: Type) -> r::Expr {
         r::Expr::ColumnRef {
             column: r::ResolvedColumn::new(1, "t", "c", ty),
             is_correlated: false,
         }
     }
 
-    fn collated_col(id: usize, collation: Collation) -> r::Expr {
+    fn collated(collation: Collation) -> r::Expr {
         r::Expr::ColumnRef {
-            column: r::ResolvedColumn::new_with_collation(
-                id,
-                "t",
-                format!("c{id}"),
-                Type::String,
-                collation,
-            ),
+            column: r::ResolvedColumn::new_with_collation(1, "t", "c", String, collation),
             is_correlated: false,
         }
     }
 
-    fn lit(value: r::Value, ty: Type, has_explicit_type: bool) -> r::Expr {
+    fn literal(value: r::Value, ty: Type, has_explicit_type: bool) -> r::Expr {
         r::Expr::Literal {
             value,
             ty,
             has_explicit_type,
-            float_literal_id: crate::resolved::FloatLiteralId::default(),
+            float_literal_id: r::FloatLiteralId::default(),
         }
     }
 
-    fn int_lit(v: i64) -> r::Expr {
-        lit(r::Value::Int64(v), Type::Int64, false)
+    fn int(value: i64) -> r::Expr {
+        literal(r::Value::Int64(value), Int64, false)
     }
 
-    fn str_lit(v: &str) -> r::Expr {
-        lit(r::Value::String(v.into()), Type::String, false)
+    fn float(value: f64) -> r::Expr {
+        literal(r::Value::Float64(value), Float64, false)
     }
 
-    fn float_lit(v: f64) -> r::Expr {
-        lit(r::Value::Float64(v), Type::Float64, false)
+    fn string(value: &str) -> r::Expr {
+        literal(r::Value::String(value.into()), String, false)
     }
 
-    fn bytes_lit(v: &[u8]) -> r::Expr {
-        lit(r::Value::Bytes(v.to_vec()), Type::Bytes, false)
+    fn bytes(value: &[u8]) -> r::Expr {
+        literal(r::Value::Bytes(value.to_vec()), Bytes, false)
     }
 
-    fn resolve(name: &str, args: Vec<r::Expr>) -> Result<r::Expr> {
+    /// Runs `resolve` on a call of `function` whose operands are all at [`OPERAND`].
+    fn with_call<T>(
+        function: BuiltinFunction,
+        args: Vec<r::Expr>,
+        resolve: impl FnOnce(Call<'_>) -> Result<T>,
+    ) -> Result<T> {
         let utc = crate::TimeZone::utc();
-        resolve_builtin_call(
-            Call::new(
-                BuiltinFunction::scalar_call(name).expect("the test names a scalar builtin"),
-                args,
-                &no_operand_spans,
-                Span::new(0, 1),
-                env(&utc),
-            ),
-            r::ErrorMode::DefaultErrorMode,
-        )
+        let env = FoldEnv::new(&utc, None, None, None);
+        let operand_span = |_| Some(OPERAND);
+        let span = Span::new(0, 20);
+        resolve(Call::new(function, args, &operand_span, span, env))
     }
 
-    fn args_of(call: &r::Expr) -> &[r::Expr] {
-        match call {
-            r::Expr::FunctionCall { args, .. } => args,
-            other => panic!("not a call: {other:?}"),
-        }
+    fn resolve(function: BuiltinFunction, args: Vec<r::Expr>) -> Result<r::Expr> {
+        with_call(function, args, |call| {
+            resolve_scalar_shaped_call(call, r::ErrorMode::DefaultErrorMode)
+        })
     }
 
-    fn call_shape(function: &Function, args: &[r::Expr], ty: &Type) -> String {
-        format!(
-            "{function}({}) -> {ty}",
-            args.iter()
-                .map(|a| a.ty().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    }
-
-    fn shape(e: &r::Expr) -> String {
-        match e {
-            r::Expr::FunctionCall {
+    /// The function, argument types and type of the call, or the message of its error.
+    fn outcome(name: &str, args: Vec<r::Expr>) -> std::string::String {
+        let function = BuiltinFunction::lookup(&[name]).expect("the test names a builtin");
+        match resolve(function, args) {
+            Ok(r::Expr::FunctionCall {
                 function, args, ty, ..
-            } => call_shape(function, args, ty),
-            r::Expr::AggregateFunctionCall(call) => {
-                call_shape(&call.function, &call.args, &call.ty)
+            }) => {
+                let args: Vec<_> = args.iter().map(|arg| arg.ty().to_string()).collect();
+                format!("{function}({}) -> {ty}", args.join(", "))
             }
-            other => panic!("not a call: {other:?}"),
+            Ok(other) => panic!("not a scalar call: {other:?}"),
+            Err(error) => error.message().to_owned(),
         }
     }
 
-    fn shape_of(name: &str, args: Vec<r::Expr>) -> String {
-        shape(&resolve(name, args).unwrap_or_else(|e| panic!("{name} resolves: {e:?}")))
-    }
-
-    fn error_message(name: &str, args: Vec<r::Expr>) -> String {
-        match resolve(name, args) {
-            Err(error) if error.analysis_kind().is_some() => error.message().to_owned(),
-            other => panic!("expected an analysis error, got {other:?}"),
+    #[track_caller]
+    fn check<const N: usize>(cases: [(&str, Vec<r::Expr>, &str); N]) {
+        for (name, args, want) in cases {
+            let call = format!("{name} of {args:?}");
+            assert_eq!(outcome(name, args), want, "{call}");
         }
     }
 
-    fn unsupported_message(name: &str, args: Vec<r::Expr>) -> String {
-        match resolve(name, args) {
-            Err(error) if error.is_unsupported() => error.message().to_owned(),
-            other => panic!("expected an unsupported error, got {other:?}"),
+    /// Checks that no signature of the function takes the arguments.
+    #[track_caller]
+    fn check_no_match<const N: usize>(cases: [(&str, Vec<r::Expr>); N]) {
+        for (name, args) in cases {
+            let outcome = outcome(name, args);
+            assert!(
+                outcome.starts_with("No matching signature for "),
+                "{outcome}"
+            );
         }
-    }
-
-    fn analysis_message(error: Error) -> String {
-        assert!(
-            error.analysis_kind().is_some(),
-            "expected an analysis error, got {error:?}"
-        );
-        error.message().to_owned()
     }
 
     #[test]
-    fn default_annotation_propagation_and_operation_collation_are_separate() {
-        let propagated = resolve(
-            "concat",
-            vec![collated_col(1, Collation::UndCi), str_lit("x")],
-        )
-        .expect("CONCAT propagates its collated input");
-        assert_eq!(propagated.value_collation(), Collation::UndCi);
-        let r::Expr::FunctionCall { collation_list, .. } = propagated else {
-            unreachable!("resolve returns a function call")
-        };
-        assert_eq!(collation_list.operation(), None);
-
-        let utc = crate::TimeZone::utc();
-        let compared = resolve_operator(
-            BuiltinFunction::InternalEqual,
-            vec![collated_col(1, Collation::UndCi), str_lit("x")],
-            &no_operand_spans,
-            Span::new(0, 8),
-            env(&utc),
-        )
-        .expect("equality uses the input collation for its operation");
-        assert_eq!(compared.value_collation(), Collation::Unspecified);
-        let r::Expr::FunctionCall { collation_list, .. } = compared else {
-            unreachable!("resolve_operator returns a function call")
-        };
-        assert_eq!(collation_list.operation(), Some(&Collation::UndCi));
-    }
-
-    #[test]
-    fn only_the_registered_arguments_propagate_collation_to_the_result() {
-        let collated = || collated_col(1, Collation::UndCi);
-        for (name, args, expected) in [
-            ("typeof", vec![collated()], Collation::Unspecified),
-            ("to_json_string", vec![collated()], Collation::Unspecified),
-            ("format", vec![collated(), str_lit("x")], Collation::UndCi),
+    fn results_and_operations_carry_the_collation_their_signature_asks_for() {
+        use Collation::{UndCi, Unspecified};
+        let ci = || collated(UndCi);
+        for (function, args, value, operation) in [
             (
-                "format",
-                vec![str_lit("%s"), collated()],
-                Collation::Unspecified,
+                BuiltinFunction::Concat,
+                vec![ci(), string("x")],
+                UndCi,
+                None,
             ),
-            ("concat", vec![str_lit("x"), collated()], Collation::UndCi),
+            (
+                BuiltinFunction::Concat,
+                vec![string("x"), ci()],
+                UndCi,
+                None,
+            ),
+            (BuiltinFunction::Typeof, vec![ci()], Unspecified, None),
+            (BuiltinFunction::ToJsonString, vec![ci()], Unspecified, None),
+            (
+                BuiltinFunction::Format,
+                vec![ci(), string("x")],
+                UndCi,
+                None,
+            ),
+            (
+                BuiltinFunction::Format,
+                vec![string("%s"), ci()],
+                Unspecified,
+                None,
+            ),
+            (
+                BuiltinFunction::InternalEqual,
+                vec![ci(), string("x")],
+                Unspecified,
+                Some(UndCi),
+            ),
         ] {
-            let call = resolve(name, args).unwrap_or_else(|e| panic!("{name} resolves: {e:?}"));
-            assert_eq!(call.value_collation(), expected, "{name}");
+            let call =
+                resolve(function, args).unwrap_or_else(|error| panic!("{function:?}: {error:?}"));
+            assert_eq!(call.value_collation(), value, "{function:?}");
+            let r::Expr::FunctionCall { collation_list, .. } = call else {
+                panic!("not a call: {call:?}")
+            };
+            assert_eq!(
+                collation_list.operation(),
+                operation.as_ref(),
+                "{function:?}"
+            );
         }
+        for (function, distinct, value) in [
+            (BuiltinFunction::Min, false, UndCi),
+            (
+                BuiltinFunction::ArrayAgg,
+                true,
+                Collation::Children(vec![UndCi].into()),
+            ),
+        ] {
+            let call = with_call(function, vec![ci()], |call| {
+                resolve_aggregate_call(call, distinct, r::ErrorMode::DefaultErrorMode)
+            })
+            .unwrap_or_else(|error| panic!("{function:?}: {error:?}"));
+            assert_eq!(call.value_collation(), value, "{function:?}");
+            let call = call.as_aggregate_call().expect("an aggregate call");
+            assert_eq!(
+                call.collation_list.operation(),
+                Some(&UndCi),
+                "{function:?}"
+            );
+        }
+        check([
+            (
+                "concat",
+                vec![ci(), collated(Collation::named("binary"))],
+                "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 \
+                 (\"binary\") in function CONCAT is not compatible with other arguments",
+            ),
+            (
+                "regexp_contains",
+                vec![ci(), string("x")],
+                "Collation is not allowed on argument 1 (\"und:ci\"). Use COLLATE(arg, '') to \
+                 remove collation",
+            ),
+        ]);
     }
 
     #[test]
-    fn the_aggregate_shaped_matcher_checks_argument_and_value_constraints() {
-        let utc = crate::TimeZone::utc();
-        let at = Span::new(7, 8);
+    fn analytic_calls_check_argument_constraints() {
         for (arg, message) in [
             (
-                col(Type::Int64),
+                column(Int64),
                 "The argument to NTILE must be a literal or query parameter",
             ),
-            (int_lit(0), "The argument to NTILE must be at least 1"),
+            (int(0), "The argument to NTILE must be at least 1"),
         ] {
-            let Err(error) = match_analytic_call(
-                Call::new(
-                    BuiltinFunction::Ntile,
-                    vec![arg],
-                    &|_| Some(at),
-                    Span::new(0, 20),
-                    env(&utc),
-                ),
-                false,
-            ) else {
-                panic!("NTILE's constrained argument must be rejected")
-            };
+            let error = with_call(BuiltinFunction::Ntile, vec![arg], |call| {
+                match_analytic_call(call, false).map(|_| ())
+            })
+            .expect_err(message);
             assert!(error.analysis_kind().is_some(), "{error:?}");
-            assert_eq!(error.span(), Some(at));
+            assert_eq!(error.span(), Some(OPERAND));
             assert_eq!(error.message(), message);
         }
     }
 
     #[test]
-    fn propagation_conflicts_name_the_incoming_argument() {
-        let error = resolve(
-            "concat",
-            vec![
-                collated_col(1, Collation::UndCi),
-                collated_col(2, Collation::named("binary")),
-            ],
-        )
-        .expect_err("two different specified collations conflict");
-        assert!(error.analysis_kind().is_some(), "{error:?}");
-        assert_eq!(error.span(), Some(Span::new(0, 1)));
-        assert_eq!(
-            error.message(),
-            "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 \
-             (\"binary\") in function CONCAT is not compatible with other arguments"
-        );
-    }
-
-    #[test]
-    fn aggregate_result_and_operation_collations_follow_signature_options() {
-        let utc = crate::TimeZone::utc();
-        for (function, name, distinct, value_collation) in [
-            (BuiltinFunction::Min, "min", false, Collation::UndCi),
-            (
-                BuiltinFunction::ArrayAgg,
-                "array_agg",
-                true,
-                Collation::Children(vec![Collation::UndCi].into()),
-            ),
+    fn concat_casts_its_arguments_to_string() {
+        let first_arg = |args| match resolve(BuiltinFunction::Concat, args) {
+            Ok(r::Expr::FunctionCall { mut args, .. }) => args.swap_remove(0),
+            other => panic!("not a call: {other:?}"),
+        };
+        let interval = r::Value::Interval {
+            months: 0,
+            days: 1,
+            nanos: 0,
+        };
+        let midnight = r::Value::Datetime {
+            days: 18262,
+            nanos: 0,
+        };
+        let new_year = r::Value::Timestamp(1_577_836_800 * 1_000_000_000_000);
+        let time = r::Value::Time((12 * 3600 + 34 * 60 + 56) * 1_000_000_000);
+        for (value, ty, text) in [
+            (r::Value::Int64(1), Int64, "1"),
+            (r::Value::Float64(1.5), Float64, "1.5"),
+            (r::Value::Float64(1e15), Float64, "1e+15"),
+            (r::Value::Float64(-0.0), Float64, "0"),
+            (r::Value::Bool(true), Bool, "true"),
+            (r::Value::Decimal("1.5".into()), Numeric, "1.5"),
+            (r::Value::Decimal("1.5".into()), BigNumeric, "1.5"),
+            (r::Value::Date(18262), Date, "2020-01-01"),
+            (time, Time, "12:34:56"),
+            (midnight, Datetime, "2020-01-01 00:00:00"),
+            (new_year, Timestamp, "2020-01-01 00:00:00+00"),
+            (interval, Interval, "0-0 1 0:0:0"),
         ] {
-            let call = resolve_aggregate_call(
-                Call::new(
-                    function,
-                    vec![collated_col(1, Collation::UndCi)],
-                    &|_| Some(Span::new(4, 5)),
-                    Span::new(0, 6),
-                    env(&utc),
-                ),
-                distinct,
-                r::ErrorMode::DefaultErrorMode,
-            )
-            .unwrap_or_else(|e| panic!("{name} resolves: {e:?}"));
-            assert_eq!(call.value_collation(), value_collation, "{name}");
-            assert_eq!(
-                call.as_aggregate_call()
-                    .expect("aggregate resolution returns an aggregate call")
-                    .collation_list
-                    .operation(),
-                Some(&Collation::UndCi),
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
-    fn signatures_that_reject_collation_give_the_removal_hint() {
-        let error = resolve(
-            "regexp_contains",
-            vec![collated_col(1, Collation::UndCi), str_lit("x")],
-        )
-        .expect_err("REGEXP functions reject collated arguments");
-        assert_eq!(
-            analysis_message(error),
-            "Collation is not allowed on argument 1 (\"und:ci\"). Use COLLATE(arg, '') to remove \
-             collation"
-        );
-    }
-
-    #[test]
-    fn concat_coerces_the_mixed_types_the_hook_admits_and_no_others() {
-        let call = resolve("concat", vec![int_lit(1), int_lit(2)]).expect("BigQuery accepts it");
-        assert_eq!(shape(&call), "concat(STRING, STRING) -> STRING");
-        assert_eq!(args_of(&call)[0], str_lit("1"));
-        assert_eq!(args_of(&call)[1], str_lit("2"));
-
-        let call = resolve("concat", vec![col(Type::Int64), str_lit("a")]).expect("accepted");
-        assert_eq!(shape(&call), "concat(STRING, STRING) -> STRING");
-        assert!(
-            matches!(args_of(&call)[0], r::Expr::Cast { .. }),
-            "{:?}",
-            args_of(&call)[0]
-        );
-        assert!(resolve("concat", vec![str_lit("a"), col(Type::Bool)]).is_ok());
-        assert_eq!(
-            error_message("concat", vec![str_lit("a"), bytes_lit(b"b")]),
-            "No matching signature for function CONCAT\n  \
-             Argument types: STRING, BYTES\n  \
-             Signature: CONCAT(STRING, [STRING, ...])\n    \
-             Argument 2: Unable to coerce type BYTES to expected type STRING\n  \
-             Signature: CONCAT(BYTES, [BYTES, ...])\n    \
-             Argument 1: Unable to coerce type STRING to expected type BYTES"
-        );
-        assert!(resolve("concat", vec![bytes_lit(b"a"), int_lit(1)]).is_err());
-        assert!(resolve("starts_with", vec![str_lit("a"), int_lit(1)]).is_err());
-
-        for (v, image) in [(1.5, "1.5"), (1e15, "1e+15"), (-0.0, "0")] {
-            let call = resolve("concat", vec![float_lit(v), str_lit("a")]).expect("accepted");
-            assert_eq!(args_of(&call)[0], str_lit(image), "CONCAT({v:?}, 'a')");
-        }
-        #[rustfmt::skip]
-        let cases = [
-            (r::Value::Date(18262), Type::Date, "2020-01-01"),
-            (r::Value::Timestamp(1_577_836_800 * 1_000_000_000_000), Type::Timestamp, "2020-01-01 00:00:00+00"),
-            (r::Value::Time((12 * 3600 + 34 * 60 + 56) * 1_000_000_000), Type::Time, "12:34:56"),
-            (r::Value::Datetime { days: 18262, nanos: 0, }, Type::Datetime, "2020-01-01 00:00:00"),
-            (r::Value::Interval { months: 0, days: 1, nanos: 0, }, Type::Interval, "0-0 1 0:0:0"),
-        ];
-        for (value, ty, image) in cases {
-            let arg = lit(value, ty.clone(), true);
-            let call = resolve("concat", vec![arg, str_lit("a")]).expect("BigQuery accepts it");
-            assert_eq!(
-                args_of(&call)[0],
-                lit(r::Value::String(image.into()), Type::String, true),
-                "CONCAT(<{ty}>, 'a')"
-            );
-        }
-
-        fn after(ty: &Type) -> Option<Type> {
-            Some(match ty {
-                Type::Int32 => Type::Int64,
-                Type::Int64 => Type::Uint32,
-                Type::Uint32 => Type::Uint64,
-                Type::Uint64 => Type::Bool,
-                Type::Bool => Type::Float32,
-                Type::Float32 => Type::Float64,
-                Type::Float64 => Type::String,
-                Type::String => Type::Bytes,
-                Type::Bytes => Type::Date,
-                Type::Date => Type::DatePart,
-                Type::DatePart => Type::NormalizeMode,
-                Type::NormalizeMode => Type::Enum(Arc::new(crate::types::EnumType::from_proto(
-                    "test.Enum",
-                    Vec::new(),
-                ))),
-                Type::Enum(_) => Type::Array(Arc::new(Type::Int64)),
-                Type::Array(_) => Type::Struct(Arc::new(Vec::new())),
-                Type::Struct(_) => {
-                    Type::Proto(Arc::new(crate::types::ProtoType::new("test.Proto")))
-                }
-                Type::Proto(_) => Type::Timestamp,
-                Type::Timestamp => Type::Time,
-                Type::Time => Type::Datetime,
-                Type::Datetime => Type::Geography,
-                Type::Geography => Type::Numeric,
-                Type::Numeric => Type::BigNumeric,
-                Type::BigNumeric => Type::Json,
-                Type::Json => Type::Interval,
-                Type::Interval => Type::Range(Arc::new(Type::Date)),
-                Type::Range(_) => Type::GraphElement(Arc::new(graph_element(
-                    crate::types::GraphElementKind::Node,
-                ))),
-                Type::GraphElement(_) => Type::Uuid,
-                Type::Uuid => Type::GraphPath(Arc::new(crate::types::GraphPathType::new(
-                    Arc::new(graph_element(crate::types::GraphElementKind::Node)),
-                    Arc::new(graph_element(crate::types::GraphElementKind::Edge)),
-                ))),
-                Type::GraphPath(_) => {
-                    Type::Measure(Arc::new(crate::types::MeasureType::new(Type::Int64)))
-                }
-                Type::Measure(_) => return None,
-            })
-        }
-        fn graph_element(kind: crate::types::GraphElementKind) -> crate::types::GraphElementType {
-            crate::types::GraphElementType::new(["g"], kind, Vec::new())
-        }
-        let mut admitted = 0;
-        for ty in std::iter::successors(Some(Type::Int32), after) {
-            if !super::signature::concat_coerces_from(&ty) {
-                continue;
+            for has_explicit_type in [false, true] {
+                let value = literal(value.clone(), ty.clone(), has_explicit_type);
+                assert_eq!(
+                    first_arg(vec![value, string("a")]),
+                    literal(r::Value::String(text.into()), String, has_explicit_type),
+                    "CONCAT(<{ty}>, 'a')"
+                );
             }
-            admitted += 1;
-            let value = match &ty {
-                Type::Bool => r::Value::Bool(true),
-                Type::Int64 => r::Value::Int64(1),
-                Type::Float64 => r::Value::Float64(1.5),
-                Type::Numeric | Type::BigNumeric => r::Value::Decimal("1.5".into()),
-                Type::Date => r::Value::Date(18262),
-                Type::Time => r::Value::Time(0),
-                Type::Datetime => r::Value::Datetime {
-                    days: 18262,
-                    nanos: 0,
-                },
-                Type::Timestamp => r::Value::Timestamp(0),
-                Type::Interval => r::Value::Interval {
-                    months: 0,
-                    days: 1,
-                    nanos: 0,
-                },
-                other => {
-                    assert!(
-                        matches!(
-                            other,
-                            Type::Int32 | Type::Uint32 | Type::Uint64 | Type::Float32
-                        ),
-                        "{other} joined the hook's set and owes this walk a literal"
-                    );
-                    continue;
-                }
-            };
-            let call = resolve("concat", vec![lit(value, ty.clone(), true), str_lit("a")])
-                .unwrap_or_else(|e| panic!("CONCAT(<{ty}>, 'a'): {e:?}"));
-            assert!(
-                matches!(&args_of(&call)[0], r::Expr::Literal { ty, .. } if *ty == Type::String),
-                "CONCAT(<{ty}>, 'a') left {:?}",
-                args_of(&call)[0]
-            );
         }
-        assert_eq!(admitted, 14, "the hook's set is 14 of `Type`'s variants");
+        assert!(matches!(
+            first_arg(vec![column(Int64), string("a")]),
+            r::Expr::Cast { .. }
+        ));
+        check([
+            (
+                "concat",
+                vec![int(1), int(2)],
+                "concat(STRING, STRING) -> STRING",
+            ),
+            (
+                "concat",
+                vec![string("a"), column(Bool)],
+                "concat(STRING, STRING) -> STRING",
+            ),
+            (
+                "concat",
+                vec![string("a"), bytes(b"b")],
+                "No matching signature for function CONCAT\n  \
+                 Argument types: STRING, BYTES\n  \
+                 Signature: CONCAT(STRING, [STRING, ...])\n    \
+                 Argument 2: Unable to coerce type BYTES to expected type STRING\n  \
+                 Signature: CONCAT(BYTES, [BYTES, ...])\n    \
+                 Argument 1: Unable to coerce type STRING to expected type BYTES",
+            ),
+        ]);
+        check_no_match([
+            ("concat", vec![bytes(b"a"), int(1)]),
+            ("concat", vec![column(Json), string("a")]),
+            ("concat", vec![column(Geography), string("a")]),
+            ("starts_with", vec![string("a"), int(1)]),
+        ]);
     }
 
     #[test]
     fn round_lists_eight_signatures_where_trunc_lists_six() {
-        let signature_lines = |message: &str| {
-            message
-                .lines()
-                .filter(|l| l.trim_start().starts_with("Signature: "))
-                .map(|l| l.trim().to_string())
-                .collect::<Vec<_>>()
+        let signatures = |name| -> Vec<std::string::String> {
+            let message = outcome(name, vec![column(Bool)]);
+            let lines = message.lines().map(str::trim);
+            lines
+                .filter_map(|line| line.strip_prefix("Signature: "))
+                .map(str::to_owned)
+                .collect()
         };
         assert_eq!(
-            signature_lines(&error_message("round", vec![col(Type::Bool)])),
+            signatures("round"),
             [
-                "Signature: ROUND(FLOAT64)",
-                "Signature: ROUND(NUMERIC)",
-                "Signature: ROUND(BIGNUMERIC)",
-                "Signature: ROUND(FLOAT64, INT64)",
-                "Signature: ROUND(NUMERIC, INT64)",
-                "Signature: ROUND(BIGNUMERIC, INT64)",
-                "Signature: ROUND(NUMERIC, INT64, ROUNDING_MODE)",
-                "Signature: ROUND(BIGNUMERIC, INT64, ROUNDING_MODE)",
+                "ROUND(FLOAT64)",
+                "ROUND(NUMERIC)",
+                "ROUND(BIGNUMERIC)",
+                "ROUND(FLOAT64, INT64)",
+                "ROUND(NUMERIC, INT64)",
+                "ROUND(BIGNUMERIC, INT64)",
+                "ROUND(NUMERIC, INT64, ROUNDING_MODE)",
+                "ROUND(BIGNUMERIC, INT64, ROUNDING_MODE)",
             ]
         );
-        assert_eq!(
-            signature_lines(&error_message("trunc", vec![col(Type::Bool)])).len(),
-            6
-        );
-        assert_eq!(
-            shape_of(
+        assert_eq!(signatures("trunc").len(), 6);
+        let round = |ty, mode| vec![column(ty), int(1), string(mode)];
+        check([
+            (
                 "round",
-                vec![col(Type::Numeric), int_lit(1), str_lit("ROUND_HALF_EVEN")]
+                round(Numeric, "ROUND_HALF_EVEN"),
+                "round(NUMERIC, INT64, ROUNDING_MODE) -> NUMERIC",
             ),
-            "round(NUMERIC, INT64, ROUNDING_MODE) -> NUMERIC",
-            "the STRING literal coerces into the opaque enum"
-        );
-        assert!(
-            unsupported_message(
+            (
                 "round",
-                vec![col(Type::Numeric), int_lit(1), str_lit("NOT_A_MODE")]
-            )
-            .contains(r#"Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE"#),
-            "a name the enum does not hold is the positioned coercion failure this crate cannot \
-             place, reported as unsupported"
-        );
-        assert!(
-            error_message(
-                "round",
-                vec![col(Type::Bool), int_lit(1), str_lit("ROUND_HALF_EVEN")]
-            )
-            .starts_with("No matching signature for function ROUND")
-        );
+                round(Numeric, "NOT_A_MODE"),
+                "Could not cast literal \"NOT_A_MODE\" to type ROUNDING_MODE",
+            ),
+        ]);
+        check_no_match([("round", round(Bool, "ROUND_HALF_EVEN"))]);
+    }
+
+    /// The names, sorted, of the functions a query can name that `select` picks.
+    fn names(select: impl Fn(&builtins::Builtin) -> bool) -> std::string::String {
+        let mut names: Vec<_> = BuiltinFunction::ALL
+            .iter()
+            .filter(|function| !function.is_internal() && select(function.definition()))
+            .map(|function| function.name())
+            .collect();
+        names.sort_unstable();
+        names.join(" ")
     }
 
     #[test]
-    fn a_float_literal_reaches_a_decimal_parameter_where_a_column_does_not() {
+    fn functions_that_do_not_allow_distinct() {
         assert_eq!(
-            error_message("mod", vec![float_lit(1.0), float_lit(2.0)]),
-            "No matching signature for function MOD\n  \
-             Argument types: FLOAT64, FLOAT64\n  \
-             Signature: MOD(INT64, INT64)\n    \
-             Argument 1: Unable to coerce type FLOAT64 to expected type INT64\n  \
-             Signature: MOD(NUMERIC, NUMERIC)\n    \
-             At least one argument must have NUMERIC type\n  \
-             Signature: MOD(BIGNUMERIC, BIGNUMERIC)\n    \
-             At least one argument must have BigNumeric type"
+            names(|function| !function.distinct),
+            "agg first grouping last max_by min_by percentile_cont percentile_disc"
         );
         assert_eq!(
-            shape_of("mod", vec![float_lit(1.5), col(Type::Numeric)]),
-            "mod(NUMERIC, NUMERIC) -> NUMERIC",
-            "`SELECT MOD(1.5, CAST(2 AS NUMERIC))` is accepted by BigQuery (dry run, \
-             2026-08-04), where `SELECT MOD(1.5, 2.5)` is the listing above"
-        );
-        assert!(
-            error_message("mod", vec![col(Type::Float64), col(Type::Numeric)])
-                .contains("Argument 1: Unable to coerce type FLOAT64 to expected type NUMERIC")
+            names(|function| function.rejects_distinct_by_name),
+            "corr covar_pop covar_samp"
         );
     }
 
     #[test]
-    fn an_untyped_null_ties_every_overload_and_registration_order_decides() {
-        let null = || lit(r::Value::Null, Type::Int64, false);
-        for (name, want) in [
-            ("date", "date(TIMESTAMP) -> DATE"),
-            ("datetime", "datetime(TIMESTAMP) -> DATETIME"),
-            ("round", "round(FLOAT64) -> FLOAT64"),
-        ] {
-            assert_eq!(shape_of(name, vec![null()]), want);
-        }
-    }
+    fn functions_with_a_keyword_argument() {
+        use crate::analyzer::expr::special_args::SpecialArgument::*;
 
-    #[test]
-    fn only_the_registered_exception_rows_reject_the_distinct_modifier() {
-        use BuiltinFunction as B;
-        for rejects in [
-            B::Agg,
-            B::Grouping,
-            B::PercentileCont,
-            B::PercentileDisc,
-            B::First,
-            B::Last,
-        ] {
-            assert!(
-                !rejects.definition().distinct,
-                "{} should reject DISTINCT",
-                rejects.name()
-            );
-        }
-        for named in ["corr", "covar_pop", "covar_samp"] {
-            assert!(
-                rejects_distinct_by_name(named),
-                "{named} rejects DISTINCT through the by-name rule, which is why it is not \
-                 also a supports_distinct_modifier exception: the two rules carry different \
-                 BigQuery sentences"
-            );
-        }
-
-        for allows in [
-            B::Corr,
-            B::CovarPop,
-            B::CovarSamp,
-            B::Sum,
-            B::Count,
-            B::InternalCountStar,
-            B::AnyValue,
-            B::StddevSamp,
-            B::Rank,
-            B::RowNumber,
-        ] {
-            assert!(
-                allows.definition().distinct,
-                "{} should allow the DISTINCT modifier",
-                allows.name()
-            );
-        }
-        for absent in [
-            "anon_count",
-            "anon_sum",
-            "anon_avg",
-            "anon_var_pop",
-            "anon_stddev_pop",
-            "anon_percentile_cont",
-            "anon_quantiles",
-        ] {
-            assert!(
-                BuiltinFunction::aggregate_call(absent).is_none()
-                    && BuiltinFunction::over_only_call(absent).is_none(),
-                "{absent} is registered and needs a supports_distinct_modifier verdict"
-            );
-        }
-    }
-
-    #[test]
-    fn the_registry_names_every_row_whose_argument_is_parsed_as_a_keyword() {
-        use crate::analyzer::expr::special_args::SpecialArgument::{self, *};
-
-        let functions = |position: u8, argument: SpecialArgument| {
-            let mut names = BuiltinFunction::ALL
-                .iter()
-                .filter(|builtin| {
-                    builtin.definition().special_argument == Some((position, argument))
-                })
-                .map(|builtin| builtin.name())
-                .collect::<Vec<_>>();
-            names.sort_unstable();
-            names.join(" ")
-        };
-
-        for (position, argument, names) in [
+        for (position, argument, functions) in [
             (
                 1,
                 Interval,
@@ -1100,221 +857,250 @@ mod tests {
             (2, Interval, "generate_date_array generate_timestamp_array"),
             (1, NormalizeMode, "normalize normalize_and_casefold"),
         ] {
-            assert_eq!(functions(position, argument), names);
-        }
-
-        for absent in ["adddate", "subdate"] {
-            assert!(
-                BuiltinFunction::lookup_by_name_or_alias(absent).is_none(),
-                "BigQuery answers `Function not found: {} [at 1:8]` to \
-                 SELECT {}(DATE '2020-01-01', INTERVAL 1 DAY), so this name must not become \
-                 a registry row without its own measurement",
-                absent.to_ascii_uppercase(),
-                absent.to_ascii_uppercase()
+            assert_eq!(
+                names(|function| function.special_argument == Some((position, argument))),
+                functions
             );
         }
     }
 
     #[test]
-    fn a_numeric_constraint_prunes_the_wider_overloads() {
-        let cases: &[(&str, &[Type], &str)] = &[
+    fn functions_bigquery_answers_are_not_found() {
+        for absent in [
+            "adddate",
+            "subdate",
+            "anon_count",
+            "anon_sum",
+            "anon_avg",
+            "anon_var_pop",
+            "anon_stddev_pop",
+            "anon_percentile_cont",
+            "anon_quantiles",
+        ] {
+            assert_eq!(BuiltinFunction::lookup(&[absent]), None, "{absent}");
+        }
+    }
+
+    #[test]
+    fn numeric_arguments_pick_the_overload_all_of_them_convert_to() {
+        let null = || literal(r::Value::Null, Int64, false);
+        check([
             (
                 "safe_add",
-                &[Type::Int32, Type::Int64],
+                vec![column(Int32), column(Int64)],
                 "safe_add(INT64, INT64) -> INT64",
             ),
             (
                 "safe_add",
-                &[Type::Float64, Type::Int64],
+                vec![column(Float64), column(Int64)],
                 "safe_add(FLOAT64, FLOAT64) -> FLOAT64",
             ),
             (
                 "safe_add",
-                &[Type::Numeric, Type::Int64],
+                vec![column(Numeric), column(Int64)],
                 "safe_add(NUMERIC, NUMERIC) -> NUMERIC",
             ),
             (
                 "safe_add",
-                &[Type::BigNumeric, Type::Numeric],
+                vec![column(BigNumeric), column(Numeric)],
                 "safe_add(BIGNUMERIC, BIGNUMERIC) -> BIGNUMERIC",
             ),
             (
                 "safe_add",
-                &[Type::Numeric, Type::Float64],
+                vec![column(Numeric), column(Float64)],
                 "safe_add(FLOAT64, FLOAT64) -> FLOAT64",
             ),
             (
+                "safe_add",
+                vec![column(Int32), column(Uint64)],
+                "No matching signature for function SAFE_ADD\n  \
+                 Argument types: INT32, UINT64\n  \
+                 Signature: SAFE_ADD(INT64, INT64)\n    \
+                 Argument 2: Unable to coerce type UINT64 to expected type INT64\n  \
+                 Signature: SAFE_ADD(FLOAT64, FLOAT64)\n    \
+                 At least one argument must have a floating point type\n  \
+                 Signature: SAFE_ADD(NUMERIC, NUMERIC)\n    \
+                 At least one argument must have NUMERIC type\n  \
+                 Signature: SAFE_ADD(BIGNUMERIC, BIGNUMERIC)\n    \
+                 At least one argument must have BigNumeric type",
+            ),
+            (
                 "safe_divide",
-                &[Type::Int64, Type::Int64],
+                vec![column(Int64), column(Int64)],
                 "safe_divide(FLOAT64, FLOAT64) -> FLOAT64",
             ),
             (
                 "div",
-                &[Type::Int64, Type::Int64],
+                vec![column(Int64), column(Int64)],
                 "div(INT64, INT64) -> INT64",
             ),
-        ];
-        for (name, arg_types, want) in cases {
-            let args = arg_types.iter().cloned().map(col).collect();
-            assert_eq!(shape_of(name, args), *want);
-        }
-        assert!(resolve("safe_add", vec![col(Type::Uint64), col(Type::Uint64)]).is_err());
-    }
-
-    #[test]
-    fn safe_negate_does_not_coerce_its_argument() {
-        assert_eq!(
-            shape_of("safe_negate", vec![col(Type::Float64)]),
-            "safe_negate(FLOAT64) -> FLOAT64"
-        );
-        assert!(resolve("safe_negate", vec![col(Type::Int32)]).is_err());
-        assert!(resolve("safe_negate", vec![col(Type::Uint64)]).is_err());
-        assert_eq!(
-            shape_of("abs", vec![col(Type::Int32)]),
-            "abs(INT64) -> INT64"
-        );
-    }
-
-    #[test]
-    fn the_rejection_lists_every_visible_overload_with_its_own_reason() {
-        assert_eq!(
-            error_message("safe_add", vec![col(Type::Int32), col(Type::Uint64)]),
-            "No matching signature for function SAFE_ADD\n  \
-             Argument types: INT32, UINT64\n  \
-             Signature: SAFE_ADD(INT64, INT64)\n    \
-             Argument 2: Unable to coerce type UINT64 to expected type INT64\n  \
-             Signature: SAFE_ADD(FLOAT64, FLOAT64)\n    \
-             At least one argument must have a floating point type\n  \
-             Signature: SAFE_ADD(NUMERIC, NUMERIC)\n    \
-             At least one argument must have NUMERIC type\n  \
-             Signature: SAFE_ADD(BIGNUMERIC, BIGNUMERIC)\n    \
-             At least one argument must have BigNumeric type"
-        );
-    }
-
-    #[test]
-    fn arity_is_upstreams_rule_and_its_wording() {
-        assert_eq!(
-            error_message(
-                "substr",
-                vec![int_lit(1), int_lit(2), int_lit(3), int_lit(4)]
+            (
+                "safe_negate",
+                vec![column(Float64)],
+                "safe_negate(FLOAT64) -> FLOAT64",
             ),
-            "No matching signature for function SUBSTR\n  \
-             Argument types: INT64, INT64, INT64, INT64\n  \
-             Signature: SUBSTR(STRING, INT64, [INT64])\n    \
-             Signature accepts at most 3 arguments, found 4 arguments\n  \
-             Signature: SUBSTR(BYTES, INT64, [INT64])\n    \
-             Signature accepts at most 3 arguments, found 4 arguments"
-        );
-        assert_eq!(
-            error_message("concat", vec![]),
-            "No matching signature for function CONCAT with no arguments\n  \
-             Signature: CONCAT(STRING, [STRING, ...])\n    \
-             Signature requires at least 1 argument, found 0 arguments\n  \
-             Signature: CONCAT(BYTES, [BYTES, ...])\n    \
-             Signature requires at least 1 argument, found 0 arguments"
-        );
-        assert_eq!(
-            shape_of("concat", vec![str_lit("a"), str_lit("b"), str_lit("c")]),
-            "concat(STRING, STRING, STRING) -> STRING"
-        );
-        assert_eq!(
-            shape_of("substr", vec![str_lit("abc"), int_lit(1)]),
-            "substr(STRING, INT64) -> STRING"
-        );
-        assert_eq!(
-            shape_of("substr", vec![str_lit("abc"), int_lit(1), int_lit(2)]),
-            "substr(STRING, INT64, INT64) -> STRING"
-        );
+            ("abs", vec![column(Int32)], "abs(INT64) -> INT64"),
+            (
+                "mod",
+                vec![float(1.0), float(2.0)],
+                "No matching signature for function MOD\n  \
+                 Argument types: FLOAT64, FLOAT64\n  \
+                 Signature: MOD(INT64, INT64)\n    \
+                 Argument 1: Unable to coerce type FLOAT64 to expected type INT64\n  \
+                 Signature: MOD(NUMERIC, NUMERIC)\n    \
+                 At least one argument must have NUMERIC type\n  \
+                 Signature: MOD(BIGNUMERIC, BIGNUMERIC)\n    \
+                 At least one argument must have BigNumeric type",
+            ),
+            // A FLOAT64 literal converts to NUMERIC, and a FLOAT64 column does not.
+            (
+                "mod",
+                vec![float(1.5), column(Numeric)],
+                "mod(NUMERIC, NUMERIC) -> NUMERIC",
+            ),
+            (
+                "mod",
+                vec![column(Float64), column(Numeric)],
+                "No matching signature for function MOD\n  \
+                 Argument types: FLOAT64, NUMERIC\n  \
+                 Signature: MOD(INT64, INT64)\n    \
+                 Argument 1: Unable to coerce type FLOAT64 to expected type INT64\n  \
+                 Signature: MOD(NUMERIC, NUMERIC)\n    \
+                 Argument 1: Unable to coerce type FLOAT64 to expected type NUMERIC\n  \
+                 Signature: MOD(BIGNUMERIC, BIGNUMERIC)\n    \
+                 Argument 1: Unable to coerce type FLOAT64 to expected type BIGNUMERIC",
+            ),
+            ("round", vec![null()], "round(FLOAT64) -> FLOAT64"),
+            (
+                "POWER",
+                vec![column(Float64), column(Float64)],
+                "pow(FLOAT64, FLOAT64) -> FLOAT64",
+            ),
+            ("CEILING", vec![column(Float64)], "ceil(FLOAT64) -> FLOAT64"),
+            (
+                "Character_Length",
+                vec![column(String)],
+                "char_length(STRING) -> INT64",
+            ),
+            ("SIN", vec![column(Float64)], "sin(FLOAT64) -> FLOAT64"),
+            ("date", vec![null()], "date(TIMESTAMP) -> DATE"),
+            ("datetime", vec![null()], "datetime(TIMESTAMP) -> DATETIME"),
+        ]);
+        check_no_match([
+            ("safe_add", vec![column(Uint64), column(Uint64)]),
+            ("safe_negate", vec![column(Int32)]),
+            ("safe_negate", vec![column(Uint64)]),
+        ]);
     }
 
     #[test]
-    fn zero_argument_in_reaches_the_generic_no_match_message() {
-        let utc = crate::TimeZone::utc();
-        let error = resolve_operator(
-            BuiltinFunction::InternalIn,
-            vec![],
-            &no_operand_spans,
-            Span::new(0, 1),
-            env(&utc),
-        )
-        .expect_err("the IN signature requires a left operand");
+    fn an_argument_count_no_signature_takes() {
+        check([
+            (
+                "substr",
+                vec![int(1), int(2), int(3), int(4)],
+                "No matching signature for function SUBSTR\n  \
+                 Argument types: INT64, INT64, INT64, INT64\n  \
+                 Signature: SUBSTR(STRING, INT64, [INT64])\n    \
+                 Signature accepts at most 3 arguments, found 4 arguments\n  \
+                 Signature: SUBSTR(BYTES, INT64, [INT64])\n    \
+                 Signature accepts at most 3 arguments, found 4 arguments",
+            ),
+            (
+                "concat",
+                vec![],
+                "No matching signature for function CONCAT with no arguments\n  \
+                 Signature: CONCAT(STRING, [STRING, ...])\n    \
+                 Signature requires at least 1 argument, found 0 arguments\n  \
+                 Signature: CONCAT(BYTES, [BYTES, ...])\n    \
+                 Signature requires at least 1 argument, found 0 arguments",
+            ),
+            (
+                "concat",
+                vec![string("a"), string("b"), string("c")],
+                "concat(STRING, STRING, STRING) -> STRING",
+            ),
+            (
+                "substr",
+                vec![string("abc"), int(1)],
+                "substr(STRING, INT64) -> STRING",
+            ),
+            (
+                "substr",
+                vec![string("abc"), int(1), int(2)],
+                "substr(STRING, INT64, INT64) -> STRING",
+            ),
+        ]);
+        let error = resolve(BuiltinFunction::InternalIn, vec![]).expect_err("IN has an operand");
         assert_eq!(
-            analysis_message(error),
+            error.message(),
             "No matching signature for operator IN with no arguments"
         );
     }
 
     #[test]
-    fn a_templated_mismatch_names_the_slot_and_its_inputs() {
-        assert_eq!(
-            error_message("ifnull", vec![int_lit(1), str_lit("a")]),
-            "No matching signature for function IFNULL\n  \
-             Argument types: INT64, STRING\n  \
-             Signature: IFNULL(T1, T1)\n    \
-             Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {INT64, STRING}"
-        );
-        assert_eq!(
-            error_message("coalesce", vec![int_lit(1), str_lit("a")]),
-            "No matching signature for function COALESCE\n  \
-             Argument types: INT64, STRING\n  \
-             Signature: COALESCE([T1, ...])\n    \
-             Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {INT64, STRING}"
-        );
-        assert_eq!(
-            error_message("if", vec![int_lit(1), int_lit(2), int_lit(3)]),
-            "No matching signature for function IF\n  \
-             Argument types: INT64, INT64, INT64\n  \
-             Signature: IF(BOOL, T1, T1)\n    \
-             Argument 1: Unable to coerce type INT64 to expected type BOOL"
-        );
-    }
-
-    #[test]
-    fn a_templated_slot_binds_the_common_supertype() {
-        assert_eq!(
-            shape_of("ifnull", vec![col(Type::Int64), col(Type::Float64)]),
-            "ifnull(FLOAT64, FLOAT64) -> FLOAT64"
-        );
-        assert_eq!(
-            shape_of("coalesce", vec![col(Type::Int32), col(Type::Int64)]),
-            "coalesce(INT64, INT64) -> INT64"
-        );
-    }
-
-    #[test]
-    fn an_alias_carries_its_primary_name() {
-        #[rustfmt::skip]
-        let cases = [
-            ("POWER", vec![col(Type::Float64), col(Type::Float64)], "pow(FLOAT64, FLOAT64) -> FLOAT64"),
-            ("CEILING", vec![col(Type::Float64)], "ceil(FLOAT64) -> FLOAT64"),
-            ("Character_Length", vec![col(Type::String)], "char_length(STRING) -> INT64"),
-            ("SIN", vec![col(Type::Float64)], "sin(FLOAT64) -> FLOAT64"),
-        ];
-        for (written, args, want) in cases {
-            assert_eq!(shape_of(written, args), want);
-        }
-    }
-
-    #[test]
-    fn an_aggregate_rejection_names_its_mode() {
-        let utc = crate::TimeZone::utc();
-        let err = resolve_aggregate_call(
-            Call::new(
-                BuiltinFunction::Sum,
-                vec![str_lit("a")],
-                &|_| Some(Span::new(0, 1)),
-                Span::new(0, 1),
-                env(&utc),
+    fn templated_arguments_take_their_common_supertype() {
+        check([
+            (
+                "ifnull",
+                vec![int(1), string("a")],
+                "No matching signature for function IFNULL\n  \
+                 Argument types: INT64, STRING\n  \
+                 Signature: IFNULL(T1, T1)\n    \
+                 Unable to find common supertype for templated argument <T1>\n      \
+                 Input types for <T1>: {INT64, STRING}",
             ),
-            false,
-            r::ErrorMode::DefaultErrorMode,
-        )
+            (
+                "coalesce",
+                vec![int(1), string("a")],
+                "No matching signature for function COALESCE\n  \
+                 Argument types: INT64, STRING\n  \
+                 Signature: COALESCE([T1, ...])\n    \
+                 Unable to find common supertype for templated argument <T1>\n      \
+                 Input types for <T1>: {INT64, STRING}",
+            ),
+            (
+                "if",
+                vec![int(1), int(2), int(3)],
+                "No matching signature for function IF\n  \
+                 Argument types: INT64, INT64, INT64\n  \
+                 Signature: IF(BOOL, T1, T1)\n    \
+                 Argument 1: Unable to coerce type INT64 to expected type BOOL",
+            ),
+            (
+                "ifnull",
+                vec![column(Int64), column(Float64)],
+                "ifnull(FLOAT64, FLOAT64) -> FLOAT64",
+            ),
+            (
+                "coalesce",
+                vec![column(Int32), column(Int64)],
+                "coalesce(INT64, INT64) -> INT64",
+            ),
+            (
+                "to_json_string",
+                vec![column(Int64)],
+                "to_json_string(INT64) -> STRING",
+            ),
+            (
+                "to_json_string",
+                vec![int(1), int(2)],
+                "No matching signature for function TO_JSON_STRING\n  \
+                 Argument types: INT64, INT64\n  \
+                 Signature: TO_JSON_STRING(T1, [BOOL])\n    \
+                 Argument 2: Unable to coerce type INT64 to expected type BOOL",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn an_aggregate_error_lists_the_aggregate_signatures() {
+        let error = with_call(BuiltinFunction::Sum, vec![string("a")], |call| {
+            resolve_aggregate_call(call, false, r::ErrorMode::DefaultErrorMode)
+        })
         .expect_err("STRING is not summable");
         assert_eq!(
-            analysis_message(err),
+            error.message(),
             "No matching signature for aggregate function SUM\n  \
              Argument types: STRING\n  \
              Signature: SUM(INT64)\n    \
@@ -1331,87 +1117,107 @@ mod tests {
     }
 
     #[test]
-    fn the_temporal_overloads_are_upstreams_and_not_a_widening() {
-        #[rustfmt::skip]
-        let cases = [
-            ("date", vec![int_lit(1), int_lit(2), int_lit(3)], "date(INT64, INT64, INT64) -> DATE"),
-            ("date", vec![col(Type::Date)], "date(DATE) -> DATE"),
-            ("format_date", vec![str_lit("%Y"), col(Type::Datetime)], "format_date(STRING, DATETIME) -> STRING"),
-            ("format_date", vec![str_lit("%Y"), col(Type::Date)], "format_date(STRING, DATE) -> STRING"),
-            ("current_timestamp", vec![], "current_timestamp() -> TIMESTAMP"),
+    fn date_functions_pick_the_overload_of_their_argument() {
+        check([
+            (
+                "date",
+                vec![int(1), int(2), int(3)],
+                "date(INT64, INT64, INT64) -> DATE",
+            ),
+            ("date", vec![column(Date)], "date(DATE) -> DATE"),
+            ("date", vec![column(String)], "date(STRING) -> DATE"),
+            // A STRING literal converts to TIMESTAMP rather than take the STRING overload.
+            (
+                "date",
+                vec![string("2020-01-01")],
+                "date(TIMESTAMP) -> DATE",
+            ),
+            (
+                "format_date",
+                vec![string("%Y"), column(Datetime)],
+                "format_date(STRING, DATETIME) -> STRING",
+            ),
+            (
+                "format_date",
+                vec![string("%Y"), column(Date)],
+                "format_date(STRING, DATE) -> STRING",
+            ),
+            (
+                "format_date",
+                vec![string("%Y"), column(Timestamp)],
+                "format_date(STRING, TIMESTAMP) -> STRING",
+            ),
+            (
+                "format_date",
+                vec![string("%Y"), int(3)],
+                "No matching signature for function FORMAT_DATE\n  \
+                 Argument types: STRING, INT64\n  \
+                 Signature: FORMAT_DATE(STRING, DATE)\n    \
+                 Argument 2: Unable to coerce type INT64 to expected type DATE\n  \
+                 Signature: FORMAT_DATE(STRING, DATETIME)\n    \
+                 Argument 2: Unable to coerce type INT64 to expected type DATETIME\n  \
+                 Signature: FORMAT_DATE(STRING, TIMESTAMP, [STRING])\n    \
+                 Argument 2: Unable to coerce type INT64 to expected type TIMESTAMP",
+            ),
+            (
+                "current_timestamp",
+                vec![],
+                "current_timestamp() -> TIMESTAMP",
+            ),
+            (
+                "current_timestamp",
+                vec![string("UTC")],
+                "No matching signature for function CURRENT_TIMESTAMP\n  \
+                 Argument types: STRING\n  \
+                 Signature: CURRENT_TIMESTAMP()\n    \
+                 Signature accepts at most 0 arguments, found 1 argument",
+            ),
             ("current_date", vec![], "current_date() -> DATE"),
-            ("current_date", vec![str_lit("UTC")], "current_date(STRING) -> DATE"),
-        ];
-        for (name, args, want) in cases {
-            assert_eq!(shape_of(name, args), want);
-        }
-        assert_eq!(
-            error_message("current_timestamp", vec![str_lit("UTC")]),
-            "No matching signature for function CURRENT_TIMESTAMP\n  \
-             Argument types: STRING\n  \
-             Signature: CURRENT_TIMESTAMP()\n    \
-             Signature accepts at most 0 arguments, found 1 argument"
-        );
-        assert_eq!(
-            error_message("format_date", vec![str_lit("%Y"), int_lit(3)]),
-            "No matching signature for function FORMAT_DATE\n  \
-             Argument types: STRING, INT64\n  \
-             Signature: FORMAT_DATE(STRING, DATE)\n    \
-             Argument 2: Unable to coerce type INT64 to expected type DATE\n  \
-             Signature: FORMAT_DATE(STRING, DATETIME)\n    \
-             Argument 2: Unable to coerce type INT64 to expected type DATETIME\n  \
-             Signature: FORMAT_DATE(STRING, TIMESTAMP, [STRING])\n    \
-             Argument 2: Unable to coerce type INT64 to expected type TIMESTAMP"
-        );
+            (
+                "current_date",
+                vec![string("UTC")],
+                "current_date(STRING) -> DATE",
+            ),
+        ]);
     }
 
     #[test]
-    fn a_string_literal_does_not_take_the_string_overload() {
-        assert_eq!(
-            shape_of("date", vec![str_lit("2020-01-01")]),
-            "date(TIMESTAMP) -> DATE",
-            "a STRING literal coerces into the TIMESTAMP overload rather than binding the \
-             STRING one, which is what `googlesql-frontend` builds for \
-             `SELECT DATE('2020-01-01')`"
-        );
-        assert_eq!(
-            shape_of("date", vec![col(Type::String)]),
-            "date(STRING) -> DATE"
-        );
-        assert_eq!(
-            shape_of("format_date", vec![str_lit("%Y"), col(Type::Timestamp)]),
-            "format_date(STRING, TIMESTAMP) -> STRING"
-        );
-    }
-
-    #[test]
-    fn the_conversion_family_keeps_its_direction() {
-        for (name, arg, want) in [
-            ("to_hex", Type::Bytes, "to_hex(BYTES) -> STRING"),
-            ("from_hex", Type::String, "from_hex(STRING) -> BYTES"),
-            ("to_base32", Type::Bytes, "to_base32(BYTES) -> STRING"),
-            ("from_base32", Type::String, "from_base32(STRING) -> BYTES"),
-            ("to_base64", Type::Bytes, "to_base64(BYTES) -> STRING"),
-            ("from_base64", Type::String, "from_base64(STRING) -> BYTES"),
-        ] {
-            let other = if arg == Type::Bytes {
-                Type::String
-            } else {
-                Type::Bytes
-            };
-            assert_eq!(shape_of(name, vec![col(arg)]), want);
-            assert!(resolve(name, vec![col(other)]).is_err(), "{name}");
-        }
-        assert_eq!(
-            shape_of("to_json_string", vec![col(Type::Int64)]),
-            "to_json_string(INT64) -> STRING"
-        );
-        assert_eq!(
-            error_message("to_json_string", vec![int_lit(1), int_lit(2)]),
-            "No matching signature for function TO_JSON_STRING\n  \
-             Argument types: INT64, INT64\n  \
-             Signature: TO_JSON_STRING(T1, [BOOL])\n    \
-             Argument 2: Unable to coerce type INT64 to expected type BOOL"
-        );
+    fn functions_between_string_and_bytes_take_one_of_them() {
+        check([
+            ("to_hex", vec![column(Bytes)], "to_hex(BYTES) -> STRING"),
+            (
+                "from_hex",
+                vec![column(String)],
+                "from_hex(STRING) -> BYTES",
+            ),
+            (
+                "to_base32",
+                vec![column(Bytes)],
+                "to_base32(BYTES) -> STRING",
+            ),
+            (
+                "from_base32",
+                vec![column(String)],
+                "from_base32(STRING) -> BYTES",
+            ),
+            (
+                "to_base64",
+                vec![column(Bytes)],
+                "to_base64(BYTES) -> STRING",
+            ),
+            (
+                "from_base64",
+                vec![column(String)],
+                "from_base64(STRING) -> BYTES",
+            ),
+        ]);
+        check_no_match([
+            ("to_hex", vec![column(String)]),
+            ("from_hex", vec![column(Bytes)]),
+            ("to_base32", vec![column(String)]),
+            ("from_base32", vec![column(Bytes)]),
+            ("to_base64", vec![column(String)]),
+            ("from_base64", vec![column(Bytes)]),
+        ]);
     }
 }

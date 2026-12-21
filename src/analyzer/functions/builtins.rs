@@ -235,12 +235,13 @@ impl BuiltinFunction {
     }
 
     /// Whether BigQuery accepts the function with a `SAFE.` prefix.
-    pub const fn bigquery_allows_safe_prefix(self) -> bool {
+    pub const fn supports_safe_prefix(self) -> bool {
         matches!(self.definition().safe, Allowed)
     }
 
-    pub(in crate::analyzer) const fn resolver_rejects_safe_prefix(self) -> bool {
-        matches!(self.definition().safe, RejectedByResolver)
+    /// Whether GoogleSQL accepts the function with a `SAFE.` prefix; BigQuery then rejects some.
+    pub(in crate::analyzer) const fn supports_safe_error_mode(self) -> bool {
+        !matches!(self.definition().safe, RejectedByResolver)
     }
 
     /// Whether the function can return a different result for the same
@@ -253,7 +254,7 @@ impl BuiltinFunction {
     /// Only aggregate functions take it, and not all of them: `CORR`, `COVAR_POP`,
     /// `COVAR_SAMP` and `GROUPING` are among those that do not. A call that may write it
     /// still needs arguments BigQuery can group.
-    pub const fn allows_distinct(self) -> bool {
+    pub const fn supports_distinct(self) -> bool {
         let definition = self.definition();
         matches!(self.kind(), FunctionKind::Aggregate)
             && definition.distinct
@@ -301,45 +302,32 @@ impl BuiltinFunction {
         if folds { Fold } else { Deferred }
     }
 
-    pub(crate) fn written_alias(self, written: &str) -> crate::resolved::WrittenAlias {
-        use crate::resolved::WrittenAlias;
-
-        let written = ascii::lower(written);
-        self.definition()
-            .aliases
-            .iter()
-            .position(|alias| *alias == written.as_str())
-            .map_or(WrittenAlias::Canonical, |at| WrittenAlias::Alias(at as u8))
+    /// The other names a call can use for the function, such as `ceiling` for `ceil`.
+    pub const fn aliases(self) -> &'static [&'static str] {
+        self.definition().aliases
     }
 
-    /// Finds the function with this exact lower-case name or alias.
-    fn by_name(name: &str) -> Option<Self> {
-        let at = NAMES
-            .binary_search_by(|(registered, _)| (*registered).cmp(name))
-            .ok()?;
-        Some(NAMES[at].1)
+    /// The index of `name`, in any case, in [`aliases`](Self::aliases).
+    pub(crate) fn alias_index(self, name: &str) -> Option<u8> {
+        let aliases = self.aliases().iter();
+        aliases
+            .zip(0..)
+            .find_map(|(alias, at)| alias.eq_ignore_ascii_case(name).then_some(at))
     }
 
-    /// Finds the function a call names, ignoring case: a single-part name also matches
-    /// aliases, a multi-part name such as `net.host` must match exactly. Internal
-    /// functions are included.
+    /// Finds the function a call of `path` names, by its name or an alias of it in any case.
+    /// An internal function has no such name.
     pub fn lookup(path: &[&str]) -> Option<Self> {
+        let find = |name: &str| {
+            let at = NAMES
+                .binary_search_by(|(registered, _)| (*registered).cmp(name))
+                .ok()?;
+            Some(NAMES[at].1).filter(|function| !function.is_internal())
+        };
         match path {
-            [name] => Self::by_name(ascii::lower(name).as_str()),
-            _ => Self::by_name(ascii::lower(&path.join(".")).as_str()),
+            [name] => find(ascii::lower(name).as_str()),
+            _ => find(ascii::lower(&path.join(".")).as_str()),
         }
-    }
-
-    /// Finds the callable function named `name` or an alias of it, ignoring case;
-    /// internal functions are excluded.
-    pub fn lookup_by_name_or_alias(name: &str) -> Option<Self> {
-        Self::by_name(ascii::lower(name).as_str()).filter(|function| !function.is_internal())
-    }
-
-    fn resolvable(name: &str) -> Option<Self> {
-        Self::by_name(name)
-            .or_else(|| Self::lookup_by_name_or_alias(name))
-            .filter(|function| function.is_resolvable())
     }
 
     pub(crate) const fn registered_name(self) -> &'static str {
@@ -354,16 +342,6 @@ impl BuiltinFunction {
             Self::Agg => self.registered_name().to_owned(),
             _ => crate::function::bare_function_name(written).to_ascii_lowercase(),
         }
-    }
-
-    /// The registered name without its group, such as `host` for `net.host`.
-    pub fn bare_name(self) -> &'static str {
-        crate::function::bare_function_name(self.name())
-    }
-
-    /// The group a dotted name belongs to, such as `net` for `net.host`.
-    pub fn name_group(self) -> Option<&'static str> {
-        self.name().rsplit_once('.').map(|(group, _)| group)
     }
 
     /// Whether the function exists only as the resolution of an operator or other
@@ -386,31 +364,10 @@ impl BuiltinFunction {
     pub(in crate::analyzer) const fn is_aggregate_call(self) -> bool {
         self.is_resolvable() && matches!(self.dispatch(), Dispatch::Aggregate)
     }
-
-    pub(super) fn scalar_call(name: &str) -> Option<Self> {
-        Self::resolvable(name).filter(|function| function.is_scalar_call())
-    }
-
-    pub(super) fn aggregate_call(name: &str) -> Option<Self> {
-        Self::resolvable(name).filter(|function| function.is_aggregate_call())
-    }
-
-    pub(super) fn over_only_call(name: &str) -> Option<Self> {
-        Self::resolvable(name).filter(|function| {
-            matches!(
-                function.dispatch(),
-                Dispatch::AnalyticOnly | Dispatch::AggregateOverOnly
-            )
-        })
-    }
-
-    pub(super) fn operator(name: &str) -> Option<Self> {
-        Self::by_name(name).filter(|function| matches!(function.dispatch(), Dispatch::Operator))
-    }
 }
 
 const LITERAL_OR_PARAMETER: ArgConstraint = ArgConstraint {
-    not_aggregate: true,
+    literal_or_parameter: true,
     ..ArgConstraint::NONE
 };
 
@@ -424,13 +381,13 @@ const NON_NULL: ArgConstraint = ArgConstraint {
     ..ArgConstraint::NONE
 };
 
-const NON_NULL_NON_AGGREGATE: ArgConstraint = ArgConstraint {
-    not_aggregate: true,
+const NON_NULL_LITERAL: ArgConstraint = ArgConstraint {
+    literal_or_parameter: true,
     ..NON_NULL
 };
 
 const CONSTANT_EXPRESSION: ArgConstraint = ArgConstraint {
-    must_be_constant_expression: true,
+    constant_expression: true,
     ..ArgConstraint::NONE
 };
 
@@ -444,7 +401,7 @@ const ANALYSIS_TIME_CONSTANT: ArgConstraint = ArgConstraint {
     ..ArgConstraint::NONE
 };
 
-const COMPARABLE: ArgConstraint = ArgConstraint {
+const SUPPORTS_ORDERING: ArgConstraint = ArgConstraint {
     must_support: Some(Comparability::Ordering),
     ..ArgConstraint::NONE
 };
@@ -454,26 +411,26 @@ const SUPPORTS_GROUPING: ArgConstraint = ArgConstraint {
     ..ArgConstraint::NONE
 };
 
-const NOT_AGGREGATE_NON_NEGATIVE: ArgConstraint = ArgConstraint {
+const NON_NEGATIVE_LITERAL: ArgConstraint = ArgConstraint {
     min: Some(0),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
-const NOT_AGGREGATE_POSITIVE: ArgConstraint = ArgConstraint {
+const POSITIVE_LITERAL: ArgConstraint = ArgConstraint {
     min: Some(1),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
 const PERCENTILE: ArgConstraint = ArgConstraint {
     min: Some(0),
     max: Some(1),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
 const HLL_PRECISION: ArgConstraint = ArgConstraint {
     min: Some(10),
     max: Some(24),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
 const KLL_QUANTILE_COUNT: ArgConstraint = ArgConstraint {
@@ -490,24 +447,24 @@ const KLL_PHI: ArgConstraint = ArgConstraint {
 const ML_QUANTILE_BUCKET_COUNT: ArgConstraint = ArgConstraint {
     min: Some(2),
     max: Some(10_000),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
 const ML_VOCABULARY_LIMIT: ArgConstraint = ArgConstraint {
     max: Some(1_048_576),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
 const ML_EXPANSION_DEGREE: ArgConstraint = ArgConstraint {
     min: Some(2),
     max: Some(4),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
 const TF_IDF_VOCABULARY_SIZE: ArgConstraint = ArgConstraint {
     min: Some(1),
     max: Some(1_048_576),
-    ..NON_NULL_NON_AGGREGATE
+    ..NON_NULL_LITERAL
 };
 
 const UNORDERED_WINDOW: WindowSupport = WindowSupport {
@@ -615,7 +572,8 @@ const ALIAS_BUCKET_TIMESTAMP: Signature = sig!(
     NoLiteralOrParameterStringAt(&[0, 2])
 );
 
-const BY_EXTREME: &[Signature] = &[sig!([req(Any1), req(Any2).constrained(&COMPARABLE)] -> Any1)];
+const BY_EXTREME: &[Signature] =
+    &[sig!([req(Any1), req(Any2).constrained(&SUPPORTS_ORDERING)] -> Any1)];
 
 const BIVARIATE_STATISTIC: &[Signature] = &[
     sig!([Numeric, Numeric] -> Float64, Numeric),
@@ -705,7 +663,7 @@ const JSON_PATH_TO_STRING_ARRAY: &[Signature] = &[
 
 const OFFSET_WITH_DEFAULT: &[Signature] = &[sig!([
     req(Any1),
-    opt(Int64).constrained(&NON_NULL_NON_AGGREGATE),
+    opt(Int64).constrained(&NON_NULL_LITERAL),
     opt(Any1),
 ] -> Any1)];
 
@@ -753,7 +711,7 @@ const INT64_OR_TIMESTAMP_TO_TIMESTAMP: &[Signature] = &[
 const ML_ARRAY_ENCODER: &[Signature] = &[sig!([
     req(ArrayString),
     opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-    opt(Int64).constrained(&NON_NULL_NON_AGGREGATE),
+    opt(Int64).constrained(&NON_NULL_LITERAL),
 ] -> MlSparse)];
 
 const ML_STRUCT_EXPANSION: &[Signature] = &[sig!([
@@ -801,8 +759,8 @@ builtin_functions! {
         window: Some(WindowSupport { null_handling: true, ..AGGREGATE_WINDOW }),
         collation: Rejects,
         signatures: &[sig!([
-            req(Any1).constrained(&COMPARABLE),
-            req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+            req(Any1).constrained(&SUPPORTS_ORDERING),
+            req(Int64).constrained(&POSITIVE_LITERAL),
         ] -> ArrayAny1)],
     },
     ApproxTopCount => "approx_top_count" = Aggregate {
@@ -810,7 +768,7 @@ builtin_functions! {
         collation: Rejects,
         signatures: &[sig!([
             req(Any1).constrained(&SUPPORTS_GROUPING),
-            req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+            req(Int64).constrained(&POSITIVE_LITERAL),
         ] -> TopCountStruct)],
     },
     ApproxTopSum => "approx_top_sum" = Aggregate {
@@ -820,22 +778,22 @@ builtin_functions! {
             sig!([
                 req(Any1).constrained(&SUPPORTS_GROUPING),
                 req(Int64),
-                req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+                req(Int64).constrained(&POSITIVE_LITERAL),
             ] -> TopSumStruct),
             sig!([
                 req(Any1).constrained(&SUPPORTS_GROUPING),
                 req(Float64),
-                req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+                req(Int64).constrained(&POSITIVE_LITERAL),
             ] -> TopSumStruct),
             sig!([
                 req(Any1).constrained(&SUPPORTS_GROUPING),
                 req(Numeric),
-                req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+                req(Int64).constrained(&POSITIVE_LITERAL),
             ] -> TopSumStruct, Numeric),
             sig!([
                 req(Any1).constrained(&SUPPORTS_GROUPING),
                 req(BigNumeric),
-                req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+                req(Int64).constrained(&POSITIVE_LITERAL),
             ] -> TopSumStruct, BigNumeric),
         ],
     },
@@ -1213,8 +1171,8 @@ builtin_functions! {
         constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
         signatures: &[sig!([
-            req(String).constrained(&NON_NULL_NON_AGGREGATE),
-            req(Bytes).constrained(&NON_NULL_NON_AGGREGATE),
+            req(String).constrained(&NON_NULL_LITERAL),
+            req(Bytes).constrained(&NON_NULL_LITERAL),
         ] -> StructDlpKeyChain)],
     },
     Edges => "edges" = Scalar {
@@ -1694,11 +1652,11 @@ builtin_functions! {
     },
     NthValue => "nth_value" = AnalyticOnly {
         window: Some(VALUE_WINDOW),
-        signatures: &[sig!([req(Any1), req(Int64).constrained(&NOT_AGGREGATE_POSITIVE)] -> Any1)],
+        signatures: &[sig!([req(Any1), req(Int64).constrained(&POSITIVE_LITERAL)] -> Any1)],
     },
     Ntile => "ntile" = AnalyticOnly {
         window: Some(ORDERED_WINDOW),
-        signatures: &[sig!([req(Int64).constrained(&NOT_AGGREGATE_POSITIVE)] -> Int64)],
+        signatures: &[sig!([req(Int64).constrained(&POSITIVE_LITERAL)] -> Int64)],
     },
     Nullif => "nullif" = Scalar {
         constant_expression: RejectedWhenCollated,
@@ -1786,15 +1744,15 @@ builtin_functions! {
         collation: Operates,
         signatures: &[
             sig!([
-                req(Any1).constrained(&COMPARABLE),
+                req(Any1).constrained(&SUPPORTS_ORDERING),
                 req(Float64).constrained(&PERCENTILE),
             ] -> Any1),
             sig!([
-                req(Any1).constrained(&COMPARABLE),
+                req(Any1).constrained(&SUPPORTS_ORDERING),
                 req(Numeric).constrained(&PERCENTILE),
             ] -> Any1, LastArgumentNumericOrBigNumeric),
             sig!([
-                req(Any1).constrained(&COMPARABLE),
+                req(Any1).constrained(&SUPPORTS_ORDERING),
                 req(BigNumeric).constrained(&PERCENTILE),
             ] -> Any1, LastArgumentNumericOrBigNumeric),
         ],
@@ -2095,8 +2053,8 @@ builtin_functions! {
         window: Some(OPTIONALLY_ORDERED_WINDOW),
         signatures: &[sig!([
             req(Geography),
-            req(Float64).constrained(&NOT_AGGREGATE_NON_NEGATIVE),
-            req(Int64).constrained(&NOT_AGGREGATE_NON_NEGATIVE),
+            req(Float64).constrained(&NON_NEGATIVE_LITERAL),
+            req(Int64).constrained(&NON_NEGATIVE_LITERAL),
         ] -> Int64)],
     },
     StContains => "st_contains" = Scalar {
@@ -2413,9 +2371,9 @@ builtin_functions! {
         order_by_arguments: true,
         signatures: &[
             sig!([String] -> String),
-            sig!([req(String), req(String).constrained(&NON_NULL_NON_AGGREGATE)] -> String),
+            sig!([req(String), req(String).constrained(&NON_NULL_LITERAL)] -> String),
             sig!([Bytes] -> Bytes),
-            sig!([req(Bytes), req(Bytes).constrained(&NON_NULL_NON_AGGREGATE)] -> Bytes),
+            sig!([req(Bytes), req(Bytes).constrained(&NON_NULL_LITERAL)] -> Bytes),
         ],
     },
     Strpos => "strpos" = Scalar {
@@ -2458,7 +2416,7 @@ builtin_functions! {
         signatures: &[sig!([
             req(ArrayString),
             opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
-            opt(Int64).constrained(&NOT_AGGREGATE_NON_NEGATIVE),
+            opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
         ] -> ArrayIndexValue)],
     },
     Time => "time" = Scalar {
@@ -2885,12 +2843,12 @@ builtin_functions! {
         safe: Allowed,
         signatures: &[
             sig!([
-                req(String).constrained(&NON_NULL_NON_AGGREGATE),
+                req(String).constrained(&NON_NULL_LITERAL),
                 req(Bytes).constrained(&NON_NULL_CONSTANT_EXPRESSION),
                 req(Bytes),
             ] -> StructKeysetChain),
             sig!([
-                req(String).constrained(&NON_NULL_NON_AGGREGATE),
+                req(String).constrained(&NON_NULL_LITERAL),
                 req(Bytes).constrained(&NON_NULL_CONSTANT_EXPRESSION),
             ] -> StructKeysetChain),
         ],
@@ -2968,7 +2926,7 @@ builtin_functions! {
         suggestible: false,
         signatures: &[sig!([
             req(Float64),
-            opt(Int64).default(DefaultArgument::Int64(1000)).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(Int64).default(DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
             named_opt(Int64, "weight").default(DefaultArgument::Int64(1)),
         ] -> Bytes)],
     },
@@ -2976,7 +2934,7 @@ builtin_functions! {
         window: Some(AGGREGATE_WINDOW),
         signatures: &[sig!([
             req(Int64),
-            opt(Int64).default(DefaultArgument::Int64(1000)).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(Int64).default(DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
             named_opt(Int64, "weight").default(DefaultArgument::Int64(1)),
         ] -> Bytes)],
     },
@@ -2985,14 +2943,14 @@ builtin_functions! {
         suggestible: false,
         signatures: &[sig!([
             req(Bytes),
-            req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+            req(Int64).constrained(&POSITIVE_LITERAL),
         ] -> ArrayFloat64)],
     },
     KllQuantilesMergeInt64 => "kll_quantiles.merge_int64" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
         signatures: &[sig!([
             req(Bytes),
-            req(Int64).constrained(&NOT_AGGREGATE_POSITIVE),
+            req(Int64).constrained(&POSITIVE_LITERAL),
         ] -> ArrayInt64)],
     },
     KllQuantilesMergePartial => "kll_quantiles.merge_partial" = Aggregate {
@@ -3020,8 +2978,8 @@ builtin_functions! {
         signatures: &[sig!([
             req(Float64),
             req(ArrayAny1),
-            opt(Bool).constrained(&NON_NULL_NON_AGGREGATE),
-            opt(String).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(Bool).constrained(&NON_NULL_LITERAL),
+            opt(String).constrained(&NON_NULL_LITERAL),
         ] -> String)],
     },
     MlConvertColorSpace => "ml.convert_color_space" = Scalar {
@@ -3048,7 +3006,7 @@ builtin_functions! {
         signatures: &[sig!([
             req(ArrayAny1),
             req(ArrayAny2),
-            opt(String).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(String).constrained(&NON_NULL_LITERAL),
         ] -> Float64)],
     },
     MlFeatureCross => "ml.feature_cross" = Scalar {
@@ -3061,7 +3019,7 @@ builtin_functions! {
         sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(String),
-            req(Int64).constrained(&NON_NULL_NON_AGGREGATE),
+            req(Int64).constrained(&NON_NULL_LITERAL),
         ] -> Int64)],
     },
     MlImputer => "ml.imputer" = AnalyticOnly {
@@ -3069,8 +3027,8 @@ builtin_functions! {
         sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[
-            sig!([req(String), req(String).constrained(&NON_NULL_NON_AGGREGATE)] -> String),
-            sig!([req(Float64), req(String).constrained(&NON_NULL_NON_AGGREGATE)] -> Float64),
+            sig!([req(String), req(String).constrained(&NON_NULL_LITERAL)] -> String),
+            sig!([req(Float64), req(String).constrained(&NON_NULL_LITERAL)] -> Float64),
         ],
     },
     MlLabelEncoder => "ml.label_encoder" = AnalyticOnly {
@@ -3080,7 +3038,7 @@ builtin_functions! {
         signatures: &[sig!([
             req(String),
             opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-            opt(Int64).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(Int64).constrained(&NON_NULL_LITERAL),
         ] -> Int64)],
     },
     MlLpNorm => "ml.lp_norm" = Scalar {
@@ -3088,7 +3046,7 @@ builtin_functions! {
         sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(ArrayAny1),
-            opt(Float64).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(Float64).constrained(&NON_NULL_LITERAL),
         ] -> Float64)],
     },
     MlMaxAbsScaler => "ml.max_abs_scaler" = AnalyticOnly {
@@ -3114,8 +3072,8 @@ builtin_functions! {
         sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(ArrayString),
-            opt(ArrayInt64).constrained(&NON_NULL_NON_AGGREGATE),
-            opt(String).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
+            opt(String).constrained(&NON_NULL_LITERAL),
         ] -> ArrayString)],
     },
     MlNormalizer => "ml.normalizer" = Scalar {
@@ -3123,7 +3081,7 @@ builtin_functions! {
         sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(ArrayAny1),
-            opt(Float64).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(Float64).constrained(&NON_NULL_LITERAL),
         ] -> ComputedResult)],
     },
     MlOneHotEncoder => "ml.one_hot_encoder" = AnalyticOnly {
@@ -3132,9 +3090,9 @@ builtin_functions! {
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([
             req(String),
-            opt(String).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(String).constrained(&NON_NULL_LITERAL),
             opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-            opt(Int64).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(Int64).constrained(&NON_NULL_LITERAL),
         ] -> MlSparse)],
     },
     MlPolynomialExpand => "ml.polynomial_expand" = Scalar {
@@ -3149,7 +3107,7 @@ builtin_functions! {
         signatures: &[sig!([
             req(Float64),
             req(Int64).constrained(&ML_QUANTILE_BUCKET_COUNT),
-            opt(String).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(String).constrained(&NON_NULL_LITERAL),
         ] -> String)],
     },
     MlResizeImage => "ml.resize_image" = Scalar {
@@ -3166,9 +3124,9 @@ builtin_functions! {
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([
             req(Float64),
-            opt(ArrayInt64).constrained(&NON_NULL_NON_AGGREGATE),
-            opt(Bool).constrained(&NON_NULL_NON_AGGREGATE),
-            opt(Bool).constrained(&NON_NULL_NON_AGGREGATE),
+            opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
+            opt(Bool).constrained(&NON_NULL_LITERAL),
+            opt(Bool).constrained(&NON_NULL_LITERAL),
         ] -> Float64)],
     },
     MlStandardScaler => "ml.standard_scaler" = AnalyticOnly {
@@ -3198,7 +3156,7 @@ builtin_functions! {
         signatures: &[sig!([
             req(ArrayString),
             opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
-            opt(Int64).constrained(&NOT_AGGREGATE_NON_NEGATIVE),
+            opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
         ] -> MlSparse)],
     },
     NetHost => "net.host" = Scalar { signatures: &[sig!([String] -> String)] },
@@ -3707,10 +3665,9 @@ mod tests {
                 .iter()
                 .chain(function.definition().aliases)
             {
-                assert_eq!(BuiltinFunction::by_name(name), Some(function));
+                assert_eq!(BuiltinFunction::lookup(&[name]), callable);
                 let upper = name.to_ascii_uppercase();
-                assert_eq!(BuiltinFunction::lookup(&[&upper]), Some(function));
-                assert_eq!(BuiltinFunction::lookup_by_name_or_alias(&upper), callable);
+                assert_eq!(BuiltinFunction::lookup(&[&upper]), callable);
             }
         }
     }

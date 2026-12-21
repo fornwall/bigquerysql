@@ -58,7 +58,7 @@ fn safe_changes_the_error_mode_and_not_the_builtin() {
 }
 
 #[test]
-fn allows_distinct_agrees_with_what_analysis_accepts() {
+fn supports_distinct_agrees_with_what_analysis_accepts() {
     for (name, sql, error) in [
         (
             "count",
@@ -91,7 +91,7 @@ fn allows_distinct_agrees_with_what_analysis_accepts() {
             Some("DISTINCT is not allowed for analytic function lag at [1:8]"),
         ),
     ] {
-        assert_eq!(builtin(name).allows_distinct(), error.is_none(), "{name}");
+        assert_eq!(builtin(name).supports_distinct(), error.is_none(), "{name}");
         let found = tree(&catalog(), sql).err().map(|error| error.to_string());
         assert_eq!(found.as_deref(), error);
     }

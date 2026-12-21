@@ -9,8 +9,6 @@
 
 use std::fmt::Write as _;
 
-pub use crate::analyzer::is_report_format_error;
-pub use crate::analyzer::is_unregistered_differential_privacy_function;
 pub use crate::bigquery::{
     GENERIC_ENTITY_TYPES, GENERIC_SUB_ENTITY_TYPES, UNANALYZED_STATEMENT_KINDS,
     analyzes_statement_kind, reservable_keyword_names, reserves_keyword,

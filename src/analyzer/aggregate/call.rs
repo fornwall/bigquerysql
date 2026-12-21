@@ -866,7 +866,7 @@ fn user_defined_aggregate(
     Box::new(r::AggregateCall {
         hint_list: Vec::new(),
         function: Function::UserDefined(function),
-        written_alias: r::WrittenAlias::Canonical,
+        alias: None,
         args: matched.args,
         collation_list: Default::default(),
         distinct: site.distinct,
@@ -1001,28 +1001,13 @@ pub(in crate::analyzer) fn differential_privacy_function(
         Some(DifferentialPrivacyVariant::Registered(variant)) => Ok(Some(variant)),
         Some(DifferentialPrivacyVariant::Unregistered) => Err(Error::name_not_found(
             Some(at),
-            unregistered_variant(function),
+            format!(
+                "Function not found: `$differential_privacy_{}`",
+                function.name()
+            ),
         )),
         None => Ok(None),
     }
-}
-
-fn unregistered_variant(function: BuiltinFunction) -> String {
-    format!(
-        "Function not found: `$differential_privacy_{}`",
-        function.name()
-    )
-}
-
-/// Whether `sentence` is the error message for an aggregate BigQuery has no
-/// differential privacy form of, such as `VAR_POP` in a `SELECT WITH DIFFERENTIAL_PRIVACY` query.
-pub fn is_unregistered_differential_privacy_function(sentence: &str) -> bool {
-    BuiltinFunction::ALL.iter().any(|&function| {
-        matches!(
-            differential_privacy_variant(function),
-            Some(DifferentialPrivacyVariant::Unregistered)
-        ) && sentence == unregistered_variant(function)
-    })
 }
 
 fn unsupported_in_differential_privacy(

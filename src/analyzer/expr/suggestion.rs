@@ -20,69 +20,41 @@ pub(in crate::analyzer) fn closest_name<'a>(
     possible_names: impl Iterator<Item = &'a str>,
 ) -> Option<String> {
     let maximum_distance = name_distance_threshold(mistyped_name)?;
-    closest_name_impl(
-        mistyped_name,
-        possible_names,
-        maximum_distance,
-        Letters::AsWritten,
-    )
+    closest(mistyped_name, possible_names, maximum_distance, false)
 }
 
+/// The closest of an enum's value names, which are compared in any case.
 pub(in crate::analyzer) fn closest_enum_value<'a>(
-    mistyped_value: &str,
+    mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,
 ) -> Option<String> {
-    let maximum_distance = name_distance_threshold(mistyped_value)?;
-    closest_name_impl(
-        mistyped_value,
-        possible_names,
-        maximum_distance,
-        Letters::Folded,
-    )
+    let maximum_distance = name_distance_threshold(mistyped_name)?;
+    closest(mistyped_name, possible_names, maximum_distance, true)
 }
 
 pub(in crate::analyzer) fn closest_function_name<'a>(
     mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,
 ) -> Option<String> {
-    let len = threshold_length(mistyped_name)?;
-    let maximum_distance = len / 5 + 1;
-    closest_name_impl(
-        mistyped_name,
-        possible_names,
-        maximum_distance,
-        Letters::AsWritten,
-    )
+    let maximum_distance = threshold_length(mistyped_name)? / 5 + 1;
+    closest(mistyped_name, possible_names, maximum_distance, false)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Letters {
-    AsWritten,
-    Folded,
-}
-
-impl Letters {
-    fn differ(self, left: u8, right: u8) -> bool {
-        match self {
-            Letters::AsWritten => left != right,
-            Letters::Folded => !left.eq_ignore_ascii_case(&right),
-        }
-    }
-
-    fn orders_before(self, candidate: &str, best: &str) -> bool {
-        match self {
-            Letters::AsWritten => candidate < best,
-            Letters::Folded => CaseInsensitiveName(candidate) < CaseInsensitiveName(best),
-        }
-    }
-}
-
-fn closest_name_impl<'a>(
+/// The name at the smallest edit distance, at most `maximum_distance`; of several, the first in
+/// alphabetical order.
+fn closest<'a>(
     mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,
     maximum_distance: usize,
-    letters: Letters,
+    ignore_case: bool,
 ) -> Option<String> {
+    let orders_before = |name: &str, best: &str| {
+        if ignore_case {
+            CaseInsensitiveName(name) < CaseInsensitiveName(best)
+        } else {
+            name < best
+        }
+    };
     let capping_value = maximum_distance + 1;
     let mut min_edit_distance = capping_value;
     let mut closest: Option<&str> = None;
@@ -95,14 +67,14 @@ fn closest_name_impl<'a>(
             mistyped_name.as_bytes(),
             name.as_bytes(),
             capping_value,
-            letters,
+            ignore_case,
             &mut row,
         );
         if edit_distance < min_edit_distance {
             min_edit_distance = edit_distance;
             closest = Some(name);
         } else if edit_distance == min_edit_distance
-            && closest.is_some_and(|best| letters.orders_before(name, best))
+            && closest.is_some_and(|best| orders_before(name, best))
         {
             closest = Some(name);
         }
@@ -114,23 +86,25 @@ fn capped_levenshtein_distance(
     left: &[u8],
     right: &[u8],
     cap: usize,
-    letters: Letters,
+    ignore_case: bool,
     row: &mut Vec<usize>,
 ) -> usize {
+    let differ =
+        |left: u8, right: u8| left != right && !(ignore_case && left.eq_ignore_ascii_case(&right));
     if left.len().abs_diff(right.len()) >= cap {
         return cap;
     }
     let prefix = left
         .iter()
         .zip(right)
-        .take_while(|(left, right)| !letters.differ(**left, **right))
+        .take_while(|(left, right)| !differ(**left, **right))
         .count();
     let (left, right) = (&left[prefix..], &right[prefix..]);
     let suffix = left
         .iter()
         .rev()
         .zip(right.iter().rev())
-        .take_while(|(left, right)| !letters.differ(**left, **right))
+        .take_while(|(left, right)| !differ(**left, **right))
         .count();
     let (left, right) = (&left[..left.len() - suffix], &right[..right.len() - suffix]);
     let (shorter, longer) = if left.len() <= right.len() {
@@ -154,7 +128,7 @@ fn capped_levenshtein_distance(
             let above = row[j];
             row[j] = (row[j - 1] + 1)
                 .min(above + 1)
-                .min(diagonal + usize::from(letters.differ(byte, shorter[j - 1])))
+                .min(diagonal + usize::from(differ(byte, shorter[j - 1])))
                 .min(cap);
             diagonal = above;
             minimum = minimum.min(row[j]);
@@ -172,7 +146,7 @@ fn capped_levenshtein_distance(
 #[cfg(test)]
 mod tests {
     use super::{
-        Letters, MAX_THRESHOLD_LENGTH, capped_levenshtein_distance, closest_enum_value,
+        MAX_THRESHOLD_LENGTH, capped_levenshtein_distance, closest_enum_value,
         closest_function_name, closest_name,
     };
 
@@ -292,7 +266,7 @@ mod tests {
                     mistyped.as_bytes(),
                     candidate.as_bytes(),
                     63,
-                    Letters::AsWritten,
+                    false,
                     &mut row,
                 ),
                 1,
@@ -318,7 +292,14 @@ mod tests {
             generation = next..sequences.len();
         }
         let mut row = Vec::new();
-        for letters in [Letters::AsWritten, Letters::Folded] {
+        for ignore_case in [false, true] {
+            let differ = |left: u8, right: u8| {
+                if ignore_case {
+                    !left.eq_ignore_ascii_case(&right)
+                } else {
+                    left != right
+                }
+            };
             for left in &sequences {
                 for right in &sequences {
                     let mut reference: Vec<_> = (0..=right.len()).collect();
@@ -326,17 +307,16 @@ mod tests {
                         let previous = reference.clone();
                         reference[0] = i + 1;
                         for (j, &right_byte) in right.iter().enumerate() {
-                            reference[j + 1] = (reference[j] + 1).min(previous[j + 1] + 1).min(
-                                previous[j] + usize::from(letters.differ(left_byte, right_byte)),
-                            );
+                            reference[j + 1] = (reference[j] + 1)
+                                .min(previous[j + 1] + 1)
+                                .min(previous[j] + usize::from(differ(left_byte, right_byte)));
                         }
                     }
                     for cap in 0..=5 {
                         assert_eq!(
-                            capped_levenshtein_distance(left, right, cap, letters, &mut row),
+                            capped_levenshtein_distance(left, right, cap, ignore_case, &mut row),
                             reference[right.len()].min(cap),
-                            "{left:?} / {right:?}, cap {cap}, folded {}",
-                            letters == Letters::Folded,
+                            "{left:?} / {right:?}, cap {cap}, ignore case {ignore_case}",
                         );
                     }
                 }

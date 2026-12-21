@@ -6,7 +6,7 @@ use crate::function::{BuiltinFunction, Function};
 pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     let r::Expr::FunctionCall {
         function: function @ Function::Builtin(builtin),
-        written_alias,
+        alias,
         args,
         error_mode: r::ErrorMode::SafeErrorMode,
         ..
@@ -14,7 +14,7 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     else {
         return Ok(());
     };
-    if builtin.bigquery_allows_safe_prefix()
+    if builtin.supports_safe_prefix()
         && !args
             .first()
             .is_some_and(|first| overload_does_not_support_safe(*builtin, first.ty()))
@@ -23,7 +23,7 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     }
     reject(format!(
         "SAFE with function {} is not supported.",
-        written_alias.echoed_name(function)
+        function.called_name(*alias)
     ))
 }
 

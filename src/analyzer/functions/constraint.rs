@@ -9,9 +9,9 @@ use crate::types::Type;
 #[derive(Clone, Copy)]
 pub(super) struct ArgConstraint {
     pub(super) must_support: Option<Comparability>,
-    pub(super) must_be_constant_expression: bool,
+    pub(super) constant_expression: bool,
     pub(super) analysis_time_constant: bool,
-    pub(super) not_aggregate: bool,
+    pub(super) literal_or_parameter: bool,
     pub(super) allow_catalog_constant: bool,
     pub(super) non_null: bool,
     pub(super) min: Option<i64>,
@@ -57,9 +57,9 @@ pub(super) enum BadArgument<'a> {
 impl ArgConstraint {
     pub(super) const NONE: ArgConstraint = ArgConstraint {
         must_support: None,
-        must_be_constant_expression: false,
+        constant_expression: false,
         analysis_time_constant: false,
-        not_aggregate: false,
+        literal_or_parameter: false,
         allow_catalog_constant: false,
         non_null: false,
         min: None,
@@ -92,7 +92,7 @@ impl ArgConstraint {
                 )),
             ));
         }
-        if self.must_be_constant_expression && !crate::analyzer::is_constant_expression(arg) {
+        if self.constant_expression && !crate::analyzer::is_constant_expression(arg) {
             return Err(Error::invalid_clause_argument(
                 Some(at),
                 must("be a constant expression"),
@@ -106,7 +106,7 @@ impl ArgConstraint {
                 must("be an analysis time constant"),
             ));
         }
-        if self.not_aggregate
+        if self.literal_or_parameter
             && !(self.allow_catalog_constant
                 && matches!(remove_wrapping_casts(arg), r::Expr::Constant { .. }))
             && !matches!(

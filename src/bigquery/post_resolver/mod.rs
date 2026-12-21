@@ -432,8 +432,8 @@ fn created_table(stmt: &r::Statement) -> Option<&r::CreateTableBase> {
     Created::of(stmt)?.table
 }
 
-fn bare_echoed_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<'_, str> {
-    match written_alias.echoed_name(function) {
+fn bare_called_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
+    match function.called_name(alias) {
         Cow::Borrowed(name) => Cow::Borrowed(crate::function::bare_function_name(name)),
         Cow::Owned(name) => Cow::Owned(crate::function::bare_function_name(&name).to_owned()),
     }

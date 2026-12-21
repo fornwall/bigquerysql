@@ -66,54 +66,36 @@ pub(in crate::analyzer) fn scalar_collation_name(collation: &Collation) -> &str 
     }
 }
 
-#[derive(Clone, Copy)]
-enum CollationRendering {
-    Debug,
-    AnnotationMap,
-}
-
-impl CollationRendering {
-    fn leaf(self, spec: &str) -> String {
-        match self {
-            Self::Debug => format!("\"{spec}\""),
-            Self::AnnotationMap => format!("{{Collation:\"{spec}\"}}"),
-        }
-    }
-
-    const fn collapses_unspecified_subtree(self) -> bool {
-        matches!(self, Self::AnnotationMap)
-    }
-}
-
-fn render_collation(collation: &Collation, rendering: CollationRendering) -> String {
-    if rendering.collapses_unspecified_subtree() && !collation.is_specified() {
-        return "_".to_string();
-    }
+/// `collation` as GoogleSQL prints it: `_` for none and `<...>` around a composite type's. An
+/// annotation map labels each name and prints `_` for a composite type without any.
+fn collation_text(collation: &Collation, annotation_map: bool) -> String {
     match collation {
-        Collation::Unspecified => "_".to_string(),
-        Collation::Named(spec) => rendering.leaf(spec),
-        Collation::UndCi => rendering.leaf("und:ci"),
-        Collation::Children(children) => {
-            let mut rendered = String::from("<");
-            for (index, child) in children.iter().enumerate() {
-                if index > 0 {
-                    rendered.push(',');
-                }
-                rendered.push_str(&render_collation(child, rendering));
+        Collation::Named(_) | Collation::UndCi => {
+            let name = scalar_collation_name(collation);
+            if annotation_map {
+                format!("{{Collation:\"{name}\"}}")
+            } else {
+                format!("\"{name}\"")
             }
-            rendered.push('>');
-            rendered
         }
+        Collation::Children(children) if !annotation_map || collation.is_specified() => {
+            let children: Vec<String> = children
+                .iter()
+                .map(|child| collation_text(child, annotation_map))
+                .collect();
+            format!("<{}>", children.join(","))
+        }
+        Collation::Unspecified | Collation::Children(_) => "_".to_string(),
     }
 }
 
 pub(crate) fn collation_debug(collation: &Collation) -> String {
-    render_collation(collation, CollationRendering::Debug)
+    collation_text(collation, false)
 }
 
 pub(in crate::analyzer) fn annotation_map_debug(collation: &Collation) -> String {
     if collation.is_specified() {
-        render_collation(collation, CollationRendering::AnnotationMap)
+        collation_text(collation, true)
     } else {
         "null".to_string()
     }

@@ -226,7 +226,7 @@ impl CallTarget {
             Dispatch::Aggregate => Ok(CallTarget::Aggregate(function)),
             Dispatch::AggregateOverOnly | Dispatch::Operator => Err(not_ported()),
             Dispatch::Scalar | Dispatch::AnalyticOnly => {
-                reject_scalar_call_modifiers(call)?;
+                reject_scalar_call_modifiers(function, call)?;
                 Ok(CallTarget::Scalar(function))
             }
         }
@@ -235,9 +235,14 @@ impl CallTarget {
 
 /// Rejects the DISTINCT, null handling and argument modifiers BigQuery rejects on a scalar
 /// call, before any argument resolves.
-fn reject_scalar_call_modifiers(call: &UnresolvedCall<'_>) -> Result<()> {
+fn reject_scalar_call_modifiers(
+    function: BuiltinFunction,
+    call: &UnresolvedCall<'_>,
+) -> Result<()> {
     if call.distinct {
-        return Err(functions::distinct_on_non_aggregate(call.name, call.span));
+        return Err(functions::distinct_on_non_aggregate(
+            function, call.name, call.span,
+        ));
     }
     if let Some(modifiers) = call.modifiers {
         if modifiers.null_handling.is_some() {
@@ -305,7 +310,7 @@ fn reject_unsupported_modifiers(
             || count_star
             || builtin.is_some_and(BuiltinFunction::is_scalar_call)
             || builtin == Some(BuiltinFunction::PropertyExists))
-        && builtin.is_some_and(BuiltinFunction::resolver_rejects_safe_prefix)
+        && builtin.is_some_and(|function| !function.supports_safe_error_mode())
     {
         return Err(functions::safe_error_mode_not_supported(
             call.name, call.span,
@@ -412,7 +417,7 @@ impl Analyzer<'_> {
         reject_unsupported_modifiers(&found, &call, dp_aggregate)?;
         if found.single.is_some() && found.builtin == Some(BuiltinFunction::PropertyExists) {
             crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
-            reject_scalar_call_modifiers(&call)?;
+            reject_scalar_call_modifiers(BuiltinFunction::PropertyExists, &call)?;
             return Ok((CallTarget::PropertyExists, call));
         }
         if found.builtin == Some(BuiltinFunction::Flatten) {
@@ -420,7 +425,7 @@ impl Analyzer<'_> {
             // one or two as a function it does not have. SHORTCUT: it reads those arguments
             // first, flattening array paths, so an argument error is reported instead; resolve
             // them under array path flattening before reporting the name.
-            reject_scalar_call_modifiers(&call)?;
+            reject_scalar_call_modifiers(BuiltinFunction::Flatten, &call)?;
             if !matches!(call.args.len(), 1 | 2) {
                 return Err(Error::no_matching_signature(
                     Some(span),
@@ -463,15 +468,15 @@ impl Analyzer<'_> {
                 "derived graph measures referencing other measures",
             ));
         }
-        let qualified = single.is_none_or(|name| name.contains('.')).then(|| {
-            path.names
-                .iter()
-                .map(|part| part.name.as_str())
-                .collect::<Vec<_>>()
-        });
-        let builtin = single
-            .and_then(BuiltinFunction::lookup_by_name_or_alias)
-            .or_else(|| qualified.as_deref().and_then(BuiltinFunction::lookup));
+        let qualified = single
+            .is_none_or(|name| name.contains('.'))
+            .then(|| crate::analyzer::name_strs(path));
+        let names: &[&str] = match (&qualified, &single) {
+            (Some(names), _) => names,
+            (None, Some(name)) => std::slice::from_ref(name),
+            (None, None) => unreachable!("an unqualified name has exactly one part"),
+        };
+        let builtin = BuiltinFunction::lookup(names);
         if self.enclosure.request_option
             && let Some(function) = builtin
             && function.definition().constant_expression
@@ -487,11 +492,6 @@ impl Analyzer<'_> {
         {
             None
         } else {
-            let names: &[&str] = match (&qualified, &single) {
-                (Some(names), _) => names,
-                (None, Some(name)) => std::slice::from_ref(name),
-                (None, None) => unreachable!("an unqualified name has exactly one part"),
-            };
             let segments = crate::catalog::written_path_segments(names);
             match (self.templated_functions.default_project, segments.as_ref()) {
                 (Some(_), [_]) => None,
@@ -614,7 +614,7 @@ impl Analyzer<'_> {
         if function.dispatch() == Dispatch::AnalyticOnly {
             functions::match_analytic_call(resolved, call.distinct)?;
             return Err(functions::analytic_called_without_over(
-                call.name, call.span,
+                function, call.name, call.span,
             ));
         }
         attach_call_hints(
@@ -723,7 +723,7 @@ impl Analyzer<'_> {
         Ok(r::Expr::FunctionCall {
             hint_list: Vec::new(),
             function: Function::UserDefined(function),
-            written_alias: r::WrittenAlias::Canonical,
+            alias: None,
             signature: matched.signature,
             args: matched.args,
             ty: matched.ty,
@@ -939,12 +939,11 @@ impl Analyzer<'_> {
             [first, rest @ ..] if !rest.is_empty() && is_safe(first) => rest,
             whole => whole,
         };
-        let exists = match looked_up {
-            [name] => functions::is_bigquery_routine(name),
-            path => {
-                BuiltinFunction::lookup(path).is_some() || self.catalog.find_function(path).is_ok()
-            }
-        };
+        let exists = BuiltinFunction::lookup(looked_up).is_some()
+            || match looked_up {
+                [name] => functions::is_table_valued_routine(name),
+                path => self.catalog.find_function(path).is_ok(),
+            };
         if !exists {
             return None;
         }

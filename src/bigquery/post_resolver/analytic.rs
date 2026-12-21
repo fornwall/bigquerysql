@@ -11,7 +11,7 @@ pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
     }
     reject(format!(
         "Analytic function {} does not support DISTINCT.",
-        super::bare_echoed_name(call.written_alias, &call.function)
+        super::bare_called_name(&call.function, call.alias)
     ))
 }
 
@@ -28,7 +28,7 @@ pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     }
     reject(format!(
         "Analytic function {} does not support IGNORE NULLS or RESPECT NULLS.",
-        super::bare_echoed_name(call.written_alias, &call.function)
+        super::bare_called_name(&call.function, call.alias)
     ))
 }
 

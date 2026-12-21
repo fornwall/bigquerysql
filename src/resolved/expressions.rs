@@ -37,7 +37,9 @@ tree_types! {
         FunctionCall {
             hint_list: Vec<ResolvedOption>,
             function: Function,
-            written_alias: WrittenAlias,
+            /// The index in [`BuiltinFunction::aliases`] of the alias the call used, or `None` for the
+            /// function's own name.
+            alias: Option<u8>,
             args: Vec<Expr>,
             collation_list: OperationCollation,
             ty: Type,
@@ -119,7 +121,9 @@ tree_types! {
     pub struct AggregateCall {
         pub hint_list: Vec<ResolvedOption>,
         pub function: Function,
-        pub written_alias: WrittenAlias,
+        /// The index in [`BuiltinFunction::aliases`] of the alias the call used, or `None` for the
+        /// function's own name.
+        pub alias: Option<u8>,
         pub args: Vec<Expr>,
         pub collation_list: OperationCollation,
         pub distinct: bool,
@@ -148,7 +152,9 @@ tree_types! {
     pub struct AnalyticCall {
         pub hint_list: Vec<ResolvedOption>,
         pub function: Function,
-        pub written_alias: WrittenAlias,
+        /// The index in [`BuiltinFunction::aliases`] of the alias the call used, or `None` for the
+        /// function's own name.
+        pub alias: Option<u8>,
         pub args: Vec<Expr>,
         pub collation_list: OperationCollation,
         pub distinct: bool,
@@ -466,27 +472,6 @@ impl OperationCollation {
     /// The collation the call compares or matches strings under, if any.
     pub fn operation(&self) -> Option<&Collation> {
         self.0.as_deref().and_then(|state| state.operation.as_ref())
-    }
-}
-
-/// Which of a builtin function's names a call was written with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum WrittenAlias {
-    /// The function's own name.
-    #[default]
-    Canonical,
-    /// The alias at this index of the function's registered aliases.
-    Alias(u8),
-}
-
-impl WrittenAlias {
-    pub(crate) fn echoed_name(self, function: &Function) -> std::borrow::Cow<'_, str> {
-        if let (Self::Alias(at), Function::Builtin(builtin)) = (self, function)
-            && let Some(alias) = builtin.definition().aliases.get(usize::from(at))
-        {
-            return std::borrow::Cow::Borrowed(alias);
-        }
-        function.name()
     }
 }
 

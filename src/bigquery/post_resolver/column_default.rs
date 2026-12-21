@@ -118,11 +118,7 @@ fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
                 [safe, called @ ..] if safe.eq_ignore_case("SAFE") && !called.is_empty() => called,
                 names => names,
             };
-            let builtin = match called {
-                [single] => BuiltinFunction::lookup_by_name_or_alias(single),
-                names => BuiltinFunction::lookup(names),
-            };
-            builtin
+            BuiltinFunction::lookup(called)
                 .is_none()
                 .then(|| name.span.text(&default.sql).to_owned())
         }

@@ -229,7 +229,7 @@ fn body_call(function: Arc<BodyFunction>) -> r::Expr {
     r::Expr::FunctionCall {
         hint_list: Vec::new(),
         function: bigquerysql::resolved::Function::UserDefined(function),
-        written_alias: r::WrittenAlias::Canonical,
+        alias: None,
         args: Vec::new(),
         ty: Type::Int64,
         error_mode: r::ErrorMode::DefaultErrorMode,

@@ -40,6 +40,46 @@ PERCENTILE_CONT(d, 0.5, report_format => 'JSON', report_format => 'JSON')
     Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
       Named argument `report_format` does not exist in signature at [1:118]
 
+# No aggregate takes a report format
+COUNT(*, report_format => 'JSON')
+  No matching signature for aggregate operator COUNT(*) in DIFFERENTIAL_PRIVACY context for argument types: STRING
+    Signature: COUNT(*, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Named argument `report_format` does not exist in signature at [1:118]
+COUNT(uid, report_format => 'PROTO')
+  No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, STRING
+    Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Named argument `report_format` does not exist in signature at [1:118]
+SUM(uid, report_format => 'JSON')
+  No matching signature for aggregate operator SUM in DIFFERENTIAL_PRIVACY context for argument types: INT64, STRING
+    Signature: SUM(INT64, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Named argument `report_format` does not exist in signature
+    Signature: SUM(FLOAT64, [contribution_bounds_per_group => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
+      Named argument `report_format` does not exist in signature
+    Signature: SUM(NUMERIC, [contribution_bounds_per_group => STRUCT<NUMERIC, NUMERIC>]) -> NUMERIC
+      Named argument `report_format` does not exist in signature at [1:118]
+AVG(d, contribution_bounds_per_group => (0, 1), report_format => 'PROTO')
+  No matching signature for aggregate operator AVG in DIFFERENTIAL_PRIVACY context for argument types: FLOAT64, STRUCT<INT64, INT64>, STRING
+    Signature: AVG(FLOAT64, [contribution_bounds_per_group => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
+      Named argument `report_format` does not exist in signature
+    Signature: AVG(NUMERIC, [contribution_bounds_per_group => STRUCT<NUMERIC, NUMERIC>]) -> NUMERIC
+      Named argument `report_format` does not exist in signature at [1:118]
+PERCENTILE_CONT(d, 0.5, report_format => 'JSON')
+  No matching signature for aggregate operator PERCENTILE_CONT in DIFFERENTIAL_PRIVACY context for argument types: FLOAT64, FLOAT64, STRING
+    Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
+      Named argument `report_format` does not exist in signature at [1:118]
+COUNT(*, epsilon => 0.5)
+  No matching signature for aggregate operator COUNT(*) in DIFFERENTIAL_PRIVACY context for argument types: FLOAT64
+    Signature: COUNT(*, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Named argument `epsilon` does not exist in signature at [1:118]
+SUM('x')
+  No matching signature for aggregate operator SUM in DIFFERENTIAL_PRIVACY context for argument types: STRING
+    Signature: SUM(INT64, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: SUM(FLOAT64, [contribution_bounds_per_group => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: SUM(NUMERIC, [contribution_bounds_per_group => STRUCT<NUMERIC, NUMERIC>]) -> NUMERIC
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC at [1:118]
+
 # Dp count lists its argument as the second template
 COUNT(uid, uid)
   No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, INT64

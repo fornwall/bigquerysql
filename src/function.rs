@@ -313,6 +313,17 @@ impl Function {
         }
     }
 
+    /// The name a call used: the alias at the index `alias` of [`BuiltinFunction::aliases`], or
+    /// the function's own name.
+    pub(crate) fn called_name(&self, alias: Option<u8>) -> Cow<'_, str> {
+        match (self, alias) {
+            (Function::Builtin(function), Some(at)) => {
+                Cow::Borrowed(function.aliases()[usize::from(at)])
+            }
+            _ => self.name(),
+        }
+    }
+
     /// Whether the function is scalar, aggregate or analytic.
     pub fn kind(&self) -> FunctionKind {
         match self {

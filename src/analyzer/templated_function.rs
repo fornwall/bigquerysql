@@ -164,7 +164,7 @@ impl Analyzer<'_> {
         Ok(r::Expr::FunctionCall {
             hint_list: Vec::new(),
             function: Function::UserDefined(Arc::clone(&known.function)),
-            written_alias: r::WrittenAlias::Canonical,
+            alias: None,
             signature,
             args: coerced,
             ty: known.signature.result_type.clone(),

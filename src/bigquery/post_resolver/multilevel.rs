@@ -63,7 +63,7 @@ impl Rewrites {
 
 pub(super) fn shape_restriction(call: &r::AggregateCall) -> Option<String> {
     let grouping = call.multi_level.as_ref()?;
-    let name = call.written_alias.echoed_name(&call.function);
+    let name = call.function.called_name(call.alias);
     if grouping.aggregate_list.is_empty() {
         return Some(format!(
             "Function {name} has empty aggregate function list. This is not supported in \
@@ -121,7 +121,7 @@ fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) 
             return Some(non_scalar_inner_input(call));
         }
         if inner.where_expr.is_some() {
-            let name = inner.written_alias.echoed_name(&inner.function);
+            let name = inner.function.called_name(inner.alias);
             return Some(format!(
                 "inner aggregate function {name} does not support WHERE clause."
             ));
@@ -141,7 +141,7 @@ fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) 
             )
         })
     }) {
-        let name = call.written_alias.echoed_name(&call.function);
+        let name = call.function.called_name(call.alias);
         return Some(format!(
             "The aggregate function '{name}' is using an invalid argument. In the outer \
              aggregate function, arguments must be a grouping key, the result of a nested \
@@ -152,7 +152,7 @@ fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) 
 }
 
 fn non_scalar_inner_input(call: &r::AggregateCall) -> String {
-    let name = call.written_alias.echoed_name(&call.function);
+    let name = call.function.called_name(call.alias);
     format!(
         "In multi-level aggregation, we only support at most two levels of aggregation \
          and the input to the inner aggregate function call should only contain scalar \

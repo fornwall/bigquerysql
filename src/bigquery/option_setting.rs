@@ -244,17 +244,15 @@ fn non_constant_part_during_evaluation(
         }
         let Some(r::Expr::FunctionCall {
             function: Function::Builtin(builtin),
-            written_alias,
+            alias,
             collation_list,
             ..
         }) = node.as_expr()
         else {
             continue;
         };
-        if let (r::WrittenAlias::Alias(at), OptionEvaluator::Ddl) = (written_alias, evaluator)
-            && let Some(alias) = builtin.definition().aliases.get(usize::from(*at))
-        {
-            return Some(NonConstantPart::Alias(alias));
+        if let (Some(at), OptionEvaluator::Ddl) = (*alias, evaluator) {
+            return Some(NonConstantPart::Alias(builtin.aliases()[usize::from(at)]));
         }
         if builtin.definition().constant_expression
             == OptionConstantExpressionSupport::RejectedWhenCollated

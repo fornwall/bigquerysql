@@ -39,41 +39,6 @@ pub(crate) fn call(call: &str) -> String {
 }
 
 #[test]
-fn a_report_format_refusal_needs_every_signature_to_refuse() {
-    for (call, is_the_refusal) in [
-        ("COUNT(*, report_format => 'JSON')", true),
-        ("COUNT(uid, report_format => 'PROTO')", true),
-        ("SUM(uid, report_format => 'JSON')", true),
-        (
-            "AVG(d, contribution_bounds_per_group => (0, 1), report_format => 'PROTO')",
-            true,
-        ),
-        ("PERCENTILE_CONT(d, 0.5, report_format => 'JSON')", true),
-        ("COUNT(*, epsilon => 0.5)", false),
-        ("SUM('x')", false),
-    ] {
-        let error = tree(&catalog(), &self::call(call)).unwrap_err();
-        let sentence = error.message();
-        assert_eq!(
-            bigquerysql::dialect::is_report_format_error(sentence),
-            is_the_refusal,
-            "{sentence}",
-        );
-    }
-}
-
-#[test]
-fn dp_var_pop_stddev_pop_and_approx_aggregates_are_not_found() {
-    for registered_or_absent in ["sum", "count_star", "percentile_cont", "max"] {
-        assert!(
-            !bigquerysql::dialect::is_unregistered_differential_privacy_function(&format!(
-                "Function not found: `$differential_privacy_{registered_or_absent}`"
-            ))
-        );
-    }
-}
-
-#[test]
 fn a_query_parameter_is_not_a_literal_privacy_option_value() {
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
         ("eps", Type::Float64),

@@ -301,7 +301,7 @@ fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
             let [name] = name.names.as_slice() else {
                 return true;
             };
-            BuiltinFunction::lookup_by_name_or_alias(&name.name)
+            BuiltinFunction::lookup(&[name.as_str()])
                 .is_none_or(|function| function.kind() == FunctionKind::Aggregate)
         }
         Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => kind.allows_analytic(),

@@ -189,10 +189,10 @@ macro_rules! leaves {
 }
 
 leaves! {
-    bool, usize, str, String, &'static [&'static str], crate::Span, Type, Collation,
+    bool, u8, usize, str, String, &'static [&'static str], crate::Span, Type, Collation,
     crate::types::CollationName, crate::types::CollationNameTree, crate::types::TypeParameters,
     crate::types::TypeParameterTree, crate::types::ProtoField, Function, SystemProcedure,
-    crate::catalog::TableValuedFunctionSignature, Value, FloatLiteralId, WrittenAlias,
+    crate::catalog::TableValuedFunctionSignature, Value, FloatLiteralId,
     CallSignature, OperationCollation, ErrorMode, ArgumentKind, ParameterBinding,
     ParameterDeclaration, NullOrderMode, NullHandlingModifier, SubqueryType,
     AggregateHavingModifierKind, FrameUnit, NodeSource, SampleUnit, JoinType, SetOperationType,

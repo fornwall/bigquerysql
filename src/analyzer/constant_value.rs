@@ -381,7 +381,7 @@ mod tests {
         r::Expr::FunctionCall {
             hint_list: Vec::new(),
             function: Function::Builtin(function),
-            written_alias: r::WrittenAlias::Canonical,
+            alias: None,
             args: args.to_vec(),
             collation_list,
             ty: Type::String,

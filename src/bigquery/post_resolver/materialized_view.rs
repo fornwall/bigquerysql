@@ -481,7 +481,7 @@ fn incremental_aggregation(expr: &r::Expr) -> Result<()> {
                 | B::KllQuantilesMergePointInt64
         )
     ) {
-        let name = call.written_alias.echoed_name(&call.function).to_lower();
+        let name = call.function.called_name(call.alias).to_lower();
         return reject(format!(
             "Unsupported aggregation function in Incremental materialized view: {name}."
         ));
@@ -514,7 +514,7 @@ fn distinct_aggregation(expr: &r::Expr) -> Result<()> {
             "incremental materialized view ANY_VALUE with DISTINCT and HAVING: BigQuery returns an internal error",
         ));
     }
-    let name = call.written_alias.echoed_name(&call.function).to_lower();
+    let name = call.function.called_name(call.alias).to_lower();
     reject(format!(
         "Incremental materialized views do not support the DISTINCT clause for aggregation function '{name}'."
     ))

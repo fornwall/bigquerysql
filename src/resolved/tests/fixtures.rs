@@ -103,7 +103,7 @@ pub(super) fn one_of_everything() -> Statement {
         predicate: Expr::FunctionCall {
             hint_list: Vec::new(),
             function: Function::Builtin(BuiltinFunction::InternalEqual),
-            written_alias: WrittenAlias::Canonical,
+            alias: None,
             args: vec![
                 Expr::cast(
                     Expr::ColumnRef {
@@ -234,7 +234,7 @@ pub(super) fn one_of_everything() -> Statement {
             expr: Expr::AggregateFunctionCall(Box::new(AggregateCall {
                 hint_list: Vec::new(),
                 function: Function::Builtin(BuiltinFunction::InternalCountStar),
-                written_alias: WrittenAlias::Canonical,
+                alias: None,
                 args: Vec::new(),
                 distinct: false,
                 null_handling: NullHandlingModifier::DefaultNullHandling,
@@ -301,7 +301,7 @@ pub(super) fn one_of_everything() -> Statement {
                 expr: Expr::AnalyticFunctionCall(Box::new(AnalyticCall {
                     hint_list: Vec::new(),
                     function: Function::Builtin(BuiltinFunction::RowNumber),
-                    written_alias: WrittenAlias::Canonical,
+                    alias: None,
                     args: Vec::new(),
                     distinct: false,
                     null_handling: NullHandlingModifier::DefaultNullHandling,

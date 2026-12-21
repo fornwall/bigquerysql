@@ -326,7 +326,7 @@ pub(super) fn builtin_modifier_in_arguments(
     at: Span,
 ) -> Error {
     modifier_in_arguments(
-        &functions::capitalized_qualified_sql_name(function),
+        &functions::capitalized_qualified_name(function, function.name()),
         modifier,
         at,
         AnalysisKind::InvalidClauseArgument,

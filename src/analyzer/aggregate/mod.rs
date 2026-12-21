@@ -27,7 +27,6 @@ mod modifiers;
 mod multi_level;
 mod post_grouping;
 
-pub use call::is_unregistered_differential_privacy_function;
 pub(super) use call::{
     counted_aggregate, differential_privacy_function, differential_privacy_variant,
 };

@@ -100,7 +100,7 @@ impl Analyzer<'_> {
         Ok(r::Expr::FunctionCall {
             hint_list: Vec::new(),
             function: Function::Builtin(BuiltinFunction::PropertyExists),
-            written_alias: r::WrittenAlias::Canonical,
+            alias: None,
             signature: r::CallSignature::each_argument_required(),
             args: vec![resolved_element, name_literal],
             ty: Type::Bool,

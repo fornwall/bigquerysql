@@ -2117,7 +2117,7 @@ fn expr_node(expr: &r::Expr) -> Node {
         r::Expr::FunctionCall {
             hint_list,
             function,
-            written_alias: _,
+            alias: _,
             args,
             ty,
             error_mode,
@@ -2142,7 +2142,7 @@ fn expr_node(expr: &r::Expr) -> Node {
             let r::AggregateCall {
                 hint_list,
                 function,
-                written_alias: _,
+                alias: _,
                 args,
                 distinct,
                 null_handling,
@@ -2233,7 +2233,7 @@ fn expr_node(expr: &r::Expr) -> Node {
             let r::AnalyticCall {
                 hint_list,
                 function,
-                written_alias: _,
+                alias: _,
                 args,
                 distinct,
                 null_handling,

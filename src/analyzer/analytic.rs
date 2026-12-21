@@ -448,7 +448,7 @@ impl<'a> Analyzer<'a> {
             Some(call_span),
             format!(
                 "{} does not support an OVER clause",
-                super::functions::capitalized_qualified_sql_name(variant)
+                super::functions::capitalized_qualified_name(variant, variant.name())
             ),
         ))
     }
@@ -468,35 +468,32 @@ impl<'a> Analyzer<'a> {
         let (rewritten, lookup, args) =
             super::expr::special_args::count_star_rewrite(written_name, args, distinct, span)?;
         let count_star = rewritten.is_some();
-        let builtin = rewritten.or(found.builtin);
-        if let Some(function) = builtin
-            && self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy)
-        {
-            self.reject_differential_privacy_window(function, args, span, call_span, scope)?;
-        }
-        let window_support = builtin.and_then(BuiltinFunction::window);
-        if window_support.is_none() && builtin != Some(BuiltinFunction::Agg) {
-            if builtin == Some(BuiltinFunction::PropertyExists) {
-                // Its arguments resolve as they would without the window, the property name
-                // included.
-                self.resolve_property_exists(args, call_span, scope)?;
-                return Err(super::functions::over_clause_not_supported(
-                    lookup, call_span,
-                ));
-            }
-            if builtin.is_some_and(|f| f.is_scalar_call() || f.is_aggregate_call()) {
-                // BigQuery resolves the arguments, though not the window, before rejecting.
-                self.resolve_analytic_arguments(args, span, scope)?;
-                return Err(super::functions::over_clause_not_supported(
-                    lookup, call_span,
-                ));
-            }
-            return Err(Error::unsupported(format!(
+        let unsupported = || {
+            Error::unsupported(format!(
                 "analytic function call `{}`",
                 written_name.to_upper()
-            )));
+            ))
+        };
+        let Some(builtin) = rewritten.or(found.builtin) else {
+            return Err(unsupported());
+        };
+        if self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy) {
+            self.reject_differential_privacy_window(builtin, args, span, call_span, scope)?;
         }
-        let builtin = builtin.expect("an analytic function was resolved above");
+        let window_support = builtin.window();
+        if window_support.is_none() && builtin != BuiltinFunction::Agg {
+            // BigQuery resolves the arguments, though not the window, before the error.
+            if builtin == BuiltinFunction::PropertyExists {
+                self.resolve_property_exists(args, call_span, scope)?;
+            } else if builtin.is_scalar_call() || builtin.is_aggregate_call() {
+                self.resolve_analytic_arguments(args, span, scope)?;
+            } else {
+                return Err(unsupported());
+            }
+            return Err(super::functions::over_clause_not_supported(
+                builtin, lookup, call_span,
+            ));
+        }
 
         let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
         let Some(window_support) = window_support else {
@@ -585,7 +582,7 @@ impl<'a> Analyzer<'a> {
         if found.error_mode == r::ErrorMode::SafeErrorMode
             && found
                 .builtin
-                .is_some_and(BuiltinFunction::resolver_rejects_safe_prefix)
+                .is_some_and(|function| !function.supports_safe_error_mode())
         {
             return Err(super::functions::safe_error_mode_not_supported(
                 written_name,
@@ -1190,10 +1187,7 @@ impl<'p> AnalyticName<'p> {
     ) -> Self {
         let written = super::name_strs(path);
         let single = (written.len() == 1 && !written[0].contains('.')).then_some(written[0]);
-        let builtin = match single {
-            Some(simple) => BuiltinFunction::lookup_by_name_or_alias(simple),
-            None => BuiltinFunction::lookup(&written),
-        };
+        let builtin = BuiltinFunction::lookup(&written);
         AnalyticName {
             path,
             written,

@@ -151,10 +151,7 @@ impl Analyzer<'_> {
                 .catalog
                 .read_stored_body(StoredBodyRead::CalledTableFunction(&*function));
         }
-        let builtin = match names.as_slice() {
-            [single] if !single.contains('.') => BuiltinFunction::lookup_by_name_or_alias(single),
-            _ => BuiltinFunction::lookup(&names),
-        };
+        let builtin = BuiltinFunction::lookup(&names);
         match self.catalog.find_function(&names) {
             Ok(function) if builtin.is_none() => self
                 .catalog

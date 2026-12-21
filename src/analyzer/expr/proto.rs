@@ -137,14 +137,7 @@ impl Analyzer<'_> {
                 to_identifier_literal(&identifier.name),
             ),
             Some(ast::NewConstructorArgName::Path(path)) => {
-                let names = crate::analyzer::name_strs(path);
-                match proto.find_extension(&names) {
-                    ExtensionLookup::Found(field) => (Some(field), path.to_sql()),
-                    ExtensionLookup::WholeNameAsOneIdentifier => {
-                        return Err(whole_extension_name_as_one_identifier(path));
-                    }
-                    ExtensionLookup::NotFound => (None, path.to_sql()),
-                }
+                (find_extension(proto, path)?, path.to_sql())
             }
             None => {
                 let Some(name) = implicit_field_name(&arg.expr) else {
@@ -238,23 +231,16 @@ pub(super) fn get_proto_extension(base: r::Expr, path: &ast::PathExpression) -> 
             ),
         ));
     };
-    let names = crate::analyzer::name_strs(path);
-    let field = match proto.find_extension(&names) {
-        ExtensionLookup::Found(field) => field,
-        ExtensionLookup::WholeNameAsOneIdentifier => {
-            return Err(whole_extension_name_as_one_identifier(path));
-        }
-        ExtensionLookup::NotFound => {
-            return Err(Error::name_not_found(
-                Some(path.span),
-                format!(
-                    "Extension {} not found for protocol buffer {}",
-                    path.to_sql(),
-                    proto.descriptor_name(),
-                ),
-            ));
-        }
-    };
+    let field = find_extension(&proto, path)?.ok_or_else(|| {
+        Error::name_not_found(
+            Some(path.span),
+            format!(
+                "Extension {} not found for protocol buffer {}",
+                path.to_sql(),
+                proto.descriptor_name(),
+            ),
+        )
+    })?;
     Ok(r::Expr::GetProtoField {
         ty: field.ty().clone(),
         expr: Box::new(base),
@@ -263,15 +249,22 @@ pub(super) fn get_proto_extension(base: r::Expr, path: &ast::PathExpression) -> 
     })
 }
 
-fn whole_extension_name_as_one_identifier(path: &ast::PathExpression) -> Error {
-    Error::invalid_clause(
-        Some(path.span),
-        format!(
-            "Specifying the fully qualified extension name as a quoted identifier is \
-             disallowed: {}",
-            path.to_sql(),
-        ),
-    )
+fn find_extension<'p>(
+    proto: &'p ProtoType,
+    path: &ast::PathExpression,
+) -> Result<Option<&'p ProtoField>> {
+    match proto.find_extension(&crate::analyzer::name_strs(path)) {
+        ExtensionLookup::Found(field) => Ok(Some(field)),
+        ExtensionLookup::NotFound => Ok(None),
+        ExtensionLookup::WholeNameAsOneIdentifier => Err(Error::invalid_clause(
+            Some(path.span),
+            format!(
+                "Specifying the fully qualified extension name as a quoted identifier is \
+                 disallowed: {}",
+                path.to_sql(),
+            ),
+        )),
+    }
 }
 
 fn missing_proto_field(proto: &ProtoType, field: &ast::Identifier) -> Error {

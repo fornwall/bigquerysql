@@ -143,34 +143,6 @@ impl ColumnRange {
     }
 }
 
-/// A MATCH_RECOGNIZE function written as an ordinary call.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SpecialCall {
-    Prev,
-    Next,
-    MatchNumber,
-    MatchRowNumber,
-    Classifier,
-}
-
-impl SpecialCall {
-    fn of(name: &str) -> Option<Self> {
-        [
-            ("prev", SpecialCall::Prev),
-            ("next", SpecialCall::Next),
-            ("match_number", SpecialCall::MatchNumber),
-            ("match_row_number", SpecialCall::MatchRowNumber),
-            ("classifier", SpecialCall::Classifier),
-        ]
-        .into_iter()
-        .find_map(|(spelling, call)| name.eq_ignore_case(spelling).then_some(call))
-    }
-
-    fn is_navigation(self) -> bool {
-        matches!(self, SpecialCall::Prev | SpecialCall::Next)
-    }
-}
-
 impl MatchRecognizeContext {
     pub(super) fn enter_subquery(&mut self) -> EnclosingMatchRecognize {
         let state = self.state.take();
@@ -268,7 +240,7 @@ impl MatchRecognizeContext {
     /// The column MATCH_NUMBER, MATCH_ROW_NUMBER or CLASSIFIER reads in MEASURES.
     fn match_state_column(
         &mut self,
-        special: SpecialCall,
+        function: BuiltinFunction,
         name: &str,
         span: Span,
         at: Span,
@@ -286,12 +258,12 @@ impl MatchRecognizeContext {
                 ),
             ));
         }
-        let column = match special {
-            SpecialCall::MatchNumber => {
+        let column = match function {
+            BuiltinFunction::MatchNumber => {
                 state.used_match_number = true;
                 &state.match_number_column
             }
-            SpecialCall::MatchRowNumber => {
+            BuiltinFunction::MatchRowNumber => {
                 if state.aggregate_depth == 0 {
                     return Err(Error::invalid_clause(
                         Some(span),
@@ -301,7 +273,7 @@ impl MatchRecognizeContext {
                 state.used_match_row_number = true;
                 &state.match_row_number_column
             }
-            SpecialCall::Classifier => {
+            BuiltinFunction::Classifier => {
                 if state.aggregate_depth == 0 {
                     return Err(Error::invalid_clause(
                         Some(span),
@@ -311,9 +283,7 @@ impl MatchRecognizeContext {
                 state.used_classifier = true;
                 &state.classifier_column
             }
-            SpecialCall::Prev | SpecialCall::Next => {
-                unreachable!("PREV and NEXT resolve to analytic calls")
-            }
+            _ => unreachable!("only the functions above read the match state"),
         };
         Ok(column
             .clone()
@@ -409,8 +379,15 @@ impl Analyzer<'_> {
             }
             _ => return Ok(None),
         };
-        let Some(special) = SpecialCall::of(simple) else {
+        let Some(function) = BuiltinFunction::lookup(&[simple]) else {
             return Ok(None);
+        };
+        let is_navigation = match function {
+            BuiltinFunction::Prev | BuiltinFunction::Next => true,
+            BuiltinFunction::MatchNumber
+            | BuiltinFunction::MatchRowNumber
+            | BuiltinFunction::Classifier => false,
+            _ => return Ok(None),
         };
         if safe {
             return Err(Error::invalid_clause_argument(
@@ -423,7 +400,7 @@ impl Analyzer<'_> {
         }
         let phase = self.match_recognize.state.as_ref().map(|state| state.phase);
         let at = super::expr::call_error_span(chained_base.as_deref(), name, *span);
-        if special.is_navigation() && phase != Some(MatchRecognizePhase::Define) {
+        if is_navigation && phase != Some(MatchRecognizePhase::Define) {
             return Err(Error::invalid_clause(
                 Some(at),
                 format!(
@@ -433,7 +410,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        if !special.is_navigation() && phase != Some(MatchRecognizePhase::Measures) {
+        if !is_navigation && phase != Some(MatchRecognizePhase::Measures) {
             return Err(Error::invalid_clause(
                 Some(at),
                 if self
@@ -455,7 +432,9 @@ impl Analyzer<'_> {
             ));
         }
         if *distinct {
-            return Err(super::functions::distinct_on_non_aggregate(simple, *span));
+            return Err(super::functions::distinct_on_non_aggregate(
+                function, simple, *span,
+            ));
         }
         if let Some(modifiers) = modifiers.as_deref()
             && let Some(err) = super::expr::argument_modifier_on_scalar_call(modifiers)
@@ -469,16 +448,16 @@ impl Analyzer<'_> {
                 simple.to_upper()
             )));
         }
-        if special.is_navigation() {
+        if is_navigation {
             return self
-                .resolve_navigation_call(special, simple, args, *span, scope)
+                .resolve_navigation_call(function, simple, args, *span, scope)
                 .map(Some);
         }
         if !args.is_empty() {
             return Err(no_matching_signature_for(simple, *span));
         }
         self.match_recognize
-            .match_state_column(special, simple, *span, at)
+            .match_state_column(function, simple, *span, at)
             .map(|column| Some(r::Expr::local_column_ref(column)))
     }
 
@@ -486,7 +465,7 @@ impl Analyzer<'_> {
     /// LEAD call the clause's window computes.
     fn resolve_navigation_call(
         &mut self,
-        special: SpecialCall,
+        function: BuiltinFunction,
         name: &str,
         args: &[ast::Expr],
         span: Span,
@@ -540,7 +519,7 @@ impl Analyzer<'_> {
             .expect("state survives expression resolution")
             .navigation_depth -= 1;
         let resolved = resolved?;
-        let replacement = if special == SpecialCall::Next {
+        let replacement = if function == BuiltinFunction::Next {
             BuiltinFunction::Lead
         } else {
             BuiltinFunction::Lag

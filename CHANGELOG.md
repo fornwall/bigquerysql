@@ -21,10 +21,21 @@ experimental: any release may change its API.
   `Unspecified`, their `is_written()` is `is_specified()`,
   `CollationName::written()` is `CollationName::new()`, and
   `ParameterBound::Written` is `ParameterBound::Integer`.
+- `BuiltinFunction::lookup` leaves out internal functions such as `$add`, and
+  replaces `lookup_by_name_or_alias(name)` as `lookup(&[name])`.
+- In `BuiltinFunction`, `bigquery_allows_safe_prefix()` is now
+  `supports_safe_prefix()` and `allows_distinct()` is `supports_distinct()`.
+- A resolved call has the field `alias: Option<u8>` in place of `written_alias`:
+  an index into the new `BuiltinFunction::aliases()`, or `None` for a call that
+  uses the function's own name. `resolved::WrittenAlias` is removed.
 
 ### Removed
 
 - `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
+- `BuiltinFunction::bare_name` and `name_group`; split `name()` at its last `.`
+  instead.
+- `dialect::is_report_format_error` and
+  `dialect::is_unregistered_differential_privacy_function`.
 
 ## 0.2.0 - 2026-12-09
 

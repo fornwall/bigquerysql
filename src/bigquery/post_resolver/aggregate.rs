@@ -2,11 +2,11 @@ use super::null_order::unsupported_null_order;
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
-fn safe_error_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<'_, str> {
+fn safe_error_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
     if matches!(function, Function::Builtin(builtin) if builtin.definition().safe_qualified_name) {
-        written_alias.echoed_name(function)
+        function.called_name(alias)
     } else {
-        super::bare_echoed_name(written_alias, function)
+        super::bare_called_name(function, alias)
     }
 }
 
@@ -35,19 +35,13 @@ pub(super) fn templated_aggregate_argument(stmt: &r::Statement) -> Result<()> {
 
 /// SAFE on an aggregate or analytic call, which BigQuery rejects before reading its arguments.
 pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
-    let (kind, function, written_alias, error_mode) = match expr {
-        r::Expr::AggregateFunctionCall(call) => (
-            "aggregate",
-            &call.function,
-            call.written_alias,
-            call.error_mode,
-        ),
-        r::Expr::AnalyticFunctionCall(call) => (
-            "analytic",
-            &call.function,
-            call.written_alias,
-            call.error_mode,
-        ),
+    let (kind, function, alias, error_mode) = match expr {
+        r::Expr::AggregateFunctionCall(call) => {
+            ("aggregate", &call.function, call.alias, call.error_mode)
+        }
+        r::Expr::AnalyticFunctionCall(call) => {
+            ("analytic", &call.function, call.alias, call.error_mode)
+        }
         _ => return Ok(()),
     };
     if error_mode != r::ErrorMode::SafeErrorMode {
@@ -55,7 +49,7 @@ pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     }
     reject(format!(
         "SAFE is unsupported with {kind} function {}",
-        safe_error_name(written_alias, function)
+        safe_error_name(function, alias)
     ))
 }
 
@@ -63,14 +57,14 @@ pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
 pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     let r::AggregateCall {
         function,
-        written_alias,
+        alias,
         args,
         distinct,
         having_modifier,
         order_by_item_list,
         ..
     } = call;
-    if let Some((name, ty)) = argument_type_without_a_sketch(function, *written_alias, args) {
+    if let Some((name, ty)) = argument_type_without_a_sketch(function, *alias, args) {
         return reject(format!(
             "Unsupported type {} for aggregate function {name}",
             ty.external_name()
@@ -96,7 +90,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     {
         return reject(format!(
             "Unsupported having modifier in the aggregate function {}.",
-            written_alias.echoed_name(function)
+            function.called_name(*alias)
         ));
     }
     if call.where_expr.is_some()
@@ -191,7 +185,7 @@ fn composite_distinct(subject: &str, args: &[r::Expr]) -> Result<()> {
 
 fn argument_type_without_a_sketch<'a>(
     function: &'a Function,
-    written_alias: r::WrittenAlias,
+    alias: Option<u8>,
     args: &'a [r::Expr],
 ) -> Option<(Cow<'a, str>, &'a Type)> {
     use crate::function::BuiltinFunction as B;
@@ -200,9 +194,7 @@ fn argument_type_without_a_sketch<'a>(
     };
     let ty = args.first()?.ty();
     match builtin {
-        B::ApproxQuantiles if *ty == Type::Interval => {
-            Some((written_alias.echoed_name(function), ty))
-        }
+        B::ApproxQuantiles if *ty == Type::Interval => Some((function.called_name(alias), ty)),
         B::ApproxCountDistinct | B::ApproxTopCount | B::ApproxTopSum
             if matches!(ty, Type::Struct(_) | Type::Array(_)) =>
         {

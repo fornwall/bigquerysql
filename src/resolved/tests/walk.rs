@@ -18,7 +18,7 @@ fn aggregate_modifiers_are_children_in_resolved_field_order() {
     let mut call = Expr::AggregateFunctionCall(Box::new(AggregateCall {
         hint_list: Vec::new(),
         function: Function::Builtin(BuiltinFunction::ArrayAgg),
-        written_alias: WrittenAlias::Canonical,
+        alias: None,
         args: vec![int64(1)],
         distinct: false,
         null_handling: NullHandlingModifier::IgnoreNulls,
@@ -66,7 +66,7 @@ fn multi_level_aggregate_query() -> Statement {
     let call = Expr::AggregateFunctionCall(Box::new(AggregateCall {
         hint_list: hint_named("call"),
         function: Function::Builtin(BuiltinFunction::ArrayAgg),
-        written_alias: WrittenAlias::Canonical,
+        alias: None,
         args: vec![int64(1)],
         distinct: false,
         null_handling: NullHandlingModifier::DefaultNullHandling,
