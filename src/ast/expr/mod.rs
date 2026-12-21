@@ -395,7 +395,10 @@ impl Dump for Expr {
             } => {
                 d.spine(
                     self,
-                    Expr::spine_next,
+                    |e| {
+                        e.spine_child()
+                            .filter(|child| child.spine_child().is_some())
+                    },
                     |e, d| match e {
                         Expr::Binary { op, span, .. } => {
                             d.line(&format!("BinaryExpression({})", op.symbol()), *span);

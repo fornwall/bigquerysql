@@ -1,51 +1,40 @@
-use std::cell::RefCell;
-use std::fmt::{self, Write as _};
+//! Links of the chains a statement can repeat without bound, such as `a + b + c`.
+//!
+//! A node's derived `Clone`, `PartialEq`, `Hash` and `Debug` recurse into its link, which would
+//! overflow the stack on a long chain. A [`Spine`] instead visits the chain's nodes in a loop,
+//! running each node's derived implementation with the node's own link skipped.
+
+use std::any::Any;
+use std::cell::Cell;
+use std::fmt;
 use std::hash::{Hash, Hasher};
+use std::iter;
 use std::ops::{Deref, DerefMut};
+use std::ptr;
 
-pub(crate) trait SpineNode: Sized + Clone + PartialEq + fmt::Debug {
+/// A node that can continue a chain through a [`Spine`].
+pub(crate) trait SpineNode {
+    /// The next node along the chain; `None` for the node that ends it.
     fn spine_child(&self) -> Option<&Self>;
+}
 
-    fn clone_with_spine_child(&self, child: Self) -> Self;
+thread_local! {
+    /// The node whose link the innermost loop skips, because the loop visits that node itself.
+    static SKIPPED: Cell<*const ()> = const { Cell::new(ptr::null()) };
+    /// What cloning the skipped link yields: the rest of the chain, already cloned.
+    static CLONED: Cell<Option<Box<dyn Any>>> = const { Cell::new(None) };
+}
 
-    fn eq_without_spine_child(&self, other: &Self) -> bool;
-
-    fn fmt_spine_shell<'a>(&'a self, f: &mut fmt::Formatter<'_>, holes: &Holes<'a>) -> fmt::Result;
-
-    fn spine_next(&self) -> Option<&Self> {
-        self.spine_child().filter(|c| c.spine_child().is_some())
+/// Runs `visit` on a node with its link to `child` skipped.
+fn skipping<T, R>(child: &T, visit: impl FnOnce() -> R) -> R {
+    struct Restore(*const ());
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SKIPPED.set(self.0);
+        }
     }
-}
-
-pub(crate) trait IndirectSpineField: PartialEq + fmt::Debug {
-    type Node;
-
-    fn spine_child(&self) -> Option<&Self::Node>;
-
-    fn clone_with_spine_child(&self, child: Self::Node) -> Self;
-
-    fn eq_without_spine_child(&self, other: &Self) -> bool;
-
-    fn fmt_spine_shell<'a>(&'a self, f: &mut fmt::Formatter<'_>, holes: &Holes<'a>) -> fmt::Result;
-}
-
-pub(crate) struct IndirectSpineFieldEq<'a, T: ?Sized>(pub(crate) &'a T);
-
-impl<T: IndirectSpineField + ?Sized> PartialEq for IndirectSpineFieldEq<'_, T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.eq_without_spine_child(other.0)
-    }
-}
-
-pub(crate) struct IndirectSpineFieldDebug<'a, 'h, T: ?Sized> {
-    pub(crate) value: &'a T,
-    pub(crate) holes: &'h Holes<'a>,
-}
-
-impl<T: IndirectSpineField + ?Sized> fmt::Debug for IndirectSpineFieldDebug<'_, '_, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.value.fmt_spine_shell(f, self.holes)
-    }
+    let _restore = Restore(SKIPPED.replace(ptr::from_ref(child).cast()));
+    visit()
 }
 
 /// A boxed child on a chain of nested nodes, such as the left operand of a long `a + b + c ...`.
@@ -58,6 +47,10 @@ impl<T> Spine<T> {
     /// Boxes `node` as a chain link.
     pub fn new(node: T) -> Self {
         Spine(Box::new(node))
+    }
+
+    fn is_skipped(&self) -> bool {
+        ptr::from_ref(&*self.0).cast() == SKIPPED.get()
     }
 }
 
@@ -75,582 +68,159 @@ impl<T> DerefMut for Spine<T> {
     }
 }
 
-impl<T: SpineNode> Clone for Spine<T> {
+impl<T: SpineNode + Clone + 'static> Clone for Spine<T> {
     fn clone(&self) -> Self {
-        Spine::new(clone_spine(&*self.0))
+        if self.is_skipped() {
+            let cloned = CLONED.take().and_then(|cloned| cloned.downcast().ok());
+            return Spine(cloned.expect("the loop clones a link before the node that holds it"));
+        }
+        let chain: Vec<&T> = iter::successors(Some(&**self), |node| node.spine_child()).collect();
+        let mut links = chain.iter().rev();
+        let mut child = *links.next().expect("a chain has a last node");
+        let mut cloned = Box::new(child.clone());
+        for node in links {
+            let outer = CLONED.replace(Some(cloned));
+            cloned = Box::new(skipping(child, || (*node).clone()));
+            CLONED.set(outer);
+            child = node;
+        }
+        Spine(cloned)
     }
 }
 
-impl<T: SpineNode> PartialEq for Spine<T> {
+impl<T: SpineNode + PartialEq> PartialEq for Spine<T> {
     fn eq(&self, other: &Self) -> bool {
-        eq_spine(&*self.0, &*other.0)
+        if self.is_skipped() {
+            return true;
+        }
+        let (mut a, mut b): (&T, &T) = (self, other);
+        loop {
+            match (a.spine_child(), b.spine_child()) {
+                (Some(next_a), Some(next_b)) => {
+                    if !skipping(next_a, || a == b) {
+                        return false;
+                    }
+                    (a, b) = (next_a, next_b);
+                }
+                (None, None) => return a == b,
+                _ => return false,
+            }
+        }
     }
 }
 
 impl<T: SpineNode + Eq> Eq for Spine<T> {}
 
-pub(crate) trait SpineHash: SpineNode + Hash {
-    fn hash_without_spine_child<H: Hasher>(&self, state: &mut H);
-}
-
-impl<T: SpineHash> Hash for Spine<T> {
+impl<T: SpineNode + Hash> Hash for Spine<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (nodes, base) = chain(&*self.0);
-        nodes.len().hash(state);
-        for node in &nodes {
-            node.hash_without_spine_child(state);
+        if self.is_skipped() {
+            return;
         }
-        base.hash(state);
+        let mut node: &T = self;
+        while let Some(child) = node.spine_child() {
+            skipping(child, || node.hash(state));
+            node = child;
+        }
+        node.hash(state);
     }
 }
 
-impl<T: SpineNode> fmt::Debug for Spine<T> {
+/// Renders a chain of several nodes as a flat list, the outermost first, with `..` for each link.
+impl<T: SpineNode + fmt::Debug> fmt::Debug for Spine<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt_spine(&*self.0, f)
+        if self.is_skipped() {
+            return f.write_str("..");
+        }
+        let mut node: &T = self;
+        if node.spine_child().is_none() {
+            return node.fmt(f);
+        }
+        let mut list = f.debug_list();
+        while let Some(child) = node.spine_child() {
+            skipping(child, || {
+                list.entry(node);
+            });
+            node = child;
+        }
+        list.entry(node).finish()
     }
 }
 
-fn chain<T: SpineNode>(head: &T) -> (Vec<&T>, &T) {
-    let mut nodes = Vec::new();
-    let mut base = head;
-    while let Some(child) = base.spine_child() {
-        nodes.push(base);
-        base = child;
-    }
-    (nodes, base)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::hash::DefaultHasher;
 
-fn clone_spine<T: SpineNode>(head: &T) -> T {
-    let (nodes, base) = chain(head);
-    let mut acc = base.clone();
-    for node in nodes.iter().rev() {
-        acc = node.clone_with_spine_child(acc);
+    #[derive(Debug, Clone, PartialEq, Hash)]
+    struct Node {
+        before: Option<Spine<Node>>,
+        link: Option<Spine<Node>>,
+        after: Option<Spine<Node>>,
+        value: usize,
     }
-    acc
-}
 
-fn eq_spine<T: SpineNode>(a: &T, b: &T) -> bool {
-    let (mut a, mut b) = (a, b);
-    loop {
-        match (a.spine_next(), b.spine_next()) {
-            (Some(x), Some(y)) => {
-                if !a.eq_without_spine_child(b) {
-                    return false;
-                }
-                (a, b) = (x, y);
-            }
-            (None, None) => return a == b,
-            _ => return false,
+    impl SpineNode for Node {
+        fn spine_child(&self) -> Option<&Node> {
+            self.link.as_deref()
         }
     }
-}
 
-fn fmt_spine<T: SpineNode>(head: &T, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    let (nodes, base) = chain(head);
-    if nodes.is_empty() || !default_options(f) {
-        return head.fmt(f);
-    }
-    if f.alternate() {
-        fmt_spine_pretty(&nodes, base, f)
-    } else {
-        fmt_spine_plain(&nodes, base, f)
-    }
-}
-
-fn fmt_spine_plain<T: SpineNode>(
-    nodes: &[&T],
-    base: &T,
-    f: &mut fmt::Formatter<'_>,
-) -> fmt::Result {
-    let mut shells: Vec<(String, Vec<Option<&dyn fmt::Debug>>)> = Vec::with_capacity(nodes.len());
-    for node in nodes {
-        let holes = Holes::capturing();
-        let mut text = String::new();
-        let shown = Shell {
-            node: *node,
-            holes: &holes,
+    /// A chain of `values`, each node of which holds the chains `before` and `after`.
+    fn chain(values: &[usize], before: Option<&Node>, after: Option<&Node>) -> Node {
+        let side = |node: Option<&Node>| node.cloned().map(Spine::new);
+        let node = |link, value| Node {
+            before: side(before),
+            link,
+            after: side(after),
+            value,
         };
-        write!(text, "{shown:?}")?;
-        shells.push((text, holes.into_children()));
+        let (last, rest) = values.split_last().expect("a chain has a node");
+        rest.iter().rev().fold(node(None, *last), |child, &value| {
+            node(Some(Spine::new(child)), value)
+        })
     }
 
-    for (text, children) in &shells {
-        emit(f, text, children, Half::Descent)?;
+    fn hash(node: &Node) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        node.hash(&mut hasher);
+        hasher.finish()
     }
-    base.fmt(f)?;
-    for (text, children) in shells.iter().rev() {
-        emit(f, text, children, Half::Ascent)?;
+
+    #[test]
+    fn chains_beside_a_link_are_cloned_compared_and_hashed_too() {
+        let (a, b) = (chain(&[1, 2, 3], None, None), chain(&[1, 2, 4], None, None));
+        let nested = |before, after| chain(&[5, 6, 7], Some(before), Some(after));
+        let node = nested(&a, &b);
+        assert_eq!(node.clone(), node);
+        assert_eq!(hash(&node.clone()), hash(&node));
+        for other in [
+            nested(&b, &b),
+            nested(&a, &a),
+            chain(&[5, 6], Some(&a), Some(&b)),
+        ] {
+            assert_ne!(other, node);
+            assert_ne!(hash(&other), hash(&node));
+        }
     }
-    Ok(())
-}
 
-enum Half {
-    Descent,
-    Ascent,
-}
-
-fn emit(
-    f: &mut fmt::Formatter<'_>,
-    text: &str,
-    children: &[Option<&dyn fmt::Debug>],
-    half: Half,
-) -> fmt::Result {
-    let pieces: Vec<&str> = text.split(MARKER).collect();
-    assert_eq!(
-        pieces.len(),
-        children.len() + 1,
-        "a shell renders one marker per child"
-    );
-    let spine = children
-        .iter()
-        .position(Option::is_none)
-        .expect("a shell renders its spine child as a marker");
-    let (first, rest) = match half {
-        Half::Descent => (0, 0..spine),
-        Half::Ascent => (spine + 1, spine + 1..children.len()),
-    };
-    f.write_str(pieces[first])?;
-    for k in rest {
-        let child = children[k].expect("only the spine child's marker stands for no child");
-        child.fmt(f)?;
-        f.write_str(pieces[k + 1])?;
-    }
-    Ok(())
-}
-
-fn fmt_spine_pretty<T: SpineNode>(
-    nodes: &[&T],
-    base: &T,
-    f: &mut fmt::Formatter<'_>,
-) -> fmt::Result {
-    let holes = Holes::inline();
-    let mut shells: Vec<String> = Vec::with_capacity(nodes.len());
-    for node in nodes {
-        let mut shell = String::new();
-        let shown = Shell {
-            node: *node,
-            holes: &holes,
+    #[test]
+    fn debug_renders_a_chain_as_a_flat_list() {
+        let node = |link, value| {
+            format!("Node {{ before: None, link: {link}, after: None, value: {value} }}")
         };
-        write!(shell, "{shown:#?}")?;
-        shells.push(shell);
-    }
-
-    let mut out = Pad::new(f);
-    let mut indent = 0;
-    let mut indents = Vec::with_capacity(shells.len());
-    for shell in &shells {
-        let prefix = split_at_hole(shell).0;
-        out.indent = indent;
-        out.write_str(prefix)?;
-        indents.push(indent);
-        indent += hole_indent(prefix);
-    }
-    out.indent = indent;
-    write!(out, "{base:#?}")?;
-    for (shell, indent) in shells.iter().zip(&indents).rev() {
-        out.indent = *indent;
-        out.write_str(split_at_hole(shell).1)?;
-    }
-    Ok(())
-}
-
-fn hole_indent(prefix: &str) -> usize {
-    let line = prefix.rsplit('\n').next().unwrap_or(prefix);
-    (line.len() - line.trim_start_matches(' ').len()) / 4
-}
-
-fn default_options(f: &fmt::Formatter<'_>) -> bool {
-    f.width().is_none()
-        && f.precision().is_none()
-        && f.align().is_none()
-        && f.fill() == ' '
-        && !f.sign_plus()
-        && !f.sign_minus()
-        && !f.sign_aware_zero_pad()
-}
-
-const MARKER: char = '\0';
-
-fn split_at_hole(shell: &str) -> (&str, &str) {
-    shell
-        .split_once(MARKER)
-        .expect("a shell renders its spine child as the marker")
-}
-
-pub(crate) struct Holes<'a> {
-    held: Option<RefCell<Vec<Option<&'a dyn fmt::Debug>>>>,
-}
-
-static HOLE: Hole = Hole;
-
-static SOME_HOLE: SomeHole = SomeHole;
-
-impl<'a> Holes<'a> {
-    fn inline() -> Self {
-        Holes { held: None }
-    }
-
-    fn capturing() -> Self {
-        Holes {
-            held: Some(RefCell::new(Vec::new())),
-        }
-    }
-
-    pub(crate) fn spine(&self) -> &dyn fmt::Debug {
-        if let Some(held) = &self.held {
-            held.borrow_mut().push(None);
-        }
-        &HOLE
-    }
-
-    pub(crate) fn spine_in_some(&self) -> &dyn fmt::Debug {
-        if let Some(held) = &self.held {
-            held.borrow_mut().push(None);
-        }
-        &SOME_HOLE
-    }
-
-    pub(crate) fn at<'b>(&'b self, child: &'a dyn fmt::Debug) -> &'b dyn fmt::Debug {
-        match &self.held {
-            Some(held) => {
-                held.borrow_mut().push(Some(child));
-                &HOLE
-            }
-            None => child,
-        }
-    }
-
-    fn into_children(self) -> Vec<Option<&'a dyn fmt::Debug>> {
-        self.held
-            .expect("only a capturing Holes has children to hand back")
-            .into_inner()
-    }
-}
-
-struct Shell<'a, 'h, T> {
-    node: &'a T,
-    holes: &'h Holes<'a>,
-}
-
-impl<T: SpineNode> fmt::Debug for Shell<'_, '_, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.node.fmt_spine_shell(f, self.holes)
-    }
-}
-
-pub(crate) struct HeldShell<F>(pub(crate) F);
-
-impl<F: Fn(&mut fmt::Formatter<'_>) -> fmt::Result> fmt::Debug for HeldShell<F> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        (self.0)(f)
-    }
-}
-
-macro_rules! spine_variants {
-    (enum $enum:ident, wrapper $wrapper:ident, hashed, $($rest:tt)*) => {
-        spine_variants!(@node $enum, $wrapper, $($rest)*);
-        spine_variants!(@hash $enum, $($rest)*);
-    };
-
-    (enum $enum:ident, wrapper $wrapper:ident, $($rest:tt)*) => {
-        spine_variants!(@node $enum, $wrapper, $($rest)*);
-    };
-
-    (
-        @node $enum:ident, $wrapper:ident,
-        chaining {
-            $( $variant:ident : $held:ident $($struct:ident)? {
-                $( $field:ident : $slot:ident ),* $(,)?
-            } ),* $(,)?
-        }
-        terminal {
-            $( $leaf:ident : $leaf_storage:ident $( ( $leaf_value:ident ) )? $( $leaf_struct:ident )?
-                $( { $( $leaf_field:ident ),* $(,)? } )? ),* $(,)?
-        }
-    ) => {
-        impl SpineNode for $enum {
-            #[expect(unused_variables)]
-            fn spine_child(&self) -> Option<&$enum> {
-                match self {
-                    $(
-                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
-                            { $($field),* }) => {
-                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
-                            Option::<&$enum>::None
-                                $( .or($crate::spine::spine_slot!(link $field, $slot)) )*
-                        }
-                    )*
-                    $(
-                        spine_variants!(@terminal_pattern
-                            $enum, $leaf, $leaf_storage $(, $leaf_value)? $(, $leaf_struct)?
-                            $(, { $($leaf_field),* })?
-                        ) => {
-                            spine_variants!(@terminal_fields
-                                $leaf_storage $(, $leaf_value)? $(, $leaf_struct)?
-                                $(, { $($leaf_field),* })?
-                            );
-                            None
-                        }
-                    )*
-                }
-            }
-
-            #[expect(unused_variables)]
-            fn clone_with_spine_child(&self, child: $enum) -> $enum {
-                match self {
-                    $(
-                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
-                            { $($field),* }) => {
-                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
-                            spine_variants!(@build $enum, $variant, $held $(, $struct)?, {
-                                $( $field: $crate::spine::spine_slot!(rebuild
-                                    $field, child, $slot, $wrapper
-                                ), )*
-                            })
-                        }
-                    )*
-                    _ => spine_variants!(@not_a_chain_head $enum),
-                }
-            }
-
-            #[expect(unused_variables)]
-            fn eq_without_spine_child(&self, other: &$enum) -> bool {
-                match self {
-                    $(
-                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
-                            { $($field),* }) => {
-                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
-                            let shell = ( $( $crate::spine::spine_slot!(shell $field, $slot), )* );
-                            match other {
-                                spine_variants!(@pattern $enum, $variant, $held, held
-                                    $(, $struct)?, { $($field),* }) => {
-                                    spine_variants!(@bind $held, held $(, $struct)?,
-                                        { $($field),* });
-                                    shell
-                                        == ($( $crate::spine::spine_slot!(shell $field, $slot), )*)
-                                }
-                                _ => false,
-                            }
-                        }
-                    )*
-                    _ => false,
-                }
-            }
-
-            #[expect(unused_variables)]
-            fn fmt_spine_shell<'a>(
-                &'a self,
-                f: &mut fmt::Formatter<'_>,
-                h: &Holes<'a>,
-            ) -> fmt::Result {
-                match self {
-                    $(
-                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
-                            { $($field),* }) => {
-                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
-                            spine_variants!(@fmt_shell f, $variant, $held $(, $struct)?, [
-                                $( .field(
-                                    stringify!($field),
-                                    $crate::spine::spine_slot!(debug $field, h, $slot),
-                                ) )*
-                            ])
-                        }
-                    )*
-                    _ => spine_variants!(@not_a_chain_head $enum),
-                }
-            }
-        }
-    };
-
-    (
-        @hash $enum:ident,
-        chaining {
-            $( $variant:ident : $held:ident $($struct:ident)? {
-                $( $field:ident : $slot:ident ),* $(,)?
-            } ),* $(,)?
-        }
-        terminal { $($terminal:tt)* }
-    ) => {
-        impl SpineHash for $enum {
-            #[expect(unused_variables)]
-            fn hash_without_spine_child<H: Hasher>(&self, state: &mut H) {
-                std::mem::discriminant(self).hash(state);
-                match self {
-                    $(
-                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
-                            { $($field),* }) => {
-                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
-                            $( $crate::spine::spine_slot!(hash $field, state, $slot); )*
-                        }
-                    )*
-                    _ => spine_variants!(@not_a_chain_head $enum),
-                }
-            }
-        }
-    };
-
-    (@pattern $enum:ident, $variant:ident, record, $held:ident, { $( $field:ident ),* }) => {
-        $enum::$variant { $( $field ),* }
-    };
-    (
-        @pattern $enum:ident, $variant:ident, $storage:ident, $held:ident, $struct:ident,
-        { $( $field:ident ),* }
-    ) => {
-        $enum::$variant($held)
-    };
-
-    (@bind record, $held:ident, { $( $field:ident ),* }) => {};
-    (@bind inline, $held:ident, $struct:ident, { $( $field:ident ),* }) => {
-        let $struct { $( $field ),* } = $held;
-    };
-    (@bind boxed, $held:ident, $struct:ident, { $( $field:ident ),* }) => {
-        let $struct { $( $field ),* } = &**$held;
-    };
-
-    (@build $enum:ident, $variant:ident, record, { $($fields:tt)* }) => {
-        $enum::$variant { $($fields)* }
-    };
-    (@build $enum:ident, $variant:ident, inline, $struct:ident, { $($fields:tt)* }) => {
-        $enum::$variant($struct { $($fields)* })
-    };
-    (@build $enum:ident, $variant:ident, boxed, $struct:ident, { $($fields:tt)* }) => {
-        $enum::$variant(Box::new($struct { $($fields)* }))
-    };
-
-    (@fmt_shell $f:ident, $variant:ident, record, [$($fields:tt)*]) => {
-        $f.debug_struct(stringify!($variant)) $($fields)* .finish()
-    };
-    (@fmt_shell $f:ident, $variant:ident, $storage:ident, $struct:ident, [$($fields:tt)*]) => {
-        $f.debug_tuple(stringify!($variant))
-            .field(&$crate::spine::HeldShell(|$f: &mut fmt::Formatter<'_>| {
-                $f.debug_struct(stringify!($struct)) $($fields)* .finish()
-            }))
-            .finish()
-    };
-
-    (@terminal_pattern $enum:ident, $leaf:ident, unit) => { $enum::$leaf };
-    (@terminal_pattern $enum:ident, $leaf:ident, tuple) => { $enum::$leaf(_) };
-    (@terminal_pattern $enum:ident, $leaf:ident, record, { $( $field:ident ),* }) => {
-        $enum::$leaf { $( $field: _, )* }
-    };
-    (
-        @terminal_pattern $enum:ident, $leaf:ident, inline, $struct:ident,
-        { $( $field:ident ),* }
-    ) => {
-        $enum::$leaf($struct { $( $field: _, )* })
-    };
-    (
-        @terminal_pattern $enum:ident, $leaf:ident, boxed, $value:ident, $struct:ident,
-        { $( $field:ident ),* }
-    ) => {
-        $enum::$leaf($value)
-    };
-
-    (
-        @terminal_fields boxed, $value:ident, $struct:ident,
-        { $( $field:ident ),* }
-    ) => {
-        let $struct { $( $field: _, )* } = &**$value;
-    };
-    (@terminal_fields $($shape:tt)*) => {};
-
-    (@not_a_chain_head $enum:ident) => {
-        unreachable!(
-            "a {} without a spine child is never asked to head a chain: `Spine` reaches these \
-             methods only through `chain`, which walks `spine_child` and stops at the first \
-             `None`",
-            stringify!($enum)
-        )
-    };
-}
-
-pub(crate) use spine_variants;
-
-#[rustfmt::skip]
-macro_rules! spine_slot {
-    (link $field:ident, spine) => { Some(&**$field) };
-    (link $field:ident, spine_opt) => { $field.as_deref() };
-    (link $field:ident, indirect) => {
-        $crate::spine::IndirectSpineField::spine_child($field)
-    };
-    (link $field:ident, $other:ident) => { None };
-
-    (rebuild $field:ident, $child:ident, spine, $wrapper:ident) => {
-        $wrapper::new($child)
-    };
-    (rebuild $field:ident, $child:ident, spine_opt, $wrapper:ident) => {
-        Some($wrapper::new($child))
-    };
-    (rebuild $field:ident, $child:ident, indirect, $wrapper:ident) => {
-        $crate::spine::IndirectSpineField::clone_with_spine_child($field, $child)
-    };
-    (rebuild $field:ident, $child:ident, copy, $wrapper:ident) => { *$field };
-    (rebuild $field:ident, $child:ident, clone, $wrapper:ident) => { $field.clone() };
-
-    (shell $field:ident, spine) => { () };
-    (shell $field:ident, spine_opt) => { () };
-    (shell $field:ident, indirect) => {
-        $crate::spine::IndirectSpineFieldEq($field)
-    };
-    (shell $field:ident, $other:ident) => { $field };
-
-    (debug $field:ident, $h:ident, spine) => { $h.spine() };
-    (debug $field:ident, $h:ident, spine_opt) => { $h.spine_in_some() };
-    (debug $field:ident, $h:ident, indirect) => {
-        &$crate::spine::IndirectSpineFieldDebug { value: $field, holes: $h }
-    };
-    (debug $field:ident, $h:ident, $other:ident) => { $h.at($field) };
-
-    (hash $field:ident, $state:ident, spine) => {};
-    (hash $field:ident, $state:ident, spine_opt) => {};
-    (hash $field:ident, $state:ident, $other:ident) => { $field.hash($state); };
-}
-
-pub(crate) use spine_slot;
-
-struct Hole;
-
-impl fmt::Debug for Hole {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_char(MARKER)
-    }
-}
-
-struct SomeHole;
-
-impl fmt::Debug for SomeHole {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Some").field(&HOLE).finish()
-    }
-}
-
-struct Pad<'a, 'b> {
-    f: &'a mut fmt::Formatter<'b>,
-    indent: usize,
-    on_newline: bool,
-}
-
-impl<'a, 'b> Pad<'a, 'b> {
-    fn new(f: &'a mut fmt::Formatter<'b>) -> Self {
-        Pad {
-            f,
-            indent: 0,
-            on_newline: false,
-        }
-    }
-}
-
-impl fmt::Write for Pad<'_, '_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        for line in s.split_inclusive('\n') {
-            if self.on_newline {
-                for _ in 0..self.indent {
-                    self.f.write_str("    ")?;
-                }
-            }
-            self.on_newline = line.ends_with('\n');
-            self.f.write_str(line)?;
-        }
-        Ok(())
+        let list = format!(
+            "Some([{}, {}, {}])",
+            node("Some(..)", 2),
+            node("Some(..)", 3),
+            node("None", 4)
+        );
+        assert_eq!(
+            format!("{:?}", chain(&[1, 2, 3, 4], None, None)),
+            node(&list, 1)
+        );
+        assert_eq!(
+            format!("{:?}", chain(&[1, 2], None, None)),
+            node(&format!("Some({})", node("None", 2)), 1)
+        );
     }
 }

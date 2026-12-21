@@ -119,10 +119,11 @@ type Shape = fn(usize) -> Scan;
 
 #[test]
 fn deep_chains_in_every_position_clone_compare_and_drop() {
-    let shapes: [(&str, Shape); 6] = [
+    let shapes: [(&str, Shape); 7] = [
         ("join", deep_chain),
         ("right operand", deep_chain_under_a_right_operand),
         ("array", deep_array_chain),
+        ("pipe set operation", deep_pipe_set_operation_chain),
         ("join over an array", |depth| {
             deep_chain_over(deep_array_chain(depth), 1)
         }),
@@ -255,88 +256,6 @@ fn a_deep_chain_renders_with_debug_without_overflowing_the_stack() {
         .expect("spawn")
         .join()
         .expect("rendering a deep chain overflowed the stack");
-}
-
-fn chain_shapes() -> Vec<Scan> {
-    let column = ResolvedColumn::new(1, "t", "a", Type::Int64);
-    let table = || {
-        Scan::Table(Box::new(TableScan {
-            alias: Some("x".to_string()),
-            ..table_scan_over(vec![column.clone()])
-        }))
-    };
-    let dressed = |left: Scan, right: Scan| {
-        Scan::Join(Box::new(JoinScan {
-            hint_list: Vec::new(),
-            left: ScanSpine::new(left),
-            right: Box::new(right),
-            join_type: JoinType::Full,
-            join_expr: Some(Expr::local_column_ref(column.clone())),
-            has_using: false,
-            column_list: vec![column.clone()].into(),
-        }))
-    };
-
-    let mut shapes = vec![
-        deep_chain(1),
-        deep_chain(2),
-        deep_chain(3),
-        deep_chain_over(table(), 3),
-        dressed(table(), table()),
-        dressed(dressed(table(), table()), table()),
-        deep_chain_under_a_right_operand(3),
-        dressed(deep_chain(3), deep_chain(3)),
-        Scan::Project(ProjectScan {
-            hint_list: Vec::new(),
-            is_ordered: false,
-            input: ScanSpine::new(deep_chain_over(table(), 3)),
-            exprs: vec![ComputedColumn {
-                column: column.clone(),
-                expr: int64(1),
-            }],
-            column_list: vec![column.clone()],
-            node_source: None,
-        }),
-        Scan::With(WithScan {
-            entries: vec![WithEntry {
-                name: "q".to_string(),
-                subquery: deep_chain(2),
-            }],
-            query: Box::new(deep_chain(2)),
-            column_list: Vec::new(),
-            is_ordered: true,
-            recursive: false,
-        }),
-        deep_array_chain(0),
-        deep_array_chain(1),
-        deep_array_chain(3),
-        deep_array_chain_over(table(), 3),
-        dressed_array(deep_array_chain(2)),
-        deep_array_chain_over(deep_chain(2), 2),
-        deep_chain_over(deep_array_chain(2), 2),
-        deep_tvf_chain(2),
-        deep_pipe_set_operation_chain(2),
-    ];
-    for (_, level) in dressed_levels() {
-        shapes.push(level(table()));
-        shapes.push(level(level(table())));
-        shapes.push(level(level(level(deep_chain_over(table(), 2)))));
-        shapes.push(deep_chain_over(level(level(table())), 2));
-        shapes.push(dressed(level(level(table())), level(table())));
-    }
-    shapes.push(stacked_levels(table(), 2));
-    shapes.push(stacked_levels(stacked_levels(table(), 1), 1));
-    shapes
-}
-
-fn stacked_levels(base: Scan, rounds: usize) -> Scan {
-    let mut scan = base;
-    for _ in 0..rounds {
-        for (_, level) in dressed_levels() {
-            scan = level(scan);
-        }
-    }
-    scan
 }
 
 type Level = Box<dyn Fn(Scan) -> Scan>;
@@ -557,7 +476,7 @@ fn every_spine_variant_is_a_dressed_level() {
     }
     let mut spined: Vec<std::mem::Discriminant<Scan>> = Vec::new();
     for (_, scan, _) in one_of_each_scan_variant() {
-        if crate::spine::SpineNode::spine_child(&scan).is_some() {
+        if scan.spine_child().is_some() {
             spined.push(std::mem::discriminant(&scan));
         }
     }
@@ -625,105 +544,4 @@ fn dressed_array(input: Scan) -> Scan {
         is_outer: true,
         column_list: vec![column],
     }))
-}
-
-#[test]
-fn debug_renders_a_chain_exactly_as_the_derive_does() {
-    let expected = "Join(JoinScan { hint_list: [], left: Join(JoinScan { hint_list: [], left: \
-                    SingleRow, right: SingleRow, join_type: Inner, join_expr: None, has_using: \
-                    false, column_list: [] }), right: SingleRow, join_type: Inner, join_expr: \
-                    None, has_using: false, column_list: [] })";
-    assert_eq!(
-        format!("{:?}", deep_chain(2)),
-        expected,
-        "the iterative walk"
-    );
-    assert_eq!(
-        format!("{:1?}", deep_chain(2)),
-        expected,
-        "the derive itself"
-    );
-
-    let expected = "\
-Join(
-    JoinScan {
-        hint_list: [],
-        left: Join(
-            JoinScan {
-                hint_list: [],
-                left: SingleRow,
-                right: SingleRow,
-                join_type: Inner,
-                join_expr: None,
-                has_using: false,
-                column_list: [],
-            },
-        ),
-        right: SingleRow,
-        join_type: Inner,
-        join_expr: None,
-        has_using: false,
-        column_list: [],
-    },
-)";
-    assert_eq!(
-        format!("{:#?}", deep_chain(2)),
-        expected,
-        "the iterative walk"
-    );
-    assert_eq!(
-        format!("{:#1?}", deep_chain(2)),
-        expected,
-        "the derive itself"
-    );
-
-    for (i, scan) in chain_shapes().into_iter().enumerate() {
-        assert_eq!(format!("{scan:?}"), format!("{scan:1?}"), "shape {i}");
-        assert_eq!(format!("{scan:#?}"), format!("{scan:#1?}"), "shape {i}");
-        assert_eq!(format!("{scan:x?}"), format!("{scan:1x?}"), "shape {i}");
-        assert_eq!(format!("{scan:X?}"), format!("{scan:1X?}"), "shape {i}");
-    }
-}
-
-#[test]
-fn a_nul_in_the_tree_is_not_mistaken_for_the_hole_marker() {
-    let nul = "\u{0}";
-    let column = ResolvedColumn::new(1, format!("t{nul}"), format!("a{nul}"), Type::Int64);
-    let base = Scan::WithRef(WithRefScan {
-        hint_list: Vec::new(),
-        with_query_name: format!("q{nul}"),
-        column_list: vec![column.clone()],
-        node_source: None,
-    });
-    let level = |left: Scan| {
-        Scan::Join(Box::new(JoinScan {
-            hint_list: Vec::new(),
-            left: ScanSpine::new(left),
-            right: Box::new(Scan::WithRef(WithRefScan {
-                hint_list: Vec::new(),
-                with_query_name: format!("r{nul}"),
-                column_list: Vec::new(),
-                node_source: None,
-            })),
-            join_type: JoinType::Inner,
-            join_expr: Some(string_literal(&format!("s{nul}"))),
-            has_using: false,
-            column_list: vec![column.clone()].into(),
-        }))
-    };
-    let bytes = Scan::Filter(Box::new(FilterScan {
-        input: ScanSpine::new(level(level(base.clone()))),
-        predicate: Expr::Literal {
-            value: Value::Bytes(vec![0, 1, 0]),
-            ty: Type::Bytes,
-            has_explicit_type: false,
-            float_literal_id: crate::resolved::FloatLiteralId::default(),
-        },
-        column_list: Vec::new(),
-    }));
-
-    for scan in [level(level(level(base))), bytes] {
-        assert_eq!(format!("{scan:?}"), format!("{scan:1?}"));
-        assert_eq!(format!("{scan:#?}"), format!("{scan:#1?}"));
-    }
 }

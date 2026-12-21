@@ -1,6 +1,4 @@
 use crate::labelled_enum::labelled_enum;
-use std::fmt;
-use std::hash::{Hash, Hasher};
 
 use super::create::labelled;
 use super::dump::{Dump, Dumper, dump_delegating};
@@ -10,7 +8,7 @@ use super::{
     PostfixTableOperator, Query, Tvf, UnnestExpression, WithOffset,
 };
 use crate::error::Span;
-use crate::spine::{Holes, Spine, SpineHash, SpineNode, spine_variants};
+use crate::spine::{Spine, SpineNode};
 
 node!(
     /// `FROM table_expression`.
@@ -136,69 +134,12 @@ impl Drop for TableExpr {
     }
 }
 
-spine_variants! {
-    enum TableExpr, wrapper Spine, hashed,
-    chaining {
-        Join: boxed Join {
-            join_type: copy,
-            natural: copy,
-            join_hint: copy,
-            left: spine,
-            hint: clone,
-            right: clone,
-            op_loc: copy,
-            condition: clone,
-            span: copy,
-        },
-    }
-    terminal {
-        Path: boxed(value) TablePathExpression {
-            base,
-            hint,
-            alias,
-            with_offset,
-            for_system_time,
-            pivot,
-            postfix,
-            span,
-        },
-        Tvf: boxed(value) Tvf {
-            name,
-            args,
-            hint,
-            alias,
-            pivot,
-            postfix,
-            is_lateral,
-            span,
-        },
-        Subquery: boxed(value) TableSubquery {
-            query,
-            alias,
-            pivot,
-            postfix,
-            is_lateral,
-            span,
-        },
-        ParenthesizedJoin: boxed(value) ParenthesizedJoin {
-            join,
-            postfix,
-            span,
-        },
-        GraphTable: boxed(value) GraphTableQuery {
-            graph,
-            body,
-            alias,
-            postfix,
-            span,
-        },
-        GroupRows: boxed(value) GroupRows {
-            alias,
-            pivot,
-            postfix,
-            span,
-        },
-        PipeJoinLhsPlaceholder: tuple,
+impl SpineNode for TableExpr {
+    fn spine_child(&self) -> Option<&TableExpr> {
+        match self {
+            TableExpr::Join(join) => Some(&join.left),
+            _ => None,
+        }
     }
 }
 
@@ -277,18 +218,9 @@ pub struct Join {
 
 impl TableExpr {
     fn spine_join(&self) -> Option<&Join> {
-        self.spine_child()?;
         match self {
             TableExpr::Join(join) => Some(join),
-            TableExpr::Path(_)
-            | TableExpr::Tvf(_)
-            | TableExpr::Subquery(_)
-            | TableExpr::ParenthesizedJoin(_)
-            | TableExpr::GraphTable(_)
-            | TableExpr::GroupRows(_)
-            | TableExpr::PipeJoinLhsPlaceholder(_) => {
-                unreachable!("only a join heads a table-expression spine")
-            }
+            _ => None,
         }
     }
 }

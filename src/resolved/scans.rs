@@ -1,4 +1,4 @@
-use super::visit::NodeMut;
+use super::spine::drop_scans;
 use super::*;
 use crate::Span;
 use crate::catalog::{Column, Table};
@@ -62,29 +62,6 @@ pub(crate) enum ColumnLists<'a> {
     Plain(&'a mut Vec<ResolvedColumn>),
     Shared(&'a mut SharedColumns),
     Indexed(&'a mut Vec<ResolvedColumn>, &'a mut Vec<usize>),
-}
-
-pub(super) fn drop_scans(root: &mut Scan) {
-    let mut owned = Vec::new();
-    let mut spare = detach_scans(root, Vec::new(), &mut owned);
-    while let Some(mut scan) = owned.pop() {
-        spare = detach_scans(&mut scan, spare, &mut owned);
-    }
-}
-
-fn detach_scans<'a, 'b>(
-    scan: &'a mut Scan,
-    mut nodes: Vec<NodeMut<'a>>,
-    owned: &mut Vec<Scan>,
-) -> Vec<NodeMut<'b>> {
-    NodeMut::Scan(scan).children(&mut nodes);
-    while let Some(node) = nodes.pop() {
-        match node {
-            NodeMut::Scan(child) => owned.push(std::mem::replace(child, Scan::SingleRow)),
-            node => node.children(&mut nodes),
-        }
-    }
-    nodes.into_iter().map(|_| unreachable!()).collect()
 }
 
 labelled_enum! {

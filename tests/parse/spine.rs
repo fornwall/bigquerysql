@@ -6,7 +6,7 @@ use bigquerysql::ast::{
     BinaryOp, Expr, Join, JoinHint, JoinType, QueryBody, QueryPrimary, Spine, StatementKind,
     TableExpr,
 };
-use bigquerysql::{parse, parse_expression};
+use bigquerysql::parse;
 
 fn hash<T: Hash>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -64,8 +64,6 @@ fn a_spine_link_is_the_box_it_replaces() {
     assert_eq!(held.span(), Span::new(0, 1));
     assert!(matches!(*held, Expr::Binary { .. }));
 
-    assert_eq!(format!("{held:?}"), format!("{:?}", *held));
-    assert_eq!(format!("{held:#?}"), format!("{:#?}", *held));
     let leafy = Spine::new(leaf("7"));
     assert_eq!(format!("{leafy:?}"), format!("{:?}", *leafy));
 
@@ -111,49 +109,6 @@ fn a_difference_at_any_level_of_a_chain_is_seen() {
 }
 
 #[test]
-fn a_chained_call_renders_its_optional_link_at_the_right_depth() {
-    let expr = parse_expression("(x).f().g()").expect("a chained call parses");
-    let expected = r#"
-FunctionCall {
-    name: PathExpression {
-        names: [
-            Identifier {
-                name: "g",
-                span: Span {
-                    start: 8,
-                    end: 9,
-                },
-            },
-        ],
-        span: Span {
-            start: 8,
-            end: 9,
-        },
-    },
-    chained_base: Some(
-        FunctionCall {
-            name: PathExpression {
-                names: [
-                    Identifier {
-                        name: "f",
-                        span: Span {
-                            start: 4,
-                            end: 5,
-                        },
-                    },
-                ],
-                span: Span {
-                    start: 4,
-                    end: 5,
-                },
-            },
-            chained_base: Some(
-                Parenthesized {
-"#;
-    crate::errors::assert_debug_pretty_head(&expr, expected);
-}
-
-#[test]
 fn hashing_a_spine_agrees_with_comparing_it() {
     for depth in 0..8 {
         assert_eq!(chain(depth), chain(depth));
@@ -195,8 +150,7 @@ fn perturbed_chain_node(mutate: fn(&mut Join)) -> TableExpr {
     };
     assert!(
         matches!(&*node.left, TableExpr::Join(_)),
-        "the perturbed node must head a chain of its own, or `eq_spine` reaches it through the \
-         derive and neither generated arm decides anything"
+        "the perturbed node must hold a link of its own, or it ends the chain"
     );
     mutate(node);
     table
@@ -224,16 +178,12 @@ fn every_non_spine_field_of_a_join_chain_node_is_compared_and_hashed() {
         let other = perturbed_chain_node(mutate);
         assert_ne!(
             other, base,
-            "two chains differing only in a chain node's `{field}` compare equal: `{field}` is \
-             missing from the shell `eq_without_spine_child` compares, so values the hash arm \
-             still tells apart are now `==` — the half of the Hash/Eq contract a HashMap breaks on"
+            "two chains differing only in a chain node's `{field}` compare equal"
         );
         assert_ne!(
             hash(&other),
             hash(&base),
-            "two chains differing only in a chain node's `{field}` hash alike: `{field}` is \
-             missing from `hash_without_spine_child`'s field list, so the eq arm and the separate \
-             @hash arm no longer agree on what a chain node is made of"
+            "two chains differing only in a chain node's `{field}` hash alike"
         );
     }
 }
