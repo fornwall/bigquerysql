@@ -250,7 +250,8 @@ fn rules_from_table_option_values(
         }
     }
     deferred.report(ErrorPriority::AlteredFieldName)?;
-    value_table::query_value_table_element_type(stmt)?;
+    option_values::export_data_option_values(stmt)?;
+    value_table::value_table_of_a_non_struct(stmt)?;
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
     if !creates_a_materialized_view {
@@ -268,7 +269,7 @@ fn rules_from_table_option_values(
     if context.request_catalog.is_none() {
         materialized_view::non_incremental_definition_without_max_staleness(stmt)?;
     }
-    option_values::export_data_option_values(stmt)
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

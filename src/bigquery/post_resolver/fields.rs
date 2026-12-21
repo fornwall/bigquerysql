@@ -109,13 +109,13 @@ fn already_exists(path: &str) -> String {
 }
 
 pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::Query(query) = stmt else {
+    let Some((columns, is_value_table)) = value_table::result_columns(stmt) else {
         return Ok(());
     };
-    if query.is_value_table {
-        return value_table_field_names(&query.output_columns);
+    if is_value_table {
+        return value_table_field_names(columns);
     }
-    for output in &query.output_columns {
+    for output in columns {
         if !output.name.starts_with('$') && !valid_flexible_field_name(&output.name) {
             return reject(invalid_query_field_name(&output.name));
         }
