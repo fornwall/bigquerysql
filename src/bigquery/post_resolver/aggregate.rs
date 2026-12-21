@@ -59,8 +59,7 @@ pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     ))
 }
 
-/// The rejections of an aggregate call BigQuery checks once it has read its arguments, in its
-/// order.
+/// Checks an aggregate call in BigQuery's order, once its arguments are checked.
 pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     let r::AggregateCall {
         function,
@@ -108,7 +107,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     Ok(())
 }
 
-/// The rejections of an analytic call BigQuery checks with those of aggregate calls.
+/// Checks an analytic call where BigQuery checks an aggregate call.
 pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
     if call.distinct {
         composite_distinct("Analytic aggregate functions", &call.args)?;

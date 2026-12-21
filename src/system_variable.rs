@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_query_label_reads_letters_as_a_resource_label_does() {
-        for (written, verdict) in [
+        for (written, expected) in [
             ("é:x", Ok("é: x")),
             ("k:é", Ok("k: é")),
             ("中:a٣", Ok("中: a٣")),
@@ -344,7 +344,7 @@ mod tests {
         ] {
             assert_eq!(
                 normalized_query_label_list(written).map_err(|error| error.to_string()),
-                verdict
+                expected
                     .map(str::to_owned)
                     .map_err(|why| format!("Invalid query label list '{written}'. {why}")),
                 "real_bigquery executions 2026-10-14 of `SET @@query_label = '{written}'; SELECT \

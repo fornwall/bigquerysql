@@ -1,4 +1,4 @@
-use crate::bigquery::ddl_pseudo_column::write_is_rejected_after_resolution;
+use crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -23,20 +23,16 @@ pub(super) fn column_writes(stmt: &r::Statement) -> Result<()> {
     }
 }
 
-fn rejected_column<'a>(
-    scan: &'a r::TableScan,
-    column: &r::ResolvedColumn,
-) -> Option<&'a crate::Column> {
-    scan.column_list
-        .iter()
-        .position(|scanned| scanned.id == column.id)
-        .map(|position| &scan.table.columns()[scan.column_index_list[position]])
-        .filter(|column| write_is_rejected_after_resolution(column))
+fn is_partition_date(scan: &r::TableScan, column: &r::ResolvedColumn) -> bool {
+    let mut columns = scan.column_list.iter().zip(&scan.column_index_list);
+    columns.any(|(scanned, index)| {
+        scanned.id == column.id && is_unwritable_partition_date(&scan.table.columns()[*index])
+    })
 }
 
 fn insert_columns(scan: &r::TableScan, columns: &[r::ResolvedColumn], clause: &str) -> Result<()> {
     for column in columns {
-        if rejected_column(scan, column).is_some() {
+        if is_partition_date(scan, column) {
             return Err(Error::product_restriction(
                 None,
                 format!("Unsupported column '_PARTITIONDATE' in INSERT {clause}."),
@@ -49,7 +45,7 @@ fn insert_columns(scan: &r::TableScan, columns: &[r::ResolvedColumn], clause: &s
 fn update_columns(scan: &r::TableScan, items: &[r::UpdateItem]) -> Result<()> {
     for item in items {
         if let r::Expr::ColumnRef { column, .. } = &item.target
-            && rejected_column(scan, column).is_some()
+            && is_partition_date(scan, column)
         {
             return Err(Error::product_restriction(
                 None,

@@ -600,8 +600,8 @@ mod tests {
             RoundingMode::from_name("Round_Half_Away_From_Zero").map(RoundingMode::as_str),
             Some("ROUND_HALF_AWAY_FROM_ZERO")
         );
-        for refused in ["", " ROUND_HALF_EVEN", "ROUNDING_MODE_UNSPECIFIED"] {
-            assert_eq!(RoundingMode::from_name(refused), None, "{refused:?}");
+        for unknown in ["", " ROUND_HALF_EVEN", "ROUNDING_MODE_UNSPECIFIED"] {
+            assert_eq!(RoundingMode::from_name(unknown), None, "{unknown:?}");
         }
     }
 }

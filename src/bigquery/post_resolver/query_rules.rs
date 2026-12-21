@@ -16,7 +16,7 @@
 //! - a called SQL function's body is read at its first call, after the call's arguments, and
 //!   is checked by every rule here but the IS_FIRST count and encryption; creating a
 //!   function, like creating a view, checks none of them;
-//! - multi-level rewrite rejections, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
+//! - multi-level rewrite errors, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
 //!   aggregate-only spatial and elementwise functions are reported after the whole walk, in
 //!   that order.
 

@@ -11,7 +11,7 @@ pub(super) fn collation_name_of_a_schema_or_a_view_column(stmt: &r::Statement) -
         .map_or(Ok(()), |spec| reject(unsupported_collation(spec)))
 }
 
-/// The collation rejections of a call BigQuery checks before reading its arguments: a COLLATE
+/// Checks a call's collation before its arguments are checked, as BigQuery does: a COLLATE
 /// call's spec, then a function BigQuery does not call with a collation.
 pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()> {
     if let r::Expr::FunctionCall {

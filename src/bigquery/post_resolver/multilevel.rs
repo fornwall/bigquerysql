@@ -1,13 +1,13 @@
 use super::*;
 
-/// The multi-level aggregation BigQuery cannot rewrite, which it rejects only after every
+/// The multi-level aggregation BigQuery cannot rewrite, which it reports only after every
 /// other query rule.
 #[derive(Default)]
 pub(super) struct Rewrites {
     subquery: bool,
-    /// The first call's rejection, checking the nesting of its inner aggregation.
+    /// The first call's error, checking the nesting of its inner aggregation.
     rewrite: Option<String>,
-    /// The first call's rejection without that check, which a measure ranging over a pattern
+    /// The first call's error without that check, which a measure ranging over a pattern
     /// variable skips.
     rewrite_unnested: Option<String>,
     grouping_sets: bool,

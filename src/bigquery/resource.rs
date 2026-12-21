@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_label_letter_is_general_category_ll_or_lo_and_a_key_starts_with_one() {
-        for (key, value, verdict) in [
+        for (key, value, expected) in [
             ("é", "x", Ok(())),
             ("ω", "x", Ok(())),
             ("中", "x", Ok(())),
@@ -188,7 +188,7 @@ mod tests {
         ] {
             assert_eq!(
                 validate_labels([(key, value)]),
-                verdict.map_err(str::to_owned),
+                expected.map_err(str::to_owned),
                 "real_bigquery dry runs 2026-10-14 of `CREATE TABLE sq_scratch.zz_label_probe \
                  (a INT64) OPTIONS(labels=[('{key}','{value}')])` against bigquerytest-503519",
             );

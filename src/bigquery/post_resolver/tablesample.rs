@@ -22,7 +22,7 @@ pub(super) fn tablesample_method(stmt: &r::Statement, checking: Checking) -> Res
     Ok(())
 }
 
-/// The rejections of a SYSTEM sample BigQuery checks once it has read the sampled input.
+/// Checks a sample once its input is checked, as BigQuery does.
 pub(super) fn tablesample_shape(sample: &r::SampleScan) -> Result<()> {
     if sample.unit != r::SampleUnit::Percent {
         return reject("Units for SYSTEM sampling must be PERCENT.");

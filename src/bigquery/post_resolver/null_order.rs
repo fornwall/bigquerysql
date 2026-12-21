@@ -1,6 +1,6 @@
 use super::*;
 
-/// The rejection of the first ORDER BY key whose null order BigQuery does not support in
+/// The error for the first ORDER BY key whose null order BigQuery does not support in
 /// `clause`: NULLS LAST ascending or NULLS FIRST descending.
 pub(super) fn unsupported_null_order(items: &[r::OrderByItem], clause: &str) -> Option<String> {
     items.iter().find_map(|item| {

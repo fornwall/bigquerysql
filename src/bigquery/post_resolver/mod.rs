@@ -75,7 +75,7 @@ pub(crate) struct Context<'a> {
 
 /// The labels, then the clustering rules of a table schema; a materialized view's definition
 /// rules and field names come first. A table with a foreign key that does not reference the
-/// referenced table's primary key reaches neither before that key's rejection.
+/// referenced table's primary key reaches neither before that key's error.
 fn labels_then_clustering(
     stmt: &r::Statement,
     checking: Checking,
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_materialized_view_reaches_the_rules_a_view_body_checked_on_read_skips() {
-        for (body, rejection) in [
+        for (body, message) in [
             (
                 "SELECT 1 AS x FROM (SELECT 1 AS y) TABLESAMPLE BERNOULLI (10 PERCENT)",
                 "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
@@ -497,7 +497,7 @@ mod tests {
             );
             assert_eq!(
                 error.to_string(),
-                rejection,
+                message,
                 "`{materialized}` answered {error:?}",
             );
             let plain = format!("CREATE VIEW m AS {body}");

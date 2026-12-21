@@ -1074,7 +1074,7 @@ fn generalized_path_string(path: &ast::Expr) -> String {
 
 fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<()> {
     if column.is_writable_column()
-        || crate::bigquery::ddl_pseudo_column::write_is_rejected_after_resolution(column)
+        || crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date(column)
     {
         return Ok(());
     }

@@ -6,19 +6,6 @@ use crate::error::{Error, Span};
 use crate::resolved::{self as r, visit::Node};
 use crate::types::Type;
 
-const EPSILON_IS_NOT_A_FLOAT64_LITERAL: &str =
-    "Differential Privacy Epsilon option must be a FLOAT64 literal.";
-
-const EPSILON_IS_NOT_POSITIVE: &str =
-    "Differential Privacy Epsilon option must be non-null and > 0.";
-
-const EPSILON_OUT_OF_RANGE: &str = "Epsilon must be finite and positive, but is ";
-
-const DELTA_OUT_OF_RANGE: &str = "Delta must be finite, positive, and no greater than 1 but is ";
-
-const KAPPA_OUT_OF_RANGE: &str =
-    "Anonymization option kappa must be an integer between 1 and 82000";
-
 pub(crate) fn unsupported_option(clause: &str, name: &str) -> String {
     format!("Unsupported option for SELECT WITH {clause}: {name}")
 }
@@ -27,16 +14,14 @@ pub(crate) fn differential_privacy_option_error(option: &r::ResolvedOption) -> O
     let message = match option.name.as_str() {
         "privacy_unit_column" => return None,
         "epsilon" => match &option.value {
-            r::Expr::Literal {
-                value: r::Value::Null,
-                ..
-            } => EPSILON_IS_NOT_POSITIVE,
-            r::Expr::Literal {
-                value: r::Value::Float64(epsilon),
-                ..
-            } if *epsilon <= 0.0 => EPSILON_IS_NOT_POSITIVE,
+            r::Expr::Literal { value, .. }
+                if matches!(value, r::Value::Null)
+                    || matches!(value, r::Value::Float64(epsilon) if *epsilon <= 0.0) =>
+            {
+                "Differential Privacy Epsilon option must be non-null and > 0."
+            }
             r::Expr::Literal { .. } => return None,
-            _ => EPSILON_IS_NOT_A_FLOAT64_LITERAL,
+            _ => "Differential Privacy Epsilon option must be a FLOAT64 literal.",
         }
         .to_owned(),
         name => unsupported_option("DIFFERENTIAL_PRIVACY", name),
@@ -55,7 +40,7 @@ pub(crate) fn option_value_error(option: &r::ResolvedOption) -> Option<String> {
                 ..
             } if bound > 82000
         )
-        .then(|| KAPPA_OUT_OF_RANGE.to_owned());
+        .then(|| "Anonymization option kappa must be an integer between 1 and 82000".to_owned());
     }
     if name != "epsilon" && name != "delta" {
         return None;
@@ -72,12 +57,16 @@ pub(crate) fn option_value_error(option: &r::ResolvedOption) -> Option<String> {
         _ => return None,
     };
     let range = match name {
-        "epsilon" if !(value.is_finite() && value > 0.0) => EPSILON_OUT_OF_RANGE,
-        "delta" if !(value.is_finite() && value > 0.0 && value <= 1.0) => DELTA_OUT_OF_RANGE,
+        "epsilon" if !(value.is_finite() && value > 0.0) => {
+            "Epsilon must be finite and positive, but is"
+        }
+        "delta" if !(value.is_finite() && value > 0.0 && value <= 1.0) => {
+            "Delta must be finite, positive, and no greater than 1 but is"
+        }
         _ => return None,
     };
     Some(format!(
-        "{range}{}",
+        "{range} {}",
         crate::encoding::double::six_digits(value)
     ))
 }
@@ -89,11 +78,11 @@ pub(crate) fn unset_option(name: &str) -> String {
 pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option<Error> {
     ["max_rows_contributed", "min_privacy_units_per_group"]
         .into_iter()
-        .find_map(|rejected| {
+        .find_map(|name| {
             let entry = list
                 .entries
                 .iter()
-                .find(|entry| entry.name.name.eq_ignore_case(rejected))?;
+                .find(|entry| entry.name.name.eq_ignore_case(name))?;
             Some(Error::product_restriction(
                 Some(Span::new(list.span.start, list.span.start)),
                 format!("{} is not supported", entry.name.name),
@@ -120,7 +109,7 @@ pub(crate) fn option_value_not_enabled(
         ));
     }
     if let Some((entry, option)) = named("group_selection_strategy") {
-        let rejection = match (&option.value, option.value.ty()) {
+        let problem = match (&option.value, option.value.ty()) {
             (
                 r::Expr::Literal {
                     value: r::Value::Enum(number),
@@ -131,10 +120,10 @@ pub(crate) fn option_value_not_enabled(
                 .then_some("PUBLIC_GROUPS has not been enabled"),
             _ => Some("must be a non-NULL enum literal"),
         };
-        if let Some(rejection) = rejection {
+        if let Some(problem) = problem {
             return Some(Error::product_restriction(
                 Some(entry.name.span),
-                format!("Differential privacy option group_selection_strategy {rejection}"),
+                format!("Differential privacy option group_selection_strategy {problem}"),
             ));
         }
     }

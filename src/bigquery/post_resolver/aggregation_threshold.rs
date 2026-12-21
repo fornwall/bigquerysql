@@ -1,7 +1,7 @@
 use super::*;
 use crate::bigquery::privacy_option::{option_value_error, reads_privacy_policy, unset_option};
 
-/// The rejections of differential privacy and aggregation threshold queries, which BigQuery
+/// The errors of differential privacy and aggregation threshold queries, which BigQuery
 /// reports before any query rule, whichever query block they are in.
 pub(super) fn privacy_restrictions(
     stmt: &r::Statement,
@@ -62,11 +62,11 @@ fn aggregation_threshold_error(
     scan: &r::AggregationThresholdAggregateScan,
     reads_a_policy: bool,
 ) -> Option<String> {
-    for rejected in ["max_groups_contributed", "max_rows_contributed"] {
-        if has_option(&scan.option_list, rejected) {
+    for name in ["max_groups_contributed", "max_rows_contributed"] {
+        if has_option(&scan.option_list, name) {
             return Some(crate::bigquery::privacy_option::unsupported_option(
                 "AGGREGATION_THRESHOLD",
-                rejected,
+                name,
             ));
         }
     }
@@ -95,7 +95,7 @@ fn differential_privacy_value_error(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
-    let rejection = scan
+    let message = scan
         .option_list
         .iter()
         .find_map(option_value_error)
@@ -108,7 +108,7 @@ fn differential_privacy_value_error(
                 .find(|name| !has_option(&scan.option_list, name))
                 .map(unset_option)
         })?;
-    Some(Error::product_restriction(None, rejection))
+    Some(Error::product_restriction(None, message))
 }
 
 fn non_literal_threshold_value(scan: &r::AggregationThresholdAggregateScan) -> Option<Error> {

@@ -43,7 +43,7 @@ impl DdlPseudoColumn {
     }
 }
 
-pub(crate) fn write_is_rejected_after_resolution(column: &Column) -> bool {
+pub(crate) fn is_unwritable_partition_date(column: &Column) -> bool {
     let partition_date = DdlPseudoColumn::PartitionDate;
     column.is_pseudo_column()
         && !column.is_writable_column()
