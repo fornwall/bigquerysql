@@ -125,7 +125,7 @@ impl Analyzer<'_> {
             if alter.table.as_ref().is_ok_and(|table| table.is_temporary()) {
                 return Err(Error::product_restriction(
                     None,
-                    crate::bigquery::temporary_table::ALTER_TABLE_ON_A_TEMPORARY_TABLE_IS_NOT_SUPPORTED,
+                    "ALTER TABLE on temporary tables is not supported",
                 ));
             }
             return Ok(r::Statement::AlterTableSetOptions(

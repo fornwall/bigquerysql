@@ -79,9 +79,3 @@ impl IndexType {
         )
     }
 }
-
-pub(crate) const NON_PATH_KEY_EXPRESSION: &str =
-    "Non-path index key expression for CREATE INDEX is not supported yet";
-pub(crate) const VECTOR_OPTIONS_CANNOT_BE_EMPTY: &str = "Vector Index options cannot be empty.";
-pub(crate) const VECTOR_INDEX_TYPE_IS_REQUIRED: &str = "Index type is required.";
-pub(crate) const VECTOR_INDEX_TYPE: &str = "index_type";

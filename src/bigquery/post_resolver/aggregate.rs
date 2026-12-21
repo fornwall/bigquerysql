@@ -26,9 +26,9 @@ pub(super) fn templated_aggregate_argument(stmt: &r::Statement) -> Result<()> {
     Err(Error::invalid_clause(
         None,
         if create.create_scope == r::CreateScope::CreateTemp {
-            crate::bigquery::TEMP_AGGREGATE_FUNCTION_TEMPLATE_ARGUMENT
+            "User defined aggregate function does not support template argument"
         } else {
-            crate::bigquery::AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT
+            "ANY TYPE arguments are not supported for aggregate functions"
         },
     ))
 }

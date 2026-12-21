@@ -295,7 +295,7 @@ impl Analyzer<'_> {
         if stmt.where_expr.is_some() {
             return Err(Error::product_restriction(
                 Some(stmt.span),
-                crate::bigquery::TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED,
+                "TRUNCATE TABLE with WHERE clause is not supported.",
             ));
         }
         let (table_scan, _) = self.scan_table(&stmt.target, None)?;

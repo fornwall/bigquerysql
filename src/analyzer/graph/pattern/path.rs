@@ -46,7 +46,7 @@ impl Analyzer<'_> {
         if mode == r::GraphPathMode::Simple {
             self.deferred_errors.defer(
                 crate::bigquery::deferred_errors::ErrorPriority::GraphPathModeSimple,
-                crate::bigquery::SIMPLE_PATH_MODE_IS_NOT_SUPPORTED,
+                "SIMPLE path mode not supported",
             );
         }
         Some(mode)

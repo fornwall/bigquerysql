@@ -9,11 +9,10 @@ use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::option_entries;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
-use crate::bigquery::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::temporary_table::{
-    SESSION_IS_NOT_ALLOWED_HERE, TEMPORARY_TABLE_OPTIONS_ARE_NOT_SUPPORTED,
-    names_its_temporary_table, names_nothing, places_a_table_in_the_session_dataset,
+    SESSION_IS_NOT_ALLOWED_HERE, names_its_temporary_table, names_nothing,
+    places_a_table_in_the_session_dataset,
 };
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -141,7 +140,7 @@ impl Analyzer<'_> {
         if stmt.scope == ast::CreateScope::Temporary {
             return Err(Error::product_restriction(
                 Some(stmt.span),
-                CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED,
+                "CREATE TEMP EXTERNAL TABLE is not supported",
             ));
         }
         if let Some(like) = &stmt.like_path {
@@ -285,7 +284,7 @@ impl Analyzer<'_> {
         if create_scope == r::CreateScope::CreateTemp && !option_list.is_empty() {
             return Err(Error::product_restriction(
                 None,
-                TEMPORARY_TABLE_OPTIONS_ARE_NOT_SUPPORTED,
+                "OPTIONS on temporary tables are not supported",
             ));
         }
 

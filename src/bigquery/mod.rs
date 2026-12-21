@@ -175,30 +175,6 @@ pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
     !UNANALYZED_STATEMENT_KINDS.contains(&upstream_node_kind)
 }
 
-pub(crate) const INVALID_SELECT_WITH_MODE: &str = "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
-     AGGREGATION_THRESHOLD but got: ";
-
-pub(crate) const CREATE_APPROX_VIEW_IS_NOT_SUPPORTED: &str = "CREATE APPROX VIEW is not supported";
-
-pub(crate) const SIMPLE_PATH_MODE_IS_NOT_SUPPORTED: &str = "SIMPLE path mode not supported";
-
-pub(crate) const CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED: &str =
-    "CREATE TEMP EXTERNAL TABLE is not supported";
-
-/// BigQuery's rejection of a `BEGIN` statement that writes any transaction mode, at the statement.
-pub(crate) const TRANSACTION_MODES_ARE_NOT_SUPPORTED: &str = "Transaction modes are not supported.";
-
-pub(crate) const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str =
-    "CREATE TEMP PROCEDURE is not supported";
-
-/// BigQuery's rejection of a temporary scalar or aggregate function whose name holds a period,
-/// between path parts or inside a quoted name, before anything else about the statement.
-pub(crate) const TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD: &str =
-    "Temporary function name contains a period, which is not allowed";
-
-pub(crate) const ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE: &str =
-    "ANY TYPE parameter can only be used with procedure having OPTIONS(strict_mode=false): ";
-
 /// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case
 /// BigQuery does not check the body's statements when the procedure is created.
 pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
@@ -213,26 +189,6 @@ pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
             )
     })
 }
-
-pub(crate) const TEMP_AGGREGATE_FUNCTION_TEMPLATE_ARGUMENT: &str =
-    "User defined aggregate function does not support template argument";
-
-pub(crate) const AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT: &str =
-    "ANY TYPE arguments are not supported for aggregate functions";
-
-pub(crate) const TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED: &str =
-    "TRUNCATE TABLE with WHERE clause is not supported.";
-
-/// The measure type rewriter's rejections of query shapes it cannot rewrite, which BigQuery
-/// raises without a position once a statement calls AGG.
-pub(crate) const MEASURE_TYPE_REWRITER_REJECTIONS: [&str; 5] = [
-    "Measure type rewriter expects argument to AGG function to be a direct column reference or \
-     a struct field access resolving to measure, or a row field access resolving to measure",
-    "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan",
-    "Measure type rewriter does not support WITH expressions emitting a measure type",
-    "Measure type rewriter does not support WITH scans emitting duplicate measure columns",
-    "Measure type rewriter does not support scalar subqueries that emit measure columns",
-];
 
 #[cfg(test)]
 mod tests {

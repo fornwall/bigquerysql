@@ -5,11 +5,6 @@ use crate::analyzer::scope::Scope;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::DdlVerb;
-use crate::bigquery::index::{
-    NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE, VECTOR_INDEX_TYPE_IS_REQUIRED,
-    VECTOR_OPTIONS_CANNOT_BE_EMPTY,
-};
-
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -88,7 +83,7 @@ impl Analyzer<'_> {
         if kind == r::IndexType::Vector && entries.is_empty() {
             return Err(Error::product_restriction(
                 None,
-                VECTOR_OPTIONS_CANNOT_BE_EMPTY,
+                "Vector Index options cannot be empty.",
             ));
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
@@ -96,12 +91,9 @@ impl Analyzer<'_> {
         if kind == r::IndexType::Vector
             && !resolved
                 .iter()
-                .any(|option| option.name.eq_ignore_case(VECTOR_INDEX_TYPE))
+                .any(|option| option.name.eq_ignore_case("index_type"))
         {
-            return Err(Error::product_restriction(
-                None,
-                VECTOR_INDEX_TYPE_IS_REQUIRED,
-            ));
+            return Err(Error::product_restriction(None, "Index type is required."));
         }
         Ok(resolved)
     }
@@ -150,7 +142,7 @@ impl Analyzer<'_> {
             if !matches!(item.expr.unparenthesized(), ast::Expr::Path(_)) {
                 return Err(Error::product_restriction(
                     Some(item.span),
-                    NON_PATH_KEY_EXPRESSION,
+                    "Non-path index key expression for CREATE INDEX is not supported yet",
                 ));
             }
             reject_index_item_modifier(kind, item)?;

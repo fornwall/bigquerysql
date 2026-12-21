@@ -8,38 +8,6 @@ pub(crate) const SESSION_DATASET: &str = "_SESSION";
 /// `project._SESSION.table`.
 pub const SESSION_IS_NOT_ALLOWED_HERE: &str = "Use of _SESSION is not allowed here";
 
-pub(crate) const TEMPORARY_TABLE_OPTIONS_ARE_NOT_SUPPORTED: &str =
-    "OPTIONS on temporary tables are not supported";
-
-pub(crate) const ALTER_TABLE_ON_A_TEMPORARY_TABLE_IS_NOT_SUPPORTED: &str =
-    "ALTER TABLE on temporary tables is not supported";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StoredBody {
-    View,
-    MaterializedView,
-    Function,
-    TableFunction,
-}
-
-impl StoredBody {
-    const fn noun(self) -> &'static str {
-        match self {
-            StoredBody::View => "view",
-            StoredBody::MaterializedView => "materialized view",
-            StoredBody::Function => "function",
-            StoredBody::TableFunction => "table function",
-        }
-    }
-
-    pub(crate) fn reads_a_temporary_table(self, written_path: &str) -> String {
-        format!(
-            "Standard SQL {} cannot reference temporary tables/views: \"{written_path}\"",
-            self.noun()
-        )
-    }
-}
-
 /// The pieces between the dots of a path's written identifiers, empty ones
 /// included.
 pub(crate) fn dotted_pieces<'a>(
@@ -94,20 +62,20 @@ pub fn temporary_table_name<'a>(segments: &[&'a str]) -> Option<&'a str> {
     }
 }
 
-fn written(path: &ast::PathExpression) -> Vec<&str> {
+fn names_of(path: &ast::PathExpression) -> Vec<&str> {
     path.names.iter().map(ast::Identifier::as_str).collect()
 }
 
 pub(crate) fn names_nothing(path: &ast::PathExpression) -> bool {
-    written_path_segments(&written(path)).is_empty()
+    written_path_segments(&names_of(path)).is_empty()
 }
 
 pub(crate) fn names_its_temporary_table(path: &ast::PathExpression) -> bool {
-    let names = written(path);
+    let names = names_of(path);
     temporary_table_name(&written_path_segments(&names)).is_some()
 }
 
 pub(crate) fn places_a_table_in_the_session_dataset(path: &ast::PathExpression) -> bool {
-    let names = written(path);
+    let names = names_of(path);
     session_reading(&written_path_segments(&names)) != SessionReading::NotTheSessionDataset
 }

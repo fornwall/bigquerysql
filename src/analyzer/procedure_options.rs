@@ -3,15 +3,14 @@ use super::hint_or_option::{
     unknown_option_message,
 };
 use super::{Analyzer, Scope, types};
-use crate::ascii::EqIgnoreCase as _;
-use crate::ascii::NameSet;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::bigquery::option_setting::{
     NOT_A_CONSTANT_EXPRESSION, OptionList, failed_to_evaluate, failed_to_set, invalid_option_value,
     specified_more_than_once,
 };
-use crate::bigquery::routine_language::{self, SparkProcedureWithoutAConnection};
+use crate::bigquery::routine_language;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
@@ -182,7 +181,7 @@ impl Analyzer<'_> {
                 .any(|option| option.name.eq_ignore_case(name) && !option.value.is_null_literal())
         };
         let Some(language) = &stmt.language else {
-            return match routine_language::a_sql_procedure_sets_a_spark_option(is_set) {
+            return match routine_language::spark_option_of_sql_procedure_error(is_set) {
                 Some(message) => Err(Error::script_step_restriction(Some(statement), message)),
                 None => Ok(()),
             };
@@ -190,20 +189,18 @@ impl Analyzer<'_> {
         if !is_set(ENGINE) {
             return Err(Error::script_step_restriction(
                 Some(statement),
-                routine_language::missing_engine_option(&language.name),
+                format!(
+                    "Missing engine option for language {}",
+                    language.name.to_upper()
+                ),
             ));
         }
         // `resolve_create_procedure` rejects a connection as unsupported before this check.
         debug_assert!(stmt.connection.is_none());
-        match routine_language::spark_procedure_without_a_connection(
-            &language.name,
-            !code.is_empty(),
-            is_set,
-        ) {
-            SparkProcedureWithoutAConnection::Rejected(message) => {
-                Err(Error::invalid_option_value(None, message))
-            }
-            SparkProcedureWithoutAConnection::Unknown => Err(Error::unsupported(
+        let has_body = !code.is_empty();
+        match routine_language::missing_spark_connection_error(&language.name, has_body, is_set) {
+            Some(message) => Err(Error::invalid_option_value(None, message)),
+            None => Err(Error::unsupported(
                 "a Spark procedure whose option values BigQuery checks in ways this analyzer \
                  does not model",
             )),
@@ -240,11 +237,9 @@ fn option_value_error(
         };
     };
     Ok(match value {
-        r::Value::Null if routine_language::a_procedure_option_is_not_nullable(name) => {
-            Some(routine_language::null_is_not_allowed_for_a_procedure_option(name))
-        }
+        r::Value::Null => routine_language::null_procedure_option_error(name),
         r::Value::String(engine)
-            if name.eq_ignore_case(ENGINE) && !routine_language::names_the_spark_engine(engine) =>
+            if name.eq_ignore_case(ENGINE) && !engine.eq_ignore_case("SPARK") =>
         {
             Some(invalid_option_value(engine, name, OptionList::Procedure))
         }

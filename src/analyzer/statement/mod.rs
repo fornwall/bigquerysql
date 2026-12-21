@@ -171,7 +171,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Truncate(t) => analyzer.resolve_truncate(t),
         ast::StatementKind::Begin(b) if b.modes.is_some() => Err(Error::feature_not_enabled(
             Some(b.span),
-            crate::bigquery::TRANSACTION_MODES_ARE_NOT_SUPPORTED,
+            "Transaction modes are not supported.",
         )),
         ast::StatementKind::Begin(_) => Ok(r::Statement::Begin(r::BeginStmt {
             hint_list: Vec::new(),

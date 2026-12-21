@@ -2,14 +2,7 @@ use super::*;
 use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::visit::Node;
 
-use crate::bigquery::MEASURE_TYPE_REWRITER_REJECTIONS as SENTENCES;
-
-const AGG_ARGUMENT: &str = SENTENCES[0];
-const MATCH_RECOGNIZE_AGGREGATE: &str = SENTENCES[1];
-const WITH_EXPRESSION: &str = SENTENCES[2];
-const WITH_SCAN_DUPLICATE: &str = SENTENCES[3];
-const SCALAR_SUBQUERY: &str = SENTENCES[4];
-
+/// The measures BigQuery cannot rewrite, which it reports once a statement calls AGG.
 pub(super) fn unsupported_measure_use(stmt: &r::Statement) -> Result<()> {
     let root = Node::Statement(stmt);
     if !nodes_except_options(root).any(|node| is_agg(node.as_expr())) {
@@ -33,7 +26,9 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
             if subquery.subquery_type == r::SubqueryType::Scalar
                 && matches!(subquery.ty, Type::Measure(_)) =>
         {
-            Some(SCALAR_SUBQUERY)
+            Some(
+                "Measure type rewriter does not support scalar subqueries that emit measure columns",
+            )
         }
         Node::Expr(r::Expr::AggregateFunctionCall(call))
             if is_agg_call(call)
@@ -42,10 +37,13 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
                     [r::Expr::ColumnRef { .. } | r::Expr::GetStructField { .. }]
                 ) =>
         {
-            Some(AGG_ARGUMENT)
+            Some(
+                "Measure type rewriter expects argument to AGG function to be a direct column reference or \
+ a struct field access resolving to measure, or a row field access resolving to measure",
+            )
         }
         Node::Expr(r::Expr::WithExpr(with)) if with.expr.ty().contains_measure() => {
-            Some(WITH_EXPRESSION)
+            Some("Measure type rewriter does not support WITH expressions emitting a measure type")
         }
         Node::Scan(r::Scan::With(with))
             if with
@@ -53,7 +51,9 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
                 .iter()
                 .any(|entry| repeats_a_column(entry.subquery.column_list())) =>
         {
-            Some(WITH_SCAN_DUPLICATE)
+            Some(
+                "Measure type rewriter does not support WITH scans emitting duplicate measure columns",
+            )
         }
         Node::MeasureGroup(group)
             if group
@@ -61,7 +61,9 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
                 .iter()
                 .any(|computed| is_agg(Some(&computed.expr))) =>
         {
-            Some(MATCH_RECOGNIZE_AGGREGATE)
+            Some(
+                "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan",
+            )
         }
         _ => None,
     }

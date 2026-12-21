@@ -1,8 +1,6 @@
 use super::*;
 use crate::bigquery::routine_language::{
-    A_TEMPORARY_FUNCTION_RUNS_JS_OR_PYTHON, A_TEMPORARY_PYTHON_FUNCTION_IS_NOT_SUPPORTED,
-    JAVASCRIPT, PYTHON, REMOTE, SQL, UNDECLARED, language_is_unsupported,
-    language_is_unsupported_for_an_aggregate,
+    self, JAVASCRIPT, PYTHON, REMOTE, SQL, UNDECLARED, unsupported_aggregate_language,
 };
 
 pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
@@ -16,14 +14,15 @@ pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
     if language == SQL || language == JAVASCRIPT || language.eq_ignore_case(REMOTE) {
         return Ok(());
     }
-    let rejection = if language != PYTHON {
-        A_TEMPORARY_FUNCTION_RUNS_JS_OR_PYTHON.to_string()
+    let message = if language != PYTHON {
+        "Only 'js' or 'python' is supported as the 'language' for CREATE [TEMP] FUNCTION."
+            .to_string()
     } else if function.is_aggregate {
-        language_is_unsupported_for_an_aggregate(PYTHON)
+        unsupported_aggregate_language(PYTHON)
     } else {
-        A_TEMPORARY_PYTHON_FUNCTION_IS_NOT_SUPPORTED.to_string()
+        "CREATE TEMP FUNCTION with language \"python\" is not supported".to_string()
     };
-    Err(Error::script_step_restriction(None, rejection))
+    Err(Error::script_step_restriction(None, message))
 }
 
 pub(super) fn unsupported_language(stmt: &r::Statement) -> Result<()> {
@@ -54,14 +53,14 @@ pub(super) fn aggregate_or_table_function_language(stmt: &r::Statement) -> Resul
                 && function.language != SQL
                 && function.language != JAVASCRIPT =>
         {
-            reject(language_is_unsupported_for_an_aggregate(&function.language))
+            reject(unsupported_aggregate_language(&function.language))
         }
         r::Statement::CreateTableFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp
                 && function.language != SQL
                 && function.language != UNDECLARED =>
         {
-            reject(language_is_unsupported(&function.language))
+            reject(routine_language::unsupported_language(&function.language))
         }
         _ => Ok(()),
     }
@@ -103,7 +102,7 @@ pub(super) fn scalar_function_language(stmt: &r::Statement) -> Result<()> {
                 && !function.is_aggregate
                 && ![SQL, JAVASCRIPT, PYTHON].contains(&function.language.as_str()) =>
         {
-            reject(language_is_unsupported(&function.language))
+            reject(routine_language::unsupported_language(&function.language))
         }
         _ => Ok(()),
     }

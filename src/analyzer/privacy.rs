@@ -1,6 +1,5 @@
 use super::{Analyzer, ExprContext, PrivacyMode, Scope, hint_or_option, types};
 use crate::ast;
-use crate::bigquery::INVALID_SELECT_WITH_MODE;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::privacy_option;
 use crate::error::{AnalysisKind, Error, Result};
@@ -68,7 +67,11 @@ impl Analyzer<'_> {
         let Some(mode) = PrivacyMode::of_written(&with.kind.name) else {
             return Err(Error::invalid_clause(
                 Some(with.kind.span),
-                format!("{INVALID_SELECT_WITH_MODE}{}", with.kind.name),
+                format!(
+                    "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
+                     AGGREGATION_THRESHOLD but got: {}",
+                    with.kind.name
+                ),
             ));
         };
         if select.distinct {

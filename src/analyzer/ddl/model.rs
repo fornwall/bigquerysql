@@ -37,7 +37,7 @@ impl Analyzer<'_> {
             }
             return Err(Error::product_restriction(
                 None,
-                model::TRAINING_OPTIONS_CANNOT_BE_EMPTY,
+                "training options cannot be empty",
             ));
         }
         let create_mode = create_mode(

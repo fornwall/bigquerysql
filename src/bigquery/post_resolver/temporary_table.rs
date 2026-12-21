@@ -1,40 +1,26 @@
 use super::*;
-use crate::bigquery::temporary_table::StoredBody;
-
-fn stored_body(stmt: &r::Statement) -> Option<StoredBody> {
-    match stmt {
-        r::Statement::CreateView(view)
-            if view.base.create_scope == r::CreateScope::CreateDefaultScope =>
-        {
-            Some(StoredBody::View)
-        }
-        r::Statement::CreateMaterializedView(_) => Some(StoredBody::MaterializedView),
-        r::Statement::CreateFunction(function)
-            if function.create_scope == r::CreateScope::CreateDefaultScope =>
-        {
-            Some(StoredBody::Function)
-        }
-        r::Statement::CreateTableFunction(function)
-            if function.create_scope == r::CreateScope::CreateDefaultScope =>
-        {
-            Some(StoredBody::TableFunction)
-        }
-        _ => None,
-    }
-}
 
 pub(super) fn stored_body_reading_a_temporary_table(stmt: &r::Statement) -> Result<()> {
-    let Some(body) = stored_body(stmt) else {
-        return Ok(());
+    use r::CreateScope::CreateDefaultScope;
+    let object = match stmt {
+        r::Statement::CreateView(view) if view.base.create_scope == CreateDefaultScope => "view",
+        r::Statement::CreateMaterializedView(_) => "materialized view",
+        r::Statement::CreateFunction(function) if function.create_scope == CreateDefaultScope => {
+            "function"
+        }
+        r::Statement::CreateTableFunction(function)
+            if function.create_scope == CreateDefaultScope =>
+        {
+            "table function"
+        }
+        _ => return Ok(()),
     };
-    let temporary = r::visit::Node::Statement(stmt)
-        .descendants()
-        .find_map(|node| match node.as_scan() {
-            Some(r::Scan::Table(scan)) if scan.table.is_temporary() => Some(scan),
-            _ => None,
-        });
-    match temporary {
-        Some(scan) => reject(body.reads_a_temporary_table(&scan.written_path)),
-        None => Ok(()),
-    }
+    let mut nodes = r::visit::Node::Statement(stmt).descendants();
+    reject_if(nodes.find_map(|node| match node.as_scan() {
+        Some(r::Scan::Table(scan)) if scan.table.is_temporary() => Some(format!(
+            "Standard SQL {object} cannot reference temporary tables/views: \"{}\"",
+            scan.written_path
+        )),
+        _ => None,
+    }))
 }

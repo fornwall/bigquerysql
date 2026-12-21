@@ -7,12 +7,10 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::Visitable;
-use crate::bigquery::TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::routine_language::{
-    EMPTY_DEFINITION_BODY, JAVASCRIPT, a_procedure_language_runs_on_an_engine,
-    checks_library_while_resolving, procedure_does_not_support,
+    JAVASCRIPT, checks_library_while_resolving, is_spark_language,
 };
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
@@ -194,7 +192,7 @@ impl Analyzer<'_> {
         {
             return Err(Error::product_restriction(
                 Some(name.span),
-                TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD,
+                "Temporary function name contains a period, which is not allowed",
             ));
         }
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
@@ -307,7 +305,7 @@ impl Analyzer<'_> {
             self.reject_mistyped_library(stmt.options.as_ref())?;
             if code_literal.is_none() && language_string == JAVASCRIPT {
                 self.deferred_errors
-                    .defer(ErrorPriority::RoutineBody, EMPTY_DEFINITION_BODY);
+                    .defer(ErrorPriority::RoutineBody, "Empty definition body");
             }
         }
         let option_list =
@@ -525,7 +523,7 @@ impl Analyzer<'_> {
         if create_scope == r::CreateScope::CreateTemp {
             return Err(Error::product_restriction(
                 Some(stmt.span),
-                crate::bigquery::CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED,
+                "CREATE TEMP PROCEDURE is not supported",
             ));
         }
 
@@ -562,10 +560,10 @@ impl Analyzer<'_> {
                     "To write SQL procedure, write the function body using 'BEGIN ... END'",
                 ));
             }
-            if !a_procedure_language_runs_on_an_engine(&language.name) {
+            if !is_spark_language(&language.name) {
                 return Err(Error::product_restriction(
                     Some(language.span),
-                    procedure_does_not_support(&language.name),
+                    format!("CREATE PROCEDURE does not support {}", language.name),
                 ));
             }
             language_string.clone_from(&language.name);
@@ -589,8 +587,8 @@ impl Analyzer<'_> {
                 return Err(Error::product_restriction(
                     Some(parameter.span),
                     format!(
-                        "{}{}",
-                        crate::bigquery::ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE,
+                        "ANY TYPE parameter can only be used with procedure having \
+                         OPTIONS(strict_mode=false): {}",
                         name.name
                     ),
                 ));

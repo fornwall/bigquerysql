@@ -2,7 +2,6 @@ use super::{QueryOutput, QueryProducer, create_mode, create_scope, identifier_ve
 use crate::analyzer::with::{SubqueryName, references_table_path};
 use crate::analyzer::{Analyzer, ParameterlessBody};
 use crate::ast;
-use crate::bigquery::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{Error, Result};
@@ -21,7 +20,7 @@ impl Analyzer<'_> {
             ast::ViewKind::Materialized => self.resolve_create_materialized_view(stmt),
             ast::ViewKind::Approx => Err(Error::product_restriction(
                 None,
-                CREATE_APPROX_VIEW_IS_NOT_SUPPORTED,
+                "CREATE APPROX VIEW is not supported",
             )),
         }
     }
