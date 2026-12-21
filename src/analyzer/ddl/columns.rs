@@ -194,8 +194,8 @@ impl Analyzer<'_> {
         let annotations = if not_null
             || !option_list.is_empty()
             || !child_list.is_empty()
-            || collation_name.is_written()
-            || type_parameters.is_written()
+            || collation_name.is_specified()
+            || type_parameters.is_specified()
         {
             Some(r::ColumnAnnotations {
                 collation_name,
@@ -220,7 +220,7 @@ pub(in crate::analyzer) fn resolve_default_collation(
             "COLLATE must be followed by a string literal",
         ));
     };
-    Ok(CollationName::written(value))
+    Ok(CollationName::new(value))
 }
 
 pub(in crate::analyzer) fn resolve_column_collation(
@@ -246,7 +246,7 @@ pub(in crate::analyzer) fn column_annotations_collation(
     let Some(annotations) = annotations else {
         return Collation::Unspecified;
     };
-    if annotations.collation_name.is_written() {
+    if annotations.collation_name.is_specified() {
         return annotations.collation_name.clone().into_collation();
     }
     match ty {

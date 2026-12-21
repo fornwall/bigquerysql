@@ -126,8 +126,8 @@ fn definition_has_collation(
             .annotations
             .as_ref()
             .map(|annotations| &annotations.collation_name)
-            .filter(|collation| collation.is_written())
-            .or_else(|| table_default.filter(|collation| collation.is_written()));
+            .filter(|collation| collation.is_specified())
+            .or_else(|| table_default.filter(|collation| collation.is_specified()));
         if let Some(collation) = written {
             return !matches!(collation, CollationName::Empty);
         }
@@ -142,7 +142,7 @@ fn definition_has_collation(
 fn annotations_have_collation(annotations: &r::ColumnAnnotations) -> bool {
     !matches!(
         annotations.collation_name,
-        CollationName::Unwritten | CollationName::Empty
+        CollationName::Unspecified | CollationName::Empty
     ) || annotations
         .child_list
         .iter()

@@ -33,7 +33,7 @@ pub(super) fn default_collation(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateExternalTable(create) = stmt else {
         return Ok(());
     };
-    if create.base.collation_name.is_written() {
+    if create.base.collation_name.is_specified() {
         return reject("DEFAULT COLLATE is unsupported on external tables.");
     }
     Ok(())
@@ -153,7 +153,7 @@ fn first_collated_field<'a>(
     ty: &'a Type,
     annotations: &'a r::ColumnAnnotations,
 ) -> Option<&'a str> {
-    if annotations.collation_name.is_written() {
+    if annotations.collation_name.is_specified() {
         return Some(name);
     }
     annotations

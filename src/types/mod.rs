@@ -40,7 +40,7 @@ pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphProperty
 pub use measure::MeasureType;
 
 /// A collation name other than the empty one and `und:ci`, which have variants of their own.
-/// Only [`CollationName::written`] and [`Collation::named`] build one, so each collation has one
+/// Only [`CollationName::new`] and [`Collation::named`] build one, so each collation has one
 /// spelling.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CollationSpec(Arc<str>);
@@ -66,7 +66,7 @@ impl std::ops::Deref for CollationSpec {
 pub enum CollationName {
     /// No `COLLATE` clause was written.
     #[default]
-    Unwritten,
+    Unspecified,
     /// `COLLATE ''`, which BigQuery treats as no collation.
     Empty,
     /// `COLLATE 'und:ci'`, BigQuery's case-insensitive collation.
@@ -77,7 +77,7 @@ pub enum CollationName {
 
 impl CollationName {
     /// Classifies a collation string as written in SQL.
-    pub fn written(spec: &str) -> Self {
+    pub fn new(spec: &str) -> Self {
         Self::known(spec).unwrap_or_else(|| Self::Other(CollationSpec(spec.into())))
     }
 
@@ -92,7 +92,7 @@ impl CollationName {
     /// The written collation string, or `None` if none was written.
     pub fn spec(&self) -> Option<&str> {
         match self {
-            Self::Unwritten => None,
+            Self::Unspecified => None,
             Self::Empty => Some(""),
             Self::UndCi => Some("und:ci"),
             Self::Other(spec) => Some(spec),
@@ -102,20 +102,20 @@ impl CollationName {
     /// The written string if BigQuery does not support it.
     pub(crate) fn unsupported_name(&self) -> Option<&str> {
         match self {
-            Self::Unwritten | Self::Empty | Self::UndCi => None,
+            Self::Unspecified | Self::Empty | Self::UndCi => None,
             Self::Other(spec) => Some(spec),
         }
     }
 
     /// Whether a `COLLATE` clause was written, even an empty one.
-    pub fn is_written(&self) -> bool {
-        self != &Self::Unwritten
+    pub fn is_specified(&self) -> bool {
+        self != &Self::Unspecified
     }
 
     /// Whether this collation may annotate a value of `ty`: only `STRING` takes a written one.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         match self {
-            Self::Unwritten => true,
+            Self::Unspecified => true,
             Self::Empty | Self::UndCi | Self::Other(_) => ty == &Type::String,
         }
     }
@@ -123,7 +123,7 @@ impl CollationName {
     /// The collation analysis applies; an empty one applies none.
     pub fn into_collation(self) -> Collation {
         match self {
-            Self::Unwritten | Self::Empty => Collation::Unspecified,
+            Self::Unspecified | Self::Empty => Collation::Unspecified,
             Self::UndCi => Collation::UndCi,
             Self::Other(spec) => Collation::Named(spec),
         }
@@ -135,11 +135,11 @@ pub(crate) const NUMERIC_MAX_SCALE: i64 = 9;
 pub(crate) const BIGNUMERIC_MAX_PRECISION: i64 = 38;
 pub(crate) const BIGNUMERIC_MAX_SCALE: i64 = 38;
 
-/// A written numeric bound or the `MAX` keyword in a type parameter.
+/// An integer or the `MAX` keyword as a type parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ParameterBound {
-    /// A written integer.
-    Written(i64),
+    /// An integer.
+    Integer(i64),
     /// The `MAX` keyword, as in `STRING(MAX)` or `BIGNUMERIC(MAX, 10)`.
     MaxKeyword,
 }
@@ -147,7 +147,7 @@ pub enum ParameterBound {
 impl ParameterBound {
     fn debug_string(self) -> String {
         match self {
-            Self::Written(digits) => digits.to_string(),
+            Self::Integer(digits) => digits.to_string(),
             Self::MaxKeyword => "MAX".to_string(),
         }
     }
@@ -158,7 +158,7 @@ impl ParameterBound {
 pub enum TypeParameters {
     /// No parameters were written.
     #[default]
-    Unwritten,
+    Unspecified,
     /// The maximum length of `STRING(L)` or `BYTES(L)`.
     StringLength(ParameterBound),
     /// The precision and scale of `NUMERIC(P[, S])` or `BIGNUMERIC(P[, S])`.
@@ -221,8 +221,8 @@ fn children_match<T>(children: &[T], ty: &Type, fits: impl Fn(&T, &Type) -> bool
 
 impl TypeParameters {
     /// Whether any parameters were written.
-    pub fn is_written(self) -> bool {
-        self != Self::Unwritten
+    pub fn is_specified(self) -> bool {
+        self != Self::Unspecified
     }
 
     /// Whether the length or precision is written as `MAX`.
@@ -241,11 +241,11 @@ impl TypeParameters {
     /// precision and scale within `NUMERIC`'s or `BIGNUMERIC`'s limits.
     pub fn is_compatible_with(self, ty: &Type) -> bool {
         match self {
-            Self::Unwritten => true,
+            Self::Unspecified => true,
             Self::StringLength(length) => {
                 matches!(ty, Type::String | Type::Bytes)
                     && match length {
-                        ParameterBound::Written(max_length) => max_length > 0,
+                        ParameterBound::Integer(max_length) => max_length > 0,
                         ParameterBound::MaxKeyword => true,
                     }
             }
@@ -260,7 +260,7 @@ impl TypeParameters {
                 }
                 match precision {
                     ParameterBound::MaxKeyword => ty == &Type::BigNumeric,
-                    ParameterBound::Written(precision) => {
+                    ParameterBound::Integer(precision) => {
                         precision >= scale.max(1) && precision <= max_precision + scale
                     }
                 }
@@ -271,7 +271,7 @@ impl TypeParameters {
     /// Renders the parameters as resolved-tree dumps do, such as `(max_length=10)`.
     pub fn debug_string(self) -> Option<String> {
         match self {
-            Self::Unwritten => None,
+            Self::Unspecified => None,
             Self::StringLength(length) => Some(format!("(max_length={})", length.debug_string())),
             Self::NumericDigits { precision, scale } => Some(format!(
                 "(precision={},scale={scale})",
@@ -293,7 +293,7 @@ pub struct CollationNameTree {
 impl CollationNameTree {
     /// The collation analysis applies for this tree.
     pub fn collation(&self) -> Collation {
-        if self.name.is_written() {
+        if self.name.is_specified() {
             self.name.clone().into_collation()
         } else if self.children.is_empty() {
             Collation::Unspecified
@@ -318,7 +318,7 @@ impl CollationNameTree {
                 children: Vec::new(),
             },
             Collation::Children(children) => Self {
-                name: CollationName::Unwritten,
+                name: CollationName::Unspecified,
                 children: children.iter().map(Self::from_collation).collect(),
             },
         }
@@ -354,7 +354,7 @@ pub enum Collation {
 impl Collation {
     /// The collation a written collation string applies.
     pub fn named(spec: &str) -> Self {
-        CollationName::written(spec).into_collation()
+        CollationName::new(spec).into_collation()
     }
 
     /// The collation's name if BigQuery does not support it.
@@ -1438,15 +1438,15 @@ mod tests {
 
     #[test]
     fn bigquery_collations_keep_absent_empty_and_und_ci_distinct() {
-        assert_eq!(CollationName::default(), CollationName::Unwritten);
+        assert_eq!(CollationName::default(), CollationName::Unspecified);
         assert_eq!(
-            CollationName::written(""),
+            CollationName::new(""),
             CollationName::Empty,
             "a written `COLLATE ''` is a spec BigQuery has, distinct from writing nothing"
         );
-        assert_eq!(CollationName::written("und:ci"), CollationName::UndCi);
-        assert!(CollationName::Empty.is_written());
-        assert!(!CollationName::Unwritten.is_written());
+        assert_eq!(CollationName::new("und:ci"), CollationName::UndCi);
+        assert!(CollationName::Empty.is_specified());
+        assert!(!CollationName::Unspecified.is_specified());
         assert_eq!(Collation::default(), Collation::Unspecified);
         assert_eq!(
             Collation::named(""),
@@ -1456,7 +1456,7 @@ mod tests {
         assert_eq!(Collation::named("und:ci"), Collation::UndCi);
         for outside in ["UND:CI", "en", "en:ci", "binary"] {
             assert_eq!(
-                CollationName::written(outside).unsupported_name(),
+                CollationName::new(outside).unsupported_name(),
                 Some(outside),
                 "`{outside}` is carried for the post-resolver rule, so resolver gates answer first"
             );
@@ -1464,7 +1464,7 @@ mod tests {
         }
         assert_ne!(Collation::named("en:ci"), Collation::named("fr:ci"));
         for ty in [Type::String, Type::Int64] {
-            assert!(CollationName::Unwritten.is_compatible_with(&ty));
+            assert!(CollationName::Unspecified.is_compatible_with(&ty));
             assert_eq!(
                 CollationName::Empty.is_compatible_with(&ty),
                 ty == Type::String,
@@ -1654,10 +1654,10 @@ mod tests {
     fn type_parameters_render_as_upstreams_debug_string_does() {
         #[rustfmt::skip]
         let cases: [(TypeParameters, Option<&str>); 4] = [
-            (TypeParameters::Unwritten, None),
-            (TypeParameters::StringLength(ParameterBound::Written(5)), Some("(max_length=5)")),
+            (TypeParameters::Unspecified, None),
+            (TypeParameters::StringLength(ParameterBound::Integer(5)), Some("(max_length=5)")),
             (TypeParameters::StringLength(ParameterBound::MaxKeyword), Some("(max_length=MAX)")),
-            (TypeParameters::NumericDigits { precision: ParameterBound::Written(5), scale: 1 }, Some("(precision=5,scale=1)")),
+            (TypeParameters::NumericDigits { precision: ParameterBound::Integer(5), scale: 1 }, Some("(precision=5,scale=1)")),
         ];
         for (params, want) in cases {
             assert_eq!(params.debug_string().as_deref(), want, "{params:?}");
@@ -1675,9 +1675,9 @@ mod tests {
 
     #[test]
     fn type_parameters_fit_only_the_types_that_accept_them() {
-        let length = |n| TypeParameters::StringLength(ParameterBound::Written(n));
+        let length = |n| TypeParameters::StringLength(ParameterBound::Integer(n));
         let max_length = TypeParameters::StringLength(ParameterBound::MaxKeyword);
-        assert!(TypeParameters::Unwritten.is_compatible_with(&Type::Int64));
+        assert!(TypeParameters::Unspecified.is_compatible_with(&Type::Int64));
         for ty in [Type::String, Type::Bytes] {
             assert!(length(1).is_compatible_with(&ty), "{ty:?}");
             assert!(max_length.is_compatible_with(&ty), "{ty:?}");
@@ -1685,7 +1685,7 @@ mod tests {
         }
         assert!(!length(1).is_compatible_with(&Type::Int64));
         #[rustfmt::skip]
-        let digits = |precision, scale| TypeParameters::NumericDigits { precision: ParameterBound::Written(precision), scale };
+        let digits = |precision, scale| TypeParameters::NumericDigits { precision: ParameterBound::Integer(precision), scale };
         assert!(digits(29, 0).is_compatible_with(&Type::Numeric));
         assert!(digits(38, 9).is_compatible_with(&Type::Numeric));
         assert!(!digits(39, 9).is_compatible_with(&Type::Numeric));

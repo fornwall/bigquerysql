@@ -637,7 +637,7 @@ mod tests {
             unreachable!("the only action is a SET DATA TYPE")
         };
         let parameters = TypeParameters::NumericDigits {
-            precision: ParameterBound::Written(5),
+            precision: ParameterBound::Integer(5),
             scale: 1,
         };
         set.updated_type_parameters = parameters;
@@ -658,9 +658,9 @@ mod tests {
     #[test]
     fn type_parameters_must_fit_the_annotated_type() {
         for parameters in [
-            TypeParameters::StringLength(ParameterBound::Written(5)),
+            TypeParameters::StringLength(ParameterBound::Integer(5)),
             TypeParameters::NumericDigits {
-                precision: ParameterBound::Written(5),
+                precision: ParameterBound::Integer(5),
                 scale: 2,
             },
         ] {
@@ -679,7 +679,7 @@ mod tests {
             "CREATE TABLE ct (x STRING(5))",
             NodeMut::ColumnAnnotations(annotations) => {
                 annotations.type_parameters =
-                    TypeParameters::StringLength(ParameterBound::Written(0));
+                    TypeParameters::StringLength(ParameterBound::Integer(0));
             }
         );
         assert!(

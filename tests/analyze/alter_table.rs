@@ -33,10 +33,10 @@ fn strukt<const N: usize>(fields: [(&str, Type); N]) -> Type {
 
 #[test]
 fn set_data_type_checks_parameters_at_every_depth() {
-    let length = |length| TypeParameters::StringLength(ParameterBound::Written(length));
+    let length = |length| TypeParameters::StringLength(ParameterBound::Integer(length));
     let source_type = strukt([("a", Type::Int64), ("b", Type::String)]);
     let source_parameters = type_parameters(
-        TypeParameters::Unwritten,
+        TypeParameters::Unspecified,
         vec![TypeParameterTree::default(), leaf(length(5))],
     );
     let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
@@ -45,16 +45,16 @@ fn set_data_type_checks_parameters_at_every_depth() {
             Column::new("s", source_type.clone())
                 .with_type_parameter_tree(source_parameters.clone()),
             Column::new("a", Type::Array(Arc::new(Type::String))).with_type_parameter_tree(
-                type_parameters(TypeParameters::Unwritten, vec![leaf(length(5))]),
+                type_parameters(TypeParameters::Unspecified, vec![leaf(length(5))]),
             ),
             Column::new("u", source_type),
             Column::new("r", strukt([("x", Type::BigNumeric)])),
             Column::new("deep", strukt([("deep", strukt([("i", Type::Int64)]))])),
             Column::new("ar", Type::Array(Arc::new(strukt([("b", Type::String)]))))
                 .with_type_parameter_tree(type_parameters(
-                    TypeParameters::Unwritten,
+                    TypeParameters::Unspecified,
                     vec![type_parameters(
-                        TypeParameters::Unwritten,
+                        TypeParameters::Unspecified,
                         vec![leaf(length(5))],
                     )],
                 )),
@@ -156,9 +156,9 @@ fn set_data_type_admits_only_bigquerys_widenings_fieldwise() {
 
 #[test]
 fn set_data_type_parameters_may_only_become_less_restrictive() {
-    let length = |length| TypeParameters::StringLength(ParameterBound::Written(length));
+    let length = |length| TypeParameters::StringLength(ParameterBound::Integer(length));
     let numeric = |precision, scale| TypeParameters::NumericDigits {
-        precision: ParameterBound::Written(precision),
+        precision: ParameterBound::Integer(precision),
         scale,
     };
     let catalog = SimpleCatalog::new().with_table(SimpleTable::new(

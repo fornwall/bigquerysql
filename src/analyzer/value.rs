@@ -264,11 +264,11 @@ fn fold_value(
         (V::Bool(v), Type::Int64) => V::Int64(i64::from(*v)),
         (V::Decimal(digits), Type::BigNumeric) => V::Decimal(digits.clone()),
         (V::Decimal(digits), Type::Numeric) => {
-            V::Decimal(decimal::bignumeric_image_to_numeric(digits).ok_or(Invalid)?)
+            V::Decimal(decimal::bignumeric_to_numeric(digits).ok_or(Invalid)?)
         }
         (V::Decimal(digits), Type::Float64) => V::Float64(digits.parse().map_err(|_| Invalid)?),
         (V::Decimal(digits), Type::Int64) => {
-            V::Int64(decimal::image_to_int64(digits, decimal_kind(from)).ok_or(Invalid)?)
+            V::Int64(decimal::to_int64(digits, decimal_kind(from)).ok_or(Invalid)?)
         }
         (V::Float64(v), Type::Numeric | Type::BigNumeric) => {
             V::Decimal(decimal::from_double(*v, decimal_kind(to)).ok_or(Invalid)?)

@@ -48,7 +48,7 @@ fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Option<Paramete
         .map(|parameter| match parameter {
             ast::TypeParameter::Max(_) => Ok(Some(ParameterBound::MaxKeyword)),
             ast::TypeParameter::Literal(ast::Expr::IntLiteral { text, span }) => {
-                int_literal(text, false, *span).map(|value| Some(ParameterBound::Written(value)))
+                int_literal(text, false, *span).map(|value| Some(ParameterBound::Integer(value)))
             }
             ast::TypeParameter::Literal(_) => Ok(None),
         })
@@ -57,7 +57,7 @@ fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Option<Paramete
 
 fn integer(value: Option<ParameterBound>) -> Option<i64> {
     match value {
-        Some(ParameterBound::Written(value)) => Some(value),
+        Some(ParameterBound::Integer(value)) => Some(value),
         Some(ParameterBound::MaxKeyword) | None => None,
     }
 }
@@ -85,7 +85,7 @@ fn string_or_bytes_length(
     at: Span,
 ) -> Result<TypeParameters> {
     match only_parameter(name, values, at)? {
-        Some(ParameterBound::Written(..=0)) => {
+        Some(ParameterBound::Integer(..=0)) => {
             Err(error(at, format!("{name} length must be greater than 0")))
         }
         Some(length) => Ok(TypeParameters::StringLength(length)),
@@ -132,7 +132,7 @@ fn numeric_digits(
         .first()
         .expect("the parser rejects an empty type parameter list, so there is a precision");
     match *precision {
-        Some(ParameterBound::Written(precision))
+        Some(ParameterBound::Integer(precision))
             if precision < scale.max(1) || precision > max_precision + scale =>
         {
             Err(error(

@@ -62,9 +62,9 @@ fn changed_collation(
     updated: Option<&r::ColumnAnnotations>,
     nested: bool,
 ) -> Option<String> {
-    if existing.is_none_or(|names| !names.name.is_written() && names.children.is_empty())
+    if existing.is_none_or(|names| !names.name.is_specified() && names.children.is_empty())
         && updated.is_none_or(|annotations| {
-            !annotations.collation_name.is_written() && annotations.child_list.is_empty()
+            !annotations.collation_name.is_specified() && annotations.child_list.is_empty()
         })
     {
         return None;
@@ -188,7 +188,7 @@ fn parameters_widen(
 ) -> bool {
     if matches!(
         to,
-        TypeParameters::Unwritten
+        TypeParameters::Unspecified
             | TypeParameters::StringLength(ParameterBound::MaxKeyword)
             | TypeParameters::NumericDigits {
                 precision: ParameterBound::MaxKeyword,
@@ -199,7 +199,7 @@ fn parameters_widen(
     }
     let digits = |bound| match bound {
         ParameterBound::MaxKeyword => i64::MAX,
-        ParameterBound::Written(digits) => digits,
+        ParameterBound::Integer(digits) => digits,
     };
     match (from, to) {
         (TypeParameters::StringLength(from), TypeParameters::StringLength(to))

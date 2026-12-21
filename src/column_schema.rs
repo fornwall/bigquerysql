@@ -258,10 +258,10 @@ impl TypeParams {
     fn to_type_parameters(self) -> TypeParameters {
         match self {
             Self::MaxLength(length) => {
-                TypeParameters::StringLength(ParameterBound::Written(length))
+                TypeParameters::StringLength(ParameterBound::Integer(length))
             }
             Self::Numeric { precision, scale } => TypeParameters::NumericDigits {
-                precision: ParameterBound::Written(precision),
+                precision: ParameterBound::Integer(precision),
                 scale,
             },
         }

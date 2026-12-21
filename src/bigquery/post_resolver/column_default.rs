@@ -57,7 +57,7 @@ fn overlong(
     parameters: TypeParameters,
     length: usize,
 ) -> Option<String> {
-    let TypeParameters::StringLength(ParameterBound::Written(max)) = parameters else {
+    let TypeParameters::StringLength(ParameterBound::Integer(max)) = parameters else {
         return None;
     };
     i64::try_from(length)

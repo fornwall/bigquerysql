@@ -897,15 +897,15 @@ pub(super) fn one_of_every_ddl_node() -> Vec<Statement> {
                     existing_type_parameters: Default::default(),
                     updated_type: Type::String,
                     updated_collation: Default::default(),
-                    updated_type_parameters: TypeParameters::StringLength(ParameterBound::Written(
+                    updated_type_parameters: TypeParameters::StringLength(ParameterBound::Integer(
                         42,
                     )),
                     updated_type_parameter_tree: crate::types::TypeParameterTree {
-                        parameters: TypeParameters::StringLength(ParameterBound::Written(42)),
+                        parameters: TypeParameters::StringLength(ParameterBound::Integer(42)),
                         children: Vec::new(),
                     },
                     updated_annotations: Some(ColumnAnnotations {
-                        type_parameters: TypeParameters::StringLength(ParameterBound::Written(42)),
+                        type_parameters: TypeParameters::StringLength(ParameterBound::Integer(42)),
                         ..ColumnAnnotations::default()
                     }),
                 })),

@@ -1,6 +1,6 @@
 //! `NUMERIC` and `BIGNUMERIC` values.
 //!
-//! An *image* is a value's canonical text: an optional `-`, the integer
+//! A value's canonical text is an optional `-`, the integer
 //! digits without leading zeros, then `.` and the fractional digits only if
 //! any is nonzero, without trailing zeros (`0`, `-1.5`, `0.001`). A
 //! *coefficient* is the value times 10 to the power of its type's scale: an
@@ -174,7 +174,7 @@ pub(crate) fn compare_to_integer(text: &str, integer: i64) -> Ordering {
     }
 }
 
-/// The image of a `NUMERIC` or `BIGNUMERIC` literal's text, rejecting digits
+/// The text of a `NUMERIC` or `BIGNUMERIC` literal's value, rejecting digits
 /// past the type's scale unless they are zeros.
 ///
 /// Accepts what [`from_string`] accepts. `None` means the text is not a
@@ -184,7 +184,7 @@ pub fn from_string_strict(text: &str, kind: DecimalKind) -> Option<String> {
     Some(render(negative, magnitude, kind))
 }
 
-/// The image of `CAST(text AS NUMERIC)` or `CAST(text AS BIGNUMERIC)`,
+/// The text of `CAST(text AS NUMERIC)` or `CAST(text AS BIGNUMERIC)`,
 /// rounding digits past the scale half away from zero.
 ///
 /// Accepts ASCII whitespace around an optional sign, digits with an optional
@@ -276,7 +276,7 @@ fn parse_double(value: f64, kind: DecimalKind) -> Option<(bool, U256)> {
     kind.in_range(value.is_sign_negative(), magnitude)
 }
 
-/// The image of `CAST(value AS NUMERIC)` or `CAST(value AS BIGNUMERIC)`:
+/// The text of `CAST(value AS NUMERIC)` or `CAST(value AS BIGNUMERIC)`:
 /// the double's exact binary value rounded half away from zero to the scale.
 ///
 /// `None` means `value` is NaN, infinite or out of range.
@@ -290,13 +290,15 @@ pub fn from_double(value: f64, kind: DecimalKind) -> Option<String> {
 ///
 /// Leading and trailing zeros are allowed. `None` means the text is malformed
 /// or out of range.
-pub fn image_to_bignumeric_coefficient(image: &str) -> Option<[u8; BIGNUMERIC_COEFFICIENT_BYTES]> {
-    let (negative, magnitude) = parse_plain(image, DecimalKind::BigNumeric)?;
+pub fn parse_bignumeric_coefficient(text: &str) -> Option<[u8; BIGNUMERIC_COEFFICIENT_BYTES]> {
+    let (negative, magnitude) = parse_plain(text, DecimalKind::BigNumeric)?;
     Some(magnitude.to_coefficient(negative))
 }
 
-/// The image of a packed `BIGNUMERIC` coefficient.
-pub fn bignumeric_coefficient_image(coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES]) -> String {
+/// The text of a packed `BIGNUMERIC` coefficient.
+pub fn bignumeric_coefficient_to_string(
+    coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
+) -> String {
     let (negative, magnitude) = U256::from_coefficient(coefficient);
     render(negative, magnitude, DecimalKind::BigNumeric)
 }
@@ -323,31 +325,31 @@ pub fn bignumeric_coefficient_to_numeric_coefficient(
     numeric_coefficient(negative, magnitude)
 }
 
-/// The image of `CAST(x AS NUMERIC)` for the `BIGNUMERIC` decimal string
-/// `image`; `None` when `image` is malformed or the result is out of range.
-pub fn bignumeric_image_to_numeric(image: &str) -> Option<String> {
-    let coefficient = image_to_bignumeric_coefficient(image)?;
-    bignumeric_coefficient_to_numeric_coefficient(&coefficient).map(numeric_coefficient_image)
+/// `CAST(text AS NUMERIC)` for the `BIGNUMERIC` decimal string `text`; `None`
+/// when `text` is malformed or the result is out of range.
+pub fn bignumeric_to_numeric(text: &str) -> Option<String> {
+    let coefficient = parse_bignumeric_coefficient(text)?;
+    bignumeric_coefficient_to_numeric_coefficient(&coefficient).map(numeric_coefficient_to_string)
 }
 
 /// The `NUMERIC` coefficient of a decimal string: an optional `-`, digits,
 /// and at most 9 digits after an optional `.`.
 ///
 /// `None` means the text is malformed or out of range.
-pub fn image_to_numeric_coefficient(image: &str) -> Option<i128> {
-    let (negative, magnitude) = parse_plain(image, DecimalKind::Numeric)?;
+pub fn parse_numeric_coefficient(text: &str) -> Option<i128> {
+    let (negative, magnitude) = parse_plain(text, DecimalKind::Numeric)?;
     numeric_coefficient(negative, magnitude)
 }
 
-/// The image of a `NUMERIC` coefficient, for any `i128` including those past
+/// The text of a `NUMERIC` coefficient, for any `i128` including those past
 /// `NUMERIC`'s range.
 ///
 /// ```
-/// use bigquerysql::encoding::decimal::numeric_coefficient_image;
+/// use bigquerysql::encoding::decimal::numeric_coefficient_to_string;
 ///
-/// assert_eq!(numeric_coefficient_image(-1_500_000_000), "-1.5");
+/// assert_eq!(numeric_coefficient_to_string(-1_500_000_000), "-1.5");
 /// ```
-pub fn numeric_coefficient_image(coefficient: i128) -> String {
+pub fn numeric_coefficient_to_string(coefficient: i128) -> String {
     let magnitude = coefficient.unsigned_abs();
     let magnitude = U256([magnitude as u64, (magnitude >> 64) as u64, 0, 0]);
     render(coefficient < 0, magnitude, DecimalKind::Numeric)
@@ -398,13 +400,13 @@ pub fn numeric_coefficient_to_int64(coefficient: i128) -> Option<i64> {
     i64::try_from(if coefficient < 0 { -rounded } else { rounded }).ok()
 }
 
-/// `image`, a decimal string of `kind`, rounded half away from zero to an
+/// `text`, a decimal string of `kind`, rounded half away from zero to an
 /// integer; `None` when it cannot be read or the result is outside `INT64`.
-pub fn image_to_int64(image: &str, kind: DecimalKind) -> Option<i64> {
+pub fn to_int64(text: &str, kind: DecimalKind) -> Option<i64> {
     match kind {
-        DecimalKind::Numeric => numeric_coefficient_to_int64(image_to_numeric_coefficient(image)?),
+        DecimalKind::Numeric => numeric_coefficient_to_int64(parse_numeric_coefficient(text)?),
         DecimalKind::BigNumeric => {
-            bignumeric_coefficient_to_int64(&image_to_bignumeric_coefficient(image)?)
+            bignumeric_coefficient_to_int64(&parse_bignumeric_coefficient(text)?)
         }
     }
 }
@@ -515,7 +517,7 @@ mod tests {
             -1,
         ] {
             assert_eq!(
-                numeric_coefficient_image(coefficient),
+                numeric_coefficient_to_string(coefficient),
                 scaled(coefficient),
                 "{coefficient}"
             );
@@ -634,7 +636,7 @@ mod tests {
             );
             assert_eq!(
                 numeric_coefficient_from_string(input),
-                want.and_then(image_to_numeric_coefficient),
+                want.and_then(parse_numeric_coefficient),
                 "NUMERIC '{input}'"
             );
         }
@@ -691,16 +693,12 @@ mod tests {
             ("-99999999999999999999999999999.9999999995", None),
         ];
         for (input, want) in cases {
-            assert_eq!(
-                bignumeric_image_to_numeric(input).as_deref(),
-                want,
-                "{input}"
-            );
+            assert_eq!(bignumeric_to_numeric(input).as_deref(), want, "{input}");
         }
     }
 
     #[test]
-    fn converting_an_image_to_int64_rounds_half_away_from_zero() {
+    fn converting_to_int64_rounds_half_away_from_zero() {
         #[rustfmt::skip]
         let cases = [
             ("0", Some(0)), ("1", Some(1)), ("-1", Some(-1)), ("1.5", Some(2)),
@@ -719,11 +717,7 @@ mod tests {
             ("9223372036854775807.5", None), ("-9223372036854775808.5", None),
         ];
         for (input, want) in cases {
-            assert_eq!(
-                image_to_int64(input, DecimalKind::BigNumeric),
-                want,
-                "{input}"
-            );
+            assert_eq!(to_int64(input, DecimalKind::BigNumeric), want, "{input}");
         }
     }
 
@@ -768,23 +762,15 @@ mod tests {
                     from_string(&format!("{sign}{coefficient}e-38"), DecimalKind::BigNumeric);
                 let Some(text) = text else { continue };
                 assert_eq!(
-                    bignumeric_image_to_numeric(&text),
+                    bignumeric_to_numeric(&text),
                     from_string(&text, DecimalKind::Numeric),
                     "{text}"
                 );
                 let integer = numeric_coefficient_from_string(&format!("{text}e-9"))
                     .and_then(|integer| i64::try_from(integer).ok());
-                assert_eq!(
-                    image_to_int64(&text, DecimalKind::BigNumeric),
-                    integer,
-                    "{text}"
-                );
-                if image_to_numeric_coefficient(&text).is_some() {
-                    assert_eq!(
-                        image_to_int64(&text, DecimalKind::Numeric),
-                        integer,
-                        "{text}"
-                    );
+                assert_eq!(to_int64(&text, DecimalKind::BigNumeric), integer, "{text}");
+                if parse_numeric_coefficient(&text).is_some() {
+                    assert_eq!(to_int64(&text, DecimalKind::Numeric), integer, "{text}");
                 }
             }
         }
@@ -793,25 +779,25 @@ mod tests {
     #[test]
     fn an_image_outside_the_numeric_domain_has_no_coefficient() {
         assert_eq!(
-            image_to_numeric_coefficient("99999999999999999999999999999.999999999"),
+            parse_numeric_coefficient("99999999999999999999999999999.999999999"),
             Some(NUMERIC_MAX_COEFFICIENT),
             "NUMERIC's range is symmetric, so its two extrema are the packed +-(10^38 - 1)"
         );
         assert_eq!(
-            image_to_numeric_coefficient("-99999999999999999999999999999.999999999"),
+            parse_numeric_coefficient("-99999999999999999999999999999.999999999"),
             Some(-(NUMERIC_MAX_COEFFICIENT))
         );
         #[rustfmt::skip]
-        let images = [
+        let texts = [
             "", "-", ".", "-.",
             "100000000000000000000000000000", "-100000000000000000000000000000",
             "1.0000000005", "1e9", "+1", " 1",
         ];
-        for image in images {
+        for text in texts {
             assert_eq!(
-                image_to_numeric_coefficient(image),
+                parse_numeric_coefficient(text),
                 None,
-                "`render` never produces `{image}` for a NUMERIC, so it is unreachable rather \
+                "`render` never produces `{text}` for a NUMERIC, so it is unreachable rather \
                  than accepted"
             );
         }
@@ -820,21 +806,21 @@ mod tests {
     #[test]
     fn an_image_outside_the_bignumeric_domain_has_no_coefficient() {
         #[rustfmt::skip]
-        let images = [
+        let texts = [
             "", "-", ".", "-.",
             "578960446186580977117854925043439539266.34992332820282019728792003956564819968",
             "-578960446186580977117854925043439539266.34992332820282019728792003956564819969",
             "1e38", "1.000000000000000000000000000000000000005", "+1", " 1",
         ];
-        for image in images {
+        for text in texts {
             assert_eq!(
-                image_to_bignumeric_coefficient(image),
+                parse_bignumeric_coefficient(text),
                 None,
-                "`render` never produces `{image}`, so it is unreachable rather than accepted"
+                "`render` never produces `{text}`, so it is unreachable rather than accepted"
             );
         }
         assert_eq!(
-            image_to_bignumeric_coefficient(
+            parse_bignumeric_coefficient(
                 "-578960446186580977117854925043439539266.34992332820282019728792003956564819968"
             ),
             Some({
@@ -843,14 +829,14 @@ mod tests {
                 bytes
             }),
             "the negative bound is one past the positive one and is the single magnitude whose \
-             two's-complement image has its sign bit set with nothing under it"
+             two's complement form has its sign bit set with nothing under it"
         );
     }
 
     #[test]
     fn a_bignumeric_image_round_trips_through_its_packed_coefficient() {
         #[rustfmt::skip]
-        let images = [
+        let texts = [
             "0", "1", "-1", "1.5", "-1.5",
             "0.0000000000000000001",
             "10000000000000000000",
@@ -859,13 +845,13 @@ mod tests {
             "578960446186580977117854925043439539266.34992332820282019728792003956564819967",
             "-578960446186580977117854925043439539266.34992332820282019728792003956564819968",
         ];
-        for image in images {
-            let coefficient = image_to_bignumeric_coefficient(image).expect("a renderable image");
+        for text in texts {
+            let coefficient = parse_bignumeric_coefficient(text).unwrap();
             assert_eq!(
-                bignumeric_coefficient_image(&coefficient),
-                image,
+                bignumeric_coefficient_to_string(&coefficient),
+                text,
                 "the packed coefficient is what the engine stores, so reading it back must \
-                 reproduce the image it was built from"
+                 reproduce the text it was built from"
             );
         }
     }
@@ -976,7 +962,7 @@ mod tests {
             coefficients.push((wide >> (shift % 128)) % (max + 1));
         }
         for coefficient in coefficients {
-            let text = numeric_coefficient_image(coefficient);
+            let text = numeric_coefficient_to_string(coefficient);
             assert_eq!(
                 numeric_coefficient_to_double(coefficient).to_bits(),
                 text.parse::<f64>().unwrap().to_bits(),
@@ -1021,7 +1007,7 @@ mod tests {
             Some("1.10000000000000008881784197001252323389"),
             "BIGNUMERIC keeps 38 fractional digits, so the nearest double to 1.1 renders its own \
              digits rather than the ones 1.1 was written with -- which is why upstream re-parses \
-             the image and why analyze/main.rs pins the written answer"
+             the text and why analyze/main.rs pins the written answer"
         );
 
         let at_the_numeric_ceiling = "99999999999999999999999999999.999999999";

@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The crate is
 experimental: any release may change its API.
 
+## Unreleased
+
+### Changed
+
+- In `encoding::decimal`, `numeric_coefficient_to_string` and
+  `bignumeric_coefficient_to_string` are now `numeric_coefficient_to_string` and
+  `bignumeric_coefficient_to_string`; `parse_numeric_coefficient` and
+  `parse_bignumeric_coefficient` are `parse_numeric_coefficient` and
+  `parse_bignumeric_coefficient`; `bignumeric_to_numeric` is
+  `bignumeric_to_numeric`; and `image_to_int64` is `to_int64`.
+- In `types`, `CollationName::Unspecified` and `TypeParameters::Unspecified` are
+  now `Unspecified`, their `is_written()` is `is_specified()`,
+  `CollationName::new()` is `CollationName::new()`, and
+  `ParameterBound::Integer` is `ParameterBound::Integer`.
+
+### Removed
+
+- `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
+
 ## 0.2.0 - 2026-12-09
 
 This release reshapes the public API. Every changed item is listed below with

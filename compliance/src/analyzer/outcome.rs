@@ -190,7 +190,7 @@ fn type_with_modifiers_string(
         ty => ty.to_string(),
     };
     match parameters.parameters {
-        fe::types::TypeParameters::Unwritten => {}
+        fe::types::TypeParameters::Unspecified => {}
         fe::types::TypeParameters::StringLength(length) => {
             out.push_str(&format!("({})", parameter_bound_string(length)));
         }
@@ -206,7 +206,7 @@ fn type_with_modifiers_string(
 
 fn parameter_bound_string(bound: fe::types::ParameterBound) -> String {
     match bound {
-        fe::types::ParameterBound::Written(value) => value.to_string(),
+        fe::types::ParameterBound::Integer(value) => value.to_string(),
         fe::types::ParameterBound::MaxKeyword => "MAX".to_string(),
     }
 }

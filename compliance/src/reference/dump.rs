@@ -821,7 +821,7 @@ fn bool_label(value: bool) -> &'static str {
 
 fn collation_name_field(node: Node, field: &'static str, name: &CollationName) -> Node {
     let value = match name {
-        CollationName::Unwritten => return node,
+        CollationName::Unspecified => return node,
         CollationName::Empty => "",
         CollationName::UndCi => "und:ci",
         CollationName::Other(spec) => spec,

@@ -297,19 +297,19 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
     assert_eq!(
         analyzed.type_parameters,
         TypeParameterTree {
-            parameters: TypeParameters::Unwritten,
+            parameters: TypeParameters::Unspecified,
             children: vec![
                 TypeParameterTree::default(),
                 TypeParameterTree {
-                    parameters: TypeParameters::Unwritten,
+                    parameters: TypeParameters::Unspecified,
                     children: vec![TypeParameterTree {
-                        parameters: TypeParameters::StringLength(ParameterBound::Written(3)),
+                        parameters: TypeParameters::StringLength(ParameterBound::Integer(3)),
                         children: Vec::new(),
                     }],
                 },
                 TypeParameterTree {
                     parameters: TypeParameters::NumericDigits {
-                        precision: ParameterBound::Written(5),
+                        precision: ParameterBound::Integer(5),
                         scale: 2,
                     },
                     children: Vec::new(),

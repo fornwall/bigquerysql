@@ -494,7 +494,7 @@ pub(in crate::analyzer) fn reject_malformed_created_name(
 fn annotations_of_copied_collation(collation: &Collation) -> Option<r::ColumnAnnotations> {
     let name = collation.scalar_name()?;
     Some(r::ColumnAnnotations {
-        collation_name: CollationName::written(name),
+        collation_name: CollationName::new(name),
         ..r::ColumnAnnotations::default()
     })
 }
