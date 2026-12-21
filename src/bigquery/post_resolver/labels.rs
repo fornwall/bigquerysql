@@ -1,6 +1,6 @@
-use super::option_constant_expression::{OptionValueChecker, incompatible_value};
+use super::option_values::{OptionValueChecker, incompatible_value};
 use super::*;
-use crate::bigquery::namespace::Namespace;
+use crate::bigquery::ddl_option::OptionTarget;
 
 /// The labels a created or altered table, view, materialized view, model or external schema
 /// sets. They are checked after the statement's option values, field names and query, and before
@@ -8,7 +8,7 @@ use crate::bigquery::namespace::Namespace;
 /// schema's labels are checked at their own place among its option values.
 pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     match labelled_options(stmt) {
-        Some((site, options)) => label_values(options, &site, values),
+        Some((target, options)) => label_values(options, target, values),
         None => Ok(()),
     }
 }
@@ -17,16 +17,16 @@ pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -
 /// evaluating it. A `NULL` array or element sets no label, and a `NULL` key or value is empty.
 /// A computed value the catalog does not evaluate passes, as `values` records. BigQuery
 /// reports a rejected label as an invalid value, as it does for labels its API sets.
-pub(super) fn label_values<'o>(
-    options: impl IntoIterator<Item = &'o r::ResolvedOption>,
-    site: &ListSite<'_>,
+pub(super) fn label_values(
+    options: &[r::ResolvedOption],
+    target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     for option in options {
         if !option.name.eq_ignore_case("labels") {
             continue;
         }
-        if let Some(value) = values.value(option, site)? {
+        if let Some(value) = values.value(option, &target.into())? {
             crate::bigquery::resource::validate_labels(label_pairs(&value)?)
                 .map_err(|rejection| Error::invalid_option_value(None, rejection))?;
         }
@@ -61,42 +61,39 @@ fn written(text: &r::Value) -> Result<&str> {
     }
 }
 
-fn labelled_options(stmt: &r::Statement) -> Option<(ListSite<'static>, &[r::ResolvedOption])> {
+fn labelled_options(stmt: &r::Statement) -> Option<(OptionTarget, &[r::ResolvedOption])> {
     match stmt {
         r::Statement::CreateTable(create)
             if create.clone_from.is_some() || create.copy_from.is_some() =>
         {
             None
         }
-        r::Statement::CreateTable(create) => Some((ListSite::Table, &create.base.option_list)),
+        r::Statement::CreateTable(create) => Some((OptionTarget::Table, &create.base.option_list)),
         r::Statement::CreateTableAsSelect(create) => {
-            Some((ListSite::Table, &create.base.option_list))
+            Some((OptionTarget::Table, &create.base.option_list))
         }
-        r::Statement::LoadData(load) => Some((ListSite::LoadDataTable, &load.base.option_list)),
-        r::Statement::CreateView(view) => Some((ListSite::View, &view.base.option_list)),
+        r::Statement::LoadData(load) => Some((OptionTarget::LoadDataTable, &load.base.option_list)),
+        r::Statement::CreateView(view) => Some((OptionTarget::View, &view.base.option_list)),
         r::Statement::CreateMaterializedView(view) => {
-            Some((ListSite::MaterializedView, &view.base.option_list))
+            Some((OptionTarget::MaterializedView, &view.base.option_list))
         }
-        r::Statement::CreateExternalSchema(create) => Some((
-            ListSite::Namespace(Namespace::CreateExternalSchema),
-            &create.option_list,
-        )),
+        r::Statement::CreateExternalSchema(create) => {
+            Some((OptionTarget::ExternalSchema, &create.option_list))
+        }
         r::Statement::AlterTableSetOptions(alter) => {
-            Some((ListSite::AlterTable, &alter.option_list))
+            Some((OptionTarget::AlterTableSetOptions, &alter.option_list))
         }
         r::Statement::AlterObject(alter) => {
-            let site = match alter.object {
-                r::AlterObject::Table | r::AlterObject::Model => ListSite::AlterTable,
-                r::AlterObject::View => ListSite::View,
-                r::AlterObject::MaterializedView => ListSite::AlterMaterializedView,
-                r::AlterObject::ExternalSchema => {
-                    ListSite::Namespace(Namespace::AlterExternalSchema)
-                }
+            let target = match alter.object {
+                r::AlterObject::Table | r::AlterObject::Model => OptionTarget::AlterTableSetOptions,
+                r::AlterObject::View => OptionTarget::View,
+                r::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
+                r::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
                 r::AlterObject::Schema | r::AlterObject::Connection => return None,
             };
-            // `alter_object_set_options_order` admits one SET OPTIONS action at most.
+            // `alter_object_set_options_order` allows one SET OPTIONS action at most.
             let options = alter.alter_action_list.iter().find_map(set_options_list)?;
-            Some((site, options))
+            Some((target, options))
         }
         _ => None,
     }

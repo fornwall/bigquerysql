@@ -71,6 +71,28 @@ impl OptionTarget {
         }
     }
 
+    /// What errors about the values in the list call it.
+    pub(crate) const fn list_name(self) -> &'static str {
+        match self {
+            OptionTarget::Connection => "Create Connection OPTIONS",
+            OptionTarget::AlterConnection => "Alter Connection OPTIONS",
+            OptionTarget::Schema | OptionTarget::ExternalSchema => "schema OPTIONS",
+            OptionTarget::AlterExternalSchema => "external schema OPTIONS",
+            OptionTarget::UndropSchema => "UNDROP OPTIONS",
+            OptionTarget::SnapshotTable => "snapshot table OPTIONS",
+            OptionTarget::ExternalTable => "external table OPTIONS",
+            OptionTarget::MaterializedView | OptionTarget::AlterMaterializedView => {
+                "materialized view OPTIONS"
+            }
+            OptionTarget::Function => "function OPTIONS",
+            OptionTarget::TableFunction => "table valued function OPTIONS",
+            OptionTarget::Procedure => "procedure OPTIONS",
+            OptionTarget::ExportData => "EXPORT DATA OPTIONS",
+            OptionTarget::Column => "ALTER COLUMN options",
+            _ => "table OPTIONS",
+        }
+    }
+
     pub(crate) fn allows_alter_array_operators(self) -> bool {
         matches!(
             self,

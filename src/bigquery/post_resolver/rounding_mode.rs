@@ -1,5 +1,6 @@
-use super::option_constant_expression::OptionValueChecker;
+use super::option_values::{OptionValueChecker, OptionsClause};
 use super::*;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::table_schema::schema_type_name;
 
 /// Rejects the first column or field, in declaration order and each parent before its fields,
@@ -10,15 +11,19 @@ pub(super) fn rounding_mode_outside_numeric(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let Some(table) = TableCreation::of(stmt) else {
+    let Some(table) = created_table(stmt) else {
         return Ok(());
     };
-    for column in &table.base().column_definition_list {
+    let target = match stmt {
+        r::Statement::LoadData(_) => OptionTarget::LoadDataColumn,
+        _ => OptionTarget::Column,
+    };
+    for column in &table.column_definition_list {
         let Some(annotations) = &column.annotations else {
             continue;
         };
         let Some(field) = first_rounded_field(
-            table,
+            target,
             &column.name,
             &column.name,
             &column.ty,
@@ -28,17 +33,18 @@ pub(super) fn rounding_mode_outside_numeric(
         else {
             continue;
         };
-        return match table {
-            TableCreation::Schema(_) => reject(format!(
+        return if matches!(stmt, r::Statement::CreateTable(_)) {
+            reject(format!(
                 "Field {} with type {} has rounding_mode, but rounding_mode is only allowed for \
                  types NUMERIC or BIGNUMERIC",
                 field.name,
                 schema_type_name(field.ty)
-            )),
-            TableCreation::Query(_) | TableCreation::Load(_) => Err(Error::unsupported(
+            ))
+        } else {
+            Err(Error::unsupported(
                 "rounding_mode on a column whose type is not NUMERIC or BIGNUMERIC in a table a \
                  query or LOAD DATA creates, which BigQuery answers with an internal error",
-            )),
+            ))
         };
     }
     Ok(())
@@ -50,7 +56,7 @@ struct RoundedField<'a> {
 }
 
 fn first_rounded_field<'a>(
-    table: TableCreation<'_>,
+    target: OptionTarget,
     path: &str,
     name: &'a str,
     ty: &'a Type,
@@ -62,7 +68,7 @@ fn first_rounded_field<'a>(
         element = inner;
     }
     if !matches!(element, Type::Numeric | Type::BigNumeric)
-        && sets_rounding_mode(table, path, &annotations.option_list, values)?
+        && sets_rounding_mode(target, path, &annotations.option_list, values)?
     {
         return Ok(Some(RoundedField { name, ty: element }));
     }
@@ -74,9 +80,11 @@ fn first_rounded_field<'a>(
                 };
                 let field_name = field.name.as_deref().unwrap_or_default();
                 let field_path = format!("{path}.{field_name}");
-                first_rounded_field(table, &field_path, field_name, &field.ty, child, values)?
+                first_rounded_field(target, &field_path, field_name, &field.ty, child, values)?
             }
-            Type::Array(element) => first_rounded_field(table, path, name, element, child, values)?,
+            Type::Array(element) => {
+                first_rounded_field(target, path, name, element, child, values)?
+            }
             _ => None,
         };
         if found.is_some() {
@@ -87,21 +95,14 @@ fn first_rounded_field<'a>(
 }
 
 fn sets_rounding_mode(
-    table: TableCreation<'_>,
+    target: OptionTarget,
     path: &str,
     options: &[r::ResolvedOption],
     values: &mut OptionValueChecker<'_>,
 ) -> Result<bool> {
-    let Some(option) = options
-        .iter()
-        .find(|option| option.name.eq_ignore_ascii_case("rounding_mode"))
-    else {
+    let Some(option) = named_option(options, "rounding_mode") else {
         return Ok(false);
     };
-    let site = match table {
-        TableCreation::Load(_) => ListSite::LoadDataField(path),
-        TableCreation::Schema(_) | TableCreation::Query(_) => ListSite::Field(path),
-    };
-    let value = values.value(option, &site)?;
+    let value = values.value(option, &OptionsClause::of_field(target, path))?;
     Ok(!matches!(value.as_deref(), Some(r::Value::Null)))
 }

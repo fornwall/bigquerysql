@@ -185,12 +185,10 @@ fn parameters_widen(
     to_type: &Type,
     to: TypeParameters,
 ) -> bool {
-    if to == TypeParameters::Unwritten {
-        return true;
-    }
     if matches!(
         to,
-        TypeParameters::StringLength(ParameterBound::MaxKeyword)
+        TypeParameters::Unwritten
+            | TypeParameters::StringLength(ParameterBound::MaxKeyword)
             | TypeParameters::NumericDigits {
                 precision: ParameterBound::MaxKeyword,
                 ..
@@ -198,11 +196,15 @@ fn parameters_widen(
     ) {
         return true;
     }
+    let digits = |bound| match bound {
+        ParameterBound::MaxKeyword => i64::MAX,
+        ParameterBound::Written(digits) => digits,
+    };
     match (from, to) {
         (TypeParameters::StringLength(from), TypeParameters::StringLength(to))
             if from_type == to_type && matches!(from_type, Type::String | Type::Bytes) =>
         {
-            bound_grows(from, to)
+            digits(to) >= digits(from)
         }
         (
             TypeParameters::NumericDigits {
@@ -217,32 +219,9 @@ fn parameters_widen(
             && matches!(to_type, Type::Numeric | Type::BigNumeric) =>
         {
             to_scale >= from_scale
-                && integer_digits_grow(from_precision, from_scale, to_precision, to_scale)
+                && digits(to_precision) - to_scale >= digits(from_precision) - from_scale
         }
         _ => false,
-    }
-}
-
-fn bound_grows(from: ParameterBound, to: ParameterBound) -> bool {
-    match (from, to) {
-        (_, ParameterBound::MaxKeyword) => true,
-        (ParameterBound::MaxKeyword, ParameterBound::Written(_)) => false,
-        (ParameterBound::Written(from), ParameterBound::Written(to)) => to >= from,
-    }
-}
-
-fn integer_digits_grow(
-    from_precision: ParameterBound,
-    from_scale: i64,
-    to_precision: ParameterBound,
-    to_scale: i64,
-) -> bool {
-    match (from_precision, to_precision) {
-        (_, ParameterBound::MaxKeyword) => true,
-        (ParameterBound::MaxKeyword, ParameterBound::Written(_)) => false,
-        (ParameterBound::Written(from), ParameterBound::Written(to)) => {
-            to - to_scale >= from - from_scale
-        }
     }
 }
 
@@ -250,129 +229,82 @@ pub(super) fn alter_object_mixed_actions(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
-    if !rejects_mixed_actions(alter.object) {
+    if !matches!(
+        alter.object,
+        r::AlterObject::Table | r::AlterObject::View | r::AlterObject::MaterializedView
+    ) {
         return Ok(());
     }
-    let mut classes: Vec<ActionClass> = Vec::new();
-    for class in alter.alter_action_list.iter().map(ActionClass::of) {
-        if !classes.contains(&class) {
-            classes.push(class);
+    let mut groups: Vec<&str> = Vec::new();
+    for group in alter.alter_action_list.iter().map(action_group) {
+        if !groups.contains(&group) {
+            groups.push(group);
         }
     }
-    if classes.len() < 2 {
+    if groups.len() < 2 {
         return Ok(());
     }
-    let written: Vec<&str> = classes.iter().map(|class| class.describe()).collect();
     reject(format!(
         "ALTER {} does not support mixing {} actions",
         alter.object.written(),
-        written.join(" and ")
+        groups.join(" and ")
     ))
-}
-
-fn rejects_mixed_actions(object: r::AlterObject) -> bool {
-    match object {
-        r::AlterObject::Table | r::AlterObject::View | r::AlterObject::MaterializedView => true,
-        r::AlterObject::Schema
-        | r::AlterObject::ExternalSchema
-        | r::AlterObject::Connection
-        | r::AlterObject::Model => false,
-    }
 }
 
 pub(super) fn alter_object_set_options_order(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
-    let actions = alter.alter_action_list.as_slice();
-    let valid = match alter.object {
-        r::AlterObject::Connection => matches!(actions, [r::AlterAction::SetOptions { .. }]),
-        r::AlterObject::Table
-        | r::AlterObject::View
-        | r::AlterObject::MaterializedView
-        | r::AlterObject::Schema
-        | r::AlterObject::ExternalSchema
-        | r::AlterObject::Model => actions.split_last().is_none_or(|(_, preceding)| {
-            preceding
-                .iter()
-                .all(|action| !matches!(action, r::AlterAction::SetOptions { .. }))
-        }),
+    let is_set_options = |action| matches!(action, &r::AlterAction::SetOptions { .. });
+    let actions = &alter.alter_action_list;
+    let is_valid = match alter.object {
+        r::AlterObject::Connection => actions.len() == 1 && is_set_options(&actions[0]),
+        _ => !actions.iter().rev().skip(1).any(is_set_options),
     };
-    if valid {
-        Ok(())
-    } else {
-        reject(set_options_order_rejection(alter.object))
+    if is_valid {
+        return Ok(());
     }
-}
-
-fn set_options_order_rejection(object: r::AlterObject) -> &'static str {
-    match object {
-        r::AlterObject::Table => "ALTER TABLE supports only one SET OPTIONS action",
-        r::AlterObject::View => "ALTER VIEW supports only one SET OPTIONS action",
-        r::AlterObject::MaterializedView => {
-            "ALTER MATERIALIZED_VIEW supports only one SET OPTIONS action"
-        }
-        r::AlterObject::Schema => {
-            "ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action"
-        }
-        r::AlterObject::ExternalSchema => {
-            "ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action"
-        }
-        r::AlterObject::Model => "ALTER MODEL supports only one SET OPTIONS action",
+    let object = match alter.object {
+        r::AlterObject::MaterializedView => "MATERIALIZED_VIEW",
+        object => object.written(),
+    };
+    let supported = match alter.object {
         r::AlterObject::Connection => {
-            "ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple \
-             option assignments"
+            "SET OPTIONS() clause, which can contain multiple option assignments"
         }
-    }
+        r::AlterObject::Schema => "SET OPTIONS or SET DEFAULT COLLATE action",
+        _ => "SET OPTIONS action",
+    };
+    reject(format!("ALTER {object} supports only one {supported}"))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ActionClass {
-    SetOptions,
-    Constraint,
-    Schema,
-    SetDefaultCollate,
-    AlterColumn,
-    RenameTo,
-}
-
-impl ActionClass {
-    fn of(action: &r::AlterAction) -> Self {
-        match action {
-            r::AlterAction::SetOptions { .. } => ActionClass::SetOptions,
-            r::AlterAction::AddConstraint(_)
-            | r::AlterAction::DropConstraint { .. }
-            | r::AlterAction::DropPrimaryKey { .. } => ActionClass::Constraint,
-            r::AlterAction::AddColumn(_)
-            | r::AlterAction::DropColumn { .. }
-            | r::AlterAction::RenameColumn { .. }
-            | r::AlterAction::AlterColumnSetDataType(_) => ActionClass::Schema,
-            r::AlterAction::SetCollate { .. } => ActionClass::SetDefaultCollate,
-            r::AlterAction::AlterColumnOptions { .. }
-            | r::AlterAction::AlterColumnDropNotNull { .. }
-            | r::AlterAction::AlterColumnDropGenerated { .. }
-            | r::AlterAction::AlterColumnDropDefault { .. }
-            | r::AlterAction::AlterColumnSetDefault(_) => ActionClass::AlterColumn,
-            r::AlterAction::Rebuild => unreachable!(
-                "REBUILD resolves only onto an `AlterIndexStmt`, and `resolve_alter` rejects it \
-                 for every object an `AlterObjectStmt` can name"
-            ),
-            r::AlterAction::RenameTo { .. } => ActionClass::RenameTo,
+/// The actions BigQuery lets one statement combine with `action`, as its error lists them.
+fn action_group(action: &r::AlterAction) -> &'static str {
+    match action {
+        r::AlterAction::SetOptions { .. } => "SET OPTIONS",
+        r::AlterAction::AddConstraint(_)
+        | r::AlterAction::DropConstraint { .. }
+        | r::AlterAction::DropPrimaryKey { .. } => "{ADD | DROP} {CONSTRAINT | PRIMARY KEY}",
+        r::AlterAction::AddColumn(_)
+        | r::AlterAction::DropColumn { .. }
+        | r::AlterAction::RenameColumn { .. }
+        | r::AlterAction::AlterColumnSetDataType(_) => {
+            "{{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE}"
         }
-    }
-
-    fn describe(self) -> &'static str {
-        match self {
-            ActionClass::SetOptions => "SET OPTIONS",
-            ActionClass::Constraint => "{ADD | DROP} {CONSTRAINT | PRIMARY KEY}",
-            ActionClass::Schema => "{{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE}",
-            ActionClass::SetDefaultCollate => "SET DEFAULT COLLATE",
-            ActionClass::AlterColumn => {
-                "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | \
-                 DROP GENERATED | SET GENERATED}"
-            }
-            ActionClass::RenameTo => "RENAME TO",
+        r::AlterAction::SetCollate { .. } => "SET DEFAULT COLLATE",
+        r::AlterAction::AlterColumnOptions { .. }
+        | r::AlterAction::AlterColumnDropNotNull { .. }
+        | r::AlterAction::AlterColumnDropGenerated { .. }
+        | r::AlterAction::AlterColumnDropDefault { .. }
+        | r::AlterAction::AlterColumnSetDefault(_) => {
+            "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | \
+             DROP GENERATED | SET GENERATED}"
         }
+        r::AlterAction::Rebuild => unreachable!(
+            "REBUILD resolves only onto an `AlterIndexStmt`, and `resolve_alter` rejects it \
+             for every object an `AlterObjectStmt` can name"
+        ),
+        r::AlterAction::RenameTo { .. } => "RENAME TO",
     }
 }
 

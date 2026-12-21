@@ -28,7 +28,7 @@ mod measure_rewriter;
 mod multilevel;
 mod namespace;
 mod null_order;
-mod option_constant_expression;
+mod option_values;
 mod partition_by;
 mod pivot;
 mod query_rules;
@@ -36,7 +36,7 @@ mod rejected_calls;
 mod rounding_mode;
 mod routine_language;
 mod routine_options;
-mod schema_option_values;
+mod schema_options;
 mod set_operation;
 mod stored_body;
 mod table_function;
@@ -54,7 +54,6 @@ use crate::function::Function;
 use crate::resolved as r;
 use crate::types::{ParameterBound, Type, TypeParameterTree, TypeParameters};
 
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
 use constraints::references_no_primary_key;
 use walk::{
@@ -80,12 +79,12 @@ pub(crate) struct Context<'a> {
 fn labels_then_clustering(
     stmt: &r::Statement,
     checking: Checking,
-    values: &mut option_constant_expression::OptionValueChecker<'_>,
+    values: &mut option_values::OptionValueChecker<'_>,
 ) -> Result<()> {
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         labels::labels(stmt, values)?;
         cluster_by::cluster_by_field_count(stmt)?;
-        cluster_by::a_schema_clustering_repeat(stmt)?;
+        cluster_by::repeated_column_of_a_schema(stmt)?;
         cluster_by::cluster_by_collation(stmt)?;
     }
     cluster_by::cluster_by_unsupported_types(stmt)
@@ -109,7 +108,7 @@ pub(crate) fn validate(
     body_variable::variable_in_a_stored_body(stmt)?;
     entity::generic_statement(stmt)?;
     namespace::rejected_statement(stmt)?;
-    option_constant_expression::namespace_option_values(stmt)?;
+    option_values::connection_and_schema_option_values(stmt)?;
     namespace::undrop_snapshot(stmt)?;
     let contents = Contents::of(stmt);
     // an option's value can hold a WITH of its own
@@ -135,13 +134,13 @@ pub(crate) fn validate(
     view_kind::rejected_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
-    option_constant_expression::alter_schema_options(stmt)?;
+    option_values::alter_schema_options(stmt)?;
     alter::alter_object_set_options_order(stmt)?;
     namespace::unplaceable_connection_name(stmt)?;
     namespace::required_option(stmt)?;
     cluster_by::cluster_by_unsupported_shapes(stmt)?;
     constraints::key_constraints(stmt)?;
-    let mut values = option_constant_expression::OptionValueChecker::new(context.request_catalog);
+    let mut values = option_values::OptionValueChecker::new(context.request_catalog);
     let outcome = rules_from_table_option_values(
         stmt,
         context,
@@ -159,10 +158,10 @@ fn rules_from_table_option_values(
     checking: Checking,
     contents: &Contents,
     deferred: &mut DeferredErrors,
-    values: &mut option_constant_expression::OptionValueChecker<'_>,
+    values: &mut option_values::OptionValueChecker<'_>,
 ) -> Result<()> {
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        option_constant_expression::table_option_values(stmt, values)?;
+        option_values::table_option_values(stmt, values)?;
         partition_by::partition_only_table_options(stmt)?;
     }
     deferred.report(ErrorPriority::RoutineOptionName)?;
@@ -171,28 +170,28 @@ fn rules_from_table_option_values(
     table_function::duplicate_output_column(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         external_table::default_collation(stmt)?;
-        option_constant_expression::option_values(stmt, values)?;
+        option_values::other_option_values(stmt, values)?;
         external_table::required_options(stmt, values)?;
     }
-    schema_option_values::schema_expirations_are_positive(stmt, values)?;
+    schema_options::schema_expirations_are_positive(stmt, values)?;
     routine_language::language_rejected_after_option_values(stmt)?;
     deferred.report(ErrorPriority::RoutineBody)?;
     routine_language::stored_function_determinism(stmt)?;
     iceberg_options::file_format_and_table_format(stmt)?;
     deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
-    option_constant_expression::snapshot_table_option_values(stmt)?;
+    option_values::snapshot_table_option_values(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         column_walk::first_rejected_column(stmt, values)?;
         external_table::declared_schema(stmt, values)?;
     }
-    option_constant_expression::view_option_values(stmt)?;
+    option_values::view_option_values(stmt)?;
     deferred.report(ErrorPriority::BuiltinTvf)?;
     partition_by::clone_or_copy_partition_options(stmt)?;
     let creates_a_materialized_view = matches!(stmt, r::Statement::CreateMaterializedView(_));
     alter::alter_column_set_data_type_compatibility(stmt)?;
     collation::collation_name_of_a_schema_or_a_view_column(stmt)?;
-    schema_option_values::schema_table_expiration_labels_then_time_travel(stmt, values)?;
-    option_constant_expression::materialized_view_option_values(stmt)?;
+    schema_options::schema_table_expiration_labels_then_time_travel(stmt, values)?;
+    option_values::materialized_view_option_values(stmt)?;
     materialized_view::evaluate_options(stmt, context.request_catalog)?;
     if contents.user_defined_call && !checking.defers_body() {
         composite_grouping::struct_grouping_key_in_a_called_body(stmt)?;
@@ -214,7 +213,7 @@ fn rules_from_table_option_values(
     if contents.grouping_sets && checking != Checking::ForeignKeyWithoutPrimaryKey {
         grouping_sets::grouping_set_size_limits(stmt)?;
     }
-    constraints::view_option_list(stmt)?;
+    option_values::unsupported_view_options(stmt)?;
     let checks_encryption = query_rules::first_query_violation(stmt, checking, context)?;
     if contents.option_or_hint
         && matches!(
@@ -225,7 +224,7 @@ fn rules_from_table_option_values(
         hints::hint_kept_by_the_query_plan(stmt)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        cluster_by::a_query_clustering_repeat(stmt)?;
+        cluster_by::repeated_column_of_a_query(stmt)?;
     }
     if contents.join_condition && contents.subquery && !checking.defers_body() {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
@@ -259,7 +258,7 @@ fn rules_from_table_option_values(
     if context.request_catalog.is_none() {
         materialized_view::non_incremental_definition_without_max_staleness(stmt)?;
     }
-    option_constant_expression::export_data_option_values(stmt)
+    option_values::export_data_option_values(stmt)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -336,8 +335,8 @@ impl JobKind {
 
 impl Checking {
     fn of(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> Checking {
-        if TableCreation::of(stmt)
-            .is_some_and(|table| has_a_foreign_key_without_primary_key(table.base()))
+        if created_table(stmt)
+            .is_some_and(|table| table.foreign_key_list.iter().any(references_no_primary_key))
         {
             return Checking::ForeignKeyWithoutPrimaryKey;
         }
@@ -376,176 +375,61 @@ fn view_base(stmt: &r::Statement) -> Option<&r::CreateViewBase> {
 fn declared_columns(stmt: &r::Statement) -> Option<&[r::ColumnDefinition]> {
     match view_base(stmt) {
         Some(view) => Some(&view.column_definition_list),
-        None => Some(&TableCreation::of(stmt)?.base().column_definition_list),
+        None => Some(&created_table(stmt)?.column_definition_list),
     }
 }
 
+/// A table or materialized view a statement creates.
 #[derive(Clone, Copy)]
-enum TableCreation<'a> {
-    Schema(&'a r::CreateTableStmt),
-    Query(&'a r::CreateTableAsSelectStmt),
-    Load(&'a r::LoadDataStmt),
+struct Created<'a> {
+    declares_schema: bool,
+    /// `None` for a materialized view.
+    table: Option<&'a r::CreateTableBase>,
+    partition_by_list: &'a [r::Expr],
+    cluster_by_list: &'a [r::Expr],
 }
 
-impl<'a> TableCreation<'a> {
+impl<'a> Created<'a> {
     fn of(stmt: &'a r::Statement) -> Option<Self> {
-        match stmt {
-            r::Statement::CreateTable(c) => Some(TableCreation::Schema(c)),
-            r::Statement::CreateTableAsSelect(c) => Some(TableCreation::Query(c)),
-            r::Statement::LoadData(c) => Some(TableCreation::Load(c)),
-            _ => None,
-        }
-    }
-
-    fn base(self) -> &'a r::CreateTableBase {
-        match self {
-            TableCreation::Schema(c) => &c.base,
-            TableCreation::Query(c) => &c.base,
-            TableCreation::Load(c) => &c.base,
-        }
-    }
-
-    fn partition_by_list(self) -> &'a [r::Expr] {
-        match self {
-            TableCreation::Schema(c) => &c.partition_by_list,
-            TableCreation::Query(c) => &c.partition_by_list,
-            TableCreation::Load(c) => &c.partition_by_list,
-        }
-    }
-
-    fn cluster_by_list(self) -> &'a [r::Expr] {
-        match self {
-            TableCreation::Schema(c) => &c.cluster_by_list,
-            TableCreation::Query(c) => &c.cluster_by_list,
-            TableCreation::Load(c) => &c.cluster_by_list,
-        }
-    }
-
-    fn option_list_site(self) -> ListSite<'a> {
-        match self {
-            TableCreation::Schema(_) | TableCreation::Query(_) => ListSite::Table,
-            TableCreation::Load(_) => ListSite::LoadDataTable,
-        }
-    }
-
-    fn clone_or_copy_source(self) -> Option<&'a r::TableScan> {
-        let TableCreation::Schema(stmt) = self else {
-            return None;
+        let (declares_schema, table, partition_by_list, cluster_by_list) = match stmt {
+            r::Statement::CreateTable(create) => (
+                true,
+                Some(&create.base),
+                &create.partition_by_list,
+                &create.cluster_by_list,
+            ),
+            r::Statement::CreateTableAsSelect(create) => (
+                false,
+                Some(&create.base),
+                &create.partition_by_list,
+                &create.cluster_by_list,
+            ),
+            r::Statement::LoadData(load) => (
+                true,
+                Some(&load.base),
+                &load.partition_by_list,
+                &load.cluster_by_list,
+            ),
+            r::Statement::CreateMaterializedView(view) => {
+                (false, None, &view.partition_by_list, &view.cluster_by_list)
+            }
+            _ => return None,
         };
-        let scan = stmt.clone_from.as_deref().or(stmt.copy_from.as_deref())?;
-        match scan {
-            r::Scan::Table(scan) => Some(scan),
-            r::Scan::Filter(filter) => match &*filter.input {
-                r::Scan::Table(scan) => Some(scan),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum PartitionedCreation<'a> {
-    Table(TableCreation<'a>),
-    MaterializedView(&'a r::CreateMaterializedViewStmt),
-}
-
-impl<'a> PartitionedCreation<'a> {
-    fn of(stmt: &'a r::Statement) -> Option<Self> {
-        if let r::Statement::CreateMaterializedView(view) = stmt {
-            return Some(PartitionedCreation::MaterializedView(view));
-        }
-        TableCreation::of(stmt).map(PartitionedCreation::Table)
-    }
-
-    fn partition_by_list(self) -> &'a [r::Expr] {
-        match self {
-            PartitionedCreation::Table(table) => table.partition_by_list(),
-            PartitionedCreation::MaterializedView(view) => &view.partition_by_list,
-        }
-    }
-
-    fn cluster_by_list(self) -> &'a [r::Expr] {
-        match self {
-            PartitionedCreation::Table(table) => table.cluster_by_list(),
-            PartitionedCreation::MaterializedView(view) => &view.cluster_by_list,
-        }
+        Some(Created {
+            declares_schema,
+            table,
+            partition_by_list,
+            cluster_by_list,
+        })
     }
 
     fn pseudo_column_list(self) -> &'a [r::ResolvedColumn] {
-        match self {
-            PartitionedCreation::Table(table) => &table.base().pseudo_column_list,
-            PartitionedCreation::MaterializedView(_) => &[],
-        }
+        self.table.map_or(&[], |table| &table.pseudo_column_list)
     }
 }
 
-enum ListSite<'a> {
-    Table,
-    AlterTable,
-    LoadDataTable,
-    SnapshotTable,
-    ExternalTable,
-    View,
-    MaterializedView,
-    AlterMaterializedView,
-    Schema,
-    AlterSchema,
-    Namespace(crate::bigquery::namespace::Namespace),
-    Function(&'a str),
-    TableFunction,
-    Field(&'a str),
-    LoadDataField(&'a str),
-    ExternalTableField(&'a str),
-    AlterColumn,
-}
-
-impl ListSite<'_> {
-    fn describe(&self) -> Cow<'static, str> {
-        Cow::Borrowed(match self {
-            ListSite::Table | ListSite::AlterTable | ListSite::LoadDataTable | ListSite::View => {
-                "table OPTIONS"
-            }
-            ListSite::SnapshotTable => "snapshot table OPTIONS",
-            ListSite::ExternalTable => "external table OPTIONS",
-            ListSite::MaterializedView | ListSite::AlterMaterializedView => {
-                "materialized view OPTIONS"
-            }
-            ListSite::Schema | ListSite::AlterSchema => "schema OPTIONS",
-            ListSite::Namespace(namespace) => {
-                return Cow::Owned(format!("{} OPTIONS", namespace.option_list_noun()));
-            }
-            ListSite::Function(_) => "function OPTIONS",
-            ListSite::TableFunction => "table valued function OPTIONS",
-            ListSite::Field(path)
-            | ListSite::LoadDataField(path)
-            | ListSite::ExternalTableField(path) => {
-                return Cow::Owned(crate::bigquery::option_setting::options_for_field(path));
-            }
-            ListSite::AlterColumn => "ALTER COLUMN options",
-        })
-    }
-
-    fn option_target(&self) -> Option<OptionTarget> {
-        Some(match self {
-            ListSite::Table => OptionTarget::Table,
-            ListSite::AlterTable => OptionTarget::AlterTableSetOptions,
-            ListSite::LoadDataTable => OptionTarget::LoadDataTable,
-            ListSite::SnapshotTable => OptionTarget::SnapshotTable,
-            ListSite::ExternalTable => OptionTarget::ExternalTable,
-            ListSite::View => OptionTarget::View,
-            ListSite::MaterializedView => OptionTarget::MaterializedView,
-            ListSite::AlterMaterializedView => OptionTarget::AlterMaterializedView,
-            ListSite::Schema | ListSite::AlterSchema => OptionTarget::Schema,
-            ListSite::Namespace(namespace) => namespace.option_target(),
-            ListSite::Function(_) => OptionTarget::Function,
-            ListSite::TableFunction => OptionTarget::TableFunction,
-            ListSite::Field(_)
-            | ListSite::LoadDataField(_)
-            | ListSite::ExternalTableField(_)
-            | ListSite::AlterColumn => return None,
-        })
-    }
+fn created_table(stmt: &r::Statement) -> Option<&r::CreateTableBase> {
+    Created::of(stmt)?.table
 }
 
 fn bare_echoed_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<'_, str> {
@@ -585,104 +469,8 @@ fn any_list_has_option(lists: &[&[r::ResolvedOption]], name: &str) -> bool {
     lists.iter().any(|list| has_option(list, name))
 }
 
-fn rejected_at_site(site: &ListSite, name: &str, written: &str) -> Option<OptionNameRejection> {
-    let (rejected, timing) = match site {
-        ListSite::Table | ListSite::AlterTable => (
-            REJECTED_AT_A_TABLE.contains(&name),
-            OptionNameRejectionTiming::BeforeValue,
-        ),
-        ListSite::LoadDataTable => (
-            REJECTED_AT_A_TABLE.contains(&name) || names_a_from_files_option(name),
-            OptionNameRejectionTiming::BeforeValue,
-        ),
-        ListSite::View => (
-            name == "use_longest_match",
-            OptionNameRejectionTiming::Deferred,
-        ),
-        ListSite::Field(_) | ListSite::LoadDataField(_) if name == "asynchronous" => {
-            return Some(OptionNameRejection {
-                message: "asynchronous option is only supported for generated columns.".to_string(),
-                timing: OptionNameRejectionTiming::AfterValue,
-            });
-        }
-        ListSite::Field(_) => (
-            REJECTED_AT_A_COLUMN.contains(&name),
-            OptionNameRejectionTiming::BeforeValue,
-        ),
-        ListSite::LoadDataField(_) => (
-            REJECTED_AT_A_COLUMN.contains(&name) || names_a_from_files_option(name),
-            OptionNameRejectionTiming::BeforeValue,
-        ),
-        // The resolver admits the external table's own option names here, and BigQuery
-        // rejects every one of them but `description` on a column.
-        ListSite::ExternalTableField(_) => (
-            name != "description",
-            OptionNameRejectionTiming::BeforeValue,
-        ),
-        ListSite::Schema
-        | ListSite::SnapshotTable
-        | ListSite::ExternalTable
-        | ListSite::MaterializedView
-        | ListSite::AlterMaterializedView
-        | ListSite::Namespace(_) => (
-            name == "use_longest_match",
-            OptionNameRejectionTiming::BeforeValue,
-        ),
-        ListSite::AlterSchema
-        | ListSite::Function(_)
-        | ListSite::TableFunction
-        | ListSite::AlterColumn => (false, OptionNameRejectionTiming::BeforeValue),
-    };
-    rejected.then(|| OptionNameRejection {
-        message: format!("Unsupported option '{written}' in {}", site.describe()),
-        timing,
-    })
-}
-
-fn names_a_from_files_option(name: &str) -> bool {
-    crate::bigquery::ddl_option::lookup(OptionTarget::LoadDataFromFiles, name).is_some()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OptionNameRejectionTiming {
-    BeforeValue,
-    AfterValue,
-    Deferred,
-}
-
-struct OptionNameRejection {
-    message: String,
-    timing: OptionNameRejectionTiming,
-}
-
-const REJECTED_AT_A_TABLE: [&str; 2] = ["asynchronous", "use_longest_match"];
-
-const REJECTED_AT_A_COLUMN: [&str; 15] = [
-    "default_rounding_mode",
-    "enable_change_history",
-    "enable_fine_grained_mutations",
-    "expiration_timestamp",
-    "file_format",
-    "friendly_name",
-    "kms_key_name",
-    "labels",
-    "max_staleness",
-    "partition_expiration_days",
-    "require_partition_filter",
-    "storage_uri",
-    "table_format",
-    "tags",
-    "use_longest_match",
-];
-
-fn has_a_foreign_key_without_primary_key(base: &r::CreateTableBase) -> bool {
-    base.foreign_key_list.iter().any(references_no_primary_key)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::bigquery::ddl_option::{OptionTarget, lookup};
     use crate::catalog::SimpleCatalog;
 
     #[test]
@@ -732,42 +520,6 @@ mod tests {
                 "Collation 'binary' is unsupported.",
                 "`{sql}` answered {error:?}",
             );
-        }
-    }
-
-    #[test]
-    fn every_rejected_name_is_one_the_resolver_admits_at_that_site() {
-        for (site, names) in [
-            (OptionTarget::Table, &REJECTED_AT_A_TABLE[..]),
-            (OptionTarget::AlterTableSetOptions, &REJECTED_AT_A_TABLE[..]),
-            (OptionTarget::LoadDataTable, &REJECTED_AT_A_TABLE[..]),
-            (OptionTarget::View, &["use_longest_match"][..]),
-            (OptionTarget::MaterializedView, &["use_longest_match"][..]),
-            (
-                OptionTarget::AlterMaterializedView,
-                &["use_longest_match"][..],
-            ),
-            (
-                OptionTarget::Schema,
-                &[
-                    "use_longest_match",
-                    "failover_reservation",
-                    "primary_replica",
-                    "replica_kms_key",
-                ][..],
-            ),
-            (OptionTarget::Column, &REJECTED_AT_A_COLUMN[..]),
-            (OptionTarget::Column, &["asynchronous"][..]),
-            (OptionTarget::LoadDataColumn, &REJECTED_AT_A_COLUMN[..]),
-            (OptionTarget::LoadDataColumn, &["asynchronous"][..]),
-        ] {
-            for name in names {
-                assert!(
-                    lookup(site, name).is_some(),
-                    "`{name}` is rejected at {site:?} by post_resolver but the resolver \
-                     never admits it there",
-                );
-            }
         }
     }
 }

@@ -3,59 +3,45 @@ use super::collation::{
 };
 use super::column_default::added_column_default;
 use super::fields::first_rejected_field;
-use super::option_constant_expression::{
-    OptionValueChecker, ordered_option_values, rounding_mode_value,
-};
+use super::option_values::{OptionValueChecker, OptionsClause, check_options, rounding_mode_value};
 use super::*;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::OptionList;
 
 pub(super) fn first_rejected_column(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    if let r::Statement::CreateExternalTable(create) = stmt {
-        let mut walk = ColumnWalk {
-            values,
-            field_site: |path| ListSite::ExternalTableField(path),
-        };
-        return walk.annotated_columns(&create.base.column_definition_list);
-    }
-    let table = TableCreation::of(stmt);
     let mut walk = ColumnWalk {
         values,
-        field_site: match table {
-            Some(TableCreation::Load(_)) => |path| ListSite::LoadDataField(path),
-            Some(TableCreation::Schema(_) | TableCreation::Query(_)) | None => {
-                |path| ListSite::Field(path)
-            }
+        target: match stmt {
+            r::Statement::CreateExternalTable(_) => OptionTarget::ExternalTableColumn,
+            r::Statement::LoadData(_) => OptionTarget::LoadDataColumn,
+            _ => OptionTarget::Column,
         },
     };
-    if let Some(table) = table {
-        walk.created_columns(stmt, table)?;
+    match stmt {
+        r::Statement::CreateExternalTable(create) => {
+            walk.annotated_columns(&create.base.column_definition_list)
+        }
+        r::Statement::CreateView(view) => walk.annotated_columns(&view.base.column_definition_list),
+        r::Statement::AlterObject(alter) => walk.altered_columns(alter),
+        _ => match created_table(stmt) {
+            Some(table) => walk.created_columns(stmt, table),
+            None => Ok(()),
+        },
     }
-    if let r::Statement::AlterObject(alter) = stmt {
-        walk.altered_columns(alter)?;
-    }
-    if let r::Statement::CreateView(view) = stmt {
-        walk.annotated_columns(&view.base.column_definition_list)?;
-    }
-    Ok(())
 }
 
 struct ColumnWalk<'w, 'c> {
     values: &'w mut OptionValueChecker<'c>,
-    field_site: for<'p> fn(&'p str) -> ListSite<'p>,
-}
-
-fn rejected(message: Option<String>) -> Result<()> {
-    message.map_or(Ok(()), reject)
+    target: OptionTarget,
 }
 
 impl ColumnWalk<'_, '_> {
-    fn created_columns(&mut self, stmt: &r::Statement, table: TableCreation<'_>) -> Result<()> {
-        let base = table.base();
-        if !matches!(table, TableCreation::Load(_)) {
-            rejected(
+    fn created_columns(&mut self, stmt: &r::Statement, base: &r::CreateTableBase) -> Result<()> {
+        if self.target != OptionTarget::LoadDataColumn {
+            reject_if(
                 base.collation_name
                     .unsupported_name()
                     .map(unsupported_collation),
@@ -66,7 +52,7 @@ impl ColumnWalk<'_, '_> {
             if let Some(annotations) = &column.annotations {
                 self.annotated_field(&column.name, &column.ty, annotations)?;
             }
-            rejected(
+            reject_if(
                 written_spec_reaching_the_column(&column.column.collation, &written)
                     .map(unsupported_collation),
             )?;
@@ -102,8 +88,8 @@ impl ColumnWalk<'_, '_> {
         if let Some(annotations) = &column.annotations {
             self.annotated_field(&column.name, &column.ty, annotations)?;
         }
-        rejected(first_rejected_field(&column.name, &column.ty))?;
-        rejected(
+        reject_if(first_rejected_field(&column.name, &column.ty))?;
+        reject_if(
             column
                 .annotations
                 .as_ref()
@@ -115,7 +101,7 @@ impl ColumnWalk<'_, '_> {
                     )
                 }),
         )?;
-        rejected(added_column_default(column))
+        reject_if(added_column_default(column))
     }
 
     fn annotated_field(
@@ -124,11 +110,11 @@ impl ColumnWalk<'_, '_> {
         ty: &Type,
         annotations: &r::ColumnAnnotations,
     ) -> Result<()> {
-        rejected(not_null_on_an_array(path, ty, annotations))?;
-        rejected(max_type_parameter(path, annotations))?;
-        rejected(options_on_an_array_element(path, ty, annotations))?;
+        reject_if(not_null_on_an_array(path, ty, annotations))?;
+        reject_if(max_type_parameter(path, annotations))?;
+        reject_if(options_on_an_array_element(path, ty, annotations))?;
         let deferred = self.field_options(path, &annotations.option_list)?;
-        rejected(unsupported_column_collation(annotations))?;
+        reject_if(unsupported_column_collation(annotations))?;
         if let Some(error) = deferred {
             return Err(error);
         }
@@ -143,25 +129,25 @@ impl ColumnWalk<'_, '_> {
         path: &str,
         options: &[r::ResolvedOption],
     ) -> Result<Option<Error>> {
-        let site = (self.field_site)(path);
+        if options.is_empty() {
+            return Ok(None);
+        }
+        let list = OptionsClause::of_field(self.target, path);
         let mut deferred = None;
-        ordered_option_values(options, &site, |option| {
-            let value = self.values.value(option, &site)?;
+        check_options(options, &list, |option| {
+            let value = self.values.value(option, &list)?;
             if option.name.eq_ignore_case("rounding_mode")
                 && let Some(value) = &value
             {
                 rounding_mode_value(value, "rounding_mode", OptionList::Field(path))?;
             }
-            let folded = crate::ascii::lower(&option.name);
-            if let Some(rejection) = rejected_at_site(&site, folded.as_str(), &option.name)
-                && deferred.is_none()
-            {
-                debug_assert_eq!(rejection.timing, OptionNameRejectionTiming::AfterValue);
+            if option.name.eq_ignore_case("asynchronous") {
                 deferred = match value.as_deref() {
                     Some(r::Value::Null) => None,
-                    Some(r::Value::Bool(true)) => {
-                        Some(Error::product_restriction(None, rejection.message))
-                    }
+                    Some(r::Value::Bool(true)) => Some(Error::product_restriction(
+                        None,
+                        "asynchronous option is only supported for generated columns.",
+                    )),
                     _ => Some(Error::unsupported(format!(
                         "a column's `{}` option set to anything but TRUE or NULL",
                         option.name

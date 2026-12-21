@@ -5,8 +5,9 @@
 //! that validation is not modeled, so a statement with a bad URI and a rejected schema reports
 //! the schema.
 
-use super::option_constant_expression::OptionValueChecker;
+use super::option_values::OptionValueChecker;
 use super::*;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{OptionList, invalid_option_value};
 
 /// The `format` values BigQuery accepts, matched without case.
@@ -105,7 +106,7 @@ fn is_unset(
     let Some(option) = named_option(options, name) else {
         return Ok(true);
     };
-    let value = values.value(option, &ListSite::ExternalTable)?;
+    let value = values.value(option, &OptionTarget::ExternalTable.into())?;
     Ok(value.as_deref().is_some_and(|value| {
         matches!(value, r::Value::Null)
             || matches!(value, r::Value::Array(elements) if elements.is_empty())
@@ -124,7 +125,7 @@ pub(super) fn declared_schema(
     let columns = &create.base.column_definition_list;
     if !columns.is_empty()
         && let Some(option) = named_option(&create.base.option_list, "format")
-        && let Some(value) = values.value(option, &ListSite::ExternalTable)?
+        && let Some(value) = values.value(option, &OptionTarget::ExternalTable.into())?
         && let r::Value::String(written) = &*value
         && let Some(format) = canonical_format(written)
         && SELF_DESCRIBING_FORMATS.contains(&format)

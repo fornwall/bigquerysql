@@ -2,11 +2,11 @@ use super::*;
 use crate::types::CollationName;
 
 pub(super) fn cluster_by_unsupported_shapes(stmt: &r::Statement) -> Result<()> {
-    let Some(created) = PartitionedCreation::of(stmt) else {
+    let Some(created) = Created::of(stmt) else {
         return Ok(());
     };
     let pseudo = created.pseudo_column_list();
-    for entry in created.cluster_by_list() {
+    for entry in created.cluster_by_list {
         let Some(column) = column_entry(entry) else {
             return reject("Entries in the CLUSTER BY clause must be column names");
         };
@@ -32,26 +32,23 @@ pub(super) fn cluster_by_unsupported_shapes(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn cluster_by_field_count(stmt: &r::Statement) -> Result<()> {
-    crate::bigquery::table_schema::too_many_clustering_columns(cluster_by_columns(stmt).count())
-        .map_or(Ok(()), reject)
+    reject_if(crate::bigquery::table_schema::too_many_clustering_columns(
+        cluster_by_columns(stmt).count(),
+    ))
 }
 
 /// A column clustered twice by a query-defined table, which its query job rejects
 /// before any other clustering rule.
-pub(super) fn a_query_clustering_repeat(stmt: &r::Statement) -> Result<()> {
+pub(super) fn repeated_column_of_a_query(stmt: &r::Statement) -> Result<()> {
     if !matches!(
-        PartitionedCreation::of(stmt),
-        Some(PartitionedCreation::Table(
-            TableCreation::Query(_) | TableCreation::Load(_)
-        ))
+        stmt,
+        r::Statement::CreateTableAsSelect(_) | r::Statement::LoadData(_)
     ) {
         return Ok(());
     }
-    for (index, column) in cluster_by_columns(stmt).enumerate() {
-        if cluster_by_columns(stmt)
-            .take(index)
-            .any(|seen| seen.name == column.name)
-        {
+    let mut seen = std::collections::HashSet::new();
+    for column in cluster_by_columns(stmt) {
+        if !seen.insert(&column.name) {
             return reject(format!(
                 "Same column cannot be used multiple times as clustering column: '{}'",
                 column.name
@@ -63,36 +60,31 @@ pub(super) fn a_query_clustering_repeat(stmt: &r::Statement) -> Result<()> {
 
 /// A column clustered twice by a table whose schema is declared, or by a
 /// materialized view, which BigQuery rejects after the field count.
-pub(super) fn a_schema_clustering_repeat(stmt: &r::Statement) -> Result<()> {
+pub(super) fn repeated_column_of_a_schema(stmt: &r::Statement) -> Result<()> {
     if !matches!(
-        PartitionedCreation::of(stmt),
-        Some(
-            PartitionedCreation::Table(TableCreation::Schema(_))
-                | PartitionedCreation::MaterializedView(_)
-        )
+        stmt,
+        r::Statement::CreateTable(_) | r::Statement::CreateMaterializedView(_)
     ) {
         return Ok(());
     }
     let names: Vec<String> = cluster_by_columns(stmt)
         .map(|column| column.name.to_string())
         .collect();
-    crate::bigquery::table_schema::repeated_clustering_field(&names).map_or(Ok(()), reject)
+    reject_if(crate::bigquery::table_schema::repeated_clustering_field(
+        &names,
+    ))
 }
 
 pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {
-    if matches!(
-        PartitionedCreation::of(stmt),
-        Some(PartitionedCreation::Table(TableCreation::Load(_)))
-    ) {
-        return Ok(());
-    }
-    if cluster_by_columns(stmt).count() > crate::bigquery::table_schema::CLUSTERING_FIELD_LIMIT {
+    if matches!(stmt, r::Statement::LoadData(_))
+        || cluster_by_columns(stmt).count() > crate::bigquery::table_schema::CLUSTERING_FIELD_LIMIT
+    {
         return Ok(());
     }
     for column in cluster_by_columns(stmt) {
-        if let Some(spelling) = unclusterable(&column.ty) {
+        if let Some(ty) = unclusterable(&column.ty) {
             return reject(format!(
-                "Field {} has type {spelling}, which is not supported for clustering.",
+                "Field {} has type {ty}, which is not supported for clustering.",
                 column.name
             ));
         }
@@ -101,7 +93,7 @@ pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn cluster_by_collation(stmt: &r::Statement) -> Result<()> {
-    let table_default = TableCreation::of(stmt).map(|table| &table.base().collation_name);
+    let table_default = created_table(stmt).map(|table| &table.collation_name);
     let Some(definitions) = declared_columns(stmt) else {
         return Ok(());
     };
@@ -158,7 +150,7 @@ fn annotations_have_collation(annotations: &r::ColumnAnnotations) -> bool {
 }
 
 fn cluster_by_list(stmt: &r::Statement) -> &[r::Expr] {
-    PartitionedCreation::of(stmt).map_or(&[], PartitionedCreation::cluster_by_list)
+    Created::of(stmt).map_or(&[], |created| created.cluster_by_list)
 }
 
 fn cluster_by_columns(stmt: &r::Statement) -> impl Iterator<Item = &r::ResolvedColumn> {

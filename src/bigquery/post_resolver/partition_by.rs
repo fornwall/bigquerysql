@@ -20,10 +20,10 @@ const QUERY_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be \
     GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
 
 pub(super) fn partition_by_shape(stmt: &r::Statement) -> Result<()> {
-    let Some(created) = PartitionedCreation::of(stmt) else {
+    let Some(created) = Created::of(stmt) else {
         return Ok(());
     };
-    let entries = created.partition_by_list();
+    let entries = created.partition_by_list;
     if entries.is_empty() {
         return Ok(());
     }
@@ -36,28 +36,18 @@ pub(super) fn partition_by_shape(stmt: &r::Statement) -> Result<()> {
     if partition_expr_allowed(created, &entries[0]) {
         return Ok(());
     }
-    reject(match created {
-        PartitionedCreation::Table(TableCreation::Schema(_) | TableCreation::Load(_)) => {
-            SCHEMA_PARTITION_BY_MESSAGE
-        }
-        PartitionedCreation::Table(TableCreation::Query(_))
-        | PartitionedCreation::MaterializedView(_) => QUERY_PARTITION_BY_MESSAGE,
+    reject(if created.declares_schema {
+        SCHEMA_PARTITION_BY_MESSAGE
+    } else {
+        QUERY_PARTITION_BY_MESSAGE
     })
 }
 
-fn admits_a_partition_pseudo_column(table: PartitionedCreation<'_>) -> bool {
-    matches!(
-        table,
-        PartitionedCreation::Table(TableCreation::Schema(_) | TableCreation::Load(_))
-    )
-}
-
-fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> bool {
+fn partition_expr_allowed(table: Created<'_>, expr: &r::Expr) -> bool {
     if let Some(column) = column_entry(expr) {
         return column.ty == Type::Date
             && (is_regular_ddl_column(table, column)
-                || admits_a_partition_pseudo_column(table)
-                    && is_ddl_pseudo(table, column, "_partitiondate"));
+                || table.declares_schema && is_ddl_pseudo(table, column, "_partitiondate"));
     }
     let r::Expr::FunctionCall { function, args, .. } = expr else {
         return false;
@@ -67,8 +57,7 @@ fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> boo
             column_entry(arg).is_some_and(|column| {
                 is_regular_ddl_column(table, column)
                     && matches!(column.ty, Type::Timestamp | Type::Datetime)
-                    || admits_a_partition_pseudo_column(table)
-                        && is_ddl_pseudo(table, column, "_partitiontime")
+                    || table.declares_schema && is_ddl_pseudo(table, column, "_partitiontime")
             })
         }
         (
@@ -88,8 +77,7 @@ fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> boo
             }
             (is_regular_ddl_column(table, column)
                 && matches!(column.ty, Type::Datetime | Type::Timestamp)
-                || admits_a_partition_pseudo_column(table)
-                    && is_ddl_pseudo(table, column, "_partitiontime"))
+                || table.declares_schema && is_ddl_pseudo(table, column, "_partitiontime"))
                 && date_part_is(
                     part,
                     &[
@@ -139,23 +127,19 @@ fn is_foldable_bound(expr: &r::Expr) -> bool {
         })
 }
 
-fn direct_regular_column_of_type(
-    table: PartitionedCreation<'_>,
-    expr: &r::Expr,
-    ty: &Type,
-) -> bool {
+fn direct_regular_column_of_type(table: Created<'_>, expr: &r::Expr, ty: &Type) -> bool {
     column_entry(expr)
         .is_some_and(|column| column.ty == *ty && is_regular_ddl_column(table, column))
 }
 
-fn is_regular_ddl_column(table: PartitionedCreation<'_>, column: &r::ResolvedColumn) -> bool {
+fn is_regular_ddl_column(table: Created<'_>, column: &r::ResolvedColumn) -> bool {
     !table
         .pseudo_column_list()
         .iter()
         .any(|pseudo| pseudo.id == column.id)
 }
 
-fn is_ddl_pseudo(table: PartitionedCreation<'_>, column: &r::ResolvedColumn, name: &str) -> bool {
+fn is_ddl_pseudo(table: Created<'_>, column: &r::ResolvedColumn, name: &str) -> bool {
     table
         .pseudo_column_list()
         .iter()
@@ -179,26 +163,42 @@ fn is_a_partition_option(lowercase_name: &str) -> bool {
     )
 }
 
-fn creates_a_partitioned_table(table: TableCreation<'_>) -> bool {
-    !table.partition_by_list().is_empty()
-        || table
-            .base()
-            .like_table
-            .as_ref()
-            .is_some_and(|like| like.table.is_partitioned())
+/// The table a statement creates as a clone or copy.
+fn clone_or_copy_source(stmt: &r::Statement) -> Option<&r::TableScan> {
+    let r::Statement::CreateTable(create) = stmt else {
+        return None;
+    };
+    let mut scan = create
+        .clone_from
+        .as_deref()
+        .or(create.copy_from.as_deref())?;
+    if let r::Scan::Filter(filter) = scan {
+        scan = &filter.input;
+    }
+    match scan {
+        r::Scan::Table(scan) => Some(scan),
+        _ => None,
+    }
 }
 
 pub(super) fn partition_only_table_options(stmt: &r::Statement) -> Result<()> {
-    let Some(table) = TableCreation::of(stmt) else {
+    let Some(Created {
+        table: Some(table),
+        partition_by_list,
+        ..
+    }) = Created::of(stmt)
+    else {
         return Ok(());
     };
-    if table.clone_or_copy_source().is_some() {
+    let is_partitioned = !partition_by_list.is_empty()
+        || table
+            .like_table
+            .as_ref()
+            .is_some_and(|like| like.table.is_partitioned());
+    if is_partitioned || clone_or_copy_source(stmt).is_some() {
         return Ok(());
     }
-    if creates_a_partitioned_table(table) {
-        return Ok(());
-    }
-    for option in &table.base().option_list {
+    for option in &table.option_list {
         let name = option.name.to_lower();
         if is_a_partition_option(&name) && !option.value.is_null_literal() {
             return reject(format!(
@@ -211,16 +211,14 @@ pub(super) fn partition_only_table_options(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn clone_or_copy_partition_options(stmt: &r::Statement) -> Result<()> {
-    let Some(table) = TableCreation::of(stmt) else {
-        return Ok(());
-    };
-    let Some(source) = table.clone_or_copy_source() else {
+    let (Some(source), r::Statement::CreateTable(create)) = (clone_or_copy_source(stmt), stmt)
+    else {
         return Ok(());
     };
     if source.table.is_partitioned() {
         return Ok(());
     }
-    for option in &table.base().option_list {
+    for option in &create.base.option_list {
         let name = option.name.to_lower();
         if is_a_partition_option(&name) {
             return reject(format!(

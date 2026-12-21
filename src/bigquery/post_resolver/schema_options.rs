@@ -1,5 +1,6 @@
-use super::option_constant_expression::literal_of;
+use super::option_values::{OptionValueChecker, literal_of};
 use super::*;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{
     OptionList, invalid_option_value, names_a_storage_billing_model,
 };
@@ -8,14 +9,14 @@ const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
 const TIME_TRAVEL_HOURS: std::ops::RangeInclusive<i64> = 48..=168;
 const TIME_TRAVEL_HOURS_STEP: i64 = 24;
-const OPTIONS_CREATE_SCHEMA_REJECTS: [&str; 3] =
+const UNSUPPORTED_CREATE_OPTIONS: [&str; 3] =
     ["primary_replica", "replica_kms_key", "failover_reservation"];
 const EXPIRATIONS: [&str; 2] = [
     "default_table_expiration_days",
     "default_partition_expiration_days",
 ];
 
-pub(super) fn rejected_setting(option: &r::ResolvedOption) -> Result<()> {
+pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
     let names_a_value: fn(&str) -> bool = match crate::ascii::lower(&option.name).as_str() {
         "default_rounding_mode" => {
             |written| crate::column_schema::RoundingMode::from_name(written).is_some()
@@ -35,8 +36,8 @@ pub(super) fn rejected_setting(option: &r::ResolvedOption) -> Result<()> {
     }
 }
 
-pub(super) fn rejected_create_schema_option(options: &[r::ResolvedOption]) -> Result<()> {
-    match OPTIONS_CREATE_SCHEMA_REJECTS
+pub(super) fn unsupported_create_schema_option(options: &[r::ResolvedOption]) -> Result<()> {
+    match UNSUPPORTED_CREATE_OPTIONS
         .iter()
         .find(|name| has_option(options, name))
     {
@@ -47,25 +48,21 @@ pub(super) fn rejected_create_schema_option(options: &[r::ResolvedOption]) -> Re
 
 pub(super) fn schema_expirations_are_positive(
     stmt: &mut r::Statement,
-    values: &mut option_constant_expression::OptionValueChecker<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let (site, lists): (_, Vec<_>) = match stmt {
-        r::Statement::CreateSchema(schema) => (ListSite::Schema, vec![&mut schema.option_list]),
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => (
-            ListSite::AlterSchema,
-            alter
-                .alter_action_list
-                .iter_mut()
-                .filter_map(|action| match action {
-                    r::AlterAction::SetOptions { option_list } => Some(option_list),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        _ => return Ok(()),
+    let options = match stmt {
+        r::Statement::CreateSchema(schema) => Some(&mut schema.option_list),
+        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => alter
+            .alter_action_list
+            .iter_mut()
+            .find_map(|action| match action {
+                r::AlterAction::SetOptions { option_list } => Some(option_list),
+                _ => None,
+            }),
+        _ => None,
     };
     let mut unevaluated_option = None;
-    for option in lists.into_iter().flatten() {
+    for option in options.into_iter().flatten() {
         if !EXPIRATIONS
             .iter()
             .any(|name| option.name.eq_ignore_case(name))
@@ -75,7 +72,7 @@ pub(super) fn schema_expirations_are_positive(
         if option.name.eq_ignore_case(EXPIRATIONS[0])
             && literal_of(&option.value).is_none()
             && let Some(value) = values
-                .value(option, &site)?
+                .value(option, &OptionTarget::Schema.into())?
                 .map(std::borrow::Cow::into_owned)
         {
             option.set_evaluated_value(value);
@@ -98,27 +95,36 @@ pub(super) fn schema_expirations_are_positive(
 /// schema's after them; both before the time travel window.
 pub(super) fn schema_table_expiration_labels_then_time_travel(
     stmt: &r::Statement,
-    values: &mut option_constant_expression::OptionValueChecker<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let Some((site, options)) = schema_options(stmt) else {
+    let options = match stmt {
+        r::Statement::CreateSchema(schema) => Some(&schema.option_list[..]),
+        // `alter_object_set_options_order` allows one SET OPTIONS action at most.
+        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => {
+            alter.alter_action_list.iter().find_map(set_options_list)
+        }
+        _ => None,
+    };
+    let Some(options) = options else {
         return Ok(());
     };
-    let labels = |values: &mut option_constant_expression::OptionValueChecker<'_>| {
-        super::labels::label_values(options.iter().copied(), &site, values)
+    let creates = matches!(stmt, r::Statement::CreateSchema(_));
+    let labels = |values: &mut OptionValueChecker<'_>| {
+        super::labels::label_values(options, OptionTarget::Schema, values)
     };
-    if matches!(site, ListSite::AlterSchema) {
+    if !creates {
         labels(values)?;
     }
-    if let Some(days) = option_named(&options, EXPIRATIONS[0])
+    if let Some(days) = named_option(options, EXPIRATIONS[0])
         && let Some(r::Value::Float64(days)) = literal_of(&days.value)
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
         return reject("Table expiration is less than 3600000ms");
     }
-    if matches!(site, ListSite::Schema) {
+    if creates {
         labels(values)?;
     }
-    let Some(hours) = option_named(&options, "max_time_travel_hours") else {
+    let Some(hours) = named_option(options, "max_time_travel_hours") else {
         return Ok(());
     };
     match literal_of(&hours.value) {
@@ -144,32 +150,4 @@ fn unevaluated(name: &str) -> Error {
         "a computed `{name}` in schema OPTIONS, whose value decides a rejection this analysis \
          cannot evaluate"
     ))
-}
-
-fn schema_options(stmt: &r::Statement) -> Option<(ListSite<'static>, Vec<&r::ResolvedOption>)> {
-    match stmt {
-        r::Statement::CreateSchema(schema) => {
-            Some((ListSite::Schema, schema.option_list.iter().collect()))
-        }
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => Some((
-            ListSite::AlterSchema,
-            alter
-                .alter_action_list
-                .iter()
-                .filter_map(set_options_list)
-                .flatten()
-                .collect(),
-        )),
-        _ => None,
-    }
-}
-
-fn option_named<'a>(
-    options: &[&'a r::ResolvedOption],
-    name: &str,
-) -> Option<&'a r::ResolvedOption> {
-    options
-        .iter()
-        .find(|option| option.name.eq_ignore_case(name))
-        .copied()
 }

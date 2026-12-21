@@ -56,16 +56,13 @@ enum Key<'a> {
 }
 
 fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
-    let mut keys: Vec<Key<'_>> = match (TableCreation::of(stmt), stmt) {
-        (Some(table), _) => {
-            let base = table.base();
-            let foreign = base.foreign_key_list.iter().map(Key::Foreign);
-            base.primary_key
-                .iter()
-                .map(Key::Primary)
-                .chain(foreign)
-                .collect()
-        }
+    let mut keys: Vec<Key<'_>> = match (created_table(stmt), stmt) {
+        (Some(table), _) => table
+            .primary_key
+            .iter()
+            .map(Key::Primary)
+            .chain(table.foreign_key_list.iter().map(Key::Foreign))
+            .collect(),
         (None, r::Statement::AlterObject(alter)) => added_constraints(alter).collect(),
         (None, _) => Vec::new(),
     };
@@ -92,26 +89,6 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>
             }),
             _ => None,
         })
-}
-
-pub(super) fn view_option_list(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateView(view) = stmt else {
-        return Ok(());
-    };
-    let mut seen = crate::ascii::NameSet::default();
-    for option in &view.base.option_list {
-        if !seen.insert(&option.name) {
-            return reject(crate::bigquery::option_setting::specified_more_than_once(
-                &option.name,
-                &ListSite::View.describe(),
-            ));
-        }
-        let folded = crate::ascii::lower(&option.name);
-        if let Some(rejection) = rejected_at_site(&ListSite::View, folded.as_str(), &option.name) {
-            return reject(rejection.message);
-        }
-    }
-    Ok(())
 }
 
 fn foreign_key_referential(key: &r::ForeignKey) -> Result<()> {
