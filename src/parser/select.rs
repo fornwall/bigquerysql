@@ -1,75 +1,63 @@
 use super::Parser;
-use super::expr::ExprEntry;
-use super::group_by::GroupByAllSupport;
+use super::expr::ExprContext;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{Keyword, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::alias::alias_after_as;
 use crate::parser::list::list_span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectionList {
+    /// Of `SELECT`, where `*` is an item.
     Select,
+    /// Of `|> EXTEND` or `|> WINDOW`.
     Pipe,
+    /// Of `|> AGGREGATE`, whose items take an order.
     PipeWithOrder,
-}
-
-impl SelectionList {
-    fn takes_star(self) -> bool {
-        matches!(self, SelectionList::Select)
-    }
-
-    fn takes_order(self) -> bool {
-        matches!(self, SelectionList::PipeWithOrder)
-    }
 }
 
 pub(super) fn aliased_select_column(expr: Expr, as_span: Span, name: Identifier) -> SelectColumn {
     SelectColumn::Expr {
         span: expr.span_with_parentheses().to(name.span),
-        alias: Some(alias_after_as(as_span, name)),
+        alias: Some(Alias::after_as(as_span, name)),
         expr,
         order: None,
     }
 }
 
 impl Parser<'_> {
-    fn parse_keyword_expr_clause<T>(
-        &mut self,
-        word: Keyword,
-        build: fn(Expr, Span) -> T,
-    ) -> Result<T> {
-        let start = self.expect(word)?;
+    pub(super) fn parse_where_clause(&mut self) -> Result<WhereClause> {
+        let start = self.expect(kw::WHERE)?;
         let expr = self.parse_expr(0)?;
         let span = start.to(expr.span_with_parentheses());
-        Ok(build(expr, span))
+        Ok(WhereClause { expr, span })
     }
 
-    pub(super) fn parse_where_clause(&mut self) -> Result<WhereClause> {
-        self.parse_keyword_expr_clause(kw::WHERE, |expr, span| WhereClause { expr, span })
+    pub(super) fn parse_having_clause(&mut self) -> Result<Having> {
+        let start = self.expect(kw::HAVING)?;
+        let expr = self.parse_expr(0)?;
+        let span = start.to(expr.span_with_parentheses());
+        Ok(Having { expr, span })
+    }
+
+    fn parse_qualify_clause(&mut self) -> Result<Qualify> {
+        let start = self.expect(kw::QUALIFY)?;
+        let expr = self.parse_expr(0)?;
+        let span = start.to(expr.span_with_parentheses());
+        Ok(Qualify { expr, span })
     }
 
     pub(super) fn parse_select(&mut self) -> Result<Box<Select>> {
         let mut select = self.parse_select_clause()?;
-        select.from = self.parse_at_keyword(kw::FROM, Self::parse_from_clause)?;
-        self.parse_select_tail(&mut select)?;
-        Ok(select)
-    }
-
-    fn parse_select_tail(&mut self, select: &mut Select) -> Result<()> {
-        select.where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
-        select.group_by = self.parse_at_keyword(kw::GROUP, |p| {
-            p.parse_group_by_clause(GroupByAllSupport::Allowed)
-        })?;
-        select.having = self.parse_at_keyword(kw::HAVING, Self::parse_having_clause)?;
-        select.qualify = self.parse_at_keyword(kw::QUALIFY, Self::parse_qualify_clause)?;
-        select.window_clause =
-            self.parse_at_keyword(kw::WINDOW, |p| p.parse_window_clause_of(false))?;
-
+        select.from = self.parse_at(kw::FROM, Self::parse_from_clause)?;
+        select.where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
+        select.group_by = self.parse_at(kw::GROUP, Self::parse_group_by_or_all_clause)?;
+        select.having = self.parse_at(kw::HAVING, Self::parse_having_clause)?;
+        select.qualify = self.parse_at(kw::QUALIFY, Self::parse_qualify_clause)?;
+        select.window_clause = self.parse_at(kw::WINDOW, |p| p.parse_window_clause(false))?;
         select.span = select.span.to(self.prev_span());
-        Ok(())
+        Ok(select)
     }
 
     pub(super) fn parse_select_clause(&mut self) -> Result<Box<Select>> {
@@ -77,22 +65,12 @@ impl Parser<'_> {
         if !self.eat(kw::SELECT) {
             return Err(self.unexpected());
         }
-
-        let mut select = empty_select(start);
+        let mut select = Box::new(Select::over_list(Vec::new(), start, start));
         select.hint = self.parse_optional_hint()?;
-
         select.with_modifier =
             self.parse_if(self.at_with_outside_expression(), Self::parse_with_modifier)?;
-
-        select.distinct = if self.eat(kw::DISTINCT) {
-            true
-        } else {
-            self.eat(kw::ALL);
-            false
-        };
-
-        select.select_as = self.parse_at_keyword(kw::AS, Self::parse_select_as)?;
-
+        select.distinct = self.eat_choice(&[(kw::DISTINCT, true), (kw::ALL, false)]) == Some(true);
+        select.select_as = self.parse_at(kw::AS, Self::parse_select_as)?;
         if self.at(kw::FROM) {
             return Err(self.error(self.span(), "SELECT list must not be empty"));
         }
@@ -104,49 +82,31 @@ impl Parser<'_> {
     pub(super) fn parse_with_modifier(&mut self) -> Result<WithModifier> {
         let start = self.expect(kw::WITH)?;
         let kind = self.parse_identifier()?;
-        let options = if self.at(kw::OPTIONS) && self.at_nth(1, TokenKind::LParen) {
-            self.bump();
-            Some(self.parse_options_list()?)
-        } else {
-            None
-        };
-        let span = start.to(kind.span).to_end_of(&options);
+        let has_options = self.at_pair(kw::OPTIONS, TokenKind::LParen);
+        let options = self.parse_if(has_options, Self::parse_optional_options_list)?;
         Ok(WithModifier {
             kind,
-            options,
-            span,
+            options: options.flatten(),
+            span: start.to(self.prev_span()),
         })
     }
 
     fn parse_select_as(&mut self) -> Result<SelectAs> {
         let start = self.expect(kw::AS)?;
-
-        if let Some(end) = self.eat_span(kw::STRUCT) {
-            return Ok(SelectAs {
-                mode: SelectAsMode::Struct,
-                span: start.to(end),
-            });
-        }
-
-        let first_unquoted = matches!(self.kind(), TokenKind::Identifier { quoted: false, .. });
-        let path = self.parse_path_expression()?;
-        let is_value =
-            first_unquoted && path.names.len() == 1 && path.names[0].name.eq_ignore_case("value");
-        let span = start.to(path.span);
-        let mode = if is_value {
-            SelectAsMode::Value
+        let is_quoted = matches!(self.kind(), TokenKind::Identifier { quoted: true, .. });
+        let mode = if self.eat(kw::STRUCT) {
+            SelectAsMode::Struct
         } else {
-            SelectAsMode::TypeName(path)
+            let path = self.parse_path_expression()?;
+            match path.names.as_slice() {
+                [name] if !is_quoted && name.name.eq_ignore_case("value") => SelectAsMode::Value,
+                _ => SelectAsMode::TypeName(path),
+            }
         };
-        Ok(SelectAs { mode, span })
-    }
-
-    pub(super) fn parse_having_clause(&mut self) -> Result<Having> {
-        self.parse_keyword_expr_clause(kw::HAVING, |expr, span| Having { expr, span })
-    }
-
-    fn parse_qualify_clause(&mut self) -> Result<Qualify> {
-        self.parse_keyword_expr_clause(kw::QUALIFY, |expr, span| Qualify { expr, span })
+        Ok(SelectAs {
+            mode,
+            span: start.to(self.prev_span()),
+        })
     }
 
     pub(super) fn parse_select_list(&mut self) -> Result<(Vec<SelectColumn>, Span)> {
@@ -161,58 +121,44 @@ impl Parser<'_> {
             |p| p.parse_select_column(kind),
             |p| p.at_select_column_start(kind),
         )?;
-        let span = list_span(&columns, SelectColumn::span).to_opt(trailing_comma);
+        let span = list_span(&columns).to_opt(trailing_comma);
         Ok((columns, span))
     }
 
     pub(super) fn at_select_column_start(&self, kind: SelectionList) -> bool {
-        (kind.takes_star() && self.at(TokenKind::Star)) || self.at_expression_start()
+        (kind == SelectionList::Select && self.at(TokenKind::Star)) || self.at_expression_start()
     }
 
     fn parse_select_column(&mut self, kind: SelectionList) -> Result<SelectColumn> {
-        if kind.takes_star() && self.at(TokenKind::Star) {
-            let star_span = self.bump();
-            if self.at_star_modifier() {
-                let modifiers = self.parse_star_modifiers()?;
-                let span = star_span.to(modifiers.span);
-                return Ok(SelectColumn::StarWithModifiers { modifiers, span });
-            }
-            return Ok(SelectColumn::Star { span: star_span });
+        let start = self.span();
+        if kind == SelectionList::Select && self.eat(TokenKind::Star) {
+            let modifiers = self.parse_if(self.at_star_modifier(), Self::parse_star_modifiers)?;
+            let span = start.to(self.prev_span());
+            return Ok(match modifiers {
+                Some(modifiers) => SelectColumn::StarWithModifiers { modifiers, span },
+                None => SelectColumn::Star { span },
+            });
         }
-        let expr = self.parse_expr_entering(ExprEntry::DotStarAllowed, 0)?;
-        self.parse_select_column_tail(kind, expr)
-    }
-
-    fn parse_select_column_tail(
-        &mut self,
-        kind: SelectionList,
-        expr: Expr,
-    ) -> Result<SelectColumn> {
-        if self.at_dot_star() {
-            self.bump();
-            let star = self.bump();
-            let star_end = expr.span_with_parentheses().to(star);
-            if self.at_star_modifier() {
-                let modifiers = self.parse_star_modifiers()?;
-                return Ok(SelectColumn::DotStarWithModifiers {
-                    span: star_end.to(modifiers.span),
+        let expr = self.parse_expr_in(ExprContext::DotStarAllowed, 0)?;
+        if self.eat_pair(TokenKind::Dot, TokenKind::Star).is_some() {
+            let modifiers = self.parse_if(self.at_star_modifier(), Self::parse_star_modifiers)?;
+            let span = expr.span_with_parentheses().to(self.prev_span());
+            return Ok(match modifiers {
+                Some(modifiers) => SelectColumn::DotStarWithModifiers {
                     expr,
                     modifiers,
-                });
-            }
-            return Ok(SelectColumn::DotStar {
-                expr,
-                span: star_end,
+                    span,
+                },
+                None => SelectColumn::DotStar { expr, span },
             });
         }
         if matches!(self.kind(), TokenKind::AttachedAlias(_)) {
             return Err(self.error(self.span(), "Missing whitespace between literal and alias"));
         }
         let alias = self.parse_optional_alias()?;
-        let order = if kind.takes_order() {
-            self.parse_grouping_item_order(false)?
-        } else {
-            None
+        let order = match kind {
+            SelectionList::PipeWithOrder => self.parse_grouping_item_order(false)?,
+            SelectionList::Select | SelectionList::Pipe => None,
         };
         Ok(SelectColumn::Expr {
             span: expr
@@ -225,56 +171,41 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn at_dot_star(&self) -> bool {
-        self.at(TokenKind::Dot) && self.at_nth(1, TokenKind::Star)
-    }
-
     fn at_star_modifier(&self) -> bool {
-        (self.at(kw::EXCEPT) && self.at_nth(1, TokenKind::LParen)) || self.at(kw::REPLACE)
+        self.at_pair(kw::EXCEPT, TokenKind::LParen) || self.at(kw::REPLACE)
     }
 
     fn parse_star_modifiers(&mut self) -> Result<StarModifiers> {
         let start = self.span();
-        let except = self.parse_at_keyword(kw::EXCEPT, Self::parse_star_except_list)?;
-
-        let replace_items = if self.eat(kw::REPLACE) {
-            self.comma_list_in_parens(Self::parse_star_replace_item)?.0
-        } else {
-            Vec::new()
-        };
-
-        let end = self.prev_span();
         Ok(StarModifiers {
-            except,
-            replace_items,
-            span: start.to(end),
-        })
-    }
-
-    fn parse_star_except_list(&mut self) -> Result<StarExceptList> {
-        let start = self.expect(kw::EXCEPT)?;
-        let lparen = self.expect(TokenKind::LParen)?;
-        let columns = self.comma_separated(Self::parse_identifier_or_unpack)?;
-        let close = self.expect(TokenKind::RParen)?;
-        Ok(StarExceptList {
-            columns,
-            list_span: lparen.to(close),
-            span: start.to(close),
+            except: self.parse_at(kw::EXCEPT, |p| {
+                let start = p.bump();
+                let (columns, list_span) =
+                    p.parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))?;
+                Ok(StarExceptList {
+                    columns,
+                    list_span,
+                    span: start.to(list_span),
+                })
+            })?,
+            replace_items: self
+                .parse_after(kw::REPLACE, |p| {
+                    p.comma_list_in_parens(Self::parse_star_replace_item)
+                })?
+                .map_or_default(|(items, _)| items),
+            span: start.to(self.prev_span()),
         })
     }
 
     fn parse_star_replace_item(&mut self) -> Result<StarReplaceItem> {
-        let expr = self.parse_expr(0)?;
-        self.expect(kw::AS)?;
-        let name = self.parse_identifier()?;
+        let start = self.span();
         Ok(StarReplaceItem {
-            span: expr.span_with_parentheses().to(name.span),
-            expr,
-            name,
+            expr: self.parse_expr(0)?,
+            name: {
+                self.expect(kw::AS)?;
+                self.parse_identifier()?
+            },
+            span: start.to(self.prev_span()),
         })
     }
-}
-
-fn empty_select(span: Span) -> Box<Select> {
-    Box::new(Select::over_list(Vec::new(), span, span))
 }

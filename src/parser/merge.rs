@@ -16,19 +16,14 @@ impl Parser<'_> {
             return Err(self.unexpected());
         }
         let source = self.parse_merge_source()?;
-
         self.expect(kw::ON)?;
-        let on = self.parse_expr(0)?;
-        let when_clauses = self.parse_merge_when_clause_list()?;
-
-        let span = start.to(when_clauses.span);
         Ok(MergeStatement {
             target,
             alias,
             source,
-            on,
-            when_clauses,
-            span,
+            on: self.parse_expr(0)?,
+            when_clauses: self.parse_merge_when_clause_list()?,
+            span: start.to(self.prev_span()),
         }
         .into())
     }
@@ -48,22 +43,20 @@ impl Parser<'_> {
         while self.at(kw::WHEN) {
             clauses.push(self.parse_merge_when_clause()?);
         }
-        let span = list_span(&clauses, |c| c.span);
+        let span = list_span(&clauses);
         Ok(MergeWhenClauseList { clauses, span })
     }
 
     fn parse_merge_when_clause(&mut self) -> Result<MergeWhenClause> {
         let start = self.expect(kw::WHEN)?;
-        let match_type = self.parse_merge_match_type()?;
-        let condition = self.parse_after_keyword(kw::AND, |p| p.parse_expr(0))?;
-
-        self.expect(kw::THEN)?;
-        let action = self.parse_merge_action()?;
         Ok(MergeWhenClause {
-            match_type,
-            condition,
-            span: start.to(action.span),
-            action,
+            match_type: self.parse_merge_match_type()?,
+            condition: self.parse_after(kw::AND, |p| p.parse_expr(0))?,
+            action: {
+                self.expect(kw::THEN)?;
+                self.parse_merge_action()?
+            },
+            span: start.to(self.prev_span()),
         })
     }
 
@@ -72,22 +65,22 @@ impl Parser<'_> {
             return Ok(MergeMatchType::Matched);
         }
         if !self.eat(kw::NOT) {
-            return Err(self.expected_one_of(&["MATCHED", "NOT"]));
+            return Err(self.expected([kw::MATCHED, kw::NOT]));
         }
         self.expect(kw::MATCHED)?;
-        if !self.eat(kw::BY) || self.eat(kw::TARGET) {
-            Ok(MergeMatchType::NotMatchedByTarget)
-        } else if self.eat(kw::SOURCE) {
-            Ok(MergeMatchType::NotMatchedBySource)
-        } else {
-            Err(self.expected_one_of(&["SOURCE", "TARGET"]))
+        if !self.eat(kw::BY) {
+            return Ok(MergeMatchType::NotMatchedByTarget);
         }
+        self.expect_choice(&[
+            (kw::SOURCE, MergeMatchType::NotMatchedBySource),
+            (kw::TARGET, MergeMatchType::NotMatchedByTarget),
+        ])
     }
 
     fn parse_merge_action(&mut self) -> Result<MergeAction> {
         let start = self.span();
         let kind = if self.eat(kw::INSERT) {
-            let columns = self.parse_if(self.at(TokenKind::LParen), Self::parse_column_list)?;
+            let columns = self.parse_at(TokenKind::LParen, Self::parse_column_list)?;
             MergeActionKind::Insert {
                 columns,
                 row: self.parse_merge_insert_row()?,
@@ -98,7 +91,7 @@ impl Parser<'_> {
         } else if self.eat(kw::DELETE) {
             MergeActionKind::Delete
         } else {
-            return Err(self.expected_one_of(&["DELETE", "INSERT", "UPDATE"]));
+            return Err(self.expected([kw::DELETE, kw::INSERT, kw::UPDATE]));
         };
         Ok(MergeAction {
             kind,
@@ -114,7 +107,7 @@ impl Parser<'_> {
             });
         }
         if !self.eat(kw::VALUES) {
-            return Err(self.expected_one_of(&["ROW", "VALUES"]));
+            return Err(self.expected([kw::ROW, kw::VALUES]));
         }
         self.parse_insert_values_row()
     }

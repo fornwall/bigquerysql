@@ -1,36 +1,17 @@
-use crate::ast::{
-    EdgeOrientation, GraphEdgePattern, GraphElementPatternFiller, GraphLabelFilter,
-    GraphNodePattern, GraphPropertyNameAndValue, GraphPropertySpecification, Hint, Identifier,
-};
+use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{Keyword, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::ListCloser;
-
-struct Adjacency {
-    left: Span,
-    right_start: usize,
-    left_image: &'static str,
-    right_image: &'static str,
-}
-
-const PATH_RESERVED: &[Keyword] = &[
-    kw::ACYCLIC,
-    kw::PATH,
-    kw::PATHS,
-    kw::SIMPLE,
-    kw::TRAIL,
-    kw::WALK,
-];
 
 impl Parser<'_> {
+    /// Parses a node pattern from after its `(` at `lparen` and the `hint` after that.
     pub(super) fn parse_graph_node_pattern(
         &mut self,
         lparen: Span,
         hint: Option<Hint>,
     ) -> Result<GraphNodePattern> {
-        let filler = self.parse_graph_element_pattern_filler(lparen, hint)?;
+        let filler = self.parse_graph_element_pattern_filler(hint)?;
         let rparen = self.expect(TokenKind::RParen)?;
         Ok(GraphNodePattern {
             filler,
@@ -39,127 +20,79 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_graph_edge_pattern(&mut self) -> Result<GraphEdgePattern> {
-        if self.at(TokenKind::Arrow) {
-            return Ok(GraphEdgePattern {
-                lhs_hint: None,
-                rhs_hint: None,
-                filler: None,
-                orientation: EdgeOrientation::Right,
-                span: self.bump(),
-            });
-        }
-        let mut pairs: [Option<Adjacency>; 3] = [None, None, None];
-        let left = if self.at(TokenKind::Lt) {
-            let lt = self.bump();
-            pairs[0] = Some(self.adjacency(lt, "<", "-"));
-            Some(lt)
-        } else {
-            None
-        };
-        let minus = self.expect(TokenKind::Minus)?;
-        let start = left.unwrap_or(minus);
-        if !self.at(TokenKind::LBracket) {
-            self.check_adjacency(&pairs)?;
-            return Ok(GraphEdgePattern {
-                lhs_hint: None,
-                rhs_hint: None,
-                filler: None,
-                orientation: if left.is_some() {
-                    EdgeOrientation::Left
+        let start = self.span();
+        let mut filler = None;
+        // The first two tokens with whitespace between them, an error reported last.
+        let mut gap = None;
+        let mut points_right = self.eat(TokenKind::Arrow);
+        let points_left = !points_right && self.eat(TokenKind::Lt);
+        if !points_right {
+            if points_left {
+                gap = self.gap_before_cursor();
+            }
+            self.expect(TokenKind::Minus)?;
+            if self.at(TokenKind::LBracket) {
+                gap = gap.or_else(|| self.gap_before_cursor());
+                self.bump();
+                let hint = self.parse_optional_hint()?;
+                filler = Some(self.parse_graph_element_pattern_filler(hint)?);
+                self.expect(TokenKind::RBracket)?;
+                gap = gap.or_else(|| self.gap_before_cursor());
+                points_right = !points_left && self.at(TokenKind::Arrow);
+                if points_left {
+                    self.expect(TokenKind::Minus)?;
                 } else {
-                    EdgeOrientation::Any
-                },
-                span: start.to(minus),
-            });
+                    self.expect([TokenKind::Minus, TokenKind::Arrow])?;
+                }
+            }
         }
-        pairs[1] = Some(self.adjacency(minus, "-", "["));
-        let lbracket = self.bump();
-        let hint = self.parse_optional_hint()?;
-        let filler = self.parse_graph_element_pattern_filler(lbracket, hint)?;
-        let rbracket = self.expect(TokenKind::RBracket)?;
-        let (orientation, end) = match (left.is_some(), self.kind()) {
-            (true, TokenKind::Minus) => {
-                pairs[2] = Some(self.adjacency(rbracket, "]", "-"));
-                (EdgeOrientation::Left, self.bump())
-            }
-            (true, _) => return Err(self.expected_one_of(&["-"])),
-            (false, TokenKind::Minus) => {
-                pairs[2] = Some(self.adjacency(rbracket, "]", "-"));
-                (EdgeOrientation::Any, self.bump())
-            }
-            (false, TokenKind::Arrow) => {
-                pairs[2] = Some(self.adjacency(rbracket, "]", "->"));
-                (EdgeOrientation::Right, self.bump())
-            }
-            (false, _) => {
-                return Err(self.expected_one_of(&["-", "->"]));
-            }
-        };
-        self.check_adjacency(&pairs)?;
+        if let Some((left, right)) = gap {
+            return Err(self.error(
+                left,
+                format!(
+                    "Unexpected whitespace between \"{}\" and \"{}\"",
+                    self.text(left),
+                    self.text(right)
+                ),
+            ));
+        }
         Ok(GraphEdgePattern {
             lhs_hint: None,
             rhs_hint: None,
-            filler: Some(filler),
-            orientation,
-            span: start.to(end),
+            filler,
+            orientation: if points_left {
+                EdgeOrientation::Left
+            } else if points_right {
+                EdgeOrientation::Right
+            } else {
+                EdgeOrientation::Any
+            },
+            span: start.to(self.prev_span()),
         })
     }
 
-    fn adjacency(
-        &self,
-        left: Span,
-        left_image: &'static str,
-        right_image: &'static str,
-    ) -> Adjacency {
-        Adjacency {
-            left,
-            right_start: self.span().start,
-            left_image,
-            right_image,
-        }
-    }
-
-    fn check_adjacency(&self, pairs: &[Option<Adjacency>]) -> Result<()> {
-        for pair in pairs.iter().flatten() {
-            if pair.right_start != pair.left.end {
-                return Err(self.error(
-                    pair.left,
-                    format!(
-                        "Unexpected whitespace between \"{}\" and \"{}\"",
-                        pair.left_image, pair.right_image
-                    ),
-                ));
-            }
-        }
-        Ok(())
+    /// The previous token and the one at the cursor, if they are not adjacent.
+    fn gap_before_cursor(&self) -> Option<(Span, Span)> {
+        let (left, right) = (self.prev_span(), self.span());
+        (left.end != right.start).then_some((left, right))
     }
 
     fn parse_graph_element_pattern_filler(
         &mut self,
-        opener: Span,
         hint: Option<Hint>,
     ) -> Result<GraphElementPatternFiller> {
-        let (name, label, properties) = self.parse_graph_element_filler_prefix()?;
-        let where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
-        let cost_start = self.span();
-        let cost = self.parse_after_keyword(kw::COST, |p| p.parse_expr(0))?;
-        if let Some(w) = where_clause.as_ref()
+        let start = hint.as_ref().map_or_else(|| self.span(), |hint| hint.span);
+        let (name, label, properties) = self.parse_graph_element_name_label_and_properties()?;
+        let where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
+        let cost = self.parse_after(kw::COST, |p| p.parse_expr(0))?;
+        if let Some(where_clause) = &where_clause
             && properties.is_some()
         {
             return Err(self.error_unprefixed(
-                w.span,
+                where_clause.span,
                 "WHERE clause cannot be used together with property specification",
             ));
         }
-        let start = hint
-            .as_ref()
-            .map(|h| h.span)
-            .or_else(|| name.as_ref().map(|n| n.span))
-            .or_else(|| label.as_ref().map(|l| l.span))
-            .or_else(|| properties.as_ref().map(|p| p.span))
-            .or_else(|| where_clause.as_ref().map(|w| w.span))
-            .or_else(|| cost.as_ref().map(|_| cost_start));
-        let span = self.filler_span(start, opener);
         Ok(GraphElementPatternFiller {
             name,
             label,
@@ -167,11 +100,11 @@ impl Parser<'_> {
             where_clause: where_clause.map(Box::new),
             hint: hint.map(Box::new),
             cost: cost.map(Box::new),
-            span,
+            span: self.span_since(start),
         })
     }
 
-    pub(super) fn parse_graph_element_filler_prefix(
+    pub(super) fn parse_graph_element_name_label_and_properties(
         &mut self,
     ) -> Result<(
         Option<Identifier>,
@@ -179,29 +112,33 @@ impl Parser<'_> {
         Option<GraphPropertySpecification>,
     )> {
         let name = self.parse_if(self.at_graph_identifier(), Self::parse_identifier)?;
-        let label = self.parse_if(
-            self.at(kw::IS) || self.at(TokenKind::Colon),
-            Self::parse_graph_label_filter,
-        )?;
-        let properties = self.parse_if(
-            self.at(TokenKind::LBrace),
-            Self::parse_graph_property_specification,
-        )?;
-        Ok((name, label, properties))
+        let has_label = self.at(kw::IS) || self.at(TokenKind::Colon);
+        Ok((
+            name,
+            self.parse_if(has_label, Self::parse_graph_label_filter)?,
+            self.parse_at(TokenKind::LBrace, Self::parse_graph_property_specification)?,
+        ))
     }
 
-    pub(super) fn filler_span(&self, start: Option<Span>, opener: Span) -> Span {
-        match start {
-            Some(start) => start.to(self.prev_span()),
-            None => Span {
-                start: opener.end,
-                end: opener.end,
-            },
+    /// The span of the tokens consumed since the cursor was at `start`, empty if there are none.
+    pub(super) fn span_since(&self, start: Span) -> Span {
+        if start.start < self.prev_span().end {
+            start.to(self.prev_span())
+        } else {
+            self.empty_span_after_prev()
         }
     }
 
     pub(super) fn at_graph_identifier(&self) -> bool {
-        self.at_identifier() && !PATH_RESERVED.iter().any(|&word| self.at(word))
+        self.at_identifier()
+            && !self.at([
+                kw::ACYCLIC,
+                kw::PATH,
+                kw::PATHS,
+                kw::SIMPLE,
+                kw::TRAIL,
+                kw::WALK,
+            ])
     }
 
     pub(super) fn parse_graph_property_specification(
@@ -209,19 +146,20 @@ impl Parser<'_> {
     ) -> Result<GraphPropertySpecification> {
         let start = self.expect(TokenKind::LBrace)?;
         let properties = self.comma_separated(|p| {
-            let name = p.parse_identifier()?;
-            p.expect(TokenKind::Colon)?;
-            let value = p.parse_expr(0)?;
+            let start = p.span();
             Ok(GraphPropertyNameAndValue {
-                span: name.span.to(value.span_with_parentheses()),
-                name,
-                value,
+                name: p.parse_identifier()?,
+                value: {
+                    p.expect(TokenKind::Colon)?;
+                    p.parse_expr(0)?
+                },
+                span: start.to(p.prev_span()),
             })
         })?;
-        let rbrace = self.expect_list_close(ListCloser::Brace)?;
+        let end = self.expect_list_close(TokenKind::RBrace)?;
         Ok(GraphPropertySpecification {
             properties,
-            span: start.to(rbrace),
+            span: start.to(end),
         })
     }
 }

@@ -1,37 +1,21 @@
 use super::Parser;
+use super::list::list_span;
 use super::lookahead::ParenLookback;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::parser::script::HeadLookback;
 
-const BLOCK_BODY_ENDS: &[Keyword] = &[kw::EXCEPTION, kw::END];
-
-const IF_BODY_ENDS: &[Keyword] = &[kw::ELSEIF, kw::ELSE, kw::END];
-
-const CASE_BODY_ENDS: &[Keyword] = &[kw::WHEN, kw::ELSE, kw::END];
-
-const END_ONLY: &[Keyword] = &[kw::END];
-
-const UNTIL_ONLY: &[Keyword] = &[kw::UNTIL];
-
-const BLOCK_BODY_END_WORDS: &[Keyword] = &[
-    kw::EXCEPTION,
-    kw::END,
-    kw::ELSEIF,
-    kw::ELSE,
-    kw::WHEN,
-    kw::UNTIL,
-];
-
 impl Parser<'_> {
     pub(super) fn at_block_end(&self) -> bool {
-        BLOCK_BODY_END_WORDS.iter().any(|&kw| self.at(kw))
-    }
-
-    fn expect_end(&mut self, construct: Keyword) -> Result<Span> {
-        self.expect(kw::END)?;
-        self.expect(construct)
+        self.at([
+            kw::EXCEPTION,
+            kw::END,
+            kw::ELSEIF,
+            kw::ELSE,
+            kw::WHEN,
+            kw::UNTIL,
+        ])
     }
 
     pub(super) fn parse_begin_end_block(
@@ -40,209 +24,173 @@ impl Parser<'_> {
         label: Option<Label>,
         head: HeadLookback,
     ) -> Result<Statement> {
-        let statements = self.parse_statement_list(BLOCK_BODY_ENDS, head)?;
-        let handlers = self.parse_exception_handler()?;
-        if handlers.is_none() && !self.at(kw::END) {
-            return Err(self.expected_one_of(&["END", "EXCEPTION"]));
+        let statements = self.parse_statement_list(&[kw::EXCEPTION, kw::END], head)?;
+        if !self.at([kw::END, kw::EXCEPTION]) {
+            return Err(self.expected([kw::END, kw::EXCEPTION]));
         }
-        let end = self.expect(kw::END)?;
-        let span = start.to(end);
+        let handlers = self.parse_at(kw::EXCEPTION, Self::parse_exception_handler)?;
+        self.expect(kw::END)?;
         Ok(BeginEndBlock {
             label,
             statements,
             handlers,
-            span,
+            span: start.to(self.prev_span()),
         }
         .into())
     }
 
-    pub(super) fn parse_labelled_begin_end_block(&mut self, label: Label) -> Result<Statement> {
-        let start = label.span;
-        self.expect(kw::BEGIN)?;
-        self.parse_begin_end_block(start, Some(label), HeadLookback::Known)
-    }
-
-    fn parse_exception_handler(&mut self) -> Result<Option<ExceptionHandlerList>> {
-        if !self.at(kw::EXCEPTION) {
-            return Ok(None);
-        }
+    fn parse_exception_handler(&mut self) -> Result<ExceptionHandlerList> {
         let start = self.bump();
-        let when = self.expect(kw::WHEN)?;
-        self.expect(kw::ERROR)?;
-        self.expect(kw::THEN)?;
-        let statements = self.parse_statement_list(END_ONLY, HeadLookback::Known)?;
-        let span = start.to(statements.span);
-        Ok(Some(ExceptionHandlerList {
+        let when = self.span();
+        self.expect_all(&[kw::WHEN, kw::ERROR, kw::THEN])?;
+        let statements = self.parse_statement_list(&[kw::END], HeadLookback::Known)?;
+        Ok(ExceptionHandlerList {
+            span: start.to(statements.span),
             handler: ExceptionHandler {
                 span: when.to(statements.span),
                 statements,
             },
-            span,
-        }))
+        })
+    }
+
+    /// Parses `condition THEN statements`, up to one of `ends`.
+    fn parse_condition_and_statements(
+        &mut self,
+        ends: &[Keyword],
+    ) -> Result<(Expr, StatementList)> {
+        let condition = self.parse_expr(0)?;
+        self.expect(kw::THEN)?;
+        let statements = self.parse_statement_list(ends, HeadLookback::Known)?;
+        Ok((condition, statements))
     }
 
     pub(super) fn parse_if_statement(&mut self) -> Result<Statement> {
+        const ENDS: &[Keyword] = &[kw::ELSEIF, kw::ELSE, kw::END];
         let start = self.bump();
-        let condition = self.parse_expr(0)?;
-        self.expect(kw::THEN)?;
-        let then_list = self.parse_statement_list(IF_BODY_ENDS, HeadLookback::Known)?;
-
+        let (condition, then_list) = self.parse_condition_and_statements(ENDS)?;
         let mut clauses = Vec::new();
-        while self.at(kw::ELSEIF) {
-            let clause_start = self.bump();
-            let condition = self.parse_expr(0)?;
-            self.expect(kw::THEN)?;
-            let statements = self.parse_statement_list(IF_BODY_ENDS, HeadLookback::Known)?;
+        while let Some(start) = self.eat_span(kw::ELSEIF) {
+            let (condition, statements) = self.parse_condition_and_statements(ENDS)?;
             clauses.push(ElseifClause {
-                span: clause_start.to(statements.span),
+                span: start.to(statements.span),
                 condition,
                 statements,
             });
         }
         let elseif_clauses = (!clauses.is_empty()).then(|| ElseifClauseList {
-            span: super::list::list_span(&clauses, |c| c.span),
+            span: list_span(&clauses),
             clauses,
         });
-
         let else_list = self.parse_else_clause()?;
-        let end = self.expect_end(kw::IF)?;
-
-        let span = start.to(end);
+        self.expect_all(&[kw::END, kw::IF])?;
         Ok(IfStatement {
             condition,
             then_list,
             elseif_clauses,
             else_list,
-            span,
+            span: start.to(self.prev_span()),
         }
         .into())
     }
 
     pub(super) fn parse_case_statement(&mut self) -> Result<Statement> {
+        const ENDS: &[Keyword] = &[kw::WHEN, kw::ELSE, kw::END];
         let start = self.bump();
-        let expr = if self.at(kw::WHEN) {
-            None
-        } else {
-            Some(self.parse_expr(0)?)
-        };
-
+        let expr = self.parse_if(!self.at(kw::WHEN), |p| p.parse_expr(0))?;
         let mut clauses = Vec::new();
-        loop {
-            let clause_start = self.expect(kw::WHEN)?;
-            let condition = self.parse_expr(0)?;
-            self.expect(kw::THEN)?;
-            let statements = self.parse_statement_list(CASE_BODY_ENDS, HeadLookback::Known)?;
+        while clauses.is_empty() || self.at(kw::WHEN) {
+            let start = self.expect(kw::WHEN)?;
+            let (condition, statements) = self.parse_condition_and_statements(ENDS)?;
             clauses.push(WhenThenClause {
-                span: clause_start.to(statements.span),
+                span: start.to(statements.span),
                 condition,
                 statements,
             });
-            if !self.at(kw::WHEN) {
-                break;
-            }
         }
-        let when_then = WhenThenClauseList {
-            span: super::list::list_span(&clauses, |c| c.span),
-            clauses,
-        };
-
+        if !self.at([kw::ELSE, kw::END]) {
+            return Err(self.expected([kw::ELSE, kw::END, kw::WHEN]));
+        }
         let else_list = self.parse_else_clause()?;
-        if else_list.is_none() && !self.at(kw::END) {
-            return Err(self.expected_one_of(&["ELSE", "END", "WHEN"]));
-        }
-        let end = self.expect_end(kw::CASE)?;
-
-        let span = start.to(end);
+        self.expect_all(&[kw::END, kw::CASE])?;
         Ok(CaseStatement {
             expr,
-            when_then,
+            when_then: WhenThenClauseList {
+                span: list_span(&clauses),
+                clauses,
+            },
             else_list,
-            span,
+            span: start.to(self.prev_span()),
         }
         .into())
     }
 
     fn parse_else_clause(&mut self) -> Result<Option<StatementList>> {
-        if !self.at(kw::ELSE) {
-            return Ok(None);
-        }
-        self.bump();
-        self.parse_statement_list(END_ONLY, HeadLookback::Known)
-            .map(Some)
+        self.parse_after(kw::ELSE, |p| {
+            p.parse_statement_list(&[kw::END], HeadLookback::Known)
+        })
+    }
+
+    /// Parses the statements of a loop after `DO`, `LOOP` or `REPEAT`, and the `END` or
+    /// `UNTIL` after them.
+    fn parse_loop_body(&mut self, end: Keyword) -> Result<StatementList> {
+        self.override_lookback_behind_cursor();
+        let statements = self.parse_statement_list(&[end], HeadLookback::Known)?;
+        self.expect(end)?;
+        Ok(statements)
     }
 
     pub(super) fn parse_while_statement(&mut self, label: Option<Label>) -> Result<Statement> {
         let is_while = self.at(kw::WHILE);
-        let head = self.bump();
-        let start = label.as_ref().map_or(head, |l| l.span);
-        if !is_while {
-            self.override_lookback_behind_cursor();
-        }
-
-        let condition = if is_while {
-            let condition = self.parse_expr(0)?;
-            self.expect(kw::DO)?;
-            self.override_lookback_behind_cursor();
-            Some(condition)
-        } else {
-            None
-        };
-        let statements = self.parse_statement_list(END_ONLY, HeadLookback::Known)?;
-        let end = self.expect_end(if is_while { kw::WHILE } else { kw::LOOP })?;
-
-        let span = start.to(end);
+        let start = self.bump().to_end_of(&label);
+        let condition = self.parse_if(is_while, |p| {
+            let condition = p.parse_expr(0)?;
+            p.expect(kw::DO)?;
+            Ok(condition)
+        })?;
+        let statements = self.parse_loop_body(kw::END)?;
+        self.expect(if is_while { kw::WHILE } else { kw::LOOP })?;
         Ok(WhileStatement {
             label,
             condition,
             statements,
-            span,
+            span: start.to(self.prev_span()),
         }
         .into())
     }
 
     pub(super) fn parse_repeat_statement(&mut self, label: Option<Label>) -> Result<Statement> {
-        let head = self.bump();
-        self.override_lookback_behind_cursor();
-        let start = label.as_ref().map_or(head, |l| l.span);
-        let statements = self.parse_statement_list(UNTIL_ONLY, HeadLookback::Known)?;
-
-        let until_start = self.expect(kw::UNTIL)?;
+        let start = self.bump().to_end_of(&label);
+        let statements = self.parse_loop_body(kw::UNTIL)?;
+        let until = self.prev_span();
         let condition = self.parse_expr(0)?;
-        let until = UntilClause {
-            span: until_start.to(condition.span_with_parentheses()),
-            condition,
-        };
-
-        let end = self.expect_end(kw::REPEAT)?;
-        let span = start.to(end);
+        self.expect_all(&[kw::END, kw::REPEAT])?;
         Ok(RepeatStatement {
             label,
             statements,
-            until,
-            span,
+            until: UntilClause {
+                span: until.to(condition.span_with_parentheses()),
+                condition,
+            },
+            span: start.to(self.prev_span()),
         }
         .into())
     }
 
     pub(super) fn parse_for_in_statement(&mut self, label: Option<Label>) -> Result<Statement> {
-        let head = self.bump();
-        let start = label.as_ref().map_or(head, |l| l.span);
+        let start = self.bump().to_end_of(&label);
         let variable = self.parse_identifier()?;
         self.expect(kw::IN)?;
         self.reject_plain_table_behind_parens(ParenLookback::ForcesPlain)?;
-        let (query, _rparen) = self.parse_parenthesized_query()?;
+        let (query, _) = self.parse_parenthesized_query()?;
         self.expect(kw::DO)?;
-        self.override_lookback_behind_cursor();
-        let statements = self.parse_statement_list(END_ONLY, HeadLookback::Known)?;
-        let end = self.expect_end(kw::FOR)?;
-
-        let span = start.to(end);
+        let statements = self.parse_loop_body(kw::END)?;
+        self.expect(kw::FOR)?;
         Ok(ForInStatement {
             label,
             variable,
             query,
             statements,
-            span,
+            span: start.to(self.prev_span()),
         }
         .into())
     }

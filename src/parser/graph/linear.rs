@@ -1,23 +1,11 @@
-use crate::ast::{
-    GqlInsert, GqlOperator, GqlOperatorList, GqlOrderByAndPage, GqlPage, GqlSample,
-    GqlSetOperation, SetOperationMetadata,
-};
+use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::{Keyword, kw};
 use crate::parser::Parser;
 use crate::parser::list::list_span;
 use crate::parser::query::OrderingItemKind;
 
-fn page_operator(page: GqlPage) -> GqlOperator {
-    let span = page.span;
-    GqlOperator::OrderByAndPage(Box::new(GqlOrderByAndPage {
-        order_by: None,
-        page: Some(page),
-        span,
-    }))
-}
-
-const GRAPH_LINEAR_OP_FIRST: &[Keyword] = &[
+const LINEAR_OPERATORS: &[Keyword] = &[
     kw::MATCH,
     kw::OPTIONAL,
     kw::LET,
@@ -32,8 +20,7 @@ const GRAPH_LINEAR_OP_FIRST: &[Keyword] = &[
     kw::CALL,
 ];
 
-/// The words that open an `INSERT`, `SET`, `REMOVE` or `[DETACH | NODETACH] DELETE`.
-const GRAPH_DML_FIRST: &[Keyword] = &[
+const DML_OPERATORS: &[Keyword] = &[
     kw::INSERT,
     kw::SET,
     kw::REMOVE,
@@ -42,48 +29,49 @@ const GRAPH_DML_FIRST: &[Keyword] = &[
     kw::NODETACH,
 ];
 
-const GRAPH_BLOCK_ONLY_FIRST: &[Keyword] = &[kw::RETURN];
-
 impl Parser<'_> {
-    pub(super) fn at_graph_operation_block(&self) -> bool {
-        self.graph_operation_block_first_token_at(0)
+    pub(in crate::parser) fn graph_operation_block_starts_at(&self, offset: usize) -> bool {
+        self.at_nth(offset, LINEAR_OPERATORS)
+            || self.at_nth(offset, DML_OPERATORS)
+            || self.at_nth(offset, kw::RETURN)
     }
 
     pub(super) fn require_graph_operation_block(&self) -> Result<()> {
-        if self.at_graph_operation_block() {
-            return Ok(());
+        if !self.graph_operation_block_starts_at(0) {
+            return Err(self.unexpected());
         }
-        Err(self.unexpected())
+        Ok(())
     }
 
-    pub(in crate::parser) fn graph_operation_block_first_token_at(&self, offset: usize) -> bool {
-        GRAPH_LINEAR_OP_FIRST
-            .iter()
-            .chain(GRAPH_BLOCK_ONLY_FIRST)
-            .chain(GRAPH_DML_FIRST)
-            .any(|&word| self.at_nth(offset, word))
-    }
-
+    /// Parses the operators of a graph query, of which `operators` are already parsed.
     pub(super) fn parse_graph_operation_block(
         &mut self,
-        prefix: Vec<GqlOperator>,
+        operators: Vec<GqlOperator>,
     ) -> Result<GqlOperatorList> {
-        let mut ops = vec![self.parse_graph_statement_block(prefix)?];
-        while self.at(kw::NEXT) {
-            self.bump();
-            ops.push(self.parse_graph_statement_block(Vec::new())?);
+        let mut statements = vec![self.parse_graph_statement(operators)?];
+        while self.eat(kw::NEXT) {
+            statements.push(self.parse_graph_statement(Vec::new())?);
         }
-        Ok(Self::gql_operator_list(ops))
+        Ok(gql_operator_list(statements))
     }
 
-    fn parse_graph_statement_block(&mut self, prefix: Vec<GqlOperator>) -> Result<GqlOperator> {
-        let ops = self.parse_graph_linear_operator_list(prefix)?;
-        if GRAPH_DML_FIRST.iter().any(|&word| self.at(word)) {
-            return Ok(GqlOperator::List(
-                self.parse_graph_dml_linear_operation(ops)?,
-            ));
+    fn parse_graph_statement(&mut self, operators: Vec<GqlOperator>) -> Result<GqlOperator> {
+        let mut operators = self.parse_graph_linear_operators(operators)?;
+        if self.at(DML_OPERATORS) {
+            operators.push(self.parse_graph_dml_operator()?);
+            if self.at(kw::RETURN) {
+                operators.push(self.parse_graph_return_operator()?);
+            }
+            return Ok(GqlOperator::List(gql_operator_list(operators)));
         }
-        let first = self.finish_graph_linear_query_operation(ops, true)?;
+        if !self.at(kw::RETURN) {
+            // A first linear query may continue with RETURN or a data-modifying operator, too
+            // many to list: BigQuery reports `Unexpected identifier "foo"` after `MATCH (a)`,
+            // where only a set operation's later input names RETURN.
+            return Err(self.unexpected());
+        }
+        operators.push(self.parse_graph_return_operator()?);
+        let first = gql_operator_list(operators);
         if !self.set_operation_starts_at(0) {
             return Ok(GqlOperator::List(first));
         }
@@ -91,22 +79,29 @@ impl Parser<'_> {
         let mut inputs = vec![first];
         while self.set_operation_starts_at(0) {
             metadata.push(self.parse_graph_set_operation_metadata()?);
-            let ops = self.parse_graph_linear_operator_list(Vec::new())?;
-            inputs.push(self.finish_graph_linear_query_operation(ops, false)?);
+            let mut operators = self.parse_graph_linear_operators(Vec::new())?;
+            if !self.at(kw::RETURN) {
+                return Err(if operators.is_empty() {
+                    self.unexpected()
+                } else {
+                    self.expected(kw::RETURN)
+                });
+            }
+            operators.push(self.parse_graph_return_operator()?);
+            inputs.push(gql_operator_list(operators));
         }
-        let span = list_span(&inputs, |input| input.span);
         Ok(GqlOperator::SetOperation(Box::new(GqlSetOperation {
             metadata,
+            span: list_span(&inputs),
             inputs,
-            span,
         })))
     }
 
     fn parse_graph_set_operation_metadata(&mut self) -> Result<SetOperationMetadata> {
-        let outer_mode = self.parse_set_operation_outer_mode();
-        let (op, op_span) = self.parse_query_set_operation_type()?;
+        let start = self.span();
+        let column_propagation = self.parse_set_operation_outer_mode();
+        let (op, op_span) = self.parse_set_operator()?;
         let (all_or_distinct, quantifier_span) = self.parse_all_or_distinct()?;
-        let start = outer_mode.as_ref().map_or(op_span, |m| m.span);
         Ok(SetOperationMetadata {
             op,
             op_span,
@@ -114,155 +109,76 @@ impl Parser<'_> {
             quantifier_span,
             hint: None,
             column_match: None,
-            column_propagation: outer_mode,
+            column_propagation,
             column_list: None,
             span: start.to(quantifier_span),
         })
     }
 
-    fn finish_graph_linear_query_operation(
-        &mut self,
-        mut ops: Vec<GqlOperator>,
-        may_end_in_dml: bool,
-    ) -> Result<GqlOperatorList> {
-        if !self.at(kw::RETURN) {
-            // A first linear query may continue with RETURN or a data-modifying operator, too
-            // many to list: BigQuery reports `Unexpected identifier "foo"` after `MATCH (a)`,
-            // where only a set operation's later input names RETURN.
-            return Err(if ops.is_empty() || may_end_in_dml {
-                self.unexpected()
-            } else {
-                self.expected(kw::RETURN)
-            });
-        }
-        let ret = self.parse_graph_return_operator()?;
-        ops.push(GqlOperator::Return(ret));
-        Ok(Self::gql_operator_list(ops))
-    }
-
-    fn parse_graph_dml_linear_operation(
-        &mut self,
-        mut ops: Vec<GqlOperator>,
-    ) -> Result<GqlOperatorList> {
-        let operator = if self.at(kw::INSERT) {
-            GqlOperator::Insert(Box::new(self.parse_graph_insert_operator()?))
-        } else if self.at(kw::SET) {
-            GqlOperator::Set(Box::new(self.parse_graph_set_operator()?))
-        } else if self.at(kw::REMOVE) {
-            GqlOperator::Remove(Box::new(self.parse_graph_remove_operator()?))
-        } else {
-            GqlOperator::Delete(Box::new(self.parse_graph_delete_operator()?))
-        };
-        ops.push(operator);
-        if self.at(kw::RETURN) {
-            let ret = self.parse_graph_return_operator()?;
-            ops.push(GqlOperator::Return(ret));
-        }
-        Ok(Self::gql_operator_list(ops))
-    }
-
-    fn parse_graph_insert_operator(&mut self) -> Result<GqlInsert> {
-        let start = self.bump();
-        let patterns = self.comma_separated(Self::parse_graph_insert_path_pattern)?;
-        let end = list_span(&patterns, |p| p.span);
-        Ok(GqlInsert {
-            patterns,
-            span: start.to(end),
+    fn parse_graph_dml_operator(&mut self) -> Result<GqlOperator> {
+        Ok(match self.kind().keyword() {
+            Some(kw::INSERT) => GqlOperator::Insert(Box::new(self.parse_graph_insert_operator()?)),
+            Some(kw::SET) => GqlOperator::Set(Box::new(self.parse_graph_set_operator()?)),
+            Some(kw::REMOVE) => GqlOperator::Remove(Box::new(self.parse_graph_remove_operator()?)),
+            _ => GqlOperator::Delete(Box::new(self.parse_graph_delete_operator()?)),
         })
     }
 
-    pub(super) fn parse_graph_linear_operator_list(
+    /// Parses the operators before a `RETURN` or data-modifying operator, and appends them to
+    /// `operators`.
+    pub(super) fn parse_graph_linear_operators(
         &mut self,
-        prefix: Vec<GqlOperator>,
+        mut operators: Vec<GqlOperator>,
     ) -> Result<Vec<GqlOperator>> {
-        let mut ops = prefix;
-        while self.at_graph_linear_op() {
-            ops.push(self.parse_graph_linear_op()?);
+        while self.at(LINEAR_OPERATORS) {
+            operators.push(self.parse_graph_linear_operator()?);
         }
-        Ok(ops)
+        Ok(operators)
     }
 
-    fn at_graph_linear_op(&self) -> bool {
-        GRAPH_LINEAR_OP_FIRST.iter().any(|&word| self.at(word))
-    }
-
-    fn parse_graph_linear_node<T>(
-        &mut self,
-        parse: fn(&mut Self) -> Result<T>,
-        wrap: fn(Box<T>) -> GqlOperator,
-    ) -> Result<GqlOperator> {
-        Ok(wrap(Box::new(parse(self)?)))
-    }
-
-    fn parse_optional_graph_linear_op(&mut self) -> Result<GqlOperator> {
-        let start = self.bump();
-        if self.at(kw::CALL) {
-            return self.parse_graph_call_operator_core(Some(start));
-        }
-        if !self.at(kw::MATCH) {
-            return Err(self.expected_one_of(&["CALL", "MATCH"]));
-        }
-        let mut m = self.parse_graph_match_operator()?;
-        m.optional = true;
-        m.span = start.to(m.span);
-        Ok(GqlOperator::Match(Box::new(m)))
-    }
-
-    fn parse_graph_order_operator(&mut self) -> Result<GqlOrderByAndPage> {
-        let order_by = self.parse_order_by_clause_of(false, OrderingItemKind::Graph)?;
-        let span = order_by.span;
-        Ok(GqlOrderByAndPage {
-            order_by: Some(order_by),
-            page: None,
-            span,
+    fn parse_graph_linear_operator(&mut self) -> Result<GqlOperator> {
+        let start = self.span();
+        Ok(match self.kind().keyword() {
+            Some(kw::OPTIONAL) => {
+                self.bump();
+                if self.at(kw::CALL) {
+                    return self.parse_graph_call_operator(start, true);
+                }
+                if !self.at(kw::MATCH) {
+                    return Err(self.expected([kw::CALL, kw::MATCH]));
+                }
+                let mut match_op = self.parse_graph_match_operator()?;
+                match_op.optional = true;
+                match_op.span = start.to(match_op.span);
+                GqlOperator::Match(Box::new(match_op))
+            }
+            Some(kw::MATCH) => GqlOperator::Match(Box::new(self.parse_graph_match_operator()?)),
+            Some(kw::LET) => GqlOperator::Let(Box::new(self.parse_graph_let_operator()?)),
+            Some(kw::FILTER) => GqlOperator::Filter(Box::new(self.parse_graph_filter_operator()?)),
+            Some(kw::ORDER) => GqlOperator::OrderByAndPage(Box::new(GqlOrderByAndPage {
+                order_by: Some(self.parse_order_by_clause_of(false, OrderingItemKind::Graph)?),
+                page: None,
+                span: start.to(self.prev_span()),
+            })),
+            Some(kw::OFFSET | kw::SKIP | kw::LIMIT) => {
+                GqlOperator::OrderByAndPage(Box::new(GqlOrderByAndPage {
+                    order_by: None,
+                    page: self.parse_graph_page()?,
+                    span: start.to(self.prev_span()),
+                }))
+            }
+            Some(kw::WITH) => GqlOperator::With(self.parse_graph_with_operator()?),
+            Some(kw::FOR) => GqlOperator::For(Box::new(self.parse_graph_for_operator()?)),
+            Some(kw::TABLESAMPLE) => GqlOperator::Sample(Box::new(GqlSample {
+                sample: self.parse_sample_clause(true)?,
+                span: start.to(self.prev_span()),
+            })),
+            _ => return self.parse_graph_call_operator(start, false),
         })
     }
+}
 
-    fn parse_graph_sample_operator(&mut self) -> Result<GqlSample> {
-        let sample = self.parse_sample_clause_of(true)?;
-        let span = sample.span;
-        Ok(GqlSample { sample, span })
-    }
-
-    fn parse_graph_linear_op(&mut self) -> Result<GqlOperator> {
-        if self.at(kw::OPTIONAL) {
-            return self.parse_optional_graph_linear_op();
-        }
-        if self.at(kw::MATCH) {
-            return self
-                .parse_graph_linear_node(Self::parse_graph_match_operator, GqlOperator::Match);
-        }
-        if self.at(kw::LET) {
-            return self.parse_graph_linear_node(Self::parse_graph_let_operator, GqlOperator::Let);
-        }
-        if self.at(kw::FILTER) {
-            return self
-                .parse_graph_linear_node(Self::parse_graph_filter_operator, GqlOperator::Filter);
-        }
-        if self.at(kw::ORDER) {
-            return self.parse_graph_linear_node(
-                Self::parse_graph_order_operator,
-                GqlOperator::OrderByAndPage,
-            );
-        }
-        if let Some(page) = self.parse_graph_page()? {
-            return Ok(page_operator(page));
-        }
-        if self.at(kw::WITH) {
-            return Ok(GqlOperator::With(self.parse_graph_with_operator()?));
-        }
-        if self.at(kw::FOR) {
-            return self.parse_graph_linear_node(Self::parse_graph_for_operator, GqlOperator::For);
-        }
-        if self.at(kw::TABLESAMPLE) {
-            return self
-                .parse_graph_linear_node(Self::parse_graph_sample_operator, GqlOperator::Sample);
-        }
-        self.parse_graph_call_operator_core(None)
-    }
-
-    pub(super) fn gql_operator_list(ops: Vec<GqlOperator>) -> GqlOperatorList {
-        let span = list_span(&ops, GqlOperator::span);
-        GqlOperatorList { ops, span }
-    }
+pub(super) fn gql_operator_list(ops: Vec<GqlOperator>) -> GqlOperatorList {
+    let span = list_span(&ops);
+    GqlOperatorList { ops, span }
 }

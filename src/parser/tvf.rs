@@ -1,94 +1,65 @@
 use super::Parser;
-use super::table_op::{OperandTail, WithOffsetSupport};
+use super::list::list_span;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::list::ListCloser;
 
+/// The clauses that can follow the arguments and hint of a table-valued function call.
 #[derive(Clone, Copy)]
-enum TvfTail {
-    TablePrimary,
-    AliasOnly,
-    Bare,
+pub(super) enum TvfSuffix {
+    AliasAndPivot,
+    Alias,
+    None,
 }
 
 impl Parser<'_> {
-    pub(super) fn parse_tvf(&mut self, name: PathExpression) -> Result<Tvf> {
-        self.recurse(|p| p.parse_tvf_at(name, TvfTail::TablePrimary))
-    }
-
-    pub(super) fn parse_graph_call_tvf(&mut self) -> Result<Tvf> {
-        self.parse_required_tvf(TvfTail::Bare)
-    }
-
-    pub(super) fn parse_pipe_call_tvf(&mut self) -> Result<Tvf> {
-        self.parse_required_tvf(TvfTail::AliasOnly)
-    }
-
-    pub(super) fn parse_table_primary_tvf(&mut self) -> Result<Tvf> {
-        self.parse_required_tvf(TvfTail::TablePrimary)
-    }
-
-    fn parse_required_tvf(&mut self, tail_kind: TvfTail) -> Result<Tvf> {
-        let (name, named_by_path) = if let Some(kw) = self.eat_span(kw::IF) {
-            (self.path_from(kw), false)
+    pub(super) fn parse_tvf(&mut self, suffix: TvfSuffix) -> Result<Tvf> {
+        let name = if let Some(span) = self.eat_span(kw::IF) {
+            if !self.at(TokenKind::LParen) {
+                return Err(self.expected(TokenKind::LParen));
+            }
+            self.path_from(span)
         } else {
-            let first = self.parse_identifier()?;
-            (self.continue_path_expression(first)?, true)
+            let name = self.parse_path_expression()?;
+            self.require_after_path(TokenKind::LParen)?;
+            name
         };
-        if !self.at(TokenKind::LParen) {
-            return Err(if named_by_path {
-                self.expected_one_of(&[".", "("])
-            } else {
-                self.expected_one_of(&["("])
-            });
-        }
-        self.recurse(|p| p.parse_tvf_at(name, tail_kind))
+        self.parse_tvf_call(name, suffix)
     }
 
-    fn parse_tvf_at(&mut self, name: PathExpression, tail_kind: TvfTail) -> Result<Tvf> {
-        self.expect(TokenKind::LParen)?;
-        let args =
-            self.comma_separated_until_naming_closer(TokenKind::RParen, Self::parse_tvf_argument)?;
-        let span = name.span.to(self.expect(TokenKind::RParen)?);
-        self.parse_tvf_tail(name, args, span, tail_kind)
-    }
-
-    fn parse_tvf_tail(
+    /// Parses a call of the table-valued function `name`, from the `(` at the cursor.
+    pub(super) fn parse_tvf_call(
         &mut self,
         name: PathExpression,
-        args: Vec<TvfArgument>,
-        span: Span,
-        tail_kind: TvfTail,
+        suffix: TvfSuffix,
     ) -> Result<Tvf> {
-        let hint = self.parse_optional_hint()?.map(Box::new);
-
-        let tail = match tail_kind {
-            TvfTail::TablePrimary => {
-                self.parse_operand_alias_and_pivot(WithOffsetSupport::Forbidden)?
-            }
-            TvfTail::AliasOnly => {
-                let alias = self.parse_optional_alias()?;
-                OperandTail {
-                    end: alias.as_ref().map(|a| a.span),
-                    alias,
-                    ..OperandTail::default()
+        self.recurse(|p| {
+            let (args, parens) = p.parenthesized(Self::parse_tvf_arguments)?;
+            let mut tvf = Tvf {
+                span: name.span.to(parens),
+                name,
+                args,
+                hint: p.parse_optional_hint()?.map(Box::new),
+                alias: None,
+                pivot: None,
+                postfix: Vec::new(),
+                is_lateral: false,
+            };
+            match suffix {
+                TvfSuffix::AliasAndPivot => {
+                    (tvf.alias, tvf.pivot) = p.parse_alias_and_pivot()?;
                 }
+                TvfSuffix::Alias => tvf.alias = p.parse_optional_alias()?,
+                TvfSuffix::None => {}
             }
-            TvfTail::Bare => OperandTail::default(),
-        };
-
-        Ok(Tvf {
-            name,
-            args,
-            span: span.to_end_of(&hint).to_opt(tail.end),
-            hint,
-            alias: tail.alias,
-            pivot: tail.pivot,
-            postfix: Vec::new(),
-            is_lateral: false,
+            tvf.span = tvf.span.to(p.prev_span());
+            Ok(tvf)
         })
+    }
+
+    pub(super) fn parse_tvf_arguments(&mut self) -> Result<Vec<TvfArgument>> {
+        self.comma_separated_until_naming_closer(TokenKind::RParen, Self::parse_tvf_argument)
     }
 
     pub(super) fn parse_tvf_argument(&mut self) -> Result<TvfArgument> {
@@ -100,64 +71,56 @@ impl Parser<'_> {
     }
 
     fn parse_tvf_argument_value(&mut self) -> Result<TvfArgumentValue> {
-        for (kw, name) in [(kw::SELECT, "SELECT"), (kw::WITH, "WITH")] {
-            if self.at(kw) {
-                return Err(self.error(
-                    self.span(),
-                    format!(
-                        "Each subquery argument for table-valued function calls must be \
-                         enclosed in parentheses. To fix this, replace {name}... with \
-                         ({name}...)"
-                    ),
-                ));
-            }
+        if self.at([kw::SELECT, kw::WITH]) {
+            let keyword = self.text(self.span()).to_ascii_uppercase();
+            return Err(self.error(
+                self.span(),
+                format!(
+                    "Each subquery argument for table-valued function calls must be \
+                     enclosed in parentheses. To fix this, replace {keyword}... with \
+                     ({keyword}...)"
+                ),
+            ));
         }
         if self.at(TokenKind::LParen) {
             self.reject_parenthesized_tvf_argument()?;
         }
-        if self.at(kw::DESCRIPTOR) && self.at_nth(1, TokenKind::LParen) {
-            return Ok(TvfArgumentValue::Descriptor(self.parse_descriptor()?));
+        if self.at_pair(kw::DESCRIPTOR, TokenKind::LParen) {
+            return self.parse_descriptor().map(TvfArgumentValue::Descriptor);
         }
         if self.at_keyword_path(kw::TABLE) {
-            return Ok(TvfArgumentValue::Table(self.parse_table_clause()?));
+            return self.parse_table_clause().map(TvfArgumentValue::Table);
         }
         if self.at_keyword_path_arg(kw::MODEL) {
             let start = self.bump();
-            let path = self.parse_path_expression()?;
             return Ok(TvfArgumentValue::Model(ModelClause {
-                span: start.to(path.span),
-                path,
+                path: self.parse_path_expression()?,
+                span: start.to(self.prev_span()),
             }));
         }
         if self.at_keyword_path(kw::GRAPH) {
             let start = self.bump();
-            let path = self.parse_path_expression()?;
             return Ok(TvfArgumentValue::Graph(GraphClause {
-                span: start.to(path.span),
-                path,
+                path: self.parse_path_expression()?,
+                span: start.to(self.prev_span()),
             }));
         }
         if self.connection_clause_at(0) {
             let clause = self.parse_connection_clause_with_properties()?;
             return Ok(TvfArgumentValue::Connection(clause));
         }
-        self.parse_tvf_expression_argument()
-    }
-
-    fn parse_tvf_expression_argument(&mut self) -> Result<TvfArgumentValue> {
-        if self.at_column_list_spec() {
-            return Ok(TvfArgumentValue::Expr(self.parse_column_list_spec()?));
-        }
-        if self.at_input_table_argument() {
-            return Ok(TvfArgumentValue::Expr(self.parse_input_table_argument()));
-        }
-        if self.at_named_argument() && self.at_nth(2, kw::TABLE) && self.identifier_at(3) {
-            return Ok(TvfArgumentValue::Expr(self.parse_named_table_argument()?));
-        }
-        if self.at_named_argument() {
-            return Ok(TvfArgumentValue::Expr(self.parse_named_argument()?));
-        }
-        Ok(TvfArgumentValue::Expr(self.parse_expr(0)?))
+        let expr = if self.at_column_list_spec() {
+            self.parse_column_list_spec()
+        } else if let Some(span) = self.eat_pair(kw::INPUT, kw::TABLE) {
+            Ok(Expr::InputTableArgument { span })
+        } else if self.at_named_argument() && self.at_nth(2, kw::TABLE) && self.identifier_at(3) {
+            self.parse_named_table_argument()
+        } else if self.at_named_argument() {
+            self.parse_named_argument()
+        } else {
+            self.parse_expr(0)
+        };
+        expr.map(TvfArgumentValue::Expr)
     }
 
     fn parse_named_table_argument(&mut self) -> Result<Expr> {
@@ -178,58 +141,30 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn at_input_table_argument(&self) -> bool {
-        self.at(kw::INPUT) && self.at_nth(1, kw::TABLE)
-    }
-
-    pub(in crate::parser) fn parse_input_table_argument(&mut self) -> Expr {
-        let start = self.bump();
-        let end = self.bump();
-        Expr::InputTableArgument {
-            span: start.to(end),
-        }
-    }
-
     fn reject_parenthesized_tvf_argument(&mut self) -> Result<()> {
-        enum Wrapped {
-            Model,
-            Connection,
-            Named,
-        }
-        let wrapped = if self.at_nth(1, kw::MODEL) && self.identifier_at(2) {
-            Wrapped::Model
+        let open = self.span();
+        let (argument, form) = if self.at_nth(1, kw::MODEL) && self.identifier_at(2) {
+            self.bump();
+            self.bump();
+            self.parse_path_expression()?;
+            ("Model", "MODEL path")
         } else if self.connection_clause_at(1) {
-            Wrapped::Connection
+            self.bump();
+            self.parse_connection_clause_with_properties()?;
+            ("Connection", "CONNECTION path")
         } else if self.identifier_at(1) && self.at_nth(2, TokenKind::FatArrow) {
-            Wrapped::Named
+            self.bump();
+            self.parse_named_argument()?;
+            ("Named", "name => value")
         } else {
             return Ok(());
         };
-
-        let open = self.bump();
-        match wrapped {
-            Wrapped::Model => {
-                self.bump();
-                self.parse_path_expression()?;
-            }
-            Wrapped::Connection => {
-                self.parse_connection_clause_with_properties()?;
-            }
-            Wrapped::Named => {
-                self.parse_named_argument()?;
-            }
-        }
         self.expect(TokenKind::RParen)?;
-        let (what, form) = match wrapped {
-            Wrapped::Model => ("Model", "MODEL path"),
-            Wrapped::Connection => ("Connection", "CONNECTION path"),
-            Wrapped::Named => ("Named", "name => value"),
-        };
         Err(self.error(
             open,
             format!(
-                "{what} arguments for table-valued function calls written as \"{form}\" must not \
-                 be enclosed in parentheses. To fix this, replace ({form}) with {form}"
+                "{argument} arguments for table-valued function calls written as \"{form}\" must \
+                 not be enclosed in parentheses. To fix this, replace ({form}) with {form}"
             ),
         ))
     }
@@ -238,12 +173,13 @@ impl Parser<'_> {
         let start = self.bump();
         let name = self.parse_path_expression()?;
         let source = if self.at(TokenKind::LParen) {
-            TableClauseSource::Tvf(Box::new(self.parse_tvf(name)?))
+            TableClauseSource::Tvf(Box::new(
+                self.parse_tvf_call(name, TvfSuffix::AliasAndPivot)?,
+            ))
         } else {
             TableClauseSource::Path(name)
         };
-        let where_clause =
-            self.parse_at_keyword(kw::WHERE, |p| p.parse_where_clause().map(Box::new))?;
+        let where_clause = self.parse_at(kw::WHERE, |p| p.parse_where_clause().map(Box::new))?;
         Ok(TableClause {
             span: start.to(source.span()).to_end_of(&where_clause),
             source,
@@ -260,22 +196,19 @@ impl Parser<'_> {
 
     fn parse_descriptor(&mut self) -> Result<Descriptor> {
         let start = self.bump();
-        self.expect(TokenKind::LParen)?;
-        let columns = self.comma_separated(|p| {
+        let (columns, parens) = self.comma_list_in_parens(|p| {
             let name = p.parse_identifier()?;
             Ok(DescriptorColumn {
                 span: name.span,
                 name,
             })
         })?;
-        let close = self.expect_list_close(ListCloser::Paren)?;
-        let list_span = super::list::list_span(&columns, |c| c.span);
         Ok(Descriptor {
             columns: DescriptorColumnList {
+                span: list_span(&columns),
                 columns,
-                span: list_span,
             },
-            span: start.to(close),
+            span: start.to(parens),
         })
     }
 }

@@ -19,6 +19,7 @@ fn render_expected(name: &str) -> String {
 }
 
 impl Parser<'_> {
+    #[cold]
     pub(super) fn unexpected(&self) -> Error {
         self.special_case_error().unwrap_or_else(|| {
             self.error(
@@ -51,14 +52,16 @@ impl Parser<'_> {
         None
     }
 
+    #[cold]
     pub(super) fn expected(&self, want: impl Terminal) -> Error {
-        self.expected_one_of(want.text().as_slice())
+        self.expected_one_of(&want.names())
     }
 
     /// The error for a token other than the `alternatives`, which are rendered as
     /// [`render_expected`] does. Like GoogleSQL, it names at most four tokens and otherwise
     /// only the unexpected one, and leaves out alternatives that would confuse more than they
     /// help or be offered almost everywhere.
+    #[cold]
     pub(super) fn expected_one_of(&self, alternatives: &[&'static str]) -> Error {
         const HINT: &str = "@ for hint";
         const MAX_TOKENS: usize = 4;

@@ -1,31 +1,34 @@
-use crate::ast::{
-    GqlDelete, GqlDeleteItem, GqlRemove, GqlRemoveItem, GqlRemoveLabelItem, GqlRemovePropertyItem,
-    GqlSet, GqlSetAllPropertiesItem, GqlSetItem, GqlSetLabelItem, GqlSetPropertyItem, Identifier,
-};
+use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::list_span;
 
 impl Parser<'_> {
+    pub(super) fn parse_graph_insert_operator(&mut self) -> Result<GqlInsert> {
+        let start = self.bump();
+        Ok(GqlInsert {
+            patterns: self.comma_separated(Self::parse_graph_insert_path_pattern)?,
+            span: start.to(self.prev_span()),
+        })
+    }
+
     pub(super) fn parse_graph_set_operator(&mut self) -> Result<GqlSet> {
         let start = self.bump();
-        let items = self.comma_separated(Self::parse_graph_set_item)?;
-        let end = list_span(&items, GqlSetItem::span);
         Ok(GqlSet {
-            items,
-            span: start.to(end),
+            items: self.comma_separated(Self::parse_graph_set_item)?,
+            span: start.to(self.prev_span()),
         })
     }
 
     fn parse_graph_set_item(&mut self) -> Result<GqlSetItem> {
+        let start = self.span();
         if self.at_graph_label_item() {
             let (element_variable, label_name) = self.parse_graph_label_item()?;
             return Ok(GqlSetItem::Label(GqlSetLabelItem {
-                span: element_variable.span.to(label_name.span),
                 element_variable,
                 label_name,
+                span: start.to(self.prev_span()),
             }));
         }
         if self.at_identifier()
@@ -34,83 +37,71 @@ impl Parser<'_> {
         {
             let element_variable = self.parse_identifier()?;
             self.bump();
-            let (property_specification, end) = if self.at_nth(1, TokenKind::RBrace) {
-                self.bump();
-                (None, self.bump())
-            } else {
-                let specification = self.parse_graph_property_specification()?;
-                let end = specification.span;
-                (Some(specification), end)
-            };
+            let is_empty = self
+                .eat_pair(TokenKind::LBrace, TokenKind::RBrace)
+                .is_some();
             return Ok(GqlSetItem::AllProperties(GqlSetAllPropertiesItem {
-                span: element_variable.span.to(end),
                 element_variable,
-                property_specification,
+                property_specification: self
+                    .parse_if(!is_empty, Self::parse_graph_property_specification)?,
+                span: start.to(self.prev_span()),
             }));
         }
-        let property_path = self.parse_path_expression()?;
-        if !self.at(TokenKind::Eq) {
-            return Err(self.expected_one_of(&[".", "="]));
-        }
-        self.bump();
-        let value = self.parse_expr(0)?;
         Ok(GqlSetItem::Property(GqlSetPropertyItem {
-            span: property_path.span.to(value.span_with_parentheses()),
-            property_path,
-            value,
+            property_path: self.parse_path_expression()?,
+            value: {
+                self.expect_after_path(TokenKind::Eq)?;
+                self.parse_expr(0)?
+            },
+            span: start.to(self.prev_span()),
         }))
     }
 
     pub(super) fn parse_graph_remove_operator(&mut self) -> Result<GqlRemove> {
         let start = self.bump();
-        let items = self.comma_separated(|p| {
-            if p.at_graph_label_item() {
-                let (element_variable, label_name) = p.parse_graph_label_item()?;
-                return Ok(GqlRemoveItem::Label(GqlRemoveLabelItem {
-                    span: element_variable.span.to(label_name.span),
-                    element_variable,
-                    label_name,
-                }));
-            }
-            let property_path = p.parse_path_expression()?;
-            Ok(GqlRemoveItem::Property(GqlRemovePropertyItem {
-                span: property_path.span,
-                property_path,
-            }))
-        })?;
-        let end = list_span(&items, GqlRemoveItem::span);
         Ok(GqlRemove {
-            items,
-            span: start.to(end),
+            items: self.comma_separated(Self::parse_graph_remove_item)?,
+            span: start.to(self.prev_span()),
         })
+    }
+
+    fn parse_graph_remove_item(&mut self) -> Result<GqlRemoveItem> {
+        let start = self.span();
+        if self.at_graph_label_item() {
+            let (element_variable, label_name) = self.parse_graph_label_item()?;
+            return Ok(GqlRemoveItem::Label(GqlRemoveLabelItem {
+                element_variable,
+                label_name,
+                span: start.to(self.prev_span()),
+            }));
+        }
+        Ok(GqlRemoveItem::Property(GqlRemovePropertyItem {
+            property_path: self.parse_path_expression()?,
+            span: start.to(self.prev_span()),
+        }))
     }
 
     pub(super) fn parse_graph_delete_operator(&mut self) -> Result<GqlDelete> {
         let start = self.span();
-        let is_detach_mode = self.at(kw::DETACH);
-        if is_detach_mode || self.at(kw::NODETACH) {
-            self.bump();
-            if !self.at(kw::DELETE) {
-                return Err(self.expected(kw::DELETE));
-            }
+        let is_detach_mode = self.eat(kw::DETACH);
+        if !is_detach_mode {
+            self.eat(kw::NODETACH);
         }
-        self.bump();
-        let delete_item_list = self.comma_separated(|p| {
-            let element_variable = p.parse_identifier()?;
-            Ok(GqlDeleteItem {
-                span: element_variable.span,
-                element_variable,
-            })
-        })?;
-        let end = list_span(&delete_item_list, |item| item.span);
+        self.expect(kw::DELETE)?;
         Ok(GqlDelete {
-            delete_item_list,
+            delete_item_list: self.comma_separated(|p| {
+                let element_variable = p.parse_identifier()?;
+                Ok(GqlDeleteItem {
+                    span: element_variable.span,
+                    element_variable,
+                })
+            })?,
             is_detach_mode,
-            span: start.to(end),
+            span: start.to(self.prev_span()),
         })
     }
 
-    /// `element IS label` or `element:label`, which only a label item of `SET` or `REMOVE` starts.
+    /// Whether the item at the cursor is `element IS label` or `element:label`.
     fn at_graph_label_item(&self) -> bool {
         self.at_identifier() && (self.at_nth(1, kw::IS) || self.at_nth(1, TokenKind::Colon))
     }
@@ -118,7 +109,6 @@ impl Parser<'_> {
     fn parse_graph_label_item(&mut self) -> Result<(Identifier, Identifier)> {
         let element_variable = self.parse_identifier()?;
         self.bump();
-        let label_name = self.parse_identifier()?;
-        Ok((element_variable, label_name))
+        Ok((element_variable, self.parse_identifier()?))
     }
 }

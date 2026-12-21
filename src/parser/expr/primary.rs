@@ -1,6 +1,6 @@
 use super::call::FUNCTION_NAME_KEYWORDS;
 use super::literal::typed_literal_kind;
-use super::{ExprEntry, binding_power};
+use super::{ExprContext, binding_power};
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -10,46 +10,34 @@ use crate::parser::list::list_span;
 use crate::parser::path::path_of;
 use crate::parser::select::aliased_select_column;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::parser) enum CastRule {
-    General { is_safe: bool },
-    RestrictedInt,
-}
-
 impl Parser<'_> {
-    pub(super) fn parse_prefix(&mut self, entry: ExprEntry) -> Result<Expr> {
-        let start = self.span();
+    pub(super) fn parse_prefix(&mut self, context: ExprContext) -> Result<Expr> {
         let atom = match self.kind() {
-            TokenKind::Minus => {
-                return self.parse_unary(UnaryOp::Minus, start, binding_power::UNARY);
-            }
-            TokenKind::Plus => return self.parse_unary(UnaryOp::Plus, start, binding_power::UNARY),
-            TokenKind::Tilde => {
-                return self.parse_unary(UnaryOp::BitNot, start, binding_power::UNARY);
-            }
-            TokenKind::Keyword(kw::NOT) if self.at_negated_predicate() => {
-                return Err(self.unexpected());
-            }
+            TokenKind::Minus => return self.parse_unary(UnaryOp::Minus, binding_power::UNARY),
+            TokenKind::Plus => return self.parse_unary(UnaryOp::Plus, binding_power::UNARY),
+            TokenKind::Tilde => return self.parse_unary(UnaryOp::BitNot, binding_power::UNARY),
             TokenKind::Keyword(kw::NOT) => {
-                return self.parse_unary(UnaryOp::Not, start, binding_power::NOT);
+                if self.at_nth(1, [kw::BETWEEN, kw::IN, kw::LIKE, kw::DISTINCT]) {
+                    return Err(self.unexpected());
+                }
+                return self.parse_unary(UnaryOp::Not, binding_power::NOT);
             }
             TokenKind::DoubleStar => self.parse_unpack_expression()?,
-            _ => self.parse_atom_at_braced_field_start(entry == ExprEntry::BracedFieldStart)?,
+            _ => self.parse_atom_in(context)?,
         };
-        self.parse_postfix(atom, entry == ExprEntry::DotStarAllowed)
+        self.parse_postfix(atom, context)
     }
 
-    fn parse_unary(&mut self, op: UnaryOp, start: Span, rbp: u8) -> Result<Expr> {
-        self.bump();
-        let operand = self.parse_expr(rbp)?;
-        if !matches!(op, UnaryOp::Not) {
+    fn parse_unary(&mut self, op: UnaryOp, binding_power: u8) -> Result<Expr> {
+        let start = self.bump();
+        let operand = self.parse_expr(binding_power)?;
+        if op != UnaryOp::Not {
             self.reject_unparenthesized_not(&operand)?;
         }
-        let span = start.to(operand.span_with_parentheses());
         Ok(Expr::Unary {
             op,
+            span: start.to(operand.span_with_parentheses()),
             operand: Spine::new(operand),
-            span,
         })
     }
 
@@ -93,79 +81,60 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn parse_postfix(&mut self, mut expr: Expr, allow_dot_star: bool) -> Result<Expr> {
+    pub(super) fn parse_postfix(&mut self, mut expr: Expr, context: ExprContext) -> Result<Expr> {
         loop {
-            if self.at_dot_star() {
-                if allow_dot_star {
+            if self.at_pair(TokenKind::Dot, TokenKind::Star) {
+                if context == ExprContext::DotStarAllowed {
                     break;
                 }
                 self.bump();
                 return Err(self.unexpected());
             }
             match self.kind() {
-                TokenKind::LBrace => {
-                    expr = self.parse_braced_constructor_suffix(expr)?;
-                }
-                TokenKind::Dot => match self.peek_kind(1) {
-                    TokenKind::Identifier { .. } => {
-                        self.bump();
-                        let name = self.parse_identifier()?;
-                        expr = self.finish_dot_name(expr, name)?;
-                    }
-                    TokenKind::Keyword(kw) if FUNCTION_NAME_KEYWORDS.contains(&kw) => {
-                        self.bump();
-                        let kw_span = self.bump();
-                        let name = self.identifier_from(kw_span);
-                        expr = self.finish_dot_name(expr, name)?;
-                    }
-                    TokenKind::LParen => {
-                        self.bump();
-                        self.bump();
-                        let path = self.parse_path_expression()?;
-                        let close = self.expect_end_of_extension_path()?;
-                        if self.at_chained_call(&expr)? {
-                            expr = self.finish_call(path, Some(expr))?;
+                TokenKind::LBrace => expr = self.parse_braced_constructor_suffix(expr)?,
+                TokenKind::Dot => {
+                    self.bump();
+                    if self.at_identifier() || self.at(FUNCTION_NAME_KEYWORDS) {
+                        let span = self.bump();
+                        let name = self.identifier_from(span);
+                        expr = if self.at_chained_call(&expr)? {
+                            self.finish_call(path_of(name), Some(expr))?
                         } else {
-                            let span = expr.span_with_parentheses().to(close);
-                            expr = Expr::DotGeneralizedField {
+                            Expr::DotIdentifier {
+                                span: expr.span_with_parentheses().to(span),
+                                expr: Spine::new(expr),
+                                name,
+                            }
+                        };
+                    } else if self.eat(TokenKind::LParen) {
+                        let path = self.parse_path_expression()?;
+                        let close = self.expect_after_path(TokenKind::RParen)?;
+                        expr = if self.at_chained_call(&expr)? {
+                            self.finish_call(path, Some(expr))?
+                        } else {
+                            Expr::DotGeneralizedField {
+                                span: expr.span_with_parentheses().to(close),
                                 expr: Spine::new(expr),
                                 path,
-                                span,
-                            };
-                        }
-                    }
-                    _ => {
-                        self.bump();
+                            }
+                        };
+                    } else {
                         return Err(self.unexpected());
                     }
-                },
+                }
                 TokenKind::LParen => {
-                    let doubled = matches!(expr, Expr::FunctionCall { .. });
-                    return Err(self.error(
-                        self.span(),
-                        if doubled {
-                            "Double function call parentheses"
-                        } else {
-                            "Function call cannot be applied to this expression. \
-                             Function calls require a path, e.g. a.b.c()"
-                        },
-                    ));
+                    let message = if matches!(expr, Expr::FunctionCall { .. }) {
+                        "Double function call parentheses"
+                    } else {
+                        "Function call cannot be applied to this expression. \
+                         Function calls require a path, e.g. a.b.c()"
+                    };
+                    return Err(self.error(self.span(), message));
                 }
                 TokenKind::DoubleColon | TokenKind::SafeDoubleColon => {
                     expr = self.parse_cast_operator(expr)?;
                 }
-                TokenKind::LBracket => {
-                    let bracket_loc = self.bump();
-                    let position = self.parse_expr(0)?;
-                    let rbracket = self.expect(TokenKind::RBracket)?;
-                    let span = expr.span_with_parentheses().to(rbracket);
-                    expr = Expr::ArrayElement {
-                        array: Spine::new(expr),
-                        position: Box::new(position),
-                        bracket_loc,
-                        span,
-                    };
-                }
+                TokenKind::LBracket => expr = self.parse_array_element(expr)?,
                 _ => break,
             }
         }
@@ -186,18 +155,6 @@ impl Parser<'_> {
             operand: Spine::new(operand),
             type_name: Box::new(type_name),
             is_safe,
-        })
-    }
-
-    fn finish_dot_name(&mut self, base: Expr, name: Identifier) -> Result<Expr> {
-        if self.at_chained_call(&base)? {
-            return self.finish_call(path_of(name), Some(base));
-        }
-        let span = base.span_with_parentheses().to(name.span);
-        Ok(Expr::DotIdentifier {
-            expr: Spine::new(base),
-            name,
-            span,
         })
     }
 
@@ -240,34 +197,27 @@ impl Parser<'_> {
                         | kw::NEW
                 )
         ) || self.at_parameter(0)
-            || self.at_function_name_keyword()
-            || self.at_with_expression()
-            || self.at_nth(0, TokenKind::DoubleStar)
+            || self.at(FUNCTION_NAME_KEYWORDS)
+            || self.peek_with_expression(0)
+            || self.at(TokenKind::DoubleStar)
     }
 
     pub(in crate::parser) fn at_with_outside_expression(&self) -> bool {
-        self.at(kw::WITH) && !self.at_with_expression()
-    }
-
-    fn at_with_expression(&self) -> bool {
-        self.peek_with_expression(0)
+        self.at(kw::WITH) && !self.peek_with_expression(0)
     }
 
     fn parse_with_expression(&mut self) -> Result<Expr> {
         let start = self.bump();
         self.bump();
         let mut select_list = Vec::new();
-        loop {
+        while select_list.is_empty() || (self.at_identifier() && self.at_nth(1, kw::AS)) {
             let name = self.parse_identifier()?;
-            let as_kw = self.expect(kw::AS)?;
+            let as_span = self.expect(kw::AS)?;
             let value = self.parse_expr(0)?;
-            select_list.push(aliased_select_column(value, as_kw, name));
+            select_list.push(aliased_select_column(value, as_span, name));
             self.expect(TokenKind::Comma)?;
-            if !self.at_with_expression_variable() {
-                break;
-            }
         }
-        let select_list_span = list_span(&select_list, SelectColumn::span);
+        let select_list_span = list_span(&select_list);
         let expr = self.parse_expr(0)?;
         let rparen = self.expect(TokenKind::RParen)?;
         Ok(Expr::WithExpression {
@@ -278,25 +228,20 @@ impl Parser<'_> {
         })
     }
 
-    fn at_with_expression_variable(&self) -> bool {
-        self.at_identifier() && self.at_nth(1, kw::AS)
-    }
-
     pub(in crate::parser) fn typed_literal_at_cursor(&self) -> Option<TypedLiteralKind> {
-        if !matches!(self.kind(), TokenKind::Identifier { quoted: false, .. }) {
-            return None;
-        }
-        if !matches!(self.peek_kind(1), TokenKind::StringLiteral) {
+        if !matches!(self.kind(), TokenKind::Identifier { quoted: false, .. })
+            || !self.at_nth(1, TokenKind::StringLiteral)
+        {
             return None;
         }
         typed_literal_kind(self.text(self.span()))
     }
 
     pub(in crate::parser) fn parse_atom(&mut self) -> Result<Expr> {
-        self.parse_atom_at_braced_field_start(false)
+        self.parse_atom_in(ExprContext::Plain)
     }
 
-    fn parse_atom_at_braced_field_start(&mut self, braced_field_start: bool) -> Result<Expr> {
+    fn parse_atom_in(&mut self, context: ExprContext) -> Result<Expr> {
         let start = self.span();
         if let Some(kind) = self.typed_literal_at_cursor() {
             return self.parse_typed_literal(kind);
@@ -333,12 +278,10 @@ impl Parser<'_> {
             TokenKind::Keyword(kw::INTERVAL) => self.parse_interval(),
             TokenKind::LBracket => self.parse_array_constructor(start, None),
             TokenKind::Keyword(kw::ARRAY) => self.parse_array_expression(start),
-            TokenKind::Keyword(kw::EXISTS) => {
-                self.parse_keyword_subquery(SubqueryModifier::Exists, start)
-            }
+            TokenKind::Keyword(kw::EXISTS) => self.parse_exists_subquery(),
             TokenKind::LBrace => Ok(Expr::BracedConstructor(self.parse_braced_constructor()?)),
             TokenKind::Identifier { quoted: false, .. }
-                if self.at(kw::VALUE) && self.value_opens_graph_subquery(braced_field_start) =>
+                if self.at(kw::VALUE) && self.value_opens_graph_subquery(context) =>
             {
                 self.parse_value_graph_subquery()
             }
@@ -346,30 +289,29 @@ impl Parser<'_> {
             TokenKind::Keyword(kw::RANGE) if self.at_nth(1, TokenKind::Lt) => {
                 self.parse_range_literal()
             }
-            TokenKind::Keyword(_) if self.at_keyword_named_call() => {
-                self.parse_keyword_named_call()
-            }
-            TokenKind::Keyword(kw) if FUNCTION_NAME_KEYWORDS.contains(&kw) => {
+            TokenKind::Keyword(_) if self.at(FUNCTION_NAME_KEYWORDS) => {
                 self.bump();
-                Err(self.expected_one_of(&["("]))
+                if !self.at(TokenKind::LParen) {
+                    return Err(self.expected(TokenKind::LParen));
+                }
+                self.finish_call(self.path_from(start), None)
             }
-            TokenKind::Keyword(kw::WITH) if self.at_with_expression() => {
+            TokenKind::Keyword(kw::WITH) if self.peek_with_expression(0) => {
                 self.parse_with_expression()
             }
             TokenKind::Keyword(kw::STRUCT) => self.parse_struct_keyword(start),
             TokenKind::Keyword(kw::NEW) => self.parse_new_constructor(start),
             TokenKind::Identifier { quoted: false, .. }
-                if self.at(kw::SAFE_CAST) && self.at_nth(1, TokenKind::LParen) =>
+                if self.at_pair(kw::SAFE_CAST, TokenKind::LParen) =>
             {
                 self.parse_cast(true)
             }
             TokenKind::Identifier { quoted: false, .. }
-                if self.at(kw::REPLACE_FIELDS) && self.at_nth(1, TokenKind::LParen) =>
+                if self.at_pair(kw::REPLACE_FIELDS, TokenKind::LParen) =>
             {
                 self.parse_replace_fields()
             }
             TokenKind::Identifier { .. } => self.parse_path_or_call(),
-
             TokenKind::NamedParameter => self.parse_named_parameter(),
             TokenKind::AtSign if !self.at_hint() => self.parse_named_parameter(),
             TokenKind::PositionalParameter => {
@@ -381,7 +323,6 @@ impl Parser<'_> {
                 })
             }
             TokenKind::SystemVariable | TokenKind::DoubleAt => self.parse_system_variable(),
-
             _ => Err(self.unexpected()),
         }
     }
@@ -395,7 +336,10 @@ impl Parser<'_> {
             }
             TokenKind::Lt => self.parse_typed_array_constructor(start),
             TokenKind::LBrace => self.parse_array_graph_subquery(start),
-            TokenKind::LParen => self.parse_keyword_subquery(SubqueryModifier::Array, start),
+            TokenKind::LParen => {
+                self.bump();
+                self.parse_subquery_after_keyword(SubqueryModifier::Array, start, None)
+            }
             _ => {
                 self.bump();
                 Err(self.expected_one_of(&["(", "<", "[", "{"]))
@@ -422,154 +366,104 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_name_after_at_sigil(
-        &mut self,
-        fused: TokenKind,
-        sigil_len: usize,
-    ) -> Result<(Span, Identifier)> {
-        let is_fused = self.at(fused);
+    /// Parses `@name` or `@@name`, of which `at_signs` counts the `@`, and returns the span of
+    /// the first token. The two are one token unless something separates them.
+    fn parse_name_after_at_signs(&mut self, at_signs: usize) -> Result<(Span, Identifier)> {
+        let is_one_token = self.at([TokenKind::NamedParameter, TokenKind::SystemVariable]);
         let start = self.bump();
-        let name = if is_fused {
-            self.identifier_from(Span::new(start.start + sigil_len, start.end))
+        let name = if is_one_token {
+            Span::new(start.start + at_signs, start.end)
+        } else if self.at_identifier() || matches!(self.kind(), TokenKind::Keyword(_)) {
+            self.bump()
         } else {
-            self.parse_identifier_after_at_sigil()?
+            return Err(self.unexpected());
         };
-        Ok((start, name))
+        Ok((start, self.identifier_from(name)))
     }
 
     pub(in crate::parser) fn parse_named_parameter(&mut self) -> Result<Expr> {
-        let (start, name) = self.parse_name_after_at_sigil(TokenKind::NamedParameter, 1)?;
+        let (start, name) = self.parse_name_after_at_signs(1)?;
         let span = start.to(name.span);
         Ok(Expr::NamedParameter { name, span })
     }
 
     pub(in crate::parser) fn parse_system_variable(&mut self) -> Result<Expr> {
-        let (start, first) = self.parse_name_after_at_sigil(TokenKind::SystemVariable, 2)?;
+        let (start, first) = self.parse_name_after_at_signs(2)?;
         let path = self.continue_path_expression(first)?;
         let span = start.to(path.span);
         Ok(Expr::SystemVariable { path, span })
     }
 
-    fn parse_identifier_after_at_sigil(&mut self) -> Result<Identifier> {
-        if matches!(self.kind(), TokenKind::Keyword(_)) {
-            let span = self.bump();
-            return Ok(self.identifier_from(span));
-        }
-        self.parse_identifier()
-    }
-
     fn parse_case(&mut self) -> Result<Expr> {
         let start = self.expect(kw::CASE)?;
 
-        let operand = if self.at(kw::WHEN) {
-            None
-        } else {
-            Some(Box::new(self.parse_expr(0)?))
-        };
-
+        let operand = self.parse_if(!self.at(kw::WHEN), |p| p.parse_expr(0).map(Box::new))?;
         let mut when_thens = Vec::new();
-        loop {
+        while when_thens.is_empty() || self.at(kw::WHEN) {
             self.expect(kw::WHEN)?;
-            let cond = self.parse_expr(0)?;
+            let condition = self.parse_expr(0)?;
             self.expect(kw::THEN)?;
-            let result = self.parse_expr(0)?;
-            when_thens.push((cond, result));
-            if !self.at(kw::WHEN) {
-                break;
-            }
+            when_thens.push((condition, self.parse_expr(0)?));
         }
-
-        let (else_result, end) = if self.eat(kw::ELSE) {
-            let value = Box::new(self.parse_expr(0)?);
-            (Some(value), self.expect(kw::END)?)
-        } else if self.at(kw::END) {
-            (None, self.bump())
-        } else {
-            return Err(self.expected_one_of(&["ELSE", "END"]));
-        };
+        if !self.at([kw::ELSE, kw::END]) {
+            return Err(self.expected([kw::ELSE, kw::END]));
+        }
+        let else_result = self.parse_after(kw::ELSE, |p| p.parse_expr(0).map(Box::new))?;
         Ok(Expr::Case {
             operand,
             when_thens,
             else_result,
-            span: start.to(end),
+            span: start.to(self.expect(kw::END)?),
         })
     }
 
     fn parse_cast(&mut self, is_safe: bool) -> Result<Expr> {
         let start = self.bump();
         self.expect(TokenKind::LParen)?;
-        if self.at(kw::SELECT) {
-            let name = if is_safe { "SAFE_CAST" } else { "CAST" };
-            return Err(self.error_unprefixed(
-                self.span(),
-                format!(
-                    "The argument to {name} is an expression, not a query; to use a query as an \
-                     expression, the query must be wrapped with additional parentheses to make it \
-                     a scalar subquery expression"
-                ),
-            ));
-        }
+        self.reject_unparenthesized_query(if is_safe {
+            "The argument to SAFE_CAST"
+        } else {
+            "The argument to CAST"
+        })?;
         let operand = self.parse_expr(0)?;
-        self.finish_cast(start, operand, CastRule::General { is_safe })
+        self.finish_cast(start, operand, is_safe, &[")", "FORMAT"])
     }
 
-    pub(in crate::parser) fn finish_cast(
+    /// Parses a cast from its `AS`. `after_type` is what an error names if neither `)` nor
+    /// `FORMAT` follows the type.
+    pub(super) fn finish_cast(
         &mut self,
         start: Span,
         operand: Expr,
-        rule: CastRule,
+        is_safe: bool,
+        after_type: &[&'static str],
     ) -> Result<Expr> {
         self.expect(kw::AS)?;
         let type_name = self.parse_type()?;
-        let format = self
-            .parse_at_keyword(kw::FORMAT, Self::parse_format_clause)?
-            .map(Box::new);
-        let rparen = self.expect_rparen_or(
-            format.is_some() || rule == CastRule::RestrictedInt,
-            "FORMAT",
-        )?;
-        let is_safe = rule == CastRule::General { is_safe: true };
-        let span = start.to(rparen);
+        let format = self.parse_at(kw::FORMAT, |p| {
+            let start = p.bump();
+            Ok(Box::new(FormatClause {
+                format: p.parse_expr(0)?,
+                time_zone: p.parse_optional_at_time_zone()?,
+                span: start.to(p.prev_span()),
+            }))
+        })?;
+        if format.is_none() && !self.at(TokenKind::RParen) {
+            return Err(self.expected_one_of(after_type));
+        }
         Ok(Expr::Cast {
             operand: Box::new(operand),
             type_name: Box::new(type_name),
             format,
             is_safe,
-            span,
+            span: start.to(self.expect(TokenKind::RParen)?),
         })
     }
 
     fn parse_optional_at_time_zone(&mut self) -> Result<Option<Expr>> {
-        if !self.eat(kw::AT) {
-            return Ok(None);
-        }
-        self.expect(kw::TIME)?;
-        self.expect(kw::ZONE)?;
-        Ok(Some(self.parse_expr(0)?))
-    }
-
-    fn expect_rparen_or(&mut self, required: bool, alternative: &'static str) -> Result<Span> {
-        if required {
-            return self.expect(TokenKind::RParen);
-        }
-        if self.at(TokenKind::RParen) {
-            return Ok(self.bump());
-        }
-        Err(self.expected_one_of(&[")", alternative]))
-    }
-
-    fn parse_format_clause(&mut self) -> Result<FormatClause> {
-        let start = self.bump();
-        let format = self.parse_expr(0)?;
-        let time_zone = self.parse_optional_at_time_zone()?;
-        let end = time_zone.as_ref().map_or_else(
-            || format.span_with_parentheses(),
-            Expr::span_with_parentheses,
-        );
-        Ok(FormatClause {
-            format,
-            time_zone,
-            span: start.to(end),
+        self.parse_after(kw::AT, |p| {
+            p.expect_all(&[kw::TIME, kw::ZONE])?;
+            p.parse_expr(0)
         })
     }
 
@@ -579,15 +473,15 @@ impl Parser<'_> {
         let part = self.parse_expr(0)?;
         self.expect(kw::FROM)?;
         let source = self.parse_expr(0)?;
-
-        let time_zone = self.parse_optional_at_time_zone()?.map(Box::new);
-        let rparen = self.expect_rparen_or(time_zone.is_some(), "AT")?;
-        let span = start.to(rparen);
+        let time_zone = self.parse_optional_at_time_zone()?;
+        if time_zone.is_none() && !self.at(TokenKind::RParen) {
+            return Err(self.expected_one_of(&[")", "AT"]));
+        }
         Ok(Expr::Extract {
             part: Box::new(part),
             source: Box::new(source),
-            time_zone,
-            span,
+            time_zone: time_zone.map(Box::new),
+            span: start.to(self.expect(TokenKind::RParen)?),
         })
     }
 
@@ -595,7 +489,7 @@ impl Parser<'_> {
         let start = self.bump();
         let value = self.parse_expr(0)?;
         let part = self.parse_identifier()?;
-        let part_to = self.parse_after_keyword(kw::TO, Self::parse_identifier)?;
+        let part_to = self.parse_after(kw::TO, Self::parse_identifier)?;
         Ok(Expr::IntervalExpr {
             span: start.to(part.span).to_end_of(&part_to),
             value: Box::new(value),

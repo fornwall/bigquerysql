@@ -110,28 +110,28 @@ fn parse_root<'a, T>(
     let mut p = Parser::new(tokens, src, mode, 0);
     let outcome = production(&mut p);
     if let Some(lex_error) = lex_error
-        && lexical_error_wins(p.at_last_token(), outcome.as_ref().err())
+        && lexical_error_wins(&p, &outcome)
     {
         return Err(lex_error);
     }
     let parsed = outcome?;
     if !p.at_eof() {
-        return Err(p.expected_one_of(&["end of input"]));
+        return Err(p.expected(TokenKind::Eof));
     }
     Ok(parsed)
 }
 
 /// Whether the lexer's error, found where lexing stopped, outranks the parse `outcome`: the
 /// parser read every token the lexer produced, or failed with an unsupported construct.
-fn lexical_error_wins(stopped_at_last_token: bool, outcome: Option<&Error>) -> bool {
-    stopped_at_last_token || outcome.is_some_and(Error::is_unsupported)
+fn lexical_error_wins<T>(p: &Parser<'_>, outcome: &Result<T>) -> bool {
+    p.at_eof() || outcome.as_ref().is_err_and(Error::is_unsupported)
 }
 
 /// Passes `parsed` through, except that an unsupported construct gives way to the
 /// `deferred` error.
 ///
-/// Some rejections, such as of `UNDROP TABLE`, surface only once the rest of the statement
-/// has parsed, so that a syntax error later in the statement is the one reported; the
+/// Some errors, such as that `UNDROP TABLE` is not supported, surface only once the rest of
+/// the statement has parsed, so that a syntax error later in it is the one reported; the
 /// caller then returns the deferred error with [`raise_deferred`].
 fn deferred_survives<T>(deferred: &mut Option<Error>, parsed: Result<T>) -> Result<T> {
     match parsed {

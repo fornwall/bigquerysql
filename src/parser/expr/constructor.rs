@@ -3,7 +3,6 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::ListCloser;
 use crate::parser::lookahead::ParenLookback;
 
 impl Parser<'_> {
@@ -52,45 +51,43 @@ impl Parser<'_> {
         while self.eat(TokenKind::Comma) {
             fields.push(self.parse_expr(0)?);
         }
-        let close = self.expect_list_close(ListCloser::Paren)?;
+        let close = self.expect_list_close(TokenKind::RParen)?;
         Ok(Expr::StructConstructorWithParens {
             fields,
             span: open.to(close),
         })
     }
 
-    pub(super) fn parse_keyword_subquery(
-        &mut self,
-        modifier: SubqueryModifier,
-        start: Span,
-    ) -> Result<Expr> {
-        self.bump();
-
-        let hint = match modifier {
-            SubqueryModifier::Exists => self.parse_optional_hint()?.map(Box::new),
-            _ => None,
-        };
+    pub(super) fn parse_exists_subquery(&mut self) -> Result<Expr> {
+        let start = self.bump();
+        let hint = self.parse_optional_hint()?.map(Box::new);
         if self.at(TokenKind::LBrace) {
-            debug_assert!(
-                matches!(modifier, SubqueryModifier::Exists),
-                "only the EXISTS caller reaches this helper with a `{{` in front of it",
-            );
             return self.parse_exists_graph_subquery(start, hint);
         }
-        if matches!(modifier, SubqueryModifier::Exists) && !self.at(TokenKind::LParen) {
+        if !self.at(TokenKind::LParen) {
             return Err(if hint.is_some() {
                 self.expected_one_of(&["(", "{"])
             } else {
-                self.expected_one_of(&["@ for hint", "(", "{"])
+                self.unexpected()
             });
         }
+        self.parse_subquery_after_keyword(SubqueryModifier::Exists, start, hint)
+    }
+
+    /// Parses the parenthesized query of an `ARRAY` or `EXISTS` at `start`.
+    pub(super) fn parse_subquery_after_keyword(
+        &mut self,
+        modifier: SubqueryModifier,
+        start: Span,
+        hint: Option<Box<Hint>>,
+    ) -> Result<Expr> {
         self.reject_plain_table_behind_parens(ParenLookback::Lookahead)?;
-        let (query, rparen) = self.parse_parenthesized_query()?;
+        let (query, close) = self.parse_parenthesized_query()?;
         Ok(Expr::ExpressionSubquery {
             modifier,
             hint,
             query,
-            span: start.to(rparen),
+            span: start.to(close),
         })
     }
 
@@ -116,7 +113,7 @@ impl Parser<'_> {
         self.bump();
         let args =
             self.comma_separated_until(TokenKind::RParen, Self::parse_struct_constructor_arg)?;
-        let close = self.expect_list_close(ListCloser::Paren)?;
+        let close = self.expect_list_close(TokenKind::RParen)?;
         Ok(Expr::StructConstructorWithKeyword {
             ty,
             args,

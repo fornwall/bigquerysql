@@ -1,30 +1,27 @@
-use super::ExprEntry;
+use super::ExprContext;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
     pub(in crate::parser) fn parse_braced_constructor(&mut self) -> Result<BracedConstructor> {
         let open = self.expect(TokenKind::LBrace)?;
         let mut fields = Vec::new();
-        let mut comma_separated = false;
+        let mut after_comma = false;
         while !self.at(TokenKind::RBrace) {
-            let field = if fields.is_empty() || comma_separated {
-                self.parse_braced_constructor_field(comma_separated)
+            fields.push(if fields.is_empty() || after_comma {
+                self.parse_braced_constructor_field(after_comma)?
             } else {
-                self.parse_braced_constructor_field_after_omitted_comma()
-            }?;
-            fields.push(field);
-            comma_separated = self.eat(TokenKind::Comma);
+                self.parse_braced_constructor_field_after_omitted_comma()?
+            });
+            after_comma = self.eat(TokenKind::Comma);
         }
-        let close = self.expect(TokenKind::RBrace)?;
         Ok(BracedConstructor {
             fields,
-            span: open.to(close),
+            span: open.to(self.bump()),
         })
     }
 
@@ -60,7 +57,7 @@ impl Parser<'_> {
         comma_separated: bool,
     ) -> Result<BracedConstructorField> {
         let start = self.span();
-        let mut key = self.parse_expr_entering(ExprEntry::BracedFieldStart, 0)?;
+        let mut key = self.parse_expr_in(ExprContext::BracedFieldStart, 0)?;
         if let Some(operation) = self.braced_field_operation() {
             let value = self.parse_braced_field_colon_value(operation)?;
             let span = start.to(value.span);
@@ -149,7 +146,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_new_constructor(&mut self, start: Span) -> Result<Expr> {
         self.bump();
-        if self.at(kw::MAP) && self.at_nth(1, TokenKind::Lt) {
+        if self.at_pair(kw::MAP, TokenKind::Lt) {
             let ty = Box::new(self.parse_type_without_suffixes()?);
             let ctor = self.parse_braced_constructor()?;
             let span = start.to(ctor.span);
@@ -166,7 +163,7 @@ impl Parser<'_> {
                 self.bump();
                 let args =
                     self.comma_separated_until(TokenKind::RParen, Self::parse_new_constructor_arg)?;
-                let close = self.expect_list_close(ListCloser::Paren)?;
+                let close = self.expect_list_close(TokenKind::RParen)?;
                 Ok(Expr::NewConstructor {
                     ty,
                     args,
@@ -179,30 +176,19 @@ impl Parser<'_> {
 
     fn parse_new_constructor_arg(&mut self) -> Result<NewConstructorArg> {
         let expr = self.parse_expr(0)?;
-        if !self.eat(kw::AS) {
-            let span = expr.span_with_parentheses();
-            return Ok(NewConstructorArg {
-                expr,
-                name: None,
-                span,
-            });
+        let name = self.parse_after(kw::AS, |p| {
+            if p.eat(TokenKind::LParen) {
+                let path = p.parse_path_expression()?;
+                p.expect_after_path(TokenKind::RParen)?;
+                return Ok(NewConstructorArgName::Path(path));
+            }
+            p.parse_identifier().map(NewConstructorArgName::Identifier)
+        })?;
+        let mut span = expr.span_with_parentheses();
+        if name.is_some() {
+            span = span.to(self.prev_span());
         }
-        let (name, end) = if self.at(TokenKind::LParen) {
-            self.bump();
-            let path = self.parse_path_expression()?;
-            let close = self.expect_end_of_extension_path()?;
-            (NewConstructorArgName::Path(path), close)
-        } else {
-            let id = self.parse_identifier()?;
-            let span = id.span;
-            (NewConstructorArgName::Identifier(id), span)
-        };
-        let span = expr.span_with_parentheses().to(end);
-        Ok(NewConstructorArg {
-            expr,
-            name: Some(name),
-            span,
-        })
+        Ok(NewConstructorArg { expr, name, span })
     }
 
     pub(super) fn parse_braced_constructor_suffix(&mut self, expr: Expr) -> Result<Expr> {
@@ -230,12 +216,11 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn value_opens_graph_subquery(&self, braced_field_start: bool) -> bool {
-        if self.at_hint_at(1) {
-            return true;
-        }
-        self.at_nth(1, TokenKind::LBrace)
-            && !(braced_field_start && !self.graph_operation_block_first_token_at(2))
+    pub(super) fn value_opens_graph_subquery(&self, context: ExprContext) -> bool {
+        self.at_hint_at(1)
+            || (self.at_nth(1, TokenKind::LBrace)
+                && (context != ExprContext::BracedFieldStart
+                    || self.graph_operation_block_starts_at(2)))
     }
 
     pub(super) fn parse_value_graph_subquery(&mut self) -> Result<Expr> {

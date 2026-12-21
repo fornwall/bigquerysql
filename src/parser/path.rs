@@ -1,4 +1,5 @@
 use super::Parser;
+use super::cursor::Terminal;
 use crate::ast::{Expr, Identifier, IdentifierList, IdentifierOrUnpack, PathExpression, Spine};
 use crate::error::{Result, Span};
 use crate::lexer::keyword::Keyword;
@@ -6,23 +7,11 @@ use crate::lexer::string::literal_value;
 use crate::lexer::token::TokenKind;
 use crate::parser::list::list_span;
 
-fn trim_float_dot(mut part: String) -> String {
-    if part.ends_with('.') {
-        part.truncate(part.len() - 1);
-    }
-    part
-}
-
 pub(super) fn path_of(name: Identifier) -> PathExpression {
     PathExpression {
         span: name.span,
         names: vec![name],
     }
-}
-
-pub(super) enum LeadingName {
-    Plain(Identifier),
-    Dashed(Vec<Identifier>),
 }
 
 impl Parser<'_> {
@@ -51,7 +40,10 @@ impl Parser<'_> {
         self.extend_path_expression(path_of(first))
     }
 
-    fn extend_path_expression(&mut self, mut path: PathExpression) -> Result<PathExpression> {
+    pub(super) fn extend_path_expression(
+        &mut self,
+        mut path: PathExpression,
+    ) -> Result<PathExpression> {
         while self.eat(TokenKind::Dot) {
             let id = self.parse_identifier()?;
             path.span = path.span.to(id.span);
@@ -62,23 +54,19 @@ impl Parser<'_> {
 
     pub(super) fn parse_path_expression_deferring_dot(&mut self) -> Result<PathExpression> {
         let first = self.parse_identifier()?;
-        Ok(self.continue_path_expression_deferring_dot(first))
+        Ok(self.extend_path_expression_deferring_dot(path_of(first)))
     }
 
-    pub(super) fn continue_path_expression_deferring_dot(
+    /// Reads the names after `path`, up to a `.` that no name follows.
+    pub(super) fn extend_path_expression_deferring_dot(
         &mut self,
-        first: Identifier,
+        mut path: PathExpression,
     ) -> PathExpression {
-        let mut path = path_of(first);
-        while self.at(TokenKind::Dot) {
-            if !self.identifier_at(1) {
-                break;
-            }
+        while self.at(TokenKind::Dot) && self.identifier_at(1) {
             self.bump();
-            let id = self.parse_identifier();
-            let id = id.expect("guarded: next token is an identifier");
-            path.span = path.span.to(id.span);
-            path.names.push(id);
+            let span = self.bump();
+            path.span = path.span.to(span);
+            path.names.push(self.identifier_from(span));
         }
         path
     }
@@ -91,105 +79,70 @@ impl Parser<'_> {
         Ok(self.identifier_from(span))
     }
 
-    pub(super) fn continue_identifier_list(&mut self, first: Identifier) -> Result<IdentifierList> {
-        let mut names = vec![first];
-        while self.eat(TokenKind::Comma) {
-            names.push(self.parse_identifier()?);
-        }
-        let span = list_span(&names, |id| id.span);
+    pub(super) fn parse_identifier_list(&mut self) -> Result<IdentifierList> {
+        let names = self.comma_separated(Self::parse_identifier)?;
+        let span = list_span(&names);
         Ok(IdentifierList { names, span })
     }
 
     pub(super) fn parse_identifier_or_unpack(&mut self) -> Result<IdentifierOrUnpack> {
         if self.at(TokenKind::DoubleStar) {
-            return Ok(IdentifierOrUnpack::Unpack(self.parse_unpack_expression()?));
+            self.parse_unpack_expression()
+                .map(IdentifierOrUnpack::Unpack)
+        } else {
+            self.parse_identifier().map(IdentifierOrUnpack::Identifier)
         }
-        Ok(IdentifierOrUnpack::Identifier(self.parse_identifier()?))
     }
 
     pub(super) fn at_keyword_path(&self, kw: Keyword) -> bool {
         self.at(kw) && self.identifier_at(1)
     }
 
-    fn parse_maybe_dashed<T>(
-        &mut self,
-        plain: impl FnOnce(&mut Self, Identifier) -> Result<T>,
-        dashed: impl FnOnce(PathExpression) -> T,
-    ) -> Result<T> {
-        match self.parse_leading_name()? {
-            LeadingName::Plain(first) => plain(self, first),
-            LeadingName::Dashed(names) => Ok(dashed(self.finish_dashed_path_expression(names)?)),
-        }
-    }
-
     pub(super) fn parse_maybe_dashed_path_expression(&mut self) -> Result<PathExpression> {
-        self.parse_maybe_dashed(Self::continue_path_expression, |path| path)
+        let (path, _) = self.parse_maybe_dashed_name()?;
+        self.extend_path_expression(path)
     }
 
-    pub(super) fn finish_dashed_path_expression(
-        &mut self,
-        names: Vec<Identifier>,
-    ) -> Result<PathExpression> {
-        let span = names
-            .first()
-            .expect("a dashed identifier has at least one component")
-            .span;
-        self.extend_path_expression(PathExpression { names, span })
-    }
-
-    pub(super) fn parse_leading_name(&mut self) -> Result<LeadingName> {
-        let quoted = self.at_quoted_identifier();
+    /// Parses the first name of a path, in which a project such as `my-project-1` needs no
+    /// backquotes, and returns whether it had dashes. Such a name brings the next one along
+    /// if it ends in digits, as the lexer reads the `1.` of `my-project-1.dataset` as a number.
+    pub(super) fn parse_maybe_dashed_name(&mut self) -> Result<(PathExpression, bool)> {
+        let mut is_quoted = self.at_quoted_identifier();
         let first = self.parse_identifier()?;
         if !self.at(TokenKind::Minus) {
-            return Ok(LeadingName::Plain(first));
+            return Ok((path_of(first), false));
         }
-        Ok(LeadingName::Dashed(
-            self.parse_dashed_identifier(first, quoted)?,
-        ))
-    }
-
-    fn parse_dashed_identifier(
-        &mut self,
-        first: Identifier,
-        first_quoted: bool,
-    ) -> Result<Vec<Identifier>> {
-        let mut parts = vec![trim_float_dot(first.name)];
+        let mut names = vec![first.name];
         let mut span = first.span;
-        let mut leading = first_quoted;
         while self.at(TokenKind::Minus) {
-            let dash = self.span();
-            let left_adjacent = span.end == dash.start;
-            self.bump();
-            let right_adjacent = dash.end == self.span().start;
-            let mut end = self.span();
+            let dash = self.bump();
+            let word = self.span();
+            is_quoted |= self.at_quoted_identifier();
             let is_float = self.at(TokenKind::FloatLiteral);
-            let quoted = self.at_quoted_identifier();
-            let raw = if is_float || self.at(TokenKind::IntLiteral) {
-                self.bump();
-                self.text(end).to_string()
-            } else {
-                self.parse_identifier()?.name
-            };
-            let next_component = self.parse_if(is_float, Self::parse_identifier)?;
-            if let Some(id) = &next_component {
-                end = id.span;
+            if !is_float && !self.at(TokenKind::IntLiteral) && !self.at_identifier() {
+                return Err(self.unexpected());
             }
-            if !left_adjacent || !right_adjacent || leading || quoted {
+            self.bump();
+            let next_name = self.parse_if(is_float, Self::parse_identifier)?;
+            if is_quoted || span.end != dash.start || dash.end != word.start {
                 return Err(self.error(dash, "Unexpected \"-\""));
             }
-            let component = parts.last_mut().expect("seeded with one component");
-            component.push('-');
-            component.push_str(raw.strip_suffix('.').unwrap_or(&raw));
-            if let Some(id) = next_component {
-                parts.push(trim_float_dot(id.name));
-            }
-            span = span.to(end);
-            leading = false;
+            let name = names.last_mut().expect("seeded with one name");
+            name.push('-');
+            name.push_str(self.text(word));
+            names.extend(next_name.map(|id| id.name));
+            span = span.to(self.prev_span());
         }
-        Ok(parts
+        let names = names
             .into_iter()
-            .map(|name| Identifier { name, span })
-            .collect())
+            .map(|mut name| {
+                if name.ends_with('.') {
+                    name.pop();
+                }
+                Identifier { name, span }
+            })
+            .collect();
+        Ok((PathExpression { names, span }, true))
     }
 
     fn at_quoted_identifier(&self) -> bool {
@@ -197,107 +150,97 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_maybe_dashed_generalized_path_expression(&mut self) -> Result<Expr> {
-        self.parse_maybe_dashed(Self::continue_generalized_path_expression, Expr::Path)
+        let (path, is_dashed) = self.parse_maybe_dashed_name()?;
+        if is_dashed {
+            return self.extend_path_expression(path).map(Expr::Path);
+        }
+        self.continue_generalized_path_expression(path)
     }
 
     pub(super) fn parse_generalized_path_expression(&mut self) -> Result<Expr> {
-        let name = self.parse_identifier()?;
-        self.continue_generalized_path_expression(name)
+        let first = self.parse_identifier()?;
+        self.continue_generalized_path_expression(path_of(first))
     }
 
-    fn continue_generalized_path_expression(&mut self, name: Identifier) -> Result<Expr> {
-        let mut path = Expr::Path(path_of(name));
+    fn continue_generalized_path_expression(&mut self, first: PathExpression) -> Result<Expr> {
+        let mut path = Expr::Path(first);
         loop {
-            match self.kind() {
-                TokenKind::Dot => {
-                    match self.peek_kind(1) {
-                        TokenKind::LParen => {
-                            path = self.parse_dot_generalized_field(path)?;
-                            continue;
-                        }
-                        TokenKind::Identifier { .. } => {}
-                        _ => {
-                            self.bump();
-                            return Err(self.unexpected());
-                        }
-                    }
-                    self.bump();
-                    let field = self.parse_identifier()?;
-                    if let Expr::Path(p) = &mut path {
-                        p.span = p.span.to(field.span);
-                        p.names.push(field);
-                    } else {
-                        path = Expr::DotIdentifier {
-                            span: path.span_with_parentheses().to(field.span),
-                            expr: Spine::new(path),
-                            name: field,
-                        };
-                    }
-                }
-                TokenKind::LBracket => {
-                    let bracket_loc = self.bump();
-                    let position = self.parse_expr(0)?;
-                    let close = self.expect(TokenKind::RBracket)?;
-                    path = Expr::ArrayElement {
-                        span: path.span_with_parentheses().to(close),
-                        array: Spine::new(path),
-                        position: Box::new(position),
-                        bracket_loc,
-                    };
-                }
+            path = match self.kind() {
+                TokenKind::Dot => self.parse_field_access(path)?,
+                TokenKind::LBracket => self.parse_array_element(path)?,
                 _ => return Ok(path),
-            }
-        }
-    }
-
-    fn parse_generalized_extension_path(&mut self) -> Result<Expr> {
-        let open = self.bump();
-        let inner = self.parse_path_expression()?;
-        let close = self.expect_end_of_extension_path()?;
-        let mut path = Expr::Parenthesized {
-            span: open.to(close),
-            inner: Box::new(Expr::Path(inner)),
-        };
-        while self.at(TokenKind::Dot) {
-            if self.at_nth(1, TokenKind::LParen) {
-                path = self.parse_dot_generalized_field(path)?;
-                continue;
-            }
-            self.bump();
-            let field = self.parse_identifier()?;
-            path = Expr::DotIdentifier {
-                span: path.span_with_parentheses().to(field.span),
-                expr: Spine::new(path),
-                name: field,
             };
         }
-        Ok(path)
     }
 
-    fn parse_dot_generalized_field(&mut self, base: Expr) -> Result<Expr> {
+    pub(super) fn parse_array_element(&mut self, array: Expr) -> Result<Expr> {
+        let bracket_loc = self.bump();
+        let position = self.parse_expr(0)?;
+        let close = self.expect(TokenKind::RBracket)?;
+        Ok(Expr::ArrayElement {
+            span: array.span_with_parentheses().to(close),
+            array: Spine::new(array),
+            position: Box::new(position),
+            bracket_loc,
+        })
+    }
+
+    /// Parses `.name` or `.(path.of.extension)` after `base`.
+    fn parse_field_access(&mut self, mut base: Expr) -> Result<Expr> {
         self.bump();
-        self.bump();
-        let field = self.parse_path_expression()?;
-        let close = self.expect_end_of_extension_path()?;
-        Ok(Expr::DotGeneralizedField {
-            span: base.span_with_parentheses().to(close),
+        if self.eat(TokenKind::LParen) {
+            let path = self.parse_path_expression()?;
+            let close = self.expect_after_path(TokenKind::RParen)?;
+            return Ok(Expr::DotGeneralizedField {
+                span: base.span_with_parentheses().to(close),
+                expr: Spine::new(base),
+                path,
+            });
+        }
+        let name = self.parse_identifier()?;
+        let span = base.span_with_parentheses().to(name.span);
+        if let Expr::Path(path) = &mut base {
+            path.span = span;
+            path.names.push(name);
+            return Ok(base);
+        }
+        Ok(Expr::DotIdentifier {
             expr: Spine::new(base),
-            path: field,
+            name,
+            span,
         })
     }
 
     pub(super) fn parse_replace_fields_target(&mut self) -> Result<Expr> {
-        if self.at(TokenKind::LParen) {
-            self.parse_generalized_extension_path()
-        } else {
-            self.parse_generalized_path_expression()
+        if !self.at(TokenKind::LParen) {
+            return self.parse_generalized_path_expression();
         }
+        let open = self.bump();
+        let extension = self.parse_path_expression()?;
+        let close = self.expect_after_path(TokenKind::RParen)?;
+        let mut path = Expr::Parenthesized {
+            inner: Box::new(Expr::Path(extension)),
+            span: open.to(close),
+        };
+        while self.at(TokenKind::Dot) {
+            path = self.parse_field_access(path)?;
+        }
+        Ok(path)
     }
 
-    pub(super) fn expect_end_of_extension_path(&mut self) -> Result<Span> {
-        match self.kind() {
-            TokenKind::RParen => Ok(self.bump()),
-            _ => Err(self.expected_one_of(&[".", ")"])),
+    /// Fails unless `want` follows a path expression, which a `.` would have continued.
+    pub(super) fn require_after_path(&self, want: impl Terminal) -> Result<()> {
+        if self.at(&want) {
+            return Ok(());
         }
+        let mut names = want.names();
+        names.push(".");
+        Err(self.expected_one_of(&names))
+    }
+
+    /// Consumes `want` after a path expression, which a `.` would have continued.
+    pub(super) fn expect_after_path(&mut self, want: impl Terminal) -> Result<Span> {
+        self.require_after_path(want)?;
+        Ok(self.bump())
     }
 }

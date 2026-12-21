@@ -1,60 +1,53 @@
 use super::Parser;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::keyword::kw;
 
 impl Parser<'_> {
     pub(super) fn parse_alter_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-
-        if let Some(table_kw) = self.eat_span(kw::TABLE) {
+        if let Some(table) = self.eat_span(kw::TABLE) {
             let is_table_function = self.eat(kw::FUNCTION);
             let is_if_exists = self.parse_if_exists()?;
             let name = self.parse_maybe_dashed_path_expression()?;
             let actions = self.parse_alter_action_list(Self::parse_alter_action)?;
             if is_table_function {
-                return Err(
-                    self.error_unprefixed(table_kw, "ALTER TABLE FUNCTION is not supported")
-                );
+                return Err(self.error_unprefixed(table, "ALTER TABLE FUNCTION is not supported"));
             }
-            return Ok(self.finish_alter(start, AlterKind::Table, is_if_exists, name, actions));
+            return Ok(AlterStatement {
+                kind: AlterKind::Table,
+                is_if_exists,
+                name,
+                span: start.to(actions.span),
+                actions,
+            }
+            .into());
         }
-
-        if self.at(kw::PRIVILEGE) {
-            return self.parse_alter_privilege_restriction(start);
+        match self.kind().keyword() {
+            Some(kw::PRIVILEGE) => return self.parse_alter_privilege_restriction(start),
+            Some(kw::ROW) => return self.parse_alter_row_access_policy(start),
+            Some(kw::ALL) => return self.parse_alter_all_row_access_policies(start),
+            _ if self.at_generic_entity_type() => return self.parse_alter_entity(start),
+            _ => {}
         }
-        if self.at(kw::ROW) {
-            return self.parse_alter_row_access_policy(start);
-        }
-        if self.at(kw::ALL) {
-            return self.parse_alter_all_row_access_policies(start);
-        }
-
-        if self.at_generic_entity_type() {
-            return self.parse_alter_entity_tail(start);
-        }
-        let Some((kind, kind_span)) = self.parse_schema_object_kind()? else {
-            return Err(self.unexpected());
-        };
-
+        let (kind, kind_span) = self.expect_schema_object_kind()?;
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_path_expression()?;
-        let on = self.parse_optional_on_target()?;
+        let on = self.parse_after(kw::ON, Self::parse_path_expression)?;
         let actions = self.parse_alter_action_list(Self::parse_alter_action)?;
+        let span = start.to(actions.span);
 
         if let Some(index_type) = kind.index_type() {
-            let span = start.to(actions.span);
             return Ok(AlterIndexStatement {
                 index_type,
                 is_if_exists,
                 name,
-                table_name: on.map(|(_, target)| target),
+                table_name: on,
                 actions,
                 span,
             }
             .into());
         }
-
         let alter_kind = match kind {
             SchemaObjectKind::View => AlterKind::View,
             SchemaObjectKind::MaterializedView => AlterKind::MaterializedView,
@@ -66,36 +59,20 @@ impl Parser<'_> {
             SchemaObjectKind::Model => AlterKind::Model,
             SchemaObjectKind::Sequence => AlterKind::Sequence,
             other => {
-                return Err(self.error_unprefixed(
-                    kind_span,
-                    format!("ALTER {} is not supported", other.name()),
-                ));
+                let message = format!("ALTER {} is not supported", other.name());
+                return Err(self.error_unprefixed(kind_span, message));
             }
         };
-
-        if let Some((_, target)) = on {
+        if let Some(target) = on {
             return Err(self.on_clause_not_supported("ALTER", target.span, kind));
         }
-
-        Ok(self.finish_alter(start, alter_kind, is_if_exists, name, actions))
-    }
-
-    fn finish_alter(
-        &self,
-        start: Span,
-        kind: AlterKind,
-        is_if_exists: bool,
-        name: PathExpression,
-        actions: AlterActionList,
-    ) -> Statement {
-        let span = start.to(actions.span);
-        AlterStatement {
-            kind,
+        Ok(AlterStatement {
+            kind: alter_kind,
             is_if_exists,
             name,
             actions,
             span,
         }
-        .into()
+        .into())
     }
 }

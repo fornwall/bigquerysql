@@ -5,8 +5,6 @@ mod literal;
 mod predicate;
 mod primary;
 
-pub(in crate::parser) use literal::IntLiteralContext;
-
 use super::{Parser, raise_deferred};
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
@@ -32,14 +30,9 @@ pub(in crate::parser) mod binding_power {
     pub(in crate::parser) const UNARY: u8 = 70;
 }
 
-pub(super) const AWAITING_BETWEEN_AND: &[&str] = &[
-    "AND", "=", "<>", ">", "<", ">=", "<=", "!=", "LIKE", "IN", "BETWEEN", "IS", "NOT", "|", "^",
-    "&", "<<", ">>", "+", "-", "||", "*", "/",
-];
-
-/// Where an expression starts, for the few places that change what it may contain.
+/// Where an expression is, for the few places that change what it may contain.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum ExprEntry {
+pub(super) enum ExprContext {
     /// Anywhere else.
     #[default]
     Plain,
@@ -71,11 +64,9 @@ struct PredicateState {
     pending_reduction: Option<Error>,
 }
 
-/// The variadic operator, `||`, `AND` or `OR`, whose node the next operand of the same
-/// operator joins rather than nesting it.
+/// An operator whose node the next operand of the same operator joins rather than nesting it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OpenChain {
-    None,
+enum VariadicOp {
     Concat,
     And,
     Or,
@@ -84,16 +75,7 @@ enum OpenChain {
 #[derive(Clone, Copy)]
 enum InfixOperator {
     Binary(BinaryOp),
-    Chain(OpenChain),
-}
-
-impl InfixOperator {
-    fn finish(self, left: Expr, right: Expr, op_loc: Span, previous: OpenChain) -> Expr {
-        match self {
-            Self::Binary(op) => binary_at(op, left, right, op_loc),
-            Self::Chain(chain) => extend_chain(left, right, chain, previous),
-        }
-    }
+    Variadic(VariadicOp),
 }
 
 fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
@@ -107,100 +89,73 @@ fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
     }
 }
 
-fn binary_at(op: BinaryOp, left: Expr, right: Expr, op_loc: Span) -> Expr {
-    if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
-        Expr::BitwiseShift {
-            span: left
-                .span_with_parentheses()
-                .to(right.span_with_parentheses()),
-            op,
-            left: Spine::new(left),
-            right: Box::new(right),
-            shift_loc: op_loc,
-        }
-    } else {
-        binary(op, left, right)
-    }
-}
-
-fn extend_chain(mut left: Expr, right: Expr, chain: OpenChain, previous: OpenChain) -> Expr {
-    let span = left
+/// Applies `op` to `left` and `right`, or adds `right` to the operands of `left` if that is
+/// an unparenthesized `op`.
+fn variadic(op: VariadicOp, mut left: Expr, right: Expr, left_is_op: bool) -> Expr {
+    let joined = left
         .span_with_parentheses()
         .to(right.span_with_parentheses());
-    if previous == chain {
-        let ((
-            Expr::Concat {
-                operands,
-                span: node_span,
-            },
-            OpenChain::Concat,
-        )
-        | (
-            Expr::And {
-                conjuncts: operands,
-                span: node_span,
-            },
-            OpenChain::And,
-        )
-        | (
-            Expr::Or {
-                disjuncts: operands,
-                span: node_span,
-            },
-            OpenChain::Or,
-        )) = (&mut left, chain)
-        else {
-            unreachable!("an open chain matches its expression");
-        };
-        operands.push(right);
-        *node_span = span;
-        left
-    } else {
-        let operands = vec![left, right];
-        match chain {
-            OpenChain::Concat => Expr::Concat { operands, span },
-            OpenChain::And => Expr::And {
-                conjuncts: operands,
-                span,
-            },
-            OpenChain::Or => Expr::Or {
-                disjuncts: operands,
-                span,
-            },
-            OpenChain::None => unreachable!("only variadic operators extend a chain"),
+    if left_is_op
+        && let Expr::Concat { operands, span }
+        | Expr::And {
+            conjuncts: operands,
+            span,
         }
+        | Expr::Or {
+            disjuncts: operands,
+            span,
+        } = &mut left
+    {
+        operands.push(right);
+        *span = joined;
+        return left;
+    }
+    let operands = vec![left, right];
+    match op {
+        VariadicOp::Concat => Expr::Concat {
+            operands,
+            span: joined,
+        },
+        VariadicOp::And => Expr::And {
+            conjuncts: operands,
+            span: joined,
+        },
+        VariadicOp::Or => Expr::Or {
+            disjuncts: operands,
+            span: joined,
+        },
     }
 }
 
 impl Parser<'_> {
+    /// Parses an expression in parentheses, and returns the span with them.
     pub(in crate::parser) fn parse_expr_in_parens(&mut self) -> Result<(Expr, Span)> {
-        self.expect(TokenKind::LParen)?;
-        let expr = self.parse_expr(0)?;
-        let close = self.expect(TokenKind::RParen)?;
-        Ok((expr, close))
+        self.parenthesized(|p| p.parse_expr(0))
     }
 
     pub(super) fn parse_expr(&mut self, min_bp: u8) -> Result<Expr> {
-        self.parse_expr_entering(ExprEntry::Plain, min_bp)
+        self.parse_expr_in(ExprContext::Plain, min_bp)
     }
 
-    pub(super) fn parse_expr_entering(&mut self, entry: ExprEntry, min_bp: u8) -> Result<Expr> {
-        self.recurse(|p| p.parse_expr_at(entry, min_bp))
-    }
-
-    fn parse_expr_at(&mut self, entry: ExprEntry, min_bp: u8) -> Result<Expr> {
-        let left = self.parse_prefix(entry)?;
-        self.parse_infix_tail(left, entry, min_bp)
+    pub(super) fn parse_expr_in(&mut self, context: ExprContext, min_bp: u8) -> Result<Expr> {
+        self.recurse(|p| {
+            let left = p.parse_prefix(context)?;
+            p.parse_infix_operators(left, context, min_bp)
+        })
     }
 
     #[inline(never)]
-    fn parse_infix_tail(&mut self, mut left: Expr, entry: ExprEntry, min_bp: u8) -> Result<Expr> {
-        let allow_dot_star = entry == ExprEntry::DotStarAllowed;
+    fn parse_infix_operators(
+        &mut self,
+        mut left: Expr,
+        context: ExprContext,
+        min_bp: u8,
+    ) -> Result<Expr> {
         let mut predicate_state = PredicateState {
             left: NonassocLeft::None,
             pending_reduction: None,
         };
-        let mut open_chain = OpenChain::None;
+        let mut left_variadic = None;
 
         loop {
             if predicate_state.pending_reduction.is_some()
@@ -214,20 +169,18 @@ impl Parser<'_> {
                 }
                 let deferred = self.nonassoc_left_error(predicate_state.left, predicate.name())?;
                 if predicate == InfixPredicate::In
-                    && entry == ExprEntry::SuppressTopLevelIn
-                    && self.at(kw::IN)
-                    && self.at_nth(1, TokenKind::LParen)
+                    && context == ExprContext::SuppressTopLevelIn
+                    && self.at_pair(kw::IN, TokenKind::LParen)
                 {
                     break;
                 }
                 left =
                     self.parse_infix_predicate(left, predicate, deferred, &mut predicate_state)?;
-                left =
-                    self.suffix_closed_predicate(left, &mut predicate_state.left, allow_dot_star)?;
-                open_chain = OpenChain::None;
+                left = self.suffix_closed_predicate(left, &mut predicate_state.left, context)?;
+                left_variadic = None;
                 continue;
             }
-            if self.at_negated(kw::DISTINCT) {
+            if self.at_pair(kw::NOT, kw::DISTINCT) {
                 if binding_power::COMPARISON < min_bp {
                     break;
                 }
@@ -237,7 +190,7 @@ impl Parser<'_> {
                 self.bump();
                 return Err(self.expected_one_of(&["BETWEEN", "IN", "LIKE"]));
             }
-            let Some((op, bp)) = self.peek_associative_infix() else {
+            let Some((op, bp)) = self.peek_infix() else {
                 break;
             };
             if bp < min_bp {
@@ -245,49 +198,50 @@ impl Parser<'_> {
             }
             let op_loc = self.bump();
             let right = self.parse_expr(bp + 1)?;
-            if !matches!(op, InfixOperator::Chain(OpenChain::And | OpenChain::Or)) {
-                self.reject_unparenthesized_not(&right)?;
-            }
-            left = op.finish(left, right, op_loc, open_chain);
             predicate_state.left = NonassocLeft::None;
-            open_chain = match op {
-                InfixOperator::Binary(_) => {
+            match op {
+                InfixOperator::Binary(op) => {
+                    self.reject_unparenthesized_not(&right)?;
+                    left = if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
+                        Expr::BitwiseShift {
+                            span: left
+                                .span_with_parentheses()
+                                .to(right.span_with_parentheses()),
+                            op,
+                            left: Spine::new(left),
+                            right: Box::new(right),
+                            shift_loc: op_loc,
+                        }
+                    } else {
+                        binary(op, left, right)
+                    };
                     predicate_state.pending_reduction = None;
-                    OpenChain::None
+                    left_variadic = None;
                 }
-                InfixOperator::Chain(chain) => chain,
-            };
+                InfixOperator::Variadic(op) => {
+                    if op == VariadicOp::Concat {
+                        self.reject_unparenthesized_not(&right)?;
+                    }
+                    left = variadic(op, left, right, left_variadic == Some(op));
+                    left_variadic = Some(op);
+                }
+            }
         }
 
         Ok(left)
-    }
-
-    fn peek_associative_infix(&self) -> Option<(InfixOperator, u8)> {
-        let (chain, bp) = if self.at(TokenKind::ConcatOp) {
-            (OpenChain::Concat, binding_power::CONCAT)
-        } else if self.at(kw::AND) {
-            (OpenChain::And, binding_power::AND)
-        } else if self.at(kw::OR) {
-            (OpenChain::Or, binding_power::OR)
-        } else {
-            return self
-                .peek_infix()
-                .map(|(op, bp)| (InfixOperator::Binary(op), bp));
-        };
-        Some((InfixOperator::Chain(chain), bp))
     }
 
     fn suffix_closed_predicate(
         &mut self,
         expr: Expr,
         class: &mut NonassocLeft,
-        allow_dot_star: bool,
+        context: ExprContext,
     ) -> Result<Expr> {
         if !matches!(class, NonassocLeft::Closed | NonassocLeft::Reduced) {
             return Ok(expr);
         }
         let before = self.mark();
-        let expr = self.parse_postfix(expr, allow_dot_star)?;
+        let expr = self.parse_postfix(expr, context)?;
         if self.mark() != before {
             *class = NonassocLeft::None;
         }
@@ -296,7 +250,7 @@ impl Parser<'_> {
 
     fn nonassoc_lookahead_preempts(&self, min_bp: u8) -> bool {
         binding_power::COMPARISON >= min_bp
-            && (self.peek_infix_predicate().is_some() || self.at_negated(kw::DISTINCT))
+            && (self.peek_infix_predicate().is_some() || self.at_pair(kw::NOT, kw::DISTINCT))
     }
 
     fn nonassoc_left_error(
@@ -334,8 +288,8 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn peek_infix(&self) -> Option<(BinaryOp, u8)> {
-        Some(match self.kind() {
+    fn peek_infix(&self) -> Option<(InfixOperator, u8)> {
+        let (op, binding_power) = match self.kind() {
             TokenKind::Eq => (BinaryOp::Eq, binding_power::COMPARISON),
             TokenKind::NotEq => (BinaryOp::NotEq, binding_power::COMPARISON),
             TokenKind::NotEqAngle => (BinaryOp::NotEqAngle, binding_power::COMPARISON),
@@ -352,7 +306,31 @@ impl Parser<'_> {
             TokenKind::Minus => (BinaryOp::Sub, binding_power::ADDITIVE),
             TokenKind::Star => (BinaryOp::Mul, binding_power::MULTIPLICATIVE),
             TokenKind::Slash => (BinaryOp::Div, binding_power::MULTIPLICATIVE),
-            _ => return None,
-        })
+            kind => {
+                let (op, binding_power) = match kind {
+                    TokenKind::ConcatOp => (VariadicOp::Concat, binding_power::CONCAT),
+                    TokenKind::Keyword(kw::AND) => (VariadicOp::And, binding_power::AND),
+                    TokenKind::Keyword(kw::OR) => (VariadicOp::Or, binding_power::OR),
+                    _ => return None,
+                };
+                return Some((InfixOperator::Variadic(op), binding_power));
+            }
+        };
+        Some((InfixOperator::Binary(op), binding_power))
+    }
+
+    /// Fails at an unparenthesized query where an expression belongs, which `subject` is.
+    pub(super) fn reject_unparenthesized_query(&self, subject: &str) -> Result<()> {
+        if !self.at(kw::SELECT) {
+            return Ok(());
+        }
+        Err(self.error_unprefixed(
+            self.span(),
+            format!(
+                "{subject} is an expression, not a query; to use a query as an expression, the \
+                 query must be wrapped with additional parentheses to make it a scalar subquery \
+                 expression"
+            ),
+        ))
     }
 }

@@ -5,12 +5,6 @@ use crate::lexer::keyword::kw;
 use crate::lexer::string::literal_value;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expr::primary::CastRule;
-
-pub(in crate::parser) enum IntLiteralContext {
-    CastOperand,
-    Plain,
-}
 
 impl Parser<'_> {
     pub(in crate::parser) fn parse_typed_literal(
@@ -42,28 +36,21 @@ impl Parser<'_> {
         &mut self,
     ) -> Result<Expr> {
         let Some(start) = self.eat_span(kw::CAST) else {
-            return self.parse_int_literal_or_parameter(IntLiteralContext::Plain);
+            return self.parse_int_literal_or_parameter();
         };
         self.expect(TokenKind::LParen)?;
-        let operand = self.parse_int_literal_or_parameter(IntLiteralContext::CastOperand)?;
-        self.finish_cast(start, operand, CastRule::RestrictedInt)
-    }
-
-    pub(in crate::parser) fn parse_int_literal_or_parameter(
-        &mut self,
-        context: IntLiteralContext,
-    ) -> Result<Expr> {
-        if self.at_int_literal_or_parameter() {
-            return self.parse_atom();
-        }
-        if matches!(context, IntLiteralContext::CastOperand) {
+        if !self.int_literal_or_parameter_at(0) {
             return Err(self.expected_one_of(&["integer literal", "@", "@@", "?"]));
         }
-        Err(self.unexpected())
+        let operand = self.parse_atom()?;
+        self.finish_cast(start, operand, false, &[")"])
     }
 
-    pub(in crate::parser) fn at_int_literal_or_parameter(&self) -> bool {
-        self.int_literal_or_parameter_at(0)
+    pub(in crate::parser) fn parse_int_literal_or_parameter(&mut self) -> Result<Expr> {
+        if !self.int_literal_or_parameter_at(0) {
+            return Err(self.unexpected());
+        }
+        self.parse_atom()
     }
 
     pub(in crate::parser) fn at_parameter(&self, offset: usize) -> bool {
@@ -77,7 +64,7 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn int_literal_or_parameter_at(&self, offset: usize) -> bool {
-        matches!(self.peek_kind(offset), TokenKind::IntLiteral) || self.at_parameter(offset)
+        self.at_nth(offset, TokenKind::IntLiteral) || self.at_parameter(offset)
     }
 
     pub(in crate::parser) fn at_string_literal_or_parameter(&self) -> bool {
@@ -85,18 +72,15 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn parse_string_literal_or_parameter(&mut self) -> Result<Expr> {
-        if self.at(TokenKind::StringLiteral) {
-            return self.parse_string_literal();
+        if !self.at_string_literal_or_parameter() {
+            return Err(self.expected_one_of(&["string literal", "@", "@@", "?"]));
         }
-        if self.at_parameter(0) {
-            return self.parse_atom();
-        }
-        Err(self.expected_one_of(&["string literal", "@", "@@", "?"]))
+        self.parse_atom()
     }
 
     pub(in crate::parser) fn expect_string_literal(&mut self) -> Result<Expr> {
         if !self.at(TokenKind::StringLiteral) {
-            return Err(self.expected_one_of(&["string literal"]));
+            return Err(self.expected(TokenKind::StringLiteral));
         }
         self.parse_string_literal()
     }
@@ -150,7 +134,7 @@ impl Parser<'_> {
             components.push(LiteralComponent { span: part });
             span = span.to(part);
         }
-        if self.at(TokenKind::StringLiteral) || self.at(TokenKind::BytesLiteral) {
+        if self.at([TokenKind::StringLiteral, TokenKind::BytesLiteral]) {
             return Err(self.error(
                 self.span(),
                 "string and bytes literals cannot be concatenated.",

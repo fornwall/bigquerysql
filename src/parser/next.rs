@@ -5,20 +5,14 @@ use crate::ast::Statement;
 use crate::error::{Error, Result};
 use crate::lexer::token::{Token, TokenKind};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Root {
-    NextStatement,
-    NextScriptStatement,
-}
-
 /// Parses successive SQL statements, excluding script-only statements such as `DECLARE`.
 pub fn parse_statements(sql: &str) -> Statements<'_> {
-    Statements::new(sql, Root::NextStatement)
+    Statements::new(sql, false)
 }
 
 /// Parses successive script statements, returning each procedural block as one statement.
 pub fn parse_script_statements(sql: &str) -> Statements<'_> {
-    Statements::new(sql, Root::NextScriptStatement)
+    Statements::new(sql, true)
 }
 
 /// A statement iterator that stops permanently after its first error or end of input.
@@ -28,7 +22,7 @@ pub fn parse_script_statements(sql: &str) -> Statements<'_> {
 #[derive(Debug)]
 pub struct Statements<'a> {
     src: &'a str,
-    root: Root,
+    is_script: bool,
     tokens: Vec<Token>,
     next_token: usize,
     resume: usize,
@@ -38,11 +32,11 @@ pub struct Statements<'a> {
 }
 
 impl<'a> Statements<'a> {
-    fn new(src: &'a str, root: Root) -> Self {
+    fn new(src: &'a str, is_script: bool) -> Self {
         let (tokens, lex_error) = crate::lexer::lex(src, 0);
         Statements {
             src,
-            root,
+            is_script,
             tokens,
             next_token: 0,
             resume: 0,
@@ -58,7 +52,7 @@ impl<'a> Statements<'a> {
             return Ok(None);
         }
         let outcome = self.parse_one();
-        self.done |= outcome.is_err();
+        self.done = outcome.is_err() || self.at_end;
         if self.done {
             self.tokens = Vec::new();
             self.lex_error = None;
@@ -83,47 +77,29 @@ impl<'a> Statements<'a> {
             "statement",
             self.next_token,
         );
-        let outcome = self.parse_one_with(&mut p);
-        let stopped_at_last_token = p.at_last_token();
-        let (tokens, stopped_at) = p.into_tokens_and_position();
-        self.tokens = tokens;
-
-        match outcome {
-            Ok((statement, semicolon_end, at_eoi)) => {
-                if at_eoi && let Some(error) = self.lex_error.take() {
-                    self.done = true;
-                    return Err(error);
-                }
-                self.next_token = stopped_at;
-                self.resume = if at_eoi {
-                    self.src.len()
-                } else {
-                    semicolon_end.expect("only end of input ends a statement without a `;`")
-                };
-                self.at_end = at_eoi;
-                self.done = at_eoi;
-                Ok(statement)
-            }
-            Err(err) if super::lexical_error_wins(stopped_at_last_token, Some(&err)) => {
-                Err(self.lex_error.take().unwrap_or(err))
-            }
-            Err(err) => Err(err),
-        }
-    }
-
-    fn parse_one_with(&self, p: &mut Parser<'a>) -> Result<(Statement, Option<usize>, bool)> {
-        let statement = match self.root {
-            Root::NextStatement => p.parse_statement()?,
-            Root::NextScriptStatement => p.parse_script_statement()?,
-        };
-        let semicolon_end = if p.at(TokenKind::Semicolon) {
-            Some(p.bump().end)
-        } else if p.at_eof() {
-            None
+        let mut outcome = if self.is_script {
+            p.parse_script_statement()
         } else {
-            return Err(p.expected_one_of(&[";", "end of input"]));
+            p.parse_statement()
         };
-        Ok((statement, semicolon_end, p.at_eof()))
+        if outcome.is_ok() && !p.eat(TokenKind::Semicolon) && !p.at_eof() {
+            outcome = Err(p.expected([TokenKind::Semicolon, TokenKind::Eof]));
+        }
+        if super::lexical_error_wins(&p, &outcome)
+            && let Some(error) = self.lex_error.take()
+        {
+            return Err(error);
+        }
+        if outcome.is_ok() {
+            self.at_end = p.at_eof();
+            self.resume = if self.at_end {
+                self.src.len()
+            } else {
+                p.prev_span().end
+            };
+            (self.tokens, self.next_token) = p.into_tokens_and_position();
+        }
+        outcome
     }
 }
 

@@ -1,27 +1,10 @@
 use super::Parser;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
-    pub(super) fn parse_create_connection_tail(
-        &mut self,
-        start: Span,
-        is_or_replace: bool,
-    ) -> Result<Statement> {
-        let (is_if_not_exists, name, options, span) = self.parse_replaceable_named_object(start)?;
-        Ok(CreateConnectionStatement {
-            name,
-            options,
-            is_or_replace,
-            is_if_not_exists,
-            span,
-        }
-        .into())
-    }
-
     pub(super) fn parse_with_connection_clause(&mut self) -> Result<WithConnectionClause> {
         let start = self.bump();
         let connection = self.parse_connection_clause_with_properties()?;
@@ -34,18 +17,18 @@ impl Parser<'_> {
     pub(super) fn parse_optional_with_connection_clause(
         &mut self,
     ) -> Result<Option<WithConnectionClause>> {
-        self.parse_at_keyword(kw::WITH, Self::parse_with_connection_clause)
+        self.parse_at(kw::WITH, Self::parse_with_connection_clause)
     }
 
     pub(super) fn parse_connection_clause(&mut self) -> Result<ConnectionClause> {
-        let connection_kw = self.expect(kw::CONNECTION)?;
+        let start = self.expect(kw::CONNECTION)?;
         let name = if self.at(kw::DEFAULT) {
             Expr::DefaultLiteral { span: self.bump() }
         } else {
             Expr::Path(self.parse_path_expression()?)
         };
         Ok(ConnectionClause {
-            span: connection_kw.to(name.span_with_parentheses()),
+            span: start.to(name.span_with_parentheses()),
             value: ConnectionClauseValue::Name(name),
         })
     }
@@ -54,25 +37,21 @@ impl Parser<'_> {
         if !self.at_nth(1, TokenKind::LParen) {
             return self.parse_connection_clause();
         }
-        let connection_kw = self.expect(kw::CONNECTION)?;
-        let open = self.bump();
-        let pairs = self.comma_separated(|p| {
-            let key = p.parse_identifier()?;
-            p.expect(TokenKind::Eq)?;
-            let value = p.parse_expr(0)?;
+        let start = self.expect(kw::CONNECTION)?;
+        let (pairs, span) = self.comma_list_in_parens(|p| {
+            let start = p.span();
             Ok(ConnectionKeyValuePair {
-                span: key.span.to(value.span_with_parentheses()),
-                key,
-                value,
+                key: p.parse_identifier()?,
+                value: {
+                    p.expect(TokenKind::Eq)?;
+                    p.parse_expr(0)?
+                },
+                span: start.to(p.prev_span()),
             })
         })?;
-        let close = self.expect_list_close(ListCloser::Paren)?;
         Ok(ConnectionClause {
-            span: connection_kw.to(close),
-            value: ConnectionClauseValue::Properties(ConnectionKeyValuePairList {
-                pairs,
-                span: open.to(close),
-            }),
+            span: start.to(span),
+            value: ConnectionClauseValue::Properties(ConnectionKeyValuePairList { pairs, span }),
         })
     }
 }

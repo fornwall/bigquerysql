@@ -1,99 +1,83 @@
 use crate::ast::{
     GraphElementLabel, GraphLabelExpr, GraphLabelFilter, GraphLabelOp, GraphLabelOperation,
 };
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
     pub(super) fn parse_graph_label_filter(&mut self) -> Result<GraphLabelFilter> {
         let start = self.bump();
-        let (expr, tokens) = self.parse_graph_label_expr(0)?;
         Ok(GraphLabelFilter {
-            span: start.to(tokens),
-            expr,
+            expr: self.parse_graph_label_expr(0)?,
+            span: start.to(self.prev_span()),
         })
     }
 
     pub(in crate::parser) fn parse_graph_label_expr(
         &mut self,
-        min_bp: u8,
-    ) -> Result<(GraphLabelExpr, Span)> {
-        const OR_BP: u8 = 1;
-        const AND_BP: u8 = 3;
-
-        let (mut lhs, mut tokens) = self.parse_graph_label_primary()?;
+        min_binding_power: u8,
+    ) -> Result<GraphLabelExpr> {
+        let start = self.span();
+        let mut left = self.parse_graph_label_primary()?;
         loop {
-            let (op, bp) = match self.kind() {
-                TokenKind::Pipe => (GraphLabelOp::Or, OR_BP),
-                TokenKind::Amp => (GraphLabelOp::And, AND_BP),
+            let (op, binding_power) = match self.kind() {
+                TokenKind::Pipe => (GraphLabelOp::Or, 1),
+                TokenKind::Amp => (GraphLabelOp::And, 3),
                 _ => break,
             };
-            if bp < min_bp {
+            if binding_power < min_binding_power {
                 break;
             }
             self.bump();
-            let (rhs, rhs_tokens) = self.parse_graph_label_expr(bp + 1)?;
-            tokens = tokens.to(rhs_tokens);
-            lhs = match lhs {
-                GraphLabelExpr::Operation(mut existing)
-                    if existing.op == op && !existing.parenthesized =>
-                {
-                    existing.operands.push(rhs);
-                    existing.span = existing.span.to(rhs_tokens);
-                    GraphLabelExpr::Operation(existing)
+            let right = self.parse_graph_label_expr(binding_power + 1)?;
+            let span = start.to(self.prev_span());
+            match &mut left {
+                GraphLabelExpr::Operation(same) if same.op == op && !same.parenthesized => {
+                    same.operands.push(right);
+                    same.span = span;
                 }
-                other => GraphLabelExpr::Operation(Box::new(GraphLabelOperation {
-                    op,
-                    operands: vec![other, rhs],
-                    parenthesized: false,
-                    span: tokens,
-                })),
-            };
+                _ => {
+                    left = GraphLabelExpr::Operation(Box::new(GraphLabelOperation {
+                        op,
+                        operands: vec![left, right],
+                        parenthesized: false,
+                        span,
+                    }));
+                }
+            }
         }
-        Ok((lhs, tokens))
+        Ok(left)
     }
 
-    fn parse_graph_label_primary(&mut self) -> Result<(GraphLabelExpr, Span)> {
-        match self.kind() {
-            TokenKind::Percent => {
-                let span = self.bump();
-                Ok((GraphLabelExpr::Wildcard { span }, span))
-            }
-            TokenKind::Excl => {
-                let start = self.bump();
-                let (operand, operand_tokens) = self.recurse(Self::parse_graph_label_primary)?;
-                let tokens = start.to(operand_tokens);
-                Ok((
-                    GraphLabelExpr::Operation(Box::new(GraphLabelOperation {
-                        op: GraphLabelOp::Not,
-                        span: tokens,
-                        operands: vec![operand],
-                        parenthesized: false,
-                    })),
-                    tokens,
-                ))
-            }
-            TokenKind::LParen => {
-                let lparen = self.bump();
-                let (mut inner, _) = self.recurse(|p| p.parse_graph_label_expr(0))?;
-                if !self.at(TokenKind::RParen) {
-                    return Err(self.expected_one_of(&["&", ")", "|"]));
-                }
-                let rparen = self.bump();
-                if let GraphLabelExpr::Operation(op) = &mut inner {
-                    op.parenthesized = true;
-                }
-                Ok((inner, lparen.to(rparen)))
-            }
-            _ => {
-                let name = self.parse_identifier()?;
-                let span = name.span;
-                Ok((
-                    GraphLabelExpr::Label(GraphElementLabel { name, span }),
-                    span,
-                ))
-            }
+    fn parse_graph_label_primary(&mut self) -> Result<GraphLabelExpr> {
+        let start = self.span();
+        if self.eat(TokenKind::Percent) {
+            return Ok(GraphLabelExpr::Wildcard { span: start });
         }
+        if self.eat(TokenKind::Excl) {
+            let operand = self.recurse(Self::parse_graph_label_primary)?;
+            return Ok(GraphLabelExpr::Operation(Box::new(GraphLabelOperation {
+                op: GraphLabelOp::Not,
+                operands: vec![operand],
+                parenthesized: false,
+                span: start.to(self.prev_span()),
+            })));
+        }
+        if self.eat(TokenKind::LParen) {
+            let mut inner = self.recurse(|p| p.parse_graph_label_expr(0))?;
+            if !self.eat(TokenKind::RParen) {
+                return Err(self.expected_one_of(&["&", ")", "|"]));
+            }
+            if let GraphLabelExpr::Operation(operation) = &mut inner {
+                operation.parenthesized = true;
+            }
+            return Ok(inner);
+        }
+        let name = self.parse_identifier()?;
+        Ok(GraphLabelExpr::Label(GraphElementLabel {
+            span: name.span,
+            name,
+        }))
     }
 }

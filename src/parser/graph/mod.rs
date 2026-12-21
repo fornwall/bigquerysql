@@ -8,7 +8,7 @@ mod path;
 mod subquery;
 
 use super::Parser;
-use crate::ast::{GqlOperator, GraphTableBody, GraphTableQuery, Query, TableExpr};
+use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
@@ -20,7 +20,10 @@ impl Parser<'_> {
         self.require_graph_operation_block()?;
         let block = self.parse_graph_operation_block(Vec::new())?;
         let span = start.to(block.span);
-        Ok(subquery::graph_subquery_query(Some(graph), block, span))
+        Ok(Query::bare(
+            subquery::graph_query_body(Some(graph), block, span),
+            span,
+        ))
     }
 
     #[inline(never)]
@@ -29,41 +32,43 @@ impl Parser<'_> {
         self.expect(TokenKind::LParen)?;
         let graph = self.parse_path_expression()?;
         self.require_graph_operation_block()?;
-        let body = if self.at(kw::MATCH) {
-            let match_op = self.parse_graph_match_operator()?;
-            if self.at(kw::COLUMNS) {
-                let shape = self.parse_graph_shape_clause()?;
-                GraphTableBody::Match {
-                    match_op: Box::new(match_op),
-                    shape: Some(Box::new(shape)),
-                }
-            } else if self.at(TokenKind::RParen) {
-                GraphTableBody::Match {
-                    match_op: Box::new(match_op),
-                    shape: None,
-                }
+        let mut operators = Vec::new();
+        let mut body = None;
+        if self.at(kw::MATCH) {
+            let match_op = Box::new(self.parse_graph_match_operator()?);
+            if self.at(kw::COLUMNS) || self.at(TokenKind::RParen) {
+                let shape = self.parse_at(kw::COLUMNS, Self::parse_graph_table_columns)?;
+                body = Some(GraphTableBody::Match {
+                    match_op,
+                    shape: shape.map(Box::new),
+                });
             } else {
-                GraphTableBody::Block(
-                    self.parse_graph_operation_block(vec![GqlOperator::Match(Box::new(match_op))])?,
-                )
+                operators.push(GqlOperator::Match(match_op));
             }
-        } else {
-            GraphTableBody::Block(self.parse_graph_operation_block(Vec::new())?)
-        };
-        let rparen = match &body {
-            GraphTableBody::Block(_) if !self.at(TokenKind::RParen) => {
-                return Err(self.expected_one_of(&[")", "NEXT"]));
+        }
+        let body = match body {
+            Some(body) => body,
+            None => {
+                let block = self.parse_graph_operation_block(operators)?;
+                if !self.at(TokenKind::RParen) {
+                    return Err(self.expected_one_of(&[")", "NEXT"]));
+                }
+                GraphTableBody::Block(block)
             }
-            _ => self.expect(TokenKind::RParen)?,
         };
-        let alias = self.parse_optional_alias()?;
-        let span = start.to(rparen).to_end_of(&alias);
+        self.expect(TokenKind::RParen)?;
         Ok(TableExpr::GraphTable(Box::new(GraphTableQuery {
             graph: Some(graph),
             body,
-            alias,
+            alias: self.parse_optional_alias()?,
             postfix: Vec::new(),
-            span,
+            span: start.to(self.prev_span()),
         })))
+    }
+
+    fn parse_graph_table_columns(&mut self) -> Result<Select> {
+        let start = self.bump();
+        let ((columns, span), parens) = self.parenthesized(Self::parse_select_list)?;
+        Ok(Select::over_list(columns, span, start.to(parens)))
     }
 }

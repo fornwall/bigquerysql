@@ -1,11 +1,11 @@
 use crate::ast::{
-    Collate, FunctionTypeArgList, StructField, Type, TypeKind, TypeParameter, TypeParameterList,
+    Collate, FunctionTypeArgList, PathExpression, StructField, Type, TypeKind, TypeParameter,
+    TypeParameterList,
 };
 use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
     pub(in crate::parser) fn parse_type(&mut self) -> Result<Type> {
@@ -35,51 +35,40 @@ impl Parser<'_> {
     }
 
     fn parse_raw_type(&mut self) -> Result<TypeKind> {
-        if self.at(kw::ARRAY) {
-            let element = self.parse_bracketed_template(Self::parse_type)?;
-            return Ok(TypeKind::Array(Box::new(element)));
+        let is_template = self.at_nth(1, TokenKind::Lt);
+        match self.kind().keyword() {
+            Some(kw::ARRAY) => self
+                .parse_template(Self::parse_type)
+                .map(|element| TypeKind::Array(Box::new(element))),
+            Some(kw::RANGE) => self
+                .parse_template(Self::parse_type)
+                .map(|element| TypeKind::Range(Box::new(element))),
+            Some(kw::STRUCT) => self
+                .parse_template(|p| p.parse_struct_fields(Self::parse_struct_field))
+                .map(TypeKind::Struct),
+            Some(kw::MAP) if is_template => self
+                .parse_template(|p| p.parse_map_key_and_value(Self::parse_type))
+                .map(|(key, value)| TypeKind::Map { key, value }),
+            Some(kw::FUNCTION) if is_template => self.parse_function_type(),
+            _ => self.parse_simple_type_name().map(TypeKind::Simple),
         }
-        if self.at(kw::RANGE) {
-            let element = self.parse_bracketed_template(Self::parse_type)?;
-            return Ok(TypeKind::Range(Box::new(element)));
-        }
-        if self.at(kw::STRUCT) {
-            return self.parse_struct_type_kind();
-        }
-        if self.at_nth(1, TokenKind::Lt) {
-            if self.at(kw::MAP) {
-                return self.parse_map_type_kind();
-            }
-            if self.at(kw::FUNCTION) {
-                return self.parse_function_type();
-            }
-        }
-        self.parse_type_name_kind()
     }
 
-    fn parse_type_name_kind(&mut self) -> Result<TypeKind> {
-        if let Some(span) = self.eat_span(kw::INTERVAL) {
-            return Ok(TypeKind::Simple(self.path_from(span)));
-        }
-        Ok(TypeKind::Simple(self.parse_path_expression()?))
-    }
-
-    fn parse_map_type_kind(&mut self) -> Result<TypeKind> {
-        self.bump();
-        self.bump();
-        let key = Box::new(self.parse_type()?);
+    pub(super) fn parse_map_key_and_value<T>(
+        &mut self,
+        mut parse_type: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<(Box<T>, Box<T>)> {
+        let key = Box::new(parse_type(self)?);
         self.expect(TokenKind::Comma)?;
-        let value = Box::new(self.parse_type()?);
-        self.expect_template_close()?;
-        Ok(TypeKind::Map { key, value })
+        Ok((key, Box::new(parse_type(self)?)))
     }
 
-    fn parse_struct_type_kind(&mut self) -> Result<TypeKind> {
-        self.bump();
-        self.expect(TokenKind::Lt)?;
-        let fields = self.parse_template_field_list(Parser::parse_struct_field)?;
-        self.expect_template_close()?;
-        Ok(TypeKind::Struct(fields))
+    /// The name of a type, which may be the reserved word `INTERVAL`.
+    pub(super) fn parse_simple_type_name(&mut self) -> Result<PathExpression> {
+        match self.eat_span(kw::INTERVAL) {
+            Some(span) => Ok(self.path_from(span)),
+            None => self.parse_path_expression(),
+        }
     }
 
     /// A type written without parameters or `COLLATE`, as the `STRUCT<x INT64>` of the
@@ -90,7 +79,7 @@ impl Parser<'_> {
 
     /// The type name that `NEW` constructs, such as `my.package.Message`.
     pub(in crate::parser) fn parse_type_name(&mut self) -> Result<Type> {
-        self.parse_suffixless_type(Self::parse_type_name_kind)
+        self.parse_suffixless_type(|p| p.parse_simple_type_name().map(TypeKind::Simple))
     }
 
     fn parse_suffixless_type(
@@ -127,53 +116,39 @@ impl Parser<'_> {
     }
 
     fn parse_function_type(&mut self) -> Result<TypeKind> {
-        let head = self.bump();
-        self.bump();
-        let args = if self.at(TokenKind::LParen) {
-            let lparen = self.bump();
-            if self.at(TokenKind::RParen) {
-                let rparen = self.bump();
+        let start = self.span();
+        self.parse_template(|p| {
+            let args = if let Some(span) = p.eat_pair(TokenKind::LParen, TokenKind::RParen) {
                 FunctionTypeArgList {
                     types: Vec::new(),
-                    span: lparen.to(rparen),
+                    span,
                 }
+            } else if p.eat(TokenKind::LParen) {
+                let types = p.comma_separated(Parser::parse_type)?;
+                let span = start.to(p.prev_span());
+                p.expect_list_close(TokenKind::RParen)?;
+                FunctionTypeArgList { types, span }
             } else {
-                let types = self.comma_separated(Parser::parse_type)?;
-                let end = self.prev_span();
-                self.expect_list_close(ListCloser::Paren)?;
+                let ty = p.parse_type()?;
                 FunctionTypeArgList {
-                    types,
-                    span: head.to(end),
+                    span: ty.span,
+                    types: vec![ty],
                 }
-            }
-        } else {
-            let ty = self.parse_type()?;
-            let span = ty.span;
-            FunctionTypeArgList {
-                types: vec![ty],
-                span,
-            }
-        };
-        self.expect(TokenKind::Arrow)?;
-        let result = Box::new(self.parse_type()?);
-        self.expect_template_close()?;
-        Ok(TypeKind::Function { args, result })
+            };
+            p.expect(TokenKind::Arrow)?;
+            Ok(TypeKind::Function {
+                args,
+                result: Box::new(p.parse_type()?),
+            })
+        })
     }
 
     pub(in crate::parser) fn parse_type_parameters(&mut self) -> Result<Option<TypeParameterList>> {
-        if !self.at(TokenKind::LParen) {
+        let Some(start) = self.eat_span(TokenKind::LParen) else {
             return Ok(None);
-        }
-        let start = self.bump();
+        };
         let mut parameters = vec![self.parse_type_parameter()?];
-        loop {
-            if self.at(TokenKind::RParen) {
-                break;
-            }
-            if !self.at(TokenKind::Comma) {
-                return Err(self.expected_one_of(&[")", ","]));
-            }
-            let comma = self.bump();
+        while let Some(comma) = self.eat_span(TokenKind::Comma) {
             if self.at(TokenKind::RParen) {
                 return Err(self.error(
                     comma,
@@ -183,7 +158,7 @@ impl Parser<'_> {
             parameters.push(self.parse_type_parameter()?);
         }
         let span = start.to(self.prev_span());
-        self.bump();
+        self.expect_list_close(TokenKind::RParen)?;
         Ok(Some(TypeParameterList { parameters, span }))
     }
 
@@ -204,25 +179,24 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn parse_default_collate_clause(&mut self) -> Result<Option<Collate>> {
-        if !self.eat(kw::DEFAULT) {
-            return Ok(None);
-        }
-        match self.parse_collate_clause()? {
-            Some(collate) => Ok(Some(collate)),
-            None => Err(self.expected(kw::COLLATE)),
-        }
+        self.parse_after(kw::DEFAULT, |p| {
+            p.parse_collate_clause()?
+                .ok_or_else(|| p.expected(kw::COLLATE))
+        })
     }
 
     pub(in crate::parser) fn parse_collate_clause(&mut self) -> Result<Option<Collate>> {
-        let Some(start) = self.eat_span(kw::COLLATE) else {
-            return Ok(None);
-        };
-        let value = self.parse_string_literal_or_parameter()?;
-        let span = start.to(value.span_with_parentheses());
-        Ok(Some(Collate { value, span }))
+        self.parse_at(kw::COLLATE, |p| {
+            let start = p.bump();
+            Ok(Collate {
+                value: p.parse_string_literal_or_parameter()?,
+                span: start.to(p.prev_span()),
+            })
+        })
     }
 
-    pub(super) fn parse_bracketed_template<T>(
+    /// Parses `<...>` after the name at the cursor, with `f` between the brackets.
+    pub(super) fn parse_template<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
@@ -233,7 +207,7 @@ impl Parser<'_> {
         Ok(element)
     }
 
-    pub(super) fn parse_template_field_list<T>(
+    pub(super) fn parse_struct_fields<T>(
         &mut self,
         f: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
@@ -241,7 +215,7 @@ impl Parser<'_> {
             return Ok(Vec::new());
         }
         if !self.at_type_start(0) {
-            return Err(self.expected_one_of(&[">"]));
+            return Err(self.expected(TokenKind::Gt));
         }
         self.comma_separated(f)
     }

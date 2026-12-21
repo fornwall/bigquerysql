@@ -6,63 +6,42 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
-struct PatternPart {
+/// A pattern and the tokens it was parsed from, if any. The span of a parenthesized pattern
+/// leaves out the parentheses, which that of an operation on it includes.
+struct ParsedPattern {
     pattern: RowPattern,
     tokens: Option<Span>,
 }
 
-impl PatternPart {
-    fn consumed(pattern: RowPattern, tokens: Span) -> Self {
-        PatternPart {
-            pattern,
-            tokens: Some(tokens),
-        }
-    }
-}
-
 impl Parser<'_> {
-    pub(super) fn at_match_recognize(&self) -> bool {
-        self.at(kw::MATCH_RECOGNIZE)
-    }
-
     pub(super) fn parse_match_recognize_clause(&mut self) -> Result<MatchRecognizeClause> {
         let start = self.expect(kw::MATCH_RECOGNIZE)?;
         self.expect(TokenKind::LParen)?;
-
         let partition_by = self.parse_optional_partition_by()?;
         let order_by = self.parse_order_by_clause()?;
-
         self.expect(kw::MEASURES)?;
         let measures = self.comma_separated(Self::parse_measure)?;
-        let measures_span = list_span(&measures, SelectColumn::span);
-
-        let after_match_skip = self.parse_optional_after_match_skip()?;
-
+        let after_match_skip = self.parse_at(kw::AFTER, Self::parse_after_match_skip)?;
         self.expect(kw::PATTERN)?;
         self.expect(TokenKind::LParen)?;
-        let pattern = self.recurse(Self::parse_row_pattern_expr)?.pattern;
+        let pattern = self.recurse(Self::parse_row_pattern)?.pattern;
         self.expect_row_pattern_close()?;
-
         self.expect(kw::DEFINE)?;
         let definitions = self.comma_separated(Self::parse_pattern_variable_definition)?;
-        let definitions_span = list_span(&definitions, SelectColumn::span);
-
         let options = self.parse_optional_options_list()?;
-        let close = self.expect(TokenKind::RParen)?;
-        let alias = self.parse_optional_alias()?;
-
+        self.expect(TokenKind::RParen)?;
         Ok(MatchRecognizeClause {
             options,
             partition_by,
             order_by,
+            measures_span: list_span(&measures),
             measures,
-            measures_span,
             after_match_skip,
             pattern,
+            definitions_span: list_span(&definitions),
             definitions,
-            definitions_span,
-            span: start.to(close).to_end_of(&alias),
-            alias,
+            alias: self.parse_optional_alias()?,
+            span: start.to(self.prev_span()),
         })
     }
 
@@ -80,223 +59,169 @@ impl Parser<'_> {
         Ok(aliased_select_column(expr, as_span, name))
     }
 
-    fn parse_optional_after_match_skip(&mut self) -> Result<Option<AfterMatchSkipClause>> {
-        if !self.eat(kw::AFTER) {
-            return Ok(None);
-        }
-        self.expect(kw::MATCH)?;
-        self.expect(kw::SKIP)?;
-        let (target, start, which_row) = if self.at(kw::PAST) {
-            (AfterMatchSkipTarget::PastLastRow, self.bump(), kw::LAST)
-        } else if self.at(kw::TO) {
-            (AfterMatchSkipTarget::ToNextRow, self.bump(), kw::NEXT)
-        } else {
-            return Err(self.expected_one_of(&["PAST", "TO"]));
-        };
-        self.expect(which_row)?;
-        let end = self.expect(kw::ROW)?;
-        Ok(Some(AfterMatchSkipClause {
+    /// Parses `AFTER MATCH SKIP {PAST LAST | TO NEXT} ROW`. The span leaves out the first three
+    /// keywords.
+    fn parse_after_match_skip(&mut self) -> Result<AfterMatchSkipClause> {
+        self.expect_all(&[kw::AFTER, kw::MATCH, kw::SKIP])?;
+        let start = self.span();
+        let (target, which_row) = self.expect_choice(&[
+            (kw::PAST, (AfterMatchSkipTarget::PastLastRow, kw::LAST)),
+            (kw::TO, (AfterMatchSkipTarget::ToNextRow, kw::NEXT)),
+        ])?;
+        self.expect_all(&[which_row, kw::ROW])?;
+        Ok(AfterMatchSkipClause {
             target,
-            span: start.to(end),
-        }))
+            span: start.to(self.prev_span()),
+        })
     }
 
-    fn parse_row_pattern_expr(&mut self) -> Result<PatternPart> {
-        let mut left = self.parse_row_pattern_concatenation_or_empty()?;
-        loop {
-            let double = match self.kind() {
-                TokenKind::Pipe => false,
-                TokenKind::ConcatOp => true,
-                _ => return Ok(left),
-            };
-            let op = self.bump();
-            let right = self.parse_row_pattern_concatenation_or_empty()?;
-            let loc = left.tokens.unwrap_or(op).to(right.tokens.unwrap_or(op));
+    fn parse_row_pattern(&mut self) -> Result<ParsedPattern> {
+        let mut left = self.parse_row_pattern_concatenation()?;
+        while self.at([TokenKind::Pipe, TokenKind::ConcatOp]) {
+            let is_double = self.at(TokenKind::ConcatOp);
+            let operator = self.bump();
+            let right = self.parse_row_pattern_concatenation()?;
+            let tokens = left
+                .tokens
+                .unwrap_or(operator)
+                .to(right.tokens.unwrap_or(operator));
             let mut pattern = left.pattern;
-            if double {
-                let middle = Span::new(op.start + 1, op.start + 1);
-                pattern = combine_row_patterns(
+            if is_double {
+                let middle = Span::new(operator.start + 1, operator.start + 1);
+                let empty = row_pattern(RowPatternKind::Empty, middle);
+                pattern = combine_row_patterns(RowPatternOp::Alternate, pattern, empty, tokens);
+            }
+            left = ParsedPattern {
+                pattern: combine_row_patterns(
                     RowPatternOp::Alternate,
                     pattern,
-                    RowPattern {
-                        kind: RowPatternKind::Empty,
-                        parenthesized: false,
-                        span: middle,
-                    },
-                    loc,
-                );
-            }
-            left = PatternPart::consumed(
-                combine_row_patterns(RowPatternOp::Alternate, pattern, right.pattern, loc),
-                loc,
-            );
-        }
-    }
-
-    fn parse_row_pattern_concatenation_or_empty(&mut self) -> Result<PatternPart> {
-        if !self.at_row_pattern_factor() {
-            return Ok(PatternPart {
-                pattern: RowPattern {
-                    kind: RowPatternKind::Empty,
-                    parenthesized: false,
-                    span: self.empty_span_after_prev(),
-                },
-                tokens: None,
-            });
-        }
-        let mut left = self.parse_row_pattern_factor()?;
-        while self.at_row_pattern_factor() {
-            let right = self.parse_row_pattern_factor()?;
-            let loc = factor_tokens(&left).to(factor_tokens(&right));
-            left = PatternPart::consumed(
-                combine_row_patterns(RowPatternOp::Concat, left.pattern, right.pattern, loc),
-                loc,
-            );
+                    right.pattern,
+                    tokens,
+                ),
+                tokens: Some(tokens),
+            };
         }
         Ok(left)
     }
 
+    /// Parses the factors up to a `|` or `)`, of which there may be none.
+    fn parse_row_pattern_concatenation(&mut self) -> Result<ParsedPattern> {
+        if !self.at_row_pattern_factor() {
+            return Ok(ParsedPattern {
+                pattern: row_pattern(RowPatternKind::Empty, self.empty_span_after_prev()),
+                tokens: None,
+            });
+        }
+        let start = self.span();
+        let mut pattern = self.parse_row_pattern_factor()?;
+        while self.at_row_pattern_factor() {
+            let right = self.parse_row_pattern_factor()?;
+            let tokens = start.to(self.prev_span());
+            pattern = combine_row_patterns(RowPatternOp::Concat, pattern, right, tokens);
+        }
+        Ok(ParsedPattern {
+            pattern,
+            tokens: Some(start.to(self.prev_span())),
+        })
+    }
+
     fn at_row_pattern_factor(&self) -> bool {
-        matches!(
-            self.kind(),
-            TokenKind::Identifier { .. } | TokenKind::LParen | TokenKind::Caret | TokenKind::Dollar
-        )
+        self.at_identifier() || self.at([TokenKind::LParen, TokenKind::Caret, TokenKind::Dollar])
     }
 
-    fn parse_row_pattern_factor(&mut self) -> Result<PatternPart> {
-        let anchor = match self.kind() {
-            TokenKind::Caret => Some(RowPatternAnchor::Start),
-            TokenKind::Dollar => Some(RowPatternAnchor::End),
-            _ => None,
+    fn parse_row_pattern_factor(&mut self) -> Result<RowPattern> {
+        let start = self.span();
+        if self.eat(TokenKind::Caret) {
+            let kind = RowPatternKind::Anchor(RowPatternAnchor::Start);
+            return Ok(row_pattern(kind, start));
+        }
+        if self.eat(TokenKind::Dollar) {
+            return Ok(row_pattern(
+                RowPatternKind::Anchor(RowPatternAnchor::End),
+                start,
+            ));
+        }
+        let operand = if self.at_identifier() {
+            row_pattern(RowPatternKind::Variable(self.parse_identifier()?), start)
+        } else {
+            self.expect(TokenKind::LParen)?;
+            let mut inner = self.recurse(Self::parse_row_pattern)?.pattern;
+            self.expect_row_pattern_close()?;
+            inner.parenthesized = true;
+            inner
         };
-        if let Some(anchor) = anchor {
-            let span = self.bump();
-            return Ok(PatternPart::consumed(
-                RowPattern {
-                    kind: RowPatternKind::Anchor(anchor),
-                    parenthesized: false,
-                    span,
-                },
-                span,
-            ));
-        }
-        let operand = self.parse_row_pattern_primary()?;
-        if !self.at_row_pattern_quantifier() {
+        let Some(quantifier) = self.parse_row_pattern_quantifier()? else {
             return Ok(operand);
-        }
-        let quantifier = self.parse_row_pattern_quantifier()?;
-        let tokens = factor_tokens(&operand).to(quantifier.span);
-        Ok(PatternPart::consumed(
-            RowPattern {
-                kind: RowPatternKind::Quantification {
-                    operand: Box::new(operand.pattern),
-                    quantifier: Box::new(quantifier),
-                },
-                parenthesized: false,
-                span: tokens,
-            },
-            tokens,
-        ))
-    }
-
-    fn parse_row_pattern_primary(&mut self) -> Result<PatternPart> {
-        if let TokenKind::Identifier { .. } = self.kind() {
-            let name = self.parse_identifier()?;
-            let span = name.span;
-            return Ok(PatternPart::consumed(
-                RowPattern {
-                    kind: RowPatternKind::Variable(name),
-                    parenthesized: false,
-                    span,
-                },
-                span,
-            ));
-        }
-        let open = self.expect(TokenKind::LParen)?;
-        let mut inner = self.recurse(Self::parse_row_pattern_expr)?;
-        let close = self.expect_row_pattern_close()?;
-        inner.pattern.parenthesized = true;
-        Ok(PatternPart::consumed(inner.pattern, open.to(close)))
+        };
+        let kind = RowPatternKind::Quantification {
+            operand: Box::new(operand),
+            quantifier: Box::new(quantifier),
+        };
+        Ok(row_pattern(kind, start.to(self.prev_span())))
     }
 
     fn expect_row_pattern_close(&mut self) -> Result<Span> {
-        if self.at(TokenKind::RParen) {
-            return Ok(self.bump());
+        if !self.at(TokenKind::RParen) {
+            return Err(self.expected_one_of(&[")", "|", "||"]));
         }
-        Err(self.expected_one_of(&[")", "|", "||"]))
+        Ok(self.bump())
     }
 
-    fn at_row_pattern_quantifier(&self) -> bool {
-        matches!(
-            self.kind(),
-            TokenKind::PositionalParameter | TokenKind::Plus | TokenKind::Star | TokenKind::LBrace
-        )
-    }
-
-    fn parse_row_pattern_quantifier(&mut self) -> Result<Quantifier> {
-        if self.at(TokenKind::LBrace) {
-            return self.parse_braced_quantifier();
-        }
-        let symbol = match self.kind() {
-            TokenKind::PositionalParameter => QuantifierSymbol::QuestionMark,
-            TokenKind::Plus => QuantifierSymbol::Plus,
-            _ => QuantifierSymbol::Star,
+    fn parse_row_pattern_quantifier(&mut self) -> Result<Option<Quantifier>> {
+        let start = self.span();
+        let kind = match self.kind() {
+            TokenKind::PositionalParameter => {
+                QuantifierKind::Symbol(QuantifierSymbol::QuestionMark)
+            }
+            TokenKind::Plus => QuantifierKind::Symbol(QuantifierSymbol::Plus),
+            TokenKind::Star => QuantifierKind::Symbol(QuantifierSymbol::Star),
+            TokenKind::LBrace => return self.parse_braced_quantifier().map(Some),
+            _ => return Ok(None),
         };
-        let span = self.bump();
-        Ok(self.finish_reluctant(Quantifier {
-            kind: QuantifierKind::Symbol(symbol),
-            is_reluctant: false,
-            span,
+        self.bump();
+        Ok(Some(Quantifier {
+            kind,
+            is_reluctant: self.eat(TokenKind::PositionalParameter),
+            span: start.to(self.prev_span()),
         }))
     }
 
     fn parse_braced_quantifier(&mut self) -> Result<Quantifier> {
-        let open = self.expect(TokenKind::LBrace)?;
-        let lower = match self.parse_optional_quantifier_bound()? {
-            Some(bound) if self.at(TokenKind::RBrace) => {
-                let close = self.bump();
-                return Ok(Quantifier {
-                    kind: QuantifierKind::Fixed(bound),
-                    is_reluctant: false,
-                    span: open.to(close),
-                });
-            }
-            lower => lower,
-        };
+        let start = self.bump();
+        let mut lower = self.parse_optional_quantifier_bound()?;
+        if self.at(TokenKind::RBrace)
+            && let Some(bound) = lower.take()
+        {
+            return Ok(Quantifier {
+                kind: QuantifierKind::Fixed(bound),
+                is_reluctant: false,
+                span: start.to(self.bump()),
+            });
+        }
         self.expect(TokenKind::Comma)?;
         let upper = self.parse_optional_quantifier_bound()?;
-        let close = self.expect(TokenKind::RBrace)?;
-        let span = open.to(close);
-        Ok(self.finish_reluctant(Quantifier {
+        let span = start.to(self.expect(TokenKind::RBrace)?);
+        Ok(Quantifier {
             kind: QuantifierKind::Bounded {
                 lower: QuantifierBound { bound: lower, span },
                 upper: QuantifierBound { bound: upper, span },
             },
-            is_reluctant: false,
-            span,
-        }))
+            is_reluctant: self.eat(TokenKind::PositionalParameter),
+            span: start.to(self.prev_span()),
+        })
     }
 
     fn parse_optional_quantifier_bound(&mut self) -> Result<Option<Expr>> {
-        self.parse_if(self.at_int_literal_or_parameter(), Self::parse_atom)
-    }
-
-    fn finish_reluctant(&mut self, quantifier: Quantifier) -> Quantifier {
-        if !self.at(TokenKind::PositionalParameter) {
-            return quantifier;
-        }
-        let mark = self.bump();
-        Quantifier {
-            is_reluctant: true,
-            span: quantifier.span.to(mark),
-            ..quantifier
-        }
+        self.parse_if(self.int_literal_or_parameter_at(0), Self::parse_atom)
     }
 }
 
-fn factor_tokens(part: &PatternPart) -> Span {
-    part.tokens
-        .expect("a row-pattern factor consumes at least one token")
+fn row_pattern(kind: RowPatternKind, span: Span) -> RowPattern {
+    RowPattern {
+        kind,
+        parenthesized: false,
+        span,
+    }
 }
 
 fn combine_row_patterns(

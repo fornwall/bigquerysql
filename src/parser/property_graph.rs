@@ -1,158 +1,113 @@
 use super::Parser;
-use super::alias::alias_after_as;
+use super::create::CreateHead;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
-use crate::parser::list::{ListCloser, list_span};
+use crate::parser::list::list_span;
 
 impl Parser<'_> {
-    pub(super) fn parse_create_property_graph_tail(
-        &mut self,
-        start: Span,
-        scope: CreateScope,
-        is_or_replace: bool,
-    ) -> Result<Statement> {
-        self.bump();
-        self.expect(kw::GRAPH)?;
+    pub(super) fn parse_create_property_graph(&mut self, head: CreateHead) -> Result<Statement> {
+        self.expect_all(&[kw::PROPERTY, kw::GRAPH])?;
         if self.at_graph_type_keyword() {
             self.bump();
-            return self.parse_create_property_graph_type_tail(start, scope, is_or_replace);
+            return self.parse_create_property_graph_type(head);
         }
-        let is_if_not_exists = self.parse_if_not_exists()?;
-        let name = self.parse_path_expression()?;
-        self.expect_graph_body_keyword(kw::TABLES)?;
-        let node_tables = self.parse_graph_element_table_list()?;
-        let edge_tables = self.parse_after_keyword(kw::EDGE, |p| {
-            p.expect(kw::TABLES)?;
-            p.parse_graph_element_table_list()
-        })?;
-        let options = self.parse_optional_options_list()?;
-
-        let span = start.to(self.prev_span());
         Ok(CreatePropertyGraphStatement {
-            name,
-            node_tables,
-            edge_tables,
-            options,
-            scope,
-            is_or_replace,
-            is_if_not_exists,
-            span,
+            is_if_not_exists: self.parse_if_not_exists()?,
+            name: self.parse_path_expression()?,
+            node_tables: {
+                self.expect_after_path(kw::NODE)?;
+                self.expect(kw::TABLES)?;
+                self.parse_graph_element_table_list()?
+            },
+            edge_tables: self.parse_after(kw::EDGE, |p| {
+                p.expect(kw::TABLES)?;
+                p.parse_graph_element_table_list()
+            })?,
+            options: self.parse_optional_options_list()?,
+            scope: head.scope,
+            is_or_replace: head.is_or_replace,
+            span: head.start.to(self.prev_span()),
         }
         .into())
     }
 
-    pub(super) fn at_graph_type_keyword(&self) -> bool {
-        if !self.at(kw::TYPE) {
-            return false;
-        }
-        let ends_the_statement = |offset: usize| {
-            matches!(
-                self.peek_kind(offset),
-                TokenKind::Eof | TokenKind::Semicolon
-            )
-        };
-        let names_the_graph = match self.peek_kind(1) {
-            TokenKind::Eof | TokenKind::Semicolon | TokenKind::Dot | TokenKind::LParen => true,
-            TokenKind::Keyword(kw::ON) => true,
-            _ => {
-                ((self.at_nth(1, kw::CASCADE) || self.at_nth(1, kw::RESTRICT))
-                    && ends_the_statement(2))
-                    || (self.at_nth(1, kw::NODE) && self.at_nth(2, kw::TABLES))
-            }
-        };
-        !names_the_graph
-    }
-
-    fn expect_graph_body_keyword(&mut self, list: Keyword) -> Result<()> {
-        if !self.eat(kw::NODE) {
-            return Err(self.expected_one_of(&[".", "NODE"]));
-        }
-        self.expect(list)?;
-        Ok(())
-    }
-
-    fn parse_create_property_graph_type_tail(
-        &mut self,
-        start: Span,
-        scope: CreateScope,
-        is_or_replace: bool,
-    ) -> Result<Statement> {
-        let is_if_not_exists = self.parse_if_not_exists()?;
-        let name = self.parse_path_expression()?;
-        self.expect_graph_body_keyword(kw::TYPES)?;
-        let node_types = self.parse_graph_element_type_list()?;
-        let edge_types = self.parse_after_keyword(kw::EDGE, |p| {
-            p.expect(kw::TYPES)?;
-            p.parse_graph_element_type_list()
-        })?;
-        let options = self.parse_optional_options_list()?;
+    fn parse_create_property_graph_type(&mut self, head: CreateHead) -> Result<Statement> {
         Ok(CreatePropertyGraphTypeStatement {
-            name,
-            node_types,
-            edge_types,
-            options,
-            scope,
-            is_or_replace,
-            is_if_not_exists,
-            span: start.to(self.prev_span()),
+            is_if_not_exists: self.parse_if_not_exists()?,
+            name: self.parse_path_expression()?,
+            node_types: {
+                self.expect_after_path(kw::NODE)?;
+                self.expect(kw::TYPES)?;
+                self.parse_graph_element_type_list()?
+            },
+            edge_types: self.parse_after(kw::EDGE, |p| {
+                p.expect(kw::TYPES)?;
+                p.parse_graph_element_type_list()
+            })?,
+            options: self.parse_optional_options_list()?,
+            scope: head.scope,
+            is_or_replace: head.is_or_replace,
+            span: head.start.to(self.prev_span()),
         }
         .into())
+    }
+
+    /// Whether `TYPE` after `PROPERTY GRAPH` makes the statement one about a graph type,
+    /// rather than being the name of the graph.
+    pub(super) fn at_graph_type_keyword(&self) -> bool {
+        const END: [TokenKind; 2] = [TokenKind::Eof, TokenKind::Semicolon];
+        let is_graph_name = self.at_nth(1, END)
+            || self.at_nth(1, [TokenKind::Dot, TokenKind::LParen])
+            || self.at_nth(1, kw::ON)
+            || (self.at_nth(1, [kw::CASCADE, kw::RESTRICT]) && self.at_nth(2, END))
+            || (self.at_nth(1, kw::NODE) && self.at_nth(2, kw::TABLES));
+        self.at(kw::TYPE) && !is_graph_name
     }
 
     fn parse_graph_element_type_list(&mut self) -> Result<GraphElementTypeList> {
-        let lparen = self.expect(TokenKind::LParen)?;
+        let start = self.expect(TokenKind::LParen)?;
         let mut types = Vec::new();
         if !self.at(TokenKind::RParen) {
-            types.push(self.parse_graph_element_type()?);
-            while self.eat(TokenKind::Comma) {
-                if self.at(TokenKind::RParen) {
-                    break;
-                }
-                types.push(self.parse_graph_element_type()?);
-            }
+            (types, _) = self
+                .comma_separated_with_trailing_comma(Self::parse_graph_element_type, |p| {
+                    !p.at(TokenKind::RParen)
+                })?;
         }
-        let rparen = self.expect_list_close(ListCloser::Paren)?;
+        let end = self.expect_list_close(TokenKind::RParen)?;
         Ok(GraphElementTypeList {
             types,
-            span: lparen.to(rparen),
+            span: start.to(end),
         })
     }
 
     fn parse_graph_element_type(&mut self) -> Result<GraphElementType> {
-        let name = self.parse_identifier()?;
-        let source =
-            self.parse_graph_node_type_reference(kw::FROM, GraphNodeReferenceKind::Source)?;
-        let destination =
-            self.parse_graph_node_type_reference(kw::TO, GraphNodeReferenceKind::Destination)?;
-        let options = self.parse_optional_options_list()?;
-        let properties =
-            self.parse_at_keyword(kw::PROPERTIES, Self::parse_graph_property_declaration_list)?;
+        let start = self.span();
         Ok(GraphElementType {
-            span: name.span.to(self.prev_span()),
-            name,
-            source,
-            destination,
-            properties,
-            options,
+            name: self.parse_identifier()?,
+            source: self.parse_graph_node_type(kw::FROM, GraphNodeReferenceKind::Source)?,
+            destination: self.parse_graph_node_type(kw::TO, GraphNodeReferenceKind::Destination)?,
+            options: self.parse_optional_options_list()?,
+            properties: self
+                .parse_at(kw::PROPERTIES, Self::parse_graph_property_declaration_list)?,
+            span: start.to(self.prev_span()),
         })
     }
 
-    fn parse_graph_node_type_reference(
+    fn parse_graph_node_type(
         &mut self,
-        head: Keyword,
+        introducer: Keyword,
         kind: GraphNodeReferenceKind,
     ) -> Result<Option<GraphNodeTypeReference>> {
-        let Some(start) = self.eat_span(head) else {
-            return Ok(None);
-        };
-        let name = self.parse_identifier()?;
-        Ok(Some(GraphNodeTypeReference {
-            kind,
-            span: start.to(name.span),
-            name,
-        }))
+        let start = self.span();
+        self.parse_after(introducer, |p| {
+            Ok(GraphNodeTypeReference {
+                kind,
+                name: p.parse_identifier()?,
+                span: start.to(p.prev_span()),
+            })
+        })
     }
 
     fn parse_graph_property_declaration_list(&mut self) -> Result<GraphPropertyDeclarationList> {
@@ -175,47 +130,38 @@ impl Parser<'_> {
     }
 
     fn parse_graph_element_table_list(&mut self) -> Result<GraphElementTableList> {
-        let lparen = self.expect(TokenKind::LParen)?;
-        let mut tables = vec![self.parse_graph_element_table()?];
-        while self.eat(TokenKind::Comma) {
-            if !self.at_identifier() {
-                if !self.at(TokenKind::RParen) {
-                    return Err(self.unexpected());
-                }
-                break;
-            }
-            tables.push(self.parse_graph_element_table()?);
+        let start = self.expect(TokenKind::LParen)?;
+        let (tables, trailing_comma) = self.comma_separated_with_trailing_comma(
+            Self::parse_graph_element_table,
+            Self::at_identifier,
+        )?;
+        if trailing_comma.is_some() && !self.at(TokenKind::RParen) {
+            return Err(self.unexpected());
         }
-        let rparen = self.expect_list_close(ListCloser::Paren)?;
+        let end = self.expect_list_close(TokenKind::RParen)?;
         Ok(GraphElementTableList {
             tables,
-            span: lparen.to(rparen),
+            span: start.to(end),
         })
     }
 
     fn parse_graph_element_table(&mut self) -> Result<GraphElementTable> {
+        let start = self.span();
         let name = self.parse_path_expression()?;
         let alias = self.parse_optional_alias_with_required_as()?;
-        let key = self.parse_after_keyword(kw::KEY, Self::parse_column_list)?;
-        let source =
-            self.parse_graph_node_table_reference(kw::SOURCE, GraphNodeReferenceKind::Source)?;
-        let destination = self.parse_graph_node_table_reference(
-            kw::DESTINATION,
-            GraphNodeReferenceKind::Destination,
-        )?;
+        let key = self.parse_after(kw::KEY, Self::parse_column_list)?;
+        let source = self.parse_graph_node_table(kw::SOURCE, GraphNodeReferenceKind::Source)?;
+        let destination =
+            self.parse_graph_node_table(kw::DESTINATION, GraphNodeReferenceKind::Destination)?;
         let options = self.parse_optional_options_list()?;
-        let label_properties =
-            self.parse_graph_label_and_properties_clause(GraphPropertiesKind::AllColumns {
-                except: None,
-            })?;
+        let all_columns = GraphPropertiesKind::AllColumns { except: None };
+        let label_properties = self.parse_graph_label_and_properties_clause(all_columns)?;
         let (dynamic_label, dynamic_properties) = self.parse_graph_dynamic_clauses()?;
         let mut inlined_edges = Vec::new();
         while self.at(kw::EDGE) {
             inlined_edges.push(self.parse_graph_inlined_edge_definition()?);
         }
-
         Ok(GraphElementTable {
-            span: name.span.to(self.prev_span()),
             name,
             alias,
             key,
@@ -226,205 +172,167 @@ impl Parser<'_> {
             dynamic_properties,
             options,
             inlined_edges,
+            span: start.to(self.prev_span()),
         })
     }
 
-    fn parse_graph_node_table_reference(
+    fn parse_graph_node_table(
         &mut self,
-        head: Keyword,
+        introducer: Keyword,
         kind: GraphNodeReferenceKind,
     ) -> Result<Option<GraphNodeTableReference>> {
-        let Some(start) = self.eat_span(head) else {
-            return Ok(None);
-        };
-        self.expect(kw::KEY)?;
-        let edge_columns = self.parse_column_list()?;
-        self.expect(kw::REFERENCES)?;
-        let table = self.parse_identifier()?;
-        let node_columns = self.parse_if(self.at(TokenKind::LParen), Self::parse_column_list)?;
-        Ok(Some(GraphNodeTableReference {
-            kind,
-            table,
-            edge_columns,
-            node_columns,
-            span: start.to(self.prev_span()),
-        }))
+        let start = self.span();
+        self.parse_after(introducer, |p| {
+            Ok(GraphNodeTableReference {
+                kind,
+                edge_columns: {
+                    p.expect(kw::KEY)?;
+                    p.parse_column_list()?
+                },
+                table: {
+                    p.expect(kw::REFERENCES)?;
+                    p.parse_identifier()?
+                },
+                node_columns: p.parse_at(TokenKind::LParen, Self::parse_column_list)?,
+                span: start.to(p.prev_span()),
+            })
+        })
     }
 
-    fn at_graph_properties_clause(&self) -> bool {
-        self.at(kw::NO) || self.at(kw::PROPERTIES)
-    }
-
+    /// Parses the labels of an element table with their properties. Without a label or a
+    /// properties clause, the default label has the properties `without_clause`.
     fn parse_graph_label_and_properties_clause(
         &mut self,
-        implicit_kind: GraphPropertiesKind,
+        without_clause: GraphPropertiesKind,
     ) -> Result<GraphElementLabelAndPropertiesList> {
-        if self.at_graph_properties_clause() {
-            let properties = self.parse_graph_properties_clause()?;
-            let span = properties.span;
-            return Ok(GraphElementLabelAndPropertiesList {
-                items: vec![GraphElementLabelAndProperties {
-                    label: None,
-                    options: None,
-                    properties,
-                    span,
-                }],
-                span,
+        let mut items = Vec::new();
+        while self.at([kw::DEFAULT, kw::LABEL]) {
+            let start = self.span();
+            let (label, options) = if self.eat(kw::DEFAULT) {
+                self.expect(kw::LABEL)?;
+                (None, self.parse_optional_options_list()?)
+            } else {
+                self.bump();
+                (Some(self.parse_identifier()?), None)
+            };
+            items.push(GraphElementLabelAndProperties {
+                label,
+                options,
+                properties: self.parse_graph_properties_clause(
+                    GraphPropertiesKind::AllColumns { except: None },
+                )?,
+                span: start.to(self.prev_span()),
             });
         }
-        if self.at(kw::DEFAULT) || self.at(kw::LABEL) {
-            let mut items = vec![self.parse_graph_label_and_properties()?];
-            while self.at(kw::DEFAULT) || self.at(kw::LABEL) {
-                items.push(self.parse_graph_label_and_properties()?);
-            }
-            let span = list_span(&items, |item| item.span);
-            return Ok(GraphElementLabelAndPropertiesList { items, span });
-        }
-        let span = self.empty_span_after_prev();
-        Ok(GraphElementLabelAndPropertiesList {
-            items: vec![GraphElementLabelAndProperties {
+        if items.is_empty() {
+            let properties = self.parse_graph_properties_clause(without_clause)?;
+            items.push(GraphElementLabelAndProperties {
                 label: None,
                 options: None,
-                properties: GraphProperties {
-                    kind: implicit_kind,
-                    span,
-                },
-                span,
-            }],
-            span,
-        })
+                span: properties.span,
+                properties,
+            });
+        }
+        let span = list_span(&items);
+        Ok(GraphElementLabelAndPropertiesList { items, span })
     }
 
-    fn parse_graph_label_and_properties(&mut self) -> Result<GraphElementLabelAndProperties> {
-        let start = self.span();
-        let (label, options) = if self.eat(kw::DEFAULT) {
-            self.expect(kw::LABEL)?;
-            (None, self.parse_optional_options_list()?)
-        } else {
-            self.bump();
-            (Some(self.parse_identifier()?), None)
-        };
-        let properties = if self.at_graph_properties_clause() {
-            self.parse_graph_properties_clause()?
-        } else {
-            GraphProperties {
-                kind: GraphPropertiesKind::AllColumns { except: None },
+    /// Parses an optional `PROPERTIES` clause, whose absence means `without_clause`.
+    fn parse_graph_properties_clause(
+        &mut self,
+        without_clause: GraphPropertiesKind,
+    ) -> Result<GraphProperties> {
+        if !self.at([kw::NO, kw::PROPERTIES]) {
+            return Ok(GraphProperties {
+                kind: without_clause,
                 span: self.empty_span_after_prev(),
+            });
+        }
+        let start = self.span();
+        let kind = if self.eat(kw::NO) {
+            self.expect(kw::PROPERTIES)?;
+            GraphPropertiesKind::NoProperties
+        } else if self.eat(kw::PROPERTIES) && self.at(TokenKind::LParen) {
+            let (properties, _) =
+                self.parenthesized(|p| p.comma_separated(Self::parse_graph_derived_property))?;
+            GraphPropertiesKind::Derived(GraphDerivedPropertyList {
+                span: list_span(&properties),
+                properties,
+            })
+        } else {
+            if self.eat(kw::ARE) {
+                self.expect(kw::ALL)?;
+            } else if !self.eat(kw::ALL) {
+                return Err(self.expected_one_of(&["(", "ALL", "ARE"]));
+            }
+            self.expect(kw::COLUMNS)?;
+            let has_except = self.at_pair(kw::EXCEPT, TokenKind::LParen);
+            GraphPropertiesKind::AllColumns {
+                except: self.parse_if(has_except, |p| {
+                    p.bump();
+                    p.parse_column_list()
+                })?,
             }
         };
-        Ok(GraphElementLabelAndProperties {
-            span: start.to(self.prev_span()),
-            label,
-            options,
-            properties,
-        })
-    }
-
-    fn parse_graph_properties_clause(&mut self) -> Result<GraphProperties> {
-        if let Some(start) = self.eat_span(kw::NO) {
-            let end = self.expect(kw::PROPERTIES)?;
-            return Ok(GraphProperties {
-                kind: GraphPropertiesKind::NoProperties,
-                span: start.to(end),
-            });
-        }
-        let start = self.bump();
-        if self.at(TokenKind::LParen) {
-            self.bump();
-            let properties = self.comma_separated(Self::parse_graph_derived_property)?;
-            let rparen = self.expect(TokenKind::RParen)?;
-            let list = GraphDerivedPropertyList {
-                span: list_span(&properties, |p| p.span),
-                properties,
-            };
-            return Ok(GraphProperties {
-                kind: GraphPropertiesKind::Derived(list),
-                span: start.to(rparen),
-            });
-        }
-        if self.eat(kw::ARE) {
-            self.expect(kw::ALL)?;
-        } else if !self.eat(kw::ALL) {
-            return Err(self.expected_one_of(&["(", "ALL", "ARE"]));
-        }
-        self.expect(kw::COLUMNS)?;
-        let except = if self.at_nth(1, TokenKind::LParen) {
-            self.parse_after_keyword(kw::EXCEPT, Self::parse_column_list)?
-        } else {
-            None
-        };
         Ok(GraphProperties {
-            kind: GraphPropertiesKind::AllColumns { except },
+            kind,
             span: start.to(self.prev_span()),
         })
     }
 
     fn parse_graph_derived_property(&mut self) -> Result<GraphDerivedProperty> {
-        let expr = self.parse_expr(0)?;
-        let alias = self.parse_optional_alias_with_required_as()?;
-        let options = self.parse_optional_options_list()?;
+        let start = self.span();
         Ok(GraphDerivedProperty {
-            span: expr.span_with_parentheses().to(self.prev_span()),
-            expr,
-            alias,
-            options,
+            expr: self.parse_expr(0)?,
+            alias: self.parse_optional_alias_with_required_as()?,
+            options: self.parse_optional_options_list()?,
+            span: start.to(self.prev_span()),
         })
     }
 
     fn parse_graph_dynamic_clauses(
         &mut self,
     ) -> Result<(Option<GraphDynamicLabel>, Option<GraphDynamicProperties>)> {
-        let mut dynamic_label: Option<GraphDynamicLabel> = None;
-        let mut dynamic_properties: Option<GraphDynamicProperties> = None;
-        while self.at(kw::DYNAMIC) {
-            let dynamic = self.bump();
-            let is_label = if self.eat(kw::LABEL) {
-                true
-            } else if self.eat(kw::PROPERTIES) {
-                false
+        let mut label = None;
+        let mut properties = None;
+        while let Some(dynamic) = self.eat_span(kw::DYNAMIC) {
+            let is_label = self.expect_choice(&[(kw::LABEL, true), (kw::PROPERTIES, false)])?;
+            let is_repeated = if is_label {
+                label.is_some()
             } else {
-                return Err(self.expected_one_of(&["LABEL", "PROPERTIES"]));
+                properties.is_some()
             };
-            if is_label && dynamic_label.is_some() {
-                return Err(self.error_unprefixed(
-                    dynamic,
-                    "DYNAMIC LABEL cannot be used more than once in a single element table",
-                ));
-            }
-            if !is_label && dynamic_properties.is_some() {
-                return Err(self.error_unprefixed(
-                    dynamic,
-                    "DYNAMIC PROPERTIES cannot be used more than once in a single element table",
-                ));
+            if is_repeated {
+                let clause = if is_label { "LABEL" } else { "PROPERTIES" };
+                let message = format!(
+                    "DYNAMIC {clause} cannot be used more than once in a single element table"
+                );
+                return Err(self.error_unprefixed(dynamic, message));
             }
             let (expr, _) = self.parse_expr_in_parens()?;
             let span = expr.span_with_parentheses();
             if is_label {
-                dynamic_label = Some(GraphDynamicLabel { expr, span });
+                label = Some(GraphDynamicLabel { expr, span });
             } else {
-                dynamic_properties = Some(GraphDynamicProperties { expr, span });
+                properties = Some(GraphDynamicProperties { expr, span });
             }
         }
-        Ok((dynamic_label, dynamic_properties))
+        Ok((label, properties))
     }
 
     fn parse_graph_inlined_edge_definition(&mut self) -> Result<GraphInlinedEdgeDefinition> {
         let start = self.bump();
         let as_kw = self.expect(kw::AS)?;
-        let alias = alias_after_as(as_kw, self.parse_identifier()?);
-        self.expect(kw::JOIN)?;
-        self.expect(kw::KEY)?;
+        let alias = Alias::after_as(as_kw, self.parse_identifier()?);
+        self.expect_all(&[kw::JOIN, kw::KEY])?;
         let join_columns = self.parse_column_list()?;
         self.expect(kw::REFERENCES)?;
         let target_table = self.parse_identifier()?;
-        let target_columns = self.parse_if(self.at(TokenKind::LParen), Self::parse_column_list)?;
-        let direction = if self.eat(kw::FORWARDS) {
-            Some(GraphInlinedEdgeDirection::Forwards)
-        } else if self.eat(kw::BACKWARDS) {
-            Some(GraphInlinedEdgeDirection::Backwards)
-        } else {
-            None
-        };
+        let target_columns = self.parse_at(TokenKind::LParen, Self::parse_column_list)?;
+        let direction = self.eat_choice(&[
+            (kw::FORWARDS, GraphInlinedEdgeDirection::Forwards),
+            (kw::BACKWARDS, GraphInlinedEdgeDirection::Backwards),
+        ]);
         let options = self.parse_optional_options_list()?;
         let label_properties =
             self.parse_graph_label_and_properties_clause(GraphPropertiesKind::NoProperties)?;

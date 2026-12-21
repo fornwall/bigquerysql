@@ -1,82 +1,59 @@
-use crate::ast::{
-    EdgeOrientation, GraphInsertEdgePattern, GraphInsertElementPattern,
-    GraphInsertElementPatternFiller, GraphInsertNodePattern, GraphInsertPathPattern,
-};
-use crate::error::{Result, Span};
+use crate::ast::*;
+use crate::error::Result;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::list_span;
 
 impl Parser<'_> {
-    pub(in crate::parser) fn parse_graph_insert_path_pattern(
-        &mut self,
-    ) -> Result<GraphInsertPathPattern> {
-        let mut elements = vec![GraphInsertElementPattern::Node(
-            self.parse_graph_insert_node_pattern()?,
-        )];
-        while matches!(self.kind(), TokenKind::Minus | TokenKind::Lt) {
-            elements.push(GraphInsertElementPattern::Edge(
-                self.parse_graph_insert_edge_pattern()?,
-            ));
-            elements.push(GraphInsertElementPattern::Node(
-                self.parse_graph_insert_node_pattern()?,
-            ));
+    pub(super) fn parse_graph_insert_path_pattern(&mut self) -> Result<GraphInsertPathPattern> {
+        let start = self.span();
+        let mut elements = vec![self.parse_graph_insert_node_pattern()?];
+        while self.at([TokenKind::Minus, TokenKind::Lt]) {
+            elements.push(self.parse_graph_insert_edge_pattern()?);
+            elements.push(self.parse_graph_insert_node_pattern()?);
         }
-        let span = list_span(&elements, GraphInsertElementPattern::span);
-        Ok(GraphInsertPathPattern { elements, span })
-    }
-
-    fn parse_graph_insert_node_pattern(&mut self) -> Result<GraphInsertNodePattern> {
-        let lparen = self.expect(TokenKind::LParen)?;
-        let filler = self.parse_graph_insert_element_pattern_filler(lparen)?;
-        let rparen = self.expect(TokenKind::RParen)?;
-        Ok(GraphInsertNodePattern {
-            filler,
-            span: lparen.to(rparen),
+        Ok(GraphInsertPathPattern {
+            elements,
+            span: start.to(self.prev_span()),
         })
     }
 
-    fn parse_graph_insert_edge_pattern(&mut self) -> Result<GraphInsertEdgePattern> {
-        let left = if self.at(TokenKind::Lt) {
-            Some(self.bump())
-        } else {
-            None
-        };
-        let minus = self.expect(TokenKind::Minus)?;
-        let start = left.unwrap_or(minus);
-        let lbracket = self.expect(TokenKind::LBracket)?;
-        let filler = self.parse_graph_insert_element_pattern_filler(lbracket)?;
+    fn parse_graph_insert_node_pattern(&mut self) -> Result<GraphInsertElementPattern> {
+        let (filler, span) = self.parenthesized(Self::parse_graph_insert_filler)?;
+        Ok(GraphInsertElementPattern::Node(GraphInsertNodePattern {
+            filler,
+            span,
+        }))
+    }
+
+    fn parse_graph_insert_edge_pattern(&mut self) -> Result<GraphInsertElementPattern> {
+        let start = self.span();
+        let points_left = self.eat(TokenKind::Lt);
+        self.expect(TokenKind::Minus)?;
+        self.expect(TokenKind::LBracket)?;
+        let filler = self.parse_graph_insert_filler()?;
         self.expect(TokenKind::RBracket)?;
-        let (orientation, end) = if left.is_some() {
-            (EdgeOrientation::Left, self.expect(TokenKind::Minus)?)
-        } else if self.at(TokenKind::Arrow) {
-            (EdgeOrientation::Right, self.bump())
+        let orientation = if points_left {
+            self.expect(TokenKind::Minus)?;
+            EdgeOrientation::Left
         } else {
-            return Err(self.expected_one_of(&["->"]));
+            self.expect(TokenKind::Arrow)?;
+            EdgeOrientation::Right
         };
-        Ok(GraphInsertEdgePattern {
+        Ok(GraphInsertElementPattern::Edge(GraphInsertEdgePattern {
             filler,
             orientation,
-            span: start.to(end),
-        })
+            span: start.to(self.prev_span()),
+        }))
     }
 
-    fn parse_graph_insert_element_pattern_filler(
-        &mut self,
-        opener: Span,
-    ) -> Result<GraphInsertElementPatternFiller> {
-        let (name, label, properties) = self.parse_graph_element_filler_prefix()?;
-        let start = name
-            .as_ref()
-            .map(|n| n.span)
-            .or_else(|| label.as_ref().map(|l| l.span))
-            .or_else(|| properties.as_ref().map(|p| p.span));
-        let span = self.filler_span(start, opener);
+    fn parse_graph_insert_filler(&mut self) -> Result<GraphInsertElementPatternFiller> {
+        let start = self.span();
+        let (name, label, properties) = self.parse_graph_element_name_label_and_properties()?;
         Ok(GraphInsertElementPatternFiller {
             name,
             label,
             properties,
-            span,
+            span: self.span_since(start),
         })
     }
 }

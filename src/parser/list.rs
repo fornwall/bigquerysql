@@ -1,18 +1,11 @@
 use super::Parser;
+use crate::ast::visit::NodeSpan;
 use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::token::TokenKind;
 
-pub(super) fn list_span<T>(items: &[T], span_of: impl Fn(&T) -> Span) -> Span {
-    let first = items.first().expect("a parsed list is never empty");
-    let last = items.last().expect("a parsed list is never empty");
-    span_of(first).to(span_of(last))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ListCloser {
-    Paren,
-    Angle,
-    Brace,
+/// The span from the first of `items`, of which there is at least one, to the last.
+pub(super) fn list_span<T: NodeSpan>(items: &[T]) -> Span {
+    items[0].node_span().to(items[items.len() - 1].node_span())
 }
 
 impl Parser<'_> {
@@ -38,7 +31,7 @@ impl Parser<'_> {
     ) -> Result<(Vec<T>, Span)> {
         let open = self.expect(TokenKind::LParen)?;
         let items = self.comma_separated(f)?;
-        let close = self.expect_list_close(ListCloser::Paren)?;
+        let close = self.expect_list_close(TokenKind::RParen)?;
         Ok((items, open.to(close)))
     }
 
@@ -93,19 +86,23 @@ impl Parser<'_> {
                 == Some(&self.describe_current())
     }
 
-    pub(super) fn expect_list_close(&mut self, closer: ListCloser) -> Result<Span> {
-        let (at_closer, token) = match closer {
-            ListCloser::Paren => (self.at(TokenKind::RParen), ")"),
-            ListCloser::Angle => (self.at_template_close(), ">"),
-            ListCloser::Brace => (self.at(TokenKind::RBrace), "}"),
-        };
-        if !at_closer {
-            return Err(self.expected_one_of(&[token, ","]));
+    /// Consumes the token that ends a list, where a `,` would also have been valid.
+    pub(super) fn expect_list_close(&mut self, closer: TokenKind) -> Result<Span> {
+        if !self.at(closer) {
+            return Err(self.expected([closer, TokenKind::Comma]));
         }
-        match closer {
-            ListCloser::Angle => self.expect_template_close(),
-            _ => Ok(self.bump()),
-        }
+        Ok(self.bump())
+    }
+
+    /// Parses `( ... )` around what `f` parses, and returns the span with the parentheses.
+    pub(super) fn parenthesized<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<(T, Span)> {
+        let open = self.expect(TokenKind::LParen)?;
+        let inner = f(self)?;
+        let close = self.expect(TokenKind::RParen)?;
+        Ok((inner, open.to(close)))
     }
 
     pub(super) fn expect_paren_after_single_expression(&mut self) -> Result<Span> {

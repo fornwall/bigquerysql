@@ -61,10 +61,7 @@ impl Parser<'_> {
             let mut statements = Vec::new();
             let mut end = empty_at;
             loop {
-                if ends.iter().any(|&kw| p.at(kw)) {
-                    break;
-                }
-                if !statements.is_empty() && p.at_block_end() {
+                if p.at(ends) || (!statements.is_empty() && p.at_block_end()) {
                     break;
                 }
                 if p.at_eof() {
@@ -91,63 +88,45 @@ impl Parser<'_> {
         if self.at(TokenKind::ScriptLabel) {
             return self.parse_labelled_statement();
         }
-        if self.at(kw::IF) {
-            return self.parse_if_statement();
+        match self.kind().keyword() {
+            Some(kw::IF) => self.parse_if_statement(),
+            Some(kw::CASE) => self.parse_case_statement(),
+            Some(kw::LOOP | kw::WHILE) => self.parse_while_statement(None),
+            Some(kw::REPEAT) => self.parse_repeat_statement(None),
+            Some(kw::FOR) => self.parse_for_in_statement(None),
+            Some(kw::DECLARE) => self.parse_variable_declaration(),
+            Some(kw::BREAK | kw::LEAVE) => {
+                let start = self.span();
+                Ok(BreakStatement {
+                    keyword: self.expect_choice(&[
+                        (kw::BREAK, BreakKeyword::Break),
+                        (kw::LEAVE, BreakKeyword::Leave),
+                    ])?,
+                    label: self.parse_optional_label()?,
+                    span: start.to(self.prev_span()),
+                }
+                .into())
+            }
+            Some(kw::CONTINUE | kw::ITERATE) => {
+                let start = self.span();
+                Ok(ContinueStatement {
+                    keyword: self.expect_choice(&[
+                        (kw::CONTINUE, ContinueKeyword::Continue),
+                        (kw::ITERATE, ContinueKeyword::Iterate),
+                    ])?,
+                    label: self.parse_optional_label()?,
+                    span: start.to(self.prev_span()),
+                }
+                .into())
+            }
+            Some(kw::RETURN) => Ok(ReturnStatement { span: self.bump() }.into()),
+            Some(kw::RAISE) => self.parse_raise_statement(),
+            Some(kw::BEGIN) if self.begin_opens_block() => {
+                let start = self.bump();
+                self.parse_begin_end_block(start, None, HeadLookback::Known)
+            }
+            _ => self.parse_statement(),
         }
-        if self.at(kw::CASE) {
-            return self.parse_case_statement();
-        }
-        if self.at(kw::LOOP) || self.at(kw::WHILE) {
-            return self.parse_while_statement(None);
-        }
-        if self.at(kw::REPEAT) {
-            return self.parse_repeat_statement(None);
-        }
-        if self.at(kw::FOR) {
-            return self.parse_for_in_statement(None);
-        }
-        if self.at(kw::DECLARE) {
-            return self.parse_variable_declaration();
-        }
-        if self.at(kw::BREAK) || self.at(kw::LEAVE) {
-            let keyword = if self.at(kw::BREAK) {
-                BreakKeyword::Break
-            } else {
-                BreakKeyword::Leave
-            };
-            return self.parse_break_or_continue(|label, span| {
-                StatementKind::Break(Box::new(BreakStatement {
-                    keyword,
-                    label,
-                    span,
-                }))
-            });
-        }
-        if self.at(kw::CONTINUE) || self.at(kw::ITERATE) {
-            let keyword = if self.at(kw::CONTINUE) {
-                ContinueKeyword::Continue
-            } else {
-                ContinueKeyword::Iterate
-            };
-            return self.parse_break_or_continue(|label, span| {
-                StatementKind::Continue(Box::new(ContinueStatement {
-                    keyword,
-                    label,
-                    span,
-                }))
-            });
-        }
-        if self.at(kw::RETURN) {
-            return self.parse_return_statement();
-        }
-        if self.at(kw::RAISE) {
-            return self.parse_raise_statement();
-        }
-        if self.at(kw::BEGIN) && self.begin_opens_block() {
-            let start = self.bump();
-            return self.parse_begin_end_block(start, None, HeadLookback::Known);
-        }
-        self.parse_statement()
     }
 
     /// Whether GoogleSQL's lexer knows that a statement starts at token `at`, which decides,
@@ -167,14 +146,15 @@ impl Parser<'_> {
             self.override_lookback(self.mark());
         }
 
-        let mut statement = if self.at(kw::LOOP) || self.at(kw::WHILE) {
+        let mut statement = if self.at([kw::LOOP, kw::WHILE]) {
             self.parse_while_statement(Some(label))?
         } else if self.at(kw::REPEAT) {
             self.parse_repeat_statement(Some(label))?
         } else if self.at(kw::FOR) {
             self.parse_for_in_statement(Some(label))?
         } else {
-            self.parse_labelled_begin_end_block(label)?
+            self.expect(kw::BEGIN)?;
+            self.parse_begin_end_block(start, Some(label), HeadLookback::Known)?
         };
         let (label, inner_span) = labelled_parts(&mut statement.kind);
         let label = label.expect("a labelled statement retains its label");
@@ -200,50 +180,23 @@ impl Parser<'_> {
 
     fn parse_variable_declaration(&mut self) -> Result<Statement> {
         let start = self.bump();
-        let first = self.parse_identifier()?;
-        let names = self.continue_identifier_list(first)?;
+        let names = self.parse_identifier_list()?;
 
-        let ty = if self.at(kw::DEFAULT) {
-            None
-        } else {
-            Some(self.parse_type()?)
-        };
-        let default = if self.eat(kw::DEFAULT) {
-            Some(if ty.is_some() && self.at_column_list_spec() {
-                self.parse_column_list_spec()?
+        let ty = self.parse_if(!self.at(kw::DEFAULT), Self::parse_type)?;
+        let default = self.parse_after(kw::DEFAULT, |p| {
+            if ty.is_some() {
+                p.parse_default_expression()
             } else {
-                self.parse_expr(0)?
-            })
-        } else {
-            None
-        };
-
-        let end = match (&default, &ty) {
-            (Some(expr), _) => expr.span_with_parentheses(),
-            (None, Some(ty)) => ty.span,
-            (None, None) => unreachable!("one of the two arms always parsed something"),
-        };
-        let span = start.to(end);
+                p.parse_expr(0)
+            }
+        })?;
         Ok(VariableDeclaration {
             names,
             ty,
             default,
-            span,
+            span: start.to(self.prev_span()),
         }
         .into())
-    }
-
-    fn parse_break_or_continue(
-        &mut self,
-        build: impl FnOnce(Option<Label>, Span) -> StatementKind,
-    ) -> Result<Statement> {
-        let start = self.bump();
-        let label = self.parse_optional_label()?;
-        let span = start.to_end_of(&label);
-        Ok(Statement {
-            kind: build(label, span),
-            span,
-        })
     }
 
     fn parse_optional_label(&mut self) -> Result<Option<Label>> {
@@ -254,27 +207,15 @@ impl Parser<'_> {
         }))
     }
 
-    fn parse_return_statement(&mut self) -> Result<Statement> {
-        let span = self.bump();
-        Ok(ReturnStatement { span }.into())
-    }
-
     fn parse_raise_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        if !self.eat(kw::USING) {
-            return Ok(RaiseStatement {
-                message: None,
-                span: start,
-            }
-            .into());
-        }
-        self.expect(kw::MESSAGE)?;
-        self.expect(TokenKind::Eq)?;
-        let message = self.parse_expr(0)?;
-        let span = start.to(message.span_with_parentheses());
         Ok(RaiseStatement {
-            message: Some(message),
-            span,
+            message: self.parse_after(kw::USING, |p| {
+                p.expect(kw::MESSAGE)?;
+                p.expect(TokenKind::Eq)?;
+                p.parse_expr(0)
+            })?,
+            span: start.to(self.prev_span()),
         }
         .into())
     }

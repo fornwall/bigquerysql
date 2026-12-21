@@ -107,6 +107,10 @@ impl JoinChain {
         }
     }
 
+    pub(super) fn is_single_table(&self) -> bool {
+        self.items.len() == 1
+    }
+
     fn fold_left_deep(self) -> TableExpr {
         let start = self.span.start;
         let mut items = self.items.into_iter().peekable();
@@ -134,26 +138,18 @@ impl Parser<'_> {
     }
 
     pub(super) fn join_starts_at(&self, offset: usize) -> bool {
-        if [
-            kw::JOIN,
-            kw::CROSS,
-            kw::RIGHT,
-            kw::NATURAL,
-            kw::HASH,
-            kw::LOOKUP,
-        ]
-        .iter()
-        .any(|&kw| self.at_nth(offset, kw))
-        {
-            return true;
-        }
-        if [kw::INNER, kw::LEFT, kw::FULL]
-            .iter()
-            .any(|&kw| self.at_nth(offset, kw))
-        {
-            return !self.set_op_keyword_at(self.past_optional_outer(offset));
-        }
-        false
+        self.at_nth(
+            offset,
+            [
+                kw::JOIN,
+                kw::CROSS,
+                kw::RIGHT,
+                kw::NATURAL,
+                kw::HASH,
+                kw::LOOKUP,
+            ],
+        ) || (self.at_nth(offset, [kw::INNER, kw::LEFT, kw::FULL])
+            && !self.set_op_keyword_at(self.past_optional_outer(offset)))
     }
 
     pub(super) fn parse_join_rest(&mut self, chain: &mut JoinChain) -> Result<()> {
@@ -165,7 +161,10 @@ impl Parser<'_> {
         let op = self.parse_join_operator()?;
         let join_type = op.join_type;
         let right = self.parse_table_primary()?;
-        let clauses = self.parse_join_condition_list()?;
+        let mut clauses = Vec::new();
+        while let Some(clause) = self.parse_join_condition()? {
+            clauses.push(clause);
+        }
         self.reject_right_or_full_after_comma(chain, join_type, type_start)?;
         self.push_qualified_join(chain, op, right, clauses)
     }
@@ -173,24 +172,25 @@ impl Parser<'_> {
     fn parse_join_operator(&mut self) -> Result<JoinOp> {
         let op_start = self.span();
         let natural = self.eat(kw::NATURAL);
-        let join_type = self.parse_join_type_base();
-
-        let join_hint = if self.eat(kw::HASH) {
-            Some(JoinHint::Hash)
-        } else if self.eat(kw::LOOKUP) {
-            Some(JoinHint::Lookup)
-        } else {
-            None
-        };
-        let join_kw = self.expect(kw::JOIN)?;
-        let op_loc = op_start.to(join_kw);
-
-        let hint = self.parse_optional_hint()?;
+        let takes_outer = self.at([kw::LEFT, kw::RIGHT, kw::FULL]);
+        let join_type = self.eat_choice(&[
+            (kw::CROSS, JoinType::Cross),
+            (kw::INNER, JoinType::Inner),
+            (kw::LEFT, JoinType::Left),
+            (kw::RIGHT, JoinType::Right),
+            (kw::FULL, JoinType::Full),
+        ]);
+        if takes_outer {
+            self.eat(kw::OUTER);
+        }
+        let join_hint =
+            self.eat_choice(&[(kw::HASH, JoinHint::Hash), (kw::LOOKUP, JoinHint::Lookup)]);
+        let op_loc = op_start.to(self.expect(kw::JOIN)?);
         Ok(JoinOp {
-            join_type,
+            join_type: join_type.unwrap_or(JoinType::Default),
             natural,
             join_hint,
-            hint,
+            hint: self.parse_optional_hint()?,
             op_loc,
         })
     }
@@ -216,34 +216,7 @@ impl Parser<'_> {
         ))
     }
 
-    fn parse_join_type_base(&mut self) -> JoinType {
-        if self.eat(kw::CROSS) {
-            JoinType::Cross
-        } else if self.eat(kw::INNER) {
-            JoinType::Inner
-        } else if self.eat(kw::LEFT) {
-            self.eat(kw::OUTER);
-            JoinType::Left
-        } else if self.eat(kw::RIGHT) {
-            self.eat(kw::OUTER);
-            JoinType::Right
-        } else if self.eat(kw::FULL) {
-            self.eat(kw::OUTER);
-            JoinType::Full
-        } else {
-            JoinType::Default
-        }
-    }
-
-    fn parse_join_condition_list(&mut self) -> Result<Vec<JoinCondition>> {
-        let mut clauses = Vec::new();
-        while let Some(next) = self.parse_one_join_condition()? {
-            clauses.push(next);
-        }
-        Ok(clauses)
-    }
-
-    fn parse_one_join_condition(&mut self) -> Result<Option<JoinCondition>> {
+    fn parse_join_condition(&mut self) -> Result<Option<JoinCondition>> {
         if let Some(start) = self.eat_span(kw::ON) {
             let expr = self.parse_expr(0)?;
             return Ok(Some(JoinCondition::On {
@@ -345,7 +318,7 @@ impl Parser<'_> {
         let first_token = self.span();
         let op = self.parse_join_operator()?;
         let right = self.parse_table_primary()?;
-        let condition = self.parse_one_join_condition()?;
+        let condition = self.parse_join_condition()?;
         let end = condition
             .as_ref()
             .map_or_else(|| right.span().end, |c| c.span().end);

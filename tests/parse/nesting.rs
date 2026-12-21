@@ -12,8 +12,8 @@ column.rs parse_column_schema_inner column_schema
 dml.rs parse_nested_dml_statement nested_dml
 entity.rs parse_alter_sub_entity_action alter_replica
 expr/braced.rs parse_braced_constructor_field_after_omitted_comma braced_omitted
-expr/mod.rs parse_expr_entering paren
-from.rs parse_parenthesized_join parenthesized_join
+expr/mod.rs parse_expr_in paren
+from.rs parse_table_primary_without_postfix parenthesized_join
 graph/label.rs parse_graph_label_primary graph_label_not
 graph/label.rs parse_graph_label_primary graph_label_paren
 graph/path.rs parse_graph_parenthesized_path_pattern graph_path
@@ -24,13 +24,12 @@ graph/subquery.rs parse_exists_graph_subquery graph_exists_linear
 graph/subquery.rs parse_exists_graph_subquery graph_exists_pattern
 join.rs transform_join_chain consecutive_on
 match_recognize.rs parse_match_recognize_clause row_pattern
-match_recognize.rs parse_row_pattern_primary row_pattern
+match_recognize.rs parse_row_pattern_factor row_pattern
 pipe.rs parse_subpipeline subpipeline
 query.rs parse_query query_paren
 script.rs parse_statement_list procedure
 stmt.rs parse_explain_statement explain
-tvf.rs parse_required_tvf pipe_tvf
-tvf.rs parse_tvf tvf
+tvf.rs parse_tvf_call tvf
 ty.rs parse_type_accepting_collate cast_type
 ";
 

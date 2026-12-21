@@ -4,11 +4,8 @@ use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::group_by::GroupByAllSupport;
-use crate::parser::list::ListCloser;
-use crate::parser::path::path_of;
 
-use super::{AWAITING_BETWEEN_AND, binding_power};
+use super::binding_power;
 
 type CallArgs = (bool, Vec<Expr>, Option<Box<CallModifiers>>);
 
@@ -21,17 +18,32 @@ pub(super) const FUNCTION_NAME_KEYWORDS: &[Keyword] = &[
     kw::RANGE,
 ];
 
-const CURRENT_DATE_TIME_NAMES: &[&str] = &[
-    "current_time",
-    "current_date",
-    "current_datetime",
-    "current_timestamp",
-];
-
 impl Parser<'_> {
     pub(super) fn parse_path_or_call(&mut self) -> Result<Expr> {
-        if self.at_bare_current_date_time() {
-            return self.parse_bare_current_date_time();
+        const CALLED_WITHOUT_PARENS: &[&str] = &[
+            "current_time",
+            "current_date",
+            "current_datetime",
+            "current_timestamp",
+        ];
+        let is_unquoted = matches!(self.kind(), TokenKind::Identifier { quoted: false, .. });
+        if is_unquoted && !self.at_nth(1, TokenKind::LParen) {
+            let word = self.text(self.span());
+            if CALLED_WITHOUT_PARENS
+                .iter()
+                .any(|name| word.eq_ignore_case(name))
+            {
+                let span = self.bump();
+                return Ok(Expr::FunctionCall {
+                    name: self.path_from(span),
+                    chained_base: None,
+                    args: Vec::new(),
+                    distinct: false,
+                    modifiers: None,
+                    hint: None,
+                    span,
+                });
+            }
         }
         let path = self.parse_path_expression_deferring_dot()?;
         if self.at(TokenKind::LParen) {
@@ -39,46 +51,6 @@ impl Parser<'_> {
         } else {
             Ok(Expr::Path(path))
         }
-    }
-
-    fn parse_bare_current_date_time(&mut self) -> Result<Expr> {
-        let name = self.parse_identifier()?;
-        let span = name.span;
-        Ok(Expr::FunctionCall {
-            name: path_of(name),
-            chained_base: None,
-            args: Vec::new(),
-            distinct: false,
-            modifiers: None,
-            hint: None,
-            span,
-        })
-    }
-
-    fn at_name(&self, name: &str) -> bool {
-        matches!(self.kind(), TokenKind::Identifier { quoted: false, .. })
-            && self.text(self.span()).eq_ignore_case(name)
-    }
-
-    fn at_bare_current_date_time(&self) -> bool {
-        !self.at_nth(1, TokenKind::LParen)
-            && CURRENT_DATE_TIME_NAMES
-                .iter()
-                .any(|name| self.at_name(name))
-    }
-
-    pub(super) fn parse_keyword_named_call(&mut self) -> Result<Expr> {
-        let span = self.bump();
-        let path = self.path_from(span);
-        self.finish_call(path, None)
-    }
-
-    pub(super) fn at_function_name_keyword(&self) -> bool {
-        FUNCTION_NAME_KEYWORDS.iter().any(|&kw| self.at(kw))
-    }
-
-    pub(super) fn at_keyword_named_call(&self) -> bool {
-        self.at_function_name_keyword() && self.at_nth(1, TokenKind::LParen)
     }
 
     pub(super) fn finish_call(&mut self, path: PathExpression, base: Option<Expr>) -> Result<Expr> {
@@ -99,27 +71,21 @@ impl Parser<'_> {
             self.expect(TokenKind::LParen)?;
             return Err(Error::unsupported("`WITHIN` estimator function call"));
         }
-        let hint = self.parse_optional_hint()?.map(Box::new);
-        let end = self.prev_span();
         let call = Expr::FunctionCall {
-            span: start.to(end),
             name: path,
             chained_base: base.map(Spine::new),
             args,
             distinct,
             modifiers,
-            hint,
+            hint: self.parse_optional_hint()?.map(Box::new),
+            span: start.to(self.prev_span()),
         };
-        self.finish_analytic_call(call)
-    }
-
-    fn finish_analytic_call(&mut self, call: Expr) -> Result<Expr> {
         if !self.at(kw::OVER) {
             return Ok(call);
         }
         let window = self.parse_over_clause()?;
         Ok(Expr::AnalyticFunctionCall {
-            span: call.span_with_parentheses().to(window.span),
+            span: start.to(window.span),
             function: Box::new(call),
             window: Box::new(window),
         })
@@ -147,7 +113,7 @@ impl Parser<'_> {
     }
 
     fn at_call_modifier(&self) -> bool {
-        [
+        self.at([
             kw::IGNORE,
             kw::RESPECT,
             kw::WHERE,
@@ -155,58 +121,47 @@ impl Parser<'_> {
             kw::GROUP,
             kw::ORDER,
             kw::LIMIT,
-        ]
-        .iter()
-        .any(|&kw| self.at(kw))
-            || self.at_with_outside_expression()
+        ]) || self.at_with_outside_expression()
     }
 
     #[inline(never)]
     fn parse_call_modifiers(&mut self, has_args: bool) -> Result<Option<Box<CallModifiers>>> {
-        let mut m = CallModifiers::default();
-
-        if self.at(kw::IGNORE) || self.at(kw::RESPECT) {
-            let ignore = self.at(kw::IGNORE);
-            self.bump();
+        let mut m = CallModifiers {
+            null_handling: self.eat_choice(&[
+                (kw::IGNORE, NullHandling::Ignore),
+                (kw::RESPECT, NullHandling::Respect),
+            ]),
+            ..CallModifiers::default()
+        };
+        if m.null_handling.is_some() {
             self.expect(kw::NULLS)?;
-            m.null_handling = Some(if ignore {
-                NullHandling::Ignore
-            } else {
-                NullHandling::Respect
-            });
         }
-        m.where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
-        m.having_modifier = self.parse_at_keyword(kw::HAVING, Self::parse_having_modifier)?;
+        m.where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
+        m.having_modifier = self.parse_at(kw::HAVING, Self::parse_having_modifier)?;
         if self.at(kw::GROUP) {
-            m.group_by = Some(self.parse_group_by_clause(GroupByAllSupport::Forbidden)?);
-            m.having = self.parse_at_keyword(kw::HAVING, Self::parse_having_clause)?;
+            m.group_by = Some(self.parse_group_by_clause()?);
+            m.having = self.parse_at(kw::HAVING, Self::parse_having_clause)?;
         }
         m.clamped_between = self.parse_if(
             has_args && self.at(kw::CLAMPED),
             Self::parse_clamped_between,
         )?;
-        m.with_report = self.parse_at_keyword(kw::WITH, Self::parse_with_report)?;
-        m.order_by = self.parse_at_keyword(kw::ORDER, Self::parse_order_by_clause)?;
-        m.limit_offset = self.parse_at_keyword(kw::LIMIT, Self::parse_limit_offset)?;
+        m.with_report = self.parse_at(kw::WITH, Self::parse_with_report)?;
+        m.order_by = self.parse_at(kw::ORDER, Self::parse_order_by_clause)?;
+        m.limit_offset = self.parse_at(kw::LIMIT, Self::parse_limit_offset)?;
 
         Ok((!m.is_empty()).then(|| Box::new(m)))
     }
 
     fn parse_having_modifier(&mut self) -> Result<HavingModifier> {
         let start = self.expect(kw::HAVING)?;
-        let kind = if self.at(kw::MAX) {
-            HavingModifierKind::Max
-        } else if self.at(kw::MIN) {
-            HavingModifierKind::Min
-        } else {
-            return Err(self.expected_one_of(&["MAX", "MIN"]));
-        };
-        self.bump();
-        let expr = self.parse_expr(0)?;
         Ok(HavingModifier {
-            kind,
-            span: start.to(expr.span_with_parentheses()),
-            expr,
+            kind: self.expect_choice(&[
+                (kw::MAX, HavingModifierKind::Max),
+                (kw::MIN, HavingModifierKind::Min),
+            ])?,
+            expr: self.parse_expr(0)?,
+            span: start.to(self.prev_span()),
         })
     }
 
@@ -215,44 +170,33 @@ impl Parser<'_> {
         self.expect(kw::BETWEEN)?;
         let low = self.parse_expr(binding_power::COMPARISON)?;
         if !self.eat(kw::AND) {
-            return Err(self.expected_one_of(AWAITING_BETWEEN_AND));
+            return Err(self.unexpected());
         }
-        let high = self.parse_expr(0)?;
         Ok(ClampedBetweenModifier {
-            span: start.to(high.span_with_parentheses()),
             low,
-            high,
+            high: self.parse_expr(0)?,
+            span: start.to(self.prev_span()),
         })
     }
 
     fn parse_with_report(&mut self) -> Result<WithReportModifier> {
         let start = self.expect(kw::WITH)?;
-        let report = self.expect(kw::REPORT)?;
-        let options = self.parse_if(self.at(TokenKind::LParen), Self::parse_options_list)?;
-        let span = start.to(report).to_end_of(&options);
-        Ok(WithReportModifier { options, span })
+        self.expect(kw::REPORT)?;
+        Ok(WithReportModifier {
+            options: self.parse_at(TokenKind::LParen, Self::parse_options_list)?,
+            span: start.to(self.prev_span()),
+        })
     }
 
     fn parse_call_argument(&mut self) -> Result<Expr> {
-        if self.at(kw::SELECT) {
-            return Err(self.error_unprefixed(
-                self.span(),
-                "Each function argument is an expression, not a query; to use a query as an \
-                 expression, the query must be wrapped with additional parentheses to make it a \
-                 scalar subquery expression",
-            ));
-        }
+        self.reject_unparenthesized_query("Each function argument")?;
         if self.at_named_argument() {
             return self.parse_named_argument();
         }
-        if let Some(arg) = self.parse_keyword_path_argument()? {
-            return Ok(arg);
+        if let Some(argument) = self.parse_keyword_path_argument()? {
+            return Ok(argument);
         }
         let expr = self.parse_argument_value()?;
-        self.finish_argument_alias(expr)
-    }
-
-    fn finish_argument_alias(&mut self, expr: Expr) -> Result<Expr> {
         if matches!(expr, Expr::Lambda { .. }) {
             return Ok(expr);
         }
@@ -275,10 +219,10 @@ impl Parser<'_> {
         self.expect(TokenKind::FatArrow)?;
         let value = if self.at_column_list_spec() {
             self.parse_column_list_spec()?
-        } else if self.at_input_table_argument() {
-            self.parse_input_table_argument()
-        } else if let Some(arg) = self.parse_keyword_path_argument()? {
-            arg
+        } else if let Some(span) = self.eat_pair(kw::INPUT, kw::TABLE) {
+            Expr::InputTableArgument { span }
+        } else if let Some(argument) = self.parse_keyword_path_argument()? {
+            argument
         } else {
             self.parse_argument_value()?
         };
@@ -291,66 +235,56 @@ impl Parser<'_> {
     }
 
     fn parse_argument_value(&mut self) -> Result<Expr> {
-        if self.at(TokenKind::LParen) && self.at_nth(1, TokenKind::RParen) {
-            return self.parse_empty_lambda();
-        }
-        let expr = self.parse_expr(0)?;
-        self.finish_argument_value(expr)
-    }
-
-    fn parse_empty_lambda(&mut self) -> Result<Expr> {
-        let open = self.bump();
-        let close = self.bump();
-        self.finish_lambda(Expr::StructConstructorWithParens {
-            fields: Vec::new(),
-            span: open.to(close),
-        })
-    }
-
-    fn finish_argument_value(&mut self, expr: Expr) -> Result<Expr> {
-        if self.at(TokenKind::Arrow) {
-            if !matches!(
-                expr.unparenthesized(),
-                Expr::Path { .. } | Expr::StructConstructorWithParens { .. }
-            ) {
-                return Err(self.error(
-                    expr.span_with_parentheses(),
-                    "Expecting lambda argument list",
-                ));
+        let expr = match self.eat_pair(TokenKind::LParen, TokenKind::RParen) {
+            Some(span) => {
+                if !self.at(TokenKind::Arrow) {
+                    return Err(self.expected(TokenKind::Arrow));
+                }
+                Expr::StructConstructorWithParens {
+                    fields: Vec::new(),
+                    span,
+                }
             }
-            return self.finish_lambda(expr);
+            None => self.parse_expr(0)?,
+        };
+        if !self.at(TokenKind::Arrow) {
+            return Ok(expr);
         }
-        Ok(expr)
-    }
-
-    fn finish_lambda(&mut self, params: Expr) -> Result<Expr> {
-        if !self.eat(TokenKind::Arrow) {
-            return Err(self.expected_one_of(&["->"]));
+        if !matches!(
+            expr.unparenthesized(),
+            Expr::Path { .. } | Expr::StructConstructorWithParens { .. }
+        ) {
+            return Err(self.error(
+                expr.span_with_parentheses(),
+                "Expecting lambda argument list",
+            ));
         }
+        self.bump();
         let body = self.parse_expr(0)?;
         Ok(Expr::Lambda {
-            span: params
+            span: expr
                 .span_with_parentheses()
                 .to(body.span_with_parentheses()),
-            params: Box::new(params),
+            params: Box::new(expr),
             body: Box::new(body),
         })
     }
 
     fn parse_keyword_path_argument(&mut self) -> Result<Option<Expr>> {
-        let make: fn(PathExpression, Span) -> Expr = if self.at_keyword_path_arg(kw::MODEL) {
-            |path, span| Expr::ModelArg { path, span }
-        } else if self.at_keyword_path_arg(kw::SEQUENCE) {
-            |path, span| Expr::SequenceArg { path, span }
-        } else if self.at_keyword_path_arg(kw::FUNCTION) {
-            |path, span| Expr::FunctionRefArg { path, span }
-        } else {
+        let keyword = [kw::MODEL, kw::SEQUENCE, kw::FUNCTION]
+            .into_iter()
+            .find(|&keyword| self.at_keyword_path_arg(keyword));
+        let Some(keyword) = keyword else {
             return Ok(None);
         };
         let start = self.bump();
         let path = self.parse_path_expression()?;
         let span = start.to(path.span);
-        Ok(Some(make(path, span)))
+        Ok(Some(match keyword {
+            kw::MODEL => Expr::ModelArg { path, span },
+            kw::SEQUENCE => Expr::SequenceArg { path, span },
+            _ => Expr::FunctionRefArg { path, span },
+        }))
     }
 
     pub(in crate::parser) fn at_keyword_path_arg(&self, kw: Keyword) -> bool {
@@ -363,18 +297,17 @@ impl Parser<'_> {
         let expr = self.parse_expr(0)?;
         self.expect(TokenKind::Comma)?;
         let args = self.comma_separated(|p| {
-            let value = p.parse_expr(0)?;
-            p.expect(kw::AS)?;
-            let path = p.parse_replace_fields_target()?;
+            let start = p.span();
             Ok(ReplaceFieldsArg {
-                span: value
-                    .span_with_parentheses()
-                    .to(path.span_with_parentheses()),
-                expr: value,
-                path,
+                expr: p.parse_expr(0)?,
+                path: {
+                    p.expect(kw::AS)?;
+                    p.parse_replace_fields_target()?
+                },
+                span: start.to(p.prev_span()),
             })
         })?;
-        let close = self.expect_list_close(ListCloser::Paren)?;
+        let close = self.expect_list_close(TokenKind::RParen)?;
         Ok(Expr::ReplaceFields {
             span: start.to(close),
             expr: Box::new(expr),

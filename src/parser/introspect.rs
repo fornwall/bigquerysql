@@ -7,61 +7,31 @@ use crate::lexer::token::TokenKind;
 impl Parser<'_> {
     pub(super) fn parse_describe_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-
-        let kind = self.parse_if(self.at_describe_object_kind(), Self::parse_identifier)?;
-        let name = self.parse_maybe_dashed_path_expression()?;
-        let from = self.parse_from_path_expression()?;
-
-        let span = start.to(self.prev_span());
-        let stmt = DescribeStatement {
-            kind,
-            name,
-            from,
-            span,
-        }
-        .into();
-        self.reject_statement_pipe_suffix(stmt)
-    }
-
-    fn at_describe_object_kind(&self) -> bool {
-        self.at_identifier()
-            && matches!(
-                self.peek_kind(1),
-                TokenKind::Identifier { .. } | TokenKind::Slash
-            )
+        let has_kind =
+            self.at_identifier() && (self.identifier_at(1) || self.at_nth(1, TokenKind::Slash));
+        let statement = DescribeStatement {
+            kind: self.parse_if(has_kind, Self::parse_identifier)?,
+            name: self.parse_maybe_dashed_path_expression()?,
+            from: self.parse_after(kw::FROM, Self::parse_maybe_dashed_path_expression)?,
+            span: start.to(self.prev_span()),
+        };
+        self.reject_statement_pipe_suffix(statement.into())
     }
 
     pub(super) fn parse_show_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        let target = self.parse_show_target()?;
-        let from = self.parse_from_path_expression()?;
-
-        let like = self.parse_after_keyword(kw::LIKE, Self::expect_string_literal)?;
-
-        let span = start.to(self.prev_span());
-        let stmt = ShowStatement {
-            target,
-            from,
-            like,
-            span,
-        }
-        .into();
-        self.reject_statement_pipe_suffix(stmt)
-    }
-
-    fn parse_show_target(&mut self) -> Result<Identifier> {
-        if self.at(kw::MATERIALIZED) && self.at_nth(1, kw::VIEWS) {
-            let start = self.bump();
-            let end = self.bump();
-            return Ok(Identifier {
-                name: "MATERIALIZED VIEWS".to_string(),
-                span: start.to(end),
-            });
-        }
-        self.parse_identifier()
-    }
-
-    fn parse_from_path_expression(&mut self) -> Result<Option<PathExpression>> {
-        self.parse_after_keyword(kw::FROM, Self::parse_maybe_dashed_path_expression)
+        let statement = ShowStatement {
+            target: match self.eat_pair(kw::MATERIALIZED, kw::VIEWS) {
+                Some(span) => Identifier {
+                    name: "MATERIALIZED VIEWS".to_string(),
+                    span,
+                },
+                None => self.parse_identifier()?,
+            },
+            from: self.parse_after(kw::FROM, Self::parse_maybe_dashed_path_expression)?,
+            like: self.parse_after(kw::LIKE, Self::expect_string_literal)?,
+            span: start.to(self.prev_span()),
+        };
+        self.reject_statement_pipe_suffix(statement.into())
     }
 }

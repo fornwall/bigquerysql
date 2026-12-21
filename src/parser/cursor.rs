@@ -41,31 +41,66 @@ pub(super) struct Parser<'a> {
     pub(super) depth_modifier_without_override: Option<DepthModifierWithoutOverride>,
 }
 
-/// What a production looks for in the next token: a kind of token, whatever its payload, or
-/// a keyword written as a bare word, not in backquotes or after a path's `.`.
-pub(super) trait Terminal: Copy {
-    fn is(self, kind: TokenKind) -> bool;
-    /// The terminal as `Expected ... but got ...` messages take it.
-    fn text(self) -> Option<&'static str>;
+/// What a production looks for in the next token: a kind of token, whatever its payload, a
+/// keyword written as a bare word, not in backquotes or after a path's `.`, or any of several.
+pub(super) trait Terminal {
+    fn matches(&self, kind: TokenKind) -> bool;
+    /// The names `Expected ... but got ...` messages give it.
+    fn names(&self) -> Vec<&'static str>;
 }
 
 impl Terminal for TokenKind {
-    fn is(self, kind: TokenKind) -> bool {
-        std::mem::discriminant(&self) == std::mem::discriminant(&kind)
+    fn matches(&self, kind: TokenKind) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(&kind)
     }
 
-    fn text(self) -> Option<&'static str> {
-        self.symbol()
+    fn names(&self) -> Vec<&'static str> {
+        match self {
+            TokenKind::IntLiteral => vec!["integer literal"],
+            TokenKind::StringLiteral => vec!["string literal"],
+            TokenKind::Eof => vec!["end of input"],
+            _ => self.symbol().into_iter().collect(),
+        }
     }
 }
 
 impl Terminal for Keyword {
-    fn is(self, kind: TokenKind) -> bool {
-        kind.keyword() == Some(self)
+    fn matches(&self, kind: TokenKind) -> bool {
+        kind.keyword() == Some(*self)
     }
 
-    fn text(self) -> Option<&'static str> {
-        Some(self.as_str())
+    fn names(&self) -> Vec<&'static str> {
+        vec![self.as_str()]
+    }
+}
+
+impl<T: Terminal + ?Sized> Terminal for &T {
+    fn matches(&self, kind: TokenKind) -> bool {
+        (**self).matches(kind)
+    }
+
+    fn names(&self) -> Vec<&'static str> {
+        (**self).names()
+    }
+}
+
+impl<T: Terminal> Terminal for [T] {
+    fn matches(&self, kind: TokenKind) -> bool {
+        self.iter().any(|want| want.matches(kind))
+    }
+
+    fn names(&self) -> Vec<&'static str> {
+        self.iter().flat_map(Terminal::names).collect()
+    }
+}
+
+impl<T: Terminal, const N: usize> Terminal for [T; N] {
+    fn matches(&self, kind: TokenKind) -> bool {
+        self.as_slice().matches(kind)
+    }
+
+    fn names(&self) -> Vec<&'static str> {
+        self.as_slice().names()
     }
 }
 
@@ -107,10 +142,6 @@ impl Parser<'_> {
 
     pub(super) fn at_first_token(&self) -> bool {
         self.pos == 0
-    }
-
-    pub(super) fn at_last_token(&self) -> bool {
-        self.pos + 1 == self.tokens.len()
     }
 
     pub(super) fn next_positional_parameter(&mut self) -> u32 {
@@ -155,23 +186,56 @@ impl Parser<'_> {
     }
 
     pub(super) fn at(&self, want: impl Terminal) -> bool {
-        want.is(self.current.kind)
+        want.matches(self.current.kind)
     }
 
     pub(super) fn at_nth(&self, offset: usize, want: impl Terminal) -> bool {
-        want.is(self.peek_kind(offset))
+        want.matches(self.peek_kind(offset))
     }
 
     pub(super) fn eat(&mut self, want: impl Terminal) -> bool {
         self.eat_span(want).is_some()
     }
 
+    /// Consumes the current token if it is `want`, and returns its span.
     pub(super) fn eat_span(&mut self, want: impl Terminal) -> Option<Span> {
         self.at(want).then(|| self.bump())
     }
 
     pub(super) fn expect(&mut self, want: impl Terminal) -> Result<Span> {
-        self.eat_span(want).ok_or_else(|| self.expected(want))
+        self.eat_span(&want).ok_or_else(|| self.expected(want))
+    }
+
+    /// Consumes all of `keywords`, one after the other.
+    pub(super) fn expect_all(&mut self, keywords: &[Keyword]) -> Result<()> {
+        keywords
+            .iter()
+            .try_for_each(|keyword| self.expect(keyword).map(drop))
+    }
+
+    pub(super) fn at_pair(&self, first: impl Terminal, second: impl Terminal) -> bool {
+        self.at(first) && self.at_nth(1, second)
+    }
+
+    /// Consumes the next two tokens if they are `first` and `second`.
+    pub(super) fn eat_pair(&mut self, first: impl Terminal, second: impl Terminal) -> Option<Span> {
+        self.at_pair(first, second)
+            .then(|| self.bump().to(self.bump()))
+    }
+
+    /// Consumes the current token if it is a keyword of `choices`, and returns what the
+    /// keyword stands for.
+    pub(super) fn eat_choice<T: Copy>(&mut self, choices: &[(Keyword, T)]) -> Option<T> {
+        let &(_, choice) = choices.iter().find(|(keyword, _)| self.at(keyword))?;
+        self.bump();
+        Some(choice)
+    }
+
+    pub(super) fn expect_choice<T: Copy>(&mut self, choices: &[(Keyword, T)]) -> Result<T> {
+        self.eat_choice(choices).ok_or_else(|| {
+            let keywords: Vec<Keyword> = choices.iter().map(|&(keyword, _)| keyword).collect();
+            self.expected(keywords.as_slice())
+        })
     }
 
     pub(super) fn at_identifier(&self) -> bool {
@@ -205,23 +269,23 @@ impl Parser<'_> {
         Ok(Some(parse(self)?))
     }
 
-    /// Parses with `parse` if the current token is `keyword`, which `parse` then consumes.
-    pub(super) fn parse_at_keyword<T>(
+    /// Parses with `parse` if the current token is `first`, which `parse` then consumes.
+    pub(super) fn parse_at<T>(
         &mut self,
-        keyword: Keyword,
+        first: impl Terminal,
         parse: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<Option<T>> {
-        self.parse_if(self.at(keyword), parse)
+        self.parse_if(self.at(first), parse)
     }
 
-    /// Consumes `keyword` and parses what follows it with `parse`, if the current token is
-    /// `keyword`.
-    pub(super) fn parse_after_keyword<T>(
+    /// Consumes `introducer` and parses what follows it with `parse`, if the current token is
+    /// `introducer`.
+    pub(super) fn parse_after<T>(
         &mut self,
-        keyword: Keyword,
+        introducer: impl Terminal,
         parse: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<Option<T>> {
-        let present = self.eat(keyword);
+        let present = self.eat(introducer);
         self.parse_if(present, parse)
     }
 
@@ -289,7 +353,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_template_close(&self) -> bool {
-        self.at(TokenKind::Gt) || self.at(TokenKind::Shr)
+        self.at([TokenKind::Gt, TokenKind::Shr])
     }
 
     /// Consumes the `>` that closes a type's `<...>`. The lexer pairs adjacent `>` into

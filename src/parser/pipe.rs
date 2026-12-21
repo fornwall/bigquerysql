@@ -2,340 +2,278 @@ use super::Parser;
 use super::list::list_span;
 use super::lookahead::ParenLookback;
 use super::query::{DepthLookback, OrderingItemKind};
+use super::select::SelectionList;
+use super::tvf::TvfSuffix;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::select::SelectionList;
-
-macro_rules! pipe_wrapper_productions {
-    (@value plain $parser:ident $start:ident $call:ident ($($arg:expr),*)) => {
-        $parser.$call($($arg),*)?
-    };
-    (@value boxed $parser:ident $start:ident $call:ident ($($arg:expr),*)) => {
-        Box::new($parser.$call($($arg),*)?)
-    };
-    (@value boxed_from_start $parser:ident $start:ident $call:ident ()) => {
-        Box::new($parser.$call($start)?)
-    };
-    ($($name:ident => $kind:ident = $mode:tt $call:ident ($($arg:expr),*);)*) => {
-        impl Parser<'_> {
-            $(
-                #[inline(never)]
-                fn $name(&mut self, start: Span) -> Result<PipeOperator> {
-                    let kind = PipeOperatorKind::$kind(pipe_wrapper_productions!(
-                        @value $mode self start $call ($($arg),*)
-                    ));
-                    Ok(self.pipe_op(start, kind))
-                }
-            )*
-        }
-    };
-}
-
-pipe_wrapper_productions! {
-    parse_pipe_where => Where = plain parse_where_clause();
-    parse_pipe_select => Select = plain parse_select_clause_with_window();
-    parse_pipe_limit_offset => LimitOffset = plain parse_limit_offset();
-    parse_pipe_order_by => OrderBy = plain parse_order_by_clause_of(true, OrderingItemKind::Plain);
-    parse_pipe_tablesample => Tablesample = boxed parse_sample_clause();
-    parse_pipe_match_recognize => MatchRecognize = boxed parse_match_recognize_clause();
-    parse_pipe_finish => Finish = plain parse_optional_hint();
-    parse_pipe_pivot => Pivot = boxed parse_pivot_clause();
-    parse_pipe_unpivot => Unpivot = boxed parse_unpivot_clause();
-    parse_pipe_insert => Insert = boxed parse_insert_statement_in_pipe();
-    parse_pipe_join_operator => Join = boxed_from_start parse_pipe_join();
-    parse_pipe_call => Call = boxed parse_pipe_call_tvf();
-}
 
 impl Parser<'_> {
     pub(super) fn parse_pipe_operators(&mut self) -> Result<Vec<PipeOperator>> {
-        let mut ops = Vec::new();
+        let mut operators = Vec::new();
         while self.at(TokenKind::PipeOperator) {
-            ops.push(self.parse_pipe_operator()?);
+            operators.push(self.parse_pipe_operator()?);
         }
-        Ok(ops)
+        Ok(operators)
     }
 
     fn parse_pipe_operator(&mut self) -> Result<PipeOperator> {
+        use PipeOperatorKind as Kind;
         let start = self.bump();
-
-        if self.at(kw::WHERE) {
-            return self.parse_pipe_where(start);
-        }
-        if self.at(kw::SELECT) {
-            return self.parse_pipe_select(start);
-        }
-        if self.at(kw::LIMIT) {
-            return self.parse_pipe_limit_offset(start);
-        }
-        if self.at(kw::ORDER) {
-            return self.parse_pipe_order_by(start);
-        }
-        if self.eat(kw::DISTINCT) {
-            return Ok(self.pipe_op(start, PipeOperatorKind::Distinct));
-        }
-        if self.eat(kw::AS) {
-            return self.parse_pipe_as(start);
-        }
-        if self.at(kw::SET) {
-            return self.parse_pipe_set(start);
-        }
-        if self.at(kw::WINDOW) {
-            return self.parse_pipe_window(start);
-        }
-        if self.at(kw::TABLESAMPLE) {
-            return self.parse_pipe_tablesample(start);
-        }
-        if self.at_match_recognize() {
-            return self.parse_pipe_match_recognize(start);
-        }
-        if self.at(kw::GROUP) {
-            return Err(self.error(
+        match self.kind().keyword() {
+            Some(kw::WHERE) => {
+                self.pipe_operator(start, |p| Ok(Kind::Where(p.parse_where_clause()?)))
+            }
+            Some(kw::SELECT) => self.pipe_operator(start, |p| {
+                let mut select = p.parse_select_clause()?;
+                p.parse_window_clause_in_pipe(&mut select)?;
+                Ok(Kind::Select(select))
+            }),
+            Some(kw::LIMIT) => {
+                self.pipe_operator(start, |p| Ok(Kind::LimitOffset(p.parse_limit_offset()?)))
+            }
+            Some(kw::ORDER) => self.pipe_operator(start, |p| {
+                let order_by = p.parse_order_by_clause_of(true, OrderingItemKind::Plain)?;
+                Ok(Kind::OrderBy(order_by))
+            }),
+            Some(kw::DISTINCT) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::Distinct)
+            }),
+            Some(kw::AS) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::As(Alias::without_as(p.parse_identifier()?)))
+            }),
+            Some(kw::SET) => self.pipe_operator(start, Self::parse_pipe_set),
+            Some(kw::WINDOW) => self.pipe_operator(start, |p| {
+                let keyword = p.bump();
+                let select = p.parse_pipe_selection(keyword, SelectionList::Pipe)?;
+                Ok(Kind::Window(Box::new(select)))
+            }),
+            Some(kw::TABLESAMPLE) => self.pipe_operator(start, |p| {
+                Ok(Kind::Tablesample(Box::new(p.parse_sample_clause(false)?)))
+            }),
+            Some(kw::MATCH_RECOGNIZE) => self.pipe_operator(start, |p| {
+                let clause = p.parse_match_recognize_clause()?;
+                Ok(Kind::MatchRecognize(Box::new(clause)))
+            }),
+            Some(kw::GROUP) => Err(self.error(
                 self.span(),
                 "GROUP BY should be part of a pipe AGGREGATE operator, \
                  without a leading pipe symbol",
-            ));
-        }
-        if self.at(kw::ELSE) {
-            return Err(self.error(
+            )),
+            Some(kw::ELSE) => Err(self.error(
                 self.span(),
                 "ELSE should be part of a pipe IF, without a leading pipe symbol",
-            ));
-        }
-
-        if self.at(kw::AGGREGATE) {
-            return self.parse_pipe_aggregate(start);
-        }
-        if self.at(kw::EXTEND) {
-            return self.parse_pipe_extend(start);
-        }
-        if self.at(kw::DROP) {
-            return self.parse_pipe_drop(start);
-        }
-        if self.at(kw::RENAME) {
-            return self.parse_pipe_rename(start);
-        }
-        if self.at(kw::ASSERT) {
-            return self.parse_pipe_assert(start);
-        }
-        if self.eat(kw::DESCRIBE) {
-            return Ok(self.pipe_op(start, PipeOperatorKind::Describe));
-        }
-        if self.eat(kw::STATIC_DESCRIBE) {
-            return Ok(self.pipe_op(start, PipeOperatorKind::StaticDescribe));
-        }
-        if self.eat(kw::FINISH) {
-            return self.parse_pipe_finish(start);
-        }
-        if self.at(kw::PIVOT) {
-            return self.parse_pipe_pivot(start);
-        }
-        if self.at(kw::UNPIVOT) {
-            return self.parse_pipe_unpivot(start);
-        }
-        if self.at(kw::ELSEIF) {
-            return Err(self.error(
+            )),
+            Some(kw::ELSEIF) => Err(self.error(
                 self.span(),
                 "ELSEIF should be part of a pipe IF, without a leading pipe symbol",
-            ));
+            )),
+            Some(kw::AGGREGATE) => self.pipe_operator(start, Self::parse_pipe_aggregate),
+            Some(kw::EXTEND) => self.pipe_operator(start, |p| {
+                let keyword = p.bump();
+                let mut select = p.parse_pipe_selection(keyword, SelectionList::Pipe)?;
+                p.parse_window_clause_in_pipe(&mut select)?;
+                Ok(Kind::Extend(Box::new(select)))
+            }),
+            Some(kw::DROP) => self.pipe_operator(start, Self::parse_pipe_drop),
+            Some(kw::RENAME) => {
+                let mut rename = self.pipe_operator(start, Self::parse_pipe_rename)?;
+                if let Kind::Rename(items) = &rename.kind {
+                    rename.span = start.to(list_span(items));
+                }
+                Ok(rename)
+            }
+            Some(kw::ASSERT) => self.pipe_operator(start, |p| {
+                p.bump();
+                let (exprs, _) = p.comma_separated_with_trailing_comma(
+                    |p| p.parse_expr(0),
+                    Self::at_expression_start,
+                )?;
+                Ok(Kind::Assert(exprs))
+            }),
+            Some(kw::DESCRIBE) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::Describe)
+            }),
+            Some(kw::STATIC_DESCRIBE) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::StaticDescribe)
+            }),
+            Some(kw::FINISH) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::Finish(p.parse_optional_hint()?))
+            }),
+            Some(kw::PIVOT) => self.pipe_operator(start, |p| {
+                Ok(Kind::Pivot(Box::new(p.parse_pivot_clause()?)))
+            }),
+            Some(kw::UNPIVOT) => self.pipe_operator(start, |p| {
+                Ok(Kind::Unpivot(Box::new(p.parse_unpivot_clause()?)))
+            }),
+            Some(kw::EXPORT) => self.pipe_operator(start, Self::parse_pipe_export_data),
+            Some(kw::WITH) if self.at_with_outside_expression() => self.pipe_operator(start, |p| {
+                let with_clause = p.parse_with_clause()?;
+                p.eat(TokenKind::Comma);
+                Ok(Kind::With(Box::new(with_clause)))
+            }),
+            Some(kw::CREATE) => self.pipe_operator(start, Self::parse_pipe_create_table),
+            Some(kw::INSERT) => {
+                self.pipe_operator(start, |p| Ok(Kind::Insert(Box::new(p.parse_insert(true)?))))
+            }
+            Some(kw::LOG) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::Log {
+                    hint: p.parse_optional_hint()?,
+                    subpipeline: p.parse_at(TokenKind::LParen, Self::parse_subpipeline)?,
+                })
+            }),
+            Some(kw::FORK) => self.pipe_operator(start, |p| {
+                p.bump();
+                let hint = p.parse_optional_hint()?;
+                if hint.is_none() && !p.at(TokenKind::LParen) {
+                    return Err(p.expected_one_of(&["(", "@ for hint"]));
+                }
+                Ok(Kind::Fork {
+                    hint,
+                    subpipelines: p.parse_subpipelines()?,
+                })
+            }),
+            Some(kw::TEE) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::Tee {
+                    hint: p.parse_optional_hint()?,
+                    subpipelines: p
+                        .parse_at(TokenKind::LParen, Self::parse_subpipelines)?
+                        .unwrap_or_default(),
+                })
+            }),
+            Some(kw::IF) => self.pipe_operator(start, Self::parse_pipe_if),
+            Some(kw::RECURSIVE) => self.pipe_operator(start, Self::parse_pipe_recursive_union),
+            _ if self.set_operation_starts_at(0) => self.parse_pipe_set_operation(start),
+            _ if self.at_join_start() => self.pipe_operator(start, |p| {
+                Ok(Kind::Join(Box::new(p.parse_pipe_join(start)?)))
+            }),
+            Some(kw::CALL) => self.pipe_operator(start, |p| {
+                p.bump();
+                Ok(Kind::Call(Box::new(p.parse_tvf(TvfSuffix::Alias)?)))
+            }),
+            _ => Err(self.expected(kw::JOIN)),
         }
-        if self.at(kw::EXPORT) {
-            return self.parse_pipe_export_data(start);
-        }
-        if self.at_with_outside_expression() {
-            return self.parse_pipe_with(start);
-        }
-        if self.at(kw::CREATE) {
-            return self.parse_pipe_create_table(start);
-        }
-        if self.at(kw::INSERT) {
-            return self.parse_pipe_insert(start);
-        }
-        if self.at(kw::LOG) {
-            return self.parse_pipe_log(start);
-        }
-        if self.at(kw::FORK) {
-            return self.parse_pipe_fork(start);
-        }
-        if self.at(kw::TEE) {
-            return self.parse_pipe_tee(start);
-        }
-        if self.at(kw::IF) {
-            return self.parse_pipe_if(start);
-        }
-        if self.at(kw::RECURSIVE) {
-            return self.parse_pipe_recursive_union(start);
-        }
-        if self.set_operation_starts_at(0) {
-            return self.parse_pipe_set_operation(start);
-        }
-        if self.at_join_start() {
-            return self.parse_pipe_join_operator(start);
-        }
-        if self.eat(kw::CALL) {
-            return self.parse_pipe_call(start);
-        }
-        Err(self.expected(kw::JOIN))
     }
 
+    /// Parses an operator whose `|>` is at `start`.
+    ///
+    /// A subpipeline recurses into [`Self::parse_pipe_operators`], so the locals of every
+    /// operator would add to every nesting level if they were inlined there: nesting then
+    /// needs up to 1.8 times the stack in an optimized build.
     #[inline(never)]
-    fn parse_pipe_as(&mut self, start: Span) -> Result<PipeOperator> {
-        let name = self.parse_identifier()?;
-        let alias = Alias {
-            span: name.span,
-            name,
-        };
-        Ok(self.pipe_op(start, PipeOperatorKind::As(alias)))
-    }
-
-    fn pipe_op(&self, start: Span, kind: PipeOperatorKind) -> PipeOperator {
-        PipeOperator {
-            kind,
+    fn pipe_operator(
+        &mut self,
+        start: Span,
+        parse: impl FnOnce(&mut Self) -> Result<PipeOperatorKind>,
+    ) -> Result<PipeOperator> {
+        Ok(PipeOperator {
+            kind: parse(self)?,
             span: start.to(self.prev_span()),
-        }
+        })
     }
 
-    #[inline(never)]
-    fn parse_pipe_export_data(&mut self, start: Span) -> Result<PipeOperator> {
-        let export_kw = self.bump();
-        if !self.at(kw::DATA) {
-            return Err(self.expected(kw::DATA));
-        }
-        let export = self.parse_export_data_no_query(export_kw)?;
+    fn parse_pipe_export_data(&mut self) -> Result<PipeOperatorKind> {
+        let start = self.bump();
+        let export = self.parse_export_data_without_query(start)?;
         if self.at(kw::AS) {
             return Err(self.error(self.span(), "AS query is not allowed on pipe EXPORT DATA"));
         }
-        Ok(self.pipe_op(start, PipeOperatorKind::ExportData(Box::new(export))))
+        Ok(PipeOperatorKind::ExportData(Box::new(export)))
     }
 
-    #[inline(never)]
-    fn parse_pipe_with(&mut self, start: Span) -> Result<PipeOperator> {
-        let with_clause = self.parse_with_clause()?;
-        self.eat(TokenKind::Comma);
-        Ok(self.pipe_op(start, PipeOperatorKind::With(Box::new(with_clause))))
-    }
-
-    #[inline(never)]
-    fn parse_pipe_create_table(&mut self, start: Span) -> Result<PipeOperator> {
-        let (create_kw, is_or_replace, scope, _) = self.parse_create_head()?;
-
+    fn parse_pipe_create_table(&mut self) -> Result<PipeOperatorKind> {
+        let head = self.parse_create_head()?;
         self.expect(kw::TABLE)?;
         if self.at(kw::FUNCTION) {
             return Err(self.error(self.span(), "Unexpected \"FUNCTION\""));
         }
-
-        let create = self.parse_create_table_prefix(create_kw, scope, is_or_replace)?;
+        let create = self.parse_create_table_without_query(head)?;
         if self.at(kw::AS) {
             return Err(self.error(self.span(), "AS query is not allowed on pipe CREATE TABLE"));
         }
-        Ok(self.pipe_op(start, PipeOperatorKind::CreateTable(Box::new(create))))
+        Ok(PipeOperatorKind::CreateTable(Box::new(create)))
     }
 
-    fn parse_select_clause_with_window(&mut self) -> Result<Box<Select>> {
-        let mut select = self.parse_select_clause()?;
-        self.parse_opt_window_clause_with_trailing_comma(&mut select)?;
-        Ok(select)
-    }
-
-    fn parse_opt_window_clause_with_trailing_comma(&mut self, select: &mut Select) -> Result<()> {
+    fn parse_window_clause_in_pipe(&mut self, select: &mut Select) -> Result<()> {
         if self.at(kw::WINDOW) {
-            select.window_clause = Some(self.parse_window_clause_of(true)?);
+            select.window_clause = Some(self.parse_window_clause(true)?);
             select.span = select.span.to(self.prev_span());
         }
         Ok(())
     }
 
-    fn pipe_selection_select(&mut self, keyword: Span, kind: SelectionList) -> Result<Select> {
-        let (select_list, select_list_span) =
-            if kind == SelectionList::PipeWithOrder && !self.at_select_column_start(kind) {
-                (Vec::new(), self.empty_span_after_prev())
-            } else {
-                self.parse_selection_list(kind)?
-            };
-        Ok(Select::over_list(
-            select_list,
-            select_list_span,
-            keyword.to(self.prev_span()),
-        ))
+    /// Parses the items of the operator whose keyword is at `start`, as a `SELECT` of them.
+    fn parse_pipe_selection(&mut self, start: Span, kind: SelectionList) -> Result<Select> {
+        let is_empty = kind == SelectionList::PipeWithOrder && !self.at_select_column_start(kind);
+        let (columns, span) = if is_empty {
+            (Vec::new(), self.empty_span_after_prev())
+        } else {
+            self.parse_selection_list(kind)?
+        };
+        Ok(Select::over_list(columns, span, start.to(self.prev_span())))
     }
 
-    #[inline(never)]
-    fn parse_pipe_extend(&mut self, start: Span) -> Result<PipeOperator> {
-        let extend = self.bump();
-        let mut select = self.pipe_selection_select(extend, SelectionList::Pipe)?;
-        self.parse_opt_window_clause_with_trailing_comma(&mut select)?;
-        Ok(self.pipe_op(start, PipeOperatorKind::Extend(Box::new(select))))
-    }
-
-    #[inline(never)]
-    fn parse_pipe_aggregate(&mut self, start: Span) -> Result<PipeOperator> {
-        let aggregate = self.bump();
+    fn parse_pipe_aggregate(&mut self) -> Result<PipeOperatorKind> {
+        let start = self.bump();
         let with_modifier =
             self.parse_if(self.at_with_outside_expression(), Self::parse_with_modifier)?;
-        let mut select = self.pipe_selection_select(aggregate, SelectionList::PipeWithOrder)?;
+        let mut select = self.parse_pipe_selection(start, SelectionList::PipeWithOrder)?;
         if self.at(kw::GROUP) {
             select.group_by = Some(self.parse_group_by_clause_in_pipe()?);
-            select.span = select.span.to(self.prev_span());
+            select.span = start.to(self.prev_span());
         }
-        Ok(self.pipe_op(
-            start,
-            PipeOperatorKind::Aggregate {
-                with_modifier,
-                select: Box::new(select),
-            },
+        Ok(PipeOperatorKind::Aggregate {
+            with_modifier,
+            select: Box::new(select),
+        })
+    }
+
+    /// Fails if a `.` follows the column at `name`. `rule` says what the operator can do.
+    fn reject_path_in_pipe(&self, name: Span, rule: &str) -> Result<()> {
+        if !self.at(TokenKind::Dot) {
+            return Ok(());
+        }
+        Err(self.error(
+            name,
+            format!(
+                "Pipe {rule} columns under table aliases or fields under paths is not supported"
+            ),
         ))
     }
 
-    #[inline(never)]
-    fn parse_pipe_window(&mut self, start: Span) -> Result<PipeOperator> {
-        let window = self.bump();
-        let select = self.pipe_selection_select(window, SelectionList::Pipe)?;
-        Ok(self.pipe_op(start, PipeOperatorKind::Window(Box::new(select))))
-    }
-
-    #[inline(never)]
-    fn parse_pipe_drop(&mut self, start: Span) -> Result<PipeOperator> {
+    fn parse_pipe_drop(&mut self) -> Result<PipeOperatorKind> {
         self.bump();
         let (items, _) = self.comma_separated_with_trailing_comma(
             |p| {
                 let item = p.parse_identifier_or_unpack()?;
-                if let IdentifierOrUnpack::Identifier(id) = &item
-                    && p.at(TokenKind::Dot)
-                {
-                    return Err(p.error(
-                        id.span,
-                        "Pipe DROP can only drop columns by name alone; \
-                     Dropping columns under table aliases or fields under paths \
-                     is not supported",
-                    ));
+                if let IdentifierOrUnpack::Identifier(name) = &item {
+                    let rule = "DROP can only drop columns by name alone; Dropping";
+                    p.reject_path_in_pipe(name.span, rule)?;
                 }
                 Ok(item)
             },
-            Self::at_identifier_or_unpack,
+            |p| p.at_identifier() || p.at(TokenKind::DoubleStar),
         )?;
-        let span = list_span(&items, IdentifierOrUnpack::span);
-        Ok(self.pipe_op(start, PipeOperatorKind::Drop(PipeDropList { items, span })))
+        let span = list_span(&items);
+        Ok(PipeOperatorKind::Drop(PipeDropList { items, span }))
     }
 
-    #[inline(never)]
-    fn parse_pipe_set(&mut self, start: Span) -> Result<PipeOperator> {
+    fn parse_pipe_set(&mut self) -> Result<PipeOperatorKind> {
         self.bump();
         let (items, _) = self.comma_separated_with_trailing_comma(
             |p| {
                 let name = p.parse_identifier()?;
-                if p.at(TokenKind::Dot) {
-                    return Err(p.error(
-                        name.span,
-                        "Pipe SET can only update columns by column name alone; \
-                     Setting columns under table aliases or fields under paths \
-                     is not supported",
-                    ));
-                }
-                if !p.at(TokenKind::Eq) {
-                    return Err(p.expected_one_of(&[".", "="]));
-                }
-                p.bump();
+                let rule = "SET can only update columns by column name alone; Setting";
+                p.reject_path_in_pipe(name.span, rule)?;
+                p.expect_after_path(TokenKind::Eq)?;
                 let value = p.parse_expr(0)?;
                 Ok(PipeSetItem {
                     span: name.span.to(value.span_with_parentheses()),
@@ -345,23 +283,16 @@ impl Parser<'_> {
             },
             Self::at_identifier,
         )?;
-        Ok(self.pipe_op(start, PipeOperatorKind::Set(items)))
+        Ok(PipeOperatorKind::Set(items))
     }
 
-    #[inline(never)]
-    fn parse_pipe_rename(&mut self, start: Span) -> Result<PipeOperator> {
+    fn parse_pipe_rename(&mut self) -> Result<PipeOperatorKind> {
         self.bump();
         let (items, _) = self.comma_separated_with_trailing_comma(
             |p| {
                 let old_name = p.parse_identifier()?;
-                if p.at(TokenKind::Dot) {
-                    return Err(p.error(
-                        old_name.span,
-                        "Pipe RENAME can only rename columns by name alone; \
-                     Renaming columns under table aliases or fields under paths \
-                     is not supported",
-                    ));
-                }
+                let rule = "RENAME can only rename columns by name alone; Renaming";
+                p.reject_path_in_pipe(old_name.span, rule)?;
                 p.eat(kw::AS);
                 let new_name = p.parse_identifier()?;
                 Ok(PipeRenameItem {
@@ -372,23 +303,7 @@ impl Parser<'_> {
             },
             Self::at_identifier,
         )?;
-        let span = start.to(list_span(&items, |i| i.span));
-        Ok(PipeOperator {
-            kind: PipeOperatorKind::Rename(items),
-            span,
-        })
-    }
-
-    #[inline(never)]
-    fn parse_pipe_assert(&mut self, start: Span) -> Result<PipeOperator> {
-        self.bump();
-        let (exprs, _) = self
-            .comma_separated_with_trailing_comma(|p| p.parse_expr(0), Self::at_expression_start)?;
-        Ok(self.pipe_op(start, PipeOperatorKind::Assert(exprs)))
-    }
-
-    fn at_identifier_or_unpack(&self) -> bool {
-        self.at_identifier() || self.at(TokenKind::DoubleStar)
+        Ok(PipeOperatorKind::Rename(items))
     }
 
     pub(super) fn parse_subpipeline_statement(&mut self) -> Result<Statement> {
@@ -404,67 +319,26 @@ impl Parser<'_> {
 
     fn parse_subpipeline(&mut self) -> Result<Subpipeline> {
         self.recurse(|p| {
-            let start = p.expect(TokenKind::LParen)?;
-            p.reject_subpipeline_prefix()?;
-            let operators = p.parse_pipe_operators()?;
-            let end = p.expect(TokenKind::RParen)?;
-            Ok(Subpipeline {
-                operators,
-                span: start.to(end),
-            })
+            let (operators, span) = p.parenthesized(|p| {
+                if p.at([kw::SELECT, kw::FROM]) || p.at_with_outside_expression() {
+                    return Err(p.error(
+                        p.span(),
+                        "Expected subpipeline starting with |>, not a subquery",
+                    ));
+                }
+                if p.at_identifier()
+                    || p.at([kw::WHERE, kw::LIMIT, kw::JOIN, kw::ORDER, kw::GROUP])
+                    || p.at(TokenKind::LParen)
+                {
+                    return Err(p.error(p.span(), "Expected subpipeline starting with |>"));
+                }
+                p.parse_pipe_operators()
+            })?;
+            Ok(Subpipeline { operators, span })
         })
     }
 
-    fn reject_subpipeline_prefix(&self) -> Result<()> {
-        if self.at(kw::SELECT) || self.at(kw::FROM) || self.at_with_outside_expression() {
-            return Err(self.error(
-                self.span(),
-                "Expected subpipeline starting with |>, not a subquery",
-            ));
-        }
-        if self.at_identifier()
-            || self.at(kw::WHERE)
-            || self.at(kw::LIMIT)
-            || self.at(kw::JOIN)
-            || self.at(kw::ORDER)
-            || self.at(kw::GROUP)
-            || self.at(TokenKind::LParen)
-        {
-            return Err(self.error(self.span(), "Expected subpipeline starting with |>"));
-        }
-        Ok(())
-    }
-
-    #[inline(never)]
-    fn parse_pipe_log(&mut self, start: Span) -> Result<PipeOperator> {
-        self.bump();
-        let hint = self.parse_optional_hint()?;
-        let subpipeline = self.parse_if(self.at(TokenKind::LParen), Self::parse_subpipeline)?;
-        Ok(self.pipe_op(start, PipeOperatorKind::Log { hint, subpipeline }))
-    }
-
-    #[inline(never)]
-    fn parse_pipe_fork(&mut self, start: Span) -> Result<PipeOperator> {
-        self.bump();
-        let hint = self.parse_optional_hint()?;
-        self.require_subpipeline_start(hint.is_some())?;
-        let subpipelines = self.subpipeline_list()?;
-        Ok(self.pipe_op(start, PipeOperatorKind::Fork { hint, subpipelines }))
-    }
-
-    #[inline(never)]
-    fn parse_pipe_tee(&mut self, start: Span) -> Result<PipeOperator> {
-        self.bump();
-        let hint = self.parse_optional_hint()?;
-        let subpipelines = if self.at(TokenKind::LParen) {
-            self.subpipeline_list()?
-        } else {
-            Vec::new()
-        };
-        Ok(self.pipe_op(start, PipeOperatorKind::Tee { hint, subpipelines }))
-    }
-
-    fn subpipeline_list(&mut self) -> Result<Vec<Subpipeline>> {
+    fn parse_subpipelines(&mut self) -> Result<Vec<Subpipeline>> {
         let (subpipelines, _) = self
             .comma_separated_with_trailing_comma(Self::parse_subpipeline, |p| {
                 p.at(TokenKind::LParen)
@@ -472,57 +346,48 @@ impl Parser<'_> {
         Ok(subpipelines)
     }
 
-    fn require_subpipeline_start(&self, wrote_hint: bool) -> Result<()> {
-        if self.at(TokenKind::LParen) {
-            return Ok(());
-        }
-        if wrote_hint {
-            return Err(self.expected_one_of(&["("]));
-        }
-        Err(self.expected_one_of(&["(", "@ for hint"]))
-    }
-
-    #[inline(never)]
-    fn parse_pipe_if(&mut self, start: Span) -> Result<PipeOperator> {
-        let if_kw = self.bump();
+    fn parse_pipe_if(&mut self) -> Result<PipeOperatorKind> {
+        let mut start = self.bump();
         let hint = self.parse_optional_hint()?;
-        let mut cases = vec![self.parse_pipe_if_case(if_kw)?];
-        let mut else_subpipeline = None;
+        let mut cases = Vec::new();
         loop {
-            if let Some(elseif) = self.eat_span(kw::ELSEIF) {
-                cases.push(self.parse_pipe_if_case(elseif)?);
-                continue;
+            let condition = self.parse_expr(0)?;
+            self.expect(kw::THEN)?;
+            let subpipeline = self.parse_subpipeline()?;
+            cases.push(PipeIfCase {
+                span: start.to(subpipeline.span),
+                condition,
+                subpipeline,
+            });
+            match self.eat_span(kw::ELSEIF) {
+                Some(elseif) => start = elseif,
+                None => break,
             }
-            if let Some(else_kw) = self.eat_span(kw::ELSE) {
-                if self.at(kw::IF) {
-                    return Err(self.error(else_kw, "Unexpected ELSE IF; Expected ELSEIF"));
-                }
-                if !self.at(TokenKind::LParen) {
-                    return Err(self.expected_one_of(&["(", "IF"]));
-                }
-                else_subpipeline = Some(self.parse_subpipeline()?);
-            }
-            break;
         }
-        Ok(self.pipe_op(
-            start,
-            PipeOperatorKind::If {
-                hint,
-                cases,
-                else_subpipeline,
-            },
-        ))
+        let else_subpipeline = self.parse_at(kw::ELSE, |p| {
+            let start = p.bump();
+            if p.at(kw::IF) {
+                return Err(p.error(start, "Unexpected ELSE IF; Expected ELSEIF"));
+            }
+            if !p.at(TokenKind::LParen) {
+                return Err(p.expected_one_of(&["(", "IF"]));
+            }
+            p.parse_subpipeline()
+        })?;
+        Ok(PipeOperatorKind::If {
+            hint,
+            cases,
+            else_subpipeline,
+        })
     }
 
+    /// Parses a set operation, whose span leaves out a trailing comma.
     #[inline(never)]
     fn parse_pipe_set_operation(&mut self, start: Span) -> Result<PipeOperator> {
         let metadata = self.parse_set_operation_metadata()?;
-        let mut inputs = vec![self.parse_pipe_set_input(Self::metadata_paren_lookback(&metadata))?];
+        let mut inputs = vec![self.parse_pipe_set_input(metadata.paren_lookback())?];
         let mut end = self.prev_span();
-        while self.eat(TokenKind::Comma) {
-            if !self.at_pipe_set_input() {
-                break;
-            }
+        while self.eat(TokenKind::Comma) && (self.at(TokenKind::LParen) || self.at(kw::TABLE)) {
             let input = self.parse_pipe_set_input(ParenLookback::Lookahead)?;
             end = input.span();
             inputs.push(input);
@@ -536,13 +401,9 @@ impl Parser<'_> {
         })
     }
 
-    fn at_pipe_set_input(&self) -> bool {
-        self.at(TokenKind::LParen) || self.at(kw::TABLE)
-    }
-
     fn parse_pipe_set_input(&mut self, lookback: ParenLookback) -> Result<PipeSetInput> {
         if self.at(kw::TABLE) {
-            return Ok(PipeSetInput::Table(self.parse_table_clause()?));
+            return self.parse_table_clause().map(PipeSetInput::Table);
         }
         if !self.at(TokenKind::LParen) {
             return Err(self.expected_one_of(&["(", "TABLE"]));
@@ -552,8 +413,7 @@ impl Parser<'_> {
         Ok(PipeSetInput::Query(query))
     }
 
-    #[inline(never)]
-    fn parse_pipe_recursive_union(&mut self, start: Span) -> Result<PipeOperator> {
+    fn parse_pipe_recursive_union(&mut self) -> Result<PipeOperatorKind> {
         self.bump();
         let metadata = self.parse_set_operation_metadata()?;
         let recursion_depth = self.parse_if(self.at_with_outside_expression(), |p| {
@@ -562,142 +422,40 @@ impl Parser<'_> {
         let plain_table = if recursion_depth.is_some() {
             self.plain_table_after_depth_modifier()
         } else {
-            self.plain_table_behind_parens(Self::metadata_paren_lookback(&metadata))
+            self.plain_table_behind_parens(metadata.paren_lookback())
         };
         match plain_table {
             None | Some(0) => {}
             Some(1) => {
                 return Err(self.error(self.peek_span(1), "Expected \")\" but got keyword TABLE"));
             }
-            Some(parens) => {
-                return Err(self.unexpected_table_after_parens(parens));
-            }
+            Some(parens) => return Err(self.unexpected_table_after_parens(parens)),
         }
         let input = self.parse_subquery_or_subpipeline()?;
-        let mut end = self.prev_span();
-
         let alias = self.parse_optional_alias_with_required_as()?;
-        if let Some(alias) = &alias {
-            end = alias.span;
-        } else if self.at_identifier() {
+        if alias.is_none() && self.at_identifier() {
             return Err(self.error(
                 self.span(),
                 "The keyword \"AS\" is required before the alias for pipe RECURSIVE UNION",
             ));
         }
-
-        Ok(PipeOperator {
-            kind: PipeOperatorKind::RecursiveUnion {
-                metadata: Box::new(metadata),
-                recursion_depth,
-                input,
-                alias,
-            },
-            span: start.to(end),
+        Ok(PipeOperatorKind::RecursiveUnion {
+            metadata: Box::new(metadata),
+            recursion_depth,
+            input,
+            alias,
         })
     }
 
     fn parse_subquery_or_subpipeline(&mut self) -> Result<RecursiveUnionInput> {
-        if !self.at(TokenKind::LParen) {
-            return Err(self.expected_one_of(&["("]));
-        }
-        if matches!(
-            self.peek_kind(1),
-            TokenKind::PipeOperator | TokenKind::RParen
-        ) {
-            return Ok(RecursiveUnionInput::Subpipeline(self.parse_subpipeline()?));
-        }
         let open = self.span();
+        if self.at_nth(1, [TokenKind::PipeOperator, TokenKind::RParen]) {
+            return self
+                .parse_subpipeline()
+                .map(RecursiveUnionInput::Subpipeline);
+        }
         let (mut query, close) = self.parse_parenthesized_query()?;
         query.span = open.to(close);
         Ok(RecursiveUnionInput::Query(query))
-    }
-
-    fn parse_pipe_if_case(&mut self, keyword: Span) -> Result<PipeIfCase> {
-        let condition = self.parse_expr(0)?;
-        self.expect(kw::THEN)?;
-        let subpipeline = self.parse_subpipeline()?;
-        Ok(PipeIfCase {
-            span: keyword.to(subpipeline.span),
-            condition,
-            subpipeline,
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    const OPERATOR_PRODUCTION: &str = "(&mut self, start: Span) -> Result<PipeOperator> {";
-    const MACRO_INVOCATION: &str = "pipe_wrapper_productions! {";
-    const MACRO_PRODUCTION_NAME: &str = "$name";
-    const PRODUCTIONS_WHEN_LAST_MEASURED: usize = 29;
-
-    // A subpipeline recurses back into parse_pipe_operators, so parse_pipe_operator's frame
-    // stays live at every nesting level, and an operator production inlined into it adds its
-    // locals to every level. examples/stack_probe bisected the deepest subpipeline nesting
-    // (rustc 1.100.1, 2026-12-09): 356 KiB with the productions outlined against 644 KiB
-    // inlined in the dev profile (opt-level 1), and 360 KiB against 480 KiB in release. An
-    // unoptimized build inlines neither and needs 976 KiB, so no single thread size in
-    // tests/stack.rs fails an inlined optimized build yet passes the unoptimized one. The
-    // attribute is checked in the source instead.
-    #[test]
-    fn every_pipe_operator_production_is_outlined() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src")
-            .join("parser")
-            .join("pipe.rs");
-        let source = std::fs::read_to_string(&path).expect("this crate's own source is readable");
-        let shipped = source
-            .split("#[cfg(test)]")
-            .next()
-            .expect("splitting a string always yields a first part");
-        let lines: Vec<&str> = shipped.lines().collect();
-        let mut inlined = Vec::new();
-        let mut hand_written = 0;
-        let mut macro_arm_is_outlined = false;
-        for (index, line) in lines.iter().enumerate() {
-            let Some(tail) = line.trim_start().strip_prefix("fn ") else {
-                continue;
-            };
-            if !line.ends_with(OPERATOR_PRODUCTION) {
-                continue;
-            }
-            let name = tail.split('(').next().unwrap_or(tail);
-            let outlined = index
-                .checked_sub(1)
-                .is_some_and(|previous| lines[previous].trim() == "#[inline(never)]");
-            if name == MACRO_PRODUCTION_NAME {
-                macro_arm_is_outlined = outlined;
-            } else {
-                hand_written += 1;
-                if !outlined {
-                    inlined.push(name.to_string());
-                }
-            }
-        }
-        let generated: Vec<&str> = shipped
-            .split_once(MACRO_INVOCATION)
-            .and_then(|(_, rest)| rest.split_once("\n}"))
-            .map_or_default(|(block, _)| block)
-            .lines()
-            .filter_map(|line| line.trim_start().split_once(" =>"))
-            .map(|(name, _)| name)
-            .collect();
-        if !macro_arm_is_outlined {
-            inlined.extend(generated.iter().map(|name| (*name).to_string()));
-        }
-        assert!(
-            inlined.is_empty(),
-            "these pipe operator productions lack #[inline(never)], so their locals would be \
-             paid again at every subpipeline nesting level: {inlined:?}"
-        );
-        let found = hand_written + generated.len();
-        assert!(
-            found >= PRODUCTIONS_WHEN_LAST_MEASURED,
-            "this scan reads its own source, so a production whose spelling it stops recognising \
-             leaves no failure behind: the outlining assertion above is satisfied by an empty \
-             scan. {found} productions matched against {PRODUCTIONS_WHEN_LAST_MEASURED} when the \
-             stack charge was measured, so a spelling has gone unchecked"
-        );
     }
 }

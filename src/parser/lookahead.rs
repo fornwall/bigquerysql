@@ -1,11 +1,8 @@
 use super::Parser;
 use crate::error::{Error, Result};
-use crate::lexer::keyword::{Keyword, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use std::ops::ControlFlow;
-
-const TABLE_CLAUSE_CONTINUES: [Keyword; 5] =
-    [kw::WHERE, kw::UNION, kw::INTERSECT, kw::ORDER, kw::LIMIT];
 
 /// How GoogleSQL's lexer reads a `TABLE` behind one or more `(`, which depends on the token
 /// before the parentheses: as opening a `TABLE name` query, or as a plain word no query
@@ -23,11 +20,7 @@ pub(super) enum ParenLookback {
 
 impl Parser<'_> {
     pub(super) fn past_optional_outer(&self, offset: usize) -> usize {
-        if self.at_nth(offset + 1, kw::OUTER) {
-            offset + 2
-        } else {
-            offset + 1
-        }
+        offset + 1 + usize::from(self.at_nth(offset + 1, kw::OUTER))
     }
 
     pub(super) fn past_matching_rparen(&self, offset: usize) -> usize {
@@ -105,19 +98,13 @@ impl Parser<'_> {
     }
 
     fn query_continues_at(&self, offset: usize) -> bool {
-        matches!(
-            self.peek_kind(offset),
-            TokenKind::RParen | TokenKind::PipeOperator
-        ) || self.at_nth(offset, kw::AS)
-            || self.at_nth(offset, kw::ORDER)
-            || self.at_nth(offset, kw::LIMIT)
-            || self.at_nth(offset, kw::FOR)
+        self.at_nth(offset, [TokenKind::RParen, TokenKind::PipeOperator])
+            || self.at_nth(offset, [kw::AS, kw::ORDER, kw::LIMIT, kw::FOR])
     }
 
     pub(super) fn peek_query_head(&self, offset: usize) -> bool {
-        self.at_nth(offset, kw::SELECT)
+        self.at_nth(offset, [kw::SELECT, kw::FROM])
             || (self.at_nth(offset, kw::WITH) && !self.peek_with_expression(offset))
-            || self.at_nth(offset, kw::FROM)
     }
 
     /// Whether `WITH ( name AS` at `offset` opens a WITH expression. GoogleSQL's lookahead
@@ -131,20 +118,16 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_table_clause_open(&self, offset: usize) -> bool {
-        if !self.at_nth(offset, kw::TABLE) {
-            return false;
-        }
-        if !self.identifier_at(offset + 1) {
-            return false;
-        }
-        match self.peek_kind(offset + 2) {
-            TokenKind::Keyword(k) if TABLE_CLAUSE_CONTINUES.contains(&k) => true,
-            TokenKind::Dot | TokenKind::RParen => true,
-            TokenKind::LParen => {
-                !(self.at_nth(offset + 1, kw::PIVOT) || self.at_nth(offset + 1, kw::UNPIVOT))
+        self.at_nth(offset, kw::TABLE)
+            && self.identifier_at(offset + 1)
+            && match self.peek_kind(offset + 2) {
+                TokenKind::Dot | TokenKind::RParen => true,
+                TokenKind::LParen => !self.at_nth(offset + 1, [kw::PIVOT, kw::UNPIVOT]),
+                TokenKind::Keyword(
+                    kw::WHERE | kw::UNION | kw::INTERSECT | kw::ORDER | kw::LIMIT,
+                ) => true,
+                _ => false,
             }
-            _ => false,
-        }
     }
 
     pub(super) fn leading_lparens_at(&self, offset: usize) -> usize {
@@ -173,14 +156,14 @@ impl Parser<'_> {
         if parens == 0 || !self.at_nth(parens, kw::TABLE) {
             return None;
         }
-        let retagged = match lookback {
+        let opens_query = match lookback {
             ParenLookback::OpensQuery => true,
             ParenLookback::ForcesPlain if parens == 1 => false,
             ParenLookback::ForcesPlain | ParenLookback::Lookahead => {
                 self.at_table_clause_open(parens)
             }
         };
-        (!retagged).then_some(parens)
+        (!opens_query).then_some(parens)
     }
 }
 

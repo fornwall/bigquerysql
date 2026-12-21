@@ -1,31 +1,8 @@
-use crate::ast::{
-    GraphPathBase, GraphPathMode, GraphPathModeKind, GraphPathPattern, GraphPathSearchPrefix,
-    GraphPathSearchPrefixCount, GraphPathSearchPrefixKind, GraphPattern, Hint, Quantifier,
-    QuantifierBound, QuantifierKind, QuantifierSymbol,
-};
+use crate::ast::*;
 use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::{Keyword, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expr::IntLiteralContext;
-
-const PATH_PREFIX_WORDS: &[Keyword] = &[
-    kw::ACYCLIC,
-    kw::ALL,
-    kw::ANY,
-    kw::PATH,
-    kw::PATHS,
-    kw::SIMPLE,
-    kw::TRAIL,
-    kw::WALK,
-];
-
-const PATH_MODE_WORDS: &[(Keyword, GraphPathModeKind)] = &[
-    (kw::WALK, GraphPathModeKind::Walk),
-    (kw::TRAIL, GraphPathModeKind::Trail),
-    (kw::SIMPLE, GraphPathModeKind::Simple),
-    (kw::ACYCLIC, GraphPathModeKind::Acyclic),
-];
 
 impl Parser<'_> {
     pub(in crate::parser) fn parse_graph_pattern(&mut self) -> Result<GraphPattern> {
@@ -40,7 +17,7 @@ impl Parser<'_> {
             }
             paths.push(path);
         }
-        let where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
+        let where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
         Ok(GraphPattern {
             paths,
             where_clause: where_clause.map(Box::new),
@@ -49,33 +26,23 @@ impl Parser<'_> {
     }
 
     fn parse_graph_path_pattern(&mut self) -> Result<GraphPathPattern> {
-        let path_name = if !self.at_graph_search_prefix() && self.at_graph_identifier() {
-            let name = self.parse_identifier()?;
-            self.expect(TokenKind::Eq)?;
-            Some(name)
-        } else {
-            None
-        };
-        let search_prefix = self.parse_if(
-            self.at_graph_search_prefix(),
-            Self::parse_graph_search_prefix,
-        )?;
+        let start = self.span();
+        let has_name = !self.at_graph_search_prefix() && self.at_graph_identifier();
+        let path_name = self.parse_if(has_name, |p| {
+            let name = p.parse_identifier()?;
+            p.expect(TokenKind::Eq)?;
+            Ok(name)
+        })?;
+        let has_search_prefix = self.at_graph_search_prefix();
+        let search_prefix = self.parse_if(has_search_prefix, Self::parse_graph_search_prefix)?;
         let path_mode = self.parse_optional_graph_path_mode();
-        if self.at(kw::PATH) || self.at(kw::PATHS) {
-            self.bump();
-            if !self.at_graph_path_factor() {
-                return Err(self.expected_graph_path_factor());
-            }
+        if self.eat([kw::PATH, kw::PATHS]) && !self.at_graph_path_factor() {
+            return Err(self.expected_graph_path_factor());
         }
         let pattern = self.recurse(Self::parse_graph_path_pattern_expr)?;
-        let Some(start) = path_name
-            .as_ref()
-            .map(|n| n.span)
-            .or_else(|| search_prefix.as_ref().map(|p| p.span))
-            .or_else(|| path_mode.as_ref().map(|m| m.span))
-        else {
+        if path_name.is_none() && search_prefix.is_none() && path_mode.is_none() {
             return Ok(pattern);
-        };
+        }
         let mut pattern = if pattern.parenthesized {
             let span = pattern.span;
             GraphPathPattern::over(vec![GraphPathBase::Path(Box::new(pattern))], span)
@@ -90,77 +57,51 @@ impl Parser<'_> {
     }
 
     fn at_graph_search_prefix(&self) -> bool {
-        self.at(kw::ANY) || self.at(kw::ALL) || self.at_graph_search_prefix_with_count()
+        self.at([kw::ANY, kw::ALL]) || self.at_graph_search_prefix_with_count()
     }
 
     fn parse_graph_search_prefix(&mut self) -> Result<GraphPathSearchPrefix> {
-        let is_any = self.at(kw::ANY);
-        if !is_any && !self.at(kw::ALL) {
-            let kind = if self.at(kw::SHORTEST) {
-                GraphPathSearchPrefixKind::Shortest
-            } else {
-                GraphPathSearchPrefixKind::Cheapest
-            };
-            let start = self.bump();
-            return self.finish_counted_graph_search_prefix(start, kind);
-        }
-        let start = self.bump();
-        for (word, any_kind, all_kind) in [
-            (
-                kw::SHORTEST,
-                GraphPathSearchPrefixKind::Shortest,
-                GraphPathSearchPrefixKind::AllShortest,
-            ),
-            (
-                kw::CHEAPEST,
-                GraphPathSearchPrefixKind::Cheapest,
-                GraphPathSearchPrefixKind::AllCheapest,
-            ),
-        ] {
-            if self.at(word) {
-                let end = self.bump();
-                return Ok(GraphPathSearchPrefix {
-                    kind: if is_any { any_kind } else { all_kind },
-                    count: None,
-                    span: start.to(end),
-                });
-            }
-        }
-        if is_any && self.int_literal_or_parameter_at(0) {
-            return self.finish_counted_graph_search_prefix(start, GraphPathSearchPrefixKind::Any);
-        }
-        let kind = if is_any {
-            GraphPathSearchPrefixKind::Any
-        } else {
-            GraphPathSearchPrefixKind::All
+        use GraphPathSearchPrefixKind as Kind;
+        let start = self.span();
+        let is_all = self.eat(kw::ALL);
+        let is_any = !is_all && self.eat(kw::ANY);
+        let selector = self.eat_choice(&[
+            (kw::SHORTEST, (Kind::Shortest, Kind::AllShortest)),
+            (kw::CHEAPEST, (Kind::Cheapest, Kind::AllCheapest)),
+        ]);
+        let kind = match selector {
+            Some((_, all)) if is_all => all,
+            Some((one_or_counted, _)) => one_or_counted,
+            None if is_all => Kind::All,
+            None => Kind::Any,
         };
+        let has_count = if is_any {
+            selector.is_none() && self.int_literal_or_parameter_at(0)
+        } else {
+            !is_all
+        };
+        let count = self.parse_if(has_count, |p| {
+            Ok(GraphPathSearchPrefixCount {
+                count: p.parse_int_literal_or_parameter()?,
+                span: start.to(p.prev_span()),
+            })
+        })?;
         Ok(GraphPathSearchPrefix {
             kind,
-            count: None,
-            span: start,
-        })
-    }
-
-    fn finish_counted_graph_search_prefix(
-        &mut self,
-        start: Span,
-        kind: GraphPathSearchPrefixKind,
-    ) -> Result<GraphPathSearchPrefix> {
-        let count = self.parse_int_literal_or_parameter(IntLiteralContext::Plain)?;
-        let span = start.to(self.prev_span());
-        Ok(GraphPathSearchPrefix {
-            kind,
-            count: Some(GraphPathSearchPrefixCount { count, span }),
-            span,
+            count,
+            span: start.to(self.prev_span()),
         })
     }
 
     fn parse_optional_graph_path_mode(&mut self) -> Option<GraphPathMode> {
-        let (_, mode) = PATH_MODE_WORDS.iter().find(|(word, _)| self.at(*word))?;
-        Some(GraphPathMode {
-            mode: *mode,
-            span: self.bump(),
-        })
+        let span = self.span();
+        let mode = self.eat_choice(&[
+            (kw::WALK, GraphPathModeKind::Walk),
+            (kw::TRAIL, GraphPathModeKind::Trail),
+            (kw::SIMPLE, GraphPathModeKind::Simple),
+            (kw::ACYCLIC, GraphPathModeKind::Acyclic),
+        ])?;
+        Some(GraphPathMode { mode, span })
     }
 
     fn parse_graph_path_pattern_expr(&mut self) -> Result<GraphPathPattern> {
@@ -234,10 +175,12 @@ impl Parser<'_> {
     }
 
     fn at_graph_path_factor(&self) -> bool {
-        matches!(
-            self.kind(),
-            TokenKind::LParen | TokenKind::Minus | TokenKind::Lt | TokenKind::Arrow
-        )
+        self.at([
+            TokenKind::LParen,
+            TokenKind::Minus,
+            TokenKind::Lt,
+            TokenKind::Arrow,
+        ])
     }
 
     fn expected_graph_path_factor(&self) -> Error {
@@ -262,14 +205,9 @@ impl Parser<'_> {
             }
             _ => return Err(self.unexpected()),
         };
-        self.finish_graph_path_factor(factor)
-    }
-
-    fn finish_graph_path_factor(&mut self, factor: GraphPathBase) -> Result<GraphPathBase> {
-        if !self.at_graph_quantifier() {
+        let Some(quantifier) = self.parse_graph_quantifier()? else {
             return Ok(factor);
-        }
-        let quantifier = self.parse_graph_quantifier()?;
+        };
         let span = factor.span().to(self.prev_span());
         match factor {
             GraphPathBase::Node(node) => {
@@ -289,57 +227,46 @@ impl Parser<'_> {
         }
     }
 
-    fn at_graph_quantifier(&self) -> bool {
-        matches!(
-            self.kind(),
-            TokenKind::LBrace | TokenKind::Star | TokenKind::Plus
-        )
-    }
-
-    fn parse_graph_quantifier(&mut self) -> Result<Quantifier> {
-        let symbol = match self.kind() {
-            TokenKind::Star => Some(QuantifierSymbol::Star),
-            TokenKind::Plus => Some(QuantifierSymbol::Plus),
-            _ => None,
-        };
-        if let Some(symbol) = symbol {
-            return Ok(Quantifier {
-                kind: QuantifierKind::Symbol(symbol),
+    fn parse_graph_quantifier(&mut self) -> Result<Option<Quantifier>> {
+        let start = self.span();
+        let quantifier = |kind, span| {
+            Ok(Some(Quantifier {
+                kind,
                 is_reluctant: false,
-                span: self.bump(),
-            });
+                span,
+            }))
+        };
+        if self.eat(TokenKind::Star) {
+            return quantifier(QuantifierKind::Symbol(QuantifierSymbol::Star), start);
         }
-        let lbrace = self.expect(TokenKind::LBrace)?;
+        if self.eat(TokenKind::Plus) {
+            return quantifier(QuantifierKind::Symbol(QuantifierSymbol::Plus), start);
+        }
+        if !self.eat(TokenKind::LBrace) {
+            return Ok(None);
+        }
         let lower = self.parse_graph_quantifier_bound()?;
         if !self.eat(TokenKind::Comma) {
             let Some(bound) = lower.bound.filter(|_| self.at(TokenKind::RBrace)) else {
-                return Err(self.expected_one_of(&[","]));
+                return Err(self.expected(TokenKind::Comma));
             };
-            let span = bound.span_with_parentheses();
             self.bump();
-            return Ok(Quantifier {
-                kind: QuantifierKind::Fixed(bound),
-                is_reluctant: false,
-                span,
-            });
+            let span = bound.span_with_parentheses();
+            return quantifier(QuantifierKind::Fixed(bound), span);
         }
         let upper = self.parse_graph_quantifier_bound()?;
-        let rbrace = self.expect(TokenKind::RBrace)?;
-        Ok(Quantifier {
-            kind: QuantifierKind::Bounded { lower, upper },
-            is_reluctant: false,
-            span: lbrace.to(rbrace),
-        })
+        let span = start.to(self.expect(TokenKind::RBrace)?);
+        quantifier(QuantifierKind::Bounded { lower, upper }, span)
     }
 
     fn parse_graph_quantifier_bound(&mut self) -> Result<QuantifierBound> {
-        if !self.at_int_literal_or_parameter() {
+        if !self.int_literal_or_parameter_at(0) {
             return Ok(QuantifierBound {
                 bound: None,
                 span: self.empty_span_after_prev(),
             });
         }
-        let bound = self.parse_int_literal_or_parameter(IntLiteralContext::Plain)?;
+        let bound = self.parse_int_literal_or_parameter()?;
         Ok(QuantifierBound {
             span: bound.span_with_parentheses(),
             bound: Some(bound),
@@ -347,21 +274,23 @@ impl Parser<'_> {
     }
 
     fn at_graph_path_pattern_start(&self) -> bool {
-        let prefix_word = || PATH_PREFIX_WORDS.iter().any(|&w| self.at(w));
-        match self.peek_kind(0) {
-            TokenKind::LParen | TokenKind::Minus | TokenKind::Lt | TokenKind::Arrow => true,
-            TokenKind::Identifier { .. } => {
-                prefix_word()
-                    || self.at_nth(1, TokenKind::Eq)
-                    || self.at_graph_search_prefix_with_count()
-            }
-            TokenKind::Keyword(_) => prefix_word(),
-            _ => false,
-        }
+        self.at_graph_path_factor()
+            || self.at([
+                kw::ACYCLIC,
+                kw::ALL,
+                kw::ANY,
+                kw::PATH,
+                kw::PATHS,
+                kw::SIMPLE,
+                kw::TRAIL,
+                kw::WALK,
+            ])
+            || (self.at_identifier() && self.at_nth(1, TokenKind::Eq))
+            || self.at_graph_search_prefix_with_count()
     }
 
     fn at_graph_search_prefix_with_count(&self) -> bool {
-        (self.at(kw::SHORTEST) || self.at(kw::CHEAPEST)) && self.int_literal_or_parameter_at(1)
+        self.at([kw::SHORTEST, kw::CHEAPEST]) && self.int_literal_or_parameter_at(1)
     }
 
     fn parse_graph_parenthesized_path_pattern(
@@ -370,7 +299,7 @@ impl Parser<'_> {
         hint: Option<Hint>,
     ) -> Result<GraphPathPattern> {
         let inner = self.recurse(Self::parse_graph_path_pattern)?;
-        let where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
+        let where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
         let rparen = self.expect(TokenKind::RParen)?;
         if let Some(hint) = hint {
             return Err(self.error_unprefixed(

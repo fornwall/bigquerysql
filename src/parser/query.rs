@@ -1,9 +1,7 @@
 use super::Parser;
-use super::expr::IntLiteralContext;
-use super::list::list_span;
 use super::lookahead::ParenLookback;
 use crate::ast::*;
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 
@@ -33,128 +31,64 @@ pub(super) enum OrderingItemKind {
     Graph,
 }
 
-/// A query as its caller stores it, inline or boxed, so that a parenthesized query the
-/// parser already boxed is handed over without boxing it again.
-pub(super) trait ParsedQuery {
-    fn built(query: Query) -> Self;
-    fn unwrapped(query: Box<Query>) -> Self;
-}
-
-impl ParsedQuery for Query {
-    fn built(query: Query) -> Self {
-        query
-    }
-
-    fn unwrapped(query: Box<Query>) -> Self {
-        *query
-    }
-}
-
-impl ParsedQuery for Box<Query> {
-    fn built(query: Query) -> Self {
-        Box::new(query)
-    }
-
-    fn unwrapped(query: Box<Query>) -> Self {
-        query
-    }
-}
-
 impl Parser<'_> {
-    pub(super) fn parse_query_statement(&mut self) -> Result<QueryStatement> {
-        let start = self.span();
-        let query = self.parse_query()?;
-        Ok(QueryStatement {
-            query,
-            span: start.to(self.prev_span()),
-        })
-    }
-
-    pub(super) fn parse_query<Q: ParsedQuery>(&mut self) -> Result<Q> {
-        self.recurse(Self::parse_query_at)
+    pub(super) fn parse_query(&mut self) -> Result<Box<Query>> {
+        self.recurse(Self::parse_query_without_recursion_check)
     }
 
     pub(super) fn parse_query_after_as(&mut self) -> Result<Query> {
         if self.at(kw::GRAPH) {
             return self.parse_gql_query();
         }
-        self.parse_query()
+        self.parse_query().map(|query| *query)
     }
 
+    /// Parses a query in parentheses, and returns the span of the `)`.
     pub(super) fn parse_parenthesized_query(&mut self) -> Result<(Box<Query>, Span)> {
         self.expect(TokenKind::LParen)?;
         let query = self.parse_query()?;
-        let rparen = self.expect(TokenKind::RParen)?;
-        Ok((query, rparen))
+        Ok((query, self.expect(TokenKind::RParen)?))
     }
 
-    fn parse_query_at<Q: ParsedQuery>(&mut self) -> Result<Q> {
-        let with_clause = if self.at_with_outside_expression() {
-            let clause = self.parse_with_clause_before_query()?;
-            if let Some(parens) = self.plain_table_after_depth_modifier() {
-                return Err(self.unexpected_table_after_parens(parens));
-            }
-            Some(clause)
+    fn parse_query_without_recursion_check(&mut self) -> Result<Box<Query>> {
+        let with_clause = self.parse_if(
+            self.at_with_outside_expression(),
+            Self::parse_with_clause_before_query,
+        )?;
+        let mut body = if self.at(kw::FROM) {
+            let from_clause = self.parse_from_clause()?;
+            self.reject_clause_after_from_query()?;
+            QueryBody::From(FromQuery {
+                span: from_clause.span,
+                from_clause,
+            })
         } else {
-            None
+            self.parse_query_body()?
         };
-        self.parse_query_after_with(with_clause)
-    }
-
-    fn parse_query_after_with<Q: ParsedQuery>(
-        &mut self,
-        with_clause: Option<WithClause>,
-    ) -> Result<Q> {
-        if with_clause.is_some() && self.at(TokenKind::PipeOperator) {
-            return Err(self.error(
-                self.span(),
-                "A pipe operator cannot follow the WITH clause before the main query; \
-                 The main query usually starts with SELECT or FROM here",
-            ));
+        let order_by = self.parse_at(kw::ORDER, Self::parse_order_by_clause)?;
+        let limit_offset = self.parse_at(kw::LIMIT, Self::parse_limit_offset)?;
+        if self.lock_mode_for_at(0) {
+            return Err(self.error_unprefixed(self.span(), "FOR UPDATE is not supported"));
         }
-
-        if self.at(kw::FROM) {
-            return self.parse_from_query(with_clause);
+        if with_clause.is_none() {
+            let is_whole_query =
+                order_by.is_none() && limit_offset.is_none() && !self.at(TokenKind::PipeOperator);
+            body = match body {
+                QueryBody::Primary(QueryPrimary::Parenthesized(inner)) if is_whole_query => {
+                    return Ok(inner.query);
+                }
+                QueryBody::Primary(QueryPrimary::Table(table)) => QueryBody::Table(table),
+                body => body,
+            };
         }
-
-        let body = self.parse_query_body()?;
-        self.parse_query_tail(with_clause, body)
-    }
-
-    fn parse_query_tail<Q: ParsedQuery>(
-        &mut self,
-        with_clause: Option<WithClause>,
-        body: QueryBody,
-    ) -> Result<Q> {
-        let order_by = self.parse_at_keyword(kw::ORDER, Self::parse_order_by_clause)?;
-
-        let limit_offset = self.parse_at_keyword(kw::LIMIT, Self::parse_limit_offset)?;
-
-        self.reject_lock_mode_clause()?;
-
-        let unwrap_parenthesized = with_clause.is_none()
-            && order_by.is_none()
-            && limit_offset.is_none()
-            && !self.at(TokenKind::PipeOperator);
-        let body = match body {
-            QueryBody::Primary(QueryPrimary::Parenthesized(p)) if unwrap_parenthesized => {
-                return Ok(Q::unwrapped(p.query));
-            }
-            QueryBody::Primary(QueryPrimary::Table(t)) if with_clause.is_none() => {
-                QueryBody::Table(t)
-            }
-            body => body,
-        };
-
         let pipe_operators = self.parse_pipe_operators()?;
-
         let span = body
             .span()
             .to_end_of(&with_clause)
             .to_end_of(&order_by)
             .to_end_of(&limit_offset)
-            .to_opt(pipe_operators.last().map(|op| op.span));
-        Ok(Q::built(Query {
+            .to_opt(pipe_operators.last().map(|operator| operator.span));
+        Ok(Box::new(Query {
             with_clause: with_clause.map(Box::new),
             body,
             order_by: order_by.map(Box::new),
@@ -165,70 +99,39 @@ impl Parser<'_> {
         }))
     }
 
-    fn parse_from_query<Q: ParsedQuery>(&mut self, with_clause: Option<WithClause>) -> Result<Q> {
-        let from_clause = self.parse_from_clause()?;
-        let from_span = from_clause.span;
-
-        if let Some(error) = self.bad_keyword_after_from_query() {
-            return Err(error);
-        }
-
-        self.reject_lock_mode_clause()?;
-
-        let body = QueryBody::From(FromQuery {
-            from_clause,
-            span: from_span,
-        });
-        let pipe_operators = self.parse_pipe_operators()?;
-        let span = from_span
-            .to_end_of(&with_clause)
-            .to_opt(pipe_operators.last().map(|op| op.span));
-        Ok(Q::built(Query {
-            with_clause: with_clause.map(Box::new),
-            body,
-            order_by: None,
-            limit_offset: None,
-            pipe_operators,
-            is_pivot_input: false,
-            span,
-        }))
-    }
-
-    fn bad_keyword_after_from_query(&self) -> Option<Error> {
-        const KEYWORDS: &[(Keyword, &str, &str, bool)] = &[
+    /// Fails if a clause follows a `FROM` query that only a pipe operator can apply.
+    fn reject_clause_after_from_query(&self) -> Result<()> {
+        // The keyword, the clause and pipe operator it starts, and whether parentheses around
+        // the query would also make it valid.
+        const CLAUSES: &[(Keyword, &str, &str, bool)] = &[
             (kw::WHERE, "WHERE", "WHERE", false),
             (kw::SELECT, "SELECT", "SELECT", false),
             (kw::GROUP, "GROUP BY", "AGGREGATE", false),
             (kw::ORDER, "ORDER BY", "ORDER BY", true),
             (kw::UNION, "UNION", "UNION", true),
             (kw::INTERSECT, "INTERSECT", "INTERSECT", true),
+            (kw::EXCEPT, "EXCEPT", "EXCEPT", true),
             (kw::LIMIT, "LIMIT", "LIMIT", true),
         ];
-        const EXCEPT: (Keyword, &str, &str, bool) = (kw::EXCEPT, "EXCEPT", "EXCEPT", true);
-
-        let &(_, name, operator, allows_parens) = KEYWORDS
-            .iter()
-            .find(|&&(kw, ..)| self.at(kw))
-            .or_else(|| self.except_operator_at(0).then_some(&EXCEPT))?;
-        let tail = if allows_parens {
+        let clause = CLAUSES.iter().find(|clause| self.at(clause.0));
+        let Some(&(_, name, operator, allows_parens)) = clause else {
+            return Ok(());
+        };
+        if self.at(kw::EXCEPT) && !self.except_operator_at(0) {
+            return Ok(());
+        }
+        let or_parens = if allows_parens {
             " or parentheses around the FROM query"
         } else {
             ""
         };
-        Some(self.error(
+        Err(self.error(
             self.span(),
             format!(
                 "{name} not supported after FROM query; \
-                 Consider using pipe operator `|> {operator}`{tail}"
+                 Consider using pipe operator `|> {operator}`{or_parens}"
             ),
         ))
-    }
-
-    fn reject_lock_mode_clause(&self) -> Result<()> {
-        if !self.lock_mode_for_at(0) {
-            return Ok(());
-        }
-        Err(self.error_unprefixed(self.span(), "FOR UPDATE is not supported"))
     }
 
     pub(super) fn parse_with_clause(&mut self) -> Result<WithClause> {
@@ -239,43 +142,50 @@ impl Parser<'_> {
             self.bump();
             entries.push(self.parse_with_clause_entry()?);
         }
-        let span = start.to(list_span(&entries, WithClauseEntry::span));
         Ok(WithClause {
             recursive,
             entries,
-            span,
+            span: start.to(self.prev_span()),
         })
     }
 
     fn parse_with_clause_entry(&mut self) -> Result<WithClauseEntry> {
-        let heads_with_function =
-            self.at_identifier() && !(self.at(kw::TIMESTAMP) || self.at(kw::VERSION));
-        if !heads_with_function || self.at_nth(1, kw::AS) {
+        let is_group_rows = self.at_identifier()
+            && !self.at([kw::TIMESTAMP, kw::VERSION])
+            && !self.at_nth(1, kw::AS);
+        if !is_group_rows {
             return self.parse_aliased_query().map(WithClauseEntry::Query);
         }
         let name = self.parse_identifier()?;
         self.expect(TokenKind::LParen)?;
         self.expect(TokenKind::RParen)?;
-        self.expect(kw::AS)?;
-        self.expect(kw::GROUP)?;
-        let rows = self.expect(kw::ROWS)?;
+        self.expect_all(&[kw::AS, kw::GROUP, kw::ROWS])?;
         Ok(WithClauseEntry::GroupRows(AliasedGroupRows {
-            span: name.span.to(rows),
+            span: name.span.to(self.prev_span()),
             name,
         }))
     }
 
     fn parse_with_clause_before_query(&mut self) -> Result<WithClause> {
         let with_clause = self.parse_with_clause()?;
-        if self.at(TokenKind::Comma) {
-            self.bump();
-            if self.at(kw::SELECT) || self.at(kw::FROM) {
+        if self.eat(TokenKind::Comma) {
+            if self.at([kw::SELECT, kw::FROM]) {
                 return Err(self.error(
                     self.span(),
                     "Trailing comma after the WITH clause before the main query is not allowed",
                 ));
             }
             return Err(self.expected(kw::SELECT));
+        }
+        if let Some(parens) = self.plain_table_after_depth_modifier() {
+            return Err(self.unexpected_table_after_parens(parens));
+        }
+        if self.at(TokenKind::PipeOperator) {
+            return Err(self.error(
+                self.span(),
+                "A pipe operator cannot follow the WITH clause before the main query; \
+                 The main query usually starts with SELECT or FROM here",
+            ));
         }
         Ok(with_clause)
     }
@@ -284,26 +194,23 @@ impl Parser<'_> {
         let name = self.parse_identifier()?;
         self.expect(kw::AS)?;
         self.reject_plain_table_behind_parens(ParenLookback::Lookahead)?;
-        let lparen = self.expect(TokenKind::LParen)?;
-        let mut query: Box<Query> = self.parse_query()?;
-        let rparen = self.expect(TokenKind::RParen)?;
+        let lparen = self.span();
+        let (mut query, rparen) = self.parse_parenthesized_query()?;
         self.override_lookback_behind_cursor();
         query.span = lparen.to(rparen);
-
-        let modifiers = self
-            .parse_if(self.at_with_outside_expression(), |p| {
-                p.parse_recursion_depth_modifier(DepthLookback::EndOfWithRecursive)
-            })?
-            .map(|recursion_depth| AliasedQueryModifiers {
+        let modifiers = self.parse_if(self.at_with_outside_expression(), |p| {
+            let recursion_depth =
+                p.parse_recursion_depth_modifier(DepthLookback::EndOfWithRecursive)?;
+            Ok(Box::new(AliasedQueryModifiers {
                 span: recursion_depth.span,
                 recursion_depth,
-            });
-
+            }))
+        })?;
         Ok(AliasedQuery {
             span: name.span.to(query.span).to_end_of(&modifiers),
             name,
             query,
-            modifiers: modifiers.map(Box::new),
+            modifiers,
         })
     }
 
@@ -312,62 +219,50 @@ impl Parser<'_> {
         lookback: DepthLookback,
     ) -> Result<RecursionDepthModifier> {
         let mut overriding = lookback == DepthLookback::EndOfWithRecursive;
-        let pass_on_override = |p: &mut Self, overriding: bool| {
+        let override_if = |p: &mut Self, overriding: bool| {
             if overriding {
                 p.override_lookback_behind_cursor();
             }
         };
         let start = self.bump();
-        let depth = self.expect(kw::DEPTH)?;
-        pass_on_override(self, overriding);
+        self.expect(kw::DEPTH)?;
+        override_if(self, overriding);
         let alias = self.parse_optional_alias_with_required_as()?;
         if alias.is_some() {
-            pass_on_override(self, overriding);
+            override_if(self, overriding);
         }
-
-        let after = alias.as_ref().map_or(depth, |a| a.span).end;
-        let unwritten = IntOrUnbounded {
+        let unspecified = IntOrUnbounded {
             value: None,
-            span: Span::new(after, after),
+            span: self.empty_span_after_prev(),
         };
-
-        let paren_lookback_after = |bound: &IntOrUnbounded| {
-            if matches!(
-                bound.value,
-                Some(Expr::NamedParameter { .. } | Expr::SystemVariable { .. })
-            ) {
-                ParenLookback::ForcesPlain
-            } else {
-                ParenLookback::Lookahead
+        let mut lower_bound = unspecified.clone();
+        let mut upper_bound = unspecified;
+        let mut paren_lookback = ParenLookback::ForcesPlain;
+        let has_lower = self.at(kw::BETWEEN);
+        if self.eat([kw::BETWEEN, kw::MAX]) {
+            override_if(self, overriding);
+            if has_lower {
+                lower_bound = self.parse_depth_bound(&mut overriding)?;
+                override_if(self, overriding);
+                self.expect(kw::AND)?;
+                override_if(self, overriding);
             }
-        };
-        let (lower_bound, upper_bound, paren_lookback) = if self.eat(kw::BETWEEN) {
-            pass_on_override(self, overriding);
-            let lower = self.parse_depth_bound(&mut overriding)?;
-            pass_on_override(self, overriding);
-            self.expect(kw::AND)?;
-            pass_on_override(self, overriding);
-            let upper = self.parse_depth_bound(&mut overriding)?;
-            pass_on_override(self, overriding);
-            let lookback = paren_lookback_after(&upper);
-            (lower, upper, lookback)
-        } else if self.eat(kw::MAX) {
-            pass_on_override(self, overriding);
-            let upper = self.parse_depth_bound(&mut overriding)?;
-            pass_on_override(self, overriding);
-            let lookback = paren_lookback_after(&upper);
-            (unwritten, upper, lookback)
-        } else {
-            (unwritten.clone(), unwritten, ParenLookback::ForcesPlain)
-        };
-
+            upper_bound = self.parse_depth_bound(&mut overriding)?;
+            override_if(self, overriding);
+            let ends_with_name = matches!(
+                upper_bound.value,
+                Some(Expr::NamedParameter { .. } | Expr::SystemVariable { .. })
+            );
+            if !ends_with_name {
+                paren_lookback = ParenLookback::Lookahead;
+            }
+        }
         if !overriding {
             self.depth_modifier_without_override = Some(DepthModifierWithoutOverride {
                 at: self.mark(),
                 paren_lookback,
             });
         }
-
         Ok(RecursionDepthModifier {
             span: start.to(upper_bound.span),
             alias,
@@ -410,7 +305,7 @@ impl Parser<'_> {
                 span: self.bump(),
             });
         }
-        let value = self.parse_int_literal_or_parameter(IntLiteralContext::Plain)?;
+        let value = self.parse_int_literal_or_parameter()?;
         Ok(IntOrUnbounded {
             span: value.span_with_parentheses(),
             value: Some(value),
@@ -419,31 +314,16 @@ impl Parser<'_> {
 
     pub(super) fn parse_limit_offset(&mut self) -> Result<LimitOffset> {
         let start = self.expect(kw::LIMIT)?;
-        let limit = if self.at(kw::ALL) {
-            let all = LimitAll { span: self.bump() };
-            Limit {
-                expr: None,
-                all: Some(all),
-                span: start.to(all.span),
-            }
-        } else {
-            let expr = self.parse_expr(0)?;
-            Limit {
-                span: start.to(expr.span_with_parentheses()),
-                expr: Some(expr),
-                all: None,
-            }
-        };
-
-        let offset = self.parse_after_keyword(kw::OFFSET, |p| p.parse_expr(0))?;
-
-        let span = start
-            .to(limit.span)
-            .to_opt(offset.as_ref().map(Expr::span_with_parentheses));
+        let all = self.eat_span(kw::ALL).map(|span| LimitAll { span });
+        let expr = self.parse_if(all.is_none(), |p| p.parse_expr(0))?;
         Ok(LimitOffset {
-            limit,
-            offset,
-            span,
+            limit: Limit {
+                expr,
+                all,
+                span: start.to(self.prev_span()),
+            },
+            offset: self.parse_after(kw::OFFSET, |p| p.parse_expr(0))?,
+            span: start.to(self.prev_span()),
         })
     }
 
@@ -459,21 +339,19 @@ impl Parser<'_> {
         let start = self.expect(kw::ORDER)?;
         let hint = self.parse_optional_hint_before_by()?;
         self.expect(kw::BY)?;
-        let (items, comma) = if trailing_comma {
-            self.comma_separated_with_trailing_comma(
+        let items = if trailing_comma {
+            let (items, _) = self.comma_separated_with_trailing_comma(
                 |p| p.parse_ordering_expression(kind),
                 Self::at_expression_start,
-            )?
+            )?;
+            items
         } else {
-            (
-                self.comma_separated(|p| p.parse_ordering_expression(kind))?,
-                None,
-            )
+            self.comma_separated(|p| p.parse_ordering_expression(kind))?
         };
         Ok(OrderBy {
             hint,
-            span: start.to(list_span(&items, |i| i.span)).to_opt(comma),
             items,
+            span: start.to(self.prev_span()),
         })
     }
 
@@ -481,57 +359,33 @@ impl Parser<'_> {
         &mut self,
         kind: OrderingItemKind,
     ) -> Result<OrderingExpression> {
+        let in_graph = kind == OrderingItemKind::Graph;
         let expr = self.parse_expr(0)?;
-        let expr_span = expr.span_with_parentheses();
-        let mut end = expr_span;
-
-        let collate = self.parse_collate_clause()?;
-        if let Some(collate) = &collate {
-            end = collate.span;
-        }
-
-        let graph = matches!(kind, OrderingItemKind::Graph);
-        let direction = if self.at(kw::ASC) || (graph && self.at(kw::ASCENDING)) {
-            end = self.bump();
-            OrderingDirection::Asc
-        } else if self.at(kw::DESC) || (graph && self.at(kw::DESCENDING)) {
-            end = self.bump();
-            OrderingDirection::Desc
-        } else {
-            OrderingDirection::Unspecified
-        };
-
-        let null_order = self.parse_at_keyword(kw::NULLS, Self::parse_null_order)?;
-        end = end.to_end_of(&null_order);
-
-        let options = match kind {
-            OrderingItemKind::WithOptions => self.parse_optional_options_list()?,
-            _ => None,
-        };
-        end = end.to_end_of(&options);
-
+        let start = expr.span_with_parentheses();
         Ok(OrderingExpression {
             expr,
-            collate,
-            direction,
-            null_order,
-            options,
-            span: expr_span.to(end),
+            collate: self.parse_collate_clause()?,
+            direction: if self.eat(kw::ASC) || (in_graph && self.eat(kw::ASCENDING)) {
+                OrderingDirection::Asc
+            } else if self.eat(kw::DESC) || (in_graph && self.eat(kw::DESCENDING)) {
+                OrderingDirection::Desc
+            } else {
+                OrderingDirection::Unspecified
+            },
+            null_order: self.parse_at(kw::NULLS, Self::parse_null_order)?,
+            options: match kind {
+                OrderingItemKind::WithOptions => self.parse_optional_options_list()?,
+                OrderingItemKind::Plain | OrderingItemKind::Graph => None,
+            },
+            span: start.to(self.prev_span()),
         })
     }
 
     pub(super) fn parse_null_order(&mut self) -> Result<NullOrder> {
         let start = self.expect(kw::NULLS)?;
-        let (nulls_first, end) = if self.at(kw::FIRST) {
-            (true, self.bump())
-        } else if self.at(kw::LAST) {
-            (false, self.bump())
-        } else {
-            return Err(self.expected_one_of(&["FIRST", "LAST"]));
-        };
         Ok(NullOrder {
-            nulls_first,
-            span: start.to(end),
+            nulls_first: self.expect_choice(&[(kw::FIRST, true), (kw::LAST, false)])?,
+            span: start.to(self.prev_span()),
         })
     }
 }
