@@ -104,7 +104,8 @@ fn changed_collation(
 }
 
 fn reject_schema_mismatch<T>(name_path: &[String], detail: impl Into<String>) -> Result<T> {
-    Err(Error::product_restriction(None, detail).naming_the_schema_mismatched_table(name_path))
+    Err(Error::product_restriction(None, detail)
+        .with_object_path(name_path.iter().map(String::as_str)))
 }
 
 fn type_change_allowed(from: &Type, to: &Type) -> bool {

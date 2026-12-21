@@ -103,7 +103,7 @@ impl Analyzer<'_> {
     pub(super) fn report_lookup_failure(&self, name: &ast::PathExpression) -> Result<()> {
         let names = crate::analyzer::name_strs(name);
         crate::analyzer::catalog_hit(self.catalog.find_table(&names), Some(name.span))
-            .map_err(|error| error.naming_the_unresolved_object_path(&names))?;
+            .map_err(|error| error.with_object_path(names.iter().copied()))?;
         Ok(())
     }
 }

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::fmt;
 
 /// A range of bytes in the SQL text that was parsed, from `start` up to but not including
@@ -55,8 +54,6 @@ impl fmt::Display for Span {
     }
 }
 
-const TAB_WIDTH: u32 = 8;
-
 /// A line and column in SQL text, both counted from 1, as BigQuery reports them in
 /// `at [line:column]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -71,129 +68,72 @@ impl Position {
     /// The position of the byte at `byte_offset` in `src`; an offset past the end of `src`
     /// counts as its end.
     pub fn in_source(src: &str, byte_offset: usize) -> Position {
-        let bytes = src.as_bytes();
-        let offset = byte_offset.min(bytes.len());
-        let (line, line_start) = line_of(bytes, offset);
-        let column = column_of(bytes, line_start, offset);
-        Position { line, column }
+        let before = &src[..src.floor_char_boundary(byte_offset)];
+        let breaks = before.matches(['\n', '\r']).count() - before.matches("\r\n").count();
+        let line = &before[last_line_start(before)..];
+        Position {
+            line: 1 + breaks as u32,
+            column: line.chars().fold(1, next_column),
+        }
     }
 
     /// The byte offset of this position in `src`, the inverse of
     /// [`in_source`](Self::in_source); `None` for a position outside `src` or inside the
     /// columns a tab spans.
     pub fn byte_offset(self, src: &str) -> Option<usize> {
-        let bytes = src.as_bytes();
         let mut start = 0;
         for _ in 0..self.line.checked_sub(1)? {
-            let end = line_end(bytes, start);
-            start = end + 1;
-            if *bytes.get(end)? == b'\r' && bytes.get(start) == Some(&b'\n') {
-                start += 1;
-            }
-        }
-        let end = line_end(bytes, start);
-        let mut column = 1;
-        for (offset, ch) in src[start..end].char_indices() {
-            if column == self.column {
-                return Some(start + offset);
-            }
-            if column > self.column {
+            start += line_at(src, start).len();
+            let line_break = if src[start..].starts_with("\r\n") {
+                2
+            } else {
+                1
+            };
+            start += line_break;
+            if start > src.len() {
                 return None;
             }
-            column = next_column(column, ch == '\t');
         }
-        (column == self.column).then_some(end)
+        let line = line_at(src, start);
+        let mut column = 1;
+        for (offset, ch) in line.char_indices().chain([(line.len(), ' ')]) {
+            if column >= self.column {
+                return (column == self.column).then_some(start + offset);
+            }
+            column = next_column(column, ch);
+        }
+        None
     }
 }
 
 /// `head`, then the line of `src` that `span` starts on, with tabs expanded, and a caret under
 /// `column` of that line, each on a line of its own.
 pub(crate) fn with_caret_line(mut head: String, column: u32, span: Span, src: &str) -> String {
-    let bytes = src.as_bytes();
-    let start = span.start.min(bytes.len());
-    let (_, line_start) = line_of(bytes, start);
-    let line = expand_tabs(&src[line_start..line_end(bytes, line_start)]);
-    let column = (column as usize).clamp(1, line.chars().count() + 1);
-    head.reserve(line.len() + column + 2);
+    let before = &src[..src.floor_char_boundary(span.start)];
+    let mut end = 1;
     head.push('\n');
-    head.push_str(&line);
+    for ch in line_at(src, last_line_start(before)).chars() {
+        let next = next_column(end, ch);
+        if ch == '\t' {
+            head.extend((end..next).map(|_| ' '));
+        } else {
+            head.push(ch);
+        }
+        end = next;
+    }
     head.push('\n');
-    head.extend(std::iter::repeat_n(' ', column - 1));
+    head.extend((1..column.clamp(1, end)).map(|_| ' '));
     head.push('^');
     head
 }
 
-fn line_of(bytes: &[u8], offset: usize) -> (u32, usize) {
-    let mut line = 1;
-    let mut line_start = 0;
-    let mut i = 0;
-    while i < offset {
-        match bytes[i] {
-            b'\n' => {
-                i += 1;
-                line += 1;
-                line_start = i;
-            }
-            b'\r' => {
-                i += 1;
-                if i < offset && bytes.get(i) == Some(&b'\n') {
-                    i += 1;
-                }
-                line += 1;
-                line_start = i;
-            }
-            _ => i += 1,
-        }
-    }
-    (line, line_start)
+fn last_line_start(text: &str) -> usize {
+    text.rfind(['\n', '\r']).map_or(0, |index| index + 1)
 }
 
-fn column_of(bytes: &[u8], line_start: usize, offset: usize) -> u32 {
-    let mut column = 1;
-    let mut i = line_start;
-    while i < offset {
-        if bytes[i] == b'\t' {
-            column = next_column(column, true);
-            i += 1;
-            continue;
-        }
-        let next = i + utf8_char_len(bytes[i]);
-        if next > offset {
-            break;
-        }
-        column = next_column(column, false);
-        i = next;
-    }
-    column
-}
-
-fn line_end(bytes: &[u8], line_start: usize) -> usize {
-    let mut i = line_start;
-    while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
-        i += 1;
-    }
-    i
-}
-
-fn expand_tabs(line: &str) -> Cow<'_, str> {
-    if !line.contains('\t') {
-        return Cow::Borrowed(line);
-    }
-    let mut out = String::with_capacity(line.len());
-    let mut column = 1;
-    for ch in line.chars() {
-        if ch == '\t' {
-            let next = next_column(column, true);
-            for _ in column..next {
-                out.push(' ');
-            }
-            column = next;
-        } else {
-            out.push(ch);
-            column = next_column(column, false);
-        }
-    }
-    Cow::Owned(out)
+/// The rest of the line from `start`, without its line break.
+fn line_at(src: &str, start: usize) -> &str {
+    src[start..].split(['\n', '\r']).next().unwrap_or("")
 }
 
 impl fmt::Display for Position {
@@ -202,21 +142,12 @@ impl fmt::Display for Position {
     }
 }
 
-fn next_column(column: u32, tab: bool) -> u32 {
-    if tab {
-        column.div_ceil(TAB_WIDTH) * TAB_WIDTH + 1
+/// The column after `ch` at `column`.
+fn next_column(column: u32, ch: char) -> u32 {
+    if ch == '\t' {
+        column.next_multiple_of(8) + 1
     } else {
         column + 1
-    }
-}
-
-fn utf8_char_len(first_byte: u8) -> usize {
-    match first_byte {
-        0x00..=0x7f => 1,
-        0xc0..=0xdf => 2,
-        0xe0..=0xef => 3,
-        0xf0..=0xf7 => 4,
-        _ => 1,
     }
 }
 
@@ -351,32 +282,19 @@ pub enum ErrorKind {
 /// assert_eq!(error.position(), Some(Position { line: 1, column: 11 }));
 /// assert_eq!(error.to_string(), "Syntax error: Unexpected end of statement at [1:11]");
 /// ```
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(Box<Fields>);
 
 // An error's contents. `Error` boxes them because every fallible call in the crate returns
 // `Result<T, Error>`: held inline, they made each such result, and each `?` that moves one,
 // 72 bytes wide.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Fields {
     kind: ErrorKind,
     message: String,
     span: Option<Span>,
     position: Option<Position>,
     details: Option<Box<Details>>,
-}
-
-// Lists the fields as `Error`'s own rather than as a wrapped `Fields`.
-impl fmt::Debug for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Error")
-            .field("kind", &self.0.kind)
-            .field("message", &self.0.message)
-            .field("span", &self.0.span)
-            .field("position", &self.0.position)
-            .field("details", &self.0.details)
-            .finish()
-    }
 }
 
 /// What an analysis error knows beyond its message, kept out of line because few errors have it.
@@ -509,13 +427,7 @@ impl Error {
     #[inline(never)]
     #[must_use]
     pub fn unsupported(feature: impl Into<String>) -> Error {
-        Error(Box::new(Fields {
-            kind: ErrorKind::Unsupported,
-            message: feature.into(),
-            span: None,
-            position: None,
-            details: None,
-        }))
+        Error::new(ErrorKind::Unsupported, feature.into(), None, None)
     }
 
     /// The error with its location replaced, for example to remove a location that does not
@@ -667,34 +579,52 @@ impl Error {
         true
     }
 
+    fn new(
+        kind: ErrorKind,
+        message: String,
+        span: Option<Span>,
+        position: Option<Position>,
+    ) -> Error {
+        Error(Box::new(Fields {
+            kind,
+            message,
+            span,
+            position,
+            details: None,
+        }))
+    }
+
+    fn at(kind: ErrorKind, src: &str, span: Span, message: String) -> Error {
+        let position = Position::in_source(src, span.start);
+        Error::new(kind, message, Some(span), Some(position))
+    }
+
     #[cold]
     #[inline(never)]
     pub(crate) fn parse(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Self::parse_unprefixed(src, span, format!("Syntax error: {}", message.into()))
+        Error::at(
+            ErrorKind::Parse,
+            src,
+            span,
+            format!("Syntax error: {}", message.into()),
+        )
     }
 
     #[cold]
     #[inline(never)]
     pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error(Box::new(Fields {
-            kind: ErrorKind::Parse,
-            message: message.into(),
-            span: Some(span),
-            position: Some(Position::in_source(src, span.start)),
-            details: None,
-        }))
+        Error::at(ErrorKind::Parse, src, span, message.into())
     }
 
     #[cold]
     #[inline(never)]
     pub(crate) fn lex(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error(Box::new(Fields {
-            kind: ErrorKind::Lex,
-            message: format!("Syntax error: {}", message.into()),
-            span: Some(span),
-            position: Some(Position::in_source(src, span.start)),
-            details: None,
-        }))
+        Error::at(
+            ErrorKind::Lex,
+            src,
+            span,
+            format!("Syntax error: {}", message.into()),
+        )
     }
 
     #[cold]
@@ -704,23 +634,7 @@ impl Error {
         span: Option<Span>,
         message: impl Into<String>,
     ) -> Error {
-        Error(Box::new(Fields {
-            kind: ErrorKind::Analysis(kind),
-            message: message.into(),
-            span,
-            position: None,
-            details: None,
-        }))
-    }
-
-    #[must_use]
-    pub(crate) fn naming_the_unresolved_object_path(self, path: &[&str]) -> Error {
-        self.with_object_path(path.iter().copied())
-    }
-
-    #[must_use]
-    pub(crate) fn naming_the_schema_mismatched_table(self, path: &[String]) -> Error {
-        self.with_object_path(path.iter().map(String::as_str))
+        Error::new(ErrorKind::Analysis(kind), message.into(), span, None)
     }
 
     pub(crate) fn with_source(mut self, src: &str) -> Error {
@@ -737,14 +651,6 @@ impl Error {
 mod tests {
     use super::*;
     use crate::dialect::ErrorExt as _;
-
-    #[test]
-    fn diagnostic_lines_without_tabs_remain_borrowed() {
-        for line in ["", "SELECT 1 +", "SELECT 'é😀'", "SELECT '\\t'"] {
-            assert!(matches!(expand_tabs(line), Cow::Borrowed(text) if text == line));
-        }
-        assert_eq!(expand_tabs("é\tx"), "é       x");
-    }
 
     fn at(src: &str, offset: usize) -> (u32, u32) {
         let p = Position::in_source(src, offset);
@@ -790,13 +696,9 @@ mod tests {
     #[test]
     fn columns_count_code_points_tabs_and_line_breaks() {
         let between = "select col BETWEEN NOT a AND b";
-        assert_eq!(between.find("NOT"), Some(19));
         let quoted = "create table tbl(`\u{d4}` INT64, `\u{f4}` INT64);";
-        assert_eq!(quoted.match_indices('`').nth(2).unwrap().0, 29);
         let astral = "select `1\u{10330}:`";
-        assert_eq!("\u{10330}".len(), 4);
         let lines = "SELECT 1\nFROM t\nWHERE x %% 1";
-        assert_eq!(lines.find("%%"), Some(24));
         let crlf = "SELECT 1\r\nFROM t\r\nWHERE x";
 
         #[rustfmt::skip]
@@ -901,16 +803,12 @@ mod tests {
         assert_eq!(spanless.position(), None);
     }
 
-    fn caret_body(src: &str, offset: usize) -> String {
-        let err = Error::parse(src, Span::new(offset, offset + 1), "boom");
-        let rendered = err.caret_string(src);
-        let head = format!(
-            "Syntax error: boom at [{}]\n",
-            Position::in_source(src, offset)
-        );
+    /// What the caret rendering of `error` adds to its `Display` text.
+    fn caret_lines(error: &Error, src: &str) -> String {
+        let rendered = error.caret_string(src);
         rendered
-            .strip_prefix(&head)
-            .unwrap_or_else(|| panic!("{rendered:?} does not start with {head:?}"))
+            .strip_prefix(&error.to_string())
+            .unwrap()
             .to_string()
     }
 
@@ -918,14 +816,6 @@ mod tests {
     fn caret_string_reproduces_upstream_caret_expectations() {
         let str1 = "abc\ndef\nghi";
         let accented = "SELECT \u{e9}\u{e9} %";
-        assert_eq!(
-            accented.len(),
-            13,
-            "two of those characters are two bytes each"
-        );
-        assert_eq!(accented.find('%'), Some(12));
-        assert_eq!(Position::in_source("\u{e9}\tx", 3).column, 9);
-
         #[rustfmt::skip]
         let cases = [
             (str1, 0, "abc\n^"), (str1, 2, "abc\n  ^"), (str1, 5, "def\n ^"),
@@ -938,44 +828,58 @@ mod tests {
             ("ab\n\rcd\n\ref", 3, "\n^"), ("ab\n\rcd\n\ref", 4, "cd\n^"),
             (accented, 12, "SELECT \u{e9}\u{e9} %\n          ^"),
             ("\u{e9}\tx", 3, "\u{e9}       x\n        ^"), ("SELECT 1", 0, "SELECT 1\n^"),
+            ("", 0, "\n^"), ("SELECT 1 +", 0, "SELECT 1 +\n^"),
+            ("SELECT 'é😀'", 0, "SELECT 'é😀'\n^"), ("SELECT '\\t'", 0, "SELECT '\\t'\n^"),
         ];
         for (src, offset, body) in cases {
-            assert_eq!(caret_body(src, offset), body, "{src:?} at byte {offset}");
+            let error = Error::parse(src, Span::new(offset, offset + 1), "boom");
+            let lines = caret_lines(&error, src);
+            assert_eq!(lines, format!("\n{body}"), "{src:?} at byte {offset}");
         }
     }
 
     #[test]
     fn caret_string_edge_cases() {
         let eof = "SELECT 1 +";
-        let err = Error::parse(eof, Span::new(eof.len(), eof.len()), "boom");
-        assert_eq!(
-            err.caret_string(eof),
-            "Syntax error: boom at [1:11]\nSELECT 1 +\n          ^"
-        );
-
-        let empty = Error::parse("", Span::new(0, 0), "boom");
-        assert_eq!(empty.caret_string(""), "Syntax error: boom at [1:1]\n\n^");
-
         let multi = "SELECT 1\nFROM t";
-        let err = Error::parse(multi, Span::new(7, 12), "boom");
-        assert_eq!(
-            err.caret_string(multi),
-            "Syntax error: boom at [1:8]\nSELECT 1\n       ^"
-        );
-        let elsewhere = Error::parse("SELECT 1 + 2", Span::new(11, 12), "boom");
-        assert_eq!(
-            elsewhere.caret_string("ab"),
-            "Syntax error: boom at [1:12]\nab\n  ^"
-        );
-
-        assert_eq!(
-            Error::unsupported("aggregation").caret_string("SELECT COUNT(*)"),
-            "unsupported: aggregation"
-        );
-        assert_eq!(
-            Error::resource_exhausted(None, "Out of stack").caret_string("SELECT 1"),
-            "Out of stack"
-        );
+        for (parsed, span, shown, rendered) in [
+            (
+                eof,
+                (10, 10),
+                eof,
+                "Syntax error: boom at [1:11]\nSELECT 1 +\n          ^",
+            ),
+            ("", (0, 0), "", "Syntax error: boom at [1:1]\n\n^"),
+            (
+                multi,
+                (7, 12),
+                multi,
+                "Syntax error: boom at [1:8]\nSELECT 1\n       ^",
+            ),
+            (
+                "SELECT 1 + 2",
+                (11, 12),
+                "ab",
+                "Syntax error: boom at [1:12]\nab\n  ^",
+            ),
+        ] {
+            let error = Error::parse(parsed, Span::new(span.0, span.1), "boom");
+            assert_eq!(error.caret_string(shown), rendered);
+        }
+        for (error, src, rendered) in [
+            (
+                Error::unsupported("aggregation"),
+                "SELECT COUNT(*)",
+                "unsupported: aggregation",
+            ),
+            (
+                Error::resource_exhausted(None, "Out of stack"),
+                "SELECT 1",
+                "Out of stack",
+            ),
+        ] {
+            assert_eq!(error.caret_string(src), rendered);
+        }
     }
 
     #[test]
@@ -994,8 +898,11 @@ mod tests {
                 Some(Span::new(start, 0)),
                 Some(Position { line: 0, column }),
             );
-            let expected = format!("Syntax error: boom at [0:{column}]\n{body}");
-            assert_eq!(error.caret_string(src), expected, "{src:?}");
+            assert_eq!(
+                error.to_string(),
+                format!("Syntax error: boom at [0:{column}]")
+            );
+            assert_eq!(caret_lines(&error, src), format!("\n{body}"), "{src:?}");
         }
     }
 
@@ -1114,46 +1021,34 @@ mod end_to_end {
 
     fn kind_catalog() -> KindCatalog {
         use crate::catalog::{
-            SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
-            TableValuedFunctionResult, TableValuedFunctionSignature,
+            SimpleTableValuedFunction, TableValuedFunctionArgument as Argument,
+            TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
         };
 
+        let function = |name: &str, argument| {
+            let out = || vec![Column::new("out", Type::Int64)];
+            let signature = TableValuedFunctionSignature {
+                arguments: vec![argument],
+                result: TableValuedFunctionResult::RelationWithSchema(out()),
+            };
+            let output = TableValuedFunctionOutput::Fixed(out());
+            SimpleTableValuedFunction::new([name], vec![signature], output)
+        };
+        let columns = vec![
+            Column::new("a", Type::Int64),
+            Column::new("b", Type::String),
+        ];
         KindCatalog(
             SimpleCatalog::new()
-                .with_table(SimpleTable::new(
-                    "t",
-                    vec![
-                        Column::new("a", Type::Int64),
-                        Column::new("b", Type::String),
-                    ],
-                ))
+                .with_table(SimpleTable::new("t", columns))
                 .with_table(SimpleTable::new("u", vec![Column::new("a", Type::Int64)]))
-                .with_table_valued_function(SimpleTableValuedFunction::new(
-                    ["takes_a_model"],
-                    vec![TableValuedFunctionSignature {
-                        arguments: vec![TableValuedFunctionArgument::any_model()],
-                        result: TableValuedFunctionResult::RelationWithSchema(vec![Column::new(
-                            "out",
-                            Type::Int64,
-                        )]),
-                    }],
-                    TableValuedFunctionOutput::Fixed(vec![Column::new("out", Type::Int64)]),
-                ))
-                .with_table_valued_function(SimpleTableValuedFunction::new(
-                    ["takes_a_connection"],
-                    vec![TableValuedFunctionSignature {
-                        arguments: vec![TableValuedFunctionArgument::any_connection()],
-                        result: TableValuedFunctionResult::RelationWithSchema(vec![Column::new(
-                            "out",
-                            Type::Int64,
-                        )]),
-                    }],
-                    TableValuedFunctionOutput::Fixed(vec![Column::new("out", Type::Int64)]),
+                .with_table_valued_function(function("takes_a_model", Argument::any_model()))
+                .with_table_valued_function(function(
+                    "takes_a_connection",
+                    Argument::any_connection(),
                 )),
         )
     }
-
-    type Reach = (String, &'static str);
 
     fn snake_case(camel: &str) -> String {
         let mut out = String::new();
@@ -1166,70 +1061,66 @@ mod end_to_end {
         out
     }
 
-    fn reach(kind: AnalysisKind) -> Reach {
+    /// A statement that fails with `kind`, and its message.
+    fn example(kind: AnalysisKind) -> (&'static str, &'static str) {
         match kind {
             AnalysisKind::TableNotFound => (
-                "SELECT 1 FROM no_such_table".to_string(),
+                "SELECT 1 FROM no_such_table",
                 "Table not found: no_such_table",
             ),
             AnalysisKind::TableValuedFunctionNotFound => (
-                "SELECT out FROM no_such_tvf(1)".to_string(),
+                "SELECT out FROM no_such_tvf(1)",
                 "Table-valued function not found: no_such_tvf",
             ),
             AnalysisKind::ModelNotFound => (
-                "SELECT out FROM takes_a_model(MODEL no_such_model)".to_string(),
+                "SELECT out FROM takes_a_model(MODEL no_such_model)",
                 "Model not found: no_such_model",
             ),
             AnalysisKind::ConnectionNotFound => (
-                "SELECT out FROM takes_a_connection(CONNECTION no_such_connection)".to_string(),
+                "SELECT out FROM takes_a_connection(CONNECTION no_such_connection)",
                 "Connection not found: no_such_connection",
             ),
             AnalysisKind::ExternalQueryConnection => (
-                "SELECT * FROM EXTERNAL_QUERY('', 'SELECT 1')".to_string(),
+                "SELECT * FROM EXTERNAL_QUERY('', 'SELECT 1')",
                 "Connection name cannot be missing or empty.",
             ),
             AnalysisKind::PropertyGraphNotFound => (
-                "GRAPH no_such_graph RETURN 1 AS x".to_string(),
+                "GRAPH no_such_graph RETURN 1 AS x",
                 "Not found: Property graph no_such_graph",
             ),
-            AnalysisKind::ConstraintTableNotFound => (
-                "ALTER VIEW t DROP PRIMARY KEY".to_string(),
-                "Table not found: t",
-            ),
-            AnalysisKind::CatalogFailure => (
-                "SELECT 1 FROM unavailable".to_string(),
-                "Table not found: unavailable",
-            ),
-            AnalysisKind::NameNotFound => {
-                ("SELECT nope FROM t".to_string(), "Unrecognized name: nope")
+            AnalysisKind::ConstraintTableNotFound => {
+                ("ALTER VIEW t DROP PRIMARY KEY", "Table not found: t")
             }
-            AnalysisKind::NameAmbiguous => (
-                "SELECT a FROM t AS x, u AS y".to_string(),
-                "Column name a is ambiguous",
-            ),
+            AnalysisKind::CatalogFailure => {
+                ("SELECT 1 FROM unavailable", "Table not found: unavailable")
+            }
+            AnalysisKind::NameNotFound => ("SELECT nope FROM t", "Unrecognized name: nope"),
+            AnalysisKind::NameAmbiguous => {
+                ("SELECT a FROM t AS x, u AS y", "Column name a is ambiguous")
+            }
             AnalysisKind::DuplicateName => (
-                "SELECT 1 FROM t, t".to_string(),
+                "SELECT 1 FROM t, t",
                 "Duplicate table alias t in the same FROM clause",
             ),
             AnalysisKind::NotGroupedOrAggregated => (
-                "SELECT a FROM t GROUP BY b".to_string(),
+                "SELECT a FROM t GROUP BY b",
                 "SELECT list expression references column a which is neither grouped nor \
                  aggregated",
             ),
             AnalysisKind::AggregateOrAnalyticNotAllowed => (
-                "SELECT 1 FROM t WHERE COUNT(a) > 0".to_string(),
+                "SELECT 1 FROM t WHERE COUNT(a) > 0",
                 "Aggregate function COUNT not allowed in WHERE clause",
             ),
             AnalysisKind::TypeMismatch => (
-                "SELECT 1 FROM t WHERE a".to_string(),
+                "SELECT 1 FROM t WHERE a",
                 "WHERE clause should return type BOOL, but returns INT64",
             ),
             AnalysisKind::NoCommonSupertype => (
-                "SELECT [1, 'x']".to_string(),
+                "SELECT [1, 'x']",
                 "Array elements of types {INT64, STRING} do not have a common supertype",
             ),
             AnalysisKind::NoMatchingSignature => (
-                "SELECT CONCAT('a', b'b')".to_string(),
+                "SELECT CONCAT('a', b'b')",
                 "No matching signature for function CONCAT\n  \
                  Argument types: STRING, BYTES\n  \
                  Signature: CONCAT(STRING, [STRING, ...])\n    \
@@ -1238,53 +1129,44 @@ mod end_to_end {
                  Argument 1: Unable to coerce type STRING to expected type BYTES",
             ),
             AnalysisKind::InvalidCast => (
-                "SELECT CAST([1] AS INT64)".to_string(),
+                "SELECT CAST([1] AS INT64)",
                 "Invalid cast from ARRAY<INT64> to INT64",
             ),
             AnalysisKind::InvalidLiteral => (
-                "SELECT 99999999999999999999".to_string(),
+                "SELECT 99999999999999999999",
                 "Invalid integer literal: 99999999999999999999",
             ),
-            AnalysisKind::InvalidClause => {
-                ("SELECT *".to_string(), "SELECT * must have a FROM clause")
-            }
+            AnalysisKind::InvalidClause => ("SELECT *", "SELECT * must have a FROM clause"),
             AnalysisKind::InvalidClauseArgument => (
-                "SELECT 1 LIMIT 1+1".to_string(),
+                "SELECT 1 LIMIT 1+1",
                 "LIMIT expects an integer literal or parameter",
             ),
-            AnalysisKind::ParameterNotFound => {
-                ("SELECT @p".to_string(), "Query parameter 'p' not found")
+            AnalysisKind::ParameterNotFound => ("SELECT @p", "Query parameter 'p' not found"),
+            AnalysisKind::ParameterNotAllowed => {
+                ("SELECT ?", "Positional parameters are not supported")
             }
-            AnalysisKind::ParameterNotAllowed => (
-                "SELECT ?".to_string(),
-                "Positional parameters are not supported",
-            ),
-            AnalysisKind::FeatureNotEnabled => (
-                "SELECT 1::INT64".to_string(),
-                "CAST operators are not supported",
-            ),
-            AnalysisKind::TypeNotFound => (
-                "SELECT CAST(1 AS DOUBLE)".to_string(),
-                "Type not found: DOUBLE",
-            ),
+            AnalysisKind::FeatureNotEnabled => {
+                ("SELECT 1::INT64", "CAST operators are not supported")
+            }
+            AnalysisKind::TypeNotFound => ("SELECT CAST(1 AS DOUBLE)", "Type not found: DOUBLE"),
             AnalysisKind::ResourceExhausted => (
-                format!("SELECT {}", vec!["1"; 200].join(" + ")),
+                format!("SELECT {}", ["1"; 200].join(" + ")).leak(),
                 "Out of stack space due to deeply nested query expression during query resolution",
             ),
             AnalysisKind::InvalidOptionValue => (
-                "CREATE TABLE d.t OPTIONS(kms_key_name='bad') AS SELECT 1 x".to_owned(),
+                "CREATE TABLE d.t OPTIONS(kms_key_name='bad') AS SELECT 1 x",
                 "KMS key should be in the following format: projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key], projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]/cryptoKeyVersions/[version]",
             ),
             AnalysisKind::InvalidColumnDefault => (
-                "CREATE TABLE d.t (x STRING(2) DEFAULT 'abc')".to_owned(),
+                "CREATE TABLE d.t (x STRING(2) DEFAULT 'abc')",
                 "Field x: STRING(2) has maximum length 2 but got a value with length 3",
             ),
             AnalysisKind::ProductRestriction => (
-                "CREATE TABLE d.t (a INT64) OPTIONS(description='x', description='y')".to_string(),
+                "CREATE TABLE d.t (a INT64) OPTIONS(description='x', description='y')",
                 "'description' is specified more than once in table OPTIONS",
             ),
             AnalysisKind::ScriptStepRestriction => (
-                "CREATE TEMP FUNCTION f() RETURNS INT64 LANGUAGE r AS 'x'".to_string(),
+                "CREATE TEMP FUNCTION f() RETURNS INT64 LANGUAGE r AS 'x'",
                 "Only 'js' or 'python' is supported as the 'language' for CREATE [TEMP] FUNCTION.",
             ),
         }
@@ -1298,20 +1180,20 @@ mod end_to_end {
             assert_eq!(
                 constructor,
                 snake_case(&format!("{kind:?}")),
-                "Error::{constructor} is not the snake-cased spelling of AnalysisKind::{kind:?}"
+                "Error::{constructor} is not the snake-case name of AnalysisKind::{kind:?}"
             );
 
-            let (sql, message) = reach(kind);
+            let (sql, message) = example(kind);
             let result = if kind == AnalysisKind::InvalidOptionValue {
-                let statement = crate::parse(&sql).unwrap();
+                let statement = crate::parse(sql).unwrap();
                 crate::service::analyze_request(
                     &statement,
-                    &sql,
+                    sql,
                     &catalog,
                     &crate::AnalyzeOptions::default(),
                 )
             } else {
-                analyze(&sql, &catalog)
+                analyze(sql, &catalog)
             };
             let err = result.expect_err(&format!("{sql:?} should not analyze"));
             assert_eq!(

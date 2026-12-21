@@ -1208,7 +1208,7 @@ mod tests {
             crate::catalog::CatalogFailure::from_error(std::io::Error::other("caller failure"));
         let error =
             crate::Error::from_catalog_failure(Some(crate::Span::new(0, 1)), failure.clone())
-                .naming_the_unresolved_object_path(&["ds", "t"]);
+                .with_object_path(["ds", "t"]);
         let error = super::with_suggestion(error, "use parentheses");
         assert_eq!(error.message(), "caller failure; use parentheses");
         assert_eq!(

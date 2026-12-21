@@ -472,7 +472,7 @@ fn constraint_table_not_found(name: &ast::PathExpression) -> Error {
         Some(name.span),
         format!("Table not found: {}", name.to_sql()),
     )
-    .naming_the_unresolved_object_path(&super::name_strs(name))
+    .with_object_path(super::name_strs(name))
 }
 
 fn unsupported_action(object: r::AlterObject, action: &str) -> Error {

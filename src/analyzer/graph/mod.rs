@@ -183,13 +183,13 @@ impl Analyzer<'_> {
         span: Option<crate::error::Span>,
     ) -> Result<std::sync::Arc<dyn crate::catalog::PropertyGraph>> {
         let found = super::catalog_hit(self.catalog.find_property_graph(names), span)
-            .map_err(|error| error.naming_the_unresolved_object_path(names))?;
+            .map_err(|error| error.with_object_path(names.iter().copied()))?;
         found.ok_or_else(|| {
             Error::property_graph_not_found(
                 None,
                 format!("Not found: Property graph {}", names.join(".")),
             )
-            .naming_the_unresolved_object_path(names)
+            .with_object_path(names.iter().copied())
         })
     }
 }

@@ -130,19 +130,19 @@ impl Analyzer<'_> {
                             Error::from_catalog_failure(Some(path.span), message)
                         }
                     })
-                    .map_err(|error| error.naming_the_unresolved_object_path(&names))?,
+                    .map_err(|error| error.with_object_path(names.iter().copied()))?,
             ),
             None => None,
         };
         let lookup = owned.as_deref().unwrap_or(&names);
         let found = catalog_hit(self.catalog.find_table(lookup), Some(path.span))
-            .map_err(|error| error.naming_the_unresolved_object_path(lookup))?;
+            .map_err(|error| error.with_object_path(lookup.iter().copied()))?;
         let Some(table) = found else {
             return Err(Error::table_not_found(
                 Some(path.span),
                 self.table_not_found_sentence(path),
             )
-            .naming_the_unresolved_object_path(lookup));
+            .with_object_path(lookup.iter().copied()));
         };
         Ok(table)
     }
