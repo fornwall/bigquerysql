@@ -31,13 +31,13 @@ macro_rules! statements_carrying_a_hint_list {
                 *slot = hints;
             }
 
-            pub(super) fn dump_body(
-                &self,
-                out: &mut dyn std::fmt::Write,
-                depth: usize,
-            ) -> std::fmt::Result {
+            /// GoogleSQL's name of the statement's node, such as `QueryStmt`.
+            pub(super) fn node_name(&self) -> &'static str {
+                if let Statement::AlterObject(alter) = self {
+                    return alter.object.node_name();
+                }
                 match self {
-                    $(Statement::$variant(s) => s.dump(out, depth),)+
+                    $(Statement::$variant(_) => stringify!($stmt),)+
                 }
             }
         }

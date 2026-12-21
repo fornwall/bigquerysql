@@ -249,3 +249,22 @@ fn graph_dump_negates_a_label() {
         ["            label: !%", "            label: !%"]
     );
 }
+
+#[test]
+fn relation_argument_scans_follow_all_arguments_last_first() {
+    let embedding = || vec![Column::new("e", Type::Array(Arc::new(Type::Float64)))];
+    let catalog = crate::SimpleCatalog::new()
+        .with_table(SimpleTable::new("base", embedding()))
+        .with_table(SimpleTable::new("query", embedding()));
+    let sql = "SELECT 1 FROM VECTOR_SEARCH(TABLE base, 'e', TABLE query)";
+    let dump = crate::analyze(sql, &catalog)
+        .unwrap()
+        .statement()
+        .debug_string();
+    let base = dump.find("TableScan(base)").unwrap();
+    let query = dump.find("TableScan(query)").unwrap();
+    assert!(
+        dump.rfind("argument:").unwrap() < query && query < base,
+        "{dump}"
+    );
+}

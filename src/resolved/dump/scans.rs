@@ -1,733 +1,617 @@
 use super::*;
+use std::borrow::Cow;
 
-enum DumpItem<'a> {
-    Scan(&'a Scan, usize),
-    Line(&'static str, usize),
-    WithEntry(&'a str, usize),
-    LabelledColumns(&'static str, &'a [ResolvedColumn], usize),
+/// The lines and scans still to be written, last first.
+struct Pending<'a>(Vec<(usize, PendingItem<'a>)>);
+
+enum PendingItem<'a> {
+    Line(Cow<'static, str>),
+    Scan(&'a Scan),
 }
 
-fn dump_grouping_columns(out: &mut dyn fmt::Write, columns: &[Expr]) -> fmt::Result {
-    separated(out, columns, ", ", |out, expr| match expr {
-        Expr::ColumnRef {
-            column,
-            is_correlated: false,
-        } => write!(out, "{}", Col(column)),
-        other => other.dump(out, 0),
-    })
-}
+impl<'a> Pending<'a> {
+    fn scan(&mut self, depth: usize, scan: &'a Scan) {
+        self.0.push((depth, PendingItem::Scan(scan)));
+    }
 
-fn dump_aggregate_scan(
-    out: &mut dyn fmt::Write,
-    depth: usize,
-    node: &str,
-    base: &AggregateBase,
-) -> fmt::Result {
-    write_line!(out, depth, "{node} [{}]", Columns(&base.column_list))?;
-    for (label, list) in [
-        ("group_by", &base.group_by_list),
-        ("aggregate", &base.aggregate_list),
-    ] {
-        for cc in list {
-            computed_column_line(out, depth + 1, Some(label), cc)?;
-        }
+    fn labelled(&mut self, depth: usize, label: impl Into<Cow<'static, str>>, scan: &'a Scan) {
+        self.0.push((depth, PendingItem::Line(label.into())));
+        self.scan(depth + 1, scan);
     }
-    for set in &base.grouping_set_list {
-        indent(out, depth + 1)?;
-        out.write_str("grouping sets: ")?;
-        let (keyword, items) = match set {
-            GroupingSet::Set(columns) => {
-                out.write_str("SET (")?;
-                dump_grouping_columns(out, columns)?;
-                out.write_str(")\n")?;
-                continue;
-            }
-            GroupingSet::Rollup(items) => ("ROLLUP (", items),
-            GroupingSet::Cube(items) => ("CUBE (", items),
-        };
-        out.write_str(keyword)?;
-        separated(out, items, ", ", |out, item| {
-            out.write_char('(')?;
-            dump_grouping_columns(out, &item.column_list)?;
-            out.write_char(')')
-        })?;
-        out.write_str(")\n")?;
-    }
-    for call in &base.grouping_call_list {
-        write_line!(
-            out,
-            depth + 1,
-            "grouping_call: {} := GROUPING({})",
-            Def(&call.output_column),
-            Col(&call.group_by_column),
-        )?;
-    }
-    Ok(())
 }
 
 impl Scan {
-    pub(in crate::resolved) fn dump(&self, out: &mut dyn fmt::Write, depth: usize) -> fmt::Result {
-        let mut stack = vec![DumpItem::Scan(self, depth)];
-        while let Some(item) = stack.pop() {
-            let (scan, depth) = match item {
-                DumpItem::Line(text, depth) => {
-                    indent(out, depth)?;
-                    out.write_str(text)?;
-                    out.write_char('\n')?;
-                    continue;
+    /// Writes the scan tree without recursion: scans nest as deep as a pipeline is long.
+    pub(super) fn dump(&self, d: &mut Dumper) {
+        let depth = d.depth;
+        let mut pending = Pending(vec![(depth, PendingItem::Scan(self))]);
+        while let Some((depth, item)) = pending.0.pop() {
+            d.depth = depth;
+            d.start_line();
+            match item {
+                PendingItem::Line(text) => write!(d, "{text}"),
+                PendingItem::Scan(scan) => {
+                    d.depth += 1;
+                    let first_child = pending.0.len();
+                    scan.dump_fields(d, &mut pending);
+                    pending.0[first_child..].reverse();
+                    d.hints("hints", scan.hint_list());
                 }
-                DumpItem::WithEntry(name, depth) => {
-                    write_line!(out, depth, "with_entry: {name}")?;
-                    continue;
-                }
-                DumpItem::LabelledColumns(label, list, depth) => {
-                    write_line!(out, depth, "{label}: [{}]", Columns(list))?;
-                    continue;
-                }
-                DumpItem::Scan(scan, depth) => (scan, depth),
-            };
-            scan.dump_one(out, depth, &mut stack)?;
+            }
         }
-        Ok(())
+        d.depth = depth;
     }
 
-    fn dump_one<'a>(
-        &'a self,
-        out: &mut dyn fmt::Write,
-        depth: usize,
-        stack: &mut Vec<DumpItem<'a>>,
-    ) -> fmt::Result {
+    /// Writes the scan's own line and fields, and queues its inputs.
+    fn dump_fields<'a>(&'a self, d: &mut Dumper, inputs: &mut Pending<'a>) {
+        let depth = d.depth;
         match self {
-            Scan::SingleRow => {
-                write_line!(out, depth, "SingleRowScan")?;
-            }
-            Scan::Table(t) => t.dump_line(out, depth)?,
-            Scan::RelationArgument(r) => {
-                indent(out, depth)?;
-                write!(out, "RelationArgumentScan({}", r.name)?;
-                if r.is_value_table {
-                    out.write_str(" VALUE TABLE")?;
-                }
-                writeln!(out, ") [{}]", Columns(&r.column_list))?;
-            }
-            Scan::Tvf(tvf) => {
-                indent(out, depth)?;
-                write!(out, "TvfScan(")?;
-                match &tvf.tvf {
-                    TableValuedFunctionIdentity::Builtin(builtin) => {
-                        out.write_str(builtin.name())?;
-                    }
-                    TableValuedFunctionIdentity::GraphExpand(_) => out.write_str("GRAPH_EXPAND")?,
-                    TableValuedFunctionIdentity::Catalog(function) => {
-                        out.write_str(&function.name_path().join("."))?;
-                    }
-                };
-                if let Some(alias) = &tvf.alias {
-                    write!(out, " AS {alias}")?;
-                }
+            Scan::SingleRow => write!(d, "SingleRowScan"),
+            Scan::Table(scan) => scan.dump(d),
+            Scan::RelationArgument(scan) => {
+                let value_table = text_if(scan.is_value_table, " VALUE TABLE");
                 write!(
-                    out,
-                    ") [{}] column_index_list={:?}{}",
-                    Columns(&tvf.column_list),
-                    tvf.column_index_list,
-                    Source(tvf.node_source),
-                )?;
-                if let Some(bounds) = tvf.history_bounds {
-                    write!(
-                        out,
-                        " history_input={} history_bounds={}",
-                        bounds.input.label(),
-                        bounds.evaluation.label()
-                    )?;
+                    d,
+                    "RelationArgumentScan({}{value_table}) [{}]",
+                    scan.name,
+                    columns(&scan.column_list)
+                );
+            }
+            Scan::Tvf(scan) => scan.dump_fields(d, inputs),
+            Scan::Array(scan) => {
+                write!(d, "ArrayScan [{}]", columns(&scan.column_list));
+                for (column, expr) in scan.element_column_list.iter().zip(&scan.array_expr_list) {
+                    line!(d, "element: {} := ", definition(column));
+                    expr.dump(d);
                 }
-                out.write_char('\n')?;
-                for argument in &tvf.argument_list {
-                    match argument {
-                        TvfArgument::Omitted => write_line!(out, depth + 1, "argument: omitted")?,
-                        TvfArgument::Expr(expr) => {
-                            nested_line(out, depth + 1, "argument", expr)?;
-                        }
-                        TvfArgument::Relation(relation) => {
-                            write_line!(
-                                out,
-                                depth + 1,
-                                "argument: relation [{}]",
-                                Columns(&relation.argument_column_list)
-                            )?;
-                            stack.push(DumpItem::Scan(&relation.scan, depth + 2));
-                        }
-                        TvfArgument::Model(model) => {
-                            write_line!(out, depth + 1, "argument: model {}", model.full_name())?;
-                        }
-                        TvfArgument::Connection(connection) => {
-                            indent(out, depth + 1)?;
-                            writeln!(out, "argument: connection {}", connection.full_name())?;
-                        }
-                        TvfArgument::Descriptor(descriptor) => {
-                            write_line!(
-                                out,
-                                depth + 1,
-                                "argument: descriptor({}) [{}]",
-                                descriptor.descriptor_column_name_list.join(", "),
-                                Columns(&descriptor.descriptor_column_list)
-                            )?;
-                        }
-                    }
+                d.optional("offset", scan.array_offset_column.as_ref().map(definition));
+                d.exprs("join_expr", &scan.join_expr);
+                d.flag("is_outer", scan.is_outer);
+                if let Some(input) = &scan.input {
+                    inputs.scan(depth, input);
                 }
             }
-            Scan::Array(a) => {
-                write_line!(out, depth, "ArrayScan [{}]", Columns(&a.column_list))?;
-                for (column, expr) in a.element_column_list.iter().zip(&a.array_expr_list) {
-                    indent(out, depth + 1)?;
-                    write!(out, "element: {} := ", Def(column))?;
-                    expr.dump(out, depth + 1)?;
-                    out.write_char('\n')?;
-                }
-                if let Some(offset) = &a.array_offset_column {
-                    write_line!(out, depth + 1, "offset: {}", Def(offset))?;
-                }
-                if let Some(expr) = &a.join_expr {
-                    nested_line(out, depth + 1, "join_expr", expr)?;
-                }
-                if a.is_outer {
-                    write_line!(out, depth + 1, "is_outer")?;
-                }
-                if let Some(input) = &a.input {
-                    stack.push(DumpItem::Scan(input, depth + 1));
-                }
-            }
-            Scan::Sample(sample) => {
-                write_line!(
-                    out,
-                    depth,
+            Scan::Sample(scan) => {
+                write!(
+                    d,
                     "SampleScan({}, {:?}) [{}]",
-                    sample.method,
-                    sample.unit,
-                    Columns(&sample.column_list)
-                )?;
-                nested_line(out, depth + 1, "size", &sample.size)?;
-                if let Some(repeatable) = &sample.repeatable_argument {
-                    nested_line(out, depth + 1, "repeatable", repeatable)?;
-                }
-                if let Some(weight) = &sample.weight_column {
-                    write_line!(out, depth + 1, "weight: {}", Col(weight))?;
-                }
-                for expr in &sample.partition_by_list {
-                    nested_line(out, depth + 1, "partition_by", expr)?;
-                }
-                stack.push(DumpItem::Scan(&sample.input_scan, depth + 1));
+                    scan.method,
+                    scan.unit,
+                    columns(&scan.column_list)
+                );
+                d.expr("size", &scan.size);
+                d.exprs("repeatable", &scan.repeatable_argument);
+                d.optional("weight", scan.weight_column.as_ref().map(column));
+                d.exprs("partition_by", &scan.partition_by_list);
+                inputs.scan(depth, &scan.input_scan);
             }
-            Scan::Filter(fs) => {
-                write_line!(out, depth, "FilterScan")?;
-                nested_line(out, depth + 1, "predicate", &fs.predicate)?;
-                stack.push(DumpItem::Scan(&fs.input, depth + 1));
+            Scan::Filter(scan) => {
+                write!(d, "FilterScan");
+                d.expr("predicate", &scan.predicate);
+                inputs.scan(depth, &scan.input);
             }
-            Scan::Project(p) => {
-                write_line!(
-                    out,
-                    depth,
+            Scan::Project(scan) => {
+                write!(
+                    d,
                     "ProjectScan [{}]{}",
-                    Columns(&p.column_list),
-                    Source(p.node_source)
-                )?;
-                for cc in &p.exprs {
-                    computed_column_line(out, depth + 1, None, cc)?;
-                }
-                stack.push(DumpItem::Scan(&p.input, depth + 1));
+                    columns(&scan.column_list),
+                    node_source(scan.node_source)
+                );
+                d.computed_columns("", &scan.exprs);
+                inputs.scan(depth, &scan.input);
             }
-            Scan::Aggregate(a) => {
-                dump_aggregate_scan(out, depth, "AggregateScan", &a.base)?;
-                stack.push(DumpItem::Scan(&a.input, depth + 1));
+            Scan::Aggregate(scan) => {
+                write!(d, "AggregateScan");
+                scan.base.dump(d);
+                inputs.scan(depth, &scan.input);
             }
-            Scan::DifferentialPrivacyAggregate(a) => {
-                dump_aggregate_scan(out, depth, "DifferentialPrivacyAggregateScan", &a.base)?;
-                options_block(out, depth + 1, "option_list", &a.option_list)?;
-                stack.push(DumpItem::Scan(&a.input, depth + 1));
+            Scan::DifferentialPrivacyAggregate(scan) => {
+                write!(d, "DifferentialPrivacyAggregateScan");
+                scan.base.dump(d);
+                d.options("option_list", &scan.option_list);
+                inputs.scan(depth, &scan.input);
             }
-            Scan::AggregationThresholdAggregate(a) => {
-                dump_aggregate_scan(out, depth, "AggregationThresholdAggregateScan", &a.base)?;
-                options_block(out, depth + 1, "option_list", &a.option_list)?;
-                stack.push(DumpItem::Scan(&a.input, depth + 1));
+            Scan::AggregationThresholdAggregate(scan) => {
+                write!(d, "AggregationThresholdAggregateScan");
+                scan.base.dump(d);
+                d.options("option_list", &scan.option_list);
+                inputs.scan(depth, &scan.input);
             }
-            Scan::Pivot(p) => {
-                write_line!(out, depth, "PivotScan [{}]", Columns(&p.column_list))?;
-                for cc in &p.group_by_list {
-                    computed_column_line(out, depth + 1, Some("group_by"), cc)?;
+            Scan::Pivot(scan) => {
+                write!(d, "PivotScan [{}]", columns(&scan.column_list));
+                d.computed_columns("group_by: ", &scan.group_by_list);
+                for pivot in &scan.pivot_expr_list {
+                    d.expr("pivot_expr", &pivot.expr);
+                    let location = pivot.parse_location;
+                    write!(d, " @{}-{}", location.start, location.end);
                 }
-                for expr in &p.pivot_expr_list {
-                    indent(out, depth + 1)?;
-                    out.write_str("pivot_expr: ")?;
-                    expr.expr.dump(out, depth + 1)?;
-                    writeln!(
-                        out,
-                        " @{}-{}",
-                        expr.parse_location.start, expr.parse_location.end
-                    )?;
+                d.expr("for_expr", &scan.for_expr.expr);
+                for value in &scan.pivot_value_list {
+                    d.expr("pivot_value", &value.expr);
+                    let preserve = value.preserve_in_literal_remover;
+                    write!(d, "{}", text_if(preserve, " preserve_in_literal_remover"));
                 }
-                nested_line(out, depth + 1, "for_expr", &p.for_expr.expr)?;
-                for value in &p.pivot_value_list {
-                    indent(out, depth + 1)?;
-                    out.write_str("pivot_value: ")?;
-                    value.expr.dump(out, depth + 1)?;
-                    if value.preserve_in_literal_remover {
-                        out.write_str(" preserve_in_literal_remover")?;
-                    }
-                    out.write_char('\n')?;
-                }
-                for column in &p.pivot_column_list {
-                    write_line!(
-                        out,
-                        depth + 1,
+                for pivoted in &scan.pivot_column_list {
+                    line!(
+                        d,
                         "pivot_column: {} expr={} value={}",
-                        Col(&column.column),
-                        column.pivot_expr_index,
-                        column.pivot_value_index
-                    )?;
+                        column(&pivoted.column),
+                        pivoted.pivot_expr_index,
+                        pivoted.pivot_value_index
+                    );
                 }
-                stack.push(DumpItem::Scan(&p.input, depth + 1));
+                inputs.scan(depth, &scan.input);
             }
-            Scan::Unpivot(u) => {
-                write_line!(out, depth, "UnpivotScan [{}]", Columns(&u.column_list))?;
-                for column in &u.value_column_list {
-                    write_line!(out, depth + 1, "value_column: {}", Col(column))?;
+            Scan::Unpivot(scan) => {
+                write!(d, "UnpivotScan [{}]", columns(&scan.column_list));
+                for value_column in &scan.value_column_list {
+                    line!(d, "value_column: {}", column(value_column));
                 }
-                write_line!(out, depth + 1, "label_column: {}", Col(&u.label_column))?;
-                for label in &u.label_list {
-                    nested_line(out, depth + 1, "label", label)?;
+                line!(d, "label_column: {}", column(&scan.label_column));
+                d.exprs("label", &scan.label_list);
+                for arg in &scan.unpivot_arg_list {
+                    line!(d, "arg: ");
+                    d.comma_separated(&arg.column_list);
                 }
-                for arg in &u.unpivot_arg_list {
-                    indent(out, depth + 1)?;
-                    out.write_str("arg: ")?;
-                    dump_comma(out, depth + 1, &arg.column_list)?;
-                    out.write_char('\n')?;
-                }
-                for cc in &u.projected_input_column_list {
-                    computed_column_line(out, depth + 1, Some("projected_input"), cc)?;
-                }
-                write_line!(out, depth + 1, "include_nulls: {}", u.include_nulls)?;
-                stack.push(DumpItem::Scan(&u.input, depth + 1));
+                d.computed_columns("projected_input: ", &scan.projected_input_column_list);
+                line!(d, "include_nulls: {}", scan.include_nulls);
+                inputs.scan(depth, &scan.input);
             }
-            Scan::Analytic(a) => {
-                write_line!(out, depth, "AnalyticScan [{}]", Columns(&a.column_list))?;
-                for group in &a.function_group_list {
-                    indent(out, depth + 1)?;
-                    out.write_str("group")?;
-                    if let Some(p) = &group.partition_by {
-                        out.write_str(" PARTITION BY ")?;
-                        write!(out, "{}", Keys(&p.partition_by_list))?;
-                        dump_inline_hints(out, depth, &p.hint_list)?;
-                    }
-                    if let Some(o) = &group.order_by {
-                        out.write_str(" ORDER BY ")?;
-                        order_by_items_inline(out, &o.order_by_item_list, false)?;
-                        dump_inline_hints(out, depth, &o.hint_list)?;
-                    }
-                    out.write_char('\n')?;
-                    for cc in &group.analytic_function_list {
-                        computed_column_line(out, depth + 2, None, cc)?;
-                    }
-                }
-                stack.push(DumpItem::Scan(&a.input, depth + 1));
-            }
-            Scan::MatchRecognize(m) => {
-                indent(out, depth)?;
-                writeln!(out, "MatchRecognizeScan [{}]", Columns(&m.column_list))?;
-                options_block(out, depth + 1, "option_list", &m.option_list)?;
-                for group in &m.analytic_function_group_list {
+            Scan::Analytic(scan) => {
+                write!(d, "AnalyticScan [{}]", columns(&scan.column_list));
+                for group in &scan.function_group_list {
+                    line!(d, "group");
+                    // A subquery in a window hint is indented from the scan, not the group.
+                    d.depth = depth - 1;
                     if let Some(partitioning) = &group.partition_by {
-                        indent(out, depth + 1)?;
-                        out.write_str("partition_by: ")?;
-                        write!(out, "{}", Keys(&partitioning.partition_by_list))?;
-                        dump_inline_hints(out, depth + 1, &partitioning.hint_list)?;
-                        out.write_char('\n')?;
+                        write!(d, " PARTITION BY ");
+                        partitioning.dump(d);
                     }
                     if let Some(ordering) = &group.order_by {
-                        indent(out, depth + 1)?;
-                        out.write_str("order_by: ")?;
-                        order_by_items_inline(out, &ordering.order_by_item_list, true)?;
-                        dump_inline_hints(out, depth + 1, &ordering.hint_list)?;
-                        out.write_char('\n')?;
+                        write!(d, " ORDER BY ");
+                        ordering.dump(d, false);
                     }
+                    d.depth = depth;
+                    d.nest(|d| d.computed_columns("", &group.analytic_function_list));
                 }
-                indent(out, depth + 1)?;
-                out.write_str("pattern: ")?;
-                dump_match_pattern(out, &m.pattern)?;
-                out.write_char('\n')?;
-                for definition in &m.pattern_variable_definition_list {
-                    indent(out, depth + 1)?;
-                    write!(out, "define {}: ", definition.name)?;
-                    definition.predicate.dump(out, depth + 1)?;
-                    out.write_char('\n')?;
-                }
-                write_line!(
-                    out,
-                    depth + 1,
-                    "after_match_skip: {}",
-                    match m.after_match_skip_mode {
-                        AfterMatchSkipMode::EndOfMatch => "END OF MATCH",
-                        AfterMatchSkipMode::NextRow => "NEXT ROW",
-                    }
-                )?;
-                for group in &m.measure_group_list {
-                    for cc in &group.aggregate_list {
-                        computed_column_line(out, depth + 1, Some("measure"), cc)?;
-                    }
-                }
-                stack.push(DumpItem::Scan(&m.input, depth + 1));
+                inputs.scan(depth, &scan.input);
             }
-            Scan::OrderBy(o) => {
-                write_line!(out, depth, "OrderByScan [{}]", Columns(&o.column_list))?;
-                for item in &o.items {
-                    indent(out, depth + 1)?;
+            Scan::MatchRecognize(scan) => {
+                write!(d, "MatchRecognizeScan [{}]", columns(&scan.column_list));
+                d.options("option_list", &scan.option_list);
+                for group in &scan.analytic_function_group_list {
+                    if let Some(partitioning) = &group.partition_by {
+                        line!(d, "partition_by: ");
+                        partitioning.dump(d);
+                    }
+                    if let Some(ordering) = &group.order_by {
+                        line!(d, "order_by: ");
+                        ordering.dump(d, true);
+                    }
+                }
+                line!(d, "pattern: ");
+                scan.pattern.dump(d);
+                for definition in &scan.pattern_variable_definition_list {
+                    line!(d, "define {}: ", definition.name);
+                    definition.predicate.dump(d);
+                }
+                let skip_to = match scan.after_match_skip_mode {
+                    AfterMatchSkipMode::EndOfMatch => "END OF MATCH",
+                    AfterMatchSkipMode::NextRow => "NEXT ROW",
+                };
+                line!(d, "after_match_skip: {skip_to}");
+                for group in &scan.measure_group_list {
+                    d.computed_columns("measure: ", &group.aggregate_list);
+                }
+                inputs.scan(depth, &scan.input);
+            }
+            Scan::OrderBy(scan) => {
+                write!(d, "OrderByScan [{}]", columns(&scan.column_list));
+                for item in &scan.items {
                     let key = &item.column_ref;
-                    let correlated = if key.is_correlated {
-                        ", correlated"
-                    } else {
-                        ""
-                    };
-                    write!(
-                        out,
-                        "order_by: ColumnRef({}{correlated}) [{}]",
-                        Col(&key.column),
-                        key.column.ty
-                    )?;
-                    out.write_str(if item.is_descending { " DESC" } else { " ASC" })?;
-                    out.write_str(null_order(item.null_order))?;
-                    out.write_char('\n')?;
+                    line!(
+                        d,
+                        "order_by: ColumnRef({}{}) [{}]{}{}",
+                        column(&key.column),
+                        text_if(key.is_correlated, ", correlated"),
+                        key.column.ty,
+                        direction(item),
+                        null_order(item.null_order)
+                    );
                 }
-                stack.push(DumpItem::Scan(&o.input, depth + 1));
+                inputs.scan(depth, &scan.input);
             }
-            Scan::LimitOffset(l) => {
-                write_line!(out, depth, "LimitOffsetScan [{}]", Columns(&l.column_list))?;
-                nested_line(out, depth + 1, "limit", &l.limit)?;
-                if let Some(off) = &l.offset {
-                    nested_line(out, depth + 1, "offset", off)?;
-                }
-                stack.push(DumpItem::Scan(&l.input, depth + 1));
+            Scan::LimitOffset(scan) => {
+                write!(d, "LimitOffsetScan [{}]", columns(&scan.column_list));
+                d.expr("limit", &scan.limit);
+                d.exprs("offset", &scan.offset);
+                inputs.scan(depth, &scan.input);
             }
-            Scan::Join(j) => {
-                write_line!(
-                    out,
-                    depth,
+            Scan::Join(scan) => {
+                write!(
+                    d,
                     "JoinScan({}) [{}]",
-                    j.join_type.label(),
-                    Columns(&j.column_list)
-                )?;
-                if let Some(expr) = &j.join_expr {
-                    nested_line(out, depth + 1, "join_expr", expr)?;
-                }
-                if j.has_using {
-                    write_line!(out, depth + 1, "has_using")?;
-                }
-                stack.push(DumpItem::Scan(&j.right, depth + 2));
-                stack.push(DumpItem::Line("right:", depth + 1));
-                stack.push(DumpItem::Scan(&j.left, depth + 2));
-                stack.push(DumpItem::Line("left:", depth + 1));
+                    scan.join_type.label(),
+                    columns(&scan.column_list)
+                );
+                d.exprs("join_expr", &scan.join_expr);
+                d.flag("has_using", scan.has_using);
+                inputs.labelled(depth, "left:", &scan.left);
+                inputs.labelled(depth, "right:", &scan.right);
             }
-            Scan::SetOperation(so) => {
-                write_line!(
-                    out,
-                    depth,
+            Scan::SetOperation(scan) => {
+                write!(
+                    d,
                     "SetOperationScan({}) [{}]",
-                    so.op_type.label(),
-                    Columns(&so.column_list)
-                )?;
-                let match_mode = match so.column_match_mode {
+                    scan.op_type.label(),
+                    columns(&scan.column_list)
+                );
+                let match_mode = match scan.column_match_mode {
                     SetOperationColumnMatchMode::ByPosition => None,
                     SetOperationColumnMatchMode::Corresponding => Some("CORRESPONDING"),
                     SetOperationColumnMatchMode::CorrespondingBy => Some("CORRESPONDING_BY"),
                 };
-                if let Some(mode) = match_mode {
-                    write_line!(out, depth + 1, "column_match_mode: {mode}")?;
-                }
-                let propagation_mode = match so.column_propagation_mode {
+                let propagation_mode = match scan.column_propagation_mode {
                     SetOperationColumnPropagationMode::Strict => None,
                     SetOperationColumnPropagationMode::Inner => Some("INNER"),
                     SetOperationColumnPropagationMode::Left => Some("LEFT"),
                     SetOperationColumnPropagationMode::Full => Some("FULL"),
                 };
-                if let Some(mode) = propagation_mode {
-                    write_line!(out, depth + 1, "column_propagation_mode: {mode}")?;
-                }
-                for item in so.input_item_list.iter().rev() {
-                    stack.push(DumpItem::Scan(&item.scan, depth + 2));
-                    stack.push(DumpItem::LabelledColumns(
-                        "input",
-                        &item.output_column_list,
-                        depth + 1,
-                    ));
+                d.optional("column_match_mode", match_mode);
+                d.optional("column_propagation_mode", propagation_mode);
+                for item in &scan.input_item_list {
+                    item.dump_later("input", depth, inputs);
                 }
             }
-            Scan::Recursive(r) => {
-                write_line!(
-                    out,
-                    depth,
+            Scan::Recursive(scan) => {
+                write!(
+                    d,
                     "RecursiveScan({}) [{}]",
-                    r.op_type.label(),
-                    Columns(&r.column_list)
-                )?;
-                stack.push(DumpItem::Scan(&r.recursive_term.scan, depth + 2));
-                stack.push(DumpItem::LabelledColumns(
-                    "recursive_term",
-                    &r.recursive_term.output_column_list,
-                    depth + 1,
-                ));
-                stack.push(DumpItem::Scan(&r.non_recursive_term.scan, depth + 2));
-                stack.push(DumpItem::LabelledColumns(
-                    "non_recursive_term",
-                    &r.non_recursive_term.output_column_list,
-                    depth + 1,
-                ));
+                    scan.op_type.label(),
+                    columns(&scan.column_list)
+                );
+                let recursive_term = &scan.recursive_term;
+                scan.non_recursive_term
+                    .dump_later("non_recursive_term", depth, inputs);
+                recursive_term.dump_later("recursive_term", depth, inputs);
             }
-            Scan::RecursiveRef(r) => {
-                write_line!(
-                    out,
-                    depth,
-                    "RecursiveRefScan [{}]{}",
-                    Columns(&r.column_list),
-                    Source(r.node_source)
-                )?;
+            Scan::RecursiveRef(scan) => write!(
+                d,
+                "RecursiveRefScan [{}]{}",
+                columns(&scan.column_list),
+                node_source(scan.node_source)
+            ),
+            Scan::With(scan) => {
+                let recursive = text_if(scan.recursive, "(recursive)");
+                write!(d, "WithScan{recursive} [{}]", columns(&scan.column_list));
+                for entry in &scan.entries {
+                    let label = format!("with_entry: {}", entry.name);
+                    inputs.labelled(depth, label, &entry.subquery);
+                }
+                inputs.labelled(depth, "query:", &scan.query);
             }
-            Scan::With(w) => {
-                indent(out, depth)?;
-                if w.recursive {
-                    writeln!(out, "WithScan(recursive) [{}]", Columns(&w.column_list))?;
-                } else {
-                    writeln!(out, "WithScan [{}]", Columns(&w.column_list))?;
+            Scan::WithRef(scan) => write!(
+                d,
+                "WithRefScan({}) [{}]{}",
+                scan.with_query_name,
+                columns(&scan.column_list),
+                node_source(scan.node_source)
+            ),
+            Scan::GraphRef(scan) => write!(d, "GraphRefScan [{}]", columns(&scan.column_list)),
+            Scan::GraphPattern(scan) => {
+                let optional = text_if(scan.optional, "(optional)");
+                write!(
+                    d,
+                    "GraphPatternScan{optional} [{}]",
+                    columns(&scan.column_list)
+                );
+                d.exprs("filter", &scan.filter_expr);
+                for path in &scan.input_scan_list {
+                    inputs.scan(depth, path);
                 }
-                stack.push(DumpItem::Scan(&w.query, depth + 2));
-                stack.push(DumpItem::Line("query:", depth + 1));
-                for entry in w.entries.iter().rev() {
-                    stack.push(DumpItem::Scan(&entry.subquery, depth + 2));
-                    stack.push(DumpItem::WithEntry(&entry.name, depth + 1));
-                }
-            }
-            Scan::WithRef(w) => {
-                write_line!(
-                    out,
-                    depth,
-                    "WithRefScan({}) [{}]{}",
-                    w.with_query_name,
-                    Columns(&w.column_list),
-                    Source(w.node_source)
-                )?;
-            }
-            Scan::GraphRef(r) => {
-                write_line!(out, depth, "GraphRefScan [{}]", Columns(&r.column_list))?;
-            }
-            Scan::GraphPattern(pattern) => {
-                indent(out, depth)?;
-                write!(out, "GraphPatternScan")?;
-                if pattern.optional {
-                    out.write_str("(optional)")?;
-                }
-                writeln!(out, " [{}]", Columns(&pattern.column_list))?;
-                if let Some(filter) = &pattern.filter_expr {
-                    nested_line(out, depth + 1, "filter", filter)?;
-                }
-                if let Some(input) = &pattern.input_scan {
-                    stack.push(DumpItem::Scan(input, depth + 2));
-                    stack.push(DumpItem::Line("input:", depth + 1));
-                }
-                for path in pattern.input_scan_list.iter().rev() {
-                    stack.push(DumpItem::Scan(path, depth + 1));
+                if let Some(input) = &scan.input_scan {
+                    inputs.labelled(depth, "input:", input);
                 }
             }
-            Scan::GraphNode(node) => {
-                write_line!(out, depth, "GraphNodeScan [{}]", Columns(&node.column_list))?;
-                dump_graph_element_fields(
-                    out,
-                    depth,
-                    node.filter_expr.as_ref(),
-                    &node.label_expr,
-                    node.target_element_table_list
-                        .iter()
-                        .map(|table| table.element().full_name()),
-                )?;
+            Scan::GraphNode(scan) => {
+                write!(d, "GraphNodeScan [{}]", columns(&scan.column_list));
+                let tables = &scan.target_element_table_list;
+                let table_names = tables.iter().map(|table| table.element().full_name());
+                d.graph_element(&scan.label_expr, table_names.collect(), &scan.filter_expr);
             }
-            Scan::GraphEdge(edge) => {
-                write_line!(
-                    out,
-                    depth,
+            Scan::GraphEdge(scan) => {
+                write!(
+                    d,
                     "GraphEdgeScan({:?}) [{}]",
-                    edge.orientation,
-                    Columns(&edge.column_list)
-                )?;
-                dump_graph_element_fields(
-                    out,
-                    depth,
-                    edge.filter_expr.as_ref(),
-                    &edge.label_expr,
-                    edge.target_element_table_list
-                        .iter()
-                        .map(|table| table.element().full_name()),
-                )?;
-                if let Some(cost) = &edge.cost_expr {
-                    nested_line(out, depth + 1, "cost", cost)?;
-                }
-                dump_hint_lines(out, depth + 1, "lhs_hints", &edge.lhs_hint_list)?;
-                dump_hint_lines(out, depth + 1, "rhs_hints", &edge.rhs_hint_list)?;
+                    scan.orientation,
+                    columns(&scan.column_list)
+                );
+                let tables = &scan.target_element_table_list;
+                let table_names = tables.iter().map(|table| table.element().full_name());
+                d.graph_element(&scan.label_expr, table_names.collect(), &scan.filter_expr);
+                d.exprs("cost", &scan.cost_expr);
+                d.hints("lhs_hints", &scan.lhs_hint_list);
+                d.hints("rhs_hints", &scan.rhs_hint_list);
             }
-            Scan::GraphPath(path) => {
-                write_line!(out, depth, "GraphPathScan [{}]", Columns(&path.column_list))?;
-                indent(out, depth + 1)?;
-                writeln!(out, "head: {}, tail: {}", Col(&path.head), Col(&path.tail))?;
-                if let Some(column) = &path.path {
-                    write_line!(out, depth + 1, "path: {}", Col(column))?;
-                }
-                if let Some(filter) = &path.filter_expr {
-                    nested_line(out, depth + 1, "filter", filter)?;
-                }
-                if let Some(mode) = path.path_mode {
-                    write_line!(
-                        out,
-                        depth + 1,
-                        "path_mode: {}",
-                        match mode {
-                            GraphPathMode::Walk => "WALK",
-                            GraphPathMode::Trail => "TRAIL",
-                            GraphPathMode::Simple => "SIMPLE",
-                            GraphPathMode::Acyclic => "ACYCLIC",
-                        }
-                    )?;
-                }
-                if let Some(search) = &path.search_prefix {
-                    indent(out, depth + 1)?;
-                    write!(out, "search: {:?}", search.prefix_type)?;
+            Scan::GraphPath(scan) => {
+                write!(d, "GraphPathScan [{}]", columns(&scan.column_list));
+                line!(
+                    d,
+                    "head: {}, tail: {}",
+                    column(&scan.head),
+                    column(&scan.tail)
+                );
+                d.optional("path", scan.path.as_ref().map(column));
+                d.exprs("filter", &scan.filter_expr);
+                let path_mode = scan.path_mode.map(|mode| match mode {
+                    GraphPathMode::Walk => "WALK",
+                    GraphPathMode::Trail => "TRAIL",
+                    GraphPathMode::Simple => "SIMPLE",
+                    GraphPathMode::Acyclic => "ACYCLIC",
+                });
+                d.optional("path_mode", path_mode);
+                if let Some(search) = &scan.search_prefix {
+                    line!(d, "search: {:?}", search.prefix_type);
                     if let Some(count) = &search.path_count {
-                        out.write_char(' ')?;
-                        count.dump(out, depth + 1)?;
+                        write!(d, " ");
+                        count.dump(d);
                     }
-                    out.write_char('\n')?;
                 }
-                dump_hint_lines(out, depth + 1, "path_hints", &path.path_hint_list)?;
-                for child in path.input_scan_list.iter().rev() {
-                    stack.push(DumpItem::Scan(child, depth + 1));
-                }
-            }
-            Scan::GraphLinear(linear) => {
-                indent(out, depth)?;
-                writeln!(out, "GraphLinearScan [{}]", Columns(&linear.column_list))?;
-                for child in linear.scan_list.iter().rev() {
-                    stack.push(DumpItem::Scan(child, depth + 1));
+                d.hints("path_hints", &scan.path_hint_list);
+                for input in &scan.input_scan_list {
+                    inputs.scan(depth, input);
                 }
             }
-            Scan::GraphTable(table) => {
-                write_line!(
-                    out,
-                    depth,
+            Scan::GraphLinear(scan) => {
+                write!(d, "GraphLinearScan [{}]", columns(&scan.column_list));
+                for input in &scan.scan_list {
+                    inputs.scan(depth, input);
+                }
+            }
+            Scan::GraphTable(scan) => {
+                write!(
+                    d,
                     "GraphTableScan({}) [{}]",
-                    table.property_graph.full_name(),
-                    Columns(&table.column_list)
-                )?;
-                for cc in &table.shape_expr_list {
-                    computed_column_line(out, depth + 1, Some("shape"), cc)?;
-                }
-                stack.push(DumpItem::Scan(&table.input_scan, depth + 1));
+                    scan.property_graph.full_name(),
+                    columns(&scan.column_list)
+                );
+                d.computed_columns("shape: ", &scan.shape_expr_list);
+                inputs.scan(depth, &scan.input_scan);
             }
-            Scan::GraphCall(call) => {
-                indent(out, depth)?;
-                write!(out, "GraphCallScan")?;
-                if call.optional {
-                    out.write_str("(optional)")?;
+            Scan::GraphCall(scan) => {
+                let optional = text_if(scan.optional, "(optional)");
+                write!(
+                    d,
+                    "GraphCallScan{optional} [{}]",
+                    columns(&scan.column_list)
+                );
+                if !scan.parameter_list.is_empty() {
+                    line!(d, "parameters: [{}]", keys(&scan.parameter_list));
                 }
-                writeln!(out, " [{}]", Columns(&call.column_list))?;
-                if !call.parameter_list.is_empty() {
-                    indent(out, depth + 1)?;
-                    out.write_str("parameters: [")?;
-                    write!(out, "{}", Keys(&call.parameter_list))?;
-                    out.write_str("]\n")?;
-                }
-                stack.push(DumpItem::Scan(&call.input_scan, depth + 2));
-                stack.push(DumpItem::Line("input:", depth + 1));
-                stack.push(DumpItem::Scan(&call.subquery, depth + 2));
-                stack.push(DumpItem::Line("subquery:", depth + 1));
+                inputs.labelled(depth, "subquery:", &scan.subquery);
+                inputs.labelled(depth, "input:", &scan.input_scan);
             }
         }
-        dump_hint_lines(out, depth + 1, "hints", self.hint_list())
     }
 }
 
-fn dump_match_pattern(
-    out: &mut dyn fmt::Write,
-    pattern: &MatchRecognizePatternExpr,
-) -> fmt::Result {
-    match pattern {
-        MatchRecognizePatternExpr::Empty => out.write_str("()"),
-        MatchRecognizePatternExpr::Anchor(MatchRecognizePatternAnchor::Start) => {
-            out.write_char('^')
+impl TvfScan {
+    fn dump_fields<'a>(&'a self, d: &mut Dumper, inputs: &mut Pending<'a>) {
+        match &self.tvf {
+            TableValuedFunctionIdentity::Builtin(tvf) => write!(d, "TvfScan({}", tvf.name()),
+            TableValuedFunctionIdentity::GraphExpand(_) => write!(d, "TvfScan(GRAPH_EXPAND"),
+            TableValuedFunctionIdentity::Catalog(tvf) => {
+                write!(d, "TvfScan({}", tvf.name_path().join("."));
+            }
         }
-        MatchRecognizePatternExpr::Anchor(MatchRecognizePatternAnchor::End) => out.write_char('$'),
-        MatchRecognizePatternExpr::VariableRef(name) => out.write_str(name),
-        MatchRecognizePatternExpr::Operation {
-            op_type,
-            operand_list,
-        } => {
-            let separator = match op_type {
-                MatchRecognizePatternOperationType::Concat => " ",
-                MatchRecognizePatternOperationType::Alternate => " | ",
+        if let Some(alias) = &self.alias {
+            write!(d, " AS {alias}");
+        }
+        write!(
+            d,
+            ") [{}] column_index_list={:?}{}",
+            columns(&self.column_list),
+            self.column_index_list,
+            node_source(self.node_source),
+        );
+        if let Some(bounds) = self.history_bounds {
+            write!(
+                d,
+                " history_input={} history_bounds={}",
+                bounds.input.label(),
+                bounds.evaluation.label()
+            );
+        }
+        for argument in &self.argument_list {
+            match argument {
+                TvfArgument::Omitted => line!(d, "argument: omitted"),
+                TvfArgument::Expr(expr) => d.expr("argument", expr),
+                TvfArgument::Relation(relation) => {
+                    let passed = columns(&relation.argument_column_list);
+                    line!(d, "argument: relation [{passed}]");
+                }
+                TvfArgument::Model(model) => line!(d, "argument: model {}", model.full_name()),
+                TvfArgument::Connection(connection) => {
+                    line!(d, "argument: connection {}", connection.full_name());
+                }
+                TvfArgument::Descriptor(descriptor) => line!(
+                    d,
+                    "argument: descriptor({}) [{}]",
+                    descriptor.descriptor_column_name_list.join(", "),
+                    columns(&descriptor.descriptor_column_list)
+                ),
+            }
+        }
+        // The scans of the relation arguments follow all arguments, last first.
+        for relation in (self.argument_list.iter().rev()).filter_map(TvfArgument::as_relation) {
+            inputs.scan(d.depth + 1, &relation.scan);
+        }
+    }
+}
+
+impl SetOperationItem {
+    fn dump_later<'a>(&'a self, label: &str, depth: usize, inputs: &mut Pending<'a>) {
+        let label = format!("{label}: [{}]", columns(&self.output_column_list));
+        inputs.labelled(depth, label, &self.scan);
+    }
+}
+
+impl AggregateBase {
+    fn dump(&self, d: &mut Dumper) {
+        write!(d, " [{}]", columns(&self.column_list));
+        d.computed_columns("group_by: ", &self.group_by_list);
+        d.computed_columns("aggregate: ", &self.aggregate_list);
+        for set in &self.grouping_set_list {
+            let (keyword, items) = match set {
+                GroupingSet::Set(columns) => {
+                    line!(d, "grouping sets: SET (");
+                    d.grouping_columns(columns);
+                    write!(d, ")");
+                    continue;
+                }
+                GroupingSet::Rollup(items) => ("ROLLUP", items),
+                GroupingSet::Cube(items) => ("CUBE", items),
             };
-            out.write_char('(')?;
-            separated(out, operand_list, separator, dump_match_pattern)?;
-            out.write_char(')')
+            line!(d, "grouping sets: {keyword} (");
+            d.separated(items, ", ", |d, item| {
+                write!(d, "(");
+                d.grouping_columns(&item.column_list);
+                write!(d, ")");
+            });
+            write!(d, ")");
         }
-        MatchRecognizePatternExpr::Quantification {
-            operand,
-            lower_bound,
-            upper_bound,
-            is_reluctant,
-        } => {
-            dump_match_pattern(out, operand)?;
-            out.write_char('{')?;
-            lower_bound.dump(out, 0)?;
-            if let Some(upper_bound) = upper_bound {
-                out.write_str(", ")?;
-                upper_bound.dump(out, 0)?;
-            } else {
-                out.write_char(',')?;
-            }
-            out.write_char('}')?;
-            if *is_reluctant {
-                out.write_char('?')?;
-            }
-            Ok(())
+        for call in &self.grouping_call_list {
+            line!(
+                d,
+                "grouping_call: {} := GROUPING({})",
+                definition(&call.output_column),
+                column(&call.group_by_column),
+            );
         }
     }
 }
 
-fn order_by_items_inline(
-    out: &mut dyn fmt::Write,
-    items: &[OrderByItem],
-    with_collation: bool,
-) -> fmt::Result {
-    separated(out, items, ", ", |out, item| {
-        write!(out, "{}", Key(&item.column_ref))?;
-        out.write_str(if item.is_descending { " DESC" } else { " ASC" })?;
-        out.write_str(null_order(item.null_order))?;
-        if with_collation && item.collation.is_specified() {
-            write!(out, " COLLATE {}", DumpCollation(&item.collation))?;
-        }
-        Ok(())
-    })
+impl WindowPartitioning {
+    fn dump(&self, d: &mut Dumper) {
+        write!(d, "{}", keys(&self.partition_by_list));
+        d.inline_hints(&self.hint_list);
+    }
 }
 
-fn dump_graph_element_fields(
-    out: &mut dyn fmt::Write,
-    depth: usize,
-    filter: Option<&Expr>,
-    label: &GraphLabelExpr,
-    tables: impl Iterator<Item = String>,
-) -> fmt::Result {
-    indent(out, depth + 1)?;
-    out.write_str("label: ")?;
-    dump_graph_label(out, label)?;
-    out.write_char('\n')?;
-    let tables: Vec<String> = tables.collect();
-    if !tables.is_empty() {
-        write_line!(out, depth + 1, "targets: [{}]", tables.join(", "))?;
+impl WindowOrdering {
+    fn dump(&self, d: &mut Dumper, with_collation: bool) {
+        d.separated(&self.order_by_item_list, ", ", |d, item| {
+            let null_order = null_order(item.null_order);
+            write!(
+                d,
+                "{}{}{null_order}",
+                key(&item.column_ref),
+                direction(item)
+            );
+            if with_collation {
+                write!(d, "{}", collate_clause(&item.collation));
+            }
+        });
+        d.inline_hints(&self.hint_list);
     }
-    if let Some(filter) = filter {
-        nested_line(out, depth + 1, "filter", filter)?;
+}
+
+fn direction(item: &OrderByItem) -> &'static str {
+    if item.is_descending { " DESC" } else { " ASC" }
+}
+
+impl MatchRecognizePatternExpr {
+    fn dump(&self, d: &mut Dumper) {
+        match self {
+            MatchRecognizePatternExpr::Empty => write!(d, "()"),
+            MatchRecognizePatternExpr::Anchor(MatchRecognizePatternAnchor::Start) => write!(d, "^"),
+            MatchRecognizePatternExpr::Anchor(MatchRecognizePatternAnchor::End) => write!(d, "$"),
+            MatchRecognizePatternExpr::VariableRef(name) => write!(d, "{name}"),
+            MatchRecognizePatternExpr::Operation {
+                op_type,
+                operand_list,
+            } => {
+                let separator = match op_type {
+                    MatchRecognizePatternOperationType::Concat => " ",
+                    MatchRecognizePatternOperationType::Alternate => " | ",
+                };
+                write!(d, "(");
+                d.separated(operand_list, separator, |d, operand| operand.dump(d));
+                write!(d, ")");
+            }
+            MatchRecognizePatternExpr::Quantification {
+                operand,
+                lower_bound,
+                upper_bound,
+                is_reluctant,
+            } => {
+                operand.dump(d);
+                write!(d, "{{");
+                lower_bound.dump(d);
+                write!(d, ",");
+                if let Some(upper_bound) = upper_bound {
+                    write!(d, " ");
+                    upper_bound.dump(d);
+                }
+                write!(d, "}}{}", text_if(*is_reluctant, "?"));
+            }
+        }
     }
-    Ok(())
+}
+
+impl GraphLabelExpr {
+    fn dump(&self, d: &mut Dumper) {
+        match self {
+            GraphLabelExpr::Wildcard { .. } => write!(d, "%"),
+            GraphLabelExpr::Label(label) => match (&label.label, &label.label_name) {
+                (Some(label), _) => write!(d, "{}", label.name()),
+                (None, Some(name)) => name.dump(d),
+                (None, None) => write!(d, "<unset>"),
+            },
+            GraphLabelExpr::Nary {
+                op, operand_list, ..
+            } => {
+                let separator = match op {
+                    GraphLabelLogicalOp::Not => {
+                        write!(d, "!");
+                        return operand_list
+                            .iter()
+                            .take(1)
+                            .for_each(|operand| operand.dump(d));
+                    }
+                    GraphLabelLogicalOp::And => " & ",
+                    GraphLabelLogicalOp::Or => " | ",
+                };
+                write!(d, "(");
+                d.separated(operand_list, separator, |d, operand| operand.dump(d));
+                write!(d, ")");
+            }
+        }
+    }
+}
+
+impl Dumper<'_> {
+    fn grouping_columns(&mut self, columns: &[Expr]) {
+        self.separated(columns, ", ", |d, expr| match expr {
+            Expr::ColumnRef {
+                column: grouped,
+                is_correlated: false,
+            } => write!(d, "{}", column(grouped)),
+            other => other.dump(d),
+        });
+    }
+
+    fn graph_element(
+        &mut self,
+        label: &GraphLabelExpr,
+        table_names: Vec<String>,
+        filter: &Option<Expr>,
+    ) {
+        line!(self, "label: ");
+        label.dump(self);
+        if !table_names.is_empty() {
+            line!(self, "targets: [{}]", table_names.join(", "));
+        }
+        self.exprs("filter", filter);
+    }
 }
