@@ -92,6 +92,46 @@ SELECT SAFE.COUNT(DISTINCT CAST(NULL AS JSON)) FROM UNNEST([1, 2]) AS u
 SELECT SAFE.COUNT(DISTINCT CAST(NULL AS ARRAY<JSON>)) FROM UNNEST([1, 2]) AS u
   Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY containing JSON at [1:8]
 
+# A percentile without OVER is an aggregate call BigQuery does not support
+SELECT PERCENTILE_CONT(x, 0.5) FROM UNNEST([1]) AS x
+  percentile_cont aggregate function is not supported.
+SELECT x FROM UNNEST([1]) AS x GROUP BY x HAVING PERCENTILE_DISC(x, 0.5) > 1
+  percentile_disc aggregate function is not supported.
+SELECT PERCENTILE_CONT(x) FROM UNNEST([1]) AS x
+  No matching signature for aggregate function PERCENTILE_CONT
+    Argument types: INT64
+    Signature: PERCENTILE_CONT(FLOAT64, FLOAT64)
+      Signature requires at least 2 arguments, found 1 argument
+    Signature: PERCENTILE_CONT(NUMERIC, NUMERIC)
+      Signature requires at least 2 arguments, found 1 argument
+    Signature: PERCENTILE_CONT(BIGNUMERIC, BIGNUMERIC)
+      Signature requires at least 2 arguments, found 1 argument at [1:8]
+SELECT PERCENTILE_CONT(DISTINCT x, 0) FROM UNNEST([1, 2]) AS x
+  Aggregate function PERCENTILE_CONT does not support DISTINCT in arguments at [1:8]
+SELECT PERCENTILE_DISC(DISTINCT x, 0) FROM UNNEST([1, 2]) AS x
+  Aggregate function PERCENTILE_DISC does not support DISTINCT in arguments at [1:8]
+SELECT PERCENTILE_CONT(x, 0.5 ORDER BY x) FROM UNNEST([1]) AS x
+  Aggregate function PERCENTILE_CONT does not support ORDER BY in arguments at [1:31]
+SELECT PERCENTILE_CONT(x, x) FROM UNNEST([1.0]) AS x
+  Argument 2 to PERCENTILE_CONT must be a literal or query parameter at [1:27]
+SELECT PERCENTILE_DISC(x, 2.0) FROM UNNEST([1.0]) AS x
+  Argument 2 to PERCENTILE_DISC must be between 0 and 1 at [1:27]
+SELECT PERCENTILE_CONT(x, 0.5 HAVING MAX x) FROM UNNEST([1]) AS x
+  Unsupported having modifier in the aggregate function percentile_cont.
+SELECT PERCENTILE_CONT(x, 0.5 IGNORE NULLS HAVING MAX x) FROM UNNEST([1]) AS x
+  Function percentile_cont does not support IGNORE NULLS or RESPECT NULLS.
+SELECT PERCENTILE_CONT(x, 0.5), PERCENTILE_DISC(x, 0.5 RESPECT NULLS) FROM UNNEST([1]) AS x
+  Function percentile_disc does not support IGNORE NULLS or RESPECT NULLS.
+SELECT SAFE.PERCENTILE_CONT(x, 0.5 IGNORE NULLS) FROM UNNEST([1.0]) AS x
+  SAFE is unsupported with aggregate function percentile_cont
+SELECT 1 FROM UNNEST([1]) AS x WHERE PERCENTILE_CONT(x, 0.5) > 1
+  Aggregate function PERCENTILE_CONT not allowed in WHERE clause at [1:38]
+CREATE VIEW sq_scratch.zz AS SELECT PERCENTILE_CONT(x, 0.5) AS p FROM UNNEST([1.0]) AS x
+# a column nobody reads is not checked
+SELECT a FROM (SELECT PERCENTILE_CONT(x, 0.5) AS b, 1 AS a FROM UNNEST([1.0]) AS x)
+  percentile_cont aggregate function is not supported.
+  BigQuery: accepted
+
 # A nested aggregate is reported at the inner call
 SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(SUM(x)) = 1
   Aggregate function SUM not allowed in WHERE clause at [1:42]

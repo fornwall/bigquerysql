@@ -35,7 +35,6 @@ pub(crate) enum Dispatch {
     Aggregate,
     Operator,
     AnalyticOnly,
-    AggregateOverOnly,
 }
 
 /// How a script's dry run treats a call in an expression it evaluates.
@@ -205,7 +204,7 @@ impl BuiltinFunction {
     pub const fn kind(self) -> FunctionKind {
         match self.dispatch() {
             Dispatch::Scalar | Dispatch::Operator => FunctionKind::Scalar,
-            Dispatch::Aggregate | Dispatch::AggregateOverOnly => FunctionKind::Aggregate,
+            Dispatch::Aggregate => FunctionKind::Aggregate,
             Dispatch::AnalyticOnly => FunctionKind::Analytic,
         }
     }
@@ -1723,7 +1722,7 @@ builtin_functions! {
         window: Some(ORDERED_WINDOW),
         signatures: &[sig!([] -> Float64)],
     },
-    PercentileCont => "percentile_cont" = AggregateOverOnly {
+    PercentileCont => "percentile_cont" = Aggregate {
         window: Some(WindowSupport { null_handling: true, ..UNORDERED_WINDOW }),
         distinct: false,
         signatures: &[
@@ -1738,7 +1737,7 @@ builtin_functions! {
             ] -> BigNumeric, AllArgumentsNumericOrBigNumeric),
         ],
     },
-    PercentileDisc => "percentile_disc" = AggregateOverOnly {
+    PercentileDisc => "percentile_disc" = Aggregate {
         window: Some(WindowSupport { null_handling: true, ..UNORDERED_WINDOW }),
         distinct: false,
         collation: Operates,

@@ -299,10 +299,7 @@ impl ResolvedCall {
 pub(super) fn match_analytic_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     debug_assert!(
         call.function.is_aggregate_call()
-            || matches!(
-                call.function.dispatch(),
-                builtins::Dispatch::AnalyticOnly | builtins::Dispatch::AggregateOverOnly
-            ),
+            || matches!(call.function.dispatch(), builtins::Dispatch::AnalyticOnly),
         "`{}` cannot be called with an OVER clause",
         call.function.name()
     );

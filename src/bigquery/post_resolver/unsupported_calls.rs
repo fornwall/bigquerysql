@@ -102,6 +102,8 @@ pub(super) fn unsupported_aggregate_form(call: &r::AggregateCall) -> Option<Stri
         Function::Builtin(
             builtin @ (BuiltinFunction::ElementwiseAvg
             | BuiltinFunction::ElementwiseSum
+            | BuiltinFunction::PercentileCont
+            | BuiltinFunction::PercentileDisc
             | BuiltinFunction::StNearestNeighbors),
         ) => Some(format!(
             "{} aggregate function is not supported.",

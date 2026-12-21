@@ -61,6 +61,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         args,
         distinct,
         having_modifier,
+        null_handling,
         order_by_item_list,
         ..
     } = call;
@@ -84,6 +85,16 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     }
     if let Some(message) = unsupported_null_order(order_by_item_list, "aggregate functions") {
         return reject(message);
+    }
+    if *null_handling != r::NullHandlingModifier::DefaultNullHandling
+        && let Function::Builtin(
+            percentile @ (BuiltinFunction::PercentileCont | BuiltinFunction::PercentileDisc),
+        ) = function
+    {
+        return reject(format!(
+            "Function {} does not support IGNORE NULLS or RESPECT NULLS.",
+            percentile.name()
+        ));
     }
     if having_modifier.is_some()
         && !matches!(function, Function::Builtin(BuiltinFunction::AnyValue))

@@ -224,7 +224,7 @@ impl CallTarget {
         }
         match function.dispatch() {
             Dispatch::Aggregate => Ok(CallTarget::Aggregate(function)),
-            Dispatch::AggregateOverOnly | Dispatch::Operator => Err(not_ported()),
+            Dispatch::Operator => Err(not_ported()),
             Dispatch::Scalar | Dispatch::AnalyticOnly => {
                 reject_scalar_call_modifiers(function, call)?;
                 Ok(CallTarget::Scalar(function))

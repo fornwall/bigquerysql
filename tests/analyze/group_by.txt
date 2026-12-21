@@ -255,11 +255,6 @@ SELECT ROW_NUMBER(DISTINCT) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
   DISTINCT function call with no arguments not possible at [1:8]
 SELECT PERCENTILE_CONT(x, 0) OVER () FROM UNNEST([1, 2]) AS x
 SELECT SUM(DISTINCT x) OVER () FROM UNNEST([1, 2]) AS x
-# the aggregate spelling is not in the catalog
-SELECT PERCENTILE_CONT(DISTINCT x, 0) FROM UNNEST([1, 2]) AS x
-  unsupported: function call `PERCENTILE_CONT` (builtin signature resolution not ported)
-SELECT PERCENTILE_DISC(DISTINCT x, 0) FROM UNNEST([1, 2]) AS x
-  unsupported: function call `PERCENTILE_DISC` (builtin signature resolution not ported)
 
 # Any value takes a composite argument
 SELECT ANY_VALUE(arr) FROM nested
