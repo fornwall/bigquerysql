@@ -197,18 +197,9 @@ fn add_column(
 pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {
     match expr {
         r::Expr::Literal {
-            value:
-                r::Value::Interval {
-                    months,
-                    days,
-                    nanos,
-                },
+            value: r::Value::Interval(interval),
             ..
-        } => Some(interval::Interval {
-            months: *months,
-            days: *days,
-            nanos: *nanos,
-        }),
+        } => Some(*interval),
         r::Expr::FunctionCall {
             function: Function::Builtin(BuiltinFunction::InternalInterval),
             args,
@@ -234,11 +225,7 @@ pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {
 }
 
 fn invalid_width(ty: &Type, width: interval::Interval) -> Option<&'static str> {
-    let interval::Interval {
-        months,
-        days,
-        nanos,
-    } = width;
+    let (months, days, nanos) = (width.months(), width.days(), width.nanos());
     if *ty == Type::Date {
         if nanos > 0 || nanos % 1000 != 0 {
             return Some("Only MONTH and DAY parts are allowed in bucket width INTERVAL");

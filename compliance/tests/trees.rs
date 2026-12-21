@@ -9,6 +9,7 @@ use bigquerysql::{
         TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
     },
     dialect::ErrorExt as _,
+    encoding::interval::Interval,
     resolved::{Expr, Value, validate::validate},
     types::{
         Collation, GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType,
@@ -132,10 +133,8 @@ fn values_print_as_googlesql_prints_them() {
     let time =
         |hour: u64, minute: u64, second: u64| (hour * 3600 + minute * 60 + second) * 1_000_000_000;
     let noon = 1_577_910_896 * SECOND;
-    let interval = |months, days, nanos| Value::Interval {
-        months,
-        days,
-        nanos,
+    let interval = |months, days, nanos| {
+        Value::Interval(Interval::new(months, days, nanos).expect("the parts are in range"))
     };
     for (value, ty, text) in [
         (Value::Date(18_262), Type::Date, "2020-01-01"),

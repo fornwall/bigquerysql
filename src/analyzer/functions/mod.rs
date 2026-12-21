@@ -698,11 +698,7 @@ mod tests {
             Ok(r::Expr::FunctionCall { mut args, .. }) => args.swap_remove(0),
             other => panic!("not a call: {other:?}"),
         };
-        let interval = r::Value::Interval {
-            months: 0,
-            days: 1,
-            nanos: 0,
-        };
+        let interval = r::Value::Interval(crate::encoding::interval::Interval::new(0, 1, 0).unwrap());
         let midnight = r::Value::Datetime {
             days: 18262,
             nanos: 0,

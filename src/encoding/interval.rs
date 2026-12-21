@@ -9,16 +9,81 @@ use super::temporal::push_fraction;
 use super::{split_sign, take_char, take_digits};
 use crate::ascii::is_space_char;
 use crate::types::DateTimestampPart;
+use std::fmt;
 
-/// An `INTERVAL` value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// An `INTERVAL` value, whose parts are always in range.
+///
+/// It displays as BigQuery's canonical text, `Y-M D H:M:S[.F]`. The month and time parts carry
+/// their own sign, and the fraction has 3, 6 or 9 digits, as many as its nonzero digits need.
+///
+/// ```
+/// use bigquerysql::encoding::interval::Interval;
+///
+/// let interval = Interval::new(-14, 3, 4_500_000_000)?;
+/// assert_eq!(interval.to_string(), "-1-2 3 0:0:4.500");
+/// # Ok::<(), String>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Interval {
-    /// The year and month part, in months, within `±`[`MAX_MONTHS`].
-    pub months: i64,
-    /// The day part, within `±`[`MAX_DAYS`].
-    pub days: i64,
-    /// The time part, in nanoseconds, within `±`[`MAX_NANOS`].
-    pub nanos: i128,
+    months: i64,
+    days: i64,
+    nanos: i128,
+}
+
+impl Interval {
+    /// Creates an interval of `months`, `days` and `nanos` nanoseconds.
+    ///
+    /// # Errors
+    ///
+    /// BigQuery's message about the first part beyond 10,000 years.
+    pub fn new(months: i64, days: i64, nanos: i128) -> Result<Self, String> {
+        check_range(months, MAX_MONTHS, "months")?;
+        check_range(days, MAX_DAYS, "days")?;
+        check_range(nanos, MAX_NANOS, "nanoseconds")?;
+        Ok(Self {
+            months,
+            days,
+            nanos,
+        })
+    }
+
+    /// The year and month part, in months.
+    pub const fn months(self) -> i64 {
+        self.months
+    }
+
+    /// The day part.
+    pub const fn days(self) -> i64 {
+        self.days
+    }
+
+    /// The time part, in nanoseconds.
+    pub const fn nanos(self) -> i128 {
+        self.nanos
+    }
+}
+
+impl fmt::Display for Interval {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sign = |is_negative| if is_negative { "-" } else { "" };
+        let total_months = self.months.unsigned_abs();
+        let total_nanos = self.nanos.unsigned_abs();
+        let seconds = total_nanos / 1_000_000_000;
+        let mut fraction = String::new();
+        push_fraction(&mut fraction, (total_nanos % 1_000_000_000) as u64, 9);
+        write!(
+            f,
+            "{}{}-{} {} {}{}:{}:{}{fraction}",
+            sign(self.months < 0),
+            total_months / 12,
+            total_months % 12,
+            self.days,
+            sign(self.nanos < 0),
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60,
+        )
+    }
 }
 
 /// Months in a year.
@@ -40,46 +105,29 @@ pub const NANOS_IN_HOUR: i128 = 60 * NANOS_IN_MINUTE;
 
 const MAX_YEARS: i64 = 10000;
 /// The largest magnitude of the month part: 10,000 years.
-pub const MAX_MONTHS: i64 = 12 * MAX_YEARS;
+const MAX_MONTHS: i64 = 12 * MAX_YEARS;
 /// The largest magnitude of the day part: 10,000 years of 366 days.
-pub const MAX_DAYS: i64 = 366 * MAX_YEARS;
+const MAX_DAYS: i64 = 366 * MAX_YEARS;
 /// The largest magnitude of the time part in microseconds: [`MAX_DAYS`] days.
-pub(crate) const MAX_MICROS: i64 = 86_400 * MICROS_IN_SECOND * MAX_DAYS;
+const MAX_MICROS: i64 = 86_400 * MICROS_IN_SECOND * MAX_DAYS;
 /// The largest magnitude of the time part in nanoseconds: [`MAX_DAYS`] days.
-pub const MAX_NANOS: i128 = 1000 * MAX_MICROS as i128;
+const MAX_NANOS: i128 = 1000 * MAX_MICROS as i128;
 
 fn parsing_error(input: &str) -> String {
     format!("Invalid INTERVAL value '{input}'")
 }
 
-/// Checks that the interval part `field` lies within `min..=max`.
-///
-/// # Errors
-///
-/// BigQuery's out-of-range message naming `field` and the bounds.
-pub fn validate<T: PartialOrd + std::fmt::Display>(
-    value: T,
-    min: T,
-    max: T,
-    field: &str,
-) -> Result<(), String> {
-    if value <= max && value >= min {
+fn check_range<T>(value: T, max: T, field: &str) -> Result<(), String>
+where
+    T: Copy + PartialOrd + std::ops::Neg<Output = T> + fmt::Display,
+{
+    if value <= max && value >= -max {
         return Ok(());
     }
     Err(format!(
-        "Interval field {field} '{value}' is out of range {min} to {max}"
+        "Interval field {field} '{value}' is out of range {} to {max}",
+        -max
     ))
-}
-
-fn from_months_days_nanos(months: i64, days: i64, nanos: i128) -> Result<Interval, String> {
-    validate(months, -MAX_MONTHS, MAX_MONTHS, "months")?;
-    validate(days, -MAX_DAYS, MAX_DAYS, "days")?;
-    validate(nanos, -MAX_NANOS, MAX_NANOS, "nanoseconds")?;
-    Ok(Interval {
-        months,
-        days,
-        nanos,
-    })
 }
 
 fn multiply(a: i64, b: i64) -> Result<i64, String> {
@@ -90,35 +138,6 @@ fn multiply(a: i64, b: i64) -> Result<i64, String> {
 fn add(a: i64, b: i64) -> Result<i64, String> {
     a.checked_add(b)
         .ok_or_else(|| format!("int64 overflow: {a} + {b}"))
-}
-
-/// BigQuery's canonical text of an interval, `Y-M D H:M:S[.F]`.
-///
-/// The month and time parts carry their own sign. The fraction has 3, 6 or 9
-/// digits, as many as its nonzero digits need.
-///
-/// ```
-/// use bigquerysql::encoding::interval::render;
-///
-/// assert_eq!(render(-14, 3, 4_500_000_000), "-1-2 3 0:0:4.500");
-/// ```
-pub fn render(months: i64, days: i64, nanos: i128) -> String {
-    let sign = |is_negative| if is_negative { "-" } else { "" };
-    let total_months = months.unsigned_abs();
-    let total_nanos = nanos.unsigned_abs();
-    let seconds = total_nanos / 1_000_000_000;
-    let mut out = format!(
-        "{}{}-{} {days} {}{}:{}:{}",
-        sign(months < 0),
-        total_months / 12,
-        total_months % 12,
-        sign(nanos < 0),
-        seconds / 3600,
-        seconds / 60 % 60,
-        seconds % 60,
-    );
-    push_fraction(&mut out, (total_nanos % 1_000_000_000) as u64, 9);
-    out
 }
 
 fn time_nanos(hours: i64, minutes: i64, seconds: i64) -> i128 {
@@ -149,7 +168,7 @@ pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<
     }
     if part == DateTimestampPart::Second && input.contains('.') {
         let nanos = decimal_seconds(input).ok_or_else(|| parsing_error(input))?;
-        return from_months_days_nanos(0, 0, nanos);
+        return Interval::new(0, 0, nanos);
     }
     let value = parse_base_10(input).ok_or_else(|| parsing_error(input))?;
     of_part(value, part).unwrap_or_else(|| {
@@ -177,12 +196,12 @@ fn of_part(value: i64, part: DateTimestampPart) -> Option<Result<Interval, Strin
     use DateTimestampPart::{
         Day, Hour, Microsecond, Millisecond, Minute, Month, Quarter, Second, Week, Year,
     };
-    let months = |unit| from_months_days_nanos(multiply(unit, value)?, 0, 0);
-    let days = |unit| from_months_days_nanos(0, multiply(unit, value)?, 0);
+    let months = |unit| Interval::new(multiply(unit, value)?, 0, 0);
+    let days = |unit| Interval::new(0, multiply(unit, value)?, 0);
     let micros = |unit| {
         let micros = multiply(unit, value)?;
-        validate(micros, -MAX_MICROS, MAX_MICROS, "microseconds")?;
-        from_months_days_nanos(0, 0, i128::from(micros) * 1000)
+        check_range(micros, MAX_MICROS, "microseconds")?;
+        Interval::new(0, 0, i128::from(micros) * 1000)
     };
     Some(match part {
         Year => months(MONTHS_IN_YEAR),
@@ -231,7 +250,7 @@ pub fn from_ymdhms(
     seconds: i64,
 ) -> Result<Interval, String> {
     let months = add(months, multiply(years, MONTHS_IN_YEAR)?)?;
-    from_months_days_nanos(months, days, time_nanos(hours, minutes, seconds))
+    Interval::new(months, days, time_nanos(hours, minutes, seconds))
 }
 
 /// Reads the text of a ranged interval literal, `INTERVAL 'text' from TO to`,
@@ -276,7 +295,7 @@ pub fn parse_range_from_string(
     if fields.negative_time {
         nanos = -nanos;
     }
-    from_months_days_nanos(months, days, nanos)
+    Interval::new(months, days, nanos)
 }
 
 #[derive(Default)]
@@ -338,7 +357,7 @@ fn take_signed(text: &mut &str) -> Option<i64> {
 }
 
 /// Parses `input` as `CAST(input AS INTERVAL)` does: an ISO 8601 duration
-/// starting with `P`, or the form that [`render`] produces, possibly with
+/// starting with `P`, or the form that [`Interval`] displays, possibly with
 /// leading or trailing parts omitted (`1-2 3 4:5:6`, `1-2 3`, `3 4:5`,
 /// `4:5:6`), which its punctuation tells apart.
 ///
@@ -457,18 +476,18 @@ fn parse_iso8601(input: &str, mut text: &str) -> Result<Interval, String> {
     let months = add(months, multiply(MONTHS_IN_YEAR, years)?)?;
     let days = add(days, multiply(DAYS_IN_WEEK, weeks)?)?;
     let nanos = time_nanos(hours, minutes, seconds) + fraction_nanoseconds;
-    from_months_days_nanos(months, days, nanos)
+    Interval::new(months, days, nanos)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        DateTimestampPart as P, from_integer, parse, parse_from_string, parse_range_from_string,
-        render,
+        DateTimestampPart as P, Interval, MAX_DAYS, MAX_MONTHS, MAX_NANOS, from_integer, parse,
+        parse_from_string, parse_range_from_string,
     };
 
-    fn triple(r: Result<super::Interval, String>) -> Result<(i64, i64, i128), String> {
-        r.map(|v| (v.months, v.days, v.nanos))
+    fn triple(r: Result<Interval, String>) -> Result<(i64, i64, i128), String> {
+        r.map(|v| (v.months(), v.days(), v.nanos()))
     }
 
     #[test]
@@ -543,8 +562,47 @@ mod tests {
     }
 
     #[test]
+    fn a_range_literal_reads_the_parts_it_names() {
+        for (text, from, to, want) in [
+            ("1-2 3 4:5:6.789", P::Year, P::Second, "1-2 3 4:5:6.789"),
+            ("-1-2 3 -4:5:6", P::Year, P::Second, "-1-2 3 -4:5:6"),
+            ("1-2", P::Year, P::Month, "1-2 0 0:0:0"),
+            ("1-2 3", P::Year, P::Day, "1-2 3 0:0:0"),
+            ("1-2 3 4", P::Year, P::Hour, "1-2 3 4:0:0"),
+            ("1-2 3 4:5", P::Year, P::Minute, "1-2 3 4:5:0"),
+            ("1 2", P::Month, P::Day, "0-1 2 0:0:0"),
+            ("1 2 3", P::Month, P::Hour, "0-1 2 3:0:0"),
+            ("1 2 3:4", P::Month, P::Minute, "0-1 2 3:4:0"),
+            ("1 2 3:4:5", P::Month, P::Second, "0-1 2 3:4:5"),
+            ("1 2", P::Day, P::Hour, "0-0 1 2:0:0"),
+            ("1 2:3", P::Day, P::Minute, "0-0 1 2:3:0"),
+            ("1 2:3:4.5", P::Day, P::Second, "0-0 1 2:3:4.500"),
+            ("1 -2:0:0", P::Day, P::Second, "0-0 1 -2:0:0"),
+            ("-1 2:0:0", P::Day, P::Second, "0-0 -1 2:0:0"),
+            ("1:2", P::Hour, P::Minute, "0-0 0 1:2:0"),
+            ("1:2:3", P::Hour, P::Second, "0-0 0 1:2:3"),
+            ("1:2", P::Minute, P::Second, "0-0 0 0:1:2"),
+            ("1:2.5", P::Minute, P::Second, "0-0 0 0:1:2.500"),
+        ] {
+            let interval = parse_range_from_string(text, from, to).unwrap();
+            assert_eq!(interval.to_string(), want, "{text:?} {from:?} TO {to:?}");
+        }
+        for (text, from, to) in [
+            ("1:2.5", P::Hour, P::Minute),
+            ("1-2", P::Day, P::Second),
+            ("0:0:0.1234567890", P::Hour, P::Second),
+        ] {
+            assert_eq!(
+                parse_range_from_string(text, from, to),
+                Err(format!("Invalid INTERVAL value '{text}'"))
+            );
+        }
+    }
+
+    #[test]
     fn an_unlisted_part_pair_is_named_rather_than_reported_as_a_bad_value() {
         for (from, to, want) in [
+            (P::Year, P::Year, "YEAR TO YEAR"),
             (P::Day, P::Day, "DAY TO DAY"),
             (P::Second, P::Minute, "SECOND TO MINUTE"),
             (P::Year, P::Week, "YEAR TO WEEK"),
@@ -624,7 +682,7 @@ mod tests {
             assert_eq!(triple(parse(text)), Ok(want), "{text:?}");
         }
 
-        for text in ["10", "0", "1 2", "1:2"] {
+        for text in ["10", "0", "1 2", "1:2", "bogus"] {
             assert_eq!(
                 triple(parse(text)),
                 Err(format!("Invalid INTERVAL value '{text}'")),
@@ -732,6 +790,7 @@ mod tests {
             ("P9223372036854775807Y", "int64 overflow: 12 * 9223372036854775807"),
             ("P-10001Y", "Interval field months '-120012' is out of range -120000 to 120000"),
             ("PT0.1234567890S", "Invalid INTERVAL value ''"),
+            ("PT0.1234567890S5H", "Invalid INTERVAL value '5H'"),
         ];
         for (text, message) in out_of_range {
             assert_eq!(triple(parse(text)), Err(message.to_string()), "{text:?}");
@@ -757,12 +816,43 @@ mod tests {
     }
 
     #[test]
+    fn each_part_has_its_own_range() {
+        assert!(Interval::new(MAX_MONTHS, MAX_DAYS, MAX_NANOS).is_ok());
+        assert!(Interval::new(-MAX_MONTHS, -MAX_DAYS, -MAX_NANOS).is_ok());
+        for (months, days, nanos, message) in [
+            (
+                120_001,
+                0,
+                0,
+                "Interval field months '120001' is out of range -120000 to 120000",
+            ),
+            (
+                0,
+                -3_660_001,
+                0,
+                "Interval field days '-3660001' is out of range -3660000 to 3660000",
+            ),
+            (
+                0,
+                0,
+                MAX_NANOS + 1,
+                "Interval field nanoseconds '316224000000000000001' is out of range \
+                 -316224000000000000000 to 316224000000000000000",
+            ),
+        ] {
+            assert_eq!(Interval::new(months, days, nanos), Err(message.to_owned()));
+        }
+    }
+
+    #[test]
     fn an_interval_renders_in_the_fully_expanded_form() {
         #[rustfmt::skip]
         let cases = [
             (0, 0, 0, "0-0 0 0:0:0"),
             (-1, 0, 0, "-0-1 0 0:0:0"),
+            (1, 0, 0, "0-1 0 0:0:0"),
             (12, 0, 0, "1-0 0 0:0:0"),
+            (13, 0, 0, "1-1 0 0:0:0"),
             (-12, 0, 0, "-1-0 0 0:0:0"),
             (12345, 0, 0, "1028-9 0 0:0:0"),
             (0, -100_000, 0, "0-0 -100000 0:0:0"),
@@ -773,6 +863,7 @@ mod tests {
             (0, 0, 100_000, "0-0 0 0:0:0.000100"),
             (0, 0, 1_000_000, "0-0 0 0:0:0.001"),
             (0, 0, 601 * 60 * 1_000_000_000, "0-0 0 10:1:0"),
+            (0, 0, -90 * 1_000_000_000, "0-0 0 -0:1:30"),
             (0, 0, -100 * 3_600_000_000_000, "0-0 0 -100:0:0"),
             (123, 4567, 89 * 3_600_000_000_000 + 12 * 60_000_000_000 + 34_000_056_789,
              "10-3 4567 89:12:34.000056789"),
@@ -782,7 +873,8 @@ mod tests {
              "-10-3 4567 -89:12:34.000056789"),
         ];
         for (months, days, nanos, want) in cases {
-            assert_eq!(render(months, days, nanos), want, "{months} {days} {nanos}");
+            let interval = Interval::new(months, days, nanos).unwrap();
+            assert_eq!(interval.to_string(), want);
         }
     }
 
@@ -794,8 +886,8 @@ mod tests {
             (-1, 2, -3), (120_000, 3_660_000, 1_000), (-120_000, -3_660_000, -100_000),
         ];
         for (months, days, nanos) in cases {
-            let text = render(months, days, nanos);
-            assert_eq!(triple(parse(&text)), Ok((months, days, nanos)), "{text}");
+            let interval = Interval::new(months, days, nanos).unwrap();
+            assert_eq!(parse(&interval.to_string()), Ok(interval));
         }
     }
 

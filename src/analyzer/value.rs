@@ -50,11 +50,7 @@ pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
         V::Timestamp(picos) => render_civil_picos(*picos, ' '),
         V::Time(nanos) => render_time(*nanos),
         V::Datetime { days, nanos } => render_datetime(*days, *nanos, ' '),
-        V::Interval {
-            months,
-            days,
-            nanos,
-        } => interval::render(*months, *days, *nanos),
+        V::Interval(interval) => interval.to_string(),
         V::Range(range) => range.sql_text(0, 0),
         V::Geography(value) => value.clone().to_text(),
         V::DatePart(part) => part.name().to_owned(),
@@ -348,11 +344,7 @@ fn to_text(value: &r::Value, env: FoldEnv<'_>) -> Result<String, CastFailure> {
         // BigQuery writes negative zero without its sign.
         V::Float64(v) => double::render(if *v == 0.0 { 0.0 } else { *v }),
         V::Bytes(v) => String::from_utf8(v.clone()).map_err(|_| CastFailure::Invalid)?,
-        V::Interval {
-            months,
-            days,
-            nanos,
-        } => interval::render(*months, *days, *nanos),
+        V::Interval(interval) => interval.to_string(),
         V::Date(days) => render_date(*days),
         V::Time(nanos) => render_time(*nanos),
         V::Datetime { days, nanos } => render_datetime(*days, *nanos, ' '),
@@ -388,11 +380,7 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
             range::Decoded::Invalid | range::Decoded::OutOfRange => None,
             range::Decoded::Undecidable(zone) => return Err(CastFailure::NeedsZoneOffsets(zone)),
         },
-        Type::Interval => interval::parse(text).ok().map(|v| V::Interval {
-            months: v.months,
-            days: v.days,
-            nanos: v.nanos,
-        }),
+        Type::Interval => interval::parse(text).ok().map(V::Interval),
         Type::Range(element) => {
             let element = super::types::range_element(element).ok_or(CastFailure::Unfoldable)?;
             match parse_range(text, element, env) {
@@ -558,7 +546,7 @@ mod tests {
             V::Time(_) => Type::Time,
             V::Datetime { .. } => Type::Datetime,
             V::Timestamp(_) => Type::Timestamp,
-            V::Interval { .. } => Type::Interval,
+            V::Interval(_) => Type::Interval,
             other => panic!("no test converts {other:?}"),
         }
     }
@@ -617,11 +605,7 @@ mod tests {
     }
 
     fn interval(months: i64, days: i64, nanos: i128) -> r::Value {
-        V::Interval {
-            months,
-            days,
-            nanos,
-        }
+        V::Interval(interval::Interval::new(months, days, nanos).expect("in range"))
     }
 
     #[test]

@@ -71,6 +71,31 @@ fn interval_literals_over_strings_and_integers_resolve() {
 }
 
 #[test]
+fn an_interval_inside_a_literal_prints_as_it_does_alone() {
+    const YEAR: &str = "Interval { months: 12, days: 0, nanos: 0 }";
+    for (sql, literal) in [
+        (
+            "SELECT (DATE '2020-01-01', CAST('1-0' AS INTERVAL))",
+            format!("Struct([Date(18262), {YEAR}])"),
+        ),
+        (
+            "SELECT [CAST('1-0' AS INTERVAL), CAST('1-0' AS INTERVAL)]",
+            format!("Array([{YEAR}, {YEAR}])"),
+        ),
+        (
+            "SELECT [STRUCT(CAST('1-0' AS INTERVAL))]",
+            format!("Array([Struct([{YEAR}])])"),
+        ),
+    ] {
+        let dump = resolved(sql);
+        assert!(
+            dump.contains(&format!("Literal({literal}")),
+            "for `{sql}`:\n{dump}"
+        );
+    }
+}
+
+#[test]
 fn date_time_arithmetic_resolves_to_add_and_subtract_overloads() {
     for (sql, head) in [
         (

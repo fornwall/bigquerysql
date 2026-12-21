@@ -1,5 +1,24 @@
 use super::*;
 
+/// Prints a literal's value, naming an interval once rather than for its variant and its type.
+struct LiteralValue<'a>(&'a Value);
+
+impl fmt::Debug for LiteralValue<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (name, values) = match self.0 {
+            Value::Interval(interval) => return write!(f, "{interval:?}"),
+            Value::Array(values) => ("Array", values),
+            Value::Struct(values) => ("Struct", values),
+            value => return write!(f, "{value:?}"),
+        };
+        write!(f, "{name}(")?;
+        f.debug_list()
+            .entries(values.iter().map(LiteralValue))
+            .finish()?;
+        f.write_str(")")
+    }
+}
+
 impl Expr {
     pub(super) fn dump(&self, d: &mut Dumper) {
         match self {
@@ -10,6 +29,7 @@ impl Expr {
                 ..
             } => {
                 let explicit = text_if(*has_explicit_type, ", has_explicit_type");
+                let value = LiteralValue(value);
                 write!(d, "Literal({value:?}{explicit}) [{ty}]");
             }
             Expr::ColumnRef {

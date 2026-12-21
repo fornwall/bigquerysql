@@ -134,14 +134,7 @@ impl crate::analyzer::Analyzer<'_> {
             Some(to) => interval::parse_range_from_string(text, date_part, to),
         };
         match parsed {
-            Ok(v) => Ok(lit(
-                r::Value::Interval {
-                    months: v.months,
-                    days: v.days,
-                    nanos: v.nanos,
-                },
-                Type::Interval,
-            )),
+            Ok(interval) => Ok(lit(r::Value::Interval(interval), Type::Interval)),
             Err(message) => Err(Error::invalid_literal(Some(span), message)),
         }
     }

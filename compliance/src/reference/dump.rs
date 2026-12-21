@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use bigquerysql::ast;
 use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to_string_literal};
-use bigquerysql::encoding::{double, interval, temporal};
+use bigquerysql::encoding::{double, temporal};
 use bigquerysql::resolved::{self as r, ArgumentCardinality, BuiltinFunction, Function};
 use bigquerysql::types::{Collation, CollationName, StructField, TypeParameters};
 use bigquerysql::{Column, Span, Type, catalog as c};
@@ -1710,11 +1710,7 @@ pub fn value_string(value: &r::Value, ty: &Type) -> String {
             format!("{} {}", temporal::render_date(*days), time_string(*nanos))
         }
         r::Value::Json(image) => image.clone(),
-        r::Value::Interval {
-            months,
-            days,
-            nanos,
-        } => interval::render(*months, *days, *nanos),
+        r::Value::Interval(interval) => interval.to_string(),
         r::Value::Range(range) => range.sql_text(0, 0),
         r::Value::Geography(value) => value.clone().to_text(),
         r::Value::DatePart(part) => part.name().to_string(),

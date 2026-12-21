@@ -49,7 +49,7 @@ fn is_interval_literal(value: &r::Expr) -> bool {
     let non_null_literal =
         |arg: &r::Expr| matches!(arg, r::Expr::Literal { value, .. } if *value != r::Value::Null);
     match value {
-        r::Expr::Literal { value, .. } => matches!(value, r::Value::Interval { .. }),
+        r::Expr::Literal { value, .. } => matches!(value, r::Value::Interval(_)),
         r::Expr::FunctionCall { function, args, .. } => {
             matches!(
                 function,

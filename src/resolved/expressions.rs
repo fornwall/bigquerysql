@@ -656,11 +656,7 @@ pub enum Value {
     /// JSON text.
     Json(String),
     Geography(crate::encoding::geography::Geography),
-    Interval {
-        months: i64,
-        days: i64,
-        nanos: i128,
-    },
+    Interval(crate::encoding::interval::Interval),
     Range(crate::encoding::range::RangeValue),
     /// A date or time part argument such as `DAY` in `DATE_TRUNC(d, DAY)`.
     DatePart(DateTimestampPart),
@@ -692,7 +688,7 @@ impl Value {
                 Value::Datetime { .. } => *ty == Type::Datetime,
                 Value::Json(_) => *ty == Type::Json,
                 Value::Geography(_) => *ty == Type::Geography,
-                Value::Interval { .. } => *ty == Type::Interval,
+                Value::Interval(_) => *ty == Type::Interval,
                 Value::DatePart(_) => *ty == Type::DatePart,
                 Value::NormalizeMode(_) => *ty == Type::NormalizeMode,
                 Value::Enum(_) => matches!(ty, Type::Enum(_)),

@@ -298,6 +298,7 @@ fn timestamp(mut expr: &r::Expr, analyzer: &Analyzer<'_>) -> Option<KnownTimesta
 }
 
 fn interval_picos(width: interval::Interval) -> Option<i128> {
-    (width.months == 0 && width.nanos % 1000 == 0)
-        .then(|| i128::from(width.days) * 86_400 * temporal::PICOS_PER_SECOND + width.nanos * 1000)
+    (width.months() == 0 && width.nanos() % 1000 == 0).then(|| {
+        i128::from(width.days()) * 86_400 * temporal::PICOS_PER_SECOND + width.nanos() * 1000
+    })
 }
