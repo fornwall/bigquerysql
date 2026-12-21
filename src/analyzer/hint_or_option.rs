@@ -15,42 +15,55 @@ const HINT_CLAUSE: &str = "hint";
 const NUM_SHARDS: &str = "num_shards";
 pub(super) const OPTION_CLAUSE: &str = "option";
 
-#[derive(Clone, Copy)]
-enum HintOrOption {
-    Hint,
-    Option(Option<OptionTarget>),
-    OpenOption(OptionTarget),
-    EvaluatedOption(OptionTarget),
-}
-
-impl HintOrOption {
-    fn clause(self) -> &'static str {
-        match self {
-            HintOrOption::Hint => HINT_CLAUSE,
-            HintOrOption::Option(_)
-            | HintOrOption::OpenOption(_)
-            | HintOrOption::EvaluatedOption(_) => OPTION_CLAUSE,
-        }
-    }
-
-    fn target(self) -> Option<OptionTarget> {
-        match self {
-            HintOrOption::Hint => None,
-            HintOrOption::Option(target) => target,
-            HintOrOption::OpenOption(target) | HintOrOption::EvaluatedOption(target) => {
-                Some(target)
-            }
-        }
-    }
+/// The entries of an `OPTIONS` clause, none if the statement has no such clause.
+pub(super) fn option_entries(list: Option<&ast::OptionsList>) -> &[ast::OptionsEntry] {
+    list.map_or(&[], |list| &list.entries)
 }
 
 impl Analyzer<'_> {
+    /// Resolves the options of a list, rejecting a name that `target` does not have.
     pub(super) fn resolve_options_list(
         &mut self,
         list: Option<&ast::OptionsList>,
-        option_names_are_measured_at: Option<OptionTarget>,
+        target: Option<OptionTarget>,
     ) -> Result<Vec<r::ResolvedOption>> {
-        self.resolve_option_entries(list, HintOrOption::Option(option_names_are_measured_at))
+        option_entries(list)
+            .iter()
+            .map(|entry| {
+                if target
+                    .is_some_and(|target| ddl_option::lookup(target, &entry.name.name).is_none())
+                {
+                    return Err(Error::invalid_clause_argument(
+                        Some(entry.name.span),
+                        unknown_option_message(&entry.name),
+                    ));
+                }
+                self.resolve_option(entry, target, true)
+            })
+            .collect()
+    }
+
+    /// Resolves the options of a routine, whose unknown names BigQuery reports after resolution.
+    pub(super) fn resolve_routine_options_list(
+        &mut self,
+        list: Option<&ast::OptionsList>,
+        target: OptionTarget,
+    ) -> Result<Vec<r::ResolvedOption>> {
+        option_entries(list)
+            .iter()
+            .map(|entry| {
+                if ddl_option::lookup(target, &entry.name.name).is_none() {
+                    self.deferred_errors.defer_error(
+                        ErrorPriority::RoutineOptionName,
+                        Error::product_restriction(
+                            Some(entry.name.span),
+                            unknown_option_message(&entry.name),
+                        ),
+                    );
+                }
+                self.resolve_option(entry, Some(target), true)
+            })
+            .collect()
     }
 
     pub(super) fn resolve_evaluated_option(
@@ -60,44 +73,53 @@ impl Analyzer<'_> {
     ) -> Result<r::ResolvedOption> {
         self.enclosed(
             |enclosure| enclosure.request_option = true,
-            |analyzer| {
-                analyzer.resolve_hint_or_option(
-                    HintOrOption::EvaluatedOption(target),
-                    None,
-                    &entry.name,
-                    &entry.value,
-                    entry.op,
-                )
-            },
+            |analyzer| analyzer.resolve_option(entry, Some(target), false),
         )
     }
 
-    pub(super) fn resolve_routine_options_list(
+    /// Resolves one option, coerced to the type that `target` declares for it.
+    fn resolve_option(
         &mut self,
-        list: Option<&ast::OptionsList>,
-        target: OptionTarget,
-    ) -> Result<Vec<r::ResolvedOption>> {
-        self.resolve_option_entries(list, HintOrOption::OpenOption(target))
+        entry: &ast::OptionsEntry,
+        target: Option<OptionTarget>,
+        identifiers_are_strings: bool,
+    ) -> Result<r::ResolvedOption> {
+        let name = &entry.name;
+        let mut value =
+            self.resolve_option_value(&entry.value, OPTION_CLAUSE, identifiers_are_strings)?;
+        if let Some(target) = target
+            && let Some(option) = ddl_option::lookup(target, &name.name)
+        {
+            value = self.coerce_option_value(value, name, &entry.value, option, target)?;
+            if entry.op != ast::AssignmentOp::Assign
+                && !(target.allows_alter_array_operators() && option.allow_alter_array)
+            {
+                return Err(Error::invalid_clause_argument(
+                    Some(name.span),
+                    format!(
+                        "Operators '+=' and '-=' are not allowed for option {}",
+                        name.name
+                    ),
+                ));
+            }
+        }
+        Ok(r::ResolvedOption {
+            qualifier: None,
+            name: name.name.clone(),
+            value,
+            assignment_op: resolved_assignment_op(entry.op),
+        })
     }
 
     pub(super) fn reject_mistyped_library(
         &mut self,
         list: Option<&ast::OptionsList>,
     ) -> Result<()> {
-        let Some(list) = list else {
-            return Ok(());
-        };
-        for entry in &list.entries {
+        for entry in option_entries(list) {
             if !entry.name.name.eq_ignore_case("library") {
                 continue;
             }
-            let option = self.resolve_hint_or_option(
-                HintOrOption::OpenOption(OptionTarget::Function),
-                None,
-                &entry.name,
-                &entry.value,
-                entry.op,
-            )?;
+            let option = self.resolve_option(entry, Some(OptionTarget::Function), true)?;
             let ty = option.value.ty();
             if *ty == Type::String
                 || matches!(ty, Type::Array(element) if **element == Type::String)
@@ -126,38 +148,6 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    fn resolve_option_entries(
-        &mut self,
-        list: Option<&ast::OptionsList>,
-        kind: HintOrOption,
-    ) -> Result<Vec<r::ResolvedOption>> {
-        let Some(list) = list else {
-            return Ok(Vec::new());
-        };
-        let mut out = Vec::with_capacity(list.entries.len());
-        for entry in &list.entries {
-            if let HintOrOption::OpenOption(target) = kind
-                && ddl_option::lookup(target, &entry.name.name).is_none()
-            {
-                self.deferred_errors.defer_error(
-                    ErrorPriority::RoutineOptionName,
-                    Error::product_restriction(
-                        Some(entry.name.span),
-                        unknown_option_message(&entry.name),
-                    ),
-                );
-            }
-            out.push(self.resolve_hint_or_option(
-                kind,
-                None,
-                &entry.name,
-                &entry.value,
-                entry.op,
-            )?);
-        }
-        Ok(out)
-    }
-
     pub(in crate::analyzer) fn resolve_hint(
         &mut self,
         hint: Option<&ast::Hint>,
@@ -176,57 +166,17 @@ impl Analyzer<'_> {
             });
         }
         for entry in &hint.entries {
-            options.push(self.resolve_hint_or_option(
-                HintOrOption::Hint,
-                entry.qualifier.as_ref(),
-                &entry.name,
-                &entry.value,
-                ast::AssignmentOp::Assign,
-            )?);
+            options.push(r::ResolvedOption {
+                qualifier: entry
+                    .qualifier
+                    .as_ref()
+                    .map(|qualifier| qualifier.name.clone()),
+                name: entry.name.name.clone(),
+                value: self.resolve_option_value(&entry.value, HINT_CLAUSE, true)?,
+                assignment_op: r::AssignmentOp::DefaultAssign,
+            });
         }
         Ok(options)
-    }
-
-    fn resolve_hint_or_option(
-        &mut self,
-        kind: HintOrOption,
-        qualifier: Option<&ast::Identifier>,
-        name: &ast::Identifier,
-        value: &ast::Expr,
-        op: ast::AssignmentOp,
-    ) -> Result<r::ResolvedOption> {
-        let declared = kind
-            .target()
-            .and_then(|target| ddl_option::lookup(target, &name.name));
-        if matches!(kind, HintOrOption::Option(Some(_))) && declared.is_none() {
-            return Err(Error::invalid_clause_argument(
-                Some(name.span),
-                unknown_option_message(name),
-            ));
-        }
-        let resolved = self.resolve_option_value(
-            value,
-            kind.clause(),
-            !matches!(kind, HintOrOption::EvaluatedOption(_)),
-        )?;
-        let resolved = match (kind.target(), declared) {
-            (Some(target), Some(option)) => {
-                self.coerce_option_value(resolved, name, value, option, target)?
-            }
-            _ => resolved,
-        };
-        if let (Some(target), Some(option)) = (kind.target(), declared)
-            && op != ast::AssignmentOp::Assign
-            && !(target.allows_alter_array_operators() && option.allow_alter_array)
-        {
-            return Err(assignment_operators_not_allowed(name));
-        }
-        Ok(r::ResolvedOption {
-            qualifier: qualifier.map(|qualifier| qualifier.name.clone()),
-            name: name.name.clone(),
-            value: resolved,
-            assignment_op: resolved_assignment_op(op),
-        })
     }
 
     /// Resolves an option or hint value in `clause`. Where `identifiers_are_strings`, a bare
@@ -240,24 +190,21 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         match value {
             ast::Expr::Path(path) if path.names.len() == 1 && identifiers_are_strings => {
-                self.option_identifier_value(value, path.names[0].name.clone())
+                let name = &path.names[0].name;
+                if self.catalog.find_constant(&[name]).is_ok() {
+                    return Err(Error::invalid_clause_argument(
+                        Some(value.span()),
+                        format!(
+                            "Unable to determine if {name} is a string or expression.  If a \
+                             string is intended, please enclose it with quotation marks.  If an \
+                             expression is intended, please enclose it with parentheses."
+                        ),
+                    ));
+                }
+                Ok(types::lit(r::Value::String(name.clone()), Type::String))
             }
             _ => self.resolve_expr_in_clause(clause, value, &Scope::empty()),
         }
-    }
-
-    fn option_identifier_value(&self, value: &ast::Expr, name: String) -> Result<r::Expr> {
-        if self.catalog.find_constant(&[name.as_str()]).is_ok() {
-            return Err(Error::invalid_clause_argument(
-                Some(value.span()),
-                format!(
-                    "Unable to determine if {name} is a string or expression.  If a string \
-                     is intended, please enclose it with quotation marks.  If an expression \
-                     is intended, please enclose it with parentheses."
-                ),
-            ));
-        }
-        Ok(types::lit(r::Value::String(name), Type::String))
     }
 
     pub(super) fn coerce_option_value(
@@ -329,16 +276,6 @@ pub(super) fn resolved_assignment_op(op: ast::AssignmentOp) -> r::AssignmentOp {
         ast::AssignmentOp::AddAssign => r::AssignmentOp::AddAssign,
         ast::AssignmentOp::SubAssign => r::AssignmentOp::SubAssign,
     }
-}
-
-pub(super) fn assignment_operators_not_allowed(name: &ast::Identifier) -> Error {
-    Error::invalid_clause_argument(
-        Some(name.span),
-        format!(
-            "Operators '+=' and '-=' are not allowed for option {}",
-            name.name
-        ),
-    )
 }
 
 fn resolve_num_shards(expr: &ast::Expr) -> Result<r::Expr> {

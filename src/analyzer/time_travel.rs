@@ -72,26 +72,26 @@ impl Analyzer<'_> {
         expression: &r::Expr,
         checks: SnapshotChecks,
     ) -> Result<()> {
-        let written = source.written_path();
-        crate::bigquery::time_travel::validate_snapshot_expression(&written, expression)?;
+        let table_name = source.written_path();
+        crate::bigquery::time_travel::validate_snapshot_expression(&table_name, expression)?;
         let as_timestamp = snapshot_cast_to_timestamp(expression);
         let table_path = super::name_strs(source);
-        let reading = self.catalog.read_table_snapshot(&TableSnapshot {
-            written_path: &written,
+        let evaluation = self.catalog.read_table_snapshot(&TableSnapshot {
+            written_path: &table_name,
             table_path: &table_path,
             expression,
             as_timestamp: as_timestamp.as_ref(),
             checks,
         });
-        match reading {
+        match evaluation {
             Ok(SnapshotEvaluation::NotEvaluated) if expression.is_null_literal() => {
-                Err(crate::bigquery::time_travel::null_snapshot(&written))
+                Err(crate::bigquery::time_travel::null_snapshot(&table_name))
             }
             Ok(SnapshotEvaluation::NotEvaluated | SnapshotEvaluation::Evaluated)
             | Err(CatalogError::NotFound) => match as_timestamp {
                 Some(_) => Ok(()),
                 None => Err(crate::bigquery::time_travel::invalid_snapshot_cast(
-                    &written,
+                    &table_name,
                     expression.ty(),
                 )),
             },
@@ -113,27 +113,28 @@ impl Analyzer<'_> {
             );
         }
         if let r::Expr::Literal {
-            has_explicit_type, ..
-        } = &expression
-            && *expression.ty() == Type::String
+            has_explicit_type,
+            ty: Type::String,
+            ..
+        } = expression
         {
-            if let value::Folded::To(value) =
-                value::fold_cast(&expression, &Type::Timestamp, self.fold_env())
-            {
-                return Ok(r::Expr::Literal {
-                    value,
-                    ty: Type::Timestamp,
-                    has_explicit_type: *has_explicit_type,
-                    float_literal_id: Default::default(),
-                });
-            }
-            return Ok(r::Expr::cast(expression, Type::Timestamp));
+            return Ok(
+                match value::fold_cast(&expression, &Type::Timestamp, self.fold_env()) {
+                    value::Folded::To(value) => r::Expr::Literal {
+                        value,
+                        ty: Type::Timestamp,
+                        has_explicit_type,
+                        float_literal_id: Default::default(),
+                    },
+                    _ => r::Expr::cast(expression, Type::Timestamp),
+                },
+            );
         }
-        Err(snapshot_type_rejection(expression.ty(), span))
+        Err(snapshot_type_error(expression.ty(), span))
     }
 }
 
-pub(super) fn snapshot_type_rejection(ty: &Type, span: Span) -> Error {
+pub(super) fn snapshot_type_error(ty: &Type, span: Span) -> Error {
     Error::type_mismatch(
         Some(span),
         format!(

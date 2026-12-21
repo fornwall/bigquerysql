@@ -1,5 +1,6 @@
 use super::hint_or_option::{
-    OPTION_CLAUSE, expected_type_failed_to_set, resolved_assignment_op, unknown_option_message,
+    OPTION_CLAUSE, expected_type_failed_to_set, option_entries, resolved_assignment_op,
+    unknown_option_message,
 };
 use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
@@ -28,12 +29,9 @@ impl Analyzer<'_> {
         list: Option<&ast::OptionsList>,
         runs_sql: bool,
     ) -> Result<Vec<r::ResolvedOption>> {
-        let Some(list) = list else {
-            return Ok(Vec::new());
-        };
+        let entries = option_entries(list);
         if runs_sql
-            && let Some(entry) = list
-                .entries
+            && let Some(entry) = entries
                 .iter()
                 .find(|entry| entry.name.name == STRICT_MODE && !may_be_literal(&entry.value))
         {
@@ -42,13 +40,14 @@ impl Analyzer<'_> {
                 "strict_mode must be literal true or false",
             ));
         }
-        list.entries
+        entries
             .iter()
             .map(|entry| {
                 let value = if entry.name.name.eq_ignore_case(STRICT_MODE) {
                     self.resolve_strict_mode(&entry.value)?
                 } else {
-                    self.resolve_procedure_option_value(&entry.value)?
+                    reject_call_or_parameter(&entry.value)?;
+                    self.resolve_option_value(&entry.value, OPTION_CLAUSE, true)?
                 };
                 Ok(r::ResolvedOption {
                     qualifier: None,
@@ -61,12 +60,10 @@ impl Analyzer<'_> {
     }
 
     fn resolve_strict_mode(&mut self, value: &ast::Expr) -> Result<r::Expr> {
-        if let Some(rejection) = self
-            .strict_mode_parameter_rejection(value)
-            .or_else(|| first_call_or_parameter(value))
-        {
-            return Err(rejection);
+        if let Some(error) = self.strict_mode_parameter_error(value) {
+            return Err(error);
         }
+        reject_call_or_parameter(value)?;
         let resolved = self
             .resolve_expr_in_clause(OPTION_CLAUSE, value, &Scope::empty())
             .map_err(|mut error| {
@@ -96,7 +93,7 @@ impl Analyzer<'_> {
         Ok(resolved)
     }
 
-    fn strict_mode_parameter_rejection(&self, value: &ast::Expr) -> Option<Error> {
+    fn strict_mode_parameter_error(&self, value: &ast::Expr) -> Option<Error> {
         ast::visit::Node::Expr(value)
             .descendants()
             .find_map(|node| match node.as_expr()? {
@@ -129,13 +126,6 @@ impl Analyzer<'_> {
             })
     }
 
-    fn resolve_procedure_option_value(&mut self, value: &ast::Expr) -> Result<r::Expr> {
-        if let Some(rejection) = first_call_or_parameter(value) {
-            return Err(rejection);
-        }
-        self.resolve_option_value(value, OPTION_CLAUSE, true)
-    }
-
     /// Rejects `stmt`'s options as BigQuery does once it has resolved the statement: it reads
     /// each option's name and type in written order, then sets each in written order, rejecting
     /// a repeat, a value that is not a constant and a value its option does not take, and then
@@ -147,7 +137,7 @@ impl Analyzer<'_> {
         options: &mut [r::ResolvedOption],
     ) -> Result<()> {
         let statement = stmt.span;
-        let entries = stmt.options.as_ref().map_or(&[][..], |list| &list.entries);
+        let entries = option_entries(stmt.options.as_ref());
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
             else {
@@ -171,7 +161,7 @@ impl Analyzer<'_> {
         }
         let mut set = NameSet::default();
         for (entry, option) in entries.iter().zip(options.iter()) {
-            let rejection = if !set.insert(&entry.name.name) {
+            let message = if !set.insert(&entry.name.name) {
                 specified_more_than_once(&entry.name.name, PROCEDURE_OPTIONS)
             } else if reads_subquery(&option.value) {
                 format!(
@@ -179,12 +169,12 @@ impl Analyzer<'_> {
                     failed_to_evaluate(&entry.name.name, PROCEDURE_OPTIONS)
                 )
             } else {
-                match option_setting_rejection(stmt, &entry.name.name, &option.value)? {
-                    Some(rejection) => rejection,
+                match option_value_error(stmt, &entry.name.name, &option.value)? {
+                    Some(message) => message,
                     None => continue,
                 }
             };
-            return Err(Error::script_step_restriction(Some(statement), rejection));
+            return Err(Error::script_step_restriction(Some(statement), message));
         }
         let is_set = |name: &str| {
             options
@@ -193,7 +183,7 @@ impl Analyzer<'_> {
         };
         let Some(language) = &stmt.language else {
             return match routine_language::a_sql_procedure_sets_a_spark_option(is_set) {
-                Some(rejection) => Err(Error::script_step_restriction(Some(statement), rejection)),
+                Some(message) => Err(Error::script_step_restriction(Some(statement), message)),
                 None => Ok(()),
             };
         };
@@ -210,8 +200,8 @@ impl Analyzer<'_> {
             !code.is_empty(),
             is_set,
         ) {
-            SparkProcedureWithoutAConnection::Rejected(rejection) => {
-                Err(Error::invalid_option_value(None, rejection))
+            SparkProcedureWithoutAConnection::Rejected(message) => {
+                Err(Error::invalid_option_value(None, message))
             }
             SparkProcedureWithoutAConnection::Unknown => Err(Error::unsupported(
                 "a Spark procedure whose option values BigQuery checks in ways this analyzer \
@@ -229,18 +219,18 @@ fn as_script_step_restriction(error: Error) -> Error {
     error.reclassified_as(AnalysisKind::ScriptStepRestriction)
 }
 
-/// BigQuery's rejection to set option `written` to `value`, which is a constant. A SQL
+/// BigQuery's error for setting option `name` to `value`, which is a constant. A SQL
 /// procedure's lower-case `strict_mode` is a literal the resolver has already checked.
-fn option_setting_rejection(
+fn option_value_error(
     stmt: &ast::CreateProcedureStatement,
-    written: &str,
+    name: &str,
     value: &r::Expr,
 ) -> Result<Option<String>> {
-    if stmt.body.is_some() && written == STRICT_MODE {
+    if stmt.body.is_some() && name == STRICT_MODE {
         return Ok(None);
     }
     let r::Expr::Literal { value, .. } = value else {
-        return if written.eq_ignore_case(STRICT_MODE) || written.eq_ignore_case(ENGINE) {
+        return if name.eq_ignore_case(STRICT_MODE) || name.eq_ignore_case(ENGINE) {
             Err(Error::unsupported(
                 "a procedure's strict_mode or engine option set to a value other than a literal, \
                  which BigQuery checks once evaluated",
@@ -250,14 +240,13 @@ fn option_setting_rejection(
         };
     };
     Ok(match value {
-        r::Value::Null if routine_language::a_procedure_option_is_not_nullable(written) => {
-            Some(routine_language::null_is_not_allowed_for_a_procedure_option(written))
+        r::Value::Null if routine_language::a_procedure_option_is_not_nullable(name) => {
+            Some(routine_language::null_is_not_allowed_for_a_procedure_option(name))
         }
         r::Value::String(engine)
-            if written.eq_ignore_case(ENGINE)
-                && !routine_language::names_the_spark_engine(engine) =>
+            if name.eq_ignore_case(ENGINE) && !routine_language::names_the_spark_engine(engine) =>
         {
-            Some(invalid_option_value(engine, written, OptionList::Procedure))
+            Some(invalid_option_value(engine, name, OptionList::Procedure))
         }
         _ => None,
     })
@@ -285,36 +274,29 @@ fn reads_subquery(value: &r::Expr) -> bool {
         .any(|node| matches!(node.as_expr(), Some(r::Expr::SubqueryExpr(_))))
 }
 
-fn first_call_or_parameter(value: &ast::Expr) -> Option<Error> {
-    for node in ast::visit::Node::Expr(value).descendants() {
-        let Some(expr) = node.as_expr() else {
-            continue;
-        };
-        match expr {
-            ast::Expr::NamedParameter { span, .. }
-            | ast::Expr::PositionalParameter { span, .. } => {
-                return Some(Error::product_restriction(
-                    Some(*span),
-                    "Parameters are not supported",
-                ));
+/// Rejects a value that calls a function or reads a parameter, neither of which BigQuery resolves
+/// in a procedure's options.
+fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
+    let call_or_parameter = ast::visit::Node::Expr(value)
+        .descendants()
+        .filter_map(ast::visit::Node::as_expr)
+        .find(|expr| !calls_nothing(expr));
+    Err(match call_or_parameter {
+        None => return Ok(()),
+        Some(
+            ast::Expr::NamedParameter { span, .. } | ast::Expr::PositionalParameter { span, .. },
+        ) => Error::product_restriction(Some(*span), "Parameters are not supported"),
+        Some(_) => match first_missing_function(value) {
+            Missing::Function(name, span) => {
+                Error::product_restriction(Some(span), format!("Function not found: {name}"))
             }
-            _ if calls_nothing(expr) => {}
-            _ => {
-                return Some(match first_missing_function(value) {
-                    Missing::Function(name, span) => Error::product_restriction(
-                        Some(span),
-                        format!("Function not found: {name}"),
-                    ),
-                    Missing::Nothing | Missing::Unknown => Error::unsupported(
-                        "a procedure option value that calls a function or operator in a shape \
-                         whose BigQuery error is not known (BigQuery resolves these values \
-                         without its function catalog)",
-                    ),
-                });
-            }
-        }
-    }
-    None
+            Missing::Nothing | Missing::Unknown => Error::unsupported(
+                "a procedure option value that calls a function or operator in a shape whose \
+                 BigQuery error is not known (BigQuery resolves these values without its \
+                 function catalog)",
+            ),
+        },
+    })
 }
 
 fn calls_nothing(expr: &ast::Expr) -> bool {

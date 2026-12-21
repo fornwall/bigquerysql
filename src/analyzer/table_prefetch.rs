@@ -99,8 +99,8 @@ impl Analyzer<'_> {
         Ok(views)
     }
 
-    /// The stored bodies a statement names, read in path order: its views, then the routines it
-    /// calls. An object missing from any of them answers ahead of a body that no longer resolves.
+    /// Reads the stored bodies a statement names in path order: its views, the routines it calls,
+    /// then its graphs. A missing object is reported ahead of a body that no longer resolves.
     pub(super) fn read_stored_bodies(
         &self,
         views: Vec<(&ast::PathExpression, Arc<dyn Table>)>,
@@ -140,8 +140,8 @@ impl Analyzer<'_> {
         broken.map_or(Ok(()), Err)
     }
 
-    /// A graph the catalog cannot find answers where the statement names it; one that no longer
-    /// resolves answers here, ahead of the statement's own names.
+    /// Reports a graph that no longer resolves ahead of the statement's own names. A missing graph
+    /// is reported where the statement names it.
     fn read_graph(&self, path: &ast::PathExpression) -> Result<()> {
         super::catalog_hit(self.catalog.find_property_graph(&name_strs(path)), None).map(|_| ())
     }
@@ -165,8 +165,8 @@ impl Analyzer<'_> {
         }
     }
 
-    /// A statement that reads `table` through `path` answers for a view's body
-    /// here, which a statement writing the view or asking about it does not.
+    /// Reports a view that no longer resolves to a statement that reads it, as opposed to one that
+    /// alters it or asks about it.
     pub(super) fn read_view_body(
         &self,
         path: &ast::PathExpression,

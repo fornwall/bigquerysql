@@ -127,7 +127,7 @@ pub(in crate::analyzer) fn reject_unplaceable_dataset_namespace(
     name_path: &[String],
 ) -> Result<()> {
     match dataset_namespace_rejection(name_path) {
-        Some(sentence) => Err(Error::product_restriction(None, sentence)),
+        Some(message) => Err(Error::product_restriction(None, message)),
         None => Ok(()),
     }
 }

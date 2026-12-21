@@ -16,7 +16,11 @@ pub(in crate::analyzer) const CREATE_AS_PRODUCER: &str = "$create_as";
 const CREATE_AS_CAST_PRODUCER: &str = "$create_as_cast";
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn note_ddl_value_table(&mut self, object: &str, is_value_table: bool) {
+    pub(in crate::analyzer) fn defer_value_table_error(
+        &mut self,
+        object: &str,
+        is_value_table: bool,
+    ) {
         if is_value_table {
             self.deferred_errors.defer(
                 ErrorPriority::DdlValueTable,

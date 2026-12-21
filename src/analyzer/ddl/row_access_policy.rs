@@ -41,7 +41,7 @@ impl Analyzer<'_> {
             r::CreateRowAccessPolicyStmt {
                 hint_list: Vec::new(),
                 create_mode,
-                name: stmt.name.as_ref().map_or_else(String::new, policy_name),
+                name: stmt.name.as_ref().map_or_default(policy_name),
                 target_name_path: identifier_vector(&stmt.target),
                 grantee_expr_list,
                 table_scan,

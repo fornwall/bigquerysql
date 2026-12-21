@@ -34,18 +34,16 @@ impl Analyzer<'_> {
             ),
             ..Scope::empty()
         };
-        let partition_by_list = match partition_by {
-            None => Vec::new(),
-            Some(pb) => {
-                self.resolve_partitioning(&pb.exprs, PartitioningClause::PartitionBy, &scope)?
-            }
-        };
-        let cluster_by_list = match cluster_by {
-            None => Vec::new(),
-            Some(cb) => {
-                self.resolve_partitioning(&cb.exprs, PartitioningClause::ClusterBy, &scope)?
-            }
-        };
+        let partition_by_list = self.resolve_partitioning(
+            partition_by.map_or(&[], |clause| &clause.exprs),
+            PartitioningClause::PartitionBy,
+            &scope,
+        )?;
+        let cluster_by_list = self.resolve_partitioning(
+            cluster_by.map_or(&[], |clause| &clause.exprs),
+            PartitioningClause::ClusterBy,
+            &scope,
+        )?;
         Ok((partition_by_list, cluster_by_list))
     }
 

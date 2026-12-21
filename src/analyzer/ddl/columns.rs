@@ -283,7 +283,7 @@ pub(super) fn column_definitions(elements: &[ast::TableElement]) -> Vec<&ast::Co
 
 pub(super) fn table_constraints(
     elements: &[ast::TableElement],
-) -> impl Iterator<Item = &ast::TableConstraint> + Clone {
+) -> impl Iterator<Item = &ast::TableConstraint> {
     elements.iter().filter_map(|element| match element {
         ast::TableElement::Column(_) => None,
         ast::TableElement::Constraint(constraint) => Some(&**constraint),

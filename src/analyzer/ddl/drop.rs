@@ -32,7 +32,7 @@ impl Analyzer<'_> {
         if accepted {
             return self.table_snapshot_as_timestamp(resolved, span);
         }
-        Err(crate::analyzer::time_travel::snapshot_type_rejection(
+        Err(crate::analyzer::time_travel::snapshot_type_error(
             resolved.ty(),
             span,
         ))

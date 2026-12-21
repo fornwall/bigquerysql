@@ -1,6 +1,6 @@
 use super::Analyzer;
 use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector, resolved_enum};
-use super::hint_or_option::reject_unpositioned_option_names;
+use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -15,11 +15,7 @@ use crate::resolved as r;
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
 
-fn written_options(list: Option<&ast::OptionsList>) -> &[ast::OptionsEntry] {
-    list.map_or(&[][..], |list| list.entries.as_slice())
-}
-
-fn is_written(entries: &[ast::OptionsEntry], name: &str) -> bool {
+fn sets_option(entries: &[ast::OptionsEntry], name: &str) -> bool {
     entries
         .iter()
         .any(|entry| entry.name.name.eq_ignore_case(name))
@@ -30,15 +26,15 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::ExportDataStatement,
     ) -> Result<r::Statement> {
-        let entries = written_options(stmt.options.as_ref());
+        let entries = option_entries(stmt.options.as_ref());
         for entry in entries
             .iter()
             .filter(|entry| entry.name.name.eq_ignore_case(EXPORT_DATA_URI))
         {
             self.resolve_request_option(entry, OptionTarget::ExportData)?;
         }
-        reject_movement_connection(Movement::ExportData, stmt.with_connection.as_ref())?;
-        if !is_written(entries, EXPORT_DATA_URI) {
+        reject_connection(Movement::ExportData, stmt.with_connection.as_ref())?;
+        if !sets_option(entries, EXPORT_DATA_URI) {
             return Err(Error::product_restriction(
                 None,
                 missing_export_data_option(EXPORT_DATA_URI),
@@ -69,9 +65,9 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::ExportModelStatement,
     ) -> Result<r::Statement> {
-        let entries = written_options(stmt.options.as_ref());
+        let entries = option_entries(stmt.options.as_ref());
         reject_unpositioned_option_names(Some(OptionTarget::ExportModel), entries)?;
-        reject_movement_connection(Movement::ExportModel, stmt.with_connection.as_ref())?;
+        reject_connection(Movement::ExportModel, stmt.with_connection.as_ref())?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::ExportModel))?;
         self.find_model(&stmt.name)?;
@@ -86,7 +82,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::ExportMetadataStatement,
     ) -> Result<r::Statement> {
-        reject_movement_connection(Movement::ExportMetadata, stmt.with_connection.as_ref())?;
+        reject_connection(Movement::ExportMetadata, stmt.with_connection.as_ref())?;
         self.scan_table(&stmt.name, None)?;
         Err(Error::product_restriction(
             None,
@@ -98,28 +94,33 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::AuxLoadDataStatement,
     ) -> Result<r::Statement> {
-        reject_movement_connection(Movement::LoadData, stmt.with_connection.as_ref())?;
+        reject_connection(Movement::LoadData, stmt.with_connection.as_ref())?;
         let from_files = &stmt.from_files.options.entries;
         reject_unpositioned_option_names(Some(OptionTarget::LoadDataFromFiles), from_files)?;
         let from_files_option_list = from_files
             .iter()
             .map(|entry| self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles))
             .collect::<Result<Vec<_>>>()?;
-        reject_load_data_iceberg_option(written_options(stmt.options.as_ref()))?;
-        if stmt.is_temp_table
-            && self.analyze_options.temporary_table_holder() == crate::TemporaryTableHolder::None
+        if option_entries(stmt.options.as_ref())
+            .iter()
+            .any(|entry| names_an_iceberg_table_option(&entry.name.name))
         {
             return Err(Error::product_restriction(
                 None,
-                LOAD_DATA_TEMP_TABLE_NEEDS_A_SESSION,
+                LOAD_DATA_CREATES_NO_ICEBERG_TABLE,
             ));
         }
         if stmt.is_temp_table {
-            return Err(Error::unsupported(
-                "resolving LOAD DATA INTO TEMP TABLE in a script or session",
-            ));
+            return Err(match self.analyze_options.temporary_table_holder() {
+                crate::TemporaryTableHolder::None => {
+                    Error::product_restriction(None, LOAD_DATA_TEMP_TABLE_NEEDS_A_SESSION)
+                }
+                crate::TemporaryTableHolder::ScriptOrSession => {
+                    Error::unsupported("resolving LOAD DATA INTO TEMP TABLE in a script or session")
+                }
+            });
         }
-        if !is_written(from_files, LOAD_DATA_URIS) {
+        if !sets_option(from_files, LOAD_DATA_URIS) {
             return Err(Error::product_restriction(None, LOAD_DATA_URIS_ARE_MISSING));
         }
         reject_unsupported_load_data_clause(stmt)?;
@@ -162,12 +163,9 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_movement_connection(
-    movement: Movement,
-    clause: Option<&ast::WithConnectionClause>,
-) -> Result<()> {
+fn reject_connection(movement: Movement, clause: Option<&ast::WithConnectionClause>) -> Result<()> {
     match (clause, movement.connection_rejection()) {
-        (Some(_), Some(sentence)) => Err(Error::product_restriction(None, sentence)),
+        (Some(_), Some(message)) => Err(Error::product_restriction(None, message)),
         _ => Ok(()),
     }
 }
@@ -191,19 +189,6 @@ fn reject_unsupported_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Resu
              TABLE, and BigQuery's response to it on a LOAD DATA is not known)",
             Movement::LoadData.written()
         )));
-    }
-    Ok(())
-}
-
-fn reject_load_data_iceberg_option(entries: &[ast::OptionsEntry]) -> Result<()> {
-    if entries
-        .iter()
-        .any(|entry| names_an_iceberg_table_option(&entry.name.name))
-    {
-        return Err(Error::product_restriction(
-            None,
-            LOAD_DATA_CREATES_NO_ICEBERG_TABLE,
-        ));
     }
     Ok(())
 }

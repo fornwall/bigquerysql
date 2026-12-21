@@ -23,7 +23,7 @@ impl Analyzer<'_> {
         reject_repeated_alias(stmt)?;
         if model::writes_no_training_option(stmt) {
             if model::transform_calls_a_function_or_repeats_a_name(stmt) {
-                return Err(transform_clause_rejection());
+                return Err(transform_clause_error());
             }
             for query in model::queries_of(stmt) {
                 self.look_up_tables(&TablesLookedUpFirst {
@@ -68,7 +68,7 @@ impl Analyzer<'_> {
             output_column_list = output.output_column_list;
             query = Some(output.scan);
             if stmt.transform.is_some() {
-                return Err(transform_clause_rejection());
+                return Err(transform_clause_error());
             }
         }
 
@@ -169,7 +169,18 @@ fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<
             "The aliased query cannot be used with INPUT and OUTPUT",
         );
     }
-    reject_query_modifier(stmt)
+    if stmt
+        .queries
+        .iter()
+        .flat_map(|list| &list.queries)
+        .any(|aliased| aliased.modifiers.is_some())
+    {
+        return Err(Error::unsupported(
+            "a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` (GoogleSQL \
+             resolves the query without it)",
+        ));
+    }
+    Ok(())
 }
 
 fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
@@ -188,23 +199,11 @@ fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
     Ok(())
 }
 
-fn reject_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
-    for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
-        if aliased.modifiers.is_some() {
-            return Err(Error::unsupported(
-                "a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` \
-                 (GoogleSQL resolves the query without it)",
-            ));
-        }
-    }
-    Ok(())
-}
-
 // SHORTCUT: resolve TRANSFORM as GoogleSQL's `ResolveModelTransformSelectList` does. That
 // needs the select-list resolution to run over a bare list rather than over a `SELECT`,
 // keeping only the empty-OVER() analytic groups, and the query's column definitions, which
 // `transform_input_column_list` is built from.
-fn transform_clause_rejection() -> Error {
+fn transform_clause_error() -> Error {
     Error::unsupported(
         "a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model \
          query's output, which is not modelled)",

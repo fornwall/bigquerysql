@@ -123,7 +123,7 @@ impl Analyzer<'_> {
         base.query = Some(scan);
         base.sql = self.src[query.span.start..query.span.end].to_string();
         base.is_value_table = is_value_table;
-        self.note_ddl_value_table(object_type, is_value_table);
+        self.defer_value_table_error(object_type, is_value_table);
         base.column_definition_list = column_definition_list;
         Ok(base)
     }

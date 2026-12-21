@@ -1,9 +1,12 @@
 use super::clone_or_copy::{CloneOrCopySource, reject_conflicting_sources};
-use super::columns::{column_definitions, resolve_default_collation, table_constraints};
+use super::columns::{
+    column_attributes, column_definitions, resolve_default_collation, table_constraints,
+};
 use super::keys::ColumnIndex;
 use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, QueryProducer};
 use super::{create_mode, create_scope, identifier_vector};
 use crate::analyzer::Analyzer;
+use crate::analyzer::hint_or_option::option_entries;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED;
@@ -73,7 +76,7 @@ impl Analyzer<'_> {
                 output_column_list,
                 is_value_table,
             }) => {
-                self.note_ddl_value_table("TABLE", is_value_table);
+                self.defer_value_table_error("TABLE", is_value_table);
                 Ok(r::Statement::CreateTableAsSelect(
                     r::CreateTableAsSelectStmt {
                         hint_list: Vec::new(),
@@ -189,6 +192,12 @@ impl Analyzer<'_> {
                 "OR REPLACE is not allowed with CREATE SNAPSHOT TABLE.",
             ));
         }
+        let create_mode = create_mode(
+            stmt.span,
+            false,
+            stmt.is_if_not_exists,
+            "CREATE SNAPSHOT TABLE",
+        )?;
         let source = CloneOrCopySource::from(&stmt.clone_from);
         let snapshot = self.source_snapshot(source)?;
         self.report_lookup_failure(&stmt.name)?;
@@ -200,11 +209,7 @@ impl Analyzer<'_> {
                 hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.name),
                 create_scope: r::CreateScope::CreateDefaultScope,
-                create_mode: if stmt.is_if_not_exists {
-                    r::CreateMode::CreateIfNotExists
-                } else {
-                    r::CreateMode::CreateDefault
-                },
+                create_mode,
                 clone_from,
                 option_list,
             },
@@ -412,34 +417,30 @@ impl Analyzer<'_> {
             .as_ref()
             .map_or(&[][..], |list| &list.elements);
         for element in elements {
-            match element {
-                ast::TableElement::Constraint(constraint) => {
-                    return Err(Error::feature_not_enabled(
-                        Some(constraint.span()),
-                        format!("{} is unsupported", constraint.node_name()),
-                    ));
-                }
+            let (span, message) = match element {
+                ast::TableElement::Constraint(constraint) => (
+                    constraint.span(),
+                    format!("{} is unsupported", constraint.node_name()),
+                ),
                 ast::TableElement::Column(column) => {
-                    if let Some(attributes) = &column.schema.attributes
-                        && !attributes.attributes.is_empty()
-                    {
-                        return Err(Error::feature_not_enabled(
-                            Some(column.span),
-                            "column attributes are unsupported for columns in WITH PARTITION \
-                             COLUMNS clause",
-                        ));
-                    }
-                    if let Some(options) = &column.schema.options
-                        && !options.entries.is_empty()
-                    {
-                        return Err(Error::feature_not_enabled(
-                            Some(column.span),
-                            "column options are unsupported for columns in WITH PARTITION COLUMNS \
-                             clause",
-                        ));
-                    }
+                    let schema = &column.schema;
+                    let unsupported = if column_attributes(schema).next().is_some() {
+                        "attributes"
+                    } else if !option_entries(schema.options.as_ref()).is_empty() {
+                        "options"
+                    } else {
+                        continue;
+                    };
+                    (
+                        column.span,
+                        format!(
+                            "column {unsupported} are unsupported for columns in WITH PARTITION \
+                             COLUMNS clause"
+                        ),
+                    )
                 }
-            }
+            };
+            return Err(Error::feature_not_enabled(Some(span), message));
         }
         Ok(r::WithPartitionColumns {
             column_definition_list: self.resolve_column_definitions(
@@ -528,17 +529,15 @@ pub(in crate::analyzer) struct CreateTableParts {
     pub(in crate::analyzer) with_partition_columns: Option<r::WithPartitionColumns>,
 }
 
-/// The first kind of key among the constraints of a statement that defines no columns.
+/// The kind of key among the constraints of a statement that defines no columns, a primary key
+/// first.
 fn constraint_without_columns(elements: &[ast::TableElement]) -> Option<&'static str> {
-    let mut constraints = table_constraints(elements);
-    if constraints
-        .clone()
-        .any(|constraint| matches!(constraint, ast::TableConstraint::PrimaryKey(_)))
-    {
+    let has = |is_kind: fn(&ast::TableConstraint) -> bool| table_constraints(elements).any(is_kind);
+    if has(|constraint| matches!(constraint, ast::TableConstraint::PrimaryKey(_))) {
         Some("Primary key")
+    } else if has(|constraint| matches!(constraint, ast::TableConstraint::ForeignKey(_))) {
+        Some("Foreign key")
     } else {
-        constraints
-            .any(|constraint| matches!(constraint, ast::TableConstraint::ForeignKey(_)))
-            .then_some("Foreign key")
+        None
     }
 }

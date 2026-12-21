@@ -1,6 +1,6 @@
 use super::{create_mode, identifier_vector};
 use crate::analyzer::Analyzer;
-use crate::analyzer::hint_or_option::reject_unpositioned_option_names;
+use crate::analyzer::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use crate::analyzer::scope::Scope;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -15,11 +15,11 @@ use crate::resolved as r;
 
 fn reject_index_verb(kind: ast::IndexType, verb: DdlVerb, span: Span) -> Result<()> {
     match kind.verb_rejection(verb) {
-        Some(VerbRejection::Positioned(sentence)) => {
-            Err(Error::product_restriction(Some(span), sentence))
+        Some(VerbRejection::Positioned(message)) => {
+            Err(Error::product_restriction(Some(span), message))
         }
-        Some(VerbRejection::Unpositioned(sentence)) => {
-            Err(Error::product_restriction(None, sentence))
+        Some(VerbRejection::Unpositioned(message)) => {
+            Err(Error::product_restriction(None, message))
         }
         None => Ok(()),
     }
@@ -38,13 +38,13 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let kind = stmt.index_type;
         reject_index_verb(kind, DdlVerb::Create, stmt.span)?;
-        for (clause, written) in [
+        for (clause, is_present) in [
             (CreateClause::OrReplace, stmt.is_or_replace),
             (CreateClause::Unique, stmt.is_unique),
             (CreateClause::Storing, stmt.storing.is_some()),
         ] {
-            if written && let Some(sentence) = create_clause_rejection(kind, clause) {
-                return Err(Error::product_restriction(Some(stmt.span), sentence));
+            if is_present && let Some(message) = create_clause_rejection(kind, clause) {
+                return Err(Error::product_restriction(Some(stmt.span), message));
             }
         }
         let create_mode = create_mode(
@@ -55,10 +55,12 @@ impl Analyzer<'_> {
         )?;
         reject_unsupported_index_clause(kind, stmt)?;
 
-        let read_ahead_of_the_catalog = kind
-            .options_precede_the_catalog()
-            .then(|| self.resolve_created_index_options(kind, stmt.options.as_ref()))
-            .transpose()?;
+        let options_come_first = kind.options_precede_the_catalog();
+        let mut option_list = if options_come_first {
+            self.resolve_created_index_options(kind, stmt.options.as_ref())?
+        } else {
+            Vec::new()
+        };
 
         let (table_scan, scope) =
             self.scan_table_operand(&stmt.target, stmt.table_alias.as_ref())?;
@@ -67,7 +69,7 @@ impl Analyzer<'_> {
             .name
             .names
             .last()
-            .map_or_else(String::new, |name| name.name.clone());
+            .map_or_default(|name| name.name.clone());
         let (index_all_columns, index_item_list) =
             self.resolve_index_items(kind, &stmt.items, &index_name, &scope)?;
 
@@ -82,10 +84,9 @@ impl Analyzer<'_> {
             }
         }
 
-        let option_list = match read_ahead_of_the_catalog {
-            Some(option_list) => option_list,
-            None => self.resolve_created_index_options(kind, stmt.options.as_ref())?,
-        };
+        if !options_come_first {
+            option_list = self.resolve_created_index_options(kind, stmt.options.as_ref())?;
+        }
 
         Ok(r::Statement::CreateIndex(r::CreateIndexStmt {
             hint_list: Vec::new(),
@@ -106,14 +107,14 @@ impl Analyzer<'_> {
         kind: ast::IndexType,
         options: Option<&ast::OptionsList>,
     ) -> Result<Vec<r::ResolvedOption>> {
-        let written = options.map_or(&[][..], |list| list.entries.as_slice());
-        if kind.options_precede_the_catalog() && written.is_empty() {
+        let entries = option_entries(options);
+        if kind.options_precede_the_catalog() && entries.is_empty() {
             return Err(Error::product_restriction(
                 None,
                 VECTOR_OPTIONS_CANNOT_BE_EMPTY,
             ));
         }
-        reject_unpositioned_option_names(kind.option_target(), written)?;
+        reject_unpositioned_option_names(kind.option_target(), entries)?;
         let resolved = self.resolve_options_list(options, kind.option_target())?;
         if kind.options_precede_the_catalog()
             && !resolved
@@ -213,29 +214,29 @@ impl Analyzer<'_> {
         };
         let actions = &stmt.actions.actions;
         for action in actions {
-            reject_gated_alter_index_action(kind, action)?;
+            reject_unsupported_alter_index_action(kind, action)?;
         }
 
-        let mut read_ahead_of_the_catalog: Vec<Option<Vec<r::ResolvedOption>>> =
-            vec![None; actions.len()];
+        let mut option_lists = Vec::new();
         if kind.options_precede_the_catalog() {
-            for (at, action) in actions.iter().enumerate() {
+            for action in actions {
                 if let ast::AlterAction::SetOptions { options, .. } = action {
                     reject_unpositioned_option_names(kind.option_target(), &options.entries)?;
-                    read_ahead_of_the_catalog[at] =
-                        Some(self.resolve_options_list(Some(options), kind.option_target())?);
+                    option_lists
+                        .push(self.resolve_options_list(Some(options), kind.option_target())?);
                 }
             }
         }
+        let mut option_lists = option_lists.into_iter();
 
         let (table_scan, _) = self.scan_table(table_name, None)?;
 
         let mut alter_action_list = Vec::with_capacity(actions.len());
-        for (at, action) in actions.iter().enumerate() {
+        for action in actions {
             alter_action_list.push(match action {
                 ast::AlterAction::Rebuild { .. } => r::AlterAction::Rebuild,
                 ast::AlterAction::SetOptions { options, .. } => r::AlterAction::SetOptions {
-                    option_list: match read_ahead_of_the_catalog[at].take() {
+                    option_list: match option_lists.next() {
                         Some(option_list) => option_list,
                         None => self.resolve_options_list(Some(options), None)?,
                     },
@@ -330,14 +331,14 @@ fn reject_unsupported_index_clause(
 }
 
 fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpression) -> Result<()> {
-    for (modifier, written) in [
+    for (modifier, is_present) in [
         (
             KeyModifier::Direction,
             item.direction != ast::OrderingDirection::Unspecified,
         ),
         (KeyModifier::NullOrder, item.null_order.is_some()),
     ] {
-        if written {
+        if is_present {
             return Err(Error::product_restriction(
                 Some(item.expr.span()),
                 kind.key_expression_modifier(modifier),
@@ -360,18 +361,17 @@ fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpressi
     Ok(())
 }
 
-fn reject_gated_alter_index_action(kind: ast::IndexType, action: &ast::AlterAction) -> Result<()> {
-    let gated = matches!(
-        action,
+fn reject_unsupported_alter_index_action(
+    kind: ast::IndexType,
+    action: &ast::AlterAction,
+) -> Result<()> {
+    match action {
         ast::AlterAction::RenameTo { .. }
-            | ast::AlterAction::SetCollate { .. }
-            | ast::AlterAction::SetAs { .. }
-    );
-    if !gated {
-        return Ok(());
+        | ast::AlterAction::SetCollate { .. }
+        | ast::AlterAction::SetAs { .. } => Err(Error::product_restriction(
+            Some(action.span()),
+            kind.alter_action_rejection(&crate::analyzer::alter::action_name(action)),
+        )),
+        _ => Ok(()),
     }
-    Err(Error::product_restriction(
-        Some(action.span()),
-        kind.alter_action_rejection(&crate::analyzer::alter::action_name(action)),
-    ))
 }

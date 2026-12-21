@@ -99,7 +99,7 @@ impl Analyzer<'_> {
             constraint_name: pk
                 .constraint_name
                 .as_ref()
-                .map_or_else(String::new, |n| n.name.clone()),
+                .map_or_default(|name| name.name.clone()),
             column_name_list,
         })
     }
@@ -137,14 +137,12 @@ impl Analyzer<'_> {
                                 "Foreign key definition must include exactly one column name",
                             ));
                         }
-                        let mut key = self.resolve_foreign_key_reference(
+                        let key = self.resolve_foreign_key_reference(
+                            constraint_name.as_ref(),
                             std::slice::from_ref(&column.name),
                             reference,
                             index,
                         )?;
-                        key.constraint_name = constraint_name
-                            .as_ref()
-                            .map_or_else(String::new, |n| n.name.clone());
                         resolved.push((key, constraint_name.as_ref(), *span));
                     }
                 }
@@ -169,13 +167,12 @@ impl Analyzer<'_> {
         fk: &ast::ForeignKey,
         index: &ColumnIndex,
     ) -> Result<r::ForeignKey> {
-        let name = fk
-            .constraint_name
-            .as_ref()
-            .map_or_else(String::new, |n| n.name.clone());
-        let mut key =
-            self.resolve_foreign_key_reference(&fk.columns.names, &fk.reference, index)?;
-        key.constraint_name = name;
+        let mut key = self.resolve_foreign_key_reference(
+            fk.constraint_name.as_ref(),
+            &fk.columns.names,
+            &fk.reference,
+            index,
+        )?;
         key.option_list =
             self.resolve_options_list(fk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
         Ok(key)
@@ -183,6 +180,7 @@ impl Analyzer<'_> {
 
     fn resolve_foreign_key_reference(
         &self,
+        constraint_name: Option<&ast::Identifier>,
         referencing: &[ast::Identifier],
         reference: &ast::ForeignKeyReference,
         index: &ColumnIndex,
@@ -195,13 +193,13 @@ impl Analyzer<'_> {
             ));
         }
         let table = self.find_table(&reference.path)?;
-        let written_table = reference.path.written_path();
+        let table_name = reference.path.written_path();
 
         let mut key = r::ForeignKey {
-            constraint_name: String::new(),
+            constraint_name: constraint_name.map_or_default(|name| name.name.clone()),
             referencing_column_offset_list: Vec::new(),
             referenced_table: table.clone(),
-            referenced_written_path: written_table.clone(),
+            referenced_written_path: table_name.clone(),
             referenced_column_offset_list: Vec::new(),
             match_mode: match reference.match_mode {
                 ast::ForeignKeyMatch::Simple => r::ForeignKeyMatchMode::Simple,
@@ -244,18 +242,18 @@ impl Analyzer<'_> {
             key.referencing_column_offset_list.push(offset);
             key.referencing_column_list.push(referencing.0.to_string());
 
-            let mut hits = table
+            let mut matches = table
                 .columns()
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.name.eq_ignore_case(&to.name));
-            let referenced_offset = match (hits.next(), hits.next()) {
+            let referenced_offset = match (matches.next(), matches.next()) {
                 (Some((i, _)), None) => i,
                 (Some(_), Some(_)) => {
                     return Err(Error::name_ambiguous(
                         Some(to.span),
                         format!(
-                            "Column name {} found more than once in {written_table}",
+                            "Column name {} found more than once in {table_name}",
                             to.name,
                         ),
                     ));
@@ -263,7 +261,7 @@ impl Analyzer<'_> {
                 _ => {
                     return Err(Error::name_not_found(
                         Some(to.span),
-                        format!("Column name {} not found in {written_table}", to.name),
+                        format!("Column name {} not found in {table_name}", to.name),
                     ));
                 }
             };
@@ -285,7 +283,7 @@ impl Analyzer<'_> {
                 return Err(Error::no_common_supertype(
                     Some(to.span),
                     format!(
-                        "Referenced column {} from {written_table} is not compatible with the \
+                        "Referenced column {} from {table_name} is not compatible with the \
                          referencing column {}",
                         to.name, from.name
                     ),

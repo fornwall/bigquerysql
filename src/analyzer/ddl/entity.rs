@@ -7,13 +7,8 @@ use crate::bigquery::{DdlVerb, VerbRejection};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
-fn entity_of(written: &ast::Identifier) -> Entity {
-    match Entity::of(&written.name) {
-        Some(entity) => entity,
-        None => unreachable!(
-            "`parser::entity` accepts only the names `bigquery::entity::Entity::of` knows"
-        ),
-    }
+fn entity_of(entity_type: &ast::Identifier) -> Entity {
+    Entity::of(&entity_type.name).expect("the parser accepts only the names of known entities")
 }
 
 fn reject_entity_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
@@ -27,19 +22,9 @@ fn reject_entity_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
 
 fn reject_entity_feature(entity: Entity, verb: DdlVerb) -> Result<()> {
     match entity.feature_rejection(verb) {
-        Some(sentence) => Err(Error::product_restriction(None, sentence)),
+        Some(message) => Err(Error::product_restriction(None, message)),
         None => Ok(()),
     }
-}
-
-fn reject_temporary_entity(stmt: &ast::CreateEntityStatement) -> Result<()> {
-    if stmt.scope != ast::CreateScope::Temporary {
-        return Ok(());
-    }
-    Err(Error::feature_not_enabled(
-        Some(stmt.span),
-        format!("CREATE TEMP {} is not supported", stmt.entity_type.name),
-    ))
 }
 
 fn reject_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Result<()> {
@@ -93,7 +78,12 @@ impl Analyzer<'_> {
             &statement,
         )?;
         let create_scope = create_scope(stmt.span, stmt.scope, &statement)?;
-        reject_temporary_entity(stmt)?;
+        if stmt.scope == ast::CreateScope::Temporary {
+            return Err(Error::feature_not_enabled(
+                Some(stmt.span),
+                format!("CREATE TEMP {} is not supported", stmt.entity_type.name),
+            ));
+        }
         let (entity_body_json, entity_body_text) = match &stmt.body {
             Some(body) => self.resolve_entity_body(body)?,
             None => (None, None),
@@ -116,9 +106,9 @@ impl Analyzer<'_> {
     ) -> Result<(Option<String>, Option<String>)> {
         match self.resolve_expr(body, &Scope::empty())? {
             r::Expr::Literal {
-                value: r::Value::Json(image),
+                value: r::Value::Json(json),
                 ..
-            } => Ok((Some(image), None)),
+            } => Ok((Some(json), None)),
             r::Expr::Literal {
                 value: r::Value::String(text),
                 ..
@@ -159,10 +149,20 @@ impl Analyzer<'_> {
             reject_entity_alter_action(entity, action)?;
         }
         reject_entity_verb(entity, DdlVerb::Alter, stmt.span)?;
-        let mut alter_action_list = Vec::with_capacity(actions.len());
-        for action in actions {
-            alter_action_list.push(self.resolve_entity_alter_action(entity, action)?);
-        }
+        let alter_action_list = actions
+            .iter()
+            .map(|action| match action {
+                ast::AlterAction::SetOptions { options, .. } => Ok(r::AlterAction::SetOptions {
+                    option_list: self.resolve_options_list(Some(options), None)?,
+                }),
+                ast::AlterAction::SetAs { .. } => Err(Error::unsupported(format!(
+                    "the SET AS body of ALTER {} (BigQuery resolves it, and bigquerysql models \
+                     no generic entity body on an alter action)",
+                    entity.written()
+                ))),
+                _ => unreachable!("`reject_entity_alter_action` allows no other action"),
+            })
+            .collect::<Result<_>>()?;
         Ok(r::Statement::AlterEntity(r::AlterEntityStmt {
             hint_list: Vec::new(),
             name_path: stmt.name.as_ref().map_or_default(identifier_vector),
@@ -170,28 +170,6 @@ impl Analyzer<'_> {
             entity_type: stmt.entity_type.name.clone(),
             is_if_exists: stmt.is_if_exists,
         }))
-    }
-
-    fn resolve_entity_alter_action(
-        &mut self,
-        entity: Entity,
-        action: &ast::AlterAction,
-    ) -> Result<r::AlterAction> {
-        match action {
-            ast::AlterAction::SetOptions { options, .. } => Ok(r::AlterAction::SetOptions {
-                option_list: self.resolve_options_list(Some(options), None)?,
-            }),
-            ast::AlterAction::SetAs { .. } => Err(Error::unsupported(format!(
-                "the SET AS body of ALTER {} (BigQuery resolves it, and bigquerysql models no \
-                 generic entity body on an alter action)",
-                entity.written()
-            ))),
-            rejected => unreachable!(
-                "`reject_entity_alter_action` answers {} on ALTER {} before it is resolved",
-                crate::analyzer::alter::action_name(rejected),
-                entity.written()
-            ),
-        }
     }
 
     pub(in crate::analyzer) fn resolve_drop_entity(

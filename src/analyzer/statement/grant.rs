@@ -6,9 +6,6 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
-const GRANTEE_CLAUSE: &str = "GRANTEE LIST";
-const GRANTEE_MUST_BE_STRING: &str = "Query parameters in the GRANTEE list must be STRING type";
-
 impl Analyzer<'_> {
     pub(super) fn resolve_grant(&mut self, stmt: &ast::GrantStatement) -> Result<r::Statement> {
         Ok(r::Statement::Grant(self.resolve_dcl(
@@ -71,21 +68,20 @@ impl Analyzer<'_> {
     ) -> Result<Vec<r::Expr>> {
         list.grantees
             .iter()
-            .map(|grantee| self.resolve_grantee(grantee))
+            .map(|grantee| {
+                let resolved =
+                    self.resolve_expr_in_clause("GRANTEE LIST", grantee, &Scope::empty())?;
+                if *resolved.ty() != Type::String
+                    && !self.analyze_options.query_parameters().allows_undeclared()
+                {
+                    return Err(Error::type_mismatch(
+                        Some(grantee.span()),
+                        "Query parameters in the GRANTEE list must be STRING type",
+                    ));
+                }
+                Ok(resolved)
+            })
             .collect()
-    }
-
-    fn resolve_grantee(&mut self, grantee: &ast::Expr) -> Result<r::Expr> {
-        let resolved = self.resolve_expr_in_clause(GRANTEE_CLAUSE, grantee, &Scope::empty())?;
-        if *resolved.ty() != Type::String
-            && !self.analyze_options.query_parameters().allows_undeclared()
-        {
-            return Err(Error::type_mismatch(
-                Some(grantee.span()),
-                GRANTEE_MUST_BE_STRING,
-            ));
-        }
-        Ok(resolved)
     }
 }
 
@@ -122,18 +118,18 @@ fn resolve_object_type(
     span: Span,
     verb: DclVerb,
 ) -> Result<Vec<String>> {
-    let written: Vec<&str> = object_type.iter().map(ast::Identifier::as_str).collect();
-    if written.is_empty() {
+    let words: Vec<&str> = object_type.iter().map(ast::Identifier::as_str).collect();
+    if words.is_empty() {
         return Err(Error::product_restriction(
             Some(span),
             DCL_OBJECT_TYPE_IS_REQUIRED,
         ));
     }
-    if dcl::dcl_object_kind(&written).is_none() {
+    if dcl::dcl_object_kind(&words).is_none() {
         return Err(Error::product_restriction(
             Some(span),
-            dcl::invalid_object_type(&written, verb),
+            dcl::invalid_object_type(&words, verb),
         ));
     }
-    Ok(written.iter().map(|word| (*word).to_owned()).collect())
+    Ok(words.into_iter().map(str::to_owned).collect())
 }

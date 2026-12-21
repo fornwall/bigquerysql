@@ -6,22 +6,7 @@ use crate::types::{
     ParameterBound, Type, TypeParameters,
 };
 
-enum ParameterValue {
-    Integer(i64),
-    MaxKeyword,
-    NotAnInteger,
-}
-
-impl ParameterValue {
-    fn integer(&self) -> Option<i64> {
-        match self {
-            Self::Integer(value) => Some(*value),
-            Self::MaxKeyword | Self::NotAnInteger => None,
-        }
-    }
-}
-
-fn reject(at: Span, message: impl Into<String>) -> Error {
+fn error(at: Span, message: impl Into<String>) -> Error {
     Error::feature_not_enabled(Some(at), message)
 }
 
@@ -29,26 +14,20 @@ pub(super) fn resolve(list: &ast::TypeParameterList, ty: &Type) -> Result<TypePa
     let values = parameter_values(list)?;
     let at = list.span;
     let name = ty.short_type_name();
-    match ty {
-        Type::String | Type::Bytes => string_or_bytes_length(&name, &values, at),
+    let message = match ty {
+        Type::String | Type::Bytes => return string_or_bytes_length(&name, &values, at),
         Type::Numeric | Type::BigNumeric => {
-            numeric_digits(&name, ty == &Type::BigNumeric, &values, at)
+            return numeric_digits(&name, *ty == Type::BigNumeric, &values, at);
         }
-        Type::Timestamp => timestamp_precision(&name, &values, at),
-        Type::Array(_) => Err(reject(
-            at,
-            format!(
-                "{name} type cannot have type parameters by itself, it can only have type \
-                 parameters on its element type"
-            ),
-        )),
-        Type::Struct(_) => Err(reject(
-            at,
-            format!(
-                "{name} type cannot have type parameters by itself, it can only have type \
-                 parameters on its struct fields"
-            ),
-        )),
+        Type::Timestamp => return timestamp_precision(&name, &values, at),
+        Type::Array(_) => format!(
+            "{name} type cannot have type parameters by itself, it can only have type parameters \
+             on its element type"
+        ),
+        Type::Struct(_) => format!(
+            "{name} type cannot have type parameters by itself, it can only have type parameters \
+             on its struct fields"
+        ),
         Type::Enum(_)
         | Type::Proto(_)
         | Type::Range(_)
@@ -56,77 +35,64 @@ pub(super) fn resolve(list: &ast::TypeParameterList, ty: &Type) -> Result<TypePa
         | Type::GraphPath(_)
         | Type::Measure(_)
         | Type::DatePart
-        | Type::NormalizeMode => Err(reject(
-            at,
-            format!("Type {name} does not support type parameters"),
-        )),
-        Type::Int32
-        | Type::Int64
-        | Type::Uint32
-        | Type::Uint64
-        | Type::Bool
-        | Type::Float32
-        | Type::Float64
-        | Type::Date
-        | Type::Time
-        | Type::Datetime
-        | Type::Geography
-        | Type::Json
-        | Type::Interval
-        | Type::Uuid => Err(reject(
-            at,
-            format!("{name} does not support type parameters"),
-        )),
-    }
+        | Type::NormalizeMode => format!("Type {name} does not support type parameters"),
+        _ => format!("{name} does not support type parameters"),
+    };
+    Err(error(at, message))
 }
 
-fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<ParameterValue>> {
+/// The parameters' values, `None` for a literal that is not an integer.
+fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Option<ParameterBound>>> {
     list.parameters
         .iter()
         .map(|parameter| match parameter {
-            ast::TypeParameter::Max(_) => Ok(ParameterValue::MaxKeyword),
+            ast::TypeParameter::Max(_) => Ok(Some(ParameterBound::MaxKeyword)),
             ast::TypeParameter::Literal(ast::Expr::IntLiteral { text, span }) => {
-                parse_int_literal(text, false)
-                    .map(ParameterValue::Integer)
-                    .ok_or_else(|| invalid_int_literal(text, false, *span))
+                match parse_int_literal(text, false) {
+                    Some(value) => Ok(Some(ParameterBound::Written(value))),
+                    None => Err(invalid_int_literal(text, false, *span)),
+                }
             }
-            ast::TypeParameter::Literal(_) => Ok(ParameterValue::NotAnInteger),
+            ast::TypeParameter::Literal(_) => Ok(None),
         })
         .collect()
 }
 
-fn only_parameter<'a>(
+fn integer(value: Option<ParameterBound>) -> Option<i64> {
+    match value {
+        Some(ParameterBound::Written(value)) => Some(value),
+        Some(ParameterBound::MaxKeyword) | None => None,
+    }
+}
+
+fn only_parameter(
     name: &str,
-    values: &'a [ParameterValue],
+    values: &[Option<ParameterBound>],
     at: Span,
-) -> Result<&'a ParameterValue> {
-    let [only] = values else {
-        return Err(reject(
+) -> Result<Option<ParameterBound>> {
+    match values {
+        [only] => Ok(*only),
+        _ => Err(error(
             at,
             format!(
                 "{name} type can only have one parameter. Found {} parameters",
                 values.len()
             ),
-        ));
-    };
-    Ok(only)
+        )),
+    }
 }
 
 fn string_or_bytes_length(
     name: &str,
-    values: &[ParameterValue],
+    values: &[Option<ParameterBound>],
     at: Span,
 ) -> Result<TypeParameters> {
-    let only = only_parameter(name, values, at)?;
-    match only {
-        ParameterValue::Integer(length) if *length <= 0 => {
-            Err(reject(at, format!("{name} length must be greater than 0")))
+    match only_parameter(name, values, at)? {
+        Some(ParameterBound::Written(..=0)) => {
+            Err(error(at, format!("{name} length must be greater than 0")))
         }
-        ParameterValue::Integer(length) => Ok(TypeParameters::StringLength(
-            ParameterBound::Written(*length),
-        )),
-        ParameterValue::MaxKeyword => Ok(TypeParameters::StringLength(ParameterBound::MaxKeyword)),
-        ParameterValue::NotAnInteger => Err(reject(
+        Some(length) => Ok(TypeParameters::StringLength(length)),
+        None => Err(error(
             at,
             format!("{name} length parameter must be an integer or MAX keyword"),
         )),
@@ -136,11 +102,11 @@ fn string_or_bytes_length(
 fn numeric_digits(
     name: &str,
     is_bignumeric: bool,
-    values: &[ParameterValue],
+    values: &[Option<ParameterBound>],
     at: Span,
 ) -> Result<TypeParameters> {
     if values.len() > 2 {
-        return Err(reject(
+        return Err(error(
             at,
             format!(
                 "{name} type can only have 1 or 2 parameters. Found {} parameters",
@@ -155,12 +121,12 @@ fn numeric_digits(
     };
     let scale = match values.get(1) {
         None => 0,
-        Some(written) => written
-            .integer()
-            .ok_or_else(|| reject(at, format!("{name} scale must be an integer")))?,
+        Some(scale) => {
+            integer(*scale).ok_or_else(|| error(at, format!("{name} scale must be an integer")))?
+        }
     };
     if scale < 0 || scale > max_scale {
-        return Err(reject(
+        return Err(error(
             at,
             format!("In {name}(P, S), S must be between 0 and {max_scale}"),
         ));
@@ -168,35 +134,31 @@ fn numeric_digits(
     let precision = values
         .first()
         .expect("the parser rejects an empty type parameter list, so there is a precision");
-    match precision {
-        ParameterValue::Integer(precision) => {
-            if *precision < scale.max(1) || *precision > max_precision + scale {
-                return Err(reject(
-                    at,
-                    precision_range(name, values.len(), scale, max_precision),
-                ));
-            }
-            Ok(TypeParameters::NumericDigits {
-                precision: ParameterBound::Written(*precision),
-                scale,
-            })
+    match *precision {
+        Some(ParameterBound::Written(precision))
+            if precision < scale.max(1) || precision > max_precision + scale =>
+        {
+            Err(error(
+                at,
+                precision_range(name, values.len(), scale, max_precision),
+            ))
         }
-        ParameterValue::MaxKeyword if is_bignumeric => Ok(TypeParameters::NumericDigits {
-            precision: ParameterBound::MaxKeyword,
-            scale,
-        }),
-        ParameterValue::NotAnInteger if is_bignumeric => Err(reject(
-            at,
-            format!("{name} precision must be an integer or MAX keyword"),
-        )),
-        ParameterValue::MaxKeyword | ParameterValue::NotAnInteger => {
-            Err(reject(at, format!("{name} precision must be an integer")))
+        Some(ParameterBound::MaxKeyword) if !is_bignumeric => {
+            Err(error(at, format!("{name} precision must be an integer")))
+        }
+        Some(precision) => Ok(TypeParameters::NumericDigits { precision, scale }),
+        None => {
+            let or_max = if is_bignumeric { " or MAX keyword" } else { "" };
+            Err(error(
+                at,
+                format!("{name} precision must be an integer{or_max}"),
+            ))
         }
     }
 }
 
-fn precision_range(name: &str, written: usize, scale: i64, max_precision: i64) -> String {
-    if written == 1 {
+fn precision_range(name: &str, parameters: usize, scale: i64, max_precision: i64) -> String {
+    if parameters == 1 {
         return format!("In {name}(P), P must be between 1 and {max_precision}");
     }
     let low = if scale == 0 { 1 } else { scale };
@@ -206,14 +168,18 @@ fn precision_range(name: &str, written: usize, scale: i64, max_precision: i64) -
     )
 }
 
-const TIMESTAMP_PRECISIONS: &str = "precision must be 0, 3, 6, 9, or 12";
-
-fn timestamp_precision(name: &str, values: &[ParameterValue], at: Span) -> Result<TypeParameters> {
-    let only = only_parameter(name, values, at)?;
-    only.integer()
-        .filter(|precision| (0..=12).contains(precision) && precision % 3 == 0)
-        .ok_or_else(|| reject(at, format!("{name} {TIMESTAMP_PRECISIONS}")))?;
-    Err(reject(at, TIMESTAMP_PRECISION_IS_OFF))
+fn timestamp_precision(
+    name: &str,
+    values: &[Option<ParameterBound>],
+    at: Span,
+) -> Result<TypeParameters> {
+    Err(error(
+        at,
+        match integer(only_parameter(name, values, at)?) {
+            Some(0 | 3 | 6 | 9 | 12) => {
+                "Timestamp precision type parameter is not supported".to_string()
+            }
+            _ => format!("{name} precision must be 0, 3, 6, 9, or 12"),
+        },
+    ))
 }
-
-const TIMESTAMP_PRECISION_IS_OFF: &str = "Timestamp precision type parameter is not supported";
