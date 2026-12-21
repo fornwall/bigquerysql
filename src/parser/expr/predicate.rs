@@ -1,4 +1,4 @@
-use super::{InfixOperator, NonassocLeft, PredicateState, binary, binding_power};
+use super::{NonassocLeft, PredicateState, binary, binding_power};
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::kw;
@@ -6,7 +6,7 @@ use crate::lexer::token::TokenKind;
 use crate::parser::{Parser, deferred_survives, raise_deferred};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum InfixPredicate {
+pub(super) enum Predicate {
     Is,
     Between,
     In,
@@ -14,7 +14,7 @@ pub(super) enum InfixPredicate {
     Comparison(BinaryOp, Option<AnySomeAll>),
 }
 
-impl InfixPredicate {
+impl Predicate {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Is => "IS",
@@ -63,44 +63,28 @@ fn is_allowed_in_comparison(expr: &Expr) -> bool {
 }
 
 impl Parser<'_> {
-    pub(super) fn peek_infix_predicate(&self) -> Option<InfixPredicate> {
-        let negated = self.at(kw::NOT);
-        Some(match self.peek_kind(usize::from(negated)) {
-            TokenKind::Keyword(kw::BETWEEN) => InfixPredicate::Between,
-            TokenKind::Keyword(kw::IN) => InfixPredicate::In,
-            TokenKind::Keyword(kw::LIKE) => InfixPredicate::Like,
-            TokenKind::Keyword(kw::IS) if !negated => InfixPredicate::Is,
-            _ => match self.peek_infix()? {
-                (InfixOperator::Binary(op), binding_power::COMPARISON) => {
-                    InfixPredicate::Comparison(op, self.peek_quantifier(1))
-                }
-                _ => return None,
-            },
-        })
-    }
-
-    pub(super) fn parse_infix_predicate(
+    pub(super) fn parse_predicate(
         &mut self,
         left: Expr,
-        predicate: InfixPredicate,
+        predicate: Predicate,
         deferred: Option<Error>,
         state: &mut PredicateState,
     ) -> Result<Expr> {
         match predicate {
-            InfixPredicate::Is => self.parse_is_predicate(left, deferred, &mut state.left),
-            InfixPredicate::Between => self.parse_between(left, deferred, state),
-            InfixPredicate::In => {
+            Predicate::Is => self.parse_is_predicate(left, deferred, &mut state.left),
+            Predicate::Between => self.parse_between(left, deferred, state),
+            Predicate::In => {
                 state.left = NonassocLeft::Closed;
                 self.parse_in(left, deferred)
             }
-            InfixPredicate::Like => self.parse_like(left, deferred, state),
-            InfixPredicate::Comparison(op, Some(quantifier)) => {
+            Predicate::Like => self.parse_like(left, deferred, state),
+            Predicate::Comparison(op, Some(quantifier)) => {
                 let op_loc = self.bump();
                 state.left = NonassocLeft::Closed;
                 let op = QuantifiedOp::Compare(op);
                 self.parse_quantified(left, op, op_loc, quantifier, deferred)
             }
-            InfixPredicate::Comparison(op, None) => {
+            Predicate::Comparison(op, None) => {
                 self.bump();
                 self.parse_right_operand(left, op, deferred, state)
             }
@@ -367,7 +351,7 @@ impl Parser<'_> {
         self.parse_right_operand(left, op, deferred, state)
     }
 
-    fn peek_quantifier(&self, offset: usize) -> Option<AnySomeAll> {
+    pub(super) fn peek_quantifier(&self, offset: usize) -> Option<AnySomeAll> {
         match self.peek_kind(offset) {
             TokenKind::Keyword(kw::ANY) => Some(AnySomeAll::Any),
             TokenKind::Keyword(kw::SOME) => Some(AnySomeAll::Some),

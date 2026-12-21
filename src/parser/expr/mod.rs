@@ -8,9 +8,9 @@ mod primary;
 use super::{Parser, raise_deferred};
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::kw;
+use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
-use predicate::InfixPredicate;
+use predicate::Predicate;
 
 /// How tightly each operator holds its operands: an operand extends over every operator
 /// of higher binding power. `IS`, `BETWEEN`, `IN`, `LIKE` and their `NOT` forms bind like
@@ -76,6 +76,9 @@ enum VariadicOp {
 enum InfixOperator {
     Binary(BinaryOp),
     Variadic(VariadicOp),
+    Predicate(Predicate),
+    /// `NOT DISTINCT`, which starts no predicate.
+    NotDistinct,
 }
 
 fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
@@ -151,56 +154,50 @@ impl Parser<'_> {
         context: ExprContext,
         min_bp: u8,
     ) -> Result<Expr> {
-        let mut predicate_state = PredicateState {
+        let mut state = PredicateState {
             left: NonassocLeft::None,
             pending_reduction: None,
         };
         let mut left_variadic = None;
 
         loop {
-            if predicate_state.pending_reduction.is_some()
-                && !self.nonassoc_lookahead_preempts(min_bp)
+            let infix = self
+                .peek_infix()
+                .filter(|&(_, binding_power)| binding_power >= min_bp);
+            if state.pending_reduction.is_some()
+                && !matches!(
+                    infix,
+                    Some((InfixOperator::Predicate(_) | InfixOperator::NotDistinct, _))
+                )
             {
-                raise_deferred(predicate_state.pending_reduction.take())?;
+                raise_deferred(state.pending_reduction.take())?;
             }
-            if let Some(predicate) = self.peek_infix_predicate() {
-                if binding_power::COMPARISON < min_bp {
-                    break;
-                }
-                let deferred = self.nonassoc_left_error(predicate_state.left, predicate.name())?;
-                if predicate == InfixPredicate::In
-                    && context == ExprContext::SuppressTopLevelIn
-                    && self.at_pair(kw::IN, TokenKind::LParen)
-                {
-                    break;
-                }
-                left =
-                    self.parse_infix_predicate(left, predicate, deferred, &mut predicate_state)?;
-                left = self.suffix_closed_predicate(left, &mut predicate_state.left, context)?;
-                left_variadic = None;
-                continue;
-            }
-            if self.at_pair(kw::NOT, kw::DISTINCT) {
-                if binding_power::COMPARISON < min_bp {
-                    break;
-                }
-                if predicate_state.left == NonassocLeft::Open {
-                    return Err(self.unexpected());
-                }
-                self.bump();
-                return Err(self.expected_one_of(&["BETWEEN", "IN", "LIKE"]));
-            }
-            let Some((op, bp)) = self.peek_infix() else {
-                break;
+            let Some((operator, binding_power)) = infix else {
+                return Ok(left);
             };
-            if bp < min_bp {
-                break;
-            }
-            let op_loc = self.bump();
-            let right = self.parse_expr(bp + 1)?;
-            predicate_state.left = NonassocLeft::None;
-            match op {
+            match operator {
+                InfixOperator::Predicate(predicate) => {
+                    let deferred = self.nonassoc_left_error(state.left, predicate.name())?;
+                    if predicate == Predicate::In
+                        && context == ExprContext::SuppressTopLevelIn
+                        && self.at_pair(kw::IN, TokenKind::LParen)
+                    {
+                        return Ok(left);
+                    }
+                    left = self.parse_predicate(left, predicate, deferred, &mut state)?;
+                    left = self.suffix_closed_predicate(left, &mut state.left, context)?;
+                    left_variadic = None;
+                }
+                InfixOperator::NotDistinct => {
+                    if state.left == NonassocLeft::Open {
+                        return Err(self.unexpected());
+                    }
+                    self.bump();
+                    return Err(self.expected([kw::BETWEEN, kw::IN, kw::LIKE]));
+                }
                 InfixOperator::Binary(op) => {
+                    let shift_loc = self.bump();
+                    let right = self.parse_expr(binding_power + 1)?;
                     self.reject_unparenthesized_not(&right)?;
                     left = if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
                         Expr::BitwiseShift {
@@ -210,25 +207,26 @@ impl Parser<'_> {
                             op,
                             left: Spine::new(left),
                             right: Box::new(right),
-                            shift_loc: op_loc,
+                            shift_loc,
                         }
                     } else {
                         binary(op, left, right)
                     };
-                    predicate_state.pending_reduction = None;
+                    state.left = NonassocLeft::None;
                     left_variadic = None;
                 }
                 InfixOperator::Variadic(op) => {
+                    self.bump();
+                    let right = self.parse_expr(binding_power + 1)?;
                     if op == VariadicOp::Concat {
                         self.reject_unparenthesized_not(&right)?;
                     }
                     left = variadic(op, left, right, left_variadic == Some(op));
+                    state.left = NonassocLeft::None;
                     left_variadic = Some(op);
                 }
             }
         }
-
-        Ok(left)
     }
 
     fn suffix_closed_predicate(
@@ -246,11 +244,6 @@ impl Parser<'_> {
             *class = NonassocLeft::None;
         }
         Ok(expr)
-    }
-
-    fn nonassoc_lookahead_preempts(&self, min_bp: u8) -> bool {
-        binding_power::COMPARISON >= min_bp
-            && (self.peek_infix_predicate().is_some() || self.at_pair(kw::NOT, kw::DISTINCT))
     }
 
     fn nonassoc_left_error(
@@ -289,34 +282,54 @@ impl Parser<'_> {
     }
 
     fn peek_infix(&self) -> Option<(InfixOperator, u8)> {
-        let (op, binding_power) = match self.kind() {
-            TokenKind::Eq => (BinaryOp::Eq, binding_power::COMPARISON),
-            TokenKind::NotEq => (BinaryOp::NotEq, binding_power::COMPARISON),
-            TokenKind::NotEqAngle => (BinaryOp::NotEqAngle, binding_power::COMPARISON),
-            TokenKind::Lt => (BinaryOp::Lt, binding_power::COMPARISON),
-            TokenKind::LtEq => (BinaryOp::LtEq, binding_power::COMPARISON),
-            TokenKind::Gt => (BinaryOp::Gt, binding_power::COMPARISON),
-            TokenKind::GtEq => (BinaryOp::GtEq, binding_power::COMPARISON),
-            TokenKind::Pipe => (BinaryOp::BitOr, binding_power::BIT_OR),
-            TokenKind::Caret => (BinaryOp::BitXor, binding_power::BIT_XOR),
-            TokenKind::Amp => (BinaryOp::BitAnd, binding_power::BIT_AND),
-            TokenKind::Shl => (BinaryOp::Shl, binding_power::SHIFT),
-            TokenKind::Shr => (BinaryOp::Shr, binding_power::SHIFT),
-            TokenKind::Plus => (BinaryOp::Add, binding_power::ADDITIVE),
-            TokenKind::Minus => (BinaryOp::Sub, binding_power::ADDITIVE),
-            TokenKind::Star => (BinaryOp::Mul, binding_power::MULTIPLICATIVE),
-            TokenKind::Slash => (BinaryOp::Div, binding_power::MULTIPLICATIVE),
-            kind => {
-                let (op, binding_power) = match kind {
-                    TokenKind::ConcatOp => (VariadicOp::Concat, binding_power::CONCAT),
-                    TokenKind::Keyword(kw::AND) => (VariadicOp::And, binding_power::AND),
-                    TokenKind::Keyword(kw::OR) => (VariadicOp::Or, binding_power::OR),
-                    _ => return None,
-                };
-                return Some((InfixOperator::Variadic(op), binding_power));
-            }
+        let comparison = |op| {
+            let predicate = Predicate::Comparison(op, self.peek_quantifier(1));
+            (
+                InfixOperator::Predicate(predicate),
+                binding_power::COMPARISON,
+            )
         };
-        Some((InfixOperator::Binary(op), binding_power))
+        let binary = |op, binding_power| (InfixOperator::Binary(op), binding_power);
+        let variadic = |op, binding_power| (InfixOperator::Variadic(op), binding_power);
+        Some(match self.kind() {
+            TokenKind::Keyword(keyword) => return self.peek_infix_keyword(keyword),
+            TokenKind::Eq => comparison(BinaryOp::Eq),
+            TokenKind::NotEq => comparison(BinaryOp::NotEq),
+            TokenKind::NotEqAngle => comparison(BinaryOp::NotEqAngle),
+            TokenKind::Lt => comparison(BinaryOp::Lt),
+            TokenKind::LtEq => comparison(BinaryOp::LtEq),
+            TokenKind::Gt => comparison(BinaryOp::Gt),
+            TokenKind::GtEq => comparison(BinaryOp::GtEq),
+            TokenKind::Pipe => binary(BinaryOp::BitOr, binding_power::BIT_OR),
+            TokenKind::Caret => binary(BinaryOp::BitXor, binding_power::BIT_XOR),
+            TokenKind::Amp => binary(BinaryOp::BitAnd, binding_power::BIT_AND),
+            TokenKind::Shl => binary(BinaryOp::Shl, binding_power::SHIFT),
+            TokenKind::Shr => binary(BinaryOp::Shr, binding_power::SHIFT),
+            TokenKind::Plus => binary(BinaryOp::Add, binding_power::ADDITIVE),
+            TokenKind::Minus => binary(BinaryOp::Sub, binding_power::ADDITIVE),
+            TokenKind::Star => binary(BinaryOp::Mul, binding_power::MULTIPLICATIVE),
+            TokenKind::Slash => binary(BinaryOp::Div, binding_power::MULTIPLICATIVE),
+            TokenKind::ConcatOp => variadic(VariadicOp::Concat, binding_power::CONCAT),
+            _ => return None,
+        })
+    }
+
+    fn peek_infix_keyword(&self, keyword: Keyword) -> Option<(InfixOperator, u8)> {
+        let predicate = match keyword {
+            kw::AND => {
+                return Some((InfixOperator::Variadic(VariadicOp::And), binding_power::AND));
+            }
+            kw::OR => return Some((InfixOperator::Variadic(VariadicOp::Or), binding_power::OR)),
+            kw::IS => InfixOperator::Predicate(Predicate::Is),
+            kw::NOT if self.at_nth(1, kw::DISTINCT) => InfixOperator::NotDistinct,
+            _ => InfixOperator::Predicate(match (keyword, self.peek_kind(1)) {
+                (kw::BETWEEN, _) | (kw::NOT, TokenKind::Keyword(kw::BETWEEN)) => Predicate::Between,
+                (kw::IN, _) | (kw::NOT, TokenKind::Keyword(kw::IN)) => Predicate::In,
+                (kw::LIKE, _) | (kw::NOT, TokenKind::Keyword(kw::LIKE)) => Predicate::Like,
+                _ => return None,
+            }),
+        };
+        Some((predicate, binding_power::COMPARISON))
     }
 
     /// Fails at an unparenthesized query where an expression belongs, which `subject` is.

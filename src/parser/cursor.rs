@@ -226,7 +226,8 @@ impl Parser<'_> {
     /// Consumes the current token if it is a keyword of `choices`, and returns what the
     /// keyword stands for.
     pub(super) fn eat_choice<T: Copy>(&mut self, choices: &[(Keyword, T)]) -> Option<T> {
-        let &(_, choice) = choices.iter().find(|(keyword, _)| self.at(keyword))?;
+        let at = self.kind().keyword()?;
+        let &(_, choice) = choices.iter().find(|&&(keyword, _)| keyword == at)?;
         self.bump();
         Some(choice)
     }
