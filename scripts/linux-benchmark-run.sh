@@ -17,7 +17,7 @@ ASLR disabled, under 'perf stat'.
   --events LIST   perf events (default: cpu-migrations).
 
 Examples:
-  ${0##*/} ./target/release/deps/lexparse-abc123
+  ${0##*/} ./target/release/deps/time-abc123
   ${0##*/} --events cpu-migrations,instructions,cycles ./bench --only select_typical
 
 Check cpu-migrations is 0 in the output. If it is not, the run is void: the

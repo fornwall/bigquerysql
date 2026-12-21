@@ -55,7 +55,7 @@ def measure(binary, extra):
     if not results:
         sys.exit(
             f"error: parsed no workload rows from {binary}. Is it a benchmark\n"
-            f"binary printing the lexparse table? Its output was:\n{proc.stdout}"
+            f"binary printing the table of `benches/time.rs`? Its output was:\n{proc.stdout}"
         )
     return results
 

@@ -25,12 +25,7 @@ insta = "1.49.0"
 workspace = true
 
 [[bench]]
-name = "lexparse"
-harness = false
-test = false
-
-[[bench]]
-name = "analyze"
+name = "time"
 harness = false
 test = false
 
@@ -38,11 +33,6 @@ test = false
 name = "allocs"
 harness = false
 test = true
-
-[[bench]]
-name = "sizes"
-harness = false
-test = false
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
