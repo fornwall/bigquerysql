@@ -119,14 +119,24 @@ pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
 }
 
 macro_rules! unanalyzed_statements {
-    ($($name:literal => $kind:pat $(if $condition:expr)?,)+) => {
+    (Alter { $($alter_name:literal => $alter_kind:ident,)+ } $($name:literal => $kind:ident,)+) => {
         /// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
         /// rejects with `Statement not supported`, as BigQuery does.
-        pub const UNANALYZED_STATEMENT_KINDS: &[&str] = &[$($name),+];
+        pub const UNANALYZED_STATEMENT_KINDS: &[&str] = &[$($alter_name,)+ $($name),+];
+
+        /// The pattern of the statement kinds in the table, for a match that names the others.
+        macro_rules! unanalyzed_statement {
+            () => { $($crate::ast::StatementKind::$kind(_))|+ };
+        }
+        pub(crate) use unanalyzed_statement;
 
         pub(crate) fn unanalyzed_statement_error(statement: &Statement) -> Option<Error> {
             let name = match &statement.kind {
-                $($kind $(if $condition)? => $name,)+
+                StatementKind::Alter(alter) => match alter.kind {
+                    $(AlterKind::$alter_kind => $alter_name,)+
+                    _ => return None,
+                },
+                $(StatementKind::$kind(_) => $name,)+
                 _ => return None,
             };
             Some(Error::product_restriction(
@@ -138,34 +148,36 @@ macro_rules! unanalyzed_statements {
 }
 
 unanalyzed_statements! {
-    "AbortBatchStatement" => StatementKind::AbortBatch(_),
-    "AlterAllRowAccessPoliciesStatement" => StatementKind::AlterAllRowAccessPolicies(_),
-    "AlterApproxViewStatement" => StatementKind::Alter(alter) if alter.kind == AlterKind::ApproxView,
-    "AlterDatabaseStatement" => StatementKind::Alter(alter) if alter.kind == AlterKind::Database,
-    "AlterPrivilegeRestrictionStatement" => StatementKind::AlterPrivilegeRestriction(_),
-    "AlterRowAccessPolicyStatement" => StatementKind::AlterRowAccessPolicy(_),
-    "AlterSequenceStatement" => StatementKind::Alter(alter) if alter.kind == AlterKind::Sequence,
-    "AnalyzeStatement" => StatementKind::Analyze(_),
-    "CloneDataStatement" => StatementKind::CloneData(_),
-    "CreateConstantStatement" => StatementKind::CreateConstant(_),
-    "CreateDatabaseStatement" => StatementKind::CreateDatabase(_),
-    "CreateLiveTableStatement" => StatementKind::CreateLiveTable(_),
-    "CreatePrivilegeRestrictionStatement" => StatementKind::CreatePrivilegeRestriction(_),
-    "CreatePropertyGraphTypeStatement" => StatementKind::CreatePropertyGraphType(_),
-    "CreateSequenceStatement" => StatementKind::CreateSequence(_),
-    "CreateSnapshotStatement" => StatementKind::CreateSnapshot(_),
-    "DefineTableStatement" => StatementKind::DefineTable(_),
-    "DescribeStatement" => StatementKind::Describe(_),
-    "DropPrivilegeRestrictionStatement" => StatementKind::DropPrivilegeRestriction(_),
-    "ExplainStatement" => StatementKind::Explain(_),
-    "ImportStatement" => StatementKind::Import(_),
-    "ModuleStatement" => StatementKind::Module(_),
-    "ParameterAssignment" => StatementKind::ParameterAssignment(_),
-    "RenameStatement" => StatementKind::Rename(_),
-    "RunBatchStatement" => StatementKind::RunBatch(_),
-    "SetTransactionStatement" => StatementKind::SetTransaction(_),
-    "ShowStatement" => StatementKind::Show(_),
-    "StartBatchStatement" => StatementKind::StartBatch(_),
+    Alter {
+        "AlterApproxViewStatement" => ApproxView,
+        "AlterDatabaseStatement" => Database,
+        "AlterSequenceStatement" => Sequence,
+    }
+    "AbortBatchStatement" => AbortBatch,
+    "AlterAllRowAccessPoliciesStatement" => AlterAllRowAccessPolicies,
+    "AlterPrivilegeRestrictionStatement" => AlterPrivilegeRestriction,
+    "AlterRowAccessPolicyStatement" => AlterRowAccessPolicy,
+    "AnalyzeStatement" => Analyze,
+    "CloneDataStatement" => CloneData,
+    "CreateConstantStatement" => CreateConstant,
+    "CreateDatabaseStatement" => CreateDatabase,
+    "CreateLiveTableStatement" => CreateLiveTable,
+    "CreatePrivilegeRestrictionStatement" => CreatePrivilegeRestriction,
+    "CreatePropertyGraphTypeStatement" => CreatePropertyGraphType,
+    "CreateSequenceStatement" => CreateSequence,
+    "CreateSnapshotStatement" => CreateSnapshot,
+    "DefineTableStatement" => DefineTable,
+    "DescribeStatement" => Describe,
+    "DropPrivilegeRestrictionStatement" => DropPrivilegeRestriction,
+    "ExplainStatement" => Explain,
+    "ImportStatement" => Import,
+    "ModuleStatement" => Module,
+    "ParameterAssignment" => ParameterAssignment,
+    "RenameStatement" => Rename,
+    "RunBatchStatement" => RunBatch,
+    "SetTransactionStatement" => SetTransaction,
+    "ShowStatement" => Show,
+    "StartBatchStatement" => StartBatch,
 }
 
 /// Whether the analyzer resolves statements of the GoogleSQL parse node kind

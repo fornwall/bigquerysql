@@ -204,7 +204,9 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Continue(_) => unsupported("CONTINUE"),
         ast::StatementKind::Return(_) => unsupported("RETURN"),
         ast::StatementKind::Raise(_) => unsupported("RAISE"),
-        _ => unreachable!("`unanalyzed_statement_error` reports the other kinds"),
+        crate::bigquery::unanalyzed_statement!() => {
+            unreachable!("`unanalyzed_statement_error` reports these kinds first")
+        }
     }?;
     if let Some(error) = recursion_error {
         return Err(error);
