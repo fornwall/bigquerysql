@@ -278,11 +278,7 @@ impl Aggregation {
     }
 
     pub(super) fn produces(&self, id: usize) -> bool {
-        self.group_key_ids.contains(&id)
-            || self
-                .aggregate_list
-                .iter()
-                .any(|computed| computed.column.id == id)
+        self.group_key_ids.contains(&id) || self.aggregate_ids.contains(&id)
     }
 
     fn grouped_path_prefix(
@@ -662,46 +658,55 @@ fn reads_correlated_column(expr: &r::Expr) -> bool {
     })
 }
 
-fn reads_column(expr: &r::Expr, produced: &dyn Fn(usize) -> bool) -> bool {
+/// Whether an operand of `expr` passes `test`: a direct subexpression, not counting an
+/// aggregate call's modifiers or a subquery's query.
+fn any_operand(expr: &r::Expr, test: &mut dyn FnMut(&r::Expr) -> bool) -> bool {
     match expr {
-        r::Expr::ColumnRef { column, .. } => produced(column.id),
-        r::Expr::CatalogColumnRef { .. } | r::Expr::ArgumentRef { .. } => false,
         r::Expr::FunctionCall { args, .. } | r::Expr::MakeStruct { fields: args, .. } => {
-            args.iter().any(|a| reads_column(a, produced))
+            args.iter().any(test)
         }
+        r::Expr::AggregateFunctionCall(call) => call.args.iter().any(test),
+        r::Expr::AnalyticFunctionCall(call) => call.args.iter().any(test),
         r::Expr::ArrayAggregate(array) => {
-            reads_column(&array.array, produced)
+            test(&array.array)
                 || array
                     .pre_aggregate_computed_column_list
                     .iter()
-                    .any(|cc| reads_column(&cc.expr, produced))
-                || reads_column(&array.aggregate, produced)
+                    .any(|computed| test(&computed.expr))
+                || test(&array.aggregate)
         }
-        r::Expr::AggregateFunctionCall(call) => call.args.iter().any(|a| reads_column(a, produced)),
-        r::Expr::AnalyticFunctionCall(call) => call.args.iter().any(|a| reads_column(a, produced)),
-        r::Expr::MakeProto { fields, .. } => fields
-            .iter()
-            .any(|field| reads_column(&field.expr, produced)),
-        r::Expr::Cast { expr, .. }
-        | r::Expr::GetStructField { expr, .. }
+        r::Expr::MakeProto { fields, .. } => fields.iter().any(|field| test(&field.expr)),
+        r::Expr::Cast { expr, format, .. } => {
+            test(expr)
+                || format.as_deref().is_some_and(|format| {
+                    test(&format.format) || format.time_zone.as_ref().is_some_and(test)
+                })
+        }
+        r::Expr::GetStructField { expr, .. }
         | r::Expr::GetProtoField { expr, .. }
-        | r::Expr::GetJsonField { expr, .. } => reads_column(expr, produced),
-        r::Expr::GraphGetElementProperty(property) => reads_column(&property.expr, produced),
-        r::Expr::WithExpr(with_expr) => {
-            with_expr
-                .assignment_list
+        | r::Expr::GetJsonField { expr, .. } => test(expr),
+        r::Expr::GraphGetElementProperty(property) => test(&property.expr),
+        r::Expr::WithExpr(with) => {
+            with.assignment_list
                 .iter()
-                .any(|assignment| reads_column(&assignment.expr, produced))
-                || reads_column(&with_expr.expr, produced)
+                .any(|assignment| test(&assignment.expr))
+                || test(&with.expr)
         }
-        r::Expr::Literal { .. }
+        r::Expr::SubqueryExpr(subquery) => subquery.in_expr.as_deref().is_some_and(test),
+        r::Expr::ColumnRef { .. }
+        | r::Expr::CatalogColumnRef { .. }
+        | r::Expr::ArgumentRef { .. }
+        | r::Expr::Literal { .. }
         | r::Expr::Parameter { .. }
         | r::Expr::Constant { .. }
         | r::Expr::SystemVariable { .. } => false,
-        r::Expr::SubqueryExpr(s) => s
-            .in_expr
-            .as_deref()
-            .is_some_and(|e| reads_column(e, produced)),
+    }
+}
+
+fn reads_column(expr: &r::Expr, produced: &dyn Fn(usize) -> bool) -> bool {
+    match expr {
+        r::Expr::ColumnRef { column, .. } => produced(column.id),
+        _ => any_operand(expr, &mut |operand| reads_column(operand, produced)),
     }
 }
 

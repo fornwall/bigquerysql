@@ -699,11 +699,6 @@ fn collect_field_paths(expr: &r::Expr, out: &mut Vec<(r::ResolvedColumn, Vec<Str
         return;
     }
     match expr {
-        r::Expr::FunctionCall { args, .. } | r::Expr::MakeStruct { fields: args, .. } => {
-            for arg in args {
-                collect_field_paths(arg, out);
-            }
-        }
         r::Expr::ArrayAggregate(array) => {
             collect_field_paths(&array.array, out);
             let start = out.len();
@@ -721,23 +716,6 @@ fn collect_field_paths(expr: &r::Expr, out: &mut Vec<(r::ResolvedColumn, Vec<Str
             });
             out.append(&mut inside);
         }
-        r::Expr::AggregateFunctionCall(call) => {
-            for arg in &call.args {
-                collect_field_paths(arg, out);
-            }
-        }
-        r::Expr::AnalyticFunctionCall(call) => {
-            for arg in &call.args {
-                collect_field_paths(arg, out);
-            }
-        }
-        r::Expr::MakeProto { fields, .. } => {
-            for field in fields {
-                collect_field_paths(&field.expr, out);
-            }
-        }
-        r::Expr::Cast { expr, .. } => collect_field_paths(expr, out),
-        r::Expr::GraphGetElementProperty(property) => collect_field_paths(&property.expr, out),
         r::Expr::SubqueryExpr(subquery) => {
             if let Some(in_expr) = &subquery.in_expr {
                 collect_field_paths(in_expr, out);
@@ -752,65 +730,18 @@ fn collect_field_paths(expr: &r::Expr, out: &mut Vec<(r::ResolvedColumn, Vec<Str
             });
             out.append(&mut inside);
         }
-        r::Expr::WithExpr(with_expr) => {
-            for assignment in &with_expr.assignment_list {
-                collect_field_paths(&assignment.expr, out);
-            }
-            collect_field_paths(&with_expr.expr, out);
+        _ => {
+            any_operand(expr, &mut |operand| {
+                collect_field_paths(operand, out);
+                false
+            });
         }
-        r::Expr::Literal { .. }
-        | r::Expr::Constant { .. }
-        | r::Expr::SystemVariable { .. }
-        | r::Expr::ColumnRef { .. }
-        | r::Expr::CatalogColumnRef { .. }
-        | r::Expr::ArgumentRef { .. }
-        | r::Expr::GetStructField { .. }
-        | r::Expr::GetProtoField { .. }
-        | r::Expr::GetJsonField { .. }
-        | r::Expr::Parameter { .. } => {}
     }
 }
 
 fn contains_volatile_function(expr: &r::Expr) -> bool {
-    match expr {
-        r::Expr::FunctionCall { function, args, .. } => {
-            function.is_volatile() || args.iter().any(contains_volatile_function)
-        }
-        r::Expr::MakeStruct { fields: args, .. } => args.iter().any(contains_volatile_function),
-        r::Expr::ArrayAggregate(array) => {
-            contains_volatile_function(&array.array)
-                || array
-                    .pre_aggregate_computed_column_list
-                    .iter()
-                    .any(|cc| contains_volatile_function(&cc.expr))
-                || contains_volatile_function(&array.aggregate)
-        }
-        r::Expr::AggregateFunctionCall(call) => call.args.iter().any(contains_volatile_function),
-        r::Expr::AnalyticFunctionCall(call) => call.args.iter().any(contains_volatile_function),
-        r::Expr::MakeProto { fields, .. } => fields
-            .iter()
-            .any(|field| contains_volatile_function(&field.expr)),
-        r::Expr::WithExpr(with_expr) => {
-            with_expr
-                .assignment_list
-                .iter()
-                .any(|assignment| contains_volatile_function(&assignment.expr))
-                || contains_volatile_function(&with_expr.expr)
-        }
-        r::Expr::Cast { expr, .. }
-        | r::Expr::GetStructField { expr, .. }
-        | r::Expr::GetProtoField { expr, .. }
-        | r::Expr::GetJsonField { expr, .. } => contains_volatile_function(expr),
-        r::Expr::GraphGetElementProperty(property) => contains_volatile_function(&property.expr),
-        r::Expr::SubqueryExpr(_)
-        | r::Expr::Literal { .. }
-        | r::Expr::Constant { .. }
-        | r::Expr::SystemVariable { .. }
-        | r::Expr::ColumnRef { .. }
-        | r::Expr::CatalogColumnRef { .. }
-        | r::Expr::ArgumentRef { .. }
-        | r::Expr::Parameter { .. } => false,
-    }
+    matches!(expr, r::Expr::FunctionCall { function, .. } if function.is_volatile())
+        || any_operand(expr, &mut contains_volatile_function)
 }
 
 pub(crate) fn reject_struct_group_by_key(key: &r::Expr) -> Result<()> {
