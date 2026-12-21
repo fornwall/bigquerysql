@@ -101,6 +101,12 @@ pub(super) struct RangeVariable {
     pub(super) pattern_variable: bool,
 }
 
+impl RangeVariable {
+    pub(super) fn all_columns(&self) -> impl Iterator<Item = &NamedColumn> + Clone {
+        self.columns.iter().chain(self.pseudo_columns.iter())
+    }
+}
+
 impl Named for RangeVariable {
     fn name(&self) -> &str {
         &self.name

@@ -335,7 +335,7 @@ impl<'a> Analyzer<'a> {
         let call_span = super::expr::call_error_span(base, name, *call_span);
         let span = super::expr::call_error_span(base, name, span);
         let args = super::expr::CallArguments::new(base, args);
-        if self.enclosure.column_default {
+        if self.enclosing.column_default {
             return Err(Error::invalid_clause(
                 Some(span),
                 super::column_default::AN_ANALYTIC_CALL,
@@ -563,11 +563,11 @@ impl<'a> Analyzer<'a> {
                 }
             }
         }
-        if let Some(rejection) = found
+        if let Some(error) = found
             .builtin
             .and_then(crate::bigquery::unimplemented_function)
         {
-            return Err(rejection);
+            return Err(error);
         }
         if let Some(simple) = found.single {
             self.reject_chained_grouping(base, simple, scope, call_span)?;

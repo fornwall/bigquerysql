@@ -102,11 +102,11 @@ impl Analyzer<'_> {
         else {
             return self.resolve_expr(ast, scope);
         };
-        // The item matches a GROUP BY expression, whose column stands in for it when it does not
-        // resolve on its own, so no error from resolving it is reported.
-        let unreported = std::mem::replace(&mut self.ungrouped_reference_unreported, true);
+        // The column of the GROUP BY expression stands in for an item that does not resolve on
+        // its own.
+        let outer = std::mem::replace(&mut self.discards_ungrouped_reference_error, true);
         let item = self.resolve_expr(ast, scope);
-        self.ungrouped_reference_unreported = unreported;
+        self.discards_ungrouped_reference_error = outer;
         Ok(item.unwrap_or_else(|_| r::Expr::local_column_ref(key)))
     }
 
@@ -278,35 +278,19 @@ impl Analyzer<'_> {
         self.aggregation.as_ref()
     }
 
-    pub(in crate::analyzer) fn range_variable_lost_to_enclosing_grouping(
-        &self,
-        range_var: &RangeVariable,
-    ) -> bool {
+    /// Whether `range_var` is a table alias whose columns a grouping replaced.
+    pub(in crate::analyzer) fn is_grouped_table_alias(&self, range_var: &RangeVariable) -> bool {
         !range_var.value_table
             && range_var
-                .columns
-                .iter()
-                .chain(range_var.pseudo_columns.iter())
-                .any(|nc| self.enclosing_grouping_rewrite_of(&nc.column).is_some())
-    }
-
-    pub(in crate::analyzer) fn range_variable_lost_to_any_grouping(
-        &self,
-        range_var: &RangeVariable,
-    ) -> bool {
-        !range_var.value_table
-            && range_var
-                .columns
-                .iter()
-                .chain(range_var.pseudo_columns.iter())
-                .any(|nc| self.grouping_rewrite_of(&nc.column).is_some())
+                .all_columns()
+                .any(|named| self.grouping_rewrite_of(&named.column).is_some())
     }
 
     pub(in crate::analyzer) fn post_grouping(
         &self,
         column: &r::ResolvedColumn,
         rest: &[ast::Identifier],
-        written: impl FnOnce() -> String,
+        source_text: impl FnOnce() -> String,
         span: Span,
     ) -> Result<(r::ResolvedColumn, usize)> {
         if self
@@ -327,18 +311,18 @@ impl Analyzer<'_> {
         }
         match agg.grouped_path_prefix(column.id, rest) {
             Some((post, consumed)) => Ok((post.clone(), consumed)),
-            // second_pass_item discards this error for the GROUP BY column its item matches.
-            None if self.ungrouped_reference_unreported => {
+            None if self.discards_ungrouped_reference_error => {
                 Err(Error::not_grouped_or_aggregated(Some(span), String::new()))
             }
-            None => Err(Error::not_grouped_or_aggregated(Some(span), {
-                let clause = self.expr_context.ungrouped_reference_clause();
-                let written = written();
+            None => Err(Error::not_grouped_or_aggregated(
+                Some(span),
                 format!(
-                    "{clause} expression references {written} which is {}",
+                    "{} expression references {} which is {}",
+                    self.expr_context.ungrouped_reference_clause(),
+                    source_text(),
                     self.expr_context.ungrouped_reference_problem()
-                )
-            })),
+                ),
+            )),
         }
     }
 }

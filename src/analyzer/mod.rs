@@ -88,7 +88,7 @@ use with::WithClauses;
 /// The construct the expression or query being resolved sits in, for checks that reach into
 /// its subqueries; [`Analyzer::enclosed`] scopes it.
 #[derive(Clone, Copy, Default)]
-struct Enclosure {
+struct EnclosingConstruct {
     /// A CREATE statement's PARTITION BY or CLUSTER BY, by name, which may not scan a table.
     partitioning: Option<&'static str>,
     /// A column default, which may hold no subquery or analytic call.
@@ -142,12 +142,11 @@ struct Analyzer<'a> {
     match_recognize: MatchRecognizeContext,
     deferred_errors: deferred_errors::DeferredErrors,
     correlation: Option<Rc<CorrelationScope>>,
-    // Set while second_pass_item resolves a select item that a GROUP BY expression stands in
-    // for: an ungrouped column reference then fails the resolution unreported.
-    ungrouped_reference_unreported: bool,
+    /// Whether an ungrouped column reference fails without a message, which nobody would read.
+    discards_ungrouped_reference_error: bool,
     graph_measure: Option<ddl::property_graph::GraphMeasureContext>,
     graph: graph::GraphQuery,
-    enclosure: Enclosure,
+    enclosing: EnclosingConstruct,
     prefetch: table_prefetch::Prefetch<'a>,
     history_timestamps: r::HistoryBoundsEvaluation,
     function_name_errors: FunctionNameErrors,
@@ -199,10 +198,10 @@ impl<'a> Analyzer<'a> {
             match_recognize: MatchRecognizeContext::default(),
             deferred_errors: deferred_errors::DeferredErrors::default(),
             correlation: None,
-            ungrouped_reference_unreported: false,
+            discards_ungrouped_reference_error: false,
             graph_measure: None,
             graph: graph::GraphQuery::default(),
-            enclosure: Enclosure::default(),
+            enclosing: EnclosingConstruct::default(),
             prefetch: table_prefetch::Prefetch::default(),
             history_timestamps: r::HistoryBoundsEvaluation::Unmeasured,
             function_name_errors: FunctionNameErrors::Immediate,
@@ -297,7 +296,7 @@ impl ExprContext {
     fn error_clause(&self) -> &'static str {
         debug_assert!(
             !self.clause.is_empty(),
-            "an expression context whose clause a rejection names must set one"
+            "an expression context whose clause an error names must set one"
         );
         self.clause
     }
@@ -478,16 +477,16 @@ impl Analyzer<'_> {
         self.expr_context = saved;
     }
 
-    /// Runs `f` with the enclosure `enter` sets, restoring the current one afterwards.
+    /// Runs `f` inside the construct that `enter` records, then restores the current one.
     fn enclosed<T>(
         &mut self,
-        enter: impl FnOnce(&mut Enclosure),
+        enter: impl FnOnce(&mut EnclosingConstruct),
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let saved = self.enclosure;
-        enter(&mut self.enclosure);
+        let saved = self.enclosing;
+        enter(&mut self.enclosing);
         let out = f(self);
-        self.enclosure = saved;
+        self.enclosing = saved;
         out
     }
 

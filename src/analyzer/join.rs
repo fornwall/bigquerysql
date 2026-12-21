@@ -134,7 +134,7 @@ impl Analyzer<'_> {
         is_leftmost: bool,
     ) -> Result<(r::Scan, Scope)> {
         let at = Some(gr.span);
-        if !self.enclosure.expression_subquery {
+        if !self.enclosing.expression_subquery {
             return Err(Error::invalid_clause(
                 at,
                 "GROUP ROWS is not supported in this (sub)query.",

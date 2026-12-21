@@ -24,7 +24,7 @@ impl Analyzer<'_> {
             && let Some(range_var) = scope.range_var(&name.name)
             && !range_var.value_table
         {
-            if self.range_variable_lost_to_enclosing_grouping(range_var) {
+            if self.is_grouped_table_alias(range_var) {
                 return Err(kind
                     .expr_context()
                     .ungrouped_table_alias(&name.name, name.span));

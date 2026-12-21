@@ -37,9 +37,9 @@ impl Analyzer<'_> {
     ) -> Result<r::ColumnDefaultValue> {
         let written = expr.span();
         let resolved = self.enclosed(
-            |enclosure| {
-                enclosure.column_default = true;
-                enclosure.query_parameter_error =
+            |enclosing| {
+                enclosing.column_default = true;
+                enclosing.query_parameter_error =
                     Some("Query parameters cannot be used inside a column default expression");
             },
             |analyzer| analyzer.resolve_expr_in_clause(CLAUSE, expr, scope),

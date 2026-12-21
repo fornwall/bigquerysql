@@ -83,7 +83,7 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                if self.range_variable_lost_to_any_grouping(range_var) {
+                if self.is_grouped_table_alias(range_var) {
                     return Err(self
                         .expr_context
                         .ungrouped_table_alias(first, path.names[0].span));

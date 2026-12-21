@@ -72,7 +72,7 @@ impl Analyzer<'_> {
         target: OptionTarget,
     ) -> Result<r::ResolvedOption> {
         self.enclosed(
-            |enclosure| enclosure.request_option = true,
+            |enclosing| enclosing.request_option = true,
             |analyzer| analyzer.resolve_option(entry, Some(target), false),
         )
     }

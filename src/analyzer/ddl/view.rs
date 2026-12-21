@@ -104,8 +104,8 @@ impl Analyzer<'_> {
             },
             column_definition_list,
         ) = self.enclosed(
-            |enclosure| {
-                enclosure.query_parameter_error =
+            |enclosing| {
+                enclosing.query_parameter_error =
                     Some("Query parameters cannot be used inside SQL view bodies");
             },
             |a| {

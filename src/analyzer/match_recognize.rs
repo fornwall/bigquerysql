@@ -107,9 +107,10 @@ impl MatchRecognizeState {
                     .iter()
                     .chain(input_scope.pseudo_columns.iter())
                     .chain(
-                        input_scope.range_vars.iter().flat_map(|range| {
-                            range.columns.iter().chain(range.pseudo_columns.iter())
-                        }),
+                        input_scope
+                            .range_vars
+                            .iter()
+                            .flat_map(RangeVariable::all_columns),
                     )
                     .map(|named| named.column.id)
                     .collect(),
@@ -564,12 +565,8 @@ impl Analyzer<'_> {
         range_var: &RangeVariable,
         at: Span,
     ) -> Result<()> {
-        let columns = range_var
-            .columns
-            .iter()
-            .chain(range_var.pseudo_columns.iter());
-        self.match_recognize
-            .reject_blocked_column(columns.map(|named| named.column.id), at)
+        let ids = range_var.all_columns().map(|named| named.column.id);
+        self.match_recognize.reject_blocked_column(ids, at)
     }
 
     pub(super) fn pattern_variable_columns_are_reachable(&self) -> bool {

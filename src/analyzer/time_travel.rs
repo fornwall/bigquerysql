@@ -33,7 +33,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let function_arguments = std::mem::take(&mut self.function_arguments);
         let expression = self.enclosed(
-            |enclosure| enclosure.query_snapshot = true,
+            |enclosing| enclosing.query_snapshot = true,
             |analyzer| {
                 analyzer.resolve_expr_in_clause(
                     "standalone expression",

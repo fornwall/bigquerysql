@@ -478,7 +478,7 @@ impl Analyzer<'_> {
             (None, None) => unreachable!("an unqualified name has exactly one part"),
         };
         let builtin = BuiltinFunction::lookup(names);
-        if self.enclosure.request_option
+        if self.enclosing.request_option
             && let Some(function) = builtin
             && function.definition().constant_expression
                 == crate::bigquery::option_setting::OptionConstantExpressionSupport::Unavailable

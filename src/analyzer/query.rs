@@ -72,7 +72,7 @@ impl Analyzer<'_> {
         operators: &[ast::PipeOperator],
     ) -> Result<(r::Scan, QueryNames)> {
         self.enclosed(
-            |enclosure| enclosure.expression_subquery = role == QueryRole::ExpressionSubquery,
+            |enclosing| enclosing.expression_subquery = role == QueryRole::ExpressionSubquery,
             |analyzer| {
                 if query.with_clause.is_some() {
                     analyzer.resolve_query_body(query, alias, role, operators)

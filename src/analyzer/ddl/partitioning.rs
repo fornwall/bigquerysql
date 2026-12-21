@@ -58,7 +58,7 @@ impl Analyzer<'_> {
         let mut out = Vec::with_capacity(exprs.len());
         for expr in exprs {
             let resolved = self.enclosed(
-                |enclosure| enclosure.partitioning = Some(clause),
+                |enclosing| enclosing.partitioning = Some(clause),
                 |a| a.resolve_expr_in_clause(clause, expr, scope),
             )?;
             if matches!(resolved.ty(), Type::Float32 | Type::Float64) {
