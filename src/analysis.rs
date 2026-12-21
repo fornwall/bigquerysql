@@ -7,11 +7,34 @@ use std::fmt;
 /// The types analysis inferred for query parameters the options leave undeclared; see
 /// [`QueryParameters`](crate::QueryParameters).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UndeclaredParameters {
+pub enum UndeclaredParameters<T = Type> {
     /// The types of `@name` parameters, by lowercase name.
-    Named(BTreeMap<String, Type>),
+    Named(BTreeMap<String, T>),
     /// The types of `?` parameters, in placeholder order.
-    Positional(Vec<Type>),
+    Positional(Vec<T>),
+}
+
+impl<T> UndeclaredParameters<T> {
+    /// The same parameters with each type converted by `convert`, or its first error.
+    pub fn try_map<U, E>(
+        &self,
+        mut convert: impl FnMut(&T) -> std::result::Result<U, E>,
+    ) -> std::result::Result<UndeclaredParameters<U>, E> {
+        Ok(match self {
+            Self::Named(types) => UndeclaredParameters::Named(
+                types
+                    .iter()
+                    .map(|(name, ty)| Ok((name.clone(), convert(ty)?)))
+                    .collect::<std::result::Result<_, E>>()?,
+            ),
+            Self::Positional(types) => UndeclaredParameters::Positional(
+                types
+                    .iter()
+                    .map(convert)
+                    .collect::<std::result::Result<_, E>>()?,
+            ),
+        })
+    }
 }
 
 /// The result of analyzing a statement: its resolved tree, with the types inferred for
