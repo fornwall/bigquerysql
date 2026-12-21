@@ -84,6 +84,7 @@ impl Analyzer<'_> {
             group_by,
             call.modifiers,
             counted_aggregate(function, call.args),
+            call.name,
             call.span,
         )?;
         let enclosing = self.enter_multi_level_aggregation(scope);
@@ -147,7 +148,7 @@ impl Analyzer<'_> {
         })?;
         let mut call = self.match_builtin_aggregate(&aggregate, resolved_args, &context)?;
         let modifiers = self.resolve_aggregate_modifiers(
-            ModifiedAggregate::Builtin(aggregate.function),
+            ModifiedAggregate::Builtin(aggregate.function, aggregate.name),
             &mut call,
             &context,
         )?;
@@ -195,13 +196,15 @@ impl Analyzer<'_> {
                 Some(span),
                 format!(
                     "Aggregate function {} not allowed in {}",
-                    function.sql_name(),
+                    function.sql_name_as(name),
                     self.expr_context.error_clause()
                 ),
             ));
         }
         if context.distinct && !function.definition().distinct {
-            return Err(builtin_modifier_in_arguments(function, "DISTINCT", span));
+            return Err(builtin_modifier_in_arguments(
+                function, name, "DISTINCT", span,
+            ));
         }
         if context.distinct
             && let Some(aggregate) = call.as_aggregate_call()
@@ -323,7 +326,7 @@ impl Analyzer<'_> {
             .as_ref()
             .map(|having| self.resolve_aggregate_having_modifier(subject, having, scope))
             .transpose()?;
-        if let ModifiedAggregate::Builtin(function) = subject
+        if let ModifiedAggregate::Builtin(function, _) = subject
             && self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate
             && modifiers.order_by.is_none()
             && context.distinct

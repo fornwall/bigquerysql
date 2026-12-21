@@ -6,6 +6,7 @@ impl Analyzer<'_> {
         group_by: &ast::GroupBy,
         modifiers: Option<&ast::CallModifiers>,
         function: BuiltinFunction,
+        name: &str,
         span: Span,
     ) -> Result<()> {
         let error = |at, message: &str| Err(Error::invalid_clause_argument(Some(at), message));
@@ -61,7 +62,7 @@ impl Analyzer<'_> {
                 span,
                 &format!(
                     "Aggregate function {} not allowed in {}",
-                    function.sql_name(),
+                    function.sql_name_as(name),
                     self.expr_context.error_clause()
                 ),
             );
@@ -80,7 +81,7 @@ impl Analyzer<'_> {
                 span,
                 &format!(
                     "{}{label} does not support GROUP BY modifiers",
-                    function.sql_name()
+                    function.sql_name_as(name)
                 ),
             );
         }

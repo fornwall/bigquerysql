@@ -350,7 +350,7 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     if let Some(check) = b.definition().coerced_argument_check {
         check.check(b, &coerced, span)?;
     }
-    let sql_name = || b.sql().sql_name(source_name);
+    let sql_name = || b.sql_name_as(source_name);
     check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, input)?;
     bigquery_builtins::check(b, &coerced, span)?;
     let ret = matcher::result_type(b, &matched, &coerced, span)?;

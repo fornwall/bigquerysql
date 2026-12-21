@@ -237,7 +237,8 @@ pub(super) fn grouping_or_filter_modifier(modifiers: &ast::CallModifiers) -> Opt
 
 #[derive(Clone, Copy)]
 pub(super) enum ModifiedAggregate<'a> {
-    Builtin(BuiltinFunction),
+    /// With the name the call is written with.
+    Builtin(BuiltinFunction, &'a str),
     Catalog {
         function: &'a dyn UserDefinedFunction,
         options: crate::catalog::CatalogFunctionOptions,
@@ -247,14 +248,14 @@ pub(super) enum ModifiedAggregate<'a> {
 impl ModifiedAggregate<'_> {
     fn supports_having_modifier(self) -> bool {
         match self {
-            ModifiedAggregate::Builtin(function) => function.definition().having_modifier,
+            ModifiedAggregate::Builtin(function, _) => function.definition().having_modifier,
             ModifiedAggregate::Catalog { .. } => true,
         }
     }
 
     fn supports_order_by_arguments(self) -> bool {
         match self {
-            ModifiedAggregate::Builtin(function) => function.supports_order_by_arguments(),
+            ModifiedAggregate::Builtin(function, _) => function.supports_order_by_arguments(),
             ModifiedAggregate::Catalog { options, .. } => options.order_by_and_limit,
         }
     }
@@ -263,7 +264,7 @@ impl ModifiedAggregate<'_> {
         match self {
             // FIRST and LAST order by match row number, and reject an ORDER BY under their
             // bare name.
-            ModifiedAggregate::Builtin(function)
+            ModifiedAggregate::Builtin(function, _)
                 if modifier == "ORDER BY" && function.orders_by_match_row_number() =>
             {
                 modifier_in_arguments(
@@ -273,8 +274,8 @@ impl ModifiedAggregate<'_> {
                     AnalysisKind::InvalidClauseArgument,
                 )
             }
-            ModifiedAggregate::Builtin(function) => {
-                builtin_modifier_in_arguments(function, modifier, at)
+            ModifiedAggregate::Builtin(function, name) => {
+                builtin_modifier_in_arguments(function, name, modifier, at)
             }
             ModifiedAggregate::Catalog { function, .. } => modifier_in_arguments(
                 &format!("Aggregate function {}", function.sql_name()),
@@ -310,11 +311,12 @@ pub(super) fn user_defined_modifier_in_arguments(name: &str, modifier: &str, at:
 
 pub(super) fn builtin_modifier_in_arguments(
     function: BuiltinFunction,
+    name: &str,
     modifier: &'static str,
     at: Span,
 ) -> Error {
     modifier_in_arguments(
-        &functions::capitalized_qualified_name(function, function.name()),
+        &functions::capitalized_qualified_name(function, name),
         modifier,
         at,
         AnalysisKind::InvalidClauseArgument,

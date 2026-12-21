@@ -172,3 +172,19 @@ SELECT 1 FROM UNNEST([1]) AS x WHERE COUNT(DISTINCT [x]) = 1
   Aggregate function COUNT not allowed in WHERE clause at [1:38]
 SELECT 1 FROM UNNEST([1]) AS x WHERE COUNT(*) = 1
   Aggregate function COUNT(*) not allowed in WHERE clause at [1:38]
+
+# An error repeats the alias an aggregate function is called by
+SELECT 1 FROM UNNEST([1.0]) x WHERE stddev(x) > 1
+  Aggregate function STDDEV not allowed in WHERE clause at [1:37]
+SELECT 1 FROM UNNEST([1.0]) x WHERE STDDEV_SAMP(x) > 1
+  Aggregate function STDDEV_SAMP not allowed in WHERE clause at [1:37]
+SELECT 1 FROM UNNEST([1.0]) x WHERE VARIANCE(SUM(x) GROUP BY x) > 1
+  Aggregate function VARIANCE not allowed in WHERE clause at [1:37]
+SELECT STDDEV(1.0)
+  Aggregate function STDDEV not allowed in SELECT without FROM clause at [1:8]
+SELECT 1 FROM UNNEST([1.0]) x GROUP BY VARIANCE(x)
+  Aggregate function VARIANCE not allowed in GROUP BY at [1:40]
+SELECT STDDEV(x ORDER BY x) FROM UNNEST([1.0]) x
+  Aggregate function STDDEV does not support ORDER BY in arguments at [1:17]
+SELECT VARIANCE(x LIMIT 1) FROM UNNEST([1.0]) x
+  Aggregate function VARIANCE does not support LIMIT in arguments at [1:19]

@@ -215,6 +215,11 @@ impl BuiltinFunction {
         self.sql().sql_name(self.name())
     }
 
+    /// [`Self::sql_name`] for a call that names the function `source_name`, perhaps an alias.
+    pub(in crate::analyzer) fn sql_name_as(self, source_name: &str) -> String {
+        self.sql().sql_name(source_name)
+    }
+
     /// The `OVER` clause the function accepts; `None` if it cannot be called
     /// as a window function.
     pub const fn window(self) -> Option<WindowSupport> {
