@@ -82,7 +82,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     }
     if *distinct
         && let Function::Builtin(builtin) = function
-        && rejects_a_distinct_modifier(*builtin)
+        && does_not_support_distinct(*builtin)
     {
         return reject(format!(
             "Aggregate function {} cannot be used with DISTINCT modifier.",
@@ -100,7 +100,12 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
             written_alias.echoed_name(function)
         ));
     }
-    aggregate_where_restriction(call).map_or(Ok(()), reject)
+    if call.where_expr.is_some()
+        && let Some(call) = call_and_unsupported_modifiers(call)
+    {
+        return reject(format!("WHERE clause not supported in {call}"));
+    }
+    Ok(())
 }
 
 /// The rejections of an analytic call BigQuery checks with those of aggregate calls.
@@ -112,12 +117,6 @@ pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
         return reject("WHERE clause is not supported inside Window function call");
     }
     Ok(())
-}
-
-fn aggregate_where_restriction(call: &r::AggregateCall) -> Option<String> {
-    call.where_expr.as_ref()?;
-    let call = call_and_unsupported_modifiers(call)?;
-    Some(format!("WHERE clause not supported in {call}"))
 }
 
 pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<String> {
@@ -167,7 +166,7 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
     Some(format!("{name}{reason}"))
 }
 
-fn rejects_a_distinct_modifier(builtin: BuiltinFunction) -> bool {
+fn does_not_support_distinct(builtin: BuiltinFunction) -> bool {
     use crate::function::BuiltinFunction as B;
     matches!(
         builtin,
@@ -182,13 +181,13 @@ fn rejects_a_distinct_modifier(builtin: BuiltinFunction) -> bool {
 }
 
 fn composite_distinct(subject: &str, args: &[r::Expr]) -> Result<()> {
-    match args.iter().map(r::Expr::ty).find(|ty| ty.is_composite()) {
-        Some(ty) => reject(format!(
+    let composite = args.iter().map(r::Expr::ty).find(|ty| ty.is_composite());
+    reject_if(composite.map(|ty| {
+        format!(
             "{subject} with DISTINCT cannot be used with arguments of type {}",
             ty.external_name()
-        )),
-        None => Ok(()),
-    }
+        )
+    }))
 }
 
 fn argument_type_without_a_sketch<'a>(

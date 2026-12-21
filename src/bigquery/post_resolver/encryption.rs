@@ -1,13 +1,12 @@
-use super::liveness::{Reads, Site};
+use super::liveness::{Location, Reads};
 use super::*;
 use crate::function::{BuiltinFunction, Function};
-use std::borrow::Cow;
 
 pub(super) fn checks_the_call(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
     wraps_a_keyset(builtin)
         || args
             .first()
-            .is_some_and(|first| the_keyset_constructor_it_reads(builtin, first).is_some())
+            .is_some_and(|first| required_keyset_constructor(builtin, first).is_some())
 }
 
 fn wraps_a_keyset(builtin: BuiltinFunction) -> bool {
@@ -29,35 +28,18 @@ pub(super) fn validate(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> 
         }) = node.as_expr()
         {
             has_wrapped_key_call |= wraps_a_keyset(*builtin);
-            if let Some(message) = call_rejection(*builtin, args) {
+            if let Some(message) = keyset_argument_error(*builtin, args) {
                 return reject(message);
             }
         }
     }
     if has_wrapped_key_call {
-        settle_destination_kms_names(stmt, options)?;
+        check_destination_kms_names(stmt, options)?;
     }
     Ok(())
 }
 
-struct MalformedDestination<'a> {
-    name: Cow<'a, r::Value>,
-    site: Site<'a>,
-}
-
-impl MalformedDestination<'_> {
-    fn text(&self) -> &str {
-        match &*self.name {
-            r::Value::String(name) => name,
-            _ => "",
-        }
-    }
-}
-
-fn settle_destination_kms_names(
-    stmt: &r::Statement,
-    options: &crate::AnalyzeOptions,
-) -> Result<()> {
+fn check_destination_kms_names(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
     let mut calls = Vec::new();
     let reads = Reads::walk(stmt, |node, ancestors| {
         if let Some(r::Expr::FunctionCall {
@@ -67,44 +49,34 @@ fn settle_destination_kms_names(
         }) = node.as_expr()
             && wraps_a_keyset(*builtin)
         {
-            calls.push((*builtin, args, Site::at(ancestors)));
+            calls.push((*builtin, args, Location::of(ancestors)));
         }
     });
     let liveness = reads.liveness(stmt);
     let mut malformed = Vec::new();
-    for (builtin, args, site) in calls {
-        if liveness.surely_ignores(&site) {
-            continue;
-        }
-        if let Some(name) = wrapped_key_arguments(builtin, args, options)? {
-            malformed.push(MalformedDestination { name, site });
+    for (builtin, args, location) in calls {
+        if !liveness.surely_ignores(&location)
+            && let Some(name) = malformed_destination(builtin, args, options)?
+        {
+            malformed.push((name, liveness.surely_reads(&location)));
         }
     }
-    let Some(first) = malformed.first() else {
+    let Some((name, _)) = malformed.first() else {
         return Ok(());
     };
-    let live = |malformed: &MalformedDestination<'_>| liveness.surely_reads(&malformed.site);
-    let one_name = malformed
-        .iter()
-        .all(|malformed| malformed.text() == first.text());
-    if one_name && malformed.iter().any(live) {
-        return reject_destination(first.text());
-    }
-    if !malformed.iter().all(live) {
-        return Err(Error::unsupported(
-            "the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or computed column the statement may never read",
+    let same_name = malformed.iter().all(|(other, _)| other == name);
+    let mut is_read = malformed.iter().map(|(_, is_read)| *is_read);
+    if (same_name && is_read.clone().any(|is_read| is_read)) || is_read.all(|is_read| is_read) {
+        return reject(format!(
+            "KMS Key should be in the following format: gcp-kms://projects/{{project_id}}/locations/{{location}}/keyRings/{{key_ring_name}}/cryptoKeys/{{key_name}}\nProvided: {name}"
         ));
     }
-    reject_destination(first.text())
-}
-
-fn reject_destination(name: &str) -> Result<()> {
-    reject(format!(
-        "KMS Key should be in the following format: gcp-kms://projects/{{project_id}}/locations/{{location}}/keyRings/{{key_ring_name}}/cryptoKeys/{{key_name}}\nProvided: {name}"
+    Err(Error::unsupported(
+        "the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or computed column the statement may never read",
     ))
 }
 
-fn the_keyset_constructor_it_reads(
+fn required_keyset_constructor(
     builtin: BuiltinFunction,
     first: &r::Expr,
 ) -> Option<(BuiltinFunction, &'static str)> {
@@ -132,9 +104,9 @@ fn the_keyset_constructor_it_reads(
     }
 }
 
-fn call_rejection(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static str> {
+fn keyset_argument_error(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static str> {
     let first = args.first()?;
-    let (constructor, message) = the_keyset_constructor_it_reads(builtin, first)?;
+    let (constructor, message) = required_keyset_constructor(builtin, first)?;
     let r::Expr::FunctionCall {
         function: Function::Builtin(first_builtin),
         args: first_args,
@@ -154,11 +126,13 @@ fn call_rejection(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static
     None
 }
 
-fn wrapped_key_arguments<'a>(
+/// Checks the key arguments of a call that wraps a keyset, and returns the name of the key that
+/// KEYS.REWRAP_KEYSET encrypts it with if that name is malformed.
+fn malformed_destination(
     builtin: BuiltinFunction,
-    args: &'a [r::Expr],
-    options: &'a crate::AnalyzeOptions,
-) -> Result<Option<Cow<'a, r::Value>>> {
+    args: &[r::Expr],
+    options: &crate::AnalyzeOptions,
+) -> Result<Option<String>> {
     let checked = match builtin {
         BuiltinFunction::KeysNewWrappedKeyset => 1,
         BuiltinFunction::KeysRotateWrappedKeyset => 2,
@@ -167,34 +141,35 @@ fn wrapped_key_arguments<'a>(
     };
     let mut destination = None;
     for (index, argument) in args.iter().take(checked).enumerate() {
-        let problem = if !crate::analyzer::is_constant_expression(argument) {
-            Some("a constant")
-        } else {
-            let Some(value) = crate::analyzer::folded_constant_with_parameters(argument, options)
-            else {
-                return Err(Error::unsupported(format!(
-                    "Constant folding for argument at index {index} to {}",
-                    builtin.name()
-                )));
-            };
-            if matches!(*value, r::Value::Null) {
-                Some("non null")
-            } else {
-                if builtin == BuiltinFunction::KeysRewrapKeyset && index == 1 {
-                    destination = Some(value);
-                }
-                None
-            }
-        };
-        if let Some(problem) = problem {
-            return reject(format!(
-                "{} requires argument at index {index} to be {problem}",
+        let required = |what| {
+            reject(format!(
+                "{} requires argument at index {index} to be {what}",
                 builtin.name()
-            ));
+            ))
+        };
+        if !crate::analyzer::is_constant_expression(argument) {
+            return required("a constant");
+        }
+        let Some(value) = crate::analyzer::folded_constant_with_parameters(argument, options)
+        else {
+            return Err(Error::unsupported(format!(
+                "Constant folding for argument at index {index} to {}",
+                builtin.name()
+            )));
+        };
+        match &*value {
+            r::Value::Null => return required("non null"),
+            r::Value::String(name)
+                if builtin == BuiltinFunction::KeysRewrapKeyset
+                    && index == 1
+                    && !is_kms_crypto_key_uri(name) =>
+            {
+                destination = Some(name.clone());
+            }
+            _ => {}
         }
     }
-    Ok(destination
-        .filter(|value| matches!(&**value, r::Value::String(name) if !is_kms_crypto_key_uri(name))))
+    Ok(destination)
 }
 
 fn is_kms_crypto_key_uri(name: &str) -> bool {

@@ -1,7 +1,7 @@
 use crate::analyzer::ddl::identifier_vector;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
-use crate::bigquery::dcl::{self, DCL_OBJECT_TYPE_IS_REQUIRED, DclVerb};
+use crate::bigquery::dcl::{self, DclVerb};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
@@ -97,7 +97,7 @@ fn resolve_privileges(privileges: &ast::Privileges, verb: DclVerb) -> Result<Vec
                         Some(path.span),
                         format!(
                             "Privileges on nested fields are not supported in {}",
-                            verb.written()
+                            verb.sql()
                         ),
                     ));
                 }
@@ -122,7 +122,7 @@ fn resolve_object_type(
     if words.is_empty() {
         return Err(Error::product_restriction(
             Some(span),
-            DCL_OBJECT_TYPE_IS_REQUIRED,
+            "object_type is required, but missing",
         ));
     }
     if dcl::dcl_object_kind(&words).is_none() {

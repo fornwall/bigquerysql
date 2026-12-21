@@ -284,7 +284,7 @@ pub(super) fn materialized_view_operations(
     }
     let aggregates = &definition.aggregates;
     let normalized = definition.normalized_sources(catalog)?;
-    if definition.rejected_join {
+    if definition.has_unsupported_join {
         return reject(UNSUPPORTED_JOIN_KIND);
     }
     if nondeterministic {
@@ -332,7 +332,7 @@ pub(super) fn materialized_view_operations(
     }) {
         return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
-    if normalized.reads_base && normalized.rejected_cross_join {
+    if normalized.reads_base && normalized.has_unfiltered_cross_join {
         return reject(UNSUPPORTED_JOIN_KIND);
     }
     if aggregates

@@ -1,14 +1,14 @@
 use super::collation::{
-    specs_written_by_a_collate_call, unsupported_collation, written_spec_reaching_the_column,
+    unsupported_collate_specs, unsupported_collation, unsupported_spec_of_column,
 };
 use super::column_default::added_column_default;
-use super::fields::first_rejected_field;
+use super::fields::declared_field_error;
 use super::option_values::{OptionValueChecker, OptionsClause, check_options, rounding_mode_value};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::OptionList;
 
-pub(super) fn first_rejected_column(
+pub(super) fn column_annotations(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
@@ -47,13 +47,13 @@ impl ColumnWalk<'_, '_> {
                     .map(unsupported_collation),
             )?;
         }
-        let written = specs_written_by_a_collate_call(stmt);
+        let written = unsupported_collate_specs(stmt);
         for column in base.column_definition_list.iter().rev() {
             if let Some(annotations) = &column.annotations {
                 self.annotated_field(&column.name, &column.ty, annotations)?;
             }
             reject_if(
-                written_spec_reaching_the_column(&column.column.collation, &written)
+                unsupported_spec_of_column(&column.column.collation, &written)
                     .map(unsupported_collation),
             )?;
         }
@@ -88,19 +88,17 @@ impl ColumnWalk<'_, '_> {
         if let Some(annotations) = &column.annotations {
             self.annotated_field(&column.name, &column.ty, annotations)?;
         }
-        reject_if(first_rejected_field(&column.name, &column.ty))?;
-        reject_if(
-            column
-                .annotations
-                .as_ref()
-                .is_some_and(|annotations| annotations.not_null)
-                .then(|| {
-                    format!(
-                        "Cannot add required fields to an existing schema. (field: {})",
-                        column.name
-                    )
-                }),
-        )?;
+        reject_if(declared_field_error(&column.name, &column.ty))?;
+        if column
+            .annotations
+            .as_ref()
+            .is_some_and(|annotations| annotations.not_null)
+        {
+            return reject(format!(
+                "Cannot add required fields to an existing schema. (field: {})",
+                column.name
+            ));
+        }
         reject_if(added_column_default(column))
     }
 
@@ -114,7 +112,12 @@ impl ColumnWalk<'_, '_> {
         reject_if(max_type_parameter(path, annotations))?;
         reject_if(options_on_an_array_element(path, ty, annotations))?;
         let deferred = self.field_options(path, &annotations.option_list)?;
-        reject_if(unsupported_column_collation(annotations))?;
+        reject_if(
+            annotations
+                .collation_name
+                .unsupported_name()
+                .map(unsupported_collation),
+        )?;
         if let Some(error) = deferred {
             return Err(error);
         }
@@ -196,13 +199,6 @@ fn options_on_an_array_element(
              after ARRAY<>."
         )
     })
-}
-
-fn unsupported_column_collation(annotations: &r::ColumnAnnotations) -> Option<String> {
-    annotations
-        .collation_name
-        .unsupported_name()
-        .map(unsupported_collation)
 }
 
 fn fields_last_to_first<'a>(

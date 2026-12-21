@@ -34,12 +34,12 @@ fn rejected_column<'a>(
         .filter(|column| write_is_rejected_after_resolution(column))
 }
 
-fn insert_columns(scan: &r::TableScan, columns: &[r::ResolvedColumn], site: &str) -> Result<()> {
+fn insert_columns(scan: &r::TableScan, columns: &[r::ResolvedColumn], clause: &str) -> Result<()> {
     for column in columns {
         if rejected_column(scan, column).is_some() {
             return Err(Error::product_restriction(
                 None,
-                format!("Unsupported column '_PARTITIONDATE' in INSERT {site}."),
+                format!("Unsupported column '_PARTITIONDATE' in INSERT {clause}."),
             ));
         }
     }

@@ -1,4 +1,4 @@
-use super::liveness::{Reads, Site};
+use super::liveness::{Location, Reads};
 use super::null_order::unsupported_null_order;
 use super::*;
 use crate::function::{BuiltinFunction, Function};
@@ -16,8 +16,7 @@ pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
 }
 
 /// IGNORE NULLS or RESPECT NULLS over a window on ARRAY_AGG or APPROX_QUANTILES, the
-/// aggregates the resolver admits the modifier on for their aggregate form; the analytic-only
-/// functions keep it.
+/// aggregates the resolver allows the modifier on for their aggregate form.
 pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     if call.null_handling == r::NullHandlingModifier::DefaultNullHandling
         || !matches!(
@@ -64,36 +63,24 @@ pub(super) fn range_null_order(
     Ok(())
 }
 
-/// Whether `call` is an IS_FIRST whose count may be NULL or negative, which
-/// [`is_first_count_on_a_read_column`] settles once the walk is over.
-pub(super) fn is_first_count_may_be_rejected(
+/// Whether the count of an IS_FIRST call is valid, neither NULL nor negative; `None` if its
+/// value is not known.
+pub(super) fn is_first_count_is_valid(
     call: &r::AnalyticCall,
     options: &crate::AnalyzeOptions,
-) -> bool {
-    is_first_count_of(call, options) != Count::Accepted
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Count {
-    Accepted,
-    Rejected,
-    Unknown,
-}
-
-fn is_first_count_of(call: &r::AnalyticCall, options: &crate::AnalyzeOptions) -> Count {
+) -> Option<bool> {
     if call.function != Function::Builtin(BuiltinFunction::IsFirst) {
-        return Count::Accepted;
+        return Some(true);
     }
-    let value = match call.args.first() {
-        Some(r::Expr::Parameter { binding, .. }) => options.query_parameter_value(binding),
-        Some(r::Expr::Literal { value, .. }) => Some(value),
-        _ => None,
+    let value = match call.args.first()? {
+        r::Expr::Parameter { binding, .. } => options.query_parameter_value(binding)?,
+        r::Expr::Literal { value, .. } => value,
+        _ => return None,
     };
     match value {
-        Some(r::Value::Null) => Count::Rejected,
-        Some(r::Value::Int64(count)) if *count < 0 => Count::Rejected,
-        Some(r::Value::Int64(_)) => Count::Accepted,
-        _ => Count::Unknown,
+        r::Value::Null => Some(false),
+        r::Value::Int64(count) => Some(*count >= 0),
+        _ => None,
     }
 }
 
@@ -101,23 +88,23 @@ pub(super) fn is_first_count_on_a_read_column(
     stmt: &r::Statement,
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
-    let mut sites = Vec::new();
+    let mut calls = Vec::new();
     let reads = Reads::walk(stmt, |node, ancestors| {
         if let Some(call) = node.as_expr().and_then(r::Expr::as_analytic_call) {
-            let count = is_first_count_of(call, options);
-            if count != Count::Accepted {
-                sites.push((Site::at(ancestors), count));
+            let is_valid = is_first_count_is_valid(call, options);
+            if is_valid != Some(true) {
+                calls.push((Location::of(ancestors), is_valid));
             }
         }
     });
     let liveness = reads.liveness(stmt);
-    sites.retain(|(site, _)| !liveness.surely_ignores(site));
-    if sites.is_empty() {
+    calls.retain(|(location, _)| !liveness.surely_ignores(location));
+    if calls.is_empty() {
         return Ok(());
     }
-    if sites
+    if calls
         .iter()
-        .any(|(site, count)| *count == Count::Rejected && liveness.surely_reads(site))
+        .any(|(location, is_valid)| *is_valid == Some(false) && liveness.surely_reads(location))
     {
         return reject("The argument to the function is_first() cannot be null or negative");
     }

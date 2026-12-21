@@ -10,7 +10,7 @@ const WITH_EXPRESSION: &str = SENTENCES[2];
 const WITH_SCAN_DUPLICATE: &str = SENTENCES[3];
 const SCALAR_SUBQUERY: &str = SENTENCES[4];
 
-pub(super) fn rejected_shape(stmt: &r::Statement) -> Result<()> {
+pub(super) fn unsupported_measure_use(stmt: &r::Statement) -> Result<()> {
     let root = Node::Statement(stmt);
     if !nodes_except_options(root).any(|node| is_agg(node.as_expr())) {
         return Ok(());
@@ -18,8 +18,8 @@ pub(super) fn rejected_shape(stmt: &r::Statement) -> Result<()> {
     let mut stack = vec![root];
     let mut children = Vec::new();
     while let Some(node) = stack.pop() {
-        if let Some(sentence) = rejected(node) {
-            return reject(sentence);
+        if let Some(message) = unsupported(node) {
+            return reject(message);
         }
         push_children_in_rewriter_order(node, &mut children);
         stack.extend(children.drain(..).rev());
@@ -27,7 +27,7 @@ pub(super) fn rejected_shape(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-fn rejected(node: Node<'_>) -> Option<&'static str> {
+fn unsupported(node: Node<'_>) -> Option<&'static str> {
     match node {
         Node::Expr(r::Expr::SubqueryExpr(subquery))
             if subquery.subquery_type == r::SubqueryType::Scalar

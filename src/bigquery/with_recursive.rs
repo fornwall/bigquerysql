@@ -6,124 +6,78 @@ pub(crate) const NESTED_WITH_RECURSIVE: &str = "WITH RECURSIVE is only allowed a
                                          the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, \
                                          INSERT, EXPORT DATA statements.";
 
-pub(crate) const PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED: &str =
-    "WITH RECURSIVE is not supported in pipe syntax.";
-
-pub(crate) fn with_recursive_rejected_before_resolution(
+/// Checks that `WITH RECURSIVE` is only at the top level of the statements that may have one, and
+/// not in pipe syntax, for the statements whose queries BigQuery checks before it resolves them.
+pub(crate) fn check_placement(
     stmt: &ast::Statement,
     src: &str,
     temporary_tables: crate::TemporaryTableHolder,
 ) -> Result<()> {
-    let written = stmt.span.text(src).as_bytes();
-    if !written
+    use ast::StatementKind as K;
+    if !stmt
+        .span
+        .text(src)
+        .as_bytes()
         .windows(9)
         .any(|word| word.eq_ignore_ascii_case(b"recursive"))
     {
         return Ok(());
     }
-    let placement = Placement::of(stmt, temporary_tables);
-    let top_level = match placement.nesting {
-        Nesting::AtTheTopOf(query) => parenthesized_chain(query),
-        Nesting::Nowhere | Nesting::Unchecked => Vec::new(),
+    let is_temporary = |scope| scope == ast::CreateScope::Temporary;
+    let (checks_queries, top_level) = match &stmt.unhinted().kind {
+        K::CreateTable(create)
+            if is_temporary(create.scope)
+                && temporary_tables == crate::TemporaryTableHolder::None =>
+        {
+            return Ok(());
+        }
+        K::CreateFunction(create) if is_temporary(create.scope) => return Ok(()),
+        K::CreateTableFunction(create) if is_temporary(create.scope) => return Ok(()),
+        K::CreateView(view) if view.kind == ast::ViewKind::Approx => return Ok(()),
+        K::Query(query) => (true, Some(&query.query)),
+        K::CreateTable(create) => (create.query.is_some(), create.query.as_ref()),
+        K::ExportData(export) => (export.query.is_some(), export.query.as_ref()),
+        K::CreateView(view) if view.kind == ast::ViewKind::View => {
+            (view.query.is_some(), view.query.as_ref())
+        }
+        K::Insert(insert) => match &insert.source {
+            Some(ast::InsertSource::Query(query)) => (true, Some(&**query)),
+            _ => (true, None),
+        },
+        K::CreateView(_)
+        | K::CreateFunction(_)
+        | K::CreateTableFunction(_)
+        | K::CreateProcedure(_)
+        | K::Delete(_)
+        | K::Update(_)
+        | K::Merge(_)
+        | K::Assert(_)
+        | K::Call(_) => (true, None),
+        _ => (false, None),
     };
-    let rejection = Node::Statement(stmt)
+    let top_level = top_level.map_or_else(Vec::new, parenthesized_chain);
+    let message = Node::Statement(stmt)
         .descendants()
         .find_map(|node| match node {
             Node::Query(query)
-                if query
-                    .with_clause
-                    .as_ref()
-                    .is_some_and(|with| with.recursive)
-                    && placement.rejects_a_with_recursive_heading(query, &top_level) =>
+                if checks_queries
+                    && query
+                        .with_clause
+                        .as_ref()
+                        .is_some_and(|with| with.recursive)
+                    && !top_level.iter().any(|top| std::ptr::eq(*top, query)) =>
             {
                 Some(NESTED_WITH_RECURSIVE)
             }
             Node::PipeOperator(ast::PipeOperator {
                 kind: ast::PipeOperatorKind::With(with),
                 ..
-            }) if with.recursive && placement.rejects_a_pipe_with_recursive => {
-                Some(PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED)
-            }
+            }) if with.recursive => Some("WITH RECURSIVE is not supported in pipe syntax."),
             _ => None,
         });
-    match rejection {
-        Some(sentence) => Err(Error::product_restriction(None, sentence)),
+    match message {
+        Some(message) => Err(Error::product_restriction(None, message)),
         None => Ok(()),
-    }
-}
-
-enum Nesting<'a> {
-    AtTheTopOf(&'a ast::Query),
-    Nowhere,
-    Unchecked,
-}
-
-struct Placement<'a> {
-    nesting: Nesting<'a>,
-    rejects_a_pipe_with_recursive: bool,
-}
-
-impl<'a> Placement<'a> {
-    fn of(stmt: &'a ast::Statement, temporary_tables: crate::TemporaryTableHolder) -> Self {
-        use ast::StatementKind as K;
-        let (nesting, rejects_a_pipe_with_recursive) = match &stmt.kind {
-            K::Hinted(hinted) => return Placement::of(&hinted.statement, temporary_tables),
-            K::Query(query) => (Nesting::AtTheTopOf(&query.query), true),
-            K::CreateTable(create)
-                if create.scope == ast::CreateScope::Temporary
-                    && temporary_tables == crate::TemporaryTableHolder::None =>
-            {
-                (Nesting::Unchecked, false)
-            }
-            K::CreateTable(create) => (Nesting::at_the_top_of(create.query.as_ref()), true),
-            K::ExportData(export) => (Nesting::at_the_top_of(export.query.as_ref()), true),
-            K::CreateView(view) => match view.kind {
-                ast::ViewKind::View => (Nesting::at_the_top_of(view.query.as_ref()), true),
-                ast::ViewKind::Materialized => (Nesting::Nowhere, true),
-                ast::ViewKind::Approx => (Nesting::Unchecked, false),
-            },
-            K::Insert(insert) => match &insert.source {
-                Some(ast::InsertSource::Query(query)) => (Nesting::AtTheTopOf(query), true),
-                Some(ast::InsertSource::Values(_)) | None => (Nesting::Nowhere, true),
-            },
-            K::CreateFunction(create) if create.scope == ast::CreateScope::Temporary => {
-                (Nesting::Unchecked, false)
-            }
-            K::CreateTableFunction(create) if create.scope == ast::CreateScope::Temporary => {
-                (Nesting::Unchecked, false)
-            }
-            K::CreateFunction(_)
-            | K::CreateTableFunction(_)
-            | K::CreateProcedure(_)
-            | K::Delete(_)
-            | K::Update(_)
-            | K::Merge(_)
-            | K::Assert(_)
-            | K::Call(_) => (Nesting::Nowhere, true),
-            _ => (Nesting::Unchecked, true),
-        };
-        Placement {
-            nesting,
-            rejects_a_pipe_with_recursive,
-        }
-    }
-
-    fn rejects_a_with_recursive_heading(
-        &self,
-        query: &ast::Query,
-        top_level: &[&ast::Query],
-    ) -> bool {
-        match self.nesting {
-            Nesting::AtTheTopOf(_) => !top_level.iter().any(|top| std::ptr::eq(*top, query)),
-            Nesting::Nowhere => true,
-            Nesting::Unchecked => false,
-        }
-    }
-}
-
-impl<'a> Nesting<'a> {
-    fn at_the_top_of(query: Option<&'a ast::Query>) -> Self {
-        query.map_or(Nesting::Unchecked, Nesting::AtTheTopOf)
     }
 }
 

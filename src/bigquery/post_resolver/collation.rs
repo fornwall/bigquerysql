@@ -49,7 +49,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     {
         return Ok(());
     }
-    let Some(reported) = rejected_with_a_collation(builtin) else {
+    let Some(reported) = name_if_collation_is_unsupported(builtin) else {
         return Ok(());
     };
     match collation_list
@@ -98,7 +98,7 @@ fn collation_description(collation: &Collation) -> String {
     }
 }
 
-fn rejected_with_a_collation(builtin: BuiltinFunction) -> Option<&'static str> {
+fn name_if_collation_is_unsupported(builtin: BuiltinFunction) -> Option<&'static str> {
     match builtin {
         BuiltinFunction::InternalIsDistinctFrom
         | BuiltinFunction::InternalIsNotDistinctFrom
@@ -121,7 +121,7 @@ fn unsupported_collate_spec(args: &[r::Expr]) -> Option<&str> {
     }
 }
 
-pub(super) fn specs_written_by_a_collate_call(stmt: &r::Statement) -> Vec<&str> {
+pub(super) fn unsupported_collate_specs(stmt: &r::Statement) -> Vec<&str> {
     r::visit::Node::Statement(stmt)
         .descendants()
         .filter_map(|node| match node.as_expr() {
@@ -137,10 +137,12 @@ pub(super) fn specs_written_by_a_collate_call(stmt: &r::Statement) -> Vec<&str> 
 
 fn unsupported_schema_or_view_collation(stmt: &r::Statement) -> Option<&str> {
     if let Some(view) = view_base(stmt) {
-        let written = specs_written_by_a_collate_call(stmt);
-        return view.output_column_list.iter().rev().find_map(|output| {
-            written_spec_reaching_the_column(&output.column.collation, &written)
-        });
+        let written = unsupported_collate_specs(stmt);
+        return view
+            .output_column_list
+            .iter()
+            .rev()
+            .find_map(|output| unsupported_spec_of_column(&output.column.collation, &written));
     }
     match stmt {
         r::Statement::CreateSchema(schema) => schema.collation_name.unsupported_name(),
@@ -155,7 +157,7 @@ fn unsupported_schema_or_view_collation(stmt: &r::Statement) -> Option<&str> {
     }
 }
 
-pub(super) fn written_spec_reaching_the_column<'a>(
+pub(super) fn unsupported_spec_of_column<'a>(
     collation: &'a Collation,
     written: &[&str],
 ) -> Option<&'a str> {
@@ -163,7 +165,7 @@ pub(super) fn written_spec_reaching_the_column<'a>(
         Collation::Children(children) => children
             .iter()
             .rev()
-            .find_map(|child| written_spec_reaching_the_column(child, written)),
+            .find_map(|child| unsupported_spec_of_column(child, written)),
         scalar => scalar
             .unsupported_name()
             .filter(|spec| written.contains(spec)),

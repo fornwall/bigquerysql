@@ -4,25 +4,20 @@ use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ReadingStatement {
-    Query,
-    CreateTableAsSelect,
-    View,
-    MaterializedView,
-}
-
-pub(crate) struct TablesLookedUpFirst<'a> {
-    pub(crate) statement: ReadingStatement,
+/// The query of a statement whose tables BigQuery looks up before it analyzes the statement.
+pub(crate) struct TableLookup<'a> {
     pub(crate) query: &'a ast::Query,
-    pub(crate) recursive_self_reference: Option<&'a ast::PathExpression>,
+    /// The kind of view the statement creates from the query, if it creates one.
+    pub(crate) view_kind: Option<ast::ViewKind>,
+    /// The name of a recursive view, which its query may read.
+    pub(crate) recursive_view: Option<&'a ast::PathExpression>,
 }
 
 /// BigQuery extracts the table names a statement reads before it analyzes the statement, and
-/// rejects there the first string literal standing for a table. The resolver rejects each such
-/// literal it reaches, so only a failing statement can hold one; its first literal's error
+/// reports there the first string literal in place of a table. The resolver reports each such
+/// literal it reaches, so only a failing statement can have one; the error for its first one
 /// then replaces `failure`.
-pub(crate) fn string_literal_table_rejected_first(
+pub(crate) fn string_literal_table_error_or(
     stmt: &ast::Statement,
     src: &str,
     failure: Error,
@@ -48,32 +43,25 @@ pub(crate) fn string_literal_table(literal: &ast::Expr) -> Error {
     )
 }
 
-pub(crate) fn tables_looked_up_before_analysis(
-    stmt: &ast::Statement,
-) -> Option<TablesLookedUpFirst<'_>> {
-    let stmt = stmt.unhinted();
-    let (statement, query, recursive_self_reference) = match &stmt.kind {
-        ast::StatementKind::Query(statement) => (ReadingStatement::Query, &statement.query, None),
-        ast::StatementKind::CreateTable(create) if create.scope == ast::CreateScope::Default => (
-            ReadingStatement::CreateTableAsSelect,
-            create.query.as_ref()?,
-            None,
-        ),
-        ast::StatementKind::CreateView(create) if create.scope == ast::CreateScope::Default => {
-            let statement = match create.kind {
-                ast::ViewKind::View => ReadingStatement::View,
-                ast::ViewKind::Materialized => ReadingStatement::MaterializedView,
-                ast::ViewKind::Approx => return None,
-            };
-            let recursive_self_reference = create.recursive.then_some(&create.name);
-            (statement, create.query.as_ref()?, recursive_self_reference)
+pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<TableLookup<'_>> {
+    let (query, view_kind, recursive_view) = match &stmt.unhinted().kind {
+        ast::StatementKind::Query(statement) => (&statement.query, None, None),
+        ast::StatementKind::CreateTable(create) if create.scope == ast::CreateScope::Default => {
+            (create.query.as_ref()?, None, None)
+        }
+        ast::StatementKind::CreateView(create)
+            if create.scope == ast::CreateScope::Default
+                && create.kind != ast::ViewKind::Approx =>
+        {
+            let recursive_view = create.recursive.then_some(&create.name);
+            (create.query.as_ref()?, Some(create.kind), recursive_view)
         }
         _ => return None,
     };
-    Some(TablesLookedUpFirst {
-        statement,
+    Some(TableLookup {
         query,
-        recursive_self_reference,
+        view_kind,
+        recursive_view,
     })
 }
 
@@ -100,7 +88,7 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
 pub(crate) fn location_read_before_analysis(
     stmt: &ast::Statement,
 ) -> Option<(&ast::OptionsEntry, OptionTarget)> {
-    let (options, site) = match &stmt.kind {
+    let (options, target) = match &stmt.kind {
         ast::StatementKind::CreateSchema(create) if !create.is_or_replace => {
             (create.options.as_ref()?, OptionTarget::Schema)
         }
@@ -117,7 +105,7 @@ pub(crate) fn location_read_before_analysis(
         .iter()
         .rev()
         .find(|entry| entry.name.as_str().eq_ignore_case("location"))?;
-    Some((entry, site))
+    Some((entry, target))
 }
 
 pub(crate) fn invalid_location(text: &str) -> String {
@@ -128,9 +116,9 @@ pub(crate) fn unrecognized_location_name(name: &str) -> String {
     failed_to_set_location(&format!("Unrecognized name: {name}"))
 }
 
-pub(crate) fn failed_to_set_location(rejection: &str) -> String {
+pub(crate) fn failed_to_set_location(error: &str) -> String {
     format!(
-        "{rejection}; {}",
+        "{error}; {}",
         crate::bigquery::option_setting::failed_to_set("location")
     )
 }

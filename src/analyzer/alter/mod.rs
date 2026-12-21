@@ -6,7 +6,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::field_name::rejected_renamed_column;
+use crate::bigquery::field_name::renamed_column_error;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use std::borrow::Cow;
@@ -256,7 +256,7 @@ impl Analyzer<'_> {
                 ..
             } => {
                 let renamed = alter.resolve_rename_column(*is_if_exists, name, new_name)?;
-                self.defer_field_name_error(rejected_renamed_column(&new_name.name));
+                self.defer_field_name_error(renamed_column_error(&new_name.name));
                 Ok(renamed)
             }
             ast::AlterAction::RenameTo { name, span } => {

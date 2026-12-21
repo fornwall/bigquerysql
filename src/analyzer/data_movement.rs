@@ -118,12 +118,10 @@ impl Analyzer<'_> {
         }
         if stmt.is_temp_table {
             return Err(match self.analyze_options.temporary_table_holder() {
-                crate::TemporaryTableHolder::None => {
-                    Error::product_restriction(
-                        None,
-                        "Use of LOAD DATA statement with TEMP TABLE requires a script or session",
-                    )
-                }
+                crate::TemporaryTableHolder::None => Error::product_restriction(
+                    None,
+                    "Use of LOAD DATA statement with TEMP TABLE requires a script or session",
+                ),
                 crate::TemporaryTableHolder::ScriptOrSession => {
                     Error::unsupported("resolving LOAD DATA INTO TEMP TABLE in a script or session")
                 }

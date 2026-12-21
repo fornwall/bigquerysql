@@ -7,7 +7,7 @@ pub(crate) enum DclVerb {
 }
 
 impl DclVerb {
-    pub(crate) fn written(self) -> &'static str {
+    pub(crate) fn sql(self) -> &'static str {
         match self {
             DclVerb::Grant => "GRANT",
             DclVerb::Revoke => "REVOKE",
@@ -68,14 +68,10 @@ pub(crate) fn statement_type(
     })
 }
 
-pub(crate) const DCL_OBJECT_TYPE_IS_REQUIRED: &str = "object_type is required, but missing";
-
-pub(crate) const INVALID_DCL_OBJECT_TYPE: &str = "Invalid object type for ";
-
 pub(crate) fn invalid_object_type(object_type: &[&str], verb: DclVerb) -> String {
     format!(
-        "{INVALID_DCL_OBJECT_TYPE}{} statement: {}",
-        verb.written(),
+        "Invalid object type for {} statement: {}",
+        verb.sql(),
         object_type.join(" ")
     )
 }

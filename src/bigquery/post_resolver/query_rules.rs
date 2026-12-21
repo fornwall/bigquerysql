@@ -152,7 +152,7 @@ impl<'a> Walk<'a, '_> {
                 Step::Enter(visit) => self.enter(visit)?,
                 Step::Leave(visit) => self.leave(visit)?,
                 Step::Release(from) => self.release(from),
-                Step::Shape(call) => multilevel::shape_restriction(call).map_or(Ok(()), reject)?,
+                Step::Shape(call) => reject_if(multilevel::shape_restriction(call))?,
                 Step::SetOperationColumns(scan) => {
                     composite_grouping::set_operation_composite_column(scan)?;
                 }
@@ -165,7 +165,7 @@ impl<'a> Walk<'a, '_> {
         match visit.node {
             Node::Expr(expr) => {
                 if self.rules.function_calls && self.in_a_column_default == 0 {
-                    rejected_calls::before_arguments(expr)?;
+                    unsupported_calls::safe_prefix(expr)?;
                 }
                 if self.rules.query {
                     aggregate::safe_call(expr)?;
@@ -310,7 +310,7 @@ impl<'a> Walk<'a, '_> {
                     self.encryption |=
                         in_the_statement && encryption::checks_the_call(*builtin, args);
                     if self.in_a_column_default == 0 {
-                        rejected_calls::after_arguments(expr)?;
+                        unsupported_calls::unsupported_call(expr)?;
                     }
                 }
                 if rules.query {
@@ -326,7 +326,7 @@ impl<'a> Walk<'a, '_> {
                     self.rewrites.observe_call(call);
                 }
                 if rules.function_calls && self.aggregate_form.is_none() {
-                    self.aggregate_form = rejected_calls::aggregate_form_rejection(call);
+                    self.aggregate_form = unsupported_calls::unsupported_aggregate_form(call);
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack
@@ -355,11 +355,11 @@ impl<'a> Walk<'a, '_> {
                     // body's IS_FIRST count, which BigQuery rejects at the call, goes unchecked;
                     // replace with a liveness walk that follows called bodies.
                     self.is_first_count |= in_the_statement
-                        && analytic::is_first_count_may_be_rejected(call, self.options);
+                        && analytic::is_first_count_is_valid(call, self.options) != Some(true);
                 }
                 if rules.function_calls && self.nearest_neighbor_argument.is_none() {
                     self.nearest_neighbor_argument =
-                        rejected_calls::nearest_neighbor_analytic_argument_rejection(call);
+                        unsupported_calls::nearest_neighbor_argument(call);
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack

@@ -2,7 +2,8 @@ use super::*;
 use crate::resolved::visit::Node;
 use std::collections::{HashMap, HashSet};
 
-pub(super) struct Site<'a> {
+/// Where an expression is computed: the columns and `WITH` entries it is part of.
+pub(super) struct Location<'a> {
     computed_columns: Vec<usize>,
     project_columns: Vec<usize>,
     analytic_columns: Vec<usize>,
@@ -10,9 +11,9 @@ pub(super) struct Site<'a> {
     with_entries: Vec<&'a str>,
 }
 
-impl<'a> Site<'a> {
-    pub(super) fn at(ancestors: &[Node<'a>]) -> Self {
-        Site {
+impl<'a> Location<'a> {
+    pub(super) fn of(ancestors: &[Node<'a>]) -> Self {
+        Location {
             analytic_is_local: ancestors.iter().all(|node| match node {
                 Node::WithEntry(_) | Node::Expr(r::Expr::SubqueryExpr(_)) => false,
                 Node::Scan(scan) => matches!(
@@ -247,29 +248,31 @@ pub(super) struct Liveness<'a> {
 }
 
 impl Liveness<'_> {
-    pub(super) fn surely_ignores(&self, site: &Site<'_>) -> bool {
-        self.live_entries
-            .as_ref()
-            .is_some_and(|live| site.with_entries.iter().any(|name| !live.contains(name)))
-            || (self.complete_column_flow
-                && (!self.has_analytic_scan || site.analytic_is_local)
-                && (site
-                    .project_columns
+    pub(super) fn surely_ignores(&self, location: &Location<'_>) -> bool {
+        self.live_entries.as_ref().is_some_and(|live| {
+            location
+                .with_entries
+                .iter()
+                .any(|name| !live.contains(name))
+        }) || (self.complete_column_flow
+            && (!self.has_analytic_scan || location.analytic_is_local)
+            && (location
+                .project_columns
+                .iter()
+                .any(|id| !self.may_read.contains(id))
+                || location
+                    .analytic_columns
                     .iter()
-                    .any(|id| !self.may_read.contains(id))
-                    || site
-                        .analytic_columns
-                        .iter()
-                        .any(|id| !self.may_read.contains(id))))
+                    .any(|id| !self.may_read.contains(id))))
     }
 
-    pub(super) fn surely_reads(&self, site: &Site<'_>) -> bool {
+    pub(super) fn surely_reads(&self, location: &Location<'_>) -> bool {
         let entries_live = match &self.live_entries {
-            Some(live) => site.with_entries.iter().all(|name| live.contains(name)),
-            None => site.with_entries.is_empty(),
+            Some(live) => location.with_entries.iter().all(|name| live.contains(name)),
+            None => location.with_entries.is_empty(),
         };
         entries_live
-            && site
+            && location
                 .computed_columns
                 .iter()
                 .all(|id| self.reached.contains(id))
@@ -575,15 +578,15 @@ mod tests {
             assert_eq!(live.live_entries.is_none(), selected.len() == 2);
             assert_eq!(live.reached.contains(&10), untracked);
             assert!(!live.reached.contains(&20));
-            let site = Site {
+            let location = Location {
                 computed_columns: vec![99],
                 project_columns: vec![99],
                 analytic_columns: Vec::new(),
                 analytic_is_local: true,
                 with_entries: Vec::new(),
             };
-            assert!(!live.surely_reads(&site));
-            assert!(!live.surely_ignores(&site));
+            assert!(!live.surely_reads(&location));
+            assert!(!live.surely_ignores(&location));
         }
     }
 
@@ -601,7 +604,7 @@ mod tests {
                 ] {
                     let analysis = crate::analyze(sql, &crate::SimpleCatalog::new()).unwrap();
                     let statement = analysis.statement();
-                    let mut sites = Vec::new();
+                    let mut locations = Vec::new();
                     let reads = Reads::walk(statement, |node, ancestors| {
                         let call = node.as_expr().is_some_and(|expr| match expr {
                             r::Expr::AnalyticFunctionCall(call) => call.function == Function::Builtin(BuiltinFunction::IsFirst),
@@ -609,11 +612,11 @@ mod tests {
                             _ => false,
                         });
                         if call {
-                            sites.push(Site::at(ancestors));
+                            locations.push(Location::of(ancestors));
                         }
                     });
-                    assert_eq!(sites.len(), 1, "{sql}");
-                    assert_eq!(reads.liveness(statement).surely_ignores(&sites[0]), ignored, "{sql}");
+                    assert_eq!(locations.len(), 1, "{sql}");
+                    assert_eq!(reads.liveness(statement).surely_ignores(&locations[0]), ignored, "{sql}");
                 }
             })
             .unwrap()

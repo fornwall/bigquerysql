@@ -32,7 +32,6 @@ mod option_values;
 mod partition_by;
 mod pivot;
 mod query_rules;
-mod rejected_calls;
 mod rounding_mode;
 mod routine_language;
 mod routine_options;
@@ -42,6 +41,7 @@ mod stored_body;
 mod table_function;
 mod tablesample;
 mod temporary_table;
+mod unsupported_calls;
 mod value_table;
 mod view_kind;
 mod walk;
@@ -120,7 +120,7 @@ pub(crate) fn validate(
         )?;
     }
     if context.calls_measure_aggregate {
-        measure_rewriter::rejected_shape(stmt)?;
+        measure_rewriter::unsupported_measure_use(stmt)?;
     }
     deferred.report(ErrorPriority::MaterializedViewExplicitColumns)?;
     deferred.report(ErrorPriority::DdlValueTable)?;
@@ -131,7 +131,7 @@ pub(crate) fn validate(
         tablesample::tablesample_method(stmt, checking)?;
     }
     deferred.report(ErrorPriority::GraphPathModeSimple)?;
-    view_kind::rejected_view_kind(stmt)?;
+    view_kind::unsupported_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
     option_values::alter_schema_options(stmt)?;
@@ -166,7 +166,7 @@ fn rules_from_table_option_values(
     }
     deferred.report(ErrorPriority::RoutineOptionName)?;
     routine_language::temporary_function_language(stmt)?;
-    routine_language::language_rejected_before_option_values(stmt)?;
+    routine_language::aggregate_or_table_function_language(stmt)?;
     table_function::duplicate_output_column(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         external_table::default_collation(stmt)?;
@@ -174,14 +174,14 @@ fn rules_from_table_option_values(
         external_table::required_options(stmt, values)?;
     }
     schema_options::schema_expirations_are_positive(stmt, values)?;
-    routine_language::language_rejected_after_option_values(stmt)?;
+    routine_language::scalar_function_language(stmt)?;
     deferred.report(ErrorPriority::RoutineBody)?;
     routine_language::stored_function_determinism(stmt)?;
     iceberg_options::file_format_and_table_format(stmt)?;
     deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
     option_values::snapshot_table_option_values(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        column_walk::first_rejected_column(stmt, values)?;
+        column_walk::column_annotations(stmt, values)?;
         external_table::declared_schema(stmt, values)?;
     }
     option_values::view_option_values(stmt)?;

@@ -28,7 +28,7 @@ pub(super) fn label_values(
         }
         if let Some(value) = values.value(option, &target.into())? {
             crate::bigquery::resource::validate_labels(label_pairs(&value)?)
-                .map_err(|rejection| Error::invalid_option_value(None, rejection))?;
+                .map_err(|error| Error::invalid_option_value(None, error))?;
         }
     }
     Ok(())
@@ -45,7 +45,7 @@ fn label_pairs(labels: &r::Value) -> Result<Vec<(&str, &str)>> {
         .filter(|element| **element != r::Value::Null)
         .map(|element| match element {
             r::Value::Struct(fields) => match &fields[..] {
-                [key, value] => Ok((written(key)?, written(value)?)),
+                [key, value] => Ok((label_text(key)?, label_text(value)?)),
                 _ => Err(incompatible_value()),
             },
             _ => Err(incompatible_value()),
@@ -53,7 +53,7 @@ fn label_pairs(labels: &r::Value) -> Result<Vec<(&str, &str)>> {
         .collect()
 }
 
-fn written(text: &r::Value) -> Result<&str> {
+fn label_text(text: &r::Value) -> Result<&str> {
     match text {
         r::Value::String(text) => Ok(text),
         r::Value::Null => Ok(""),

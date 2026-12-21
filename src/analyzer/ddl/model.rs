@@ -7,7 +7,7 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::model;
-use crate::bigquery::tables_before_analysis::{ReadingStatement, TablesLookedUpFirst};
+use crate::bigquery::tables_before_analysis::TableLookup;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
@@ -26,10 +26,10 @@ impl Analyzer<'_> {
                 return Err(transform_clause_error());
             }
             for query in model::queries_of(stmt) {
-                self.look_up_tables(&TablesLookedUpFirst {
-                    statement: ReadingStatement::Query,
+                self.look_up_tables(&TableLookup {
+                    view_kind: None,
                     query,
-                    recursive_self_reference: None,
+                    recursive_view: None,
                 })?;
             }
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {

@@ -46,7 +46,7 @@ pub(super) fn unsupported_language(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn language_rejected_before_option_values(stmt: &r::Statement) -> Result<()> {
+pub(super) fn aggregate_or_table_function_language(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp
@@ -96,7 +96,7 @@ pub(super) fn stored_function_determinism(stmt: &r::Statement) -> Result<()> {
     }
 }
 
-pub(super) fn language_rejected_after_option_values(stmt: &r::Statement) -> Result<()> {
+pub(super) fn scalar_function_language(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp

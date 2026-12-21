@@ -148,7 +148,7 @@ pub(crate) fn strictly_invalid_field_name(name: &str) -> String {
     )
 }
 
-pub(crate) fn rejected_renamed_column(new_name: &str) -> Option<String> {
+pub(crate) fn renamed_column_error(new_name: &str) -> Option<String> {
     if !flexible_field_characters(new_name) {
         return Some(invalid_query_field_name(new_name));
     }

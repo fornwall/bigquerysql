@@ -92,30 +92,18 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>
 }
 
 fn foreign_key_referential(key: &r::ForeignKey) -> Result<()> {
-    match key.match_mode {
-        r::ForeignKeyMatchMode::Full | r::ForeignKeyMatchMode::NotDistinct => {
-            return reject("MATCH is not supported for FOREIGN KEY");
-        }
-        r::ForeignKeyMatchMode::Simple => {}
+    if key.match_mode != r::ForeignKeyMatchMode::Simple {
+        return reject("MATCH is not supported for FOREIGN KEY");
     }
     for (clause, action) in [
         ("ON UPDATE", key.update_action),
         ("ON DELETE", key.delete_action),
     ] {
-        if takes_an_action(action) {
+        if action != r::ForeignKeyActionOperation::NoAction {
             return reject(format!("{clause} is not supported for FOREIGN KEY"));
         }
     }
     Ok(())
-}
-
-fn takes_an_action(action: r::ForeignKeyActionOperation) -> bool {
-    match action {
-        r::ForeignKeyActionOperation::Restrict
-        | r::ForeignKeyActionOperation::Cascade
-        | r::ForeignKeyActionOperation::SetNull => true,
-        r::ForeignKeyActionOperation::NoAction => false,
-    }
 }
 
 fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {

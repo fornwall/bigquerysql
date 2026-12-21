@@ -7,7 +7,7 @@ pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
     let mut at = 0;
     loop {
         walk.collect(root);
-        if let Some(message) = walk.rejection() {
+        if let Some(message) = walk.error() {
             return reject(message);
         }
         let Some(next) = walk.queries.get(at) else {
@@ -70,7 +70,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn rejection(&mut self) -> Option<String> {
+    fn error(&mut self) -> Option<String> {
         let mut stack = std::mem::take(&mut self.stack);
         let message = self
             .predicates
@@ -88,26 +88,42 @@ impl<'a> Walk<'a> {
 
 impl<'a> JoinPredicate<'a> {
     fn unsupported_kind(&self, stack: &mut Vec<Node<'a>>) -> Option<String> {
-        self.first_written(stack, |subquery| match subquery.subquery_type {
-            r::SubqueryType::Exists => Some(unsupported_kind_rejection("EXISTS")),
-            r::SubqueryType::In => Some(unsupported_kind_rejection("IN")),
+        self.first_subquery(stack, |subquery| match subquery.subquery_type {
+            r::SubqueryType::Exists => Some(unsupported_kind_error("EXISTS")),
+            r::SubqueryType::In => Some(unsupported_kind_error("IN")),
             r::SubqueryType::Scalar | r::SubqueryType::Array => None,
         })
     }
 
     fn unmet_dependence(&self, stack: &mut Vec<Node<'a>>) -> Option<String> {
-        self.first_written(stack, |subquery| self.dependence_of(subquery).rejection())
+        self.first_subquery(stack, |subquery| {
+            let parameters = &subquery.parameter_list;
+            if parameters.is_empty() {
+                return Some(
+                    "Subquery in join predicate should depend on one of join sides.".to_string(),
+                );
+            }
+            let depends_only_on = |side: &[r::ResolvedColumn]| {
+                parameters
+                    .iter()
+                    .all(|parameter| side.iter().any(|column| column.id == parameter.column.id))
+            };
+            (!depends_only_on(self.left) && !depends_only_on(self.right)).then(|| {
+                "Subquery in join predicate should only depend on exactly one join side."
+                    .to_string()
+            })
+        })
     }
 
-    fn first_written(
+    fn first_subquery(
         &self,
         stack: &mut Vec<Node<'a>>,
-        mut rejection: impl FnMut(&'a r::SubqueryExpr) -> Option<String>,
+        mut error: impl FnMut(&'a r::SubqueryExpr) -> Option<String>,
     ) -> Option<String> {
         stack.push(Node::Expr(self.expr));
         while let Some(node) = stack.pop() {
             if let Node::Expr(r::Expr::SubqueryExpr(subquery)) = node {
-                if let Some(message) = rejection(subquery) {
+                if let Some(message) = error(subquery) {
                     stack.clear();
                     return Some(message);
                 }
@@ -122,52 +138,8 @@ impl<'a> JoinPredicate<'a> {
         }
         None
     }
-
-    fn dependence_of(&self, subquery: &r::SubqueryExpr) -> Dependence {
-        let mut dependence = Dependence {
-            left: false,
-            right: false,
-            elsewhere: false,
-        };
-        for parameter in &subquery.parameter_list {
-            let side = if holds(self.left, &parameter.column) {
-                &mut dependence.left
-            } else if holds(self.right, &parameter.column) {
-                &mut dependence.right
-            } else {
-                &mut dependence.elsewhere
-            };
-            *side = true;
-        }
-        dependence
-    }
 }
 
-struct Dependence {
-    left: bool,
-    right: bool,
-    elsewhere: bool,
-}
-
-impl Dependence {
-    fn rejection(&self) -> Option<String> {
-        match (self.left, self.right, self.elsewhere) {
-            (false, false, false) => {
-                Some("Subquery in join predicate should depend on one of join sides.".to_string())
-            }
-            (true, false, false) | (false, true, false) => None,
-            _ => Some(
-                "Subquery in join predicate should only depend on exactly one join side."
-                    .to_string(),
-            ),
-        }
-    }
-}
-
-fn holds(columns: &[r::ResolvedColumn], column: &r::ResolvedColumn) -> bool {
-    columns.iter().any(|held| held.id == column.id)
-}
-
-fn unsupported_kind_rejection(kind: &str) -> String {
+fn unsupported_kind_error(kind: &str) -> String {
     format!("{kind} subquery is not supported inside join predicate.")
 }

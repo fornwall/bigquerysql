@@ -89,7 +89,7 @@ pub(super) struct Definition<'a> {
     pub(super) aggregates: Vec<Aggregate<'a>>,
     pub(super) operations: Vec<(&'static str, usize)>,
     pub(super) blocks: Vec<Block>,
-    pub(super) rejected_join: bool,
+    pub(super) has_unsupported_join: bool,
     pub(super) distinct_union: bool,
     pub(super) constant_relation: bool,
     pub(super) aliases: HashMap<Column, Vec<Column>>,
@@ -223,7 +223,7 @@ impl<'a> Definition<'a> {
             aggregates: Vec::new(),
             operations: Vec::new(),
             blocks: vec![Block::default()],
-            rejected_join: false,
+            has_unsupported_join: false,
             distinct_union: false,
             constant_relation: false,
             aliases: HashMap::new(),
@@ -489,7 +489,7 @@ impl<'a> Definition<'a> {
                         visit.ancestors.aggregated = true;
                     }
                     r::Scan::Join(join) => {
-                        result.rejected_join |=
+                        result.has_unsupported_join |=
                             matches!(join.join_type, r::JoinType::Right | r::JoinType::Full);
                         visit.ancestors.relational = true;
                     }
@@ -501,7 +501,9 @@ impl<'a> Definition<'a> {
                             r::SetOperationType::ExceptDistinct
                             | r::SetOperationType::IntersectDistinct
                             | r::SetOperationType::ExceptAll
-                            | r::SetOperationType::IntersectAll => result.rejected_join = true,
+                            | r::SetOperationType::IntersectAll => {
+                                result.has_unsupported_join = true;
+                            }
                         }
                         for input in &set.input_item_list {
                             for (output, input) in

@@ -11,9 +11,8 @@ use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::bigquery::resource::{KmsKeyNameScope, validate_kms_key_name};
 use crate::bigquery::tables_before_analysis::{
-    ReadingStatement, TablesLookedUpFirst, failed_to_set_location, invalid_location,
-    kms_keys_read_before_analysis, location_read_before_analysis,
-    string_literal_table_rejected_first, tables_looked_up_before_analysis,
+    TableLookup, failed_to_set_location, invalid_location, kms_keys_read_before_analysis,
+    location_read_before_analysis, string_literal_table_error_or, tables_looked_up_before_analysis,
     unrecognized_location_name,
 };
 use crate::catalog::{Catalog, SnapshotChecks};
@@ -49,7 +48,7 @@ impl<'a> Request<'a> {
     }
 
     fn statement_error(&self, error: Error) -> Error {
-        string_literal_table_rejected_first(self.statement, self.sql, error.with_source(self.sql))
+        string_literal_table_error_or(self.statement, self.sql, error.with_source(self.sql))
     }
 
     fn analyze_after_reads(&self) -> Result<Analysis> {
@@ -140,18 +139,16 @@ impl<'a> Request<'a> {
             .map_err(|error| self.statement_error(error))
     }
 
-    pub(crate) fn look_up_tables(&self, reads: &TablesLookedUpFirst<'_>) -> Result<()> {
+    pub(crate) fn look_up_tables(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
-        analyzer.history_timestamps = match reads.statement {
-            ReadingStatement::View => analyzer.stored_body_history_timestamps(),
-            ReadingStatement::Query
-            | ReadingStatement::CreateTableAsSelect
-            | ReadingStatement::MaterializedView => r::HistoryBoundsEvaluation::AtStatementTime,
+        analyzer.history_timestamps = match reads.view_kind {
+            Some(ast::ViewKind::View) => analyzer.stored_body_history_timestamps(),
+            _ => r::HistoryBoundsEvaluation::AtStatementTime,
         };
         analyzer
             .look_up_tables(reads)
             .map_err(|error| error.with_source(self.sql))?;
-        if reads.statement == ReadingStatement::MaterializedView {
+        if reads.view_kind == Some(ast::ViewKind::Materialized) {
             crate::bigquery::materialized_view_sources::read(reads.query, self.catalog)?;
         }
         Ok(())
@@ -159,7 +156,7 @@ impl<'a> Request<'a> {
 
     /// Resolves the snapshot times of a query's tables, which checks them against the tables'
     /// time travel windows.
-    fn check_snapshot_windows(&self, reads: &TablesLookedUpFirst<'_>) -> Result<()> {
+    fn check_snapshot_windows(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
         analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
         let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);

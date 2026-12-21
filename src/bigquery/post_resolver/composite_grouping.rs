@@ -48,13 +48,13 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
         | r::SetOperationType::IntersectAll
         | r::SetOperationType::ExceptAll => return Ok(()),
     };
-    match scan.column_list.iter().find(|c| c.ty.is_composite()) {
-        Some(column) => reject(format!(
+    let composite = scan.column_list.iter().find(|c| c.ty.is_composite());
+    reject_if(composite.map(|column| {
+        format!(
             "Type {} is not supported in {operation} operation",
             column.ty.external_name()
-        )),
-        None => Ok(()),
-    }
+        )
+    }))
 }
 
 /// `IS [NOT] DISTINCT FROM` between composite values, which BigQuery rejects once it has read
@@ -68,13 +68,13 @@ pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
         Function::Builtin(BuiltinFunction::InternalIsNotDistinctFrom) => "IS NOT DISTINCT FROM",
         _ => return Ok(()),
     };
-    match args.iter().map(r::Expr::ty).find(|ty| ty.is_composite()) {
-        Some(ty) => reject(format!(
+    let composite = args.iter().map(r::Expr::ty).find(|ty| ty.is_composite());
+    reject_if(composite.map(|ty| {
+        format!(
             "{operator} can't be used with arguments of type {}",
             ty.external_name()
-        )),
-        None => Ok(()),
-    }
+        )
+    }))
 }
 
 /// A window partitioned by a composite value, which BigQuery rejects before reading the
@@ -87,11 +87,10 @@ pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result
             .map(|key| &key.column.ty)
             .find(|ty| ty.is_composite())
     });
-    match composite {
-        Some(ty) => reject(format!(
+    reject_if(composite.map(|ty| {
+        format!(
             "Partitioning by expressions of type {} is unsupported",
             ty.external_name()
-        )),
-        None => Ok(()),
-    }
+        )
+    }))
 }

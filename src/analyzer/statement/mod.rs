@@ -3,7 +3,7 @@ use crate::analysis::Analysis;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::post_resolver;
-use crate::bigquery::tables_before_analysis::string_literal_table_rejected_first;
+use crate::bigquery::tables_before_analysis::string_literal_table_error_or;
 use crate::catalog::Catalog;
 use crate::error::{Error, Result};
 use crate::options::AnalyzeOptions;
@@ -22,7 +22,7 @@ pub(crate) fn analyze(
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.prefetch.root = Some(Node::Statement(stmt));
     let resolved = resolve(&mut analyzer, stmt)
-        .map_err(|e| string_literal_table_rejected_first(stmt, src, e.with_source(src)))?;
+        .map_err(|e| string_literal_table_error_or(stmt, src, e.with_source(src)))?;
     finish_analysis(analyzer, resolved, src, false, None)
 }
 
@@ -66,13 +66,12 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     if let Some(error) = crate::bigquery::unanalyzed_statement_error(stmt) {
         return Err(error);
     }
-    let recursion_error =
-        crate::bigquery::with_recursive::with_recursive_rejected_before_resolution(
-            stmt,
-            analyzer.src,
-            analyzer.analyze_options.temporary_table_holder(),
-        )
-        .err();
+    let recursion_error = crate::bigquery::with_recursive::check_placement(
+        stmt,
+        analyzer.src,
+        analyzer.analyze_options.temporary_table_holder(),
+    )
+    .err();
     analyzer.facts.with_recursive_placed_before_resolution = true;
     // A missing table's error precedes the misplaced recursion's.
     let recursion_error = match recursion_error {

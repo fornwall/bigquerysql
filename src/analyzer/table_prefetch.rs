@@ -4,9 +4,7 @@ use crate::ascii;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
 use crate::ast::visit::Node;
-use crate::bigquery::tables_before_analysis::{
-    TablesLookedUpFirst, tables_looked_up_before_analysis,
-};
+use crate::bigquery::tables_before_analysis::{TableLookup, tables_looked_up_before_analysis};
 use crate::catalog::{StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
@@ -34,7 +32,7 @@ pub(crate) fn tables_looked_up_first(stmt: &ast::Statement) -> Vec<&ast::PathExp
     })
 }
 
-fn catalog_tables_read_first<'a>(reads: &TablesLookedUpFirst<'a>) -> Vec<CatalogTablePath<'a>> {
+fn catalog_tables_read_first<'a>(reads: &TableLookup<'a>) -> Vec<CatalogTablePath<'a>> {
     let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);
     remove_self_references(&mut tables, reads);
     tables
@@ -60,14 +58,14 @@ pub(super) fn statement_catalog_tables(stmt: &ast::Statement) -> Vec<CatalogTabl
 }
 
 /// Removes a recursive view's references to itself.
-fn remove_self_references(tables: &mut Vec<CatalogTablePath<'_>>, reads: &TablesLookedUpFirst<'_>) {
-    if let Some(view) = reads.recursive_self_reference {
+fn remove_self_references(tables: &mut Vec<CatalogTablePath<'_>>, reads: &TableLookup<'_>) {
+    if let Some(view) = reads.recursive_view {
         tables.retain(|table| !ascii::same_names(name_parts(view), name_parts(table.path)));
     }
 }
 
 impl Analyzer<'_> {
-    pub(super) fn look_up_tables(&mut self, reads: &TablesLookedUpFirst<'_>) -> Result<()> {
+    pub(super) fn look_up_tables(&mut self, reads: &TableLookup<'_>) -> Result<()> {
         let tables = catalog_tables_read_first(reads);
         for (path, clause) in snapshots_in_written_order(&tables) {
             self.evaluate_query_snapshot_time(path, clause)?;

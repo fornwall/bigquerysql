@@ -42,7 +42,7 @@ pub(super) fn privacy_restrictions(
                 }
                 if follows_calls {
                     differential_privacy_value = differential_privacy_value
-                        .or_else(|| rejected_differential_privacy_value(scan, reads_a_policy));
+                        .or_else(|| differential_privacy_value_error(scan, reads_a_policy));
                 }
             }
             _ => {}
@@ -55,7 +55,7 @@ pub(super) fn privacy_restrictions(
     if let Some(error) = differential_privacy_value {
         return Err(error);
     }
-    aggregation_threshold.map_or(Ok(()), reject)
+    reject_if(aggregation_threshold)
 }
 
 fn aggregation_threshold_error(
@@ -91,7 +91,7 @@ fn missing_privacy_unit_column(
     })
 }
 
-fn rejected_differential_privacy_value(
+fn differential_privacy_value_error(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
