@@ -122,12 +122,12 @@ pub use tvf::{
     TableValuedFunctionSignature,
 };
 
+pub use crate::bigquery::temporary_table::written_path_segments;
 pub use crate::function::{
     CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, TemplatedFunctionBody,
     UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunction,
     UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
 };
-pub use crate::product::temporary_table::written_path_segments;
 
 /// The objects a statement may name, as analysis looks them up.
 ///
@@ -1057,8 +1057,8 @@ fn find_by_name_path<T: ?Sized>(
 
 fn path_matches(registered: &[String], written: &[&str]) -> bool {
     crate::ascii::same_names(
-        crate::product::temporary_table::dotted_pieces(registered.iter().map(String::as_str)),
-        crate::product::temporary_table::dotted_pieces(written.iter().copied()),
+        crate::bigquery::temporary_table::dotted_pieces(registered.iter().map(String::as_str)),
+        crate::bigquery::temporary_table::dotted_pieces(written.iter().copied()),
     )
 }
 

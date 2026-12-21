@@ -1,7 +1,7 @@
 use crate::analyzer::{Analyzer, wrap_in_filter};
 use crate::ast;
+use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::error::{Error, Result};
-use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 
 impl Analyzer<'_> {

@@ -1,8 +1,8 @@
 use super::properties::range_of;
 use crate::ast;
+use crate::bigquery::type_name::{self, Lookup, TypeNames};
 use crate::catalog::Catalog;
 use crate::error::{Error, Result, Span};
-use crate::product::type_name::{self, Lookup, TypeNames};
 use crate::types::{AnalyzedType, Collation, StructField, Type, TypeParameterTree, TypeParameters};
 use std::sync::Arc;
 

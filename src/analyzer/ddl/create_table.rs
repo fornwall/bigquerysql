@@ -10,14 +10,14 @@ use super::{create_modifiers, create_statement_options, identifier_vector};
 use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::product::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED;
-use crate::product::ddl_option::OptionSite;
-use crate::product::temporary_table::{
+use crate::bigquery::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED;
+use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::temporary_table::{
     CREATE_TEMPORARY_TABLE_NEEDS_A_SCRIPT_OR_SESSION, SESSION_IS_NOT_ALLOWED_HERE,
     TEMPORARY_TABLE_OPTIONS_ARE_NOT_SUPPORTED, TEMPORARY_TABLES_MAY_NOT_BE_QUALIFIED,
     names_its_temporary_table, names_nothing, places_a_table_in_the_session_dataset,
 };
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{Collation, CollationName};
 use std::sync::Arc;

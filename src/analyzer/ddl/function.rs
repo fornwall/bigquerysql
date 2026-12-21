@@ -6,18 +6,18 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::Visitable;
+use crate::bigquery::TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD;
+use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::routine_language::{
+    EMPTY_DEFINITION_BODY, JAVASCRIPT, a_procedure_language_runs_on_an_engine,
+    checks_library_while_resolving, procedure_does_not_support,
+};
+use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
     Column, TableValuedFunctionArgument, TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::product::TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD;
-use crate::product::ddl_option::OptionSite;
-use crate::product::rejection_priority::RejectionPriority;
-use crate::product::routine_language::{
-    EMPTY_DEFINITION_BODY, JAVASCRIPT, a_procedure_language_runs_on_an_engine,
-    checks_library_while_resolving, procedure_does_not_support,
-};
-use crate::product::type_name::TypeNames;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -528,7 +528,7 @@ impl Analyzer<'_> {
         if create_scope == r::CreateScope::CreateTemp {
             return Err(Error::product_restriction(
                 Some(stmt.span),
-                crate::product::CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED,
+                crate::bigquery::CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED,
             ));
         }
 
@@ -580,7 +580,7 @@ impl Analyzer<'_> {
 
         let mut option_list =
             self.resolve_procedure_options(stmt.options.as_ref(), stmt.body.is_some())?;
-        if stmt.body.is_some() && !crate::product::procedure_strict_mode_is_off(&option_list) {
+        if stmt.body.is_some() && !crate::bigquery::procedure_strict_mode_is_off(&option_list) {
             for parameter in &stmt.parameters.parameters {
                 if matches!(parameter.ty, ast::FunctionParameterType::Simple(_)) {
                     continue;
@@ -593,7 +593,7 @@ impl Analyzer<'_> {
                     Some(parameter.span),
                     format!(
                         "{}{}",
-                        crate::product::ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE,
+                        crate::bigquery::ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE,
                         name.name
                     ),
                 ));

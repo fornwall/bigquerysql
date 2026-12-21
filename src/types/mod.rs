@@ -20,7 +20,7 @@
 
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
-use crate::product::type_name::ProductMode;
+use crate::bigquery::type_name::ProductMode;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;

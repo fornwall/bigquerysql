@@ -31,7 +31,7 @@ by `cargo run --example upstream_diff -- --print-request`:
 `enabledLanguageFeatures` from `upstream_feature_spec`, `reservedKeywords` from
 `reserves_keyword` (an exact per-keyword set that only ever adds), and
 `supportedGenericEntityTypes` with its sibling from
-`product::GENERIC_{SUB_,}ENTITY_TYPES`, without which `CREATE RESERVATION` is
+`bigquery::GENERIC_{SUB_,}ENTITY_TYPES`, without which `CREATE RESERVATION` is
 `RESERVATION is not a supported object type`.
 
 The configuration is recorded in a `# googlesql-frontend request:` header,

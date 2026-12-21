@@ -1,16 +1,16 @@
 use super::{Analyzer, folded_constant};
 use crate::ast;
 use crate::ast::visit::Node;
-use crate::catalog::Catalog;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::options::AnalyzeOptions;
-use crate::product::ddl_option::OptionSite;
-use crate::product::option_setting::{constant_value_set_before_analysis, failed_to_set};
-use crate::product::resource::{KmsKeyNameScope, validate_kms_key_name};
-use crate::product::tables_before_analysis::{
+use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
+use crate::bigquery::resource::{KmsKeyNameScope, validate_kms_key_name};
+use crate::bigquery::tables_before_analysis::{
     failed_to_set_location, invalid_location, location_read_before_analysis,
     unrecognized_location_name,
 };
+use crate::catalog::Catalog;
+use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::options::AnalyzeOptions;
 use crate::resolved as r;
 
 /// Evaluates `entries`, the `kms_key_name` options BigQuery reads from `stmt` before analysis,

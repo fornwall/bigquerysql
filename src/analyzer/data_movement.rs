@@ -4,13 +4,13 @@ use super::hint_or_option::reject_unpositioned_option_names;
 use super::{WrittenStatement, output_columns};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{Error, Result};
-use crate::product::data_movement::{
+use crate::bigquery::data_movement::{
     EXPORT_DATA_URI, EXPORT_METADATA_READS_ICEBERG_ONLY, LOAD_DATA_CREATES_NO_ICEBERG_TABLE,
     LOAD_DATA_TEMP_TABLE_NEEDS_A_SESSION, LOAD_DATA_URIS, LOAD_DATA_URIS_ARE_MISSING, Movement,
     missing_export_data_option, names_an_iceberg_table_option,
 };
-use crate::product::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionSite;
+use crate::error::{Error, Result};
 use crate::resolved as r;
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";

@@ -1,6 +1,7 @@
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::catalog::{
     Column, TableKind, TableValuedFunctionArgument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
@@ -8,7 +9,6 @@ use crate::catalog::{
 use crate::encoding::{interval, temporal};
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction as B, Function};
-use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;

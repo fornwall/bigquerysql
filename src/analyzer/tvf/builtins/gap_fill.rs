@@ -2,6 +2,7 @@ use crate::analyzer::{Analyzer, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
+use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
@@ -9,7 +10,6 @@ use crate::catalog::{
 use crate::encoding::interval;
 use crate::error::Result;
 use crate::function::{BuiltinFunction, Function};
-use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
 use crate::types::{StructField, Type};

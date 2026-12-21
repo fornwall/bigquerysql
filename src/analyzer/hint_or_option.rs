@@ -2,12 +2,12 @@ use super::expr::literal::parse_int_literal;
 use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::bigquery::ddl_option::{self, DdlOption, OptionSite};
+use crate::bigquery::option_setting::failed_to_set;
+use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::routine_language::library_is_mistyped;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
-use crate::product::ddl_option::{self, DdlOption, OptionSite};
-use crate::product::option_setting::failed_to_set;
-use crate::product::rejection_priority::RejectionPriority;
-use crate::product::routine_language::library_is_mistyped;
 use crate::resolved as r;
 use crate::types::Type;
 

@@ -4,12 +4,12 @@ use super::{
 };
 use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ast;
-use crate::error::{Error, Result};
-use crate::product::ddl_option::OptionSite;
-use crate::product::namespace::{
+use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::namespace::{
     CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE, EXTERNAL_SCHEMA_REJECTS_OR_REPLACE, Namespace,
     dataset_namespace_rejection,
 };
+use crate::error::{Error, Result};
 use crate::resolved as r;
 
 impl Analyzer<'_> {

@@ -199,7 +199,7 @@ const CASES: &[(&str, Render, &str)] = &[
     ("analyze::expr_subquery_and_constructor::invalid_nonliteral_struct_reports_the_field_position", Render::PositionedRejection, "SELECT IF(TRUE, STRUCT(x, 'bad'), STRUCT(2, DATE '2020-01-01')) FROM UNNEST([1]) AS x"),
     ("analyze::expr_subquery_and_constructor::invalid_mixed_explicit_struct_reports_the_field_position", Render::PositionedRejection, "SELECT IF(TRUE, STRUCT(CAST(1 AS INT64), 'bad'), STRUCT(2, DATE '2020-01-01'))"),
     ("parse::dml::nested_update_items_preserve_each_body", Render::ParseTree, "UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true"),
-    ("analyze::dml::nested_updates_reach_the_product_refusal", Render::RejectionMessage, "UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true"),
+    ("analyze::dml::nested_updates_reach_the_bigquery_refusal", Render::RejectionMessage, "UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true"),
     ("analyze::dml::nested_update_scope_excludes_the_parent_row", Render::PositionedRejection, "UPDATE nested SET (DELETE arr WHERE st.a = 1) WHERE true"),
     ("parse::alter::the_action_list_starts_at_the_first_action_not_at_the_object_name", Render::ParseTree, "ALTER TABLE adsdw.foo SET OPTIONS()"),
     ("parse::alter::alter_if_exists_dumps_the_modifier_and_the_options_entries", Render::ParseTree, "ALTER TABLE IF EXISTS foo SET OPTIONS(ttl_seconds=3600)"),

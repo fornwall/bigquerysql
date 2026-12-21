@@ -1,5 +1,5 @@
 use super::{
-    ACCEPTED, analyzed, assert_divergences, assert_outcomes, assert_product_restrictions,
+    ACCEPTED, analyzed, assert_bigquery_restrictions, assert_divergences, assert_outcomes,
     assert_resolves, assert_unsupported, catalog, rejected_with, resolved,
 };
 use bigquerysql::DeprecationKind;
@@ -905,7 +905,7 @@ fn analytic_distinct_is_refused_by_function_name() {
             format!("Analytic function {name} does not support DISTINCT."),
         )
     });
-    assert_product_restrictions(&refused);
+    assert_bigquery_restrictions(&refused);
     assert_resolves(&refused.map(|(sql, _)| sql.replace("DISTINCT ", "")));
     let mut accepted = Vec::new();
     for call in [

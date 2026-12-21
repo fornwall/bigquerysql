@@ -1,7 +1,7 @@
 use crate::analyzer::Analyzer;
 use crate::ast;
+use crate::bigquery::TRANSACTION_MODES_ARE_NOT_SUPPORTED;
 use crate::error::{Error, Result};
-use crate::product::TRANSACTION_MODES_ARE_NOT_SUPPORTED;
 use crate::resolved as r;
 
 impl Analyzer<'_> {

@@ -2,10 +2,10 @@ use crate::ascii::EqIgnoreCase as _;
 use std::sync::{Arc, LazyLock};
 
 use crate::ast;
+use crate::bigquery::resource::is_a_label_character;
+use crate::bigquery::unicode::is_lowercase_or_other_letter;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
-use crate::product::resource::is_a_label_character;
-use crate::product::unicode::is_lowercase_or_other_letter;
 use crate::types::{StructField, Type};
 
 /// A BigQuery system variable, such as `@@time_zone` or `@@error.message`.
@@ -267,7 +267,7 @@ pub fn invalid_location(value: &ast::Expr, sql: &str, text: &str) -> Error {
     rejected_at_the_value(
         value,
         sql,
-        crate::product::tables_before_analysis::invalid_location(text),
+        crate::bigquery::tables_before_analysis::invalid_location(text),
     )
 }
 

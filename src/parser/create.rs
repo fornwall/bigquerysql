@@ -1,10 +1,10 @@
 use super::Parser;
 use crate::ast::*;
+use crate::bigquery::entity::Entity;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{KeywordId, kw};
 use crate::lexer::token::TokenKind;
 use crate::parser::expected::Expectation;
-use crate::product::entity::Entity;
 
 impl Parser<'_> {
     pub(super) fn parse_replaceable_named_object(

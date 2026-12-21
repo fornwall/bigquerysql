@@ -1,8 +1,8 @@
 use crate::support::{assert_parse_errors, assert_parses};
 use bigquerysql::parse;
 
-const MEASURED_BY_DRY_RUN: &str = "product::supports_generic_entity_type and \
-     product::supports_generic_sub_entity_type are reconstructed from these dry-run replies and \
+const MEASURED_BY_DRY_RUN: &str = "bigquery::supports_generic_entity_type and \
+     bigquery::supports_generic_sub_entity_type are reconstructed from these dry-run replies and \
      from nothing else: googlesql_frontend ships no BigQuery object-type set to read a verdict \
      off";
 

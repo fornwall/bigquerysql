@@ -4,14 +4,14 @@
 //! `Field can only appear once in clustering fields`.
 
 use super::{
-    ACCEPTED, assert_divergences, assert_outcomes, assert_outcomes_with,
-    assert_product_restrictions, assert_resolves, catalog, rejected, rejected_with,
+    ACCEPTED, assert_bigquery_restrictions, assert_divergences, assert_outcomes,
+    assert_outcomes_with, assert_resolves, catalog, rejected, rejected_with,
 };
 use bigquerysql::{AnalyzeOptions, TemporaryTableHolder};
 
 #[test]
 fn cluster_by_refuses_unclusterable_types() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>) CLUSTER BY x",
             "CLUSTER BY columns may only have simple types, but column x has type ARRAY<INT64>",
@@ -190,7 +190,7 @@ fn shape_rules_are_checked_before_the_type_rule() {
 #[test]
 fn a_cluster_by_entry_must_be_a_column() {
     const SENTENCE: &str = "Entries in the CLUSTER BY clause must be column names";
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q",
             SENTENCE,
@@ -615,7 +615,7 @@ fn a_materialized_views_definition_rules_precede_its_clustering_rules() {
 
 #[test]
 fn cluster_by_takes_at_most_four_entries() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) \
              CLUSTER BY a, b, c, d, e",
@@ -768,7 +768,7 @@ fn a_repeated_cluster_by_column_is_refused() {
     const SCHEMA_A: &str = "Field can only appear once in clustering fields. Invalid field: a.";
     const QUERY_A: &str = "Same column cannot be used multiple times as clustering column: 'a'";
     #[rustfmt::skip]
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         ("CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b", QUERY_A),
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a AS SELECT 1 AS \
@@ -903,7 +903,7 @@ fn a_repeated_cluster_by_column_is_refused() {
             QUERY_A,
         ),
     ]);
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a",
             SCHEMA_A,
@@ -1031,7 +1031,7 @@ fn a_repeated_cluster_by_column_is_refused() {
 
 #[test]
 fn cluster_by_rules_interleave_with_option_rules() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a BYTES) CLUSTER BY a \
              OPTIONS(description='x', description='y')",

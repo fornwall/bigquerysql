@@ -4,13 +4,13 @@ use crate::analyzer::hint_or_option::reject_unpositioned_option_names;
 use crate::analyzer::scope::Scope;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::product::index::{
+use crate::bigquery::index::{
     CreateClause, KeyModifier, NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE,
     VECTOR_INDEX_TYPE_IS_REQUIRED, VECTOR_OPTIONS_CANNOT_BE_EMPTY, create_clause_rejection,
     repeated_column,
 };
-use crate::product::{DdlVerb, VerbRejection};
+use crate::bigquery::{DdlVerb, VerbRejection};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
 fn reject_index_verb(kind: ast::IndexType, verb: DdlVerb, span: Span) -> Result<()> {

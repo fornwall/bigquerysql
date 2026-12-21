@@ -1,4 +1,4 @@
-use super::{ACCEPTED, assert_outcomes, assert_product_restrictions, resolved};
+use super::{ACCEPTED, assert_bigquery_restrictions, assert_outcomes, resolved};
 
 #[test]
 fn a_materialized_view_resolves_like_a_view() {
@@ -31,7 +31,7 @@ fn a_recursive_view_resolves_its_body_and_is_then_refused() {
     // partitioning, clustering, output names and the body's later rules answer after.
     const RECURSIVE: &str = "CREATE RECURSIVE VIEW is not supported.";
     const MATERIALIZED: &str = "CREATE MATERIALIZED RECURSIVE VIEW is not supported.";
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         ("CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n", RECURSIVE),
         (
             "CREATE OR REPLACE RECURSIVE VIEW a.b AS SELECT 1 AS n",
@@ -114,7 +114,7 @@ fn a_recursive_view_resolves_its_body_and_is_then_refused() {
 
 #[test]
 fn create_approx_view_is_refused_before_resolution() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE APPROX VIEW v AS SELECT 1 AS a",
             "CREATE APPROX VIEW is not supported",
@@ -530,7 +530,7 @@ fn a_view_body_keeps_threshold_and_positioned_errors() {
 #[test]
 fn a_temporary_view_is_refused_before_its_options_and_body_rules() {
     const UNSUPPORTED: &str = "CREATE TEMP VIEW is unsupported";
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c",
             UNSUPPORTED,

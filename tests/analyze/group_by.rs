@@ -1,5 +1,5 @@
 use super::{
-    assert_divergences, assert_outcomes, assert_product_restrictions, assert_resolves,
+    assert_bigquery_restrictions, assert_divergences, assert_outcomes, assert_resolves,
     assert_unsupported, rejected, resolved,
 };
 use bigquerysql::AnalysisKind;
@@ -473,7 +473,7 @@ fn distinct_needs_a_groupable_argument_in_two_layers() {
              type JSON at [1:8]",
         ),
     ]);
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "SELECT COUNT(DISTINCT arr) FROM nested",
             "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",

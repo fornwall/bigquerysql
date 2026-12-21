@@ -516,7 +516,7 @@ impl Validator<'_> {
     }
 
     fn check_entity_type(&mut self, node: &'static str, entity_type: &str) {
-        let known = crate::product::entity::Entity::of(entity_type).is_some();
+        let known = crate::bigquery::entity::Entity::of(entity_type).is_some();
         self.report_if(!known, ViolationKind::UnknownEntityType, node, || {
             format!("the entity type {entity_type}")
         });
@@ -1239,7 +1239,7 @@ mod tests {
     }
 
     #[test]
-    fn an_undrop_snapshot_the_product_layer_never_builds_is_reported() {
+    fn an_undrop_snapshot_the_bigquery_layer_never_builds_is_reported() {
         let mut fixture = analyzed("SELECT (SELECT CURRENT_TIMESTAMP()) AS ts");
         let subquery = perturb_take(&mut fixture, |node| match node {
             NodeMut::Expr(expr @ Expr::SubqueryExpr(_)) => Some(expr.clone()),

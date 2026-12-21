@@ -520,7 +520,7 @@ const fn keyword_at(i: usize) -> &'static str {
 
 const fn reserved_at(i: usize) -> bool {
     i < RESERVED_KEYWORDS.len()
-        || crate::product::reserves_keyword(NONRESERVED_KEYWORDS[i - RESERVED_KEYWORDS.len()])
+        || crate::bigquery::reserves_keyword(NONRESERVED_KEYWORDS[i - RESERVED_KEYWORDS.len()])
 }
 
 const KW_MAX_LEN: usize = {
@@ -694,7 +694,7 @@ mod tests {
             Some(Keyword {
                 id: KeywordId((RESERVED_KEYWORDS.len() + i) as u16),
                 reserved: RESERVABLE_KEYWORDS.contains(name)
-                    && crate::product::reserves_keyword(name),
+                    && crate::bigquery::reserves_keyword(name),
             })
         }
 

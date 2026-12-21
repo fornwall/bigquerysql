@@ -52,7 +52,7 @@ fn assert_outcomes(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn a_nested_statement_resolves_before_the_product_refusal() {
+fn a_nested_statement_resolves_before_the_bigquery_refusal() {
     assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WHERE true) WHERE true",
@@ -199,7 +199,7 @@ fn a_nested_target_must_be_an_array_and_not_an_element() {
 }
 
 #[test]
-fn a_nested_statement_body_error_precedes_the_product_refusal() {
+fn a_nested_statement_body_error_precedes_the_bigquery_refusal() {
     assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WITH OFFSET off WHERE true) WHERE true",

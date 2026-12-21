@@ -1,5 +1,5 @@
 use super::{
-    ACCEPTED, analyzed, assert_outcomes, assert_product_restrictions, assert_well_formed, catalog,
+    ACCEPTED, analyzed, assert_bigquery_restrictions, assert_outcomes, assert_well_formed, catalog,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::service::script::{
@@ -809,8 +809,8 @@ fn an_assert_expression_must_be_bool() {
 }
 
 #[test]
-fn a_with_recursive_inside_an_assert_is_a_product_restriction() {
-    assert_product_restrictions(&[(
+fn a_with_recursive_inside_an_assert_is_a_bigquery_restriction() {
+    assert_bigquery_restrictions(&[(
         "ASSERT (WITH RECURSIVE q AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM q WHERE n < 3) \
          SELECT COUNT(*) FROM q) = 3",
         "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, \

@@ -77,7 +77,7 @@ impl ArgumentCheck {
             ArgumentCheck::KeysetKeyType(position) => {
                 return check_key_type(b, args, span, position, KEYSET_KEY_TYPES);
             }
-            ArgumentCheck::ProductBuiltin => return super::product_builtins::check(b, args, span),
+            ArgumentCheck::ProductBuiltin => return super::bigquery_builtins::check(b, args, span),
             ArgumentCheck::Collate => {
                 if let Some(second) = args.get(1)
                     && !matches!(

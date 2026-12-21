@@ -30,7 +30,7 @@ impl Analyzer<'_> {
                 );
             }
             ast::TablePathBase::StringLiteral(literal) => {
-                return Err(crate::product::tables_before_analysis::string_literal_table(literal));
+                return Err(crate::bigquery::tables_before_analysis::string_literal_table(literal));
             }
             ast::TablePathBase::Path(path) => path,
         };

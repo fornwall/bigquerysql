@@ -1,4 +1,4 @@
-use super::{ACCEPTED, assert_divergences, assert_outcomes, assert_product_restrictions, catalog};
+use super::{ACCEPTED, assert_bigquery_restrictions, assert_divergences, assert_outcomes, catalog};
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type, analyze_with};
 
 #[test]
@@ -56,7 +56,7 @@ fn tablesample_takes_parameters_for_its_size_and_seed() {
 // The method answers first, then the units, then REPEATABLE, then WITH WEIGHT.
 #[test]
 fn tablesample_restrictions_are_checked_in_order() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "SELECT x FROM t TABLESAMPLE RESERVOIR (1 ROWS) WITH WEIGHT REPEATABLE(1)",
             "Unsupported sampling method RESERVOIR for TABLESAMPLE.",

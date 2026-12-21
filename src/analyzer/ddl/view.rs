@@ -5,10 +5,10 @@ use super::{
 use crate::analyzer::with::{SubqueryName, references_table_path};
 use crate::analyzer::{Analyzer, ParameterlessBody, WrittenStatement};
 use crate::ast;
+use crate::bigquery::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED;
+use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::error::{Error, Result};
-use crate::product::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED;
-use crate::product::ddl_option::OptionSite;
-use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 
 impl Analyzer<'_> {

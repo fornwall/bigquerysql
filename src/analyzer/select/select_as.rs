@@ -49,7 +49,7 @@ impl Analyzer<'_> {
                     path,
                     path.span,
                     self.catalog,
-                    crate::product::type_name::TypeNames::WithInt64Aliases,
+                    crate::bigquery::type_name::TypeNames::WithInt64Aliases,
                 )?;
                 Err(Error::invalid_clause(
                     Some(path.span),

@@ -339,7 +339,7 @@ fn the_request_reserves_the_keywords_bigquery_reserves_and_leaves_the_others_ide
     assert_eq!(
         reserved_keywords(),
         ["GRAPH_TABLE", "MATCH_RECOGNIZE", "QUALIFY"],
-        "the three `product::reserves_keyword` names, which is what the request carries",
+        "the three `bigquery::reserves_keyword` names, which is what the request carries",
     );
     for keyword in bigquerysql::dialect::reservable_keyword_names() {
         let sql = format!("select 1 as {keyword}");
@@ -390,7 +390,7 @@ fn the_request_supports_the_generic_object_types_bigquery_supports_and_no_others
             "`supportedGenericEntityTypes` and `supportedGenericSubEntityTypes` are fields of the \
              `LanguageOptionsProto` this request carries, so the generic-DDL object types are \
              asked rather than guessed. SUPPORTED_ENTITY and CHILD_OF_REPLICA are the corpus's \
-             own invented names, which `product::supports_generic_{{sub_,}}entity_type` does not \
+             own invented names, which `bigquery::supports_generic_{{sub_,}}entity_type` does not \
              know: sending BigQuery's lists is what makes the tree this tool builds an answer \
              about BigQuery. Sending none of them refuses `{sql}` outright",
         );

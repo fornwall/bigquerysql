@@ -824,7 +824,7 @@ pub(super) fn result_type(
                         .and_then(Param::argument_name)
                 })
                 .collect::<Vec<_>>();
-            super::product_builtins::result(builtin, coerced, &names, span)?
+            super::bigquery_builtins::result(builtin, coerced, &names, span)?
         }
         SlotKind::GraphResult => crate::analyzer::graph::result_type(builtin, coerced),
         SlotKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),

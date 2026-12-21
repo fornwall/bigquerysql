@@ -558,7 +558,7 @@ fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
 fn check_statement_kind(statement: &ast::Statement) -> Result<()> {
     let statement = statement.unhinted();
     if let Some(rejection) =
-        crate::product::unanalyzed_statement_rejection(&statement.kind, statement.span)
+        crate::bigquery::unanalyzed_statement_rejection(&statement.kind, statement.span)
     {
         return Err(rejection);
     }

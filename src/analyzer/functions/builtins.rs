@@ -1,9 +1,9 @@
 use crate::analyzer::expr::special_args::SpecialArgumentFamily;
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
+use crate::bigquery::option_setting::OptionConstantExpressionSupport;
 use crate::function::{ArgumentCardinality, FunctionKind, WindowOrdering, WindowSupport};
 use crate::lexer::keyword::{str_eq, str_lt};
-use crate::product::option_setting::OptionConstantExpressionSupport;
 
 use super::argument_check::ArgumentCheck;
 use super::collation::{CollationPropagation, CollationUse};

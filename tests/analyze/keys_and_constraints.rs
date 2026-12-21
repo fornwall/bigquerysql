@@ -1,7 +1,7 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{
-    ACCEPTED, analyzed_against, assert_outcomes, assert_outcomes_against,
-    assert_product_restrictions, assert_resolves, rejected, rejected_against, resolved,
+    ACCEPTED, analyzed_against, assert_bigquery_restrictions, assert_outcomes,
+    assert_outcomes_against, assert_resolves, rejected, rejected_against, resolved,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::{
@@ -380,7 +380,7 @@ fn a_primary_key_may_not_be_named_or_empty() {
     const NAMED: &str = "Named primary key constraint is not supported.";
     const EMPTY: &str = "Primary key constraints must at least have one column.";
     #[rustfmt::skip]
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         ("ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED", NAMED),
         ("ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY () NOT ENFORCED", NAMED),
         ("CREATE TABLE t1 (a INT64, PRIMARY KEY () NOT ENFORCED)", EMPTY),

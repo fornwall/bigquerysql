@@ -1,8 +1,8 @@
 use super::identifier_vector;
 use crate::analyzer::Analyzer;
 use crate::ast;
+use crate::bigquery::drop::{DropTarget, drop_target, unsupported_target_type};
 use crate::error::{Error, Result, Span};
-use crate::product::drop::{DropTarget, drop_target, unsupported_target_type};
 use crate::resolved as r;
 use crate::types::Type;
 

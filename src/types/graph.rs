@@ -4,8 +4,8 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use crate::ascii::{CaseInsensitiveName, same_names};
+use crate::bigquery::type_name::ProductMode;
 use crate::lexer::keyword::to_identifier_literal;
-use crate::product::type_name::ProductMode;
 
 use super::{Type, TypeSpelling, compose_fields};
 

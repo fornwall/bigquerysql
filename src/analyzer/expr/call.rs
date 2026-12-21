@@ -509,7 +509,7 @@ impl Analyzer<'_> {
         if self.enclosure.request_option
             && let Some(function) = builtin
             && function.option_constant_expression_support()
-                == crate::product::option_setting::OptionConstantExpressionSupport::Unavailable
+                == crate::bigquery::option_setting::OptionConstantExpressionSupport::Unavailable
         {
             return Err(Error::name_not_found(
                 Some(span),
@@ -575,7 +575,7 @@ impl Analyzer<'_> {
         }
         if let Some(rejection) = found
             .builtin
-            .and_then(crate::product::unimplemented_function)
+            .and_then(crate::bigquery::unimplemented_function)
         {
             self.function_name_errors.reject(rejection)?;
         }

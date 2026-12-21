@@ -14,7 +14,7 @@
 use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, analyzer, ast};
 
 pub use crate::analyzer::tvf::relation_schema_text;
-pub use crate::product::statement_type::{StatementCategory, StatementType};
+pub use crate::bigquery::statement_type::{StatementCategory, StatementType};
 pub use crate::script::{RequestShape, defines_procedure, request_shape};
 
 /// Analyzes a parsed statement as BigQuery does when a request runs it: as
@@ -42,7 +42,7 @@ pub fn evaluate_before_routing(
 ) -> Result<()> {
     read_snapshot_times(statement, sql, catalog, options)?;
     let key_entries =
-        crate::product::tables_before_analysis::kms_keys_read_before_analysis(statement);
+        crate::bigquery::tables_before_analysis::kms_keys_read_before_analysis(statement);
     analyzer::key_before_analysis::evaluate_kms_keys(
         statement,
         key_entries,
@@ -171,7 +171,7 @@ pub mod stored_body {
     use crate::{Analysis, AnalyzeOptions, Catalog, Error, Position, Result, analyzer, ast};
 
     pub use crate::analyzer::stored_body_reads::{NamedObjects, named_objects};
-    pub use crate::product::materialized_view_sources::MAX_NESTING_DEPTH;
+    pub use crate::bigquery::materialized_view_sources::MAX_NESTING_DEPTH;
 
     /// Analyzes a stored view's query as a statement reading the view does: the tables it names
     /// and the views among them first, then the query.
@@ -184,7 +184,7 @@ pub mod stored_body {
     ) -> Result<Analysis> {
         let statement = crate::parse(sql)?;
         if let Some(reads) =
-            crate::product::tables_before_analysis::tables_looked_up_before_analysis(&statement)
+            crate::bigquery::tables_before_analysis::tables_looked_up_before_analysis(&statement)
         {
             analyzer::table_prefetch::look_up_tables_before_analysis(
                 &statement, &reads, sql, catalog, options,
@@ -285,9 +285,11 @@ pub mod script {
         resolved,
     };
 
-    pub use crate::product::procedure::{ProcedureStatementAnalysis, procedure_statement_analysis};
-    pub use crate::product::procedure_strict_mode_is_off;
-    pub use crate::product::script_evaluation::{ExpressionEvaluation, expression_evaluation};
+    pub use crate::bigquery::procedure::{
+        ProcedureStatementAnalysis, procedure_statement_analysis,
+    };
+    pub use crate::bigquery::procedure_strict_mode_is_off;
+    pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::script::{
         SuppliedParameters, declared_variable, declares_temporary_function,
         query_behind_temporary_functions, reject_mixed_using, reject_repeated_assignment_targets,
@@ -334,7 +336,7 @@ pub mod script {
 
 /// Sessions: how paths name the `_SESSION` dataset that holds a session's temporary tables.
 pub mod session {
-    pub use crate::product::temporary_table::{
+    pub use crate::bigquery::temporary_table::{
         SessionReading, session_reading, temporary_table_name,
     };
 }
@@ -352,7 +354,7 @@ pub mod system_variable {
 /// BigQuery locations: their canonical spellings, the default for datasets, and the location a
 /// script selects.
 pub mod location {
-    pub use crate::product::resource::DEFAULT_DATASET_LOCATION;
+    pub use crate::bigquery::resource::DEFAULT_DATASET_LOCATION;
     pub use crate::system_variable::{
         canonical_location, canonical_or_given_location, initial_script_location, invalid_location,
         location_needs_string_literal,
@@ -363,17 +365,17 @@ pub mod location {
 /// clustering, constraints, partitions, labels, encryption keys, field names, options and
 /// grants.
 pub mod resource {
-    pub use crate::product::dcl::{DclObjectKind, dcl_object_kind};
-    pub use crate::product::ddl_pseudo_column::DdlPseudoColumn;
-    pub use crate::product::field_name::{
+    pub use crate::bigquery::dcl::{DclObjectKind, dcl_object_kind};
+    pub use crate::bigquery::ddl_pseudo_column::DdlPseudoColumn;
+    pub use crate::bigquery::field_name::{
         published_column_name, published_field_names, reserved_column_name_error,
         reserved_field_name_error,
     };
-    pub use crate::product::resource::{
+    pub use crate::bigquery::resource::{
         KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, range_partition_count,
         validate_constraint_name, validate_kms_key_name, validate_labels,
     };
-    pub use crate::product::table_schema::{
+    pub use crate::bigquery::table_schema::{
         ConstraintError, ConstraintOrigin, ForeignKeyTarget, QueryClusteringError, SchemaColumn,
         allocate_derived_names, repeated_clustering_field, too_many_clustering_fields,
         validate_clustering, validate_constraints, validate_foreign_key_target,
@@ -384,17 +386,17 @@ pub mod resource {
 /// The exact texts of errors BigQuery returns for conditions an executor detects itself,
 /// such as writing to a table snapshot or a value longer than its column allows.
 pub mod message {
-    pub use crate::product::materialized_view_sources::TOO_MANY_NESTED_STORED_BODIES;
-    pub use crate::product::option_setting::{
+    pub use crate::bigquery::materialized_view_sources::TOO_MANY_NESTED_STORED_BODIES;
+    pub use crate::bigquery::option_setting::{
         OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, invalid_option_value,
         option_evaluation_failed,
     };
-    pub use crate::product::resource::provided_schema_mismatch;
-    pub use crate::product::table_schema::{
+    pub use crate::bigquery::resource::provided_schema_mismatch;
+    pub use crate::bigquery::table_schema::{
         CLUSTERING_WITHOUT_FIELDS, snapshot_is_immutable, value_over_maximum_length,
     };
-    pub use crate::product::temporary_table::SESSION_IS_NOT_ALLOWED_HERE;
-    pub use crate::product::time_travel::{
+    pub use crate::bigquery::temporary_table::SESSION_IS_NOT_ALLOWED_HERE;
+    pub use crate::bigquery::time_travel::{
         TABLE_SNAPSHOT_OF_WILDCARD, table_snapshot_failed_to_evaluate,
         table_snapshot_invalid_timestamp, table_snapshot_is_null,
     };

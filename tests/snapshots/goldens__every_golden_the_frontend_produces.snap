@@ -1400,7 +1400,7 @@ UpdateStatement [0-118] [UPDATE nested...WHERE true]
             IntLiteral(4) [104-105] [4]
   BooleanLiteral(true) [114-118] [true]
 
-== analyze::dml::nested_updates_reach_the_product_refusal :: UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true
+== analyze::dml::nested_updates_reach_the_bigquery_refusal :: UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true
 Nested UPDATE not yet supported.
 
 == analyze::dml::nested_update_scope_excludes_the_parent_row :: UPDATE nested SET (DELETE arr WHERE st.a = 1) WHERE true

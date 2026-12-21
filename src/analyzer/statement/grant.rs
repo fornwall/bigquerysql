@@ -1,8 +1,8 @@
 use crate::analyzer::ddl::identifier_vector;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
+use crate::bigquery::dcl::{self, DCL_OBJECT_TYPE_IS_REQUIRED, DclVerb};
 use crate::error::{Error, Result, Span};
-use crate::product::dcl::{self, DCL_OBJECT_TYPE_IS_REQUIRED, DclVerb};
 use crate::resolved as r;
 use crate::types::Type;
 

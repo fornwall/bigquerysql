@@ -6,13 +6,13 @@ use crate::TemporaryTableHolder;
 use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::error::{Error, Result, Span};
-use crate::product::model;
-use crate::product::tables_before_analysis::{ReadingStatement, TablesLookedUpFirst};
-use crate::product::temporary_table::{
+use crate::bigquery::model;
+use crate::bigquery::tables_before_analysis::{ReadingStatement, TablesLookedUpFirst};
+use crate::bigquery::temporary_table::{
     CREATE_TEMPORARY_MODEL_NEEDS_A_SCRIPT_OR_SESSION, TEMPORARY_MODELS_MAY_NOT_BE_QUALIFIED,
     names_its_temporary_table, names_nothing,
 };
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
 const MODEL_OBJECT_TYPE: &str = "MODEL";

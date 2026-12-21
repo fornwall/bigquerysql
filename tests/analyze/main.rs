@@ -160,10 +160,10 @@ fn assert_divergences(cases: &[(&str, &str, &str)]) {
     }
 }
 
-/// Checks each `(sql, message)` row is rejected without a position by a BigQuery product
+/// Checks each `(sql, message)` row is rejected without a position by a BigQuery
 /// restriction.
 #[track_caller]
-fn assert_product_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
+fn assert_bigquery_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
     for (sql, message) in cases {
         let sql = sql.as_ref();
         let error = rejected(sql);

@@ -634,7 +634,7 @@ impl<'a> Analyzer<'a> {
         }
         if let Some(rejection) = found
             .builtin
-            .and_then(crate::product::unimplemented_function)
+            .and_then(crate::bigquery::unimplemented_function)
         {
             return Err(rejection);
         }

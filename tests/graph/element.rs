@@ -186,7 +186,7 @@ fn published_graph_types_are_rejected_when_a_stored_body_is_created() {
 }
 
 #[test]
-fn graph_output_rejection_follows_resolution_and_precedes_product_output_checks() {
+fn graph_output_rejection_follows_resolution_and_precedes_bigquery_output_checks() {
     assert_eq!(
         rejected("GRAPH g MATCH(n) RETURN n, missing").message(),
         "Unrecognized name: missing",

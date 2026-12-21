@@ -1,5 +1,5 @@
 use super::{
-    ACCEPTED, assert_outcomes, assert_outcomes_against, assert_product_restrictions,
+    ACCEPTED, assert_bigquery_restrictions, assert_outcomes, assert_outcomes_against,
     assert_resolves, catalog, udf_stub::StubFunction,
 };
 use bigquerysql::analyze;
@@ -98,7 +98,7 @@ fn bigquery_collation_specs_are_the_empty_one_and_und_ci() {
         "CREATE SCHEMA ds DEFAULT COLLATE 'und:ci'",
     ]);
     // The refusal is worded differently in COLLATE() and in a DDL spec.
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "SELECT COLLATE('a', 'binary')",
             "Collation 'binary' in collate function is not supported.",

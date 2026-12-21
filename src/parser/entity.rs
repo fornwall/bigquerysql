@@ -20,7 +20,7 @@ impl Parser<'_> {
     fn parse_generic_entity_type(&mut self) -> Result<Identifier> {
         let span = self.span();
         let name = self.text(span).to_string();
-        if !crate::product::supports_generic_entity_type(&name) {
+        if !crate::bigquery::supports_generic_entity_type(&name) {
             return Err(
                 self.error_unprefixed(span, format!("{name} is not a supported object type"))
             );
@@ -32,7 +32,7 @@ impl Parser<'_> {
     fn parse_generic_sub_entity_type(&mut self) -> Result<Identifier> {
         let span = self.span();
         let name = self.text(span).to_string();
-        if !crate::product::supports_generic_sub_entity_type(&name) {
+        if !crate::bigquery::supports_generic_sub_entity_type(&name) {
             let quoted = crate::lexer::keyword::to_identifier_literal(&name);
             return Err(self.error_unprefixed(
                 span,

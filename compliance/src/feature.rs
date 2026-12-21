@@ -2199,7 +2199,7 @@ language_features! {
                signature rather than by this feature. What the open feature does *not* buy is \
                either non-default null order on that ORDER BY: BigQuery refuses ASC NULLS LAST \
                and DESC NULLS FIRST unpositioned, which puts them in \
-               product/post_resolver/aggregate.rs. options.proto:1027 is a plain VERSION_1_1 \
+               bigquery/post_resolver/aggregate.rs. options.proto:1027 is a plain VERSION_1_1 \
                feature",
     },
     OrderedPrimaryKeys => "ORDERED_PRIMARY_KEYS" {
@@ -2432,7 +2432,7 @@ language_features! {
         in_maximum: true,
         note: "BigQuery-verified: `SELECT x FROM (SELECT 1 AS x) QUALIFY ROW_NUMBER() OVER \
                (ORDER BY x) = 1` dry-runs clean; BigQuery also reserves the keyword, which \
-               `product::reserves_keyword` states independently",
+               `bigquery::reserves_keyword` states independently",
         gate_errors: &["QUALIFY is not supported"],
     },
     RangeType => "RANGE_TYPE" {

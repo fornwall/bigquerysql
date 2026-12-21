@@ -396,7 +396,7 @@ impl fmt::Display for Error {
         if let Some(position) = self.0.position {
             write!(f, " at [{position}]")?;
         }
-        f.write_str(crate::product::syntax_error_hint(self))
+        f.write_str(crate::bigquery::syntax_error_hint(self))
     }
 }
 

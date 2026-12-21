@@ -3,14 +3,14 @@ use crate::ascii;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
 use crate::ast::visit::Node;
+use crate::bigquery::tables_before_analysis::{
+    ReadingStatement, TablesLookedUpFirst, string_literal_table_rejected_first,
+    tables_looked_up_before_analysis,
+};
 use crate::catalog::{Catalog, StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::options::AnalyzeOptions;
-use crate::product::tables_before_analysis::{
-    ReadingStatement, TablesLookedUpFirst, string_literal_table_rejected_first,
-    tables_looked_up_before_analysis,
-};
 use crate::resolved as r;
 use crate::stable_sort;
 use std::sync::Arc;
@@ -45,7 +45,7 @@ pub(crate) fn look_up_tables_before_analysis(
         .look_up_tables(reads)
         .map_err(|e| e.with_source(src))?;
     if reads.statement == ReadingStatement::MaterializedView {
-        crate::product::materialized_view_sources::read(reads.query, catalog)?;
+        crate::bigquery::materialized_view_sources::read(reads.query, catalog)?;
     }
     Ok(())
 }
@@ -468,5 +468,5 @@ fn path_order(a: &ast::PathExpression, b: &ast::PathExpression) -> std::cmp::Ord
 }
 
 fn dotted_components(path: &ast::PathExpression) -> impl Iterator<Item = &str> {
-    crate::product::temporary_table::dotted_pieces(name_parts(path))
+    crate::bigquery::temporary_table::dotted_pieces(name_parts(path))
 }

@@ -1,4 +1,4 @@
-use super::{ACCEPTED, assert_outcomes, assert_product_restrictions, resolved};
+use super::{ACCEPTED, assert_bigquery_restrictions, assert_outcomes, resolved};
 
 #[track_caller]
 fn assert_safe_error_mode(sqls: &[&str]) {
@@ -251,7 +251,7 @@ fn safe_ascii_is_refused_for_the_bytes_overload_alone() {
         ),
     ]);
     // The refusal turns on the matched overload, so it is unpositioned.
-    assert_product_restrictions(&[(
+    assert_bigquery_restrictions(&[(
         "SELECT SAFE.ASCII(b'a')",
         "SAFE with function ascii is not supported.",
     )]);
@@ -318,7 +318,7 @@ fn a_two_part_builtin_aggregate_takes_an_over_clause() {
 
 #[test]
 fn safe_is_refused_on_builtins_bigquery_restricts() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "SELECT SAFE.LENGTH(label) FROM t",
             "SAFE with function length is not supported.",

@@ -80,7 +80,7 @@ impl CatalogAnswers for RefusingView {
 }
 
 #[test]
-fn a_read_views_refusal_follows_name_resolution_and_precedes_product_rules() {
+fn a_read_views_refusal_follows_name_resolution_and_precedes_bigquery_rules() {
     assert_outcomes_against(
         &StubCatalog(RefusingView::default()),
         &[

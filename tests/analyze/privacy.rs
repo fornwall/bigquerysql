@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED, assert_outcomes, assert_outcomes_against, assert_outcomes_with,
-    assert_product_restrictions, catalog, rejected, resolved,
+    ACCEPTED, assert_bigquery_restrictions, assert_outcomes, assert_outcomes_against,
+    assert_outcomes_with, catalog, rejected, resolved,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::{
@@ -177,7 +177,7 @@ fn aggregation_threshold_option_and_query_refusals() {
         ),
     ]);
 
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "SELECT WITH AGGREGATION_THRESHOLD \
              OPTIONS(max_groups_contributed=2, threshold=1, privacy_unit_column=uid) \

@@ -1,8 +1,8 @@
 use crate::analyzer::{Analyzer, Scope, WrittenStatement, column_default, types};
 use crate::ascii::NameSet;
 use crate::ast;
+use crate::bigquery::ddl_option::OptionSite;
 use crate::error::{Error, Result};
-use crate::product::ddl_option::OptionSite;
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
 
@@ -167,7 +167,7 @@ impl Analyzer<'_> {
                 path,
                 schema.span,
                 self.catalog,
-                crate::product::type_name::TypeNames::WithInt64Aliases,
+                crate::bigquery::type_name::TypeNames::WithInt64Aliases,
             )?,
             ast::ColumnSchemaKind::Array(element) => {
                 let (element_ty, element_annotations) =

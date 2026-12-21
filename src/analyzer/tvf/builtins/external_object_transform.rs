@@ -1,11 +1,11 @@
 use crate::analyzer::Analyzer;
 use crate::ast;
+use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
 };
 use crate::error::{Error, Result};
-use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
 use crate::types::Type;

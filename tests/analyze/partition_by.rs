@@ -1,6 +1,7 @@
 use super::{
-    ACCEPTED, assert_divergences, assert_outcomes, assert_outcomes_against, assert_outcomes_with,
-    assert_product_restrictions, assert_resolves, catalog, udf_stub::StubFunction,
+    ACCEPTED, assert_bigquery_restrictions, assert_divergences, assert_outcomes,
+    assert_outcomes_against, assert_outcomes_with, assert_resolves, catalog,
+    udf_stub::StubFunction,
 };
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type, catalog::UserDefinedFunctionSignature};
 
@@ -79,7 +80,7 @@ fn clustering_by_a_ddl_pseudo_column_is_refused() {
 #[test]
 fn a_volatile_call_is_not_a_constant_partitioning_expression() {
     // It clears the must-not-be-constant gate, leaving the shape rules to refuse it.
-    assert_product_restrictions(&[(
+    assert_bigquery_restrictions(&[(
         "CREATE TABLE tt (x INT64) PARTITION BY CAST(RAND() AS INT64)",
         PARTITION_SHAPE,
     )]);
@@ -115,7 +116,7 @@ fn a_partitioning_expression_may_not_read_a_table() {
         ),
     ]);
     // A scan-free subquery is still none of the shapes BigQuery lists.
-    assert_product_restrictions(&[(
+    assert_bigquery_restrictions(&[(
         "CREATE TABLE t1 (c1 INT64) PARTITION BY (WITH q AS (SELECT 1 AS k) SELECT k FROM q)",
         PARTITION_SHAPE,
     )]);
@@ -205,7 +206,7 @@ fn partition_by_shape_is_refused() {
         "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) + 0",
     ];
-    assert_product_restrictions(&shape.map(|sql| (sql, PARTITION_SHAPE)));
+    assert_bigquery_restrictions(&shape.map(|sql| (sql, PARTITION_SHAPE)));
     let ctas = [
         "CREATE TABLE t PARTITION BY b AS SELECT 'x' AS b",
         "CREATE TABLE sq_scratch.rb_probe PARTITION BY \
@@ -215,7 +216,7 @@ fn partition_by_shape_is_refused() {
         "CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY \
          RANGE_BUCKET(id, GENERATE_ARRAY(0, id, 10)) AS SELECT id FROM sq_scratch.gt_person",
     ];
-    assert_product_restrictions(&ctas.map(|sql| (sql, CTAS_PARTITION)));
+    assert_bigquery_restrictions(&ctas.map(|sql| (sql, CTAS_PARTITION)));
 }
 
 #[test]
@@ -410,7 +411,7 @@ fn range_partition_bounds_are_narrower_than_constant_expressions() {
         "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(FORMAT('%T', CURRENT_DATE())) * 10, 10))",
     ]);
-    assert_product_restrictions(&[(
+    assert_bigquery_restrictions(&[(
         "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(GENERATE_UUID()), 10))",
         PARTITION_SHAPE,
@@ -462,7 +463,7 @@ fn partition_expiration_needs_a_time_partitioned_table() {
     const TIME_PARTITIONED: &str =
         "partition_expiration_days in table OPTIONS is only supported for time partitioned tables.";
     const RANGE: &str = "PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))";
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             format!("CREATE TABLE t (x INT64) {RANGE} OPTIONS(partition_expiration_days = 1)"),
             TIME_PARTITIONED,
@@ -510,7 +511,7 @@ fn partition_expiration_needs_a_time_partitioned_table() {
 
 #[test]
 fn partition_options_require_a_single_partition_by_expression() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE t (a DATE, b DATE) PARTITION BY a, b",
             "Only a single PARTITION BY expression is supported but found 2",

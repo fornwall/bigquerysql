@@ -45,10 +45,10 @@ scripts/fuzz.sh [seconds]
 
 - Keep analysis clock-free; carry time and table-age inputs for engine evaluation.
 - Keep fixed keywords, DDL object types, system variables, and dialect policy in
-  product modules.
+  `src/bigquery/`.
 - Sequence post-resolver checks in `post_resolver::validate`, gating rules skipped
   by each `Checking` kind. Positioned rules belong in `analyzer/`; measured
-  unpositioned rules belong in product validation.
+  unpositioned rules belong in `src/bigquery/post_resolver/`.
 - After `evaluate_options`, use `pre_order.rs`'s `Nodes`. Walk separately only for
   ancestry, query-block scope, or another order, using `push_children_except_options`.
   Query rules must not read option or hint values.
@@ -56,7 +56,7 @@ scripts/fuzz.sh [seconds]
   registry's `constant_expression`.
 - Collect deferred rejections without pre-empting resolver errors; test priority.
 - Stored view/table-function creation defers some query rules. Analyze readers with
-  `StoredBodies::AsRead`, calling `Catalog::read_stored_body` before product rules.
+  `StoredBodies::AsRead`, calling `Catalog::read_stored_body` before the rules in `src/bigquery/`.
 - Prune ordinary statements once after dispatch. Finalize DML separately;
   build column-access lists from the pruned target scan.
 - Add rejections only when measured, decidable from available state, closed over

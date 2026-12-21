@@ -167,7 +167,7 @@ fn partitioned_catalog() -> SimpleCatalog {
 }
 
 #[test]
-fn a_partitiondate_write_is_a_product_refusal() {
+fn a_partitiondate_write_is_a_bigquery_refusal() {
     assert_outcomes_against(
         &partitioned_catalog(),
         &[

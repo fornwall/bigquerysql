@@ -6,9 +6,9 @@ use super::{
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
+use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
-use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::resolved::visit::Visitable;
 use crate::types::Type;
@@ -312,7 +312,7 @@ impl Analyzer<'_> {
             return Err(Error::analysis_of(
                 AnalysisKind::ProductRestriction,
                 Some(stmt.span),
-                crate::product::TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED,
+                crate::bigquery::TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED,
             ));
         }
         let (table_scan, _) = self.scan_table(&stmt.target, None)?;
@@ -1130,7 +1130,7 @@ fn verify_table_scan_column_is_writable(
 ) -> Result<()> {
     let catalog_column = table_scan_catalog_column(table_scan, column);
     if catalog_column.is_writable_column()
-        || crate::product::ddl_pseudo_column::write_is_rejected_after_resolution(catalog_column)
+        || crate::bigquery::ddl_pseudo_column::write_is_rejected_after_resolution(catalog_column)
     {
         return Ok(());
     }
@@ -1161,7 +1161,7 @@ fn verify_update_column_is_writable(
     };
     let catalog_column = &table_scan.table.columns()[table_scan.column_index_list[position]];
     if catalog_column.is_writable_column()
-        || crate::product::ddl_pseudo_column::write_is_rejected_after_resolution(catalog_column)
+        || crate::bigquery::ddl_pseudo_column::write_is_rejected_after_resolution(catalog_column)
         || (matches!(value, Some(ast::Expr::DefaultLiteral { .. }))
             && catalog_column.can_update_unwritable_to_default())
     {

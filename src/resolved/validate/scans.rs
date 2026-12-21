@@ -139,7 +139,7 @@ impl Validator<'_> {
 
     pub(super) fn check_snapshot_is_evaluable(&mut self, node: &'static str, expr: &Expr) {
         self.report_if(
-            crate::product::time_travel::unsupported_snapshot_expression(expr).is_some(),
+            crate::bigquery::time_travel::unsupported_snapshot_expression(expr).is_some(),
             ViolationKind::NonConstantSnapshot,
             node,
             || "a FOR SYSTEM_TIME AS OF expression BigQuery cannot evaluate",
@@ -1505,7 +1505,7 @@ mod tests {
     }
 
     #[test]
-    fn a_table_snapshot_the_product_layer_never_builds_is_reported() {
+    fn a_table_snapshot_the_bigquery_layer_never_builds_is_reported() {
         let mut fixture = analyzed("SELECT (SELECT CURRENT_TIMESTAMP()) AS ts");
         let subquery = perturb_take(&mut fixture, |node| match node {
             NodeMut::Expr(expr @ crate::resolved::Expr::SubqueryExpr(_)) => Some(expr.clone()),

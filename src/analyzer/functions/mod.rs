@@ -2,6 +2,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 mod argument_check;
 mod argument_set;
+mod bigquery_builtins;
 pub(crate) mod builtins;
 mod collation;
 mod constraint;
@@ -9,7 +10,6 @@ mod format;
 mod matcher;
 pub(in crate::analyzer) mod message;
 pub(crate) mod named;
-mod product_builtins;
 mod signature;
 mod slot;
 

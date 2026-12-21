@@ -29,7 +29,7 @@ be rejected, and valid GoogleSQL the crate cannot yet analyze must fail with
 | `src/resolved/` | The resolved tree, its traversal, `debug_string` rendering and invariant checks |
 | `src/types/` | The type system: types, type parameters, collations |
 | `src/function.rs` | How the resolved tree names a called function, and the trait for user-defined functions |
-| `src/product/` | BigQuery's own rules on top of GoogleSQL, and the checks that run after resolution (`post_resolver/`) |
+| `src/bigquery/` | BigQuery's own rules on top of GoogleSQL, and the checks that run after resolution (`post_resolver/`) |
 | `src/catalog.rs`, `src/catalog/` | The `Catalog` trait, the object traits and `SimpleCatalog` |
 | `src/service.rs`, `src/script.rs` | Rules BigQuery applies around analysis when it runs requests and scripts |
 | `src/encoding/` | BigQuery's text and binary encodings of values |

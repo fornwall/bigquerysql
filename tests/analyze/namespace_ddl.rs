@@ -1,5 +1,5 @@
 use super::{
-    ACCEPTED, assert_divergences, assert_outcomes, assert_product_restrictions, assert_resolves,
+    ACCEPTED, assert_bigquery_restrictions, assert_divergences, assert_outcomes, assert_resolves,
     assert_unsupported, catalog, request, resolved,
 };
 use bigquerysql::ErrorKind;
@@ -709,7 +709,7 @@ fn alter_schema_admits_its_own_option_set() {
         "ALTER SCHEMA sq_scratch SET OPTIONS(storage_billing_model = 'LOGICAL')",
         "ALTER SCHEMA sq_scratch SET OPTIONS(tags = [('k', 'v')])",
     ]);
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "ALTER SCHEMA sq_scratch SET OPTIONS(location = 'EU')",
             "Unknown option: location",

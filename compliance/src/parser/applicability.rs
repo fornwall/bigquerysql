@@ -88,7 +88,7 @@ impl OverrideReason {
             ),
             OverrideReason::CorpusOnlyConfig(what) => format!(
                 "recorded under a `{what}` list the corpus picks per file, which is not the set \
-                 `product::supports_generic_{}entity_type` names for BigQuery — the request \
+                 `bigquery::supports_generic_{}entity_type` names for BigQuery — the request \
                  googlesql-frontend is asked carries BigQuery's",
                 if *what == GENERIC_SUB_ENTITY_TYPES {
                     "sub_"

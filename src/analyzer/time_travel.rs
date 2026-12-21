@@ -73,7 +73,7 @@ impl Analyzer<'_> {
         checks: SnapshotChecks,
     ) -> Result<()> {
         let written = source.written_path();
-        crate::product::time_travel::validate_snapshot_expression(&written, expression)?;
+        crate::bigquery::time_travel::validate_snapshot_expression(&written, expression)?;
         let as_timestamp = snapshot_cast_to_timestamp(expression);
         let table_path = super::name_strs(source);
         let reading = self.catalog.read_table_snapshot(&TableSnapshot {
@@ -85,12 +85,12 @@ impl Analyzer<'_> {
         });
         match reading {
             Ok(SnapshotEvaluation::NotEvaluated) if expression.is_null_literal() => {
-                Err(crate::product::time_travel::null_snapshot(&written))
+                Err(crate::bigquery::time_travel::null_snapshot(&written))
             }
             Ok(SnapshotEvaluation::NotEvaluated | SnapshotEvaluation::Evaluated)
             | Err(CatalogError::NotFound) => match as_timestamp {
                 Some(_) => Ok(()),
-                None => Err(crate::product::time_travel::invalid_snapshot_cast(
+                None => Err(crate::bigquery::time_travel::invalid_snapshot_cast(
                     &written,
                     expression.ty(),
                 )),

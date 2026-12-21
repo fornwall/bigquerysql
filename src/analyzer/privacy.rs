@@ -1,9 +1,9 @@
 use super::{Analyzer, ExprContext, PrivacyMode, Scope, hint_or_option, types};
 use crate::ast;
+use crate::bigquery::INVALID_SELECT_WITH_MODE;
+use crate::bigquery::privacy_option;
+use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::error::{AnalysisKind, Error, Result};
-use crate::product::INVALID_SELECT_WITH_MODE;
-use crate::product::privacy_option;
-use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::types::Type;
 

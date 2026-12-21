@@ -6,14 +6,14 @@ use crate::analysis::Analysis;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
-use crate::catalog::Catalog;
-use crate::error::{Error, Result};
-use crate::options::AnalyzeOptions;
-use crate::product::post_resolver;
-use crate::product::tables_before_analysis::{
+use crate::bigquery::post_resolver;
+use crate::bigquery::tables_before_analysis::{
     kms_keys_read_before_analysis, string_literal_table_rejected_first,
     tables_looked_up_before_analysis,
 };
+use crate::catalog::Catalog;
+use crate::error::{Error, Result};
+use crate::options::AnalyzeOptions;
 use crate::resolved as r;
 use std::borrow::Cow;
 
@@ -165,10 +165,11 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Ok(resolved);
     }
 
-    if let Some(rejection) = crate::product::unanalyzed_statement_rejection(&stmt.kind, stmt.span) {
+    if let Some(rejection) = crate::bigquery::unanalyzed_statement_rejection(&stmt.kind, stmt.span)
+    {
         return Err(rejection);
     }
-    let placement = crate::product::with_recursive::with_recursive_rejected_before_resolution(
+    let placement = crate::bigquery::with_recursive::with_recursive_rejected_before_resolution(
         stmt,
         analyzer.src,
         analyzer.analyze_options.temporary_table_holder(),
@@ -232,7 +233,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         | ast::StatementKind::Analyze(_)
         | ast::StatementKind::Explain(_)
         | ast::StatementKind::CloneData(_) => {
-            unreachable!("product::unanalyzed_statement_rejection rejects these kinds first")
+            unreachable!("bigquery::unanalyzed_statement_rejection rejects these kinds first")
         }
         ast::StatementKind::CreateFunction(c) => {
             analyzer.defer_body();

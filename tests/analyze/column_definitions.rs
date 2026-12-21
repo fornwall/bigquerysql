@@ -4,7 +4,7 @@
 //! in written order), then COLLATE; a field is judged before its own subfields.
 
 use super::{
-    assert_divergences, assert_outcomes, assert_outcomes_against, assert_product_restrictions,
+    assert_bigquery_restrictions, assert_divergences, assert_outcomes, assert_outcomes_against,
     assert_resolves, catalog, resolved,
 };
 
@@ -441,7 +441,7 @@ fn a_bare_identifier_option_value_is_a_string_literal() {
 
 #[test]
 fn field_names_and_array_nullability_are_refused_unpositioned() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE t (a ARRAY<INT64> NOT NULL)",
             "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
@@ -458,7 +458,7 @@ fn field_names_and_array_nullability_are_refused_unpositioned() {
             "Illegal field name: a.b",
         ),
     ]);
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE t (`_file_x` INT64)",
             format!("Invalid field name \"_file_x\". {RESERVED}"),
@@ -528,5 +528,5 @@ fn reserved_field_name_prefixes_are_refused() {
             )
         })
         .collect();
-    assert_product_restrictions(&cases);
+    assert_bigquery_restrictions(&cases);
 }

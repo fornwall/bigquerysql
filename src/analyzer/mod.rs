@@ -1,9 +1,9 @@
 use crate::analysis::{DeprecationKind, WarningSink};
 use crate::ast;
+use crate::bigquery::rejection_priority;
 use crate::catalog::{Catalog, CatalogError};
 use crate::error::{Error, Position, Result, Span};
 use crate::options::AnalyzeOptions;
-use crate::product::rejection_priority;
 use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
@@ -185,8 +185,8 @@ impl WrittenStatement {
         matches!(self, Self::CreateExternalTable)
     }
 
-    const fn table_option_site(self) -> crate::product::ddl_option::OptionSite {
-        use crate::product::ddl_option::OptionSite;
+    const fn table_option_site(self) -> crate::bigquery::ddl_option::OptionSite {
+        use crate::bigquery::ddl_option::OptionSite;
         match self {
             Self::CreateExternalTable => OptionSite::ExternalTable,
             Self::LoadData => OptionSite::LoadDataTable,
@@ -194,8 +194,8 @@ impl WrittenStatement {
         }
     }
 
-    const fn column_option_site(self) -> crate::product::ddl_option::OptionSite {
-        use crate::product::ddl_option::OptionSite;
+    const fn column_option_site(self) -> crate::bigquery::ddl_option::OptionSite {
+        use crate::bigquery::ddl_option::OptionSite;
         match self {
             Self::CreateExternalTable => OptionSite::ExternalTableColumn,
             Self::LoadData => OptionSite::LoadDataColumn,

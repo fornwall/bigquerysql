@@ -2,16 +2,16 @@ use super::{create_modifiers, create_statement_options, identifier_vector};
 use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
+use crate::bigquery::entity::{AlterActions, Entity};
+use crate::bigquery::{DdlVerb, VerbRejection};
 use crate::error::{Error, Result, Span};
-use crate::product::entity::{AlterActions, Entity};
-use crate::product::{DdlVerb, VerbRejection};
 use crate::resolved as r;
 
 fn entity_of(written: &ast::Identifier) -> Entity {
     match Entity::of(&written.name) {
         Some(entity) => entity,
         None => unreachable!(
-            "`parser::entity` accepts only the names `product::entity::Entity::of` knows"
+            "`parser::entity` accepts only the names `bigquery::entity::Entity::of` knows"
         ),
     }
 }

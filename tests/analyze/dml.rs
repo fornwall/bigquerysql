@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED, analyzed, analyzed_against, assert_outcomes, assert_outcomes_against,
-    assert_product_restrictions, assert_resolves, assert_unsupported, catalog, rejected, resolved,
+    ACCEPTED, analyzed, analyzed_against, assert_bigquery_restrictions, assert_outcomes,
+    assert_outcomes_against, assert_resolves, assert_unsupported, catalog, rejected, resolved,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
@@ -382,8 +382,8 @@ fn the_first_merge_clause_with_a_correlated_subquery_is_reported() {
 }
 
 #[test]
-fn insert_modes_and_assert_rows_modified_are_product_restrictions() {
-    assert_product_restrictions(&[
+fn insert_modes_and_assert_rows_modified_are_bigquery_restrictions() {
+    assert_bigquery_restrictions(&[
         (
             "INSERT IGNORE INTO KeyValue (Key) VALUES (1)",
             "Unsupported INSERT statement mode.",

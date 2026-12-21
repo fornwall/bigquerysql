@@ -260,7 +260,7 @@ fn classify(ours: &Answer, theirs: &Answer) -> Verdict {
         (Kind::ProductRestriction, Kind::Rejected) => Verdict::ErrorDiffers,
         (_, Kind::Unsupported) => unreachable!("upstream has no Unsupported"),
         (_, Kind::ProductRestriction) => {
-            unreachable!("upstream has no post-resolver product validator")
+            unreachable!("upstream has no post-resolver BigQuery validator")
         }
     }
 }

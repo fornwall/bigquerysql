@@ -5,15 +5,15 @@ use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::BuiltinFunction;
-use crate::lexer::keyword::to_identifier_literal;
-use crate::product::ddl_option::{self, OptionSite};
-use crate::product::option_setting::{
+use crate::bigquery::ddl_option::{self, OptionSite};
+use crate::bigquery::option_setting::{
     NOT_A_CONSTANT_EXPRESSION, OptionList, failed_to_evaluate, failed_to_set, invalid_option_value,
     specified_more_than_once,
 };
-use crate::product::routine_language::{self, SparkProcedureWithoutAConnection};
+use crate::bigquery::routine_language::{self, SparkProcedureWithoutAConnection};
+use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::function::BuiltinFunction;
+use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
 use std::fmt::Write as _;

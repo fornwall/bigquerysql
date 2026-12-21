@@ -45,8 +45,8 @@ impl Analyzer<'_> {
         })?;
         if mode == r::GraphPathMode::Simple {
             self.collected_rejections.note(
-                crate::product::rejection_priority::RejectionPriority::GraphPathModeSimple,
-                crate::product::SIMPLE_PATH_MODE_IS_NOT_SUPPORTED,
+                crate::bigquery::rejection_priority::RejectionPriority::GraphPathModeSimple,
+                crate::bigquery::SIMPLE_PATH_MODE_IS_NOT_SUPPORTED,
             );
         }
         Some(mode)

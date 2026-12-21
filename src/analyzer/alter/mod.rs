@@ -8,9 +8,9 @@ use super::ddl::{ColumnIndex, identifier_vector, resolve_default_collation};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
+use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::field_name::rejected_renamed_column;
 use crate::error::{Error, Result, Span};
-use crate::product::ddl_option::OptionSite;
-use crate::product::field_name::rejected_renamed_column;
 use crate::resolved as r;
 use std::sync::Arc;
 
@@ -120,7 +120,7 @@ impl Analyzer<'_> {
             if alter.table.as_ref().is_ok_and(|table| table.is_temporary()) {
                 return Err(Error::product_restriction(
                     None,
-                    crate::product::temporary_table::ALTER_TABLE_ON_A_TEMPORARY_TABLE_IS_NOT_SUPPORTED,
+                    crate::bigquery::temporary_table::ALTER_TABLE_ON_A_TEMPORARY_TABLE_IS_NOT_SUPPORTED,
                 ));
             }
             return Ok(r::Statement::AlterTableSetOptions(

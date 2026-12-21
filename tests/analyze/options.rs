@@ -1,5 +1,5 @@
 use super::{
-    ACCEPTED, assert_outcomes, assert_outcomes_against, assert_product_restrictions,
+    ACCEPTED, assert_bigquery_restrictions, assert_outcomes, assert_outcomes_against,
     assert_resolves, rejected,
 };
 use bigquerysql::ErrorKind;
@@ -317,8 +317,8 @@ fn an_option_value_refuses_aggregate_and_analytic_calls() {
 }
 
 #[test]
-fn options_bigquery_refuses_outright_are_product_restrictions() {
-    assert_product_restrictions(&[
+fn options_bigquery_refuses_outright_are_bigquery_restrictions() {
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS(description = 'x'))",
             "Primary key options are not supported",
@@ -715,7 +715,7 @@ fn table_options_are_checked_in_one_left_to_right_scan() {
 #[test]
 fn iceberg_format_options_are_refused_by_name() {
     // `file_format` answers whether it is written first or second.
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET')",
             "file_format is not supported",
@@ -820,7 +820,7 @@ fn with_connection_tables_admit_iceberg_format_options() {
 
 #[test]
 fn duplicate_option_names_are_refused() {
-    assert_product_restrictions(&[
+    assert_bigquery_restrictions(&[
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS (description='x', \
              description='y')",

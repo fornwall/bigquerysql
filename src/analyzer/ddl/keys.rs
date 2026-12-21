@@ -3,8 +3,8 @@ use crate::analyzer::{Analyzer, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
+use crate::bigquery::ddl_option::OptionSite;
 use crate::error::{Error, Result, Span};
-use crate::product::ddl_option::OptionSite;
 use crate::resolved as r;
 use crate::types::Type;
 
