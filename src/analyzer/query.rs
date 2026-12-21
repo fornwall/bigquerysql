@@ -126,19 +126,6 @@ impl Analyzer<'_> {
             .map(|(scan, scope)| (scan, QueryNames::Scope(scope)))
     }
 
-    fn resolve_from_query(
-        &mut self,
-        from_query: &ast::FromQuery,
-        order_by: Option<&ast::OrderBy>,
-        limit_offset: Option<&ast::LimitOffset>,
-    ) -> Result<(r::Scan, Scope)> {
-        debug_assert!(
-            order_by.is_none() && limit_offset.is_none(),
-            "the parser must reject ORDER BY and LIMIT after a standalone FROM query"
-        );
-        self.resolve_from(&from_query.from_clause)
-    }
-
     pub(super) fn resolve_aliased_query_expression(
         &mut self,
         aliased: &ast::AliasedQueryExpression,
@@ -267,13 +254,12 @@ impl Analyzer<'_> {
                 query.limit_offset.as_deref(),
             ),
             ast::QueryBody::From(from_query) => {
-                return self
-                    .resolve_from_query(
-                        from_query,
-                        query.order_by.as_deref(),
-                        query.limit_offset.as_deref(),
-                    )
-                    .map(|(scan, scope)| (scan, QueryNames::Scope(scope)));
+                debug_assert!(
+                    query.order_by.is_none() && query.limit_offset.is_none(),
+                    "the parser rejects ORDER BY and LIMIT after a standalone FROM query"
+                );
+                let (scan, scope) = self.resolve_from(&from_query.from_clause)?;
+                return Ok((scan, QueryNames::Scope(scope)));
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Table(table))
             | ast::QueryBody::Table(table) => {

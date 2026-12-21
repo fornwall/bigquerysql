@@ -78,7 +78,7 @@ impl Analyzer<'_> {
                 ));
             }
 
-            if let Some(argument) = relation_argument {
+            let (scan, names) = if let Some(argument) = relation_argument {
                 if let Some(clause) = &tp.for_system_time {
                     return Err(Error::invalid_clause(
                         Some(clause.span),
@@ -88,20 +88,15 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                let (scan, columns) = self.scan_relation_argument(&argument);
-                (
-                    scan,
-                    join::operand_scope(range_var, columns.columns, columns.pseudo_columns),
-                )
+                self.scan_relation_argument(&argument)
             } else {
                 let (mut scan, names) = self.scan_table(path, alias)?;
                 self.read_view_body(path, &*scan.table)?;
                 scan.for_system_time_expr = for_system_time_expr;
-                (
-                    r::Scan::Table(Box::new(scan)),
-                    join::operand_scope(range_var, names.columns, names.pseudo_columns),
-                )
-            }
+                (r::Scan::Table(Box::new(scan)), names)
+            };
+            let scope = join::operand_scope(range_var, names.columns, names.pseudo_columns);
+            (scan, scope)
         };
         scan.set_hint_list(hints);
         let (scan, scope) = match tp.pivot.as_deref() {

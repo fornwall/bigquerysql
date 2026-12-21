@@ -26,7 +26,7 @@ impl<'a> StarReplacements<'a> {
     fn expand(
         &mut self,
         name: Arc<str>,
-        name_is_written: bool,
+        is_explicit: bool,
         resolved: impl FnOnce() -> r::Expr,
         span: Span,
         items: &mut Vec<SelectItem<'a>>,
@@ -40,7 +40,7 @@ impl<'a> StarReplacements<'a> {
             resolved: resolved(),
             kind: SelectItemKind::Star {
                 span,
-                name_is_written,
+                is_explicit,
                 dot_star_source: None,
             },
         }));
@@ -189,13 +189,7 @@ impl Analyzer<'_> {
                 continue;
             }
             let column = || self.column_ref(&nc.column);
-            replacements.expand(
-                Arc::clone(&nc.name),
-                nc.name_is_written,
-                column,
-                span,
-                items,
-            );
+            replacements.expand(Arc::clone(&nc.name), nc.is_explicit, column, span, items);
         }
         if items.len() == before {
             return Err(Error::invalid_clause_argument(

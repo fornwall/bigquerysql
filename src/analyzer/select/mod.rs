@@ -203,7 +203,7 @@ pub(super) enum SelectItemKind<'a> {
     },
     Star {
         span: crate::Span,
-        name_is_written: bool,
+        is_explicit: bool,
         dot_star_source: Option<Rc<DeferredDotStar<'a>>>,
     },
 }
@@ -519,13 +519,11 @@ impl Analyzer<'_> {
         } else {
             self.passthrough_or_compute(expr, query_alias, Arc::clone(&name))
         };
-        let (source_span, name_is_written) = match kind {
+        let (source_span, is_explicit) = match kind {
             SelectItemKind::Expr { ast, .. } => (ast.span(), true),
             SelectItemKind::Star {
-                span,
-                name_is_written,
-                ..
-            } => (*span, *name_is_written),
+                span, is_explicit, ..
+            } => (*span, *is_explicit),
         };
         if let Some(computed) = &computed
             && matches!(computed.expr, r::Expr::Literal { .. })
@@ -533,7 +531,7 @@ impl Analyzer<'_> {
             self.literal_column_spans.insert(column.id, source_span);
         }
         SelectOutput {
-            named: if name_is_written {
+            named: if is_explicit {
                 NamedColumn::explicit(name, column)
             } else {
                 NamedColumn::implicit(name, column)

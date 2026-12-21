@@ -164,8 +164,8 @@ impl Analyzer<'_> {
                 .iter()
                 .filter(|column| column.name.eq_ignore_case(&name.name))
                 .collect();
-            let (column, name_is_written, is_correlated) = match &local[..] {
-                [only] => (&only.column, only.name_is_written, false),
+            let (column, is_explicit, is_correlated) = match &local[..] {
+                [only] => (&only.column, only.is_explicit, false),
                 [_, ..] => return Err(ambiguous_name(name.span, &name.name)),
                 [] => match self
                     .correlation
@@ -190,7 +190,7 @@ impl Analyzer<'_> {
                     }
                 },
             };
-            captures.push(if name_is_written {
+            captures.push(if is_explicit {
                 NamedColumn::explicit(name.name.as_str(), column.clone())
             } else {
                 NamedColumn::implicit(name.name.as_str(), column.clone())

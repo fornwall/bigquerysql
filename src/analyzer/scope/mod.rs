@@ -117,7 +117,7 @@ impl Named for RangeVariable {
 pub(super) struct NamedColumn {
     pub(super) name: Arc<str>,
     pub(super) column: r::ResolvedColumn,
-    pub(super) name_is_written: bool,
+    pub(super) is_explicit: bool,
     pub(super) is_value_table_column: bool,
     pub(super) has_implicit_value_table_fields: bool,
     pub(super) excluded_field_names: Shared<Arc<str>>,
@@ -128,7 +128,7 @@ impl NamedColumn {
         NamedColumn {
             name: name.into(),
             column,
-            name_is_written: true,
+            is_explicit: true,
             is_value_table_column: false,
             has_implicit_value_table_fields: false,
             excluded_field_names: no_field_exclusions(),
@@ -137,7 +137,7 @@ impl NamedColumn {
 
     pub(super) fn implicit(name: impl Into<Arc<str>>, column: r::ResolvedColumn) -> Self {
         NamedColumn {
-            name_is_written: false,
+            is_explicit: false,
             ..Self::explicit(name, column)
         }
     }
@@ -156,7 +156,7 @@ impl NamedColumn {
         column: r::ResolvedColumn,
     ) -> Self {
         NamedColumn {
-            name_is_written: source.name_is_written,
+            is_explicit: source.is_explicit,
             ..Self::explicit(name, column)
         }
     }
@@ -174,7 +174,7 @@ impl NamedColumn {
     }
 
     fn as_lookup(&self) -> Lookup<'_> {
-        if self.name_is_written {
+        if self.is_explicit {
             Lookup::ExplicitColumn(&self.column)
         } else {
             Lookup::ImplicitColumn(&self.column)
@@ -185,7 +185,7 @@ impl NamedColumn {
         NamedColumn {
             name: Arc::clone(&self.name),
             column,
-            name_is_written: self.name_is_written,
+            is_explicit: self.is_explicit,
             is_value_table_column: self.is_value_table_column,
             has_implicit_value_table_fields: self.has_implicit_value_table_fields,
             excluded_field_names: Rc::clone(&self.excluded_field_names),
