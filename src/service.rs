@@ -11,7 +11,8 @@
 //! [messages](message) of errors an executor detects itself. None of it is needed to parse or
 //! analyze SQL.
 
-use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, analyzer, ast};
+use crate::analyzer::{self, Request};
+use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, ast};
 
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::bigquery::statement_type::{StatementCategory, StatementType};
@@ -29,7 +30,13 @@ pub fn analyze_request(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    analyzer::analyze_request(statement, sql, catalog, options)
+    Request {
+        statement,
+        sql,
+        catalog,
+        options,
+    }
+    .analyze()
 }
 
 /// Evaluates what BigQuery evaluates in a request before it decides where to run it: the
@@ -40,17 +47,14 @@ pub fn evaluate_before_routing(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    read_snapshot_times(statement, sql, catalog, options)?;
-    let key_entries =
-        crate::bigquery::tables_before_analysis::kms_keys_read_before_analysis(statement);
-    analyzer::key_before_analysis::evaluate_kms_keys(
+    Request {
         statement,
-        key_entries,
         sql,
         catalog,
         options,
-    )?;
-    Ok(())
+    }
+    .evaluate_before_routing()
+    .map(drop)
 }
 
 /// Evaluates the statement's `FOR SYSTEM_TIME AS OF` snapshot times through
@@ -62,7 +66,13 @@ pub fn read_snapshot_times(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    analyzer::table_prefetch::read_snapshot_times_before_ids(statement, sql, catalog, options)
+    Request {
+        statement,
+        sql,
+        catalog,
+        options,
+    }
+    .read_snapshot_times()
 }
 
 /// Evaluates the snapshot times in an expression, as [`read_snapshot_times`] does in a
@@ -73,9 +83,7 @@ pub fn read_expression_snapshot_times(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    analyzer::table_prefetch::read_expression_snapshot_times_before_ids(
-        expression, sql, catalog, options,
-    )
+    analyzer::request::read_expression_snapshot_times(expression, sql, catalog, options)
 }
 
 /// The error BigQuery reports for `ALTER TABLE IF EXISTS` with a schema or constraint change,
@@ -168,7 +176,8 @@ pub mod prefetch {
 /// a statement reads, which BigQuery analyzes again when they are read, and the errors a
 /// reading statement reports for them.
 pub mod stored_body {
-    use crate::{Analysis, AnalyzeOptions, Catalog, Error, Position, Result, analyzer, ast};
+    use crate::analyzer::{self, Request};
+    use crate::{Analysis, AnalyzeOptions, Catalog, Error, Position, Result, ast};
 
     pub use crate::analyzer::stored_body_reads::{NamedObjects, named_objects};
     pub use crate::bigquery::materialized_view_sources::MAX_NESTING_DEPTH;
@@ -186,9 +195,13 @@ pub mod stored_body {
         if let Some(reads) =
             crate::bigquery::tables_before_analysis::tables_looked_up_before_analysis(&statement)
         {
-            analyzer::table_prefetch::look_up_tables_before_analysis(
-                &statement, &reads, sql, catalog, options,
-            )?;
+            Request {
+                statement: &statement,
+                sql,
+                catalog,
+                options,
+            }
+            .look_up_tables(&reads)?;
         }
         analyzer::analyze(&statement, sql, catalog, options)
     }
@@ -220,7 +233,13 @@ pub mod stored_body {
         catalog: &dyn Catalog,
         options: &AnalyzeOptions,
     ) -> Result<Analysis> {
-        analyzer::table_prefetch::look_up_routine_reads(statement, sql, catalog, options)?;
+        Request {
+            statement,
+            sql,
+            catalog,
+            options,
+        }
+        .look_up_routine_reads()?;
         analyzer::analyze(statement, sql, catalog, options)
     }
 

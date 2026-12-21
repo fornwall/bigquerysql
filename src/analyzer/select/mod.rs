@@ -532,7 +532,7 @@ impl Analyzer<'_> {
         query_alias: &str,
         force_output_columns: bool,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.leave_out_of_prefetch(select);
+        self.skip_clauses_in_prefetch(select);
         let hints = self.resolve_hint(select.hint.as_ref())?;
         let privacy_mode = self.resolve_select_with_mode(select)?;
 

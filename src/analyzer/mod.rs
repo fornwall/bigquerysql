@@ -28,7 +28,6 @@ pub(crate) mod functions;
 mod graph;
 mod hint_or_option;
 mod join;
-pub(crate) mod key_before_analysis;
 mod limit;
 mod match_recognize;
 mod order_by;
@@ -37,6 +36,7 @@ mod privacy;
 pub(crate) mod procedure_options;
 mod prune;
 mod query;
+pub(crate) mod request;
 mod scope;
 mod select;
 mod set_op;
@@ -72,6 +72,7 @@ use order_by::{
     ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, null_order_mode, order_by_item,
     reject_order_by_collate, wrap_in_order_by,
 };
+pub(crate) use request::Request;
 use scope::{
     CorrelationScope, Lookup, NameList, NamedColumn, RangeVariable, Scope, SharedNames, TableNames,
     is_internal_alias, lookup_with_pseudo,
@@ -82,7 +83,7 @@ use select::{
     DistinctSite, Findings, SelectForm, SelectItem, SelectItemKind, SelectProjects,
     group_by_modifier_findings, names_itself, output_name, unnamed_column,
 };
-pub(crate) use statement::{analyze, analyze_request};
+pub(crate) use statement::analyze;
 use with::WithClauses;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

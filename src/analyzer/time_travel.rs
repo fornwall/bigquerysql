@@ -51,7 +51,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         clause: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
-        self.reject_table_left_out_of_prefetch(path)?;
+        self.reject_table_missed_by_prefetch(path)?;
         let expression = self.resolve_query_snapshot_expression(clause)?;
         self.read_table_snapshot_before_type(path, &expression, SnapshotChecks::TimeAndTable)?;
         self.table_snapshot_as_timestamp(expression, clause.expr.span())

@@ -1,17 +1,15 @@
+use super::time_travel::relation_arguments;
 use super::{Analyzer, name_parts, name_strs};
 use crate::ascii;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::{
-    ReadingStatement, TablesLookedUpFirst, string_literal_table_rejected_first,
-    tables_looked_up_before_analysis,
+    TablesLookedUpFirst, tables_looked_up_before_analysis,
 };
-use crate::catalog::{Catalog, StoredBodyRead, Table, TableKind};
+use crate::catalog::{StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
-use crate::options::AnalyzeOptions;
-use crate::resolved as r;
 use crate::stable_sort;
 use std::sync::Arc;
 
@@ -24,30 +22,7 @@ pub(super) struct Prefetch<'a> {
     /// The roots of the calls that reached this analyzer's templated function body.
     pub(super) callers: Vec<Node<'a>>,
     /// Clauses the prefetch skips.
-    clauses_left_out: Vec<Span>,
-}
-
-pub(crate) fn look_up_tables_before_analysis(
-    stmt: &ast::Statement,
-    reads: &TablesLookedUpFirst<'_>,
-    src: &str,
-    catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
-) -> Result<()> {
-    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
-    analyzer.history_timestamps = match reads.statement {
-        ReadingStatement::View => analyzer.stored_body_history_timestamps(),
-        ReadingStatement::Query
-        | ReadingStatement::CreateTableAsSelect
-        | ReadingStatement::MaterializedView => r::HistoryBoundsEvaluation::AtStatementTime,
-    };
-    analyzer
-        .look_up_tables(reads)
-        .map_err(|e| e.with_source(src))?;
-    if reads.statement == ReadingStatement::MaterializedView {
-        crate::bigquery::materialized_view_sources::read(reads.query, catalog)?;
-    }
-    Ok(())
+    skipped_clauses: Vec<Span>,
 }
 
 pub(crate) fn tables_looked_up_first(stmt: &ast::Statement) -> Vec<&ast::PathExpression> {
@@ -61,101 +36,8 @@ pub(crate) fn tables_looked_up_first(stmt: &ast::Statement) -> Vec<&ast::PathExp
 
 fn catalog_tables_read_first<'a>(reads: &TablesLookedUpFirst<'a>) -> Vec<CatalogTablePath<'a>> {
     let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);
-    if let Some(target) = reads.recursive_self_reference {
-        tables.retain(|table| !ascii::same_names(name_parts(target), name_parts(table.path)));
-    }
+    remove_self_references(&mut tables, reads);
     tables
-}
-
-/// A statement with no tables to look up first still reads the stored routines it calls ahead of
-/// its own names.
-pub(crate) fn read_routines_before_analysis(
-    stmt: &ast::Statement,
-    src: &str,
-    catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
-) -> Result<()> {
-    if matches!(
-        stmt.kind,
-        ast::StatementKind::CreateProcedure(_) | ast::StatementKind::Call(_)
-    ) {
-        return Ok(());
-    }
-    Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options)
-        .read_stored_bodies(Vec::new(), Node::Statement(stmt))
-        .map_err(|error| error.with_source(src))
-}
-
-/// What a stored routine's statement reads, looked up as a query's are, ahead of its body.
-pub(crate) fn look_up_routine_reads(
-    stmt: &ast::Statement,
-    src: &str,
-    catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
-) -> Result<()> {
-    let relation_arguments = match &stmt.kind {
-        ast::StatementKind::CreateTableFunction(create) => {
-            super::time_travel::relation_arguments(&create.declaration.parameters)
-        }
-        _ => Vec::new(),
-    };
-    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
-    let tables = Node::Statement(stmt).catalog_table_paths(&relation_arguments);
-    let views = analyzer
-        .find_views_among(tables)
-        .map_err(|error| error.with_source(src))?;
-    analyzer
-        .read_stored_bodies(views, Node::Statement(stmt))
-        .map_err(|error| error.with_source(src))
-}
-
-pub(crate) fn read_snapshot_windows_before_analysis(
-    stmt: &ast::Statement,
-    reads: &TablesLookedUpFirst<'_>,
-    src: &str,
-    catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
-) -> Result<()> {
-    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
-    analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
-    let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);
-    sort_tables_in_path_order(&mut tables);
-    for table in tables {
-        if let Some(clause) = table.for_system_time {
-            analyzer
-                .resolve_query_for_system_time(table.path, clause)
-                .map_err(|error| error.with_source(src))?;
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn read_snapshot_times_before_ids(
-    stmt: &ast::Statement,
-    src: &str,
-    catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
-) -> Result<()> {
-    if matches!(stmt.kind, ast::StatementKind::CreateProcedure(_)) {
-        return Ok(());
-    }
-    read_statement_snapshot_times(stmt, src, catalog, analyze_options)
-        .map_err(|error| string_literal_table_rejected_first(stmt, src, error))
-}
-
-fn read_statement_snapshot_times(
-    stmt: &ast::Statement,
-    src: &str,
-    catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
-) -> Result<()> {
-    if let ast::StatementKind::CreateTable(create) = &stmt.kind {
-        super::ddl::reject_malformed_created_name("table", &create.name, create.scope)
-            .map_err(|error| error.with_source(src))?;
-    }
-    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
-    let tables = statement_catalog_tables(stmt);
-    read_snapshot_times(Node::Statement(stmt), &tables, src, &mut analyzer)
 }
 
 /// The catalog tables a statement names, less the relation arguments it declares and a
@@ -163,66 +45,25 @@ fn read_statement_snapshot_times(
 pub(super) fn statement_catalog_tables(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
     let relation_arguments = match &stmt.kind {
         ast::StatementKind::CreateFunction(create) => {
-            super::time_travel::relation_arguments(&create.declaration.parameters)
+            relation_arguments(&create.declaration.parameters)
         }
         ast::StatementKind::CreateTableFunction(create) => {
-            super::time_travel::relation_arguments(&create.declaration.parameters)
+            relation_arguments(&create.declaration.parameters)
         }
         _ => Vec::new(),
     };
     let mut tables = Node::Statement(stmt).catalog_table_paths(&relation_arguments);
-    if let Some(reads) = tables_looked_up_before_analysis(stmt)
-        && let Some(target) = reads.recursive_self_reference
-    {
-        tables.retain(|table| !ascii::same_names(name_parts(target), name_parts(table.path)));
+    if let Some(reads) = tables_looked_up_before_analysis(stmt) {
+        remove_self_references(&mut tables, &reads);
     }
     tables
 }
 
-pub(crate) fn read_expression_snapshot_times_before_ids(
-    expression: &ast::Expr,
-    src: &str,
-    catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
-) -> Result<()> {
-    let node = Node::Expr(expression);
-    let mut analyzer = Analyzer::new(catalog, src, node, analyze_options);
-    let tables = node.catalog_table_paths(&[]);
-    read_snapshot_times(node, &tables, src, &mut analyzer)
-}
-
-fn read_snapshot_times(
-    node: Node<'_>,
-    tables: &[crate::ast::catalog_paths::CatalogTablePath<'_>],
-    src: &str,
-    analyzer: &mut Analyzer<'_>,
-) -> Result<()> {
-    let snapshots = snapshots_in_written_order(tables);
-    for node in node.descendants() {
-        let source = match node {
-            Node::CloneDataSource(source) => Some((&source.path, source.for_system_time.as_ref())),
-            Node::CopyDataSource(source) => Some((&source.path, source.for_system_time.as_ref())),
-            _ => None,
-        };
-        if let Some((path, Some(clause))) = source {
-            let expression = analyzer
-                .resolve_ddl_snapshot_expression(clause)
-                .map_err(|error| error.with_source(src))?;
-            analyzer
-                .read_table_snapshot_before_type(
-                    path,
-                    &expression,
-                    crate::catalog::SnapshotChecks::TimeOnly,
-                )
-                .map_err(|error| error.with_source(src))?;
-        }
+/// Removes a recursive view's references to itself.
+fn remove_self_references(tables: &mut Vec<CatalogTablePath<'_>>, reads: &TablesLookedUpFirst<'_>) {
+    if let Some(view) = reads.recursive_self_reference {
+        tables.retain(|table| !ascii::same_names(name_parts(view), name_parts(table.path)));
     }
-    for (path, clause) in snapshots {
-        analyzer
-            .evaluate_query_snapshot_time(path, clause)
-            .map_err(|error| error.with_source(src))?;
-    }
-    Ok(())
 }
 
 impl Analyzer<'_> {
@@ -235,9 +76,9 @@ impl Analyzer<'_> {
         self.read_stored_bodies(views, Node::Query(reads.query))
     }
 
-    fn find_views_among<'t>(
+    pub(super) fn find_views_among<'t>(
         &mut self,
-        mut tables: Vec<crate::ast::catalog_paths::CatalogTablePath<'t>>,
+        mut tables: Vec<CatalogTablePath<'t>>,
     ) -> Result<Vec<(&'t ast::PathExpression, Arc<dyn Table>)>> {
         sort_tables_in_path_order(&mut tables);
         let mut views = Vec::new();
@@ -266,47 +107,35 @@ impl Analyzer<'_> {
         root: Node<'_>,
     ) -> Result<()> {
         let mut broken = None;
-        let mut answer = |read: Result<()>| match read {
-            Err(rejection) if rejection.analysis_kind() == Some(AnalysisKind::CatalogFailure) => {
-                Err(rejection)
-            }
-            Err(rejection) => {
-                broken.get_or_insert(rejection);
+        let mut keep_first = |read: Result<()>| match read {
+            Err(error) if error.analysis_kind() != Some(AnalysisKind::CatalogFailure) => {
+                broken.get_or_insert(error);
                 Ok(())
             }
-            Ok(()) => Ok(()),
+            read => read,
         };
         for (path, view) in views {
-            answer(self.read_view_body(path, &*view))?;
+            keep_first(self.read_view_body(path, &*view))?;
         }
         let mut graphs = Vec::new();
-        let mut calls: Vec<_> = root
-            .descendants()
-            .filter_map(|node| match node {
-                Node::Expr(ast::Expr::FunctionCall { name, .. }) => Some((name, false)),
-                Node::Tvf(call) => Some((&call.name, true)),
-                Node::GraphTableQuery(query) => {
-                    graphs.extend(query.graph.as_ref());
-                    None
-                }
-                Node::GqlGraphPatternQuery(query) => {
-                    graphs.extend(query.graph.as_ref());
-                    None
-                }
-                Node::GqlLinearOpsQuery(query) => {
-                    graphs.extend(query.graph.as_ref());
-                    None
-                }
-                _ => None,
-            })
-            .collect();
+        let mut calls = Vec::new();
+        for node in root.descendants() {
+            match node {
+                Node::Expr(ast::Expr::FunctionCall { name, .. }) => calls.push((name, false)),
+                Node::Tvf(call) => calls.push((&call.name, true)),
+                Node::GraphTableQuery(query) => graphs.extend(&query.graph),
+                Node::GqlGraphPatternQuery(query) => graphs.extend(&query.graph),
+                Node::GqlLinearOpsQuery(query) => graphs.extend(&query.graph),
+                _ => {}
+            }
+        }
         stable_sort::sort_by(&mut calls, |(a, _), (b, _)| path_order(a, b));
-        for (name, in_table_position) in calls {
-            answer(self.read_routine(name, in_table_position))?;
+        for (name, is_table_function) in calls {
+            keep_first(self.read_routine(name, is_table_function))?;
         }
         sort_in_path_order(&mut graphs);
         for graph in graphs {
-            answer(self.read_graph(graph))?;
+            keep_first(self.read_graph(graph))?;
         }
         broken.map_or(Ok(()), Err)
     }
@@ -317,9 +146,9 @@ impl Analyzer<'_> {
         super::catalog_hit(self.catalog.find_property_graph(&name_strs(path)), None).map(|_| ())
     }
 
-    fn read_routine(&self, name: &ast::PathExpression, in_table_position: bool) -> Result<()> {
+    fn read_routine(&self, name: &ast::PathExpression, is_table_function: bool) -> Result<()> {
         let names = name_strs(name);
-        if in_table_position && let Ok(function) = self.catalog.find_table_valued_function(&names) {
+        if is_table_function && let Ok(function) = self.catalog.find_table_valued_function(&names) {
             return self
                 .catalog
                 .read_stored_body(StoredBodyRead::CalledTableFunction(&*function));
@@ -341,7 +170,7 @@ impl Analyzer<'_> {
     pub(super) fn read_view_body(
         &self,
         path: &ast::PathExpression,
-        table: &dyn crate::catalog::Table,
+        table: &dyn Table,
     ) -> Result<()> {
         if table.kind() != Some(TableKind::View) {
             return Ok(());
@@ -353,34 +182,26 @@ impl Analyzer<'_> {
     }
 
     #[inline(never)]
-    pub(super) fn leave_out_of_prefetch(&mut self, select: &ast::Select) {
-        if let Some(qualify) = &select.qualify {
-            self.prefetch.clauses_left_out.push(qualify.span);
-        }
-        if let Some(window_clause) = &select.window_clause {
-            self.prefetch.clauses_left_out.push(window_clause.span);
-        }
+    pub(super) fn skip_clauses_in_prefetch(&mut self, select: &ast::Select) {
+        let qualify = select.qualify.as_ref().map(|clause| clause.span);
+        let window = select.window_clause.as_ref().map(|clause| clause.span);
+        self.prefetch.skipped_clauses.extend(qualify);
+        self.prefetch.skipped_clauses.extend(window);
     }
 
-    pub(super) fn reject_table_left_out_of_prefetch(
-        &self,
-        path: &ast::PathExpression,
-    ) -> Result<()> {
-        let written_in_a_clause_left_out = self
-            .prefetch
-            .clauses_left_out
+    /// Rejects a table named only in clauses that the prefetch skips.
+    pub(super) fn reject_table_missed_by_prefetch(&self, path: &ast::PathExpression) -> Result<()> {
+        let prefetch = &self.prefetch;
+        let is_skipped = prefetch
+            .skipped_clauses
             .iter()
             .any(|clause| clause.start <= path.span.start && path.span.end <= clause.end);
-        if !written_in_a_clause_left_out
-            || self
-                .prefetch
-                .root
-                .iter()
-                .chain(&self.prefetch.callers)
-                .any(|&root| {
-                    prefetched_paths(root)
-                        .any(|prefetched| dotted_components(prefetched).eq(dotted_components(path)))
-                })
+        let mut roots = prefetch.root.iter().chain(&prefetch.callers);
+        if !is_skipped
+            || roots.any(|&root| {
+                prefetched_paths(root)
+                    .any(|prefetched| dotted_components(prefetched).eq(dotted_components(path)))
+            })
         {
             return Ok(());
         }
@@ -425,7 +246,7 @@ fn policy_predicate_names_unqualified_table(root: Node<'_>) -> bool {
 
 fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression> {
     let unhinted = unhinted(root);
-    let read_by_the_statement = match unhinted {
+    let target = match unhinted {
         Node::Statement(ast::Statement {
             kind: ast::StatementKind::CreateTable(create),
             ..
@@ -437,26 +258,23 @@ fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression
         Node::Statement(statement) => statement.dml_target_path(),
         _ => None,
     };
-    let referenced_by_a_foreign_key = unhinted.descendants().filter_map(|node| match node {
+    let referenced = unhinted.descendants().filter_map(|node| match node {
         Node::ForeignKeyReference(reference) => Some(&reference.path),
         _ => None,
     });
-    read_by_the_statement
-        .into_iter()
-        .chain(referenced_by_a_foreign_key)
-        .chain(
-            unhinted
-                .catalog_table_paths(&[])
-                .into_iter()
-                .map(|table| table.path),
-        )
+    target.into_iter().chain(referenced).chain(
+        unhinted
+            .catalog_table_paths(&[])
+            .into_iter()
+            .map(|table| table.path),
+    )
 }
 
 pub(super) fn sort_in_path_order(paths: &mut [&ast::PathExpression]) {
     stable_sort::sort_by(paths, |a, b| path_order(a, b));
 }
 
-fn sort_tables_in_path_order(tables: &mut [CatalogTablePath<'_>]) {
+pub(super) fn sort_tables_in_path_order(tables: &mut [CatalogTablePath<'_>]) {
     stable_sort::sort_by(tables, |a, b| path_order(a.path, b.path));
 }
 
