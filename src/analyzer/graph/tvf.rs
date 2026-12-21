@@ -1,10 +1,10 @@
 use crate::ascii::EqIgnoreCase as _;
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{Error, Result};
+use crate::hash::FastSet;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::resolved::visit::{NodeMut, VisitableMut};
@@ -107,7 +107,7 @@ impl Analyzer<'_> {
         self.reject_graph_output_capture_collisions(&names, call.span)?;
         check_unambiguous(&names, call.span)?;
 
-        let input_ids: HashSet<usize> = input.scan.column_list().iter().map(|c| c.id).collect();
+        let input_ids: FastSet<usize> = input.scan.column_list().iter().map(|c| c.id).collect();
         let parameters: Vec<_> = free_columns(&subquery)
             .into_iter()
             .map(|column| r::KeyColumnRef {
@@ -185,7 +185,7 @@ fn yield_names(call: &ast::GqlNamedCall, names: &[NamedColumn]) -> Result<Vec<Na
 }
 
 fn mark_parameter_references_correlated(subquery: &mut r::Scan, parameters: &[r::KeyColumnRef]) {
-    let ids: HashSet<usize> = parameters
+    let ids: FastSet<usize> = parameters
         .iter()
         .map(|parameter| parameter.column.id)
         .collect();

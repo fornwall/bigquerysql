@@ -1,18 +1,8 @@
 use super::*;
+use crate::hash::FastHasher;
+use std::hash::{Hash as _, Hasher as _};
 
-pub(super) fn insert_hash_index(index: &mut HashMap<u64, Bucket<usize>>, hash: u64, at: usize) {
-    index
-        .entry(hash)
-        .and_modify(|bucket| bucket.push(at))
-        .or_insert(Bucket::One(at));
-}
-
-pub(super) fn field_path_fingerprint(expr: &r::Expr) -> Option<u64> {
-    let mut hasher = DefaultHasher::new();
-    hash_field_path(expr, &mut hasher).then(|| hasher.finish())
-}
-
-pub(super) enum FieldPathStep<'a> {
+enum FieldPathStep<'a> {
     Root(&'a r::ResolvedColumn),
     ArgumentRoot(&'a str, &'a Type, r::ArgumentKind),
     StructField(&'a r::Expr, usize, &'a Type),
@@ -22,7 +12,7 @@ pub(super) enum FieldPathStep<'a> {
     NotAFieldPath,
 }
 
-pub(super) fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
+fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
     match expr {
         r::Expr::ColumnRef {
             column,
@@ -71,162 +61,60 @@ pub(super) fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
     }
 }
 
-fn hash_field_path(expr: &r::Expr, hasher: &mut DefaultHasher) -> bool {
-    match field_path_step(expr) {
-        FieldPathStep::Root(column) => {
-            0_u8.hash(hasher);
-            column.id.hash(hasher);
-        }
-        FieldPathStep::StructField(base, field_idx, ty) => {
-            if !hash_field_path(base, hasher) {
-                return false;
-            }
-            1_u8.hash(hasher);
-            field_idx.hash(hasher);
-            ty.hash(hasher);
-        }
-        FieldPathStep::ProtoField(base, field, get_has_bit, ty) => {
-            if !hash_field_path(base, hasher) {
-                return false;
-            }
-            2_u8.hash(hasher);
-            field.hash(hasher);
-            get_has_bit.hash(hasher);
-            ty.hash(hasher);
-        }
-        FieldPathStep::JsonField(base, field_name, ty) => {
-            if !hash_field_path(base, hasher) {
-                return false;
-            }
-            3_u8.hash(hasher);
-            field_name.hash(hasher);
-            ty.hash(hasher);
-        }
-        FieldPathStep::ArgumentRoot(name, ty, argument_kind) => {
-            4_u8.hash(hasher);
-            name.hash(hasher);
-            ty.hash(hasher);
-            argument_kind.hash(hasher);
-        }
-        FieldPathStep::GraphProperty(base, name, ty) => {
-            if !hash_field_path(base, hasher) {
-                return false;
-            }
-            5_u8.hash(hasher);
-            name.hash(hasher);
-            ty.hash(hasher);
-        }
-        FieldPathStep::NotAFieldPath => return false,
-    }
-    true
+/// A hash that expressions equal by [`same_field_path`] or [`compare_for_group_by`] share;
+/// `None` for an expression equal to no other.
+pub(super) fn group_key_hash(expr: &r::Expr) -> Option<u64> {
+    let mut hasher = FastHasher::default();
+    hash_group_key(expr, &mut hasher).then(|| hasher.finish())
 }
 
-pub(super) fn grouping_expression_fingerprint(expr: &r::Expr) -> Option<u64> {
-    let mut hasher = DefaultHasher::new();
-    hash_grouping_expression(expr, &mut hasher).then(|| hasher.finish())
-}
-
-fn hash_grouping_expression(expr: &r::Expr, hasher: &mut DefaultHasher) -> bool {
-    expr.ty().hash(hasher);
+fn hash_group_key(expr: &r::Expr, hasher: &mut FastHasher) -> bool {
+    std::mem::discriminant(expr).hash(hasher);
     match expr {
         r::Expr::Literal { value, .. } => {
-            0_u8.hash(hasher);
-            hash_value(value, hasher);
-        }
-        r::Expr::Parameter { binding, .. } => {
-            1_u8.hash(hasher);
-            match binding {
-                r::ParameterBinding::Name(name) => {
-                    0_u8.hash(hasher);
-                    name.hash(hasher);
-                }
-                r::ParameterBinding::Position(position) => {
-                    1_u8.hash(hasher);
-                    position.hash(hasher);
-                }
+            match value {
+                r::Value::Int64(value) => value.hash(hasher),
+                r::Value::String(value) => value.hash(hasher),
+                // Comparing tells values of the other types apart.
+                _ => std::mem::discriminant(value).hash(hasher),
             }
+            true
         }
+        r::Expr::Parameter { .. } => true,
         r::Expr::ColumnRef { column, .. } => {
-            2_u8.hash(hasher);
             column.id.hash(hasher);
+            true
+        }
+        r::Expr::ArgumentRef { name, .. } => {
+            name.hash(hasher);
+            true
         }
         r::Expr::GetStructField {
             expr, field_idx, ..
         } => {
-            3_u8.hash(hasher);
             field_idx.hash(hasher);
-            if !hash_grouping_expression(expr, hasher) {
-                return false;
-            }
+            hash_group_key(expr, hasher)
         }
-        r::Expr::GetProtoField {
-            expr,
-            field,
-            get_has_bit,
-            ..
-        } => {
-            4_u8.hash(hasher);
-            field.hash(hasher);
-            get_has_bit.hash(hasher);
-            if !hash_grouping_expression(expr, hasher) {
-                return false;
-            }
+        r::Expr::GetProtoField { expr, field, .. } => {
+            field.name().hash(hasher);
+            hash_group_key(expr, hasher)
         }
         r::Expr::GetJsonField {
             expr, field_name, ..
         } => {
-            5_u8.hash(hasher);
             field_name.hash(hasher);
-            if !hash_grouping_expression(expr, hasher) {
-                return false;
-            }
-        }
-        r::Expr::Cast {
-            expr,
-            return_null_on_error,
-            collation,
-            ..
-        } => {
-            6_u8.hash(hasher);
-            collation.hash(hasher);
-            return_null_on_error.hash(hasher);
-            if !hash_grouping_expression(expr, hasher) {
-                return false;
-            }
-        }
-        r::Expr::FunctionCall {
-            function,
-            args,
-            error_mode,
-            collation_list,
-            ..
-        } => {
-            if function.is_volatile() {
-                return false;
-            }
-            7_u8.hash(hasher);
-            function.hash(hasher);
-            match error_mode {
-                r::ErrorMode::DefaultErrorMode => 0_u8.hash(hasher),
-                r::ErrorMode::SafeErrorMode => 1_u8.hash(hasher),
-            }
-            collation_list.hash(hasher);
-            args.len().hash(hasher);
-            for arg in args {
-                if !hash_grouping_expression(arg, hasher) {
-                    return false;
-                }
-            }
+            hash_group_key(expr, hasher)
         }
         r::Expr::GraphGetElementProperty(property) => {
-            8_u8.hash(hasher);
             property.property.name().hash(hasher);
-            if !hash_grouping_expression(&property.expr, hasher) {
-                return false;
-            }
+            hash_group_key(&property.expr, hasher)
+        }
+        r::Expr::Cast { expr, .. } => hash_group_key(expr, hasher),
+        r::Expr::FunctionCall { function, args, .. } => {
+            function.hash(hasher);
+            !function.is_volatile() && args.iter().all(|arg| hash_group_key(arg, hasher))
         }
         r::Expr::CatalogColumnRef { .. }
-        | r::Expr::ArgumentRef { .. }
         | r::Expr::AggregateFunctionCall(_)
         | r::Expr::ArrayAggregate(_)
         | r::Expr::AnalyticFunctionCall(_)
@@ -235,109 +123,7 @@ fn hash_grouping_expression(expr: &r::Expr, hasher: &mut DefaultHasher) -> bool 
         | r::Expr::Constant { .. }
         | r::Expr::SystemVariable { .. }
         | r::Expr::SubqueryExpr(_)
-        | r::Expr::WithExpr(_) => return false,
-    }
-    true
-}
-
-fn hash_value(value: &r::Value, hasher: &mut DefaultHasher) {
-    match value {
-        r::Value::Int64(value) => {
-            0_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Float64(value) => {
-            1_u8.hash(hasher);
-            if value.is_nan() {
-                u64::MAX.hash(hasher);
-            } else if *value == 0.0 {
-                0_u64.hash(hasher);
-            } else {
-                value.to_bits().hash(hasher);
-            }
-        }
-        r::Value::Decimal(value) => {
-            2_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Bool(value) => {
-            3_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::String(value) => {
-            4_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Bytes(value) => {
-            5_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Null => 6_u8.hash(hasher),
-        r::Value::Array(values) => {
-            7_u8.hash(hasher);
-            values.len().hash(hasher);
-            for value in values {
-                hash_value(value, hasher);
-            }
-        }
-        r::Value::Struct(values) => {
-            8_u8.hash(hasher);
-            values.len().hash(hasher);
-            for value in values {
-                hash_value(value, hasher);
-            }
-        }
-        r::Value::Date(value) => {
-            9_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Timestamp(value) => {
-            10_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Time(value) => {
-            11_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Datetime { days, nanos } => {
-            12_u8.hash(hasher);
-            days.hash(hasher);
-            nanos.hash(hasher);
-        }
-        r::Value::Json(value) => {
-            13_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::Interval {
-            months,
-            days,
-            nanos,
-        } => {
-            14_u8.hash(hasher);
-            months.hash(hasher);
-            days.hash(hasher);
-            nanos.hash(hasher);
-        }
-        r::Value::Geography(value) => {
-            19_u8.hash(hasher);
-            value.clone().to_text().hash(hasher);
-        }
-        r::Value::Range(value) => {
-            18_u8.hash(hasher);
-            value.hash(hasher);
-        }
-        r::Value::DatePart(value) => {
-            15_u8.hash(hasher);
-            (*value as i32).hash(hasher);
-        }
-        r::Value::NormalizeMode(value) => {
-            16_u8.hash(hasher);
-            (*value as i32).hash(hasher);
-        }
-        r::Value::Enum(value) => {
-            17_u8.hash(hasher);
-            value.hash(hasher);
-        }
+        | r::Expr::WithExpr(_) => false,
     }
 }
 
@@ -372,20 +158,35 @@ pub(in crate::analyzer) fn same_field_path(a: &r::Expr, b: &r::Expr) -> bool {
     }
 }
 
-pub(super) fn field_path(expr: &r::Expr) -> Option<(usize, Vec<String>)> {
+/// The column or argument a field path starts from; `None` for another expression.
+pub(super) fn field_path_root(mut expr: &r::Expr) -> Option<&r::Expr> {
+    loop {
+        expr = match field_path_step(expr) {
+            FieldPathStep::Root(_) | FieldPathStep::ArgumentRoot(..) => return Some(expr),
+            FieldPathStep::StructField(base, ..)
+            | FieldPathStep::ProtoField(base, ..)
+            | FieldPathStep::JsonField(base, ..)
+            | FieldPathStep::GraphProperty(base, ..) => base,
+            FieldPathStep::NotAFieldPath => return None,
+        };
+    }
+}
+
+/// The column a field path starts from and the names it reads from there.
+pub(super) fn field_path(expr: &r::Expr) -> Option<(&r::ResolvedColumn, Vec<String>)> {
     match field_path_step(expr) {
-        FieldPathStep::Root(column) => Some((column.id, Vec::new())),
+        FieldPathStep::Root(column) => Some((column, Vec::new())),
         FieldPathStep::StructField(base, field_idx, _) => {
             let Type::Struct(fields) = base.ty() else {
                 return None;
             };
             let name = fields.get(field_idx)?.name.clone()?;
-            let (id, mut names) = field_path(base)?;
+            let (column, mut names) = field_path(base)?;
             names.push(name);
-            Some((id, names))
+            Some((column, names))
         }
         FieldPathStep::ProtoField(base, field, get_has_bit, _) => {
-            let (id, mut names) = field_path(base)?;
+            let (column, mut names) = field_path(base)?;
             let mut name = field
                 .extension_name_path()
                 .map_or_else(|| field.name().to_string(), |path| path.join("."));
@@ -393,13 +194,13 @@ pub(super) fn field_path(expr: &r::Expr) -> Option<(usize, Vec<String>)> {
                 name.insert_str(0, "has_");
             }
             names.push(name);
-            Some((id, names))
+            Some((column, names))
         }
         FieldPathStep::JsonField(base, field_name, _)
         | FieldPathStep::GraphProperty(base, field_name, _) => {
-            let (id, mut names) = field_path(base)?;
+            let (column, mut names) = field_path(base)?;
             names.push(field_name.to_string());
-            Some((id, names))
+            Some((column, names))
         }
         FieldPathStep::ArgumentRoot(..) | FieldPathStep::NotAFieldPath => None,
     }

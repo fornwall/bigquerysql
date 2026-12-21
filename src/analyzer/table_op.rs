@@ -4,10 +4,10 @@ use super::{Analyzer, ExprContext, Scope, functions, join, types};
 use crate::ast;
 use crate::encoding::civil::civil_from_days;
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::hash::FastSet;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable as _};
 use crate::types::Type;
-use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -109,7 +109,7 @@ impl Analyzer<'_> {
             });
         }
 
-        let mut referenced = HashSet::new();
+        let mut referenced = FastSet::default();
         for pivot_expr in &pivot_expr_list {
             collect_column_refs(&pivot_expr.expr, &mut referenced);
         }
@@ -211,8 +211,8 @@ impl Analyzer<'_> {
             .column_list()
             .iter()
             .map(|column| column.id)
-            .collect::<HashSet<_>>();
-        let mut referenced = HashSet::new();
+            .collect::<FastSet<_>>();
+        let mut referenced = FastSet::default();
         let mut positional_types = None::<Vec<Type>>;
         let mut group_width = None::<usize>;
         let mut unpivot_arg_list = Vec::with_capacity(unpivot.in_items.len());
@@ -372,7 +372,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn collect_column_refs(expr: &r::Expr, out: &mut HashSet<usize>) {
+fn collect_column_refs(expr: &r::Expr, out: &mut FastSet<usize>) {
     for node in expr.descendants() {
         match node {
             Node::Expr(r::Expr::ColumnRef { column, .. }) => {

@@ -11,8 +11,8 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{
     BuiltinFunction, FunctionKind, UserDefinedFunction, WindowOrdering, WindowSupport,
 };
+use crate::hash::FastMap;
 use crate::resolved as r;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(super) const ANALYTIC_PRODUCER: &str = "$analytic";
@@ -41,7 +41,7 @@ pub(super) struct AnalyticState<'a> {
 /// and looking it up there borrows it for the whole analysis.
 pub(super) struct WindowClauses<'a> {
     tree: ast::visit::Node<'a>,
-    by_address: Option<HashMap<usize, &'a ast::WindowClause>>,
+    by_address: Option<FastMap<usize, &'a ast::WindowClause>>,
 }
 
 impl<'a> WindowClauses<'a> {

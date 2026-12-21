@@ -267,8 +267,9 @@ impl Analyzer<'_> {
             if referenced.is_empty() {
                 continue;
             }
-            let path = resolved_field_path(&written)
-                .filter(|(column, _)| !self.is_correlated_column(column));
+            let path =
+                field_path(&written).filter(|(column, _)| !self.is_correlated_column(column));
+            let path = path.map(|(column, names)| (column.id, names));
             candidates.push((index, referenced, path));
         }
 
@@ -276,7 +277,7 @@ impl Analyzer<'_> {
             .iter()
             .filter_map(|(index, _, path)| {
                 path.as_ref()
-                    .map(|(column, names)| (*index, column.id, names.clone()))
+                    .map(|(column, names)| (*index, *column, names.clone()))
             })
             .collect();
         stable_sort::sort_by_key(&mut paths, |(index, _, names)| (names.len(), *index));
@@ -564,24 +565,22 @@ impl Analyzer<'_> {
         let Some(agg) = self.aggregation.as_ref() else {
             return Ok(None);
         };
-        if grouping_expression_fingerprint(key).is_some() {
-            return Ok(agg.expression_key(key).cloned());
+        if let Some(column) = agg.expression_key(key) {
+            return Ok(Some(column.clone()));
         }
-        for computed in &agg.group_by_list {
-            match compare_for_group_by(key, &computed.expr) {
-                GroupKeyMatch::Equal => return Ok(Some(computed.column.clone())),
-                GroupKeyMatch::NotEqual => {}
-                GroupKeyMatch::Unknown => {
-                    return Err(Error::invalid_clause_argument(
-                        Some(at),
-                        format!(
-                            "Unable to check whether multiple grouping set expressions are \
-                             equivalent, so the output column list cannot be determined; \
-                             {EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS}"
-                        ),
-                    ));
-                }
-            }
+        if agg
+            .group_by_list
+            .iter()
+            .any(|computed| compare_for_group_by(key, &computed.expr) == GroupKeyMatch::Unknown)
+        {
+            return Err(Error::invalid_clause_argument(
+                Some(at),
+                format!(
+                    "Unable to check whether multiple grouping set expressions are equivalent, \
+                     so the output column list cannot be determined; \
+                     {EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS}"
+                ),
+            ));
         }
         Ok(None)
     }
@@ -651,68 +650,36 @@ fn reject_null_order_without_direction(
     }
 }
 
-pub(super) struct SelectAliases<'a> {
+struct SelectAliases<'a> {
     items: &'a [SelectItem<'a>],
-    by_hash: HashMap<u64, Bucket<usize>>,
+    index: NameIndex,
 }
 
 impl<'a> SelectAliases<'a> {
-    pub(super) fn new(items: &'a [SelectItem<'a>]) -> Self {
-        let mut by_hash = HashMap::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            insert_hash_index(
-                &mut by_hash,
-                case_insensitive_fingerprint(&item.name),
-                index,
-            );
+    fn new(items: &'a [SelectItem<'a>]) -> Self {
+        Self {
+            items,
+            index: NameIndex::new(items),
         }
-        Self { items, by_hash }
     }
 
     fn find(&self, alias: &str, span: Span) -> Result<Option<usize>> {
         if is_internal_alias(alias) {
             return Ok(None);
         }
-        let mut hits = self.hits(alias);
-        match (hits.next(), hits.next()) {
-            (Some(_), Some(_)) => Err(Error::name_ambiguous(
+        let Some(at) = self.index.position(self.items, alias, 0) else {
+            return Ok(None);
+        };
+        if self.index.position(self.items, alias, at + 1).is_some() {
+            return Err(Error::name_ambiguous(
                 Some(span),
                 format!(
                     "Name {alias} in GROUP BY clause is ambiguous; it may refer to multiple \
                      columns in the SELECT-list"
                 ),
-            )),
-            (found, _) => Ok(found),
+            ));
         }
-    }
-
-    pub(super) fn is_ambiguous(&self, alias: &str) -> bool {
-        self.hits(alias).nth(1).is_some()
-    }
-
-    /// The SELECT-list items named `alias`, in list order.
-    fn hits<'s>(&'s self, alias: &'s str) -> impl Iterator<Item = usize> + 's {
-        self.by_hash
-            .get(&case_insensitive_fingerprint(alias))
-            .map_or(&[][..], Bucket::as_slice)
-            .iter()
-            .copied()
-            .filter(move |&index| self.items[index].name.eq_ignore_case(alias))
-    }
-}
-
-fn resolved_field_path(expr: &r::Expr) -> Option<(r::ResolvedColumn, Vec<String>)> {
-    let (_, names) = field_path(expr)?;
-    let mut base = expr;
-    loop {
-        match field_path_step(base) {
-            FieldPathStep::Root(column) => return Some((column.clone(), names)),
-            FieldPathStep::StructField(expr, ..)
-            | FieldPathStep::ProtoField(expr, ..)
-            | FieldPathStep::JsonField(expr, ..)
-            | FieldPathStep::GraphProperty(expr, ..) => base = expr,
-            FieldPathStep::ArgumentRoot(..) | FieldPathStep::NotAFieldPath => return None,
-        }
+        Ok(Some(at))
     }
 }
 
@@ -727,8 +694,8 @@ fn collect_scan_field_paths(scan: &r::Scan, out: &mut Vec<(r::ResolvedColumn, Ve
 }
 
 fn collect_field_paths(expr: &r::Expr, out: &mut Vec<(r::ResolvedColumn, Vec<String>)>) {
-    if let Some(path) = resolved_field_path(expr) {
-        out.push(path);
+    if let Some((column, names)) = field_path(expr) {
+        out.push((column.clone(), names));
         return;
     }
     match expr {

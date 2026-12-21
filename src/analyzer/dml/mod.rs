@@ -7,11 +7,11 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::resolved::visit::Visitable;
 use crate::types::Type;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 mod nested;
@@ -857,7 +857,7 @@ fn reject_on_conflict(clause: &Option<ast::OnConflictClause>) -> Result<()> {
 
 #[derive(Default)]
 struct AccessList {
-    by_column: HashMap<usize, r::ObjectAccess, prune::BuildColumnIdHasher>,
+    by_column: FastMap<usize, r::ObjectAccess>,
 }
 
 impl AccessList {

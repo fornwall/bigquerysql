@@ -11,9 +11,9 @@ use crate::ascii::CaseInsensitiveName;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
+use crate::hash::{FastMap, FastSet};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -199,8 +199,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let context = self.begin_analytic_in_pipe_clause(PIPE_SET_CLAUSE);
         let mut names: Vec<&str> = Vec::with_capacity(items.len());
-        let mut position_of: HashMap<CaseInsensitiveName<'_>, usize> =
-            HashMap::with_capacity(items.len());
+        let mut position_of: FastMap<CaseInsensitiveName<'_>, usize> = FastMap::default();
         let mut computed: Vec<r::ComputedColumn> = Vec::with_capacity(items.len());
         for item in items {
             let name = item.name.name.as_str();
@@ -263,7 +262,7 @@ impl Analyzer<'_> {
             PIPE_DISTINCT_PRODUCER,
             super::DistinctSite::PipeOperator(at),
         )?;
-        let distinct_column_of: HashMap<usize, &r::ResolvedColumn> = scope
+        let distinct_column_of: FastMap<usize, &r::ResolvedColumn> = scope
             .columns
             .iter()
             .zip(&remapped)
@@ -423,7 +422,7 @@ fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>
 
 fn pipe_drop(scope: Scope, list: &ast::PipeDropList, at: Span) -> Result<Scope> {
     let mut names: Vec<&str> = Vec::with_capacity(list.items.len());
-    let mut dropped: HashSet<CaseInsensitiveName<'_>> = HashSet::with_capacity(list.items.len());
+    let mut dropped: FastSet<CaseInsensitiveName<'_>> = FastSet::default();
     for item in &list.items {
         let identifier = pipe_drop_identifier(item)?;
         let name = identifier.name.as_str();
@@ -456,7 +455,7 @@ fn pipe_drop(scope: Scope, list: &ast::PipeDropList, at: Span) -> Result<Scope> 
 }
 
 fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
-    let mut renames: HashMap<CaseInsensitiveName<'_>, &str> = HashMap::with_capacity(items.len());
+    let mut renames: FastMap<CaseInsensitiveName<'_>, &str> = FastMap::default();
     for item in items {
         let old = item.old_name.name.as_str();
         let new = item.new_name.name.as_str();

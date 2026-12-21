@@ -4,14 +4,12 @@ mod range_variables;
 
 use range_variables::RangeVariables;
 
-use super::bucket::Bucket;
+use super::index::{NameIndex, Named};
 use super::prune::ColumnIdSet;
-use crate::ascii::CaseInsensitiveName;
+use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::Type;
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -29,7 +27,7 @@ thread_local! {
         Rc::new(NameList::default()),
         Rc::new(Vec::new()),
     );
-    static EMPTY_BINDINGS: Rc<HashMap<String, NamedColumn>> = Rc::new(HashMap::new());
+    static EMPTY_BINDINGS: Rc<FastMap<String, NamedColumn>> = Rc::new(FastMap::default());
     static EMPTY_EXCLUDED_FIELDS: Shared<Arc<str>> = Rc::new(Vec::new());
 }
 
@@ -41,7 +39,7 @@ pub(super) struct Scope {
     pub(super) select_aliases: SharedNames,
     pub(super) alias_errors: AliasErrors,
     pub(super) correlated: Option<Rc<CorrelationScope>>,
-    pub(super) expression_bindings: Rc<HashMap<String, NamedColumn>>,
+    pub(super) expression_bindings: Rc<FastMap<String, NamedColumn>>,
 }
 
 pub(super) struct CorrelationScope {
@@ -101,6 +99,12 @@ pub(super) struct RangeVariable {
     pub(super) pseudo_columns: SharedNames,
     pub(super) value_table: bool,
     pub(super) pattern_variable: bool,
+}
+
+impl Named for RangeVariable {
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 #[derive(Clone)]
@@ -183,126 +187,51 @@ impl NamedColumn {
     }
 }
 
+impl Named for NamedColumn {
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct NameList {
     entries: Vec<NamedColumn>,
-    by_hash: Option<HashMap<u64, Bucket<NameTarget>>>,
+    index: NameIndex,
     value_tables: Vec<usize>,
-}
-
-pub(super) const NAME_INDEX_THRESHOLD: usize = 64;
-
-#[derive(Clone)]
-struct NameTarget {
-    first: usize,
-    ambiguous: bool,
 }
 
 impl NameList {
     pub(super) fn new(entries: Vec<NamedColumn>) -> Self {
-        let mut list = Self {
-            by_hash: (entries.len() >= NAME_INDEX_THRESHOLD)
-                .then(|| HashMap::with_capacity(entries.len())),
+        Self {
+            index: NameIndex::new(&entries),
             value_tables: entries
                 .iter()
                 .enumerate()
                 .filter_map(|(index, entry)| entry.is_value_table_column.then_some(index))
                 .collect(),
             entries,
-        };
-        if list.by_hash.is_some() {
-            for index in 0..list.entries.len() {
-                list.insert_index(index);
-            }
         }
-        list
     }
 
     pub(super) fn lookup(&self, name: &str) -> Lookup<'_> {
         if is_internal_alias(name) {
             return Lookup::NotFound;
         }
-        let Some(index) = &self.by_hash else {
-            let mut hits = self
-                .entries
-                .iter()
-                .filter(|entry| entry.name.eq_ignore_case(name));
-            return match (hits.next(), hits.next()) {
-                (Some(_), Some(_)) => Lookup::Ambiguous,
-                (Some(entry), None) => entry.as_lookup(),
-                _ => Lookup::NotFound,
-            };
-        };
-        let Some(bucket) = index.get(&case_insensitive_fingerprint(name)) else {
+        let Some(at) = self.index.position(&self.entries, name, 0) else {
             return Lookup::NotFound;
         };
-        let target = bucket
-            .as_slice()
-            .iter()
-            .find(|target| self.entries[target.first].name.eq_ignore_case(name));
-        match target {
-            Some(NameTarget {
-                ambiguous: true, ..
-            }) => Lookup::Ambiguous,
-            Some(target) => self.entries[target.first].as_lookup(),
-            None => Lookup::NotFound,
-        }
-    }
-
-    fn insert_index(&mut self, at: usize) {
-        if is_internal_alias(&self.entries[at].name) {
-            return;
-        }
-        let hash = case_insensitive_fingerprint(&self.entries[at].name);
-        let same_name = |target: &NameTarget| {
-            self.entries[target.first]
-                .name
-                .eq_ignore_case(&self.entries[at].name)
-        };
-        match self
-            .by_hash
-            .as_mut()
-            .expect("insert_index is called only with an active index")
-            .entry(hash)
-        {
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert(Bucket::One(NameTarget {
-                    first: at,
-                    ambiguous: false,
-                }));
-            }
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                let bucket = entry.get_mut();
-                if let Some(target) = bucket
-                    .as_mut_slice()
-                    .iter_mut()
-                    .find(|target| same_name(target))
-                {
-                    target.ambiguous = true;
-                } else {
-                    bucket.push(NameTarget {
-                        first: at,
-                        ambiguous: false,
-                    });
-                }
-            }
+        match self.index.position(&self.entries, name, at + 1) {
+            Some(_) => Lookup::Ambiguous,
+            None => self.entries[at].as_lookup(),
         }
     }
 
     pub(super) fn push(&mut self, entry: NamedColumn) {
-        let at = self.entries.len();
+        if entry.is_value_table_column {
+            self.value_tables.push(self.entries.len());
+        }
         self.entries.push(entry);
-        if self.entries[at].is_value_table_column {
-            self.value_tables.push(at);
-        }
-        if self.by_hash.is_some() {
-            self.insert_index(at);
-        } else if self.entries.len() == NAME_INDEX_THRESHOLD {
-            self.by_hash = Some(HashMap::with_capacity(NAME_INDEX_THRESHOLD));
-            for index in 0..self.entries.len() {
-                self.insert_index(index);
-            }
-        }
+        self.index.add_last(&self.entries);
     }
 
     pub(super) fn into_entries(self) -> Vec<NamedColumn> {
@@ -374,12 +303,6 @@ pub(super) fn lookup_with_pseudo<'a>(
             unreachable!("a namelist index contains only columns")
         }
     }
-}
-
-pub(super) fn case_insensitive_fingerprint(name: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    CaseInsensitiveName(name).hash(&mut hasher);
-    hasher.finish()
 }
 
 pub(super) fn star_column_count(columns: &NameList, name: &str) -> usize {
@@ -687,6 +610,7 @@ impl Scope {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::index::INDEXED_LENGTH;
 
     #[test]
     fn expression_bindings_reuse_wide_scope_metadata_and_extend_one_overlay() {
@@ -849,12 +773,7 @@ mod tests {
 
     #[test]
     fn namelist_construction_reuses_the_owned_column_buffer() {
-        for count in [
-            1,
-            NAME_INDEX_THRESHOLD - 1,
-            NAME_INDEX_THRESHOLD,
-            NAME_INDEX_THRESHOLD + 1,
-        ] {
+        for count in [1, INDEXED_LENGTH - 1, INDEXED_LENGTH, INDEXED_LENGTH + 1] {
             let mut entries = Vec::with_capacity(count + 8);
             entries.extend((0..count).map(|index| named(index, format!("c{index}"))));
             let pointer = entries.as_ptr();
@@ -910,10 +829,10 @@ mod tests {
 
     #[test]
     fn a_wide_namelist_indexes_unique_ambiguous_and_missing_names() {
-        let mut entries = (0..NAME_INDEX_THRESHOLD)
+        let mut entries = (0..INDEXED_LENGTH)
             .map(|index| named(index, format!("c{index}")))
             .collect::<Vec<_>>();
-        entries.push(named(NAME_INDEX_THRESHOLD, "C63"));
+        entries.push(named(INDEXED_LENGTH, "C63"));
         let names = NameList::new(entries);
 
         assert!(matches!(names.lookup("C0"), Lookup::ExplicitColumn(column) if column.id == 0));
@@ -922,18 +841,6 @@ mod tests {
         assert_eq!(star_column_count(&names, "C0"), 1);
         assert_eq!(star_column_count(&names, "c63"), 2);
         assert_eq!(star_column_count(&names, "missing"), 0);
-    }
-
-    #[test]
-    fn the_case_insensitive_fingerprint_folds_only_ascii_letters() {
-        assert_eq!(
-            case_insensitive_fingerprint("ÅA"),
-            case_insensitive_fingerprint("Åa")
-        );
-        assert_ne!(
-            case_insensitive_fingerprint("Åa"),
-            case_insensitive_fingerprint("åa")
-        );
     }
 
     #[test]

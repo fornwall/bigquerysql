@@ -5,8 +5,8 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{AnalysisKind, Error, Result};
+use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
-use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
 pub(super) struct SubqueryName {
@@ -72,13 +72,13 @@ pub(super) struct WithClauses {
 #[derive(Default)]
 pub(super) struct NamedSubqueries {
     entries: Vec<NamedSubquery>,
-    single_indices: HashMap<String, usize>,
-    path_indices: HashMap<Vec<String>, usize>,
+    single_indices: FastMap<String, usize>,
+    path_indices: FastMap<Vec<String>, usize>,
     shadowed_indices: Vec<Option<usize>>,
 }
 
 fn unshadow<K: std::hash::Hash + Eq>(
-    indices: &mut HashMap<K, usize>,
+    indices: &mut FastMap<K, usize>,
     key: &K,
     index: usize,
     shadowed: Option<usize>,
@@ -148,7 +148,7 @@ impl NamedSubqueries {
 }
 
 #[derive(Default)]
-struct UniqueWithAliases(HashSet<String>);
+struct UniqueWithAliases(FastSet<String>);
 
 impl UniqueWithAliases {
     fn claim(&mut self, alias: &str) -> String {
@@ -316,8 +316,7 @@ impl Analyzer<'_> {
                 "Recursive reference is not allowed in non-recursive UNION term",
             ));
         }
-        let mut positions: HashMap<usize, (Option<usize>, Option<usize>)> =
-            HashMap::with_capacity(subquery.column_list.len());
+        let mut positions: FastMap<usize, (Option<usize>, Option<usize>)> = FastMap::default();
         for (index, old) in subquery.column_list.iter().enumerate() {
             positions.entry(old.id).or_default().1 = Some(index);
         }
@@ -398,7 +397,7 @@ struct SortedEntry {
 }
 
 fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&ast::AliasedQuery>> {
-    let mut aliases = HashSet::with_capacity(with.entries.len());
+    let mut aliases = FastSet::default();
     let mut queries = Vec::with_capacity(with.entries.len());
     let mut group_rows = None;
     for (index, entry) in with.entries.iter().enumerate() {

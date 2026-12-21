@@ -2,7 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 mod by_name;
 mod recursive;
 
-use crate::analyzer::scope::NAME_INDEX_THRESHOLD;
+use crate::analyzer::index::INDEXED_LENGTH;
 use crate::analyzer::types::{
     add_cast_or_convert_literal, is_untyped_null, lit, set_operation_column_supertype,
 };
@@ -10,10 +10,10 @@ use crate::analyzer::{Analyzer, NamedColumn, Scope, functions, project_scan};
 use crate::ascii::CaseInsensitiveName;
 use crate::ast;
 use crate::error::{Error, Result, Span};
+use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 pub(super) struct WrittenSetOperation<'a> {
     metadata: &'a [ast::SetOperationMetadata],
@@ -435,7 +435,7 @@ impl Branch {
 
 pub(super) enum ProducingExprs<'a> {
     Scanned(&'a [r::ComputedColumn]),
-    Indexed(HashMap<usize, &'a r::Expr>),
+    Indexed(FastMap<usize, &'a r::Expr>),
 }
 
 impl<'a> ProducingExprs<'a> {
@@ -444,7 +444,7 @@ impl<'a> ProducingExprs<'a> {
             r::Scan::Project(project) => project.exprs.as_slice(),
             _ => &[],
         };
-        if exprs.len() < NAME_INDEX_THRESHOLD {
+        if exprs.len() < INDEXED_LENGTH {
             return Self::Scanned(exprs);
         }
         Self::Indexed(
@@ -484,7 +484,7 @@ struct Matched {
 
 struct BranchNames<'a> {
     columns: &'a [NamedColumn],
-    first_by_name: HashMap<CaseInsensitiveName<'a>, usize>,
+    first_by_name: FastMap<CaseInsensitiveName<'a>, usize>,
 }
 
 impl<'a> BranchNames<'a> {
@@ -496,9 +496,9 @@ impl<'a> BranchNames<'a> {
     }
 
     fn positions_of(
-        names: impl ExactSizeIterator<Item = &'a str>,
-    ) -> HashMap<CaseInsensitiveName<'a>, usize> {
-        let mut first_by_name = HashMap::with_capacity(names.len());
+        names: impl Iterator<Item = &'a str>,
+    ) -> FastMap<CaseInsensitiveName<'a>, usize> {
+        let mut first_by_name = FastMap::default();
         for (index, name) in names.enumerate() {
             first_by_name
                 .entry(CaseInsensitiveName(name))

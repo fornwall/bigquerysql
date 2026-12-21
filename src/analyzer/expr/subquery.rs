@@ -5,10 +5,11 @@ use crate::analyzer::types::{self, add_cast_or_convert_literal};
 use crate::analyzer::{Analyzer, ExprContext, NamedColumn, Scope, functions, project_scan};
 use crate::ast;
 use crate::error::{Error, Result};
+use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -26,7 +27,7 @@ const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 pub(in crate::analyzer) struct SelectSubqueries {
     recording: bool,
     replaying: bool,
-    queries: HashMap<usize, ResolvedSubquery>,
+    queries: FastMap<usize, ResolvedSubquery>,
 }
 
 struct ResolvedSubquery {
@@ -273,11 +274,11 @@ impl Analyzer<'_> {
     fn enter_subquery_scope(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {
         let entered_from = Rc::new(CorrelationScope::new(scope.clone()));
         let outer_correlation = self.correlation.replace(Rc::clone(&entered_from));
-        self.enclosing_queries.push(EnclosingQuery::new(
-            entered_from,
-            self.aggregation.take(),
-            self.expr_context.post_group_by,
-        ));
+        self.enclosing_queries.push(EnclosingQuery {
+            scope: entered_from,
+            aggregation: self.aggregation.take(),
+            post_group_by: self.expr_context.post_group_by,
+        });
         outer_correlation
     }
 
@@ -309,22 +310,19 @@ impl Analyzer<'_> {
         }
         self.enclosing_queries
             .iter()
-            .any(|level| level.post_grouping_output_holds(column))
+            .filter_map(EnclosingQuery::grouping)
+            .any(|aggregation| aggregation.produces(column.id))
     }
 
     pub(in crate::analyzer) fn enclosing_grouping_rewrite_of(
         &self,
         column: &r::ResolvedColumn,
     ) -> Option<&Aggregation> {
-        let level = self
-            .enclosing_queries
+        self.enclosing_queries
             .iter()
             .rev()
-            .find(|level| level.scope.holds(column))?;
-        level
-            .post_group_by
-            .then_some(level.aggregation.as_ref())
-            .flatten()
+            .find(|level| level.scope.holds(column))?
+            .grouping()
     }
 
     fn prune_subquery_to_namelist(&mut self, scan: &mut r::Scan, namelist: &[NamedColumn]) {
@@ -388,7 +386,7 @@ impl Analyzer<'_> {
 
 pub(in crate::analyzer) fn free_columns(scan: &r::Scan) -> Vec<&r::ResolvedColumn> {
     let mut referenced: BTreeMap<usize, &r::ResolvedColumn> = BTreeMap::new();
-    let mut produced: HashSet<usize> = HashSet::new();
+    let mut produced = crate::analyzer::ColumnIdSet::default();
     let mut columns = Vec::new();
     for node in scan.descendants() {
         match node {

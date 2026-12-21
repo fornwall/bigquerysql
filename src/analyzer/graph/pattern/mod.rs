@@ -1,10 +1,10 @@
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
-use std::collections::HashMap;
 
 use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::hash::FastMap;
 use crate::resolved as r;
 
 use super::super::{Analyzer, NamedColumn};
@@ -349,7 +349,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn validate_graph_pattern(&self, pattern: &ast::GraphPattern) -> Result<()> {
-        let mut variables_with_cost: HashMap<String, bool> = HashMap::new();
+        let mut variables_with_cost: FastMap<String, bool> = FastMap::default();
         for path in &pattern.paths {
             if path.parenthesized && path.search_prefix.is_some() {
                 return invalid(
@@ -383,7 +383,7 @@ impl Analyzer<'_> {
     fn validate_path_internal(
         &self,
         path: &ast::GraphPathPattern,
-        variables_with_cost: &mut HashMap<String, bool>,
+        variables_with_cost: &mut FastMap<String, bool>,
         in_cheapest: bool,
         depth: usize,
     ) -> Result<PathInfo> {
@@ -522,7 +522,7 @@ fn reject_redeclared_group_variable(
 
 fn validate_edge_cost_declaration(
     edge: &ast::GraphEdgePattern,
-    variables_with_cost: &mut HashMap<String, bool>,
+    variables_with_cost: &mut FastMap<String, bool>,
     info: &mut PathInfo,
 ) -> Result<()> {
     let Some(filler) = &edge.filler else {

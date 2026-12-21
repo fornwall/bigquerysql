@@ -7,10 +7,10 @@ use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias};
 use crate::ascii::CaseInsensitiveName;
 use crate::ast;
 use crate::error::{Error, Result};
+use crate::hash::FastSet;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 use std::borrow::Cow;
-use std::collections::HashSet;
 
 impl Analyzer<'_> {
     pub(super) fn match_by_name(
@@ -338,7 +338,7 @@ pub(super) fn final_column_names_from_branches(
         }
         P::Full => {
             let mut names: Vec<std::sync::Arc<str>> = Vec::new();
-            let mut seen: HashSet<CaseInsensitiveName<'_>> = HashSet::new();
+            let mut seen: FastSet<CaseInsensitiveName<'_>> = FastSet::default();
             for branch in branches {
                 for nc in branch.columns {
                     if seen.insert(CaseInsensitiveName(&nc.name)) {
@@ -385,7 +385,7 @@ fn final_column_names_from_list(
     let by_or_on = if has_by_name(first) { "ON" } else { "BY" };
 
     let mut names: Vec<(std::sync::Arc<str>, crate::Span)> = Vec::with_capacity(list.columns.len());
-    let mut listed: HashSet<CaseInsensitiveName<'_>> = HashSet::with_capacity(list.columns.len());
+    let mut listed: FastSet<CaseInsensitiveName<'_>> = FastSet::default();
     for element in &list.columns {
         let ast::IdentifierOrUnpack::Identifier(identifier) = element else {
             return Err(Error::unsupported(

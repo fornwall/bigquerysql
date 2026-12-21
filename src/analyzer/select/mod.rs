@@ -3,6 +3,7 @@ pub(super) mod select_as;
 pub(super) mod star;
 
 use super::expr::name::implicit_field_name;
+use super::index::Named;
 use super::privacy::{PrivacyOptions, reject_privacy_query_without_grouping};
 use super::{
     AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn,
@@ -13,11 +14,11 @@ use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, FunctionKind};
+use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::Type;
 use star::reject_star_without_columns;
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -217,6 +218,12 @@ pub(super) enum SelectItemKind<'a> {
         name_is_written: bool,
         dot_star_source: Option<Rc<DeferredDotStar<'a>>>,
     },
+}
+
+impl Named for SelectItem<'_> {
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 impl<'a> SelectItem<'a> {
@@ -1366,7 +1373,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
         let mut group_by_list: Vec<r::ComputedColumn> = Vec::new();
         let mut remapped = Vec::with_capacity(names.len());
-        let mut by_input: HashMap<usize, r::ResolvedColumn> = HashMap::with_capacity(names.len());
+        let mut by_input: FastMap<usize, r::ResolvedColumn> = FastMap::default();
 
         for (index, named) in names.iter().enumerate() {
             if let Some(description) = types::ungroupable_description(&named.column.ty) {

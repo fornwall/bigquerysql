@@ -90,7 +90,7 @@ impl Analyzer<'_> {
                 .aggregation
                 .as_ref()
                 .expect("the second pass only runs with an aggregation context");
-            return match agg.grouped_as(column.id) {
+            return match agg.grouped.get(&column.id) {
                 Some(post) => Ok(r::Expr::local_column_ref(post.clone())),
                 None => reject(&column.name),
             };
@@ -153,7 +153,7 @@ impl Analyzer<'_> {
             Vec::new(),
         );
         for (source, named) in sources.into_iter().zip(columns.iter()) {
-            distinct.record_grouped_path_once(&source, named.column.clone());
+            distinct.record_grouped_path(&source, named.column.clone());
             distinct.push_group_key(named.column.clone(), source, None);
         }
         let saved = self.aggregation.replace(distinct);
@@ -174,47 +174,32 @@ impl Analyzer<'_> {
         &mut self,
         items: &mut [SelectItem<'_>],
     ) {
-        for (index, item) in items.iter_mut().enumerate() {
+        for item in items {
             if self.aggregation.is_none() {
                 return;
             }
             if self.select_item_findings(item).any() || is_internal_alias(&item.name) {
                 continue;
             }
-            let existing = match &item.resolved {
-                r::Expr::ColumnRef { column, .. } => Some(column.clone()),
-                _ => None,
-            };
-            let column = match existing {
-                Some(column) => column,
-                None => {
-                    let name = Arc::clone(&item.name);
-                    let column =
-                        self.new_column_for_expr(PRE_GROUP_BY_PRODUCER, name, &item.resolved);
-                    let expr = std::mem::replace(
-                        &mut item.resolved,
-                        r::Expr::local_column_ref(column.clone()),
-                    );
-                    self.recorded_column_access.insert(column.id);
-                    let agg = self
-                        .aggregation
-                        .as_mut()
-                        .expect("checked at the top of the loop");
-                    if let Some((base, names)) = field_path(&expr) {
-                        agg.select_list_paths.push((base, names, column.clone()));
-                    }
-                    agg.pre_aggregate_list.push(r::ComputedColumn {
-                        column: column.clone(),
-                        expr,
-                    });
-                    column
-                }
-            };
+            if matches!(item.resolved, r::Expr::ColumnRef { .. }) {
+                continue;
+            }
+            let name = Arc::clone(&item.name);
+            let column = self.new_column_for_expr(PRE_GROUP_BY_PRODUCER, name, &item.resolved);
+            let expr = std::mem::replace(
+                &mut item.resolved,
+                r::Expr::local_column_ref(column.clone()),
+            );
+            self.recorded_column_access.insert(column.id);
             let agg = self
                 .aggregation
                 .as_mut()
                 .expect("checked at the top of the loop");
-            agg.pre_group_by_columns.push((index, column));
+            if let Some((base, names)) = field_path(&expr) {
+                agg.select_list_paths.push((base.id, names, column.clone()));
+            }
+            agg.pre_aggregate_list
+                .push(r::ComputedColumn { column, expr });
         }
     }
 
@@ -231,33 +216,25 @@ impl Analyzer<'_> {
         };
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
         let mut alias_errors = Vec::new();
-        let select_aliases = SelectAliases::new(items);
-        for (index, (item, output)) in items.iter().zip(outputs).enumerate() {
+        let index = NameIndex::new(items);
+        for (at, (item, output)) in items.iter().zip(outputs).enumerate() {
             let name = &item.name;
-            let duplicated = select_aliases.is_ambiguous(name);
-            let column = agg
-                .pre_group_by_column(index)
-                .cloned()
-                .or_else(|| match &item.resolved {
-                    r::Expr::ColumnRef { column, .. } => Some(column.clone()),
-                    _ => None,
-                });
-            if let Some(column) = column {
-                aliases.push(NamedColumn::explicit(Arc::clone(name), column));
+            if let r::Expr::ColumnRef { column, .. } = &item.resolved {
+                aliases.push(NamedColumn::explicit(Arc::clone(name), column.clone()));
             }
-            let rejection = if duplicated {
-                None
-            } else if output.findings.has_aggregation
+            let message = if output.findings.has_aggregation
                 || self.select_item_findings(item).has_aggregation
             {
-                Some("Aggregations of aggregations are not allowed")
+                "Aggregations of aggregations are not allowed"
             } else if output.findings.has_analytic {
-                Some("Analytic functions cannot be arguments to aggregate functions")
+                "Analytic functions cannot be arguments to aggregate functions"
             } else {
-                None
+                continue;
             };
-            if let Some(rejection) = rejection {
-                alias_errors.push((name.to_string(), rejection.into()));
+            let is_ambiguous = index.position(items, name, 0) != Some(at)
+                || index.position(items, name, at + 1).is_some();
+            if !is_ambiguous {
+                alias_errors.push((name.to_string(), message.into()));
             }
         }
         let scope = agg.pre_scope.with_aggregate_aliases(aliases, alias_errors);
@@ -355,7 +332,7 @@ impl Analyzer<'_> {
         if agg.produces(column.id) {
             return Ok((column.clone(), 0));
         }
-        if let Some(post) = agg.grouped_as(column.id) {
+        if let Some(post) = agg.grouped.get(&column.id) {
             return Ok((post.clone(), 0));
         }
         match agg.grouped_path_prefix(column.id, rest) {

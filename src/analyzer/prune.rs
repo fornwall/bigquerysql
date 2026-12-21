@@ -1,29 +1,8 @@
+use crate::hash::FastSet;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
-use std::hash::{BuildHasherDefault, Hasher};
 
-pub(crate) type ColumnIdSet = std::collections::HashSet<usize, BuildColumnIdHasher>;
-
-pub(crate) type BuildColumnIdHasher = BuildHasherDefault<ColumnIdHasher>;
-
-#[derive(Default)]
-pub(crate) struct ColumnIdHasher(u64);
-
-impl Hasher for ColumnIdHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write_usize(&mut self, n: usize) {
-        self.0 = (n as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x517c_c1b7_2722_0a95);
-        }
-    }
-}
+pub(crate) type ColumnIdSet = FastSet<usize>;
 
 pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: ColumnIdSet) {
     referenced_column_ids(root.as_node(), &mut referenced);

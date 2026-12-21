@@ -1,5 +1,5 @@
+use crate::hash::{FastSet, words};
 use std::cmp::Ordering;
-use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 const INLINE: usize = 64;
@@ -88,12 +88,9 @@ impl CaseInsensitiveName<'_> {
 
 impl Hash for CaseInsensitiveName<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let mut folded = [0; INLINE];
-        for chunk in self.0.as_bytes().chunks(INLINE) {
-            folded[..chunk.len()].copy_from_slice(chunk);
-            folded[..chunk.len()].make_ascii_lowercase();
-            state.write(&folded[..chunk.len()]);
-        }
+        // Setting every byte's case bit folds letters, and merges a few other bytes that
+        // comparing the names tells apart.
+        words(self.0.as_bytes()).for_each(|word| state.write_u64(word | 0x2020_2020_2020_2020));
     }
 }
 
@@ -118,7 +115,7 @@ impl PartialOrd for CaseInsensitiveName<'_> {
 }
 
 #[derive(Default)]
-pub(crate) struct NameSet<'a>(HashSet<CaseInsensitiveName<'a>>);
+pub(crate) struct NameSet<'a>(FastSet<CaseInsensitiveName<'a>>);
 
 impl<'a> NameSet<'a> {
     pub(crate) fn insert(&mut self, name: &'a str) -> bool {
@@ -261,10 +258,10 @@ mod tests {
     }
 
     #[test]
-    fn a_case_insensitive_name_hashes_in_bounded_chunks() {
+    fn a_case_insensitive_name_hashes_in_words() {
         let mut counter = WriteCounter::default();
-        CaseInsensitiveName(&"A".repeat(4096)).hash(&mut counter);
-        assert_eq!((counter.writes, counter.bytes), (4096 / INLINE, 4096));
+        CaseInsensitiveName(&"A".repeat(4097)).hash(&mut counter);
+        assert_eq!((counter.writes, counter.bytes), (513, 4104));
     }
 
     #[test]

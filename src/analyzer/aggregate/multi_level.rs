@@ -138,7 +138,7 @@ impl Analyzer<'_> {
             match_recognize_depth,
         };
         for expr in inherited {
-            if field_path_fingerprint(&expr).is_some() && !reads_correlated_column(&expr) {
+            if field_path_root(&expr).is_some() && !reads_correlated_column(&expr) {
                 self.add_aggregate_group_key(expr);
             } else {
                 self.new_column_for_expr("$group_by_list", "$groupbymod", &expr);
@@ -319,12 +319,12 @@ impl Analyzer<'_> {
             .aggregation
             .as_ref()
             .filter(|agg| self.expr_context.post_group_by && agg.is_multi_level);
-        let enclosing = self.enclosing_queries.iter().rev().filter_map(|level| {
-            level
-                .aggregation
-                .as_ref()
-                .filter(|agg| level.post_group_by && agg.is_multi_level)
-        });
+        let enclosing = self
+            .enclosing_queries
+            .iter()
+            .rev()
+            .filter_map(EnclosingQuery::grouping)
+            .filter(|agg| agg.is_multi_level);
         local.into_iter().chain(enclosing)
     }
 
@@ -333,36 +333,31 @@ impl Analyzer<'_> {
         mut expr: r::Expr,
         path: &ast::PathExpression,
     ) -> Result<r::Expr> {
-        if self.multi_level_argument_grouping().is_none() {
+        if self.multi_level_argument_grouping().is_none()
+            || !matches!(
+                field_path_root(&expr),
+                Some(r::Expr::ArgumentRef {
+                    argument_kind: r::ArgumentKind::Aggregate,
+                    ..
+                })
+            )
+        {
             return Ok(expr);
         }
-        let mut root = &expr;
-        loop {
-            match field_path_step(root) {
-                FieldPathStep::ArgumentRoot(_, _, r::ArgumentKind::Aggregate) => break,
-                FieldPathStep::StructField(base, ..)
-                | FieldPathStep::ProtoField(base, ..)
-                | FieldPathStep::JsonField(base, ..)
-                | FieldPathStep::GraphProperty(base, ..) => root = base,
-                FieldPathStep::Root(_)
-                | FieldPathStep::ArgumentRoot(..)
-                | FieldPathStep::NotAFieldPath => return Ok(expr),
-            }
-        }
-        let mut cursor = &mut expr;
+        let mut prefix = &mut expr;
         loop {
             if let Some(column) = self
                 .multi_level_groupings()
-                .find_map(|agg| agg.field_path_key(cursor))
+                .find_map(|agg| agg.field_path_key(prefix))
             {
-                *cursor = self.column_ref(column);
-                break;
+                *prefix = self.column_ref(column);
+                return Ok(expr);
             }
-            match cursor {
-                r::Expr::ArgumentRef {
-                    argument_kind: r::ArgumentKind::Aggregate,
-                    ..
-                } => {
+            prefix = match prefix {
+                r::Expr::GetStructField { expr, .. }
+                | r::Expr::GetProtoField { expr, .. }
+                | r::Expr::GetJsonField { expr, .. } => expr,
+                _ => {
                     return Err(Error::not_grouped_or_aggregated(
                         Some(path.span),
                         format!(
@@ -372,13 +367,8 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                r::Expr::GetStructField { expr, .. }
-                | r::Expr::GetProtoField { expr, .. }
-                | r::Expr::GetJsonField { expr, .. } => cursor = expr,
-                _ => break,
-            }
+            };
         }
-        Ok(expr)
     }
 
     pub(super) fn reject_multi_level_aggregation(&self, before: usize, span: Span) -> Result<()> {

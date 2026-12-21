@@ -1,3 +1,4 @@
+use crate::analyzer::index::INDEXED_LENGTH;
 use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectForm, SelectItem, SelectItemKind,
     is_internal_alias, scope,
@@ -6,18 +7,18 @@ use crate::ascii::CaseInsensitiveName;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
+use crate::hash::{FastMap, FastSet};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Default)]
 pub(in crate::analyzer) struct StarReplacements<'a> {
-    pub(in crate::analyzer) excluded: HashSet<CaseInsensitiveName<'a>>,
+    pub(in crate::analyzer) excluded: FastSet<CaseInsensitiveName<'a>>,
     pub(in crate::analyzer) replaced:
-        HashMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
+        FastMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
 }
 
 impl<'a> StarReplacements<'a> {
@@ -77,7 +78,7 @@ impl<'a> StarReplacements<'a> {
 pub(in crate::analyzer) enum StarDomain<'a> {
     Columns(&'a NameList),
     Fields(&'a [crate::types::StructField]),
-    Indexed(HashMap<CaseInsensitiveName<'a>, usize>),
+    Indexed(FastMap<CaseInsensitiveName<'a>, usize>),
 }
 
 impl<'a> StarDomain<'a> {
@@ -93,10 +94,10 @@ impl<'a> StarDomain<'a> {
                 _ => 1,
             })
             .sum();
-        if !expands_fields || width < scope::NAME_INDEX_THRESHOLD {
+        if !expands_fields || width < INDEXED_LENGTH {
             return Self::Columns(columns);
         }
-        let mut names = HashMap::with_capacity(width);
+        let mut names = FastMap::with_capacity_and_hasher(width, Default::default());
         for column in columns.iter() {
             if column.is_value_table_column
                 && let Type::Struct(fields) = &column.column.ty
@@ -121,10 +122,10 @@ impl<'a> StarDomain<'a> {
     }
 
     pub(in crate::analyzer) fn fields(fields: &'a [crate::types::StructField]) -> Self {
-        if fields.len() < scope::NAME_INDEX_THRESHOLD {
+        if fields.len() < INDEXED_LENGTH {
             return Self::Fields(fields);
         }
-        let mut names = HashMap::with_capacity(fields.len());
+        let mut names = FastMap::default();
         for name in fields.iter().filter_map(|field| field.name.as_deref()) {
             count_name(&mut names, name);
         }
@@ -150,7 +151,7 @@ impl<'a> StarDomain<'a> {
     }
 }
 
-fn count_name<'a>(names: &mut HashMap<CaseInsensitiveName<'a>, usize>, name: &'a str) {
+fn count_name<'a>(names: &mut FastMap<CaseInsensitiveName<'a>, usize>, name: &'a str) {
     *names.entry(CaseInsensitiveName(name)).or_default() += 1;
 }
 
@@ -238,15 +239,7 @@ impl Analyzer<'_> {
         domain: StarDomain<'_>,
         form: SelectForm,
     ) -> Result<StarReplacements<'a>> {
-        let mut replacements = StarReplacements {
-            excluded: HashSet::with_capacity(
-                modifiers
-                    .except
-                    .as_ref()
-                    .map_or(0, |except| except.columns.len()),
-            ),
-            replaced: HashMap::with_capacity(modifiers.replace_items.len()),
-        };
+        let mut replacements = StarReplacements::default();
         if let Some(except) = &modifiers.except {
             if let Some(unpack) = except.columns.iter().find_map(|column| match column {
                 ast::IdentifierOrUnpack::Identifier(_) => None,

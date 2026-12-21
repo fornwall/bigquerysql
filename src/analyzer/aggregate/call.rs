@@ -668,7 +668,8 @@ impl Analyzer<'_> {
             .as_mut()
             .expect("checked above, and nothing since could have cleared it");
         agg.has_aggregation = true;
-        agg.resolved_calls.push((span, column.clone()));
+        agg.resolved_calls.insert(span, column.clone());
+        agg.aggregate_ids.insert(column.id);
         agg.aggregate_list.push(r::ComputedColumn {
             column: column.clone(),
             expr: call,
@@ -685,7 +686,7 @@ impl Analyzer<'_> {
             return Ok(None);
         }
         let pending = self.aggregation.as_ref().and_then(|agg| {
-            let column = agg.resolved_call_at(span)?.clone();
+            let column = agg.resolved_calls.get(&span)?.clone();
             agg.has_group_by.then_some(column)
         });
         let Some(pending) = pending else {
@@ -702,6 +703,7 @@ impl Analyzer<'_> {
                 .position(|cc| cc.column.id == pending.id)
                 .expect("a provisional GROUPING call is in aggregate_list");
             let computed = agg.aggregate_list.remove(at);
+            agg.aggregate_ids.remove(&pending.id);
             let r::Expr::AggregateFunctionCall(aggregate) = computed.expr else {
                 unreachable!("GROUPING initially resolves as an aggregate call");
             };
@@ -746,11 +748,8 @@ impl Analyzer<'_> {
             group_by_column,
             output_column: output_column.clone(),
         });
-        if let Some((_, column)) = agg.resolved_calls.iter_mut().find(|(at, _)| *at == span) {
-            *column = output_column.clone();
-        } else {
-            agg.resolved_calls.push((span, output_column.clone()));
-        }
+        agg.aggregate_ids.insert(output_column.id);
+        agg.resolved_calls.insert(span, output_column.clone());
         Ok(r::Expr::local_column_ref(output_column))
     }
 

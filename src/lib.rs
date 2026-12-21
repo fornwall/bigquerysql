@@ -50,6 +50,7 @@ pub mod dialect;
 pub mod encoding;
 mod error;
 mod function;
+mod hash;
 mod labelled_enum;
 mod lexer;
 mod options;

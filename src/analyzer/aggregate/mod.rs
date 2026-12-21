@@ -1,7 +1,7 @@
 use super::expr::name::implicit_field_name;
+use super::index::{HashIndex, NameIndex};
 use super::prune::ColumnIdSet;
 use super::scope::CorrelationScope;
-use super::scope::case_insensitive_fingerprint;
 use super::types;
 use super::{
     AnalyticContext, Analyzer, ExprContext, Findings, LimitOperandClause, Scope, SelectItem,
@@ -13,10 +13,9 @@ use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
+use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::Type;
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -28,19 +27,14 @@ mod modifiers;
 mod multi_level;
 mod post_grouping;
 
-use super::bucket::Bucket;
 pub use call::is_unregistered_differential_privacy_function;
 pub(super) use call::{
     counted_aggregate, differential_privacy_function, differential_privacy_variant,
 };
-use group_by::SelectAliases;
 pub(crate) use group_by::reject_struct_group_by_key;
 pub(super) use group_key::same_expression_for_group_by;
 pub(super) use group_key::same_field_path;
-use group_key::{
-    FieldPathStep, field_path, field_path_fingerprint, field_path_step,
-    grouping_expression_fingerprint, insert_hash_index,
-};
+use group_key::{field_path, field_path_root, group_key_hash};
 pub(super) use horizontal::HorizontalAggregateInput;
 use modifiers::{
     ModifiedAggregate, builtin_modifier_in_arguments, user_defined_modifier_in_arguments,
@@ -97,32 +91,12 @@ pub(super) struct EnclosingQuery {
     pub(super) scope: Rc<CorrelationScope>,
     pub(super) aggregation: Option<Aggregation>,
     pub(super) post_group_by: bool,
-    post_grouping_outputs: ColumnIdSet,
 }
 
 impl EnclosingQuery {
-    pub(super) fn new(
-        scope: Rc<CorrelationScope>,
-        aggregation: Option<Aggregation>,
-        post_group_by: bool,
-    ) -> Self {
-        let post_grouping_outputs = aggregation
-            .as_ref()
-            .filter(|_| post_group_by)
-            .into_iter()
-            .flat_map(|agg| agg.group_by_list.iter().chain(&agg.aggregate_list))
-            .map(|column| column.column.id)
-            .collect();
-        Self {
-            scope,
-            aggregation,
-            post_group_by,
-            post_grouping_outputs,
-        }
-    }
-
-    pub(super) fn post_grouping_output_holds(&self, column: &r::ResolvedColumn) -> bool {
-        self.post_grouping_outputs.contains(&column.id)
+    /// The query's aggregation, for a subquery after its GROUP BY.
+    pub(super) fn grouping(&self) -> Option<&Aggregation> {
+        self.aggregation.as_ref().filter(|_| self.post_group_by)
     }
 }
 
@@ -148,20 +122,21 @@ pub(super) struct Aggregation {
     privacy_options: Vec<r::ResolvedOption>,
     pre_scope: Rc<Scope>,
     group_by_list: Vec<r::ComputedColumn>,
-    group_by_field_paths: HashMap<u64, Bucket<usize>>,
-    group_by_expressions: HashMap<u64, Bucket<usize>>,
-    group_by_written_expressions: HashMap<u64, Bucket<usize>>,
+    /// The keys by the hash of their expression and of the one in `group_by_pre_exprs`.
+    group_key_index: HashIndex,
+    group_key_ids: ColumnIdSet,
     aggregate_list: Vec<r::ComputedColumn>,
+    /// The columns of `aggregate_list` and `grouping_call_list`.
+    aggregate_ids: ColumnIdSet,
     grouping_call_list: Vec<r::GroupingCall>,
     grouping_set_list: Vec<r::GroupingSet>,
-    resolved_calls: Vec<(Span, r::ResolvedColumn)>,
-    grouped: Vec<(usize, r::ResolvedColumn)>,
+    resolved_calls: FastMap<Span, r::ResolvedColumn>,
+    grouped: FastMap<usize, r::ResolvedColumn>,
     grouped_paths: Vec<(usize, Vec<String>, r::ResolvedColumn)>,
     select_list_paths: Vec<(usize, Vec<String>, r::ResolvedColumn)>,
     group_by_select_columns: Vec<Option<r::ResolvedColumn>>,
     group_by_pre_exprs: Vec<Option<r::Expr>>,
     pre_aggregate_list: Vec<r::ComputedColumn>,
-    pre_group_by_columns: Vec<(usize, r::ResolvedColumn)>,
     has_group_by: bool,
     has_aggregation: bool,
     hints: Vec<r::ResolvedOption>,
@@ -188,20 +163,19 @@ impl Aggregation {
             privacy_options,
             pre_scope,
             group_by_list: Vec::new(),
-            group_by_field_paths: HashMap::new(),
-            group_by_expressions: HashMap::new(),
-            group_by_written_expressions: HashMap::new(),
+            group_key_index: HashIndex::default(),
+            group_key_ids: ColumnIdSet::default(),
             aggregate_list: Vec::new(),
+            aggregate_ids: ColumnIdSet::default(),
             grouping_call_list: Vec::new(),
             grouping_set_list: Vec::new(),
-            resolved_calls: Vec::new(),
-            grouped: Vec::new(),
+            resolved_calls: FastMap::default(),
+            grouped: FastMap::default(),
             grouped_paths: Vec::new(),
             select_list_paths: Vec::new(),
             group_by_select_columns: Vec::new(),
             group_by_pre_exprs: Vec::new(),
             pre_aggregate_list: Vec::new(),
-            pre_group_by_columns: Vec::new(),
             has_group_by: false,
             has_aggregation: false,
             hints: Vec::new(),
@@ -223,62 +197,41 @@ impl Aggregation {
         self.output = output;
     }
 
-    fn resolved_call_at(&self, span: Span) -> Option<&r::ResolvedColumn> {
-        self.resolved_calls
-            .iter()
-            .find(|(at, _)| *at == span)
-            .map(|(_, column)| column)
-    }
-
     fn reads_aggregate(&self, expr: &r::Expr) -> bool {
-        reads_column(expr, &|id| {
-            self.aggregate_list.iter().any(|cc| cc.column.id == id)
-                || self
-                    .grouping_call_list
-                    .iter()
-                    .any(|call| call.output_column.id == id)
-        })
+        reads_column(expr, &|id| self.aggregate_ids.contains(&id))
     }
 
     fn field_path_key(&self, key: &r::Expr) -> Option<&r::ResolvedColumn> {
-        let hash = field_path_fingerprint(key)?;
-        self.group_by_field_paths
-            .get(&hash)?
-            .as_slice()
-            .iter()
-            .copied()
-            .find_map(|index| {
-                let candidate = &self.group_by_list[index];
-                same_field_path(&candidate.expr, key).then_some(&candidate.column)
-            })
+        self.group_key(key, |at| same_field_path(&self.group_by_list[at].expr, key))
     }
 
     fn expression_key(&self, expr: &r::Expr) -> Option<&r::ResolvedColumn> {
-        self.expression_key_in(expr, &self.group_by_expressions, false)
+        self.group_key(expr, |at| {
+            same_expression_for_group_by(&self.group_by_list[at].expr, expr)
+        })
     }
 
     fn written_expression_key(&self, expr: &r::Expr) -> Option<&r::ResolvedColumn> {
-        self.expression_key_in(expr, &self.group_by_written_expressions, true)
+        self.group_key(expr, |at| {
+            let key = self.group_by_pre_exprs[at]
+                .as_ref()
+                .unwrap_or(&self.group_by_list[at].expr);
+            same_expression_for_group_by(key, expr)
+        })
     }
 
-    fn expression_key_in(
+    /// The first group key that `matches`, of those that hash like `expr`.
+    fn group_key(
         &self,
         expr: &r::Expr,
-        index: &HashMap<u64, Bucket<usize>>,
-        as_written: bool,
+        matches: impl Fn(usize) -> bool,
     ) -> Option<&r::ResolvedColumn> {
-        let hash = grouping_expression_fingerprint(expr)?;
-        index.get(&hash)?.as_slice().iter().copied().find_map(|at| {
-            let candidate = &self.group_by_list[at];
-            let candidate_expr = if as_written {
-                self.group_by_pre_exprs[at]
-                    .as_ref()
-                    .unwrap_or(&candidate.expr)
-            } else {
-                &candidate.expr
-            };
-            same_expression_for_group_by(candidate_expr, expr).then_some(&candidate.column)
-        })
+        let hash = group_key_hash(expr)?;
+        let at = self
+            .group_key_index
+            .positions(hash)
+            .find(|&at| matches(at))?;
+        Some(&self.group_by_list[at].column)
     }
 
     fn push_group_key(
@@ -287,25 +240,14 @@ impl Aggregation {
         expr: r::Expr,
         pre_expr: Option<r::Expr>,
     ) {
-        let index = self.group_by_list.len();
-        if let Some(hash) = field_path_fingerprint(&expr) {
-            insert_hash_index(&mut self.group_by_field_paths, hash, index);
+        for expr in [Some(&expr), pre_expr.as_ref()].into_iter().flatten() {
+            if let Some(hash) = group_key_hash(expr) {
+                self.group_key_index.insert(hash, self.group_by_list.len());
+            }
         }
-        if let Some(hash) = grouping_expression_fingerprint(&expr) {
-            insert_hash_index(&mut self.group_by_expressions, hash, index);
-        }
-        if let Some(hash) = grouping_expression_fingerprint(pre_expr.as_ref().unwrap_or(&expr)) {
-            insert_hash_index(&mut self.group_by_written_expressions, hash, index);
-        }
+        self.group_key_ids.insert(column.id);
         self.group_by_list.push(r::ComputedColumn { column, expr });
         self.group_by_pre_exprs.push(pre_expr);
-    }
-
-    fn pre_group_by_column(&self, index: usize) -> Option<&r::ResolvedColumn> {
-        self.pre_group_by_columns
-            .iter()
-            .find(|(at, _)| *at == index)
-            .map(|(_, column)| column)
     }
 
     fn select_column_key(&self, index: usize) -> Option<&r::ResolvedColumn> {
@@ -335,18 +277,12 @@ impl Aggregation {
             .map(|cc| &cc.expr)
     }
 
-    fn produces(&self, id: usize) -> bool {
-        self.group_by_list
-            .iter()
-            .chain(&self.aggregate_list)
-            .any(|column| column.column.id == id)
-    }
-
-    fn grouped_as(&self, id: usize) -> Option<&r::ResolvedColumn> {
-        self.grouped
-            .iter()
-            .find(|(pre, _)| *pre == id)
-            .map(|(_, post)| post)
+    pub(super) fn produces(&self, id: usize) -> bool {
+        self.group_key_ids.contains(&id)
+            || self
+                .aggregate_list
+                .iter()
+                .any(|computed| computed.column.id == id)
     }
 
     fn grouped_path_prefix(
@@ -367,23 +303,9 @@ impl Aggregation {
         let Some((base, names)) = field_path(key) else {
             return;
         };
-        let (base, names) = self.rebase_through_select_list(base, names);
+        let (base, names) = self.rebase_through_select_list(base.id, names);
         if names.is_empty() {
-            self.grouped.push((base, column));
-        } else {
-            self.grouped_paths.push((base, names, column));
-        }
-    }
-
-    fn record_grouped_path_once(&mut self, key: &r::Expr, column: r::ResolvedColumn) {
-        let Some((base, names)) = field_path(key) else {
-            return;
-        };
-        let (base, names) = self.rebase_through_select_list(base, names);
-        if names.is_empty() {
-            if self.grouped_as(base).is_none() {
-                self.grouped.push((base, column));
-            }
+            self.grouped.entry(base).or_insert(column);
         } else if !self
             .grouped_paths
             .iter()
@@ -406,24 +328,17 @@ impl Aggregation {
         (*source, merged)
     }
 
-    fn grouping_call_without_group_by(&self) -> Option<Span> {
-        let column = self
-            .aggregate_list
-            .iter()
-            .find(|computed| is_grouping_call(&computed.expr))?;
-        let at = self
-            .resolved_calls
-            .iter()
-            .find(|(_, resolved)| resolved.id == column.column.id)
-            .map(|(span, _)| *span)
-            .expect("every hoisted aggregate call records the span it was written at");
-        Some(at)
+    /// Where the aggregate call that computes `column` was written.
+    fn call_span(&self, column: &r::ResolvedColumn) -> Option<Span> {
+        let mut calls = self.resolved_calls.iter();
+        calls.find_map(|(span, resolved)| (resolved.id == column.id).then_some(*span))
     }
 
     fn into_scan(mut self, input: r::Scan) -> Result<r::Scan> {
-        if let Some(at) = self.grouping_call_without_group_by() {
+        let mut aggregates = self.aggregate_list.iter();
+        if let Some(grouping) = aggregates.find(|computed| is_grouping_call(&computed.expr)) {
             return Err(Error::invalid_clause_argument(
-                Some(at),
+                self.call_span(&grouping.column),
                 GROUPING_NEEDS_A_GROUP_BY_KEY,
             ));
         }
@@ -517,9 +432,12 @@ impl Analyzer<'_> {
                 .aggregation
                 .as_mut()
                 .expect("only a begun aggregation has grouping keys to record");
-            aggregation.grouped.push((column.id, column.clone()));
+            aggregation
+                .grouped
+                .entry(column.id)
+                .or_insert_with(|| column.clone());
             if let Some(source) = source.filter(|source| !reads_correlated_column(source)) {
-                aggregation.record_grouped_path_once(&source, column.clone());
+                aggregation.record_grouped_path(&source, column.clone());
             }
         }
     }
@@ -537,7 +455,7 @@ impl Analyzer<'_> {
     }
 
     fn already_hoisted_call(&self, span: Span) -> Option<r::Expr> {
-        let column = self.aggregation.as_ref()?.resolved_call_at(span)?;
+        let column = self.aggregation.as_ref()?.resolved_calls.get(&span)?;
         Some(r::Expr::local_column_ref(column.clone()))
     }
 
@@ -548,13 +466,7 @@ impl Analyzer<'_> {
         aggregation
             .aggregate_list
             .iter()
-            .filter_map(|computed| {
-                aggregation
-                    .resolved_calls
-                    .iter()
-                    .find(|(_, column)| column.id == computed.column.id)
-                    .map(|(span, _)| *span)
-            })
+            .filter_map(|computed| aggregation.call_span(&computed.column))
             .collect()
     }
 

@@ -10,10 +10,10 @@ use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
+use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
 use crate::stable_sort;
 use crate::types::Type;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -50,7 +50,7 @@ struct MatchRecognizeSubquery {
 
 struct CorrelatedAccessRejection {
     phase: MatchRecognizePhase,
-    input_column_ids: Rc<HashSet<usize>>,
+    input_column_ids: Rc<FastSet<usize>>,
 }
 
 fn correlated_access(phase: MatchRecognizePhase, at: Span) -> Error {
@@ -71,12 +71,12 @@ struct MatchRecognizeState {
     match_number_column: Option<r::ResolvedColumn>,
     match_row_number_column: Option<r::ResolvedColumn>,
     classifier_column: Option<r::ResolvedColumn>,
-    definitions: Rc<HashMap<String, String>>,
-    input_column_ids: Rc<HashSet<usize>>,
+    definitions: Rc<FastMap<String, String>>,
+    input_column_ids: Rc<FastSet<usize>>,
     navigation_depth: usize,
     aggregate_depth: usize,
     aggregate_range: Option<ColumnRange>,
-    pattern_variable_by_aggregate: HashMap<Span, Option<String>>,
+    pattern_variable_by_aggregate: FastMap<Span, Option<String>>,
     post_grouping_depth: Option<usize>,
     analytic_calls: Vec<r::ComputedColumn>,
     used_match_number: bool,
@@ -85,7 +85,7 @@ struct MatchRecognizeState {
 }
 
 impl MatchRecognizeState {
-    fn new(definitions: Rc<HashMap<String, String>>, input_scope: &Scope) -> Self {
+    fn new(definitions: Rc<FastMap<String, String>>, input_scope: &Scope) -> Self {
         MatchRecognizeState {
             phase: MatchRecognizePhase::Define,
             match_number_column: None,
@@ -108,7 +108,7 @@ impl MatchRecognizeState {
             navigation_depth: 0,
             aggregate_depth: 0,
             aggregate_range: None,
-            pattern_variable_by_aggregate: HashMap::new(),
+            pattern_variable_by_aggregate: FastMap::default(),
             post_grouping_depth: None,
             analytic_calls: Vec::new(),
             used_match_number: false,
@@ -717,7 +717,7 @@ impl Analyzer<'_> {
         scope: Scope,
         group: &mut r::AnalyticFunctionGroup,
         names: &[Arc<str>],
-        computed_by_the_window: &HashSet<usize>,
+        computed_by_the_window: &FastSet<usize>,
     ) -> (r::Scan, Scope) {
         let Some(partition) = &mut group.partition_by else {
             return (input, scope);
@@ -782,7 +782,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let input_scope = input_scope.correlated_by(self.correlation.clone());
         let option_list = self.resolve_match_recognize_options(clause.options.as_ref())?;
-        let input_columns: HashSet<usize> =
+        let input_columns: FastSet<usize> =
             input.column_list().iter().map(|column| column.id).collect();
         let (input, mut window_group) = self.resolve_match_recognize_window(
             input,
@@ -790,7 +790,7 @@ impl Analyzer<'_> {
             &clause.order_by,
             &input_scope,
         )?;
-        let computed_by_the_window: HashSet<usize> = input
+        let computed_by_the_window: FastSet<usize> = input
             .column_list()
             .iter()
             .map(|column| column.id)
@@ -808,7 +808,7 @@ impl Analyzer<'_> {
 
         let definitions = Rc::new(pattern_variable_names(clause)?);
 
-        let mut referenced = HashSet::new();
+        let mut referenced = FastSet::default();
         let pattern = self.resolve_pattern(&clause.pattern, &definitions, &mut referenced)?;
 
         let pattern_variables: Vec<RangeVariable> = definitions
@@ -948,7 +948,7 @@ impl Analyzer<'_> {
     fn resolve_pattern_variable_definitions(
         &mut self,
         clause: &ast::MatchRecognizeClause,
-        referenced: &HashSet<String>,
+        referenced: &FastSet<String>,
         pattern_scope: &Scope,
     ) -> Result<Vec<r::MatchRecognizeVariableDefinition>> {
         let mut variable_definitions = Vec::with_capacity(clause.definitions.len());
@@ -1028,8 +1028,8 @@ impl Analyzer<'_> {
     fn resolve_pattern(
         &mut self,
         pattern: &ast::RowPattern,
-        definitions: &HashMap<String, String>,
-        referenced: &mut HashSet<String>,
+        definitions: &FastMap<String, String>,
+        referenced: &mut FastSet<String>,
     ) -> Result<r::MatchRecognizePatternExpr> {
         Ok(match &pattern.kind {
             ast::RowPatternKind::Empty => r::MatchRecognizePatternExpr::Empty,
@@ -1157,8 +1157,8 @@ impl Analyzer<'_> {
 }
 
 /// The DEFINE list's pattern variables, by case-folded name.
-fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<HashMap<String, String>> {
-    let mut definitions = HashMap::<String, String>::new();
+fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<FastMap<String, String>> {
+    let mut definitions = FastMap::<String, String>::default();
     for definition in &clause.definitions {
         let ast::SelectColumn::Expr {
             alias: Some(alias), ..
@@ -1210,7 +1210,7 @@ fn measure_aggregates(aggregated: r::Scan) -> (r::ScanSpine, Vec<r::ComputedColu
 fn measure_groups(
     aggregate_spans: &[Span],
     aggregate_list: Vec<r::ComputedColumn>,
-    pattern_variable_by_aggregate: &HashMap<Span, Option<String>>,
+    pattern_variable_by_aggregate: &FastMap<Span, Option<String>>,
 ) -> Vec<r::MeasureGroup> {
     debug_assert_eq!(aggregate_spans.len(), aggregate_list.len());
     let mut measure_groups = Vec::<r::MeasureGroup>::new();
