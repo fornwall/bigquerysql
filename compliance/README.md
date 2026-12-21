@@ -37,20 +37,18 @@ committed status files, and prints the differing rows.
 The first two lines summarize each tier as the status files count it. The
 per-tier sections that follow break the result down:
 
-- `PASS`: cases whose output matches, as a share of the cases bigquerysql could
-  pass today (passing cases plus failures for bigquerysql to fix).
-- `FAIL ... for bigquerysql to fix`: the parser or analyzer produced a
-  different tree or error, or reported `Unsupported`.
-- `FAIL ... blocked on the harness`: the case needs something this crate does
-  not provide yet, such as a catalog object in `src/reference/catalog.rs`, an
-  analyzer setting, or BigQuery evidence for its expected output.
-- `IGNORED`: the recording cannot be compared, for example because it was made
-  with a catalog object or setting BigQuery does not have.
-- Overrides: cases scored against BigQuery's behavior instead of the corpus's
-  recorded output, grouped by why that output does not apply.
+- `PASS`: cases whose output matches the recording, or BigQuery's behavior where the
+  recording does not apply.
+- `FAIL for bigquerysql to fix`: the parser or analyzer produced a different tree or
+  error, or reported `Unsupported`.
+- `FAIL blocked on the harness`: the case needs something this crate does not provide
+  yet, such as a catalog object in `src/reference/catalog.rs`, an analyzer setting, or
+  BigQuery evidence for its expected output.
+- `IGNORED`: the recording cannot be compared, for example because it was made with a
+  catalog object or setting BigQuery does not have.
 
-The analyzer section ends with work lists: missing fixture objects, names
-bigquerysql failed to resolve, corpus features this crate does not model, and
+The report ends with work lists for the analyzer: missing fixture objects, names
+bigquerysql failed to resolve, corpus features this crate does not list, and
 `Unsupported` cases by corpus file.
 
 ## Status files
@@ -96,8 +94,8 @@ These environment variables refine a run's report:
 - `PARSER_GOLDEN_DETAIL`, `ANALYZER_GOLDEN_DETAIL`: print expected and actual
   output for failing cases whose reason contains the value; `*_DETAIL_LIMIT`
   caps the count, `0` lifts the cap.
-- `PARSER_GOLDEN_BY_FILE`, `PARSER_GOLDEN_BY_BUCKET`, `ANALYZER_GOLDEN_BY_FILE`,
-  `ANALYZER_GOLDEN_BY_MESSAGE`: group matching cases.
+- `PARSER_GOLDEN_BY_BUCKET`: list the overridden parser cases whose cause contains the
+  value.
 - `PARSER_GOLDEN_VERIFY_SQL`, `ANALYZER_GOLDEN_VERIFY_SQL`,
   `PARSER_GOLDEN_TREE_SQL`: export cases that still lack evidence to a file,
   for `scripts/verify_with_bigquery.py`, `scripts/verify_syntax_with_bigquery.py`

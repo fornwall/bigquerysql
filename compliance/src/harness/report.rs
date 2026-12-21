@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
-use crate::harness::outcome::{Evaluation, Reach};
+use crate::harness::outcome::{Evaluations, Kind, Reason};
 
 const TIER_LABEL: usize = 9;
 
@@ -21,10 +22,11 @@ pub fn headline(tier: &str, counts: &crate::harness::status::Counts) -> String {
         (1, _) => " (1 argued upstream divergence)".to_owned(),
         (divergences, _) => format!(" ({divergences} argued upstream divergences)"),
     };
+    let (initial, rest) = tier.split_at(1);
     format!(
         "{:<TIER_LABEL$} {:>COUNT$} upstream cases - {:>COUNT$} passing \
          (using {} overrides), {:>COUNT$} failing{divergence_note}, {:>COUNT$} ignored ({} declined)",
-        format!("{tier}:"),
+        format!("{}{rest}:", initial.to_uppercase()),
         counts.total,
         counts.passing,
         counts.overrides,
@@ -45,14 +47,14 @@ fn the_three_headlines_line_up_and_add_up() {
         ignored: 8585,
         declined: 12,
     };
-    let engine = headline("Engine", &counts);
+    let engine = headline("engine", &counts);
     assert_eq!(
         engine,
         "Engine:   12360 upstream cases -  3767 passing (using 8 overrides),     8 failing (all argued upstream divergences),  8585 ignored (12 declined)",
     );
     for (line, tier) in [
-        (headline("Parser", &counts), "Parser"),
-        (headline("Analyzer", &counts), "Analyzer"),
+        (headline("parser", &counts), "Parser"),
+        (headline("analyzer", &counts), "Analyzer"),
         (engine, "Engine"),
     ] {
         assert!(line.starts_with(tier), "{line}");
@@ -73,7 +75,7 @@ fn a_headline_names_a_partial_set_of_argued_divergences() {
         ignored: 7,
         ..Default::default()
     };
-    let headline = headline("Analyzer", &counts);
+    let headline = headline("analyzer", &counts);
     assert!(
         headline.contains("3 failing (1 argued upstream divergence)"),
         "{headline}",
@@ -85,23 +87,6 @@ pub fn percent(numerator: usize, denominator: usize) -> f64 {
         return 0.0;
     }
     100.0 * numerator as f64 / denominator as f64
-}
-
-pub fn group_counts<K: Copy, G: Ord>(
-    counts: &BTreeMap<K, usize>,
-    group: impl Fn(K) -> G,
-) -> BTreeMap<G, Vec<(K, usize)>> {
-    let mut groups: BTreeMap<G, Vec<(K, usize)>> = Default::default();
-    for (&item, &count) in counts {
-        groups.entry(group(item)).or_default().push((item, count));
-    }
-    groups
-}
-
-pub fn group_total<K, G: Ord>(groups: &BTreeMap<G, Vec<(K, usize)>>, group: &G) -> usize {
-    groups
-        .get(group)
-        .map_or(0, |rows| rows.iter().map(|(_, count)| count).sum())
 }
 
 /// Writes one `count  name` row per entry, the way every tally lists its counts.
@@ -122,55 +107,72 @@ pub fn ranked_counts<K: Ord>(counts: &BTreeMap<K, usize>) -> Vec<(&K, usize)> {
     rows
 }
 
-/// Counts of the cases that do not pass, grouped by [`Reach`] and then by
-/// reason. `ignored` describes the tier's `ignored` rows.
-pub fn fail_by_reason<R: Copy>(
-    out: &mut String,
-    groups: &BTreeMap<Reach, Vec<(R, usize)>>,
-    label: impl Fn(R) -> &'static str,
-    ignored: &str,
-) {
-    for (reach, rows) in groups {
-        let (status, heading) = match reach {
-            Reach::Library => ("FAIL", "for bigquerysql to fix"),
-            Reach::Harness => ("FAIL", "blocked on the harness"),
-            Reach::Never => ("IGNORED", ignored),
+/// The cases of a tier by what they count as and then by reason, most common first.
+pub fn summary(tier: &str, dir: &Path, evaluations: &Evaluations) -> String {
+    let mut groups: BTreeMap<Option<Kind>, BTreeMap<&str, usize>> = BTreeMap::new();
+    for evaluation in evaluations.values() {
+        let label = match evaluation.reason.map(Reason::label) {
+            Some(label) => label,
+            None if evaluation.expected.starts_with("ERROR: ") => "errors",
+            None => "trees",
         };
-        out.push_str(&format!(
-            "  {status} {:>5} {heading}, by reason:\n",
-            group_total(groups, reach),
-        ));
-        count_rows(
-            out,
-            rows.iter().map(|&(reason, count)| (label(reason), count)),
-        );
+        *groups
+            .entry(evaluation.kind())
+            .or_default()
+            .entry(label)
+            .or_default() += 1;
     }
+    let count = |kind| {
+        groups
+            .get(&kind)
+            .map_or(0, |group| group.values().sum::<usize>())
+    };
+    let passing = count(None) + count(Some(Kind::Override));
+    let mut out = format!(
+        "\nUpstream {tier} corpus ({}): {:.1}% of the cases that bigquerysql could pass today\n",
+        dir.display(),
+        percent(passing, passing + count(Some(Kind::Library))),
+    );
+    for (kind, by_reason) in &groups {
+        let heading = match kind {
+            None => "PASS as recorded",
+            Some(Kind::Override) => "PASS with BigQuery's answer in place of the recorded one",
+            Some(Kind::Library) => "FAIL for bigquerysql to fix",
+            Some(Kind::Harness) => "FAIL blocked on the harness",
+            Some(Kind::Inapplicable) => "IGNORED because the recording does not apply to BigQuery",
+        };
+        out.push_str(&format!("  {:>COUNT$} {heading}:\n", count(*kind)));
+        count_rows(&mut out, ranked_counts(by_reason));
+    }
+    out
 }
 
-pub fn golden_detail<'a, R: 'a>(
-    out: &mut String,
-    var: &str,
-    matching: impl FnOnce(&str) -> Vec<(String, &'a Evaluation<R>)>,
-) {
-    let Ok(filter) = std::env::var(var) else {
-        return;
+/// The expected and actual output of the cases whose reason contains the value of
+/// `<TIER>_GOLDEN_DETAIL`, if that is set.
+pub fn detail(tier: &str, evaluations: &Evaluations) -> String {
+    let variable = format!("{}_GOLDEN_DETAIL", tier.to_uppercase());
+    let Ok(filter) = std::env::var(&variable) else {
+        return String::new();
     };
-    let limit = detail_limit(&format!("{var}_LIMIT"));
-    let matching = matching(&filter);
+    let limit = detail_limit(&format!("{variable}_LIMIT"));
+    let is_asked_for = |reason: Reason| reason.label().contains(&filter);
+    let matching: Vec<_> = evaluations
+        .iter()
+        .filter(|(_, evaluation)| evaluation.reason.is_some_and(is_asked_for))
+        .collect();
+    let mut out = String::new();
     for (key, evaluation) in matching.iter().take(limit) {
         out.push_str(&format!("\n  {key}\n"));
         out.push_str(&diff_block(&evaluation.expected, &evaluation.actual));
     }
-    out.push_str(&format!(
-        "\n  {var}={filter:?}: showed {} of {} matching case(s)\n",
-        matching.len().min(limit),
-        matching.len(),
-    ));
+    let shown = matching.len().min(limit);
+    let total = matching.len();
+    out + &format!("\n  {variable}={filter:?}: showed {shown} of {total} matching case(s)\n")
 }
 
 const MAX_REPORTED: usize = 20;
 
-pub fn detail_limit(var: &str) -> usize {
+fn detail_limit(var: &str) -> usize {
     parse_detail_limit(std::env::var(var).ok().as_deref(), var)
 }
 
@@ -206,12 +208,6 @@ pub fn some_of<T>(out: &mut String, items: &[T], mut render: impl FnMut(&mut Str
     if items.len() > MAX_REPORTED {
         out.push_str(&format!("\n  … and {} more.\n", items.len() - MAX_REPORTED));
     }
-}
-
-pub fn keys(out: &mut String, items: &[&String], marker: char) {
-    some_of(out, items, |out, key| {
-        out.push_str(&format!("  {marker} {key}\n"));
-    });
 }
 
 pub fn diff_block(expected: &str, actual: &str) -> String {
@@ -273,19 +269,43 @@ fn diff_block_shows_only_the_differing_lines() {
 
 #[test]
 fn a_long_list_is_truncated_and_says_how_many_it_dropped() {
-    let items: Vec<String> = (0..MAX_REPORTED + 3).map(|i| i.to_string()).collect();
-    let borrowed: Vec<&String> = items.iter().collect();
+    let items: Vec<usize> = (0..MAX_REPORTED + 3).collect();
     let mut out = String::new();
-    keys(&mut out, &borrowed, '+');
-    assert_eq!(
-        out.lines().filter(|l| l.starts_with("  +")).count(),
-        MAX_REPORTED
-    );
+    some_of(&mut out, &items, |out, item| {
+        out.push_str(&format!("  + {item}\n"));
+    });
+    assert_eq!(out.matches("  + ").count(), MAX_REPORTED);
     assert!(out.ends_with("  … and 3 more.\n"), "{out}");
+}
 
-    let mut out = String::new();
-    keys(&mut out, &borrowed[..2], '-');
-    assert_eq!(out, "  - 0\n  - 1\n");
+#[test]
+fn a_summary_groups_the_cases_by_what_they_count_as() {
+    use crate::harness::outcome::Evaluation;
+    let case = |reason, expected: &str| Evaluation {
+        reason,
+        expected: expected.to_owned(),
+        actual: String::new(),
+    };
+    let evaluations = Evaluations::from([
+        ("a".to_owned(), case(None, "QueryStmt")),
+        ("b".to_owned(), case(None, "ERROR: x [at 1:1]")),
+        (
+            "c".to_owned(),
+            case(Some(Reason::ProductModeInternal), "QueryStmt"),
+        ),
+        ("d".to_owned(), case(Some(Reason::WrongTree), "QueryStmt")),
+        ("e".to_owned(), case(Some(Reason::CatalogGap), "QueryStmt")),
+    ]);
+    let summary = summary("analyzer", Path::new("dir"), &evaluations);
+    assert_eq!(
+        summary,
+        "\nUpstream analyzer corpus (dir): 75.0% of the cases that bigquerysql could pass today\n  \
+         \u{20}   2 PASS as recorded:\n        1  errors\n        1  trees\n  \
+         \u{20}   1 PASS with BigQuery's answer in place of the recorded one:\n        1  recorded \
+         under PRODUCT_INTERNAL (BigQuery is PRODUCT_EXTERNAL)\n  \
+         \u{20}   1 FAIL for bigquerysql to fix:\n        1  wrong tree\n  \
+         \u{20}   1 FAIL blocked on the harness:\n        1  catalog fixture does not model the table\n"
+    );
 }
 
 /// Fails when a committed file is not byte for byte the one `update_command`

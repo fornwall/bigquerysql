@@ -19,9 +19,6 @@ pub struct Feature {
     errors: [Vec<&'static str>; 2],
 }
 
-/// The names of the features a case sets.
-pub type Features = BTreeSet<&'static str>;
-
 pub static FEATURES: LazyLock<Vec<Feature>> = LazyLock::new(|| {
     include_str!("features.txt")
         .split("\n\n")
@@ -69,6 +66,39 @@ impl Feature {
     }
 }
 
+/// The features a `language_features` directive sets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FeatureSet {
+    pub names: BTreeSet<&'static str>,
+    /// Features that are set and not in `features.txt`.
+    pub unlisted: BTreeSet<String>,
+}
+
+impl FeatureSet {
+    pub fn parse(spec: &str) -> FeatureSet {
+        let mut set = FeatureSet::default();
+        for part in spec.split(',').map(str::trim) {
+            let in_preset = |feature: &&Feature| part == "ALL" || feature.in_maximum;
+            if part == "MAXIMUM" || part == "ALL" {
+                let preset = FEATURES.iter().filter(in_preset);
+                set.names.extend(preset.map(|feature| feature.name));
+            } else if let Some(name) = part.strip_prefix('+') {
+                match find(name) {
+                    Some(feature) => _ = set.names.insert(feature.name),
+                    None => _ = set.unlisted.insert(name.to_owned()),
+                }
+            } else if let Some(feature) = part.strip_prefix('-').and_then(find) {
+                set.names.remove(feature.name);
+            }
+        }
+        set
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.names.contains(name)
+    }
+}
+
 /// The feature with this name, which may start with `FEATURE_`.
 pub fn find(name: &str) -> Option<&'static Feature> {
     let name = name.strip_prefix("FEATURE_").unwrap_or(name);
@@ -97,6 +127,15 @@ pub fn wildcard<'a>(pattern: &str, text: &'a str) -> Option<&'a str> {
     ends.filter(|end| wildcard(rest, &text[*end..]).is_some())
         .map(|end| &text[..end])
         .next()
+}
+
+#[test]
+fn a_feature_set_is_a_preset_with_named_changes() {
+    let set = FeatureSet::parse("MAXIMUM,ignored,é,-FEATURE_PIPES, +FOR_UPDATE,+NO_SUCH");
+    assert!(set.contains("NUMERIC_TYPE") && set.contains("FOR_UPDATE"));
+    assert!(!set.contains("PIPES") && !set.contains("ignored"));
+    assert!(set.unlisted.iter().eq(["NO_SUCH"]));
+    assert_eq!(FeatureSet::parse("NONE"), FeatureSet::default());
 }
 
 #[test]

@@ -1,13 +1,19 @@
-use bigquerysql::dialect::ErrorExt as _;
+//! What parser cases expect whose recording does not apply to BigQuery, and the files that hold it.
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::corpus::format::unescape_one_line;
-use crate::harness::ledger::{self, Verified};
-use crate::parser::corpus::{self, Case};
-use crate::reference::googlesql_frontend::ParseRoot;
+use bigquerysql::dialect::ErrorExt as _;
 
-use crate::parser::outcome::{Reason, parse_case, parse_case_as_the_reference_joins_it};
+use crate::corpus::format::{escape_one_line, unescape_one_line};
+use crate::harness::ledger::{self, Verified};
+use crate::harness::outcome::Reason;
+use crate::harness::report::{not_regenerated, some_of};
+use crate::parser::Run;
+use crate::parser::applicability::{Cause, needs_override};
+use crate::parser::corpus::{Case, Expected, Mode};
+use crate::parser::outcome::{parse_case, parse_case_as_the_reference_joins_it};
+use crate::reference::googlesql_frontend::ParseRoot;
 
 pub const OVERRIDES_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -25,288 +31,158 @@ pub const TREE_LEDGER_PATH: &str = concat!(
 );
 
 const TODO_UNVERIFIED: &str = "TODO(unverified):";
+const DIVERGES: &str = "DIVERGES(";
+const TREE_UNASKED: &str = "TODO(tree unasked):";
+const UNASKABLE: &str = "ACCEPTS(googlesql-frontend cannot be asked):";
 
-const DIVERGES: &str = "DIVERGES(bigquery:";
-
-pub const TREE_UNASKED: &str = "TODO(tree unasked):";
-
-pub const UNASKABLE: &str = "ACCEPTS(googlesql-frontend cannot be asked):";
-
-const TREE_DIVERGES: &str = "DIVERGES(googlesql-frontend:";
-
-const SIBLING_DIVERGES: &str = "DIVERGES(upstream:";
-
+/// The expectation of a case that is scored against BigQuery instead of its recording.
 #[derive(Debug)]
 pub struct Override {
+    /// Why our answer does not meet it, if it does not.
+    pub reason: Option<Reason>,
     pub output: String,
     pub why: String,
+    /// Whether our answer is the recorded one, which the override says is wrong for BigQuery.
+    pub matches_recording: bool,
+    /// Whether the expected tree is the one `upstream_trees.txt` holds for the case.
+    pub reads_upstream_tree: bool,
 }
 
 impl Override {
-    fn is_todo(&self) -> bool {
-        self.output.starts_with("TODO(")
-    }
-
-    pub fn is_committed_row(&self) -> bool {
-        self.is_self_judged() && !self.tree_unasked()
-    }
-
-    fn is_self_judged(&self) -> bool {
-        ["TODO(", "DIVERGES(", "ACCEPTS("]
-            .iter()
-            .any(|marker| self.output.starts_with(marker))
-    }
-
-    pub fn diverges(&self) -> bool {
-        self.output.starts_with(DIVERGES)
-    }
-
-    pub fn tree_unasked(&self) -> bool {
-        self.output.starts_with(TREE_UNASKED)
-    }
-
-    pub fn unaskable(&self) -> bool {
-        self.output.starts_with(UNASKABLE)
-    }
-
-    pub fn reason(&self) -> Option<Reason> {
-        if self.diverges() {
-            return Some(Reason::BigQueryDiverges);
-        }
-        if self.output.starts_with(SIBLING_DIVERGES) || self.output.starts_with(TREE_DIVERGES) {
-            return Some(Reason::WrongTree);
-        }
-        if self.output.starts_with(TODO_UNVERIFIED) {
-            return Some(Reason::UnverifiedExpectation);
-        }
-        if self.tree_unasked() {
-            return Some(Reason::GooglesqlFrontendUnasked);
-        }
-        None
+    /// Whether no other file holds the expected output, so that `bigquery_overrides.txt` does.
+    fn is_committed_row(&self) -> bool {
+        let markers = [TODO_UNVERIFIED, DIVERGES, UNASKABLE];
+        markers.iter().any(|marker| self.output.starts_with(marker))
     }
 }
 
-#[derive(Debug)]
-pub struct SiblingRecordings<'a> {
-    by_family: BTreeMap<String, Vec<Recording<'a>>>,
-}
-
-#[derive(Debug)]
-struct Recording<'a> {
-    identity: (&'a str, usize),
-    tree: &'a str,
-    rendering: (corpus::Mode, bool, bool),
-}
-
-fn family_key(case: &Case) -> String {
-    crate::corpus::format::case_key(&case.file, &case.sql, None, 1)
-}
-
-fn rendering(case: &Case) -> (corpus::Mode, bool, bool) {
-    (
-        case.mode,
-        case.show_location_text,
-        case.config.parse_multiple,
-    )
-}
-
-fn identity(case: &Case) -> (&str, usize) {
-    (
-        case.substitution.as_deref().unwrap_or_default(),
-        case.occurrence,
-    )
-}
-
-impl<'a> SiblingRecordings<'a> {
-    pub fn index(cases: &'a [Case]) -> Self {
-        let mut by_family: BTreeMap<String, Vec<Recording<'a>>> = BTreeMap::new();
-        for case in cases {
-            let Some(corpus::Expected::Tree(tree)) = &case.expected else {
-                continue;
-            };
-            if crate::parser::applicability::needs_override(case).is_some() {
-                continue;
-            }
-            by_family
-                .entry(family_key(case))
-                .or_default()
-                .push(Recording {
-                    identity: identity(case),
-                    tree,
-                    rendering: rendering(case),
-                });
-        }
-        SiblingRecordings { by_family }
-    }
-
-    pub fn tree_for(&self, case: &Case) -> Option<&str> {
-        let family = self.by_family.get(&family_key(case))?;
-        let mine = identity(case);
-        let want = rendering(case);
-        let mut matching = family
-            .iter()
-            .filter(|recording| recording.identity != mine && recording.rendering == want);
-        let tree = matching.next()?.tree;
-        matching
-            .all(|recording| recording.tree == tree)
-            .then_some(tree)
-    }
+/// The tree that all other variants with the input and the root of `case` record, if they agree
+/// and their recordings apply to BigQuery.
+pub fn sibling_tree<'a>(case: &'a Case, cases: &'a [Case]) -> Option<&'a str> {
+    let settings = |case: &Case| {
+        let config = &case.config;
+        (
+            config.mode,
+            config.show_location_text,
+            config.parse_multiple,
+        )
+    };
+    let variant = |case: &'a Case| (case.substitution.as_deref().unwrap_or(""), case.occurrence);
+    let mut trees = cases
+        .iter()
+        .filter(|other| (&other.sql, &other.file) == (&case.sql, &case.file))
+        .filter(|other| variant(other) != variant(case) && settings(other) == settings(case))
+        .filter(|other| needs_override(other).is_none())
+        .filter_map(|other| match &other.expected {
+            Some(Expected::Tree(tree)) => Some(tree.as_str()),
+            _ => None,
+        });
+    let tree = trees.next()?;
+    trees.all(|other| other == tree).then_some(tree)
 }
 
 #[test]
 fn matching_sibling_trees_agree_until_one_differs() {
-    let case = Case {
-        file: "synthetic.test".to_string(),
-        sql: "SELECT 1\n".to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode: corpus::Mode::Statement,
-        show_location_text: true,
-        config: Default::default(),
-        expected: None,
+    let sibling = |occurrence, tree: &str| Case {
+        occurrence,
+        ..Case::synthetic(
+            "synthetic.test",
+            "SELECT 1\n",
+            Some(Expected::Tree(tree.to_owned())),
+        )
     };
-    let recording = |occurrence, tree| Recording {
-        identity: ("", occurrence),
-        tree,
-        rendering: rendering(&case),
-    };
-    let key = family_key(&case);
-    let mut siblings = SiblingRecordings {
-        by_family: BTreeMap::from([(
-            key.clone(),
-            vec![recording(2, "same tree"), recording(3, "same tree")],
-        )]),
-    };
-
-    assert_eq!(siblings.tree_for(&case), Some("same tree"));
-    siblings
-        .by_family
-        .get_mut(&key)
-        .unwrap()
-        .push(recording(4, "different tree"));
-    assert_eq!(siblings.tree_for(&case), None);
+    let mut cases = vec![
+        sibling(1, "its own tree"),
+        sibling(2, "same tree"),
+        sibling(3, "same tree"),
+    ];
+    assert_eq!(sibling_tree(&cases[0].clone(), &cases), Some("same tree"));
+    cases.push(sibling(4, "different tree"));
+    assert_eq!(sibling_tree(&cases[0].clone(), &cases), None);
 }
 
-const DRY_RUN_ROOT_EOF: &str = "end of script";
-const STATEMENT_ROOT_EOF: &str = "end of statement";
-
+/// The verdict of a dry run, which parses a script, as it reads for the root of `case`.
 fn under_root(case: &Case, verified: &Verified) -> Verified {
-    match (case.mode, verified) {
-        (corpus::Mode::Statement, Verified::Rejects(line)) if line.contains(DRY_RUN_ROOT_EOF) => {
-            Verified::Rejects(line.replace(DRY_RUN_ROOT_EOF, STATEMENT_ROOT_EOF))
+    match verified {
+        Verified::Rejects(line) if case.config.mode == Mode::Statement => {
+            Verified::Rejects(line.replace("end of script", "end of statement"))
         }
         _ => verified.clone(),
     }
 }
 
+/// What BigQuery answers for `case`, whose recording does not apply because of `cause`, and
+/// whether we answer the same. The tree of an input that BigQuery accepts is the `sibling` one,
+/// or else the `upstream_tree`.
 pub fn bigquery_output(
     case: &Case,
+    cause: Cause,
     verified: Option<&Verified>,
     sibling: Option<&str>,
-    recorded: RecordedTree<'_>,
-) -> Judgement {
-    let verified = verified.map(|v| under_root(case, v));
-    let verified = verified.as_ref();
+    upstream_tree: Option<&str>,
+) -> Override {
+    let parses = |tree: &str| format!("PARSES: {}", escape_one_line(tree.trim_end()));
     let parsed = parse_case(case, true);
-    let diverges = |bigquery: &str, ours: String| format!("{DIVERGES} {bigquery}): {ours}");
-    Judgement::plain(match (parsed, verified) {
-        (Ok(dump), None) => format!(
-            "{TODO_UNVERIFIED} PARSES: {}",
-            corpus::escape_one_line(dump.trim_end()),
+    let ours = match &parsed {
+        Ok(tree) => parses(tree),
+        Err(e) => escape_one_line(&e.upstream_string()),
+    };
+    let verified = verified
+        .filter(|_| askable_by_dry_run(case))
+        .map(|verified| under_root(case, verified));
+    let compare = |source: &str, tree: &str, ours: Result<String, bigquerysql::Error>| {
+        let (tree, ours) = (parses(tree), parses(&ours.expect("the input parses")));
+        if tree == ours {
+            (None, tree)
+        } else {
+            (
+                Some(Reason::WrongTree),
+                format!("{DIVERGES}{source}: {tree}): {ours}"),
+            )
+        }
+    };
+    let may_ask = cause.googlesql_frontend_can_be_asked();
+    let (reason, output) = match (&parsed, &verified) {
+        (_, None) => (
+            Some(Reason::UnverifiedExpectation),
+            format!("{TODO_UNVERIFIED} {ours}"),
         ),
-        (Err(e), None) => format!(
-            "{TODO_UNVERIFIED} {}",
-            corpus::escape_one_line(&e.upstream_string()),
-        ),
-
-        (Ok(dump), Some(Verified::Accepts)) => {
-            let Some(tree) = sibling else {
-                return against_googlesql_frontend(case, &dump, recorded);
+        (Ok(_), Some(Verified::Accepts)) => match (sibling, upstream_tree) {
+            (Some(tree), _) => compare(
+                "upstream",
+                tree,
+                parse_case(case, case.config.show_location_text),
+            ),
+            _ if !may_ask => (None, format!("{UNASKABLE} {ours}")),
+            (None, Some(tree)) => compare(
+                "googlesql-frontend",
+                tree,
+                parse_case_as_the_reference_joins_it(case),
+            ),
+            (None, None) => (
+                Some(Reason::GooglesqlFrontendUnasked),
+                format!("{TREE_UNASKED} {ours}"),
+            ),
+        },
+        (Err(e), Some(Verified::Rejects(line))) if &e.upstream_string() == line => (None, ours),
+        (_, Some(verified)) => {
+            let theirs = match verified {
+                Verified::Accepts => "accepts this input",
+                Verified::Rejects(line) => line,
             };
-            let ours = parse_case(case, case.show_location_text)
-                .expect("the same parse as above, rendered differently");
-            let ours = ours.trim_end();
-            if ours == tree {
-                format!("PARSES: {}", corpus::escape_one_line(tree))
-            } else {
-                format!(
-                    "{SIBLING_DIVERGES} PARSES: {}): PARSES: {}",
-                    corpus::escape_one_line(tree),
-                    corpus::escape_one_line(ours),
-                )
-            }
-        }
-        (Err(e), Some(Verified::Rejects(line))) if &e.upstream_string() == line => {
-            corpus::escape_one_line(line)
-        }
-
-        (Ok(dump), Some(Verified::Rejects(line))) => diverges(
-            line,
-            format!("PARSES: {}", corpus::escape_one_line(dump.trim_end())),
-        ),
-        (Err(e), Some(Verified::Accepts)) => diverges(
-            "accepts this input",
-            corpus::escape_one_line(&e.upstream_string()),
-        ),
-        (Err(e), Some(Verified::Rejects(line))) => {
-            diverges(line, corpus::escape_one_line(&e.upstream_string()))
-        }
-    })
-}
-
-#[derive(Debug)]
-pub struct Judgement {
-    pub output: String,
-    pub tree_ledger_read: bool,
-}
-
-impl Judgement {
-    fn plain(output: String) -> Judgement {
-        Judgement {
-            output,
-            tree_ledger_read: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecordedTree<'a> {
-    Recorded(&'a str),
-    Unasked,
-    Unavailable,
-}
-
-fn against_googlesql_frontend(case: &Case, dump: &str, recorded: RecordedTree<'_>) -> Judgement {
-    let tree = match recorded {
-        RecordedTree::Recorded(tree) => tree,
-        RecordedTree::Unasked => {
-            return Judgement::plain(format!(
-                "{TREE_UNASKED} PARSES: {}",
-                corpus::escape_one_line(dump.trim_end()),
-            ));
-        }
-        RecordedTree::Unavailable => {
-            return Judgement::plain(format!(
-                "{UNASKABLE} PARSES: {}",
-                corpus::escape_one_line(dump.trim_end()),
-            ));
+            (
+                Some(Reason::BigQueryDiverges),
+                format!("{DIVERGES}bigquery: {theirs}): {ours}"),
+            )
         }
     };
-    let ours = parse_case_as_the_reference_joins_it(case)
-        .expect("the same parse as above, rendered differently");
-    let ours = ours.trim_end();
-    let output = if ours == tree {
-        format!("PARSES: {}", corpus::escape_one_line(tree))
-    } else {
-        format!(
-            "{TREE_DIVERGES} PARSES: {}): PARSES: {}",
-            corpus::escape_one_line(tree),
-            corpus::escape_one_line(ours),
-        )
-    };
-    Judgement {
+    let accepted = parsed.is_ok() && verified == Some(Verified::Accepts);
+    Override {
+        reason,
         output,
-        tree_ledger_read: true,
+        why: cause.text,
+        matches_recording: false,
+        reads_upstream_tree: accepted && may_ask && sibling.is_none() && upstream_tree.is_some(),
     }
 }
 
@@ -329,11 +205,11 @@ pub fn parse_root(case: &Case) -> ParseRoot {
     if case.config.parse_multiple {
         return ParseRoot::Multiple;
     }
-    match case.mode {
-        corpus::Mode::Statement => ParseRoot::Statement,
-        corpus::Mode::Script => ParseRoot::Script,
-        corpus::Mode::Expression => ParseRoot::Expression,
-        corpus::Mode::Type => ParseRoot::Type,
+    match case.config.mode {
+        Mode::Statement => ParseRoot::Statement,
+        Mode::Script => ParseRoot::Script,
+        Mode::Expression => ParseRoot::Expression,
+        Mode::Type => ParseRoot::Type,
     }
 }
 
@@ -371,81 +247,34 @@ pub fn read_verified() -> BTreeMap<String, Verified> {
     ledger::verdicts(Path::new(VERIFIED_PATH))
 }
 
-fn read_committed(path: &str) -> String {
-    std::fs::read_to_string(path).unwrap_or_else(|e| {
-        panic!(
-            "cannot read {path}: {e}\n\
-             Generate it with: {}",
-            crate::UPDATE_COMMAND,
-        )
-    })
+/// Writes the cases that lack a verdict for `verify_with_bigquery.py`.
+pub fn write_verify_sql(run: &Run, path: &str) {
+    let unverified = |case: &&Case| {
+        let entry = run.overrides.get(&case.key());
+        entry.is_some_and(|entry| entry.reason == Some(Reason::UnverifiedExpectation))
+            && askable_by_dry_run(case)
+    };
+    let row = |case: &Case| format!("{}\t{}\n", case.key(), escape_one_line(&case.sql));
+    let rows: String = run.cases.iter().filter(unverified).map(row).collect();
+    std::fs::write(path, rows).expect("write the verifier's input");
 }
 
-pub fn read_overrides() -> BTreeMap<String, Override> {
-    ledger::read_fields(Path::new(OVERRIDES_PATH))
-        .into_iter()
-        .map(|[key, output, why]| (key, Override { output, why }))
-        .collect()
-}
-
-pub fn write_verify_sql(run: &crate::parser::Run, path: &str) {
-    let sql: BTreeMap<String, &str> = run
-        .cases
-        .iter()
-        .filter(|case| askable_by_dry_run(case))
-        .map(|case| (case.key(), case.sql.as_str()))
-        .collect();
-    let mut contents = String::new();
-    let mut count = 0;
-    let mut withheld = 0;
-    for (key, entry) in run.overrides.iter().filter(|(_, e)| e.is_todo()) {
-        let Some(text) = sql.get(key) else {
-            withheld += 1;
-            continue;
-        };
-        let bare = entry
-            .output
-            .strip_prefix(TODO_UNVERIFIED)
-            .unwrap_or(&entry.output);
-        contents.push_str(&format!(
-            "{key}\t{TODO_UNVERIFIED}\t{}\t{}\n",
-            bare.trim_start(),
-            corpus::escape_one_line(text),
-        ));
-        count += 1;
-    }
-    std::fs::write(path, contents).expect("write verifier input");
-    eprintln!(
-        "PARSER_GOLDEN_VERIFY_SQL: wrote {count} unanswered case(s) to {path} \
-         ({withheld} withheld: a dry run cannot be asked this case's question — \
-         see askable_by_dry_run)",
-    );
-}
-
-pub fn write_tree_sql(run: &crate::parser::Run, path: &str) {
-    let by_key: BTreeMap<String, &Case> = run.cases.iter().map(|case| (case.key(), case)).collect();
-    let mut contents = String::new();
-    let mut count = 0;
-    for key in run.tree_unasked.keys() {
-        let case = by_key[key];
-        contents.push_str(&format!(
-            "{key}\t{}\t{}\n",
-            parse_root(case).name(),
-            corpus::escape_one_line(&case.sql),
-        ));
-        count += 1;
-    }
-    std::fs::write(path, contents).expect("write the googlesql-frontend input");
-    eprintln!(
-        "PARSER_GOLDEN_TREE_SQL: wrote {count} unasked case(s) to {path} \
-         ({} withheld as {UNASKABLE} — googlesql-frontend cannot be asked their question)",
-        run.unaskable.len(),
-    );
+/// Writes the cases that lack a tree for `ask_googlesql_frontend.py`.
+pub fn write_tree_sql(run: &Run, path: &str) {
+    let unasked = |case: &&Case| {
+        let entry = run.overrides.get(&case.key());
+        entry.is_some_and(|entry| entry.reason == Some(Reason::GooglesqlFrontendUnasked))
+    };
+    let row = |case: &Case| {
+        let root = parse_root(case).name();
+        format!("{}\t{root}\t{}\n", case.key(), escape_one_line(&case.sql))
+    };
+    let rows: String = run.cases.iter().filter(unasked).map(row).collect();
+    std::fs::write(path, rows).expect("write the googlesql-frontend input");
 }
 
 pub fn askable_by_dry_run(case: &Case) -> bool {
-    !case.config.parse_multiple
-        && matches!(case.mode, corpus::Mode::Statement | corpus::Mode::Script)
+    !case.config.parse_multiple && matches!(case.config.mode, Mode::Statement | Mode::Script)
 }
 
 fn render_overrides(overrides: &BTreeMap<String, Override>) -> String {
@@ -459,33 +288,39 @@ fn render_overrides(overrides: &BTreeMap<String, Override>) -> String {
     contents
 }
 
-/// Fails when the committed overrides file is not byte for byte the one
-/// `--update` writes, which `parser::report::drift` leaves to this: a changed `why`,
-/// the header, row order, and line endings.
-pub fn overrides_unwritten(overrides: &BTreeMap<String, Override>) -> Option<String> {
-    crate::harness::report::not_regenerated(
+/// Why the parser overrides do not hold as they are committed, if they do not.
+pub fn failure(run: &Run) -> Option<String> {
+    let wrong: Vec<_> = run
+        .overrides
+        .iter()
+        .filter(|(_, entry)| entry.matches_recording)
+        .collect();
+    if !wrong.is_empty() {
+        let mut out = format!(
+            "{} overridden case(s) match their recording exactly. Review BigQuery's features in \
+             src/features.txt, whether the parser follows them, and whether \
+             applicability::needs_override is too broad:\n",
+            wrong.len(),
+        );
+        some_of(&mut out, &wrong, |out, (key, entry)| {
+            out.push_str(&format!("  {key}\n    overridden because: {}\n", entry.why));
+        });
+        return Some(out);
+    }
+    let committed = std::fs::read_to_string(OVERRIDES_PATH).unwrap_or_default();
+    not_regenerated(
         OVERRIDES_PATH,
-        &read_committed(OVERRIDES_PATH),
-        &render_overrides(overrides),
+        &committed,
+        &render_overrides(&run.overrides),
         crate::UPDATE_COMMAND,
     )
 }
 
-pub fn write_overrides(overrides: &BTreeMap<String, Override>) -> String {
-    let unanswered = overrides.values().filter(|e| e.is_todo()).count();
-    let written = overrides.values().filter(|e| e.is_committed_row()).count();
-    crate::harness::atomic_write::write(OVERRIDES_PATH, render_overrides(overrides))
-        .expect("write BigQuery overrides");
-    format!(
-        "{OVERRIDES_PATH} rewritten\nparser: {written} self-judged BigQuery override(s) \
-         ({unanswered} still awaiting a verified answer); the other {} override(s) meet an \
-         expectation another committed file already carries and are pinned by OVERRIDE_CENSUS \
-         instead",
-        overrides.len() - written,
-    )
+pub fn write_overrides(run: &Run) -> std::io::Result<()> {
+    crate::harness::atomic_write::write(OVERRIDES_PATH, render_overrides(&run.overrides))
 }
 
-pub const OVERRIDES_HEADER: &str = "\
+const OVERRIDES_HEADER: &str = "\
 # Parser overrides without an external expected output.
 # Upstream language options can differ from BigQuery's. Prefer verified output
 # in bigquery_verified.txt, upstream_trees.txt, or a sibling corpus variant;
@@ -512,93 +347,64 @@ pub const OVERRIDES_HEADER: &str = "\
 # without a committed row. Run ask_googlesql_frontend.py to obtain their evidence.
 ";
 
-#[test]
-fn a_ledger_answer_is_read_for_the_root_that_asked() {
-    let case = |mode: corpus::Mode, parse_multiple: bool| Case {
-        file: "generic_ddl.test".to_string(),
-        sql: "CREATE RESERVATION\n".to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode,
-        show_location_text: true,
-        config: corpus::Config {
-            parse_multiple,
-            ..Default::default()
-        },
-        expected: None,
-    };
-    let script_eof =
-        Verified::Rejects("ERROR: Syntax error: Unexpected end of script [at 1:19]".to_string());
-
-    assert_eq!(
-        under_root(&case(corpus::Mode::Statement, false), &script_eof),
-        Verified::Rejects("ERROR: Syntax error: Unexpected end of statement [at 1:19]".to_string()),
-    );
-    assert_eq!(
-        under_root(&case(corpus::Mode::Script, false), &script_eof),
-        script_eof,
-    );
-    assert_eq!(
-        under_root(
-            &case(corpus::Mode::Statement, false),
-            &Verified::Rejects(
-                "ERROR: Syntax error: Expected \"(\" but got end of script [at 1:7]".to_string()
-            ),
-        ),
-        Verified::Rejects(
-            "ERROR: Syntax error: Expected \"(\" but got end of statement [at 1:7]".to_string()
-        ),
-    );
-    let elsewhere =
-        Verified::Rejects("ERROR: Syntax error: Unexpected keyword WHERE [at 1:30]".to_string());
-    assert_eq!(
-        under_root(&case(corpus::Mode::Statement, false), &elsewhere),
-        elsewhere,
-    );
-    assert_eq!(
-        under_root(&case(corpus::Mode::Statement, false), &Verified::Accepts),
-        Verified::Accepts,
-    );
-
-    assert!(askable_by_dry_run(&case(corpus::Mode::Statement, false)));
-    assert!(!askable_by_dry_run(&case(corpus::Mode::Statement, true)));
-    assert!(!askable_by_dry_run(&case(corpus::Mode::Expression, false)));
+#[cfg(test)]
+fn case_under(mode: Mode, parse_multiple: bool) -> Case {
+    let mut case = Case::synthetic("synthetic.test", "SELECT 1\n", None);
+    case.config.mode = mode;
+    case.config.parse_multiple = parse_multiple;
+    case
 }
 
 #[test]
-fn every_start_symbol_the_corpus_runs_a_case_under_is_a_root_the_protocol_names() {
-    let case = |mode: corpus::Mode, parse_multiple: bool| Case {
-        file: "synthetic.test".to_string(),
-        sql: "SELECT 1\n".to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode,
-        show_location_text: true,
-        config: corpus::Config {
-            parse_multiple,
-            ..Default::default()
-        },
-        expected: None,
+fn a_dry_run_verdict_is_read_for_the_root_of_the_case() {
+    let read = |mode, line: &str| {
+        let verified = Verified::Rejects(format!("ERROR: Syntax error: {line}"));
+        match under_root(&case_under(mode, false), &verified) {
+            Verified::Rejects(line) => line,
+            Verified::Accepts => panic!("{line} became an acceptance"),
+        }
     };
-    for (mode, name) in [
-        (corpus::Mode::Statement, "statement"),
-        (corpus::Mode::Script, "script"),
-        (corpus::Mode::Expression, "expression"),
-        (corpus::Mode::Type, "type"),
+    let end_of_script = "Unexpected end of script [at 1:19]";
+    for (mode, line, want) in [
+        (
+            Mode::Statement,
+            end_of_script,
+            "Unexpected end of statement [at 1:19]",
+        ),
+        (Mode::Script, end_of_script, end_of_script),
+        (
+            Mode::Statement,
+            "Expected \"(\" but got end of script [at 1:7]",
+            "Expected \"(\" but got end of statement [at 1:7]",
+        ),
+        (
+            Mode::Statement,
+            "Unexpected keyword WHERE [at 1:30]",
+            "Unexpected keyword WHERE [at 1:30]",
+        ),
     ] {
-        assert_eq!(
-            parse_root(&case(mode, false)).name(),
-            name,
-            "the corpus's `[mode={name}]` is a start symbol `parse.extendedRequest.root` or \
-             `parse.request` names, so there is a question to put and no case may be excused \
-             from the tree ledger for want of a root",
-        );
-        assert_eq!(
-            parse_root(&case(mode, true)).name(),
-            "parse_multiple",
-            "`[parse_multiple]` outranks the mode, exactly as `parse_case` does: the case is run \
-             one statement at a time from the resumable root, which the protocol names \
-             PARSE_MULTIPLE",
-        );
+        assert_eq!(read(mode, line), format!("ERROR: Syntax error: {want}"));
+    }
+    let statement = case_under(Mode::Statement, false);
+    assert_eq!(
+        under_root(&statement, &Verified::Accepts),
+        Verified::Accepts
+    );
+
+    assert!(askable_by_dry_run(&statement));
+    assert!(!askable_by_dry_run(&case_under(Mode::Statement, true)));
+    assert!(!askable_by_dry_run(&case_under(Mode::Expression, false)));
+}
+
+#[test]
+fn every_mode_has_a_root_the_protocol_names_and_parse_multiple_outranks_it() {
+    for (mode, name) in [
+        (Mode::Statement, "statement"),
+        (Mode::Script, "script"),
+        (Mode::Expression, "expression"),
+        (Mode::Type, "type"),
+    ] {
+        assert_eq!(parse_root(&case_under(mode, false)).name(), name);
+        assert_eq!(parse_root(&case_under(mode, true)).name(), "parse_multiple");
     }
 }

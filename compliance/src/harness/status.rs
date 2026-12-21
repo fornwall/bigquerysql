@@ -11,19 +11,13 @@ pub enum Status {
     Ignored,
 }
 
-impl Status {
-    pub fn as_str(self) -> &'static str {
-        match self {
+impl fmt::Display for Status {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
             Status::Passing => "passing",
             Status::Failing => "failing",
             Status::Ignored => "ignored",
-        }
-    }
-}
-
-impl fmt::Display for Status {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        })
     }
 }
 
@@ -65,13 +59,13 @@ impl Row {
             reason: one_line(reason),
         }
     }
+}
 
-    fn status_field(&self) -> String {
-        if self.overridden {
-            format!("{}(override)", self.status)
-        } else {
-            self.status.to_string()
-        }
+/// The `<status>\t<reason>` of the row in a status file.
+impl fmt::Display for Row {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let marker = if self.overridden { "(override)" } else { "" };
+        write!(f, "{}{marker}\t{}", self.status, self.reason)
     }
 }
 
@@ -88,20 +82,6 @@ pub const DECLINED: &str = "declined: ";
 /// measured failure moves off the one its argument answers fails this file
 /// instead of keeping a sentence about a disagreement that is no longer there.
 pub const MEASURED: &str = " || measured: ";
-
-fn argued_about(reason: &str) -> Option<&str> {
-    reason
-        .starts_with(DIVERGENCE)
-        .then(|| reason.split_once(MEASURED).map_or("", |(_, tail)| tail))
-}
-
-fn argument_of(reason: &str) -> &str {
-    reason.split_once(MEASURED).map_or(reason, |(head, _)| head)
-}
-
-fn is_authoritative(reason: &str) -> bool {
-    reason.starts_with(NONDETERMINISTIC) || reason.starts_with(DECLINED)
-}
 
 pub const KEY_SEPARATOR: &str = " :: ";
 
@@ -156,18 +136,6 @@ pub fn read_committed(tier: Tier) -> Result<Committed, String> {
 
 pub fn read(tier: Tier) -> Result<Rows, String> {
     read_committed(tier).map(|committed| committed.rows)
-}
-
-/// Fails when `committed`, a tier file's bytes, is not the file `--update`
-/// writes for `rows`. `parse` reads past a carriage return, blank and comment
-/// lines, and row order, all of which `render` rewrites.
-pub fn unwritten(tier: Tier, committed: &str, rows: &Rows) -> Option<String> {
-    report::not_regenerated(
-        &tier.path().display().to_string(),
-        committed,
-        &render(tier, rows),
-        tier.update_command,
-    )
 }
 
 pub fn write(tier: Tier, rows: &Rows) -> std::io::Result<()> {
@@ -291,12 +259,7 @@ pub fn render(tier: Tier, rows: &Rows) -> String {
             !key.contains('\t') && !key.contains('\n'),
             "case key {key:?} contains a field separator"
         );
-        out.push_str(key);
-        out.push('\t');
-        out.push_str(&row.status_field());
-        out.push('\t');
-        out.push_str(&row.reason);
-        out.push('\n');
+        out.push_str(&format!("{key}\t{row}\n"));
     }
     out
 }
@@ -305,7 +268,10 @@ pub fn render(tier: Tier, rows: &Rows) -> String {
 /// those verdicts hands back as its measurement.
 pub fn authoritative(rows: &Rows) -> BTreeMap<String, String> {
     rows.iter()
-        .filter(|(_, row)| row.status == Status::Ignored && is_authoritative(&row.reason))
+        .filter(|(_, row)| {
+            let by_hand = [NONDETERMINISTIC, DECLINED];
+            row.status == Status::Ignored && by_hand.iter().any(|p| row.reason.starts_with(p))
+        })
         .map(|(key, row)| (key.clone(), row.reason.clone()))
         .collect()
 }
@@ -345,14 +311,6 @@ pub fn counts(rows: &Rows) -> Counts {
     counts
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Change {
-    pub key: String,
-    pub from: String,
-    pub to: String,
-    pub reason: String,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope<'a> {
     Whole,
@@ -370,111 +328,73 @@ impl Scope<'_> {
     }
 }
 
-/// A case whose status held while the reason regeneration would write for it
-/// moved off the pinned one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReasonChange {
-    pub key: String,
-    pub status: String,
-    pub was: String,
-    pub now: String,
-}
-
-#[derive(Debug, Default)]
-pub struct Diff {
-    pub changed: Vec<Change>,
-    pub reason_changed: Vec<ReasonChange>,
-    pub added: Vec<(String, Row)>,
-    pub removed: Vec<(String, Row)>,
-    pub argued_elsewhere: Vec<Change>,
-}
-
-/// Reports every row `--update` would write differently. The bytes around the
-/// rows — header, order, line endings — are `unwritten`'s to check.
-pub fn diff(committed: &Rows, measured: &Rows, scope: Scope<'_>) -> Diff {
-    let mut out = Diff::default();
-    for (key, row) in measured {
-        match committed.get(key) {
-            Some(pinned) if pinned.status != row.status || pinned.overridden != row.overridden => {
-                out.changed.push(Change {
-                    key: key.clone(),
-                    from: pinned.status_field(),
-                    to: row.status_field(),
-                    reason: row.reason.clone(),
-                });
-            }
-            Some(pinned) => {
-                if let Some(answered) = argued_about(&pinned.reason)
-                    && answered != row.reason
-                {
-                    out.argued_elsewhere.push(Change {
-                        key: key.clone(),
-                        from: answered.to_owned(),
-                        to: row.reason.clone(),
-                        reason: argument_of(&pinned.reason).to_owned(),
-                    });
-                    continue;
-                }
-                let rewritten = regenerated(Some(pinned), row);
-                if rewritten.reason != pinned.reason {
-                    out.reason_changed.push(ReasonChange {
-                        key: key.clone(),
-                        status: pinned.status_field(),
-                        was: pinned.reason.clone(),
-                        now: rewritten.reason,
-                    });
-                }
-            }
-            None => out.added.push((key.clone(), row.clone())),
-        }
-    }
-    for (key, row) in committed {
-        if scope.contains(key) && !measured.contains_key(key) {
-            out.removed.push((key.clone(), row.clone()));
-        }
-    }
-    out
-}
-
-/// The row regeneration writes for a case pinned as `pinned` and measured as
-/// `row`. `diff` compares against this same row, so the run and `--update`
-/// cannot disagree about which reasons survive.
+/// The rows `--update` writes for a run that measured `measured`: every measured case, and the
+/// committed rows outside `scope`.
 ///
-/// Only a divergence's argument outlives the measurement. A `nondeterministic:`
-/// or `declined:` reason survives because the tier hands it back as its
-/// measurement (smallquery's engine tier does, see `authoritative`); on any other
-/// row the tier measured the case, so its reason replaces the pinned one.
-fn regenerated(pinned: Option<&Row>, row: &Row) -> Row {
-    match pinned {
-        Some(pinned)
-            if pinned.status == row.status
-                && pinned.overridden == row.overridden
-                && pinned.reason.starts_with(DIVERGENCE) =>
-        {
-            Row {
-                reason: format!("{}{MEASURED}{}", argument_of(&pinned.reason), row.reason),
-                ..row.clone()
-            }
-        }
-        _ => row.clone(),
-    }
-}
-
-pub fn measured_view(committed: &Rows, measured: &Rows) -> Rows {
-    measured
-        .iter()
-        .map(|(key, row)| (key.clone(), regenerated(committed.get(key), row)))
-        .collect()
-}
-
+/// Only a divergence's argument outlives the measurement. A `nondeterministic:` or `declined:`
+/// reason survives because the tier hands it back as its measurement (smallquery's engine tier
+/// does, see `authoritative`).
 pub fn regenerate(committed: &Rows, measured: &Rows, scope: Scope<'_>) -> Rows {
-    let mut out = measured_view(committed, measured);
-    for (key, row) in committed {
-        if !scope.contains(key) {
-            out.entry(key.clone()).or_insert_with(|| row.clone());
+    let mut out: Rows = committed
+        .iter()
+        .filter(|(key, _)| !scope.contains(key))
+        .map(|(key, row)| (key.clone(), row.clone()))
+        .collect();
+    for (key, row) in measured {
+        let mut row = row.clone();
+        if let Some(pinned) = committed.get(key)
+            && (pinned.status, pinned.overridden) == (row.status, row.overridden)
+            && pinned.reason.starts_with(DIVERGENCE)
+        {
+            let argument = pinned.reason.split(MEASURED).next().unwrap_or_default();
+            row.reason = format!("{argument}{MEASURED}{}", row.reason);
         }
+        out.insert(key.clone(), row);
     }
     out
+}
+
+/// Lists the rows that differ between two versions of a status file, with both in full: two
+/// reasons can differ only past any cut.
+pub fn changes(committed: &Rows, rewritten: &Rows) -> String {
+    let keys: BTreeSet<&String> = committed.keys().chain(rewritten.keys()).collect();
+    let changed: Vec<_> = keys
+        .into_iter()
+        .map(|key| (key, committed.get(key), rewritten.get(key)))
+        .filter(|(_, was, now)| was != now)
+        .collect();
+    if changed.is_empty() {
+        return String::new();
+    }
+    let show = |row: Option<&Row>| row.map_or_else(|| "no row".to_owned(), Row::to_string);
+    let mut out = format!("{} row(s) changed:\n", changed.len());
+    report::some_of(&mut out, &changed, |out, (key, was, now)| {
+        out.push_str(&format!(
+            "  {key}\n    was: {}\n    now: {}\n",
+            show(*was),
+            show(*now)
+        ));
+    });
+    out
+}
+
+/// Why the committed file of `tier` is not the one `--update` writes for `rewritten`, if it is
+/// not. Rows say more than the first differing line, so the bytes are compared only once every
+/// row agrees.
+pub fn failure(tier: Tier, committed: &Committed, rewritten: &Rows) -> Option<String> {
+    let path = tier.path().display().to_string();
+    let changes = changes(&committed.rows, rewritten);
+    if changes.is_empty() {
+        let rendered = render(tier, rewritten);
+        return report::not_regenerated(&path, &committed.text, &rendered, tier.update_command);
+    }
+    Some(format!(
+        "{path} does not match this run. {changes}\n\
+         A case that starts passing is as much a change to review as one that stops, and an \
+         argued row whose measured failure moved needs its argument read again. If every change \
+         is intended, regenerate the file and review the diff:\n  {}\n",
+        tier.update_command,
+    ))
 }
 
 pub fn reasons(rows: &Rows) -> BTreeMap<String, usize> {
@@ -485,143 +405,6 @@ pub fn reasons(rows: &Rows) -> BTreeMap<String, usize> {
         }
     }
     reasons
-}
-
-impl Diff {
-    pub fn is_empty(&self) -> bool {
-        self.changed.is_empty()
-            && self.reason_changed.is_empty()
-            && self.added.is_empty()
-            && self.removed.is_empty()
-            && self.argued_elsewhere.is_empty()
-    }
-
-    pub fn failure(&self, tier: Tier) -> Option<String> {
-        if self.is_empty() {
-            return None;
-        }
-        let mut out = format!(
-            "the committed rows of the `{}` tier do not match this run \
-             ({})\n",
-            tier.name,
-            tier.path().display(),
-        );
-        if !self.changed.is_empty() {
-            out.push_str(&format!(
-                "\n{} case(s) changed status. A case that started passing is as much \
-                 a change to review as one that stopped:\n",
-                self.changed.len(),
-            ));
-            report::some_of(&mut out, &self.changed, |out, change| {
-                out.push_str(&format!(
-                    "  {}\n    {} -> {}: {}\n",
-                    change.key,
-                    change.from,
-                    change.to,
-                    truncated(&change.reason, 160),
-                ));
-            });
-        }
-        if !self.reason_changed.is_empty() {
-            out.push_str(&format!(
-                "\n{} case(s) kept their status, but this run measures a different reason. \
-                 The reason is what the next reader takes the gap to be, so a stale one \
-                 misdirects them:\n",
-                self.reason_changed.len(),
-            ));
-            // Printed in full: two reasons can differ only past any cut, and
-            // measured reasons run to a few hundred characters.
-            report::some_of(&mut out, &self.reason_changed, |out, change| {
-                out.push_str(&format!(
-                    "  {}  ({})\n    was: {}\n    now: {}\n",
-                    change.key, change.status, change.was, change.now,
-                ));
-            });
-        }
-        if !self.added.is_empty() {
-            out.push_str(&format!(
-                "\n{} case(s) are new to the corpus:\n",
-                self.added.len()
-            ));
-            report::some_of(&mut out, &self.added, |out, (key, row)| {
-                out.push_str(&format!("  + {key}  ({})\n", row.status_field()));
-            });
-        }
-        if !self.removed.is_empty() {
-            out.push_str(&format!(
-                "\n{} pinned case(s) the corpus no longer has:\n",
-                self.removed.len()
-            ));
-            report::some_of(&mut out, &self.removed, |out, (key, row)| {
-                out.push_str(&format!("  - {key}  ({})\n", row.status_field()));
-            });
-        }
-        if !self.argued_elsewhere.is_empty() {
-            out.push_str(&format!(
-                "\n{} argued row(s) still fail, but not for the failure the argument \
-                 answers. Re-read the argument against the new message before \
-                 regenerating: if it is about something else now, the row owes a fresh \
-                 measurement rather than a rewritten second half:\n",
-                self.argued_elsewhere.len(),
-            ));
-            report::some_of(&mut out, &self.argued_elsewhere, |out, change| {
-                out.push_str(&format!(
-                    "  {}\n    argued: {}\n    was:    {}\n    now:    {}\n",
-                    change.key,
-                    truncated(&change.reason, 160),
-                    change.from,
-                    change.to,
-                ));
-            });
-        }
-        out.push_str(&format!(
-            "\nIf every line above is intended, regenerate the pin and review the \
-             diff it prints:\n  {}\n",
-            tier.update_command,
-        ));
-        Some(out)
-    }
-
-    pub fn regeneration_summary(&self, tier: Tier) -> String {
-        let name = tier.name;
-        if self.is_empty() {
-            return format!("{name}: no change.");
-        }
-        let mut out = format!(
-            "{name}: {} changed, {} with a new reason, {} added, {} removed, {} argued \
-             elsewhere\n",
-            self.changed.len(),
-            self.reason_changed.len(),
-            self.added.len(),
-            self.removed.len(),
-            self.argued_elsewhere.len(),
-        );
-        report::some_of(&mut out, &self.changed, |out, change| {
-            out.push_str(&format!(
-                "  ~ {}  {} -> {}\n",
-                change.key, change.from, change.to
-            ));
-        });
-        report::some_of(&mut out, &self.reason_changed, |out, change| {
-            out.push_str(&format!(
-                "  = {}  ({}) new reason\n",
-                change.key, change.status
-            ));
-        });
-        report::some_of(&mut out, &self.added, |out, (key, row)| {
-            out.push_str(&format!("  + {key}  ({})\n", row.status_field()));
-        });
-        report::some_of(&mut out, &self.removed, |out, (key, row)| {
-            out.push_str(&format!("  - {key}  ({})\n", row.status_field()));
-        });
-        report::some_of(&mut out, &self.argued_elsewhere, |out, change| {
-            out.push_str(&format!(
-                "  ? {}  argued about another failure\n",
-                change.key
-            ));
-        });
-        out
-    }
 }
 
 #[cfg(test)]
@@ -693,304 +476,86 @@ mod tests {
         assert_eq!(truncated("⏎⏎⏎⏎", 2), "⏎⏎…");
     }
 
-    #[test]
-    fn any_status_change_is_a_failure_in_either_direction() {
-        let committed = rows(&[
-            ("f :: won", Row::failing("boom")),
-            ("f :: lost", Row::passing()),
-            ("f :: gone", Row::ignored("skipped")),
-            ("f :: substituted", Row::passing()),
-            ("f :: unsubstituted", Row::passing_override()),
-        ]);
-        let measured = rows(&[
-            ("f :: won", Row::passing()),
-            ("f :: lost", Row::failing("now broken")),
-            ("f :: new", Row::passing()),
-            ("f :: substituted", Row::passing_override()),
-            ("f :: unsubstituted", Row::passing()),
-        ]);
-
-        let whole = diff(&committed, &measured, Scope::Whole);
-        assert_eq!(whole.changed.len(), 4);
-        assert_eq!(whole.added.len(), 1);
-        assert_eq!(whole.removed.len(), 1);
-        let failure = whole.failure(TIER).expect("a change must fail");
-        assert!(
-            failure.contains("f :: won\n    failing -> passing"),
-            "{failure}"
-        );
-        assert!(
-            failure.contains("f :: lost\n    passing -> failing"),
-            "{failure}"
-        );
-        assert!(
-            failure.contains("f :: substituted\n    passing -> passing(override)"),
-            "{failure}"
-        );
-        assert!(
-            failure.contains("f :: unsubstituted\n    passing(override) -> passing"),
-            "{failure}"
-        );
-        assert!(failure.contains("+ f :: new"), "{failure}");
-        assert!(failure.contains("- f :: gone"), "{failure}");
-        assert!(failure.contains(TIER.update_command), "{failure}");
-
-        assert!(diff(&committed, &committed, Scope::Whole).is_empty());
-        assert!(
-            diff(&committed, &committed, Scope::Whole)
-                .failure(TIER)
-                .is_none()
-        );
+    fn committed(rows: &Rows) -> Committed {
+        Committed {
+            text: render(TIER, rows),
+            rows: rows.clone(),
+        }
     }
 
     #[test]
-    fn a_reason_change_under_an_unchanged_status_is_a_failure() {
-        let committed = rows(&[
+    fn regeneration_writes_what_was_measured_and_keeps_an_argument() {
+        let argued = "divergence: the service answers 3, measured 2026-08-09";
+        let failing = |reason: &str| Row::failing(reason);
+        let argued_about = |failure: &str| failing(&format!("{argued}{MEASURED}{failure}"));
+        for (pinned, measured, written) in [
+            (Row::passing(), Row::passing(), Row::passing()),
+            (Row::passing_override(), Row::passing(), Row::passing()),
             (
-                "f :: failing",
-                Row::failing("internal error: columns do not line up"),
+                Row::passing(),
+                Row::passing_override(),
+                Row::passing_override(),
+            ),
+            (failing("boom"), Row::passing(), Row::passing()),
+            (Row::passing(), failing("now broken"), failing("now broken")),
+            (failing("1 vs 2"), failing("1 vs 3"), failing("1 vs 3")),
+            (
+                Row::ignored("ARRAY subquery"),
+                Row::ignored("IN subquery"),
+                Row::ignored("IN subquery"),
+            ),
+            // An argument stays while the case fails, followed by the failure measured now.
+            (
+                argued_about("1 vs 2"),
+                failing("1 vs 2"),
+                argued_about("1 vs 2"),
             ),
             (
-                "f :: ignored",
-                Row::ignored("unsupported: correlated ARRAY subquery"),
+                argued_about("1 vs 2"),
+                failing("1 vs 9"),
+                argued_about("1 vs 9"),
             ),
-            ("f :: unmoved", Row::failing("result mismatch: 1 vs 2")),
-        ]);
-        let measured = rows(&[
+            (failing(argued), failing("1 vs 2"), argued_about("1 vs 2")),
+            (argued_about("1 vs 2"), Row::passing(), Row::passing()),
+            // The other prefixes stay only where the tier hands them back.
             (
-                "f :: failing",
-                Row::failing("unsupported: a correlated MATCH_RECOGNIZE"),
+                Row::ignored("nondeterministic: a draw"),
+                Row::ignored("nondeterministic: a draw"),
+                Row::ignored("nondeterministic: a draw"),
             ),
             (
-                "f :: ignored",
-                Row::ignored("unsupported: correlated IN subquery"),
+                failing("nondeterministic: a draw"),
+                failing("1 vs 2"),
+                failing("1 vs 2"),
             ),
-            ("f :: unmoved", Row::failing("result mismatch: 1 vs 2")),
-        ]);
-
-        let failure = diff(&committed, &measured, Scope::Whole)
-            .failure(TIER)
-            .expect("a row whose reason moved must fail the run, as a status change does");
-        assert!(
-            failure.contains(
-                "  f :: failing  (failing)\n    \
-                 was: internal error: columns do not line up\n    \
-                 now: unsupported: a correlated MATCH_RECOGNIZE\n"
-            ),
-            "{failure}"
-        );
-        assert!(
-            failure.contains(
-                "  f :: ignored  (ignored)\n    \
-                 was: unsupported: correlated ARRAY subquery\n    \
-                 now: unsupported: correlated IN subquery\n"
-            ),
-            "{failure}"
-        );
-        assert!(!failure.contains("f :: unmoved"), "{failure}");
-        assert!(failure.contains(TIER.update_command), "{failure}");
-    }
-
-    /// Pinned rows, and measurements regeneration writes each of them back
-    /// unchanged for: a plain reason measured again, a divergence whose
-    /// recorded failure is the measured one, and an authoritative `ignored`
-    /// row a tier hands back verbatim instead of measuring it.
-    fn unchanged_by_regeneration() -> (Rows, Rows) {
-        let argued = format!("{DIVERGENCE}the service answers 3, measured 2026-08-09");
-        let random = format!("{NONDETERMINISTIC}the CTE draws a random 4-of-10");
-        let declined = format!("{DECLINED}the framework enforces a primary key");
-        let committed = rows(&[
-            ("f :: passing", Row::passing()),
-            ("f :: substituted", Row::passing_override()),
-            ("f :: failing", Row::failing("result mismatch: 1 vs 2")),
-            ("f :: ignored", Row::ignored("requires a language feature")),
             (
-                "f :: argued",
-                Row::failing(format!("{argued}{MEASURED}result mismatch: 1 vs 9")),
+                failing("declined: wrong tree"),
+                failing("wrong tree"),
+                failing("wrong tree"),
             ),
-            ("f :: drawn", Row::ignored(random.clone())),
-            ("f :: declined", Row::ignored(declined.clone())),
-        ]);
-        let measured = rows(&[
-            ("f :: passing", Row::passing()),
-            ("f :: substituted", Row::passing_override()),
-            ("f :: failing", Row::failing("result mismatch: 1 vs 2")),
-            ("f :: ignored", Row::ignored("requires a language feature")),
-            ("f :: argued", Row::failing("result mismatch: 1 vs 9")),
-            ("f :: drawn", Row::ignored(random)),
-            ("f :: declined", Row::ignored(declined)),
-        ]);
-        (committed, measured)
-    }
-
-    /// Pinned rows carrying an authoritative prefix the tier does not hand
-    /// back, with what the tier measures for each instead.
-    fn authoritative_but_measured() -> (Rows, Rows) {
-        let declined = format!("{DECLINED}the framework enforces a primary key");
-        let committed = rows(&[
             (
-                "f :: misfiled",
-                Row::failing(format!("{NONDETERMINISTIC}on a failing row")),
-            ),
-            ("f :: declined_and_measured", Row::ignored(declined)),
-            (
-                "f :: relabelled",
-                Row::failing(format!("{DECLINED}wrong tree: got A (want B)")),
-            ),
-        ]);
-        let measured = rows(&[
-            ("f :: misfiled", Row::failing("result mismatch: 5 vs 6")),
-            (
-                "f :: declined_and_measured",
+                Row::ignored("declined: a primary key"),
+                Row::ignored("requires a language feature"),
                 Row::ignored("requires a language feature"),
             ),
             (
-                "f :: relabelled",
-                Row::failing("wrong tree: got A (want B)"),
-            ),
-        ]);
-        (committed, measured)
-    }
-
-    #[test]
-    fn an_unchanged_ledger_passes() {
-        let (committed, measured) = unchanged_by_regeneration();
-        let unchanged = diff(&committed, &measured, Scope::Whole);
-        assert!(unchanged.is_empty(), "{unchanged:?}");
-        assert_eq!(unchanged.failure(TIER), None);
-        assert_eq!(regenerate(&committed, &measured, Scope::Whole), committed);
-    }
-
-    #[test]
-    fn an_authoritative_reason_survives_only_where_the_tier_hands_it_back() {
-        let (committed, mut measured) = unchanged_by_regeneration();
-        let rewritten = regenerate(&committed, &measured, Scope::Whole);
-        for key in ["f :: drawn", "f :: declined"] {
-            assert_eq!(rewritten[key], committed[key], "{key}");
-            let alone = rows(&[(key, measured[key].clone())]);
-            let unchanged = diff(&committed, &alone, Scope::Files(&BTreeSet::new()));
-            assert!(unchanged.is_empty(), "{key}: {unchanged:?}");
-        }
-
-        // Anywhere else the tier measured the case: the prefix is no excuse
-        // for a reason the measurement does not give.
-        let (pinned, measurement) = authoritative_but_measured();
-        let failure = diff(&pinned, &measurement, Scope::Whole)
-            .failure(TIER)
-            .expect("a measured row must not keep an authoritative prefix");
-        for (key, row) in &pinned {
-            assert!(
-                failure.contains(&format!(
-                    "  {key}  ({})\n    was: {}\n    now: {}\n",
-                    row.status_field(),
-                    row.reason,
-                    measurement[key].reason,
-                )),
-                "{key}: {failure}"
-            );
-        }
-        assert_eq!(regenerate(&pinned, &measurement, Scope::Whole), measurement);
-
-        // Once the status the reason was written for moves, the measurement
-        // replaces it and the run fails on the status change.
-        measured.insert("f :: declined".to_owned(), Row::passing());
-        let moved = measured;
-        let changed = diff(&committed, &moved, Scope::Whole);
-        assert_eq!(changed.changed.len(), 1, "{changed:?}");
-        assert_eq!(
-            regenerate(&committed, &moved, Scope::Whole)["f :: declined"],
-            Row::passing()
-        );
-    }
-
-    /// The row check fails exactly when `--update` would rewrite a row;
-    /// `unwritten` covers the bytes around the rows.
-    #[test]
-    fn the_run_fails_exactly_when_regeneration_would_rewrite_a_row() {
-        let (committed, unchanged) = unchanged_by_regeneration();
-        let (authoritative, measured_instead) = authoritative_but_measured();
-        let argued = committed["f :: argued"].clone();
-        let mut cases: Vec<(&str, Row, Row)> = committed
-            .iter()
-            .map(|(key, row)| (key.as_str(), row.clone(), unchanged[key].clone()))
-            .chain(
-                authoritative
-                    .iter()
-                    .map(|(key, row)| (key.as_str(), row.clone(), measured_instead[key].clone())),
-            )
-            .collect();
-        cases.extend([
-            (
-                "reworded failing",
-                Row::failing("result mismatch: 1 vs 2"),
-                Row::failing("result mismatch: 1 vs 3"),
-            ),
-            (
-                "reworded ignored",
-                Row::ignored("unsupported: correlated ARRAY subquery"),
-                Row::ignored("unsupported: correlated IN subquery"),
-            ),
-            (
-                "status change",
-                Row::failing("result mismatch: 1 vs 2"),
+                Row::ignored("declined: a primary key"),
+                Row::passing(),
                 Row::passing(),
             ),
-            ("override change", Row::passing(), Row::passing_override()),
-            (
-                "argued elsewhere",
-                argued,
-                Row::failing("result mismatch: 1 vs 8"),
-            ),
-        ]);
-        for (name, pinned, measured) in cases {
+        ] {
             let committed = rows(&[("f :: case", pinned)]);
             let measured = rows(&[("f :: case", measured)]);
+            let rewritten = regenerate(&committed, &measured, Scope::Whole);
             assert_eq!(
-                diff(&committed, &measured, Scope::Whole).is_empty(),
-                regenerate(&committed, &measured, Scope::Whole) == committed,
-                "{name}: the run must fail exactly when --update would rewrite the row",
+                rewritten["f :: case"], written,
+                "{committed:?} {measured:?}"
             );
         }
     }
 
     #[test]
-    fn regeneration_keeps_a_hand_written_reason_only_while_its_status_holds() {
-        let committed = rows(&[
-            (
-                "f :: argued",
-                Row::failing(format!("{DIVERGENCE}measured on the service 2026-08-09")),
-            ),
-            (
-                "f :: fixed",
-                Row::failing(format!("{DIVERGENCE}the corpus is the outlier")),
-            ),
-            ("f :: plain", Row::failing("result mismatch: 1 vs 2")),
-            ("elsewhere :: unvisited", Row::passing()),
-        ]);
-        let measured = rows(&[
-            ("f :: argued", Row::failing("result mismatch: 1 vs 2")),
-            ("f :: fixed", Row::passing()),
-            ("f :: plain", Row::failing("result mismatch: 3 vs 4")),
-        ]);
-
-        let whole = regenerate(&committed, &measured, Scope::Whole);
-        assert_eq!(
-            whole["f :: argued"].reason,
-            format!(
-                "{}{MEASURED}result mismatch: 1 vs 2",
-                committed["f :: argued"].reason
-            ),
-        );
-        assert_eq!(whole["f :: fixed"], Row::passing());
-        assert_eq!(whole["f :: plain"].reason, "result mismatch: 3 vs 4");
-        assert!(!whole.contains_key("elsewhere :: unvisited"));
-        let files = BTreeSet::from(["f".to_owned()]);
-        let visited = regenerate(&committed, &measured, Scope::Files(&files));
-        assert_eq!(visited["elsewhere :: unvisited"], Row::passing());
-    }
-
-    #[test]
-    fn filtered_runs_detect_removed_cases_and_preserve_unvisited_files() {
+    fn a_run_over_some_files_keeps_the_rows_of_the_others() {
         let committed = rows(&[
             ("selected :: kept", Row::passing()),
             ("selected :: removed", Row::passing()),
@@ -1001,79 +566,46 @@ mod tests {
             ("selected :: kept", Row::passing()),
             ("selected :: added", Row::passing()),
         ]);
-        // A selected file may lose every case, so scope must come from input
-        // paths rather than the keys that happen to remain in measured output.
+        // A selected file may lose every case, so the scope comes from the input paths.
         let files = BTreeSet::from(["selected".to_owned(), "empty".to_owned()]);
-        let scope = Scope::Files(&files);
-
-        let changes = diff(&committed, &measured, scope);
-        assert!(changes.changed.is_empty());
-        assert_eq!(
-            changes.added,
-            vec![("selected :: added".to_owned(), Row::passing())]
-        );
-        assert_eq!(
-            changes.removed,
-            vec![
-                ("empty :: removed".to_owned(), Row::failing("old failure")),
-                ("selected :: removed".to_owned(), Row::passing()),
-            ],
-        );
-
-        let rewritten = regenerate(&committed, &measured, scope);
-        assert_eq!(
-            rewritten,
-            rows(&[
-                ("selected :: kept", Row::passing()),
-                ("selected :: added", Row::passing()),
-                ("selected_more :: unvisited", Row::passing()),
-            ]),
-        );
-        assert!(diff(&rewritten, &measured, scope).is_empty());
+        let some = regenerate(&committed, &measured, Scope::Files(&files));
+        assert!(some.keys().eq([
+            "selected :: added",
+            "selected :: kept",
+            "selected_more :: unvisited"
+        ]));
+        assert_eq!(regenerate(&committed, &measured, Scope::Whole), measured);
     }
 
     #[test]
-    fn an_argued_row_records_the_failure_it_answers_and_fails_when_that_moves() {
-        let argued = format!("{DIVERGENCE}the service answers 3, measured 2026-08-09");
-        let committed = rows(&[(
-            "f :: argued",
-            Row::failing(format!("{argued}{MEASURED}result mismatch: 1 vs 2")),
-        )]);
-
-        let unmoved = rows(&[("f :: argued", Row::failing("result mismatch: 1 vs 2"))]);
-        assert!(diff(&committed, &unmoved, Scope::Whole).is_empty());
+    fn a_run_fails_with_every_changed_row_in_full() {
+        let long = "result mismatch: ".to_owned() + &"1, ".repeat(80);
+        let before = rows(&[
+            ("f :: gone", Row::ignored("skipped")),
+            ("f :: reworded", Row::failing(format!("{long}2"))),
+            ("f :: same", Row::failing("boom")),
+            ("f :: substituted", Row::passing()),
+        ]);
+        let after = rows(&[
+            ("f :: new", Row::passing()),
+            ("f :: reworded", Row::failing(format!("{long}9"))),
+            ("f :: same", Row::failing("boom")),
+            ("f :: substituted", Row::passing_override()),
+        ]);
+        let changes = changes(&before, &after);
         assert_eq!(
-            regenerate(&committed, &unmoved, Scope::Whole)["f :: argued"].reason,
-            committed["f :: argued"].reason,
+            changes,
+            format!(
+                "4 row(s) changed:\n  \
+                 f :: gone\n    was: ignored\tskipped\n    now: no row\n  \
+                 f :: new\n    was: no row\n    now: passing\t\n  \
+                 f :: reworded\n    was: failing\t{long}2\n    now: failing\t{long}9\n  \
+                 f :: substituted\n    was: passing\t\n    now: passing(override)\t\n"
+            )
         );
-
-        let moved = rows(&[("f :: argued", Row::failing("result mismatch: 1 vs 9"))]);
-        let diff = diff(&committed, &moved, Scope::Whole);
-        assert!(diff.changed.is_empty());
-        assert_eq!(diff.argued_elsewhere.len(), 1);
-        assert!(
-            diff.reason_changed.is_empty(),
-            "an argued row is reported once, with its argument: {diff:?}"
-        );
-        let failure = diff
-            .failure(TIER)
-            .expect("an argued row failing for another reason must fail the gate");
-        assert!(
-            failure.contains("argued: divergence: the service answers 3"),
-            "{failure}"
-        );
-        assert!(
-            failure.contains("was:    result mismatch: 1 vs 2"),
-            "{failure}"
-        );
-        assert!(
-            failure.contains("now:    result mismatch: 1 vs 9"),
-            "{failure}"
-        );
-        assert_eq!(
-            regenerate(&committed, &moved, Scope::Whole)["f :: argued"].reason,
-            format!("{argued}{MEASURED}result mismatch: 1 vs 9"),
-        );
+        let failure = failure(TIER, &committed(&before), &after).expect("rows changed");
+        assert!(failure.contains(&changes), "{failure}");
+        assert!(failure.contains(TIER.update_command), "{failure}");
     }
 
     #[test]
@@ -1097,78 +629,10 @@ mod tests {
                 Row::failing(format!("{DECLINED}on a failing row")),
             ),
         ]);
-        let pinned = authoritative(&committed);
-        assert_eq!(pinned.len(), 2);
-        assert!(pinned.contains_key("with_queries :: with_run_once2"));
-        assert!(pinned.contains_key("dml_insert :: insert_duplicate_row_error"));
-        assert!(!pinned.contains_key("f :: argued"));
-        assert!(!pinned.contains_key("f :: misfiled"));
-    }
-
-    #[test]
-    fn a_divergence_is_not_authoritative() {
-        assert!(!is_authoritative(&format!(
-            "{DIVERGENCE}the corpus is the outlier"
-        )));
-        for unmeasurable in [
-            format!("{NONDETERMINISTIC}a draw"),
-            format!("{DECLINED}not BigQuery's question"),
-        ] {
-            assert!(is_authoritative(&unmeasurable));
-        }
-        assert!(!is_authoritative("result mismatch: 1 vs 2"));
-    }
-
-    #[test]
-    fn an_argued_row_prints_both_failures_in_full() {
-        let shared = "result mismatch: ".to_owned() + &"1, ".repeat(80);
-        let committed = rows(&[(
-            "f :: argued",
-            Row::failing(format!(
-                "{DIVERGENCE}the service answers 3{MEASURED}{shared}2"
-            )),
-        )]);
-        let measured = rows(&[("f :: argued", Row::failing(format!("{shared}9")))]);
-        let failure = diff(&committed, &measured, Scope::Whole)
-            .failure(TIER)
-            .expect("an argued row failing for another reason must fail");
-        assert!(
-            failure.contains(&format!("    was:    {shared}2\n    now:    {shared}9\n")),
-            "{failure}"
-        );
-    }
-
-    #[test]
-    fn a_regeneration_summary_counts_and_names_new_reasons() {
-        let argued = format!("{DIVERGENCE}the service answers 3{MEASURED}result mismatch: 1 vs 2");
-        let committed = rows(&[
-            ("f :: flipped", Row::failing("boom")),
-            ("f :: reworded", Row::failing("result mismatch: 1 vs 2")),
-            ("f :: removed", Row::passing()),
-            ("f :: argued", Row::failing(argued)),
-            ("f :: kept", Row::ignored("requires a language feature")),
-        ]);
-        let measured = rows(&[
-            ("f :: flipped", Row::passing()),
-            ("f :: reworded", Row::failing("result mismatch: 1 vs 3")),
-            ("f :: added", Row::passing_override()),
-            ("f :: argued", Row::failing("result mismatch: 1 vs 9")),
-            ("f :: kept", Row::ignored("requires a language feature")),
-        ]);
-        let summary = diff(&committed, &measured, Scope::Whole).regeneration_summary(TIER);
-        assert_eq!(
-            summary,
-            "engine: 1 changed, 1 with a new reason, 1 added, 1 removed, 1 argued elsewhere\n  \
-             ~ f :: flipped  failing -> passing\n  \
-             = f :: reworded  (failing) new reason\n  \
-             + f :: added  (passing(override))\n  \
-             - f :: removed  (passing)\n  \
-             ? f :: argued  argued about another failure\n",
-        );
-        assert_eq!(
-            diff(&measured, &measured, Scope::Whole).regeneration_summary(TIER),
-            "engine: no change."
-        );
+        assert!(authoritative(&committed).keys().eq([
+            "dml_insert :: insert_duplicate_row_error",
+            "with_queries :: with_run_once2",
+        ]));
     }
 
     /// `parse` reads every one of these files into the committed rows, so only
@@ -1181,7 +645,12 @@ mod tests {
             ("c :: three", Row::ignored("requires a language feature")),
         ]);
         let written = render(TIER, &committed);
-        assert_eq!(unwritten(TIER, &written, &committed), None);
+        let failure = |text: &str| {
+            let rows = committed.clone();
+            let text = text.to_owned();
+            failure(TIER, &Committed { text, rows }, &committed)
+        };
+        assert_eq!(failure(&written), None);
         let swapped = written
             .replace("a :: one\tpassing\t\nb :: two", "b :: two")
             .replace("c :: three", "a :: one\tpassing\t\nc :: three");
@@ -1204,7 +673,7 @@ mod tests {
                 committed,
                 "{name}: the rows must match for this to test the bytes",
             );
-            let failure = unwritten(TIER, &text, &committed)
+            let failure = failure(&text)
                 .unwrap_or_else(|| panic!("{name}: a file --update rewrites must fail"));
             assert!(
                 failure.contains("is not the file `--update` writes"),

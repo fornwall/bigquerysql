@@ -1,32 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::feature::{self, FEATURES, Features};
-
-pub fn assert_every_directive_is_recognized<'a, C>(
-    cases: &'a [C],
-    directives: impl Fn(&'a C) -> &'a BTreeSet<String>,
-    key: impl Fn(&'a C) -> String,
-) {
-    let mut unrecognized: BTreeMap<&'a str, String> = BTreeMap::new();
-    for case in cases {
-        for name in directives(case) {
-            unrecognized.entry(name).or_insert_with(|| key(case));
-        }
-    }
-    assert!(
-        unrecognized.is_empty(),
-        "the corpus writes {} directive(s) `Settings::apply` neither applies nor ignores by \
-         name.\nRead each one, or give it an arm saying why it changes nothing this harness \
-         measures:\n{}",
-        unrecognized.len(),
-        unrecognized
-            .iter()
-            .map(|(name, key)| format!("  [{name}]\n    first seen at: {key}"))
-            .collect::<Vec<String>>()
-            .join("\n"),
-    );
-}
+#[cfg(test)]
+use crate::feature::FeatureSet;
 
 pub fn split_on_line<'a>(text: &'a str, sep: &str) -> Vec<Vec<&'a str>> {
     split_sections(text.split('\n'), sep)
@@ -121,30 +97,17 @@ fn is_directive_name(body: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn substitution_text(s: &str) -> String {
-    if s == "<empty>" {
-        String::new()
-    } else {
-        s.to_string()
-    }
-}
-
 /// Upstream prints each recorded output section on its own, separated by a bare
 /// `--` line, and a case whose root reads the whole run compares them joined.
 pub const SECTION_SEPARATOR: &str = "\n--\n";
 
-/// The one expectation a run of recorded sections stands for.
-pub fn joined_sections(parts: &[&Expected]) -> Option<Expected> {
-    match parts {
-        [] => None,
-        [only] => Some((*only).clone()),
-        many => Some(Expected::Tree(
-            many.iter()
-                .map(|e| e.text())
-                .collect::<Vec<&str>>()
-                .join(SECTION_SEPARATOR),
-        )),
+/// The one expectation of a case that answers for all the recorded sections.
+pub fn joined_sections(mut parts: Vec<Expected>) -> Option<Expected> {
+    if parts.len() < 2 {
+        return parts.pop();
     }
+    let parts: Vec<&str> = parts.iter().map(Expected::text).collect();
+    Some(Expected::Tree(parts.join(SECTION_SEPARATOR)))
 }
 
 pub fn escape_one_line(s: &str) -> String {
@@ -221,52 +184,19 @@ pub fn split_bigquery_position(message: &str) -> (&str, Option<&str>) {
     }
 }
 
-pub fn set_language_features(
-    value: &str,
-    features: &mut Features,
-    unmodelled: &mut BTreeSet<String>,
-) {
-    features.clear();
-    unmodelled.clear();
-    for part in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        match part {
-            "NONE" => {}
-            "MAXIMUM" => {
-                features.extend(FEATURES.iter().filter(|f| f.in_maximum).map(|f| f.name));
-            }
-            "ALL" => features.extend(FEATURES.iter().map(|f| f.name)),
-            _ => {
-                let (enable, name) = match part.split_at_checked(1) {
-                    Some(("+", rest)) => (true, rest),
-                    Some(("-", rest)) => (false, rest),
-                    _ => continue,
-                };
-                match feature::find(name) {
-                    Some(feature) if enable => {
-                        features.insert(feature.name);
-                    }
-                    Some(feature) => {
-                        features.remove(feature.name);
-                    }
-                    None if enable => {
-                        unmodelled.insert(name.to_string());
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-}
-
-pub trait CaseSettings: Clone + Default {
+/// The settings a tier reads from a case's directives.
+pub trait CaseConfig: Clone + Default {
     fn apply(&mut self, name: &str, value: &str);
 
     fn strip_trailing_newline(&self) -> bool {
         false
     }
+
+    /// What the output `sections` recorded for a case expect of it.
+    fn expected(&self, sections: &[Vec<&str>]) -> Option<Expected>;
 }
 
-pub fn apply_directive<S: CaseSettings>(body: &str, effective: &mut S, defaults: &mut S) {
+fn apply_directive<S: CaseConfig>(body: &str, effective: &mut S, defaults: &mut S) {
     let (is_default, body) = match strip_default_prefix(body) {
         Some(rest) => (true, rest.trim()),
         None => (false, body.trim()),
@@ -281,7 +211,7 @@ pub fn apply_directive<S: CaseSettings>(body: &str, effective: &mut S, defaults:
     }
 }
 
-fn build_input<S: CaseSettings>(text: &str, defaults: &S) -> (S, S, String) {
+fn build_input<S: CaseConfig>(text: &str, defaults: &S) -> (S, S, String) {
     let mut effective = defaults.clone();
     let mut file_defaults = defaults.clone();
 
@@ -321,21 +251,52 @@ fn build_input<S: CaseSettings>(text: &str, defaults: &S) -> (S, S, String) {
     (effective, file_defaults, sql)
 }
 
-#[derive(Debug)]
-pub struct RawCase<S> {
-    pub settings: S,
+/// One variant of a recorded case, under the settings its directives give it.
+#[derive(Debug, Clone)]
+pub struct Case<C> {
+    pub file: String,
     pub sql: String,
     pub substitution: Option<String>,
+    /// Counts the cases of the file with this input and substitution, from 1.
     pub occurrence: usize,
+    pub config: C,
+    pub expected: Option<Expected>,
+    /// Whether the file records output for the variant, even if `expected` cannot read it.
+    pub is_recorded: bool,
 }
 
-pub fn read_cases<S: CaseSettings, G, C>(
-    text: &str,
-    read_outputs: impl Fn(&[Vec<&str>]) -> G,
-    mut build: impl FnMut(&G, RawCase<S>) -> C,
-) -> Vec<C> {
-    let mut defaults = S::default();
-    let mut out: Vec<C> = Vec::new();
+impl<C> Case<C> {
+    pub fn key(&self) -> String {
+        let mut key = format!("{} :: {}", self.file, escape_one_line(&self.sql));
+        if let Some(substitution) = &self.substitution {
+            key.push_str(&format!(" :: {{{{{}}}}}", escape_one_line(substitution)));
+        }
+        if self.occurrence > 1 {
+            key.push_str(&format!(" :: #{}", self.occurrence));
+        }
+        key
+    }
+}
+
+#[cfg(test)]
+impl<C: CaseConfig> Case<C> {
+    /// A case under the corpus defaults.
+    pub(crate) fn synthetic(file: &str, sql: &str, expected: Option<Expected>) -> Case<C> {
+        Case {
+            file: file.to_owned(),
+            sql: sql.to_owned(),
+            substitution: None,
+            occurrence: 1,
+            config: C::default(),
+            expected,
+            is_recorded: true,
+        }
+    }
+}
+
+pub fn read_cases<C: CaseConfig>(file: &str, text: &str) -> Vec<Case<C>> {
+    let mut defaults = C::default();
+    let mut cases = Vec::new();
     let mut seen: HashMap<(String, Option<String>), usize> = HashMap::new();
 
     for raw_case in split_on_line(text, "==") {
@@ -344,74 +305,78 @@ pub fn read_cases<S: CaseSettings, G, C>(
         }
         let sections = split_sections(raw_case.iter().copied(), "--");
         let (input_lines, outputs) = sections.split_first().expect("at least one section");
-        let groups = read_outputs(outputs);
-
         let input_text = strip_trailing_comments(strip_leading_comments(input_lines)).join("\n");
-        let mut case_defaults: Option<S> = None;
-
-        for variant in &expand_alternations(&input_text) {
-            let (effective, file_defaults, sql) = build_input(&variant.text, &defaults);
-            case_defaults = Some(file_defaults);
-            let counter = seen
-                .entry((sql.clone(), variant.substitution.clone()))
-                .or_insert(0);
-            *counter += 1;
-            out.push(build(
-                &groups,
-                RawCase {
-                    settings: effective,
-                    sql,
-                    substitution: variant.substitution.clone(),
-                    occurrence: *counter,
-                },
-            ));
-        }
-        if let Some(d) = case_defaults {
-            defaults = d;
+        let case_defaults = defaults.clone();
+        for Variant { text, substitution } in expand_alternations(&input_text) {
+            let (config, file_defaults, sql) = build_input(&text, &case_defaults);
+            defaults = file_defaults;
+            let occurrence = seen
+                .entry((sql.clone(), substitution.clone()))
+                .and_modify(|count| *count += 1)
+                .or_insert(1);
+            let sections = recorded_sections(outputs, substitution.as_deref());
+            cases.push(Case {
+                file: file.to_owned(),
+                sql,
+                substitution,
+                occurrence: *occurrence,
+                expected: sections.and_then(|sections| config.expected(sections)),
+                is_recorded: sections.is_some(),
+                config,
+            });
         }
     }
-    out
+    cases
 }
 
-pub fn case_key(file: &str, sql: &str, substitution: Option<&str>, occurrence: usize) -> String {
-    let mut key = format!("{file} :: {}", escape_one_line(sql));
-    if let Some(sub) = substitution {
-        key.push_str(" :: {{");
-        key.push_str(&escape_one_line(sub));
-        key.push_str("}}");
-    }
-    if occurrence > 1 {
-        key.push_str(&format!(" :: #{occurrence}"));
-    }
-    key
+/// The output sections of the variant made by `substitution`: all of them, unless the file
+/// groups them by substitution.
+fn recorded_sections<'a, 's>(
+    outputs: &'a [Vec<&'s str>],
+    substitution: Option<&str>,
+) -> Option<&'a [Vec<&'s str>]> {
+    let is_grouped = outputs
+        .first()
+        .is_some_and(|section| is_group_header(section));
+    let Some(substitution) = substitution.filter(|_| is_grouped) else {
+        return Some(outputs);
+    };
+    outputs
+        .chunk_by(|_, next| !is_group_header(next))
+        .rfind(|group| group_has(&group[0], substitution))
+        .map(|group| &group[1..])
 }
 
+fn is_group_header(section: &[&str]) -> bool {
+    head_line(section).is_some_and(|head| head.starts_with("ALTERNATION GROUP"))
+}
+
+/// Whether the group under `header` records the variant made by `substitution`.
+fn group_has(header: &[&str], substitution: &str) -> bool {
+    let is_it = |recorded: &str| match recorded {
+        "<empty>" => substitution.is_empty(),
+        recorded => recorded == substitution,
+    };
+    let mut lines = header.iter().filter(|line| !line.trim().is_empty());
+    let head = lines.next().copied().unwrap_or_default();
+    match head.strip_prefix("ALTERNATION GROUP:") {
+        Some(rest) => is_it(rest.strip_prefix(' ').unwrap_or(rest)),
+        None => lines.any(|line| is_it(line.strip_prefix("    ").unwrap_or(line))),
+    }
+}
+
+/// The output recorded for a case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expected {
     Tree(String),
-    Error {
-        line: String,
-        message: String,
-        position: Option<String>,
-    },
+    /// The `ERROR: <message> [at <line>:<column>]` line.
+    Error(String),
 }
 
 impl Expected {
-    pub fn error(line: impl Into<String>) -> Self {
-        let line = line.into();
-        let (message, position) = split_position(&line);
-        Self::Error {
-            message: message.to_owned(),
-            position: position.map(str::to_owned),
-            line,
-        }
-    }
-
-    /// The recorded section: the tree, or the whole error line.
     pub fn text(&self) -> &str {
         match self {
-            Expected::Tree(tree) => tree,
-            Expected::Error { line, .. } => line,
+            Expected::Tree(text) | Expected::Error(text) => text,
         }
     }
 }
@@ -432,39 +397,9 @@ pub fn expected_from_lines(section: &[&str]) -> Option<Expected> {
             .iter()
             .position(|l| split_position(l).1.is_some())
             .map_or(1, |i| i + 1);
-        return Some(Expected::error(lines[..end].join("\n")));
+        return Some(Expected::Error(lines[..end].join("\n")));
     }
     Some(Expected::Tree(lines.join("\n")))
-}
-
-pub fn is_alternation_group_header(section: &[&str]) -> bool {
-    head_line(section).is_some_and(|h| h.starts_with("ALTERNATION GROUP"))
-}
-
-pub fn alternation_group_substitutions(section: &[&str]) -> Option<Vec<String>> {
-    let header = section.iter().position(|l| !l.trim().is_empty())?;
-    let head = section[header];
-    if let Some(rest) = head.strip_prefix("ALTERNATION GROUPS:") {
-        debug_assert!(rest.trim().is_empty());
-        Some(
-            section[header + 1..]
-                .iter()
-                .filter(|l| !l.trim().is_empty())
-                .map(|l| substitution_text(l.strip_prefix("    ").unwrap_or(l)))
-                .collect(),
-        )
-    } else {
-        head.strip_prefix("ALTERNATION GROUP:")
-            .map(|rest| vec![substitution_text(rest.strip_prefix(' ').unwrap_or(rest))])
-    }
-}
-
-pub fn next_alternation_group(outputs: &[Vec<&str>], from: usize) -> usize {
-    let mut i = from;
-    while i < outputs.len() && !is_alternation_group_header(&outputs[i]) {
-        i += 1;
-    }
-    i
 }
 
 const MAX_EXPANSIONS: usize = 8192;
@@ -689,26 +624,25 @@ fn a_trailing_blank_or_hash_run_is_comment_rather_than_input() {
     assert_eq!(strip_trailing_comments(&case), case);
 }
 
-pub const CARRY_FORWARD_FILE: &str = "[default language_features=NONE,{{|+FOR_UPDATE}}]\n\
-     select 1;\n--\nfirst\n==\nselect 2;\n--\nsecond\n";
-
-pub fn assert_last_alternative_carries(cases: &[(String, bool)]) {
-    let own: Vec<&(String, bool)> = cases
-        .iter()
-        .filter(|c| c.0.starts_with("select 1"))
-        .collect();
-    assert_eq!(own.len(), 2);
-    assert!(!own[0].1, "the first alternative enables nothing");
-    assert!(own[1].1, "the second alternative enables FOR_UPDATE");
-
-    let next: Vec<&(String, bool)> = cases
-        .iter()
-        .filter(|c| c.0.starts_with("select 2"))
-        .collect();
-    assert_eq!(next.len(), 1);
-    assert!(
-        next[0].1,
-        "the later case must inherit the last alternative"
+#[test]
+fn a_default_directives_last_alternative_is_the_one_that_carries() {
+    let text = "[default language_features=NONE,{{|+FOR_UPDATE}}]\n\
+                select 1;\n--\nfirst\n==\nselect 2;\n--\nsecond\n";
+    fn has_for_update<C: CaseConfig>(text: &str, features: fn(&C) -> &FeatureSet) -> Vec<bool> {
+        let cases = read_cases::<C>("synthetic.test", text);
+        cases
+            .iter()
+            .map(|case| features(&case.config).contains("FOR_UPDATE"))
+            .collect()
+    }
+    let want = [false, true, true];
+    assert_eq!(
+        has_for_update(text, |c: &crate::parser::corpus::Config| &c.features),
+        want
+    );
+    assert_eq!(
+        has_for_update(text, |c: &crate::analyzer::corpus::Config| &c.features),
+        want
     );
 }
 
@@ -788,20 +722,18 @@ fn a_directive_line_may_be_padded_capitalized_or_trailed_by_input() {
     assert_eq!(directive_bodies("[3] y,"), Some((vec!["3"], "y,")));
 
     #[derive(Clone, Default)]
-    struct Nothing;
-    impl CaseSettings for Nothing {
-        fn apply(&mut self, _name: &str, _value: &str) {}
-    }
-    let (_, _, sql) = build_input("[no_java]  # TODO\nselect 1\n", &Nothing);
-    assert_eq!(sql, "# TODO\nselect 1\n\n");
-
-    #[derive(Clone, Default)]
     struct Seen(Vec<(String, String)>);
-    impl CaseSettings for Seen {
+    impl CaseConfig for Seen {
         fn apply(&mut self, name: &str, value: &str) {
             self.0.push((name.to_string(), value.to_string()));
         }
+        fn expected(&self, _sections: &[Vec<&str>]) -> Option<Expected> {
+            None
+        }
     }
+    let (_, _, sql) = build_input("[no_java]  # TODO\nselect 1\n", &Seen::default());
+    assert_eq!(sql, "# TODO\nselect 1\n\n");
+
     let defaulted = |body: &str| {
         let (mut effective, mut defaults) = (Seen::default(), Seen::default());
         apply_directive(body, &mut effective, &mut defaults);

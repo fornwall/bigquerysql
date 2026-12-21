@@ -1,9 +1,10 @@
-use crate::harness::outcome::ErrorMismatch;
-pub use crate::harness::outcome::Reach;
-use crate::parser::corpus::{self, Case, Expected, Mode};
+//! Parses corpus cases and renders the trees as the corpus does.
+
+use crate::harness::outcome::{Evaluation, Reason};
+use crate::parser::corpus::{self, Case, Mode};
 use bigquerysql as fe;
+use bigquerysql::Error;
 use bigquerysql::ast::visit::Visitable;
-use bigquerysql::{Error, ErrorKind};
 use fe::dialect::ErrorExt as _;
 
 pub fn parse_case(case: &Case, snippets: bool) -> Result<String, Error> {
@@ -23,7 +24,7 @@ fn parse_case_joined_by(case: &Case, snippets: bool, separator: &str) -> Result<
     if case.config.parse_multiple {
         return multi_statement_case(sql, snippets, separator);
     }
-    match case.mode {
+    match case.config.mode {
         Mode::Statement => fe::parse(sql).map(|n| dump(&n, sql, snippets)),
         Mode::Script => fe::parse_script(sql).map(|n| dump(&n, sql, snippets)),
         Mode::Type => fe::parse_type(sql).map(|n| dump(&n, sql, snippets)),
@@ -58,69 +59,6 @@ fn multi_statement_case(sql: &str, snippets: bool, separator: &str) -> Result<St
         .join(separator))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Reason {
-    NotUtf8,
-    NoExpectedOutput,
-    Unsupported,
-    UnsupportedButRejected,
-    WrongTree,
-    NoTree,
-    NoError,
-    WrongErrorMessage,
-    WrongErrorPosition,
-    WrongError,
-    BigQueryDiverges,
-    UnverifiedExpectation,
-    GooglesqlFrontendUnasked,
-}
-
-impl Reason {
-    pub fn reach(self) -> Reach {
-        match self {
-            Reason::NotUtf8 | Reason::NoExpectedOutput => Reach::Never,
-
-            // An expectation nobody has checked yet: neither may pass on our own
-            // output while BigQuery or googlesql-frontend could settle it.
-            Reason::UnverifiedExpectation | Reason::GooglesqlFrontendUnasked => Reach::Harness,
-
-            Reason::Unsupported
-            | Reason::UnsupportedButRejected
-            | Reason::WrongTree
-            | Reason::NoTree
-            | Reason::NoError
-            | Reason::WrongErrorMessage
-            | Reason::WrongErrorPosition
-            | Reason::WrongError
-            | Reason::BigQueryDiverges => Reach::Library,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Reason::NotUtf8 => "input is not valid UTF-8",
-            Reason::NoExpectedOutput => "no expected output recorded",
-            Reason::Unsupported => "Unsupported (not implemented yet)",
-            Reason::UnsupportedButRejected => {
-                "Unsupported, but an error is expected (nothing to implement)"
-            }
-            Reason::WrongTree => "wrong tree",
-            Reason::NoTree => "tree expected, we errored",
-            Reason::NoError => "error expected, we parsed",
-            Reason::WrongErrorMessage => "wrong error message (position matches)",
-            Reason::WrongErrorPosition => "wrong error position (message matches)",
-            Reason::WrongError => "wrong error (message and position)",
-            Reason::BigQueryDiverges => "diverges from real BigQuery",
-            Reason::UnverifiedExpectation => "unverified against real BigQuery",
-            Reason::GooglesqlFrontendUnasked => {
-                "googlesql-frontend not asked, and its answer is free"
-            }
-        }
-    }
-}
-
-pub type Evaluation = crate::harness::outcome::Evaluation<Reason>;
-
 pub fn evaluate(case: &Case) -> Evaluation {
     let Some(expected) = &case.expected else {
         return Evaluation {
@@ -129,45 +67,9 @@ pub fn evaluate(case: &Case) -> Evaluation {
             actual: String::new(),
         };
     };
-    let expected_text = expected.text().to_owned();
-    let (reason, actual) = match (parse_case(case, case.show_location_text), expected) {
-        (Ok(dump), Expected::Tree(want)) => {
-            let got = dump.trim_end_matches('\n').to_string();
-            ((&got != want).then_some(Reason::WrongTree), got)
-        }
-        (Ok(_), Expected::Error { .. }) => (Some(Reason::NoError), "(parsed successfully)".into()),
-        (Err(e), expected) if e.kind() == ErrorKind::Unsupported => (
-            Some(match expected {
-                Expected::Tree(_) => Reason::Unsupported,
-                Expected::Error { .. } => Reason::UnsupportedButRejected,
-            }),
-            format!("Unsupported: {}", e.message()),
-        ),
-        (Err(e), Expected::Tree(_)) => (Some(Reason::NoTree), e.upstream_string()),
-        (
-            Err(e),
-            Expected::Error {
-                line,
-                message,
-                position,
-            },
-        ) => {
-            let got = e.upstream_string();
-            let reason = (&got != line).then(|| {
-                match crate::harness::outcome::classify_error(&got, message, position.as_deref()) {
-                    ErrorMismatch::Position => Reason::WrongErrorPosition,
-                    ErrorMismatch::Message => Reason::WrongErrorMessage,
-                    ErrorMismatch::Whole => Reason::WrongError,
-                }
-            });
-            (reason, got)
-        }
-    };
-    Evaluation {
-        reason,
-        expected: expected_text,
-        actual,
-    }
+    let answer = parse_case(case, case.config.show_location_text);
+    let parsed = (Reason::NoSyntaxError, "(parsed successfully)");
+    Evaluation::new(answer, expected, parsed)
 }
 
 #[test]
@@ -198,18 +100,10 @@ fn a_snippet_free_dump_keeps_the_span_and_drops_the_snippet() {
 
 #[test]
 fn a_parse_multiple_case_is_answered_one_statement_at_a_time() {
-    let case = |sql: &str, parse_multiple: bool| Case {
-        file: "synthetic.test".to_string(),
-        sql: sql.to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode: Mode::Statement,
-        show_location_text: false,
-        config: corpus::Config {
-            parse_multiple,
-            ..Default::default()
-        },
-        expected: None,
+    let case = |sql: &str, parse_multiple: bool| {
+        let mut case = Case::synthetic("synthetic.test", sql, None);
+        case.config.parse_multiple = parse_multiple;
+        case
     };
 
     let two = "select 1;\nselect 2\n";

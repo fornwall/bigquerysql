@@ -3,33 +3,22 @@
 //! its source can answer for, hold what that source produced, and be used by
 //! an override.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::evidence::{RowProblems, dry_run_problems, listing};
 use crate::parser::Run;
+use crate::parser::applicability::needs_override;
 use crate::parser::corpus::Case;
 use crate::parser::expectations::{self, REQUEST_HEADER, TREE_LEDGER_PATH, VERIFIED_PATH};
 
-fn verified_problems(run: &Run) -> Vec<RowProblems> {
-    let sql: BTreeMap<String, &str> = run
-        .cases
-        .iter()
-        .map(|case| (case.key(), case.sql.as_str()))
-        .collect();
-    let askable: BTreeSet<String> = run
-        .cases
-        .iter()
-        .filter(|case| expectations::askable_by_dry_run(case))
-        .map(Case::key)
-        .collect();
-
-    let mut out = Vec::new();
-    for row in expectations::read_verified_rows() {
+fn verified_problems(run: &Run, by_key: &BTreeMap<String, &Case>) -> Vec<RowProblems> {
+    let problems = expectations::read_verified_rows().into_iter().map(|row| {
+        let case = by_key.get(&row.key);
         let mut problems = RowProblems::new(&row.key);
-        problems.wrong = dry_run_problems(&row, sql.get(&row.key).copied());
-        if !sql.contains_key(&row.key) {
+        problems.wrong = dry_run_problems(&row, case.map(|case| case.sql.as_str()));
+        if case.is_none() {
             problems.unused.push("no corpus case has this key".into());
-        } else if !askable.contains(&row.key) {
+        } else if !case.is_some_and(|case| expectations::askable_by_dry_run(case)) {
             problems.unused.push(
                 "a dry run cannot test this case, which is parsed as an expression, a type or \
                  with parse_multiple"
@@ -39,44 +28,26 @@ fn verified_problems(run: &Run) -> Vec<RowProblems> {
         if !run.overrides.contains_key(&row.key) {
             problems.unused.push("no override uses this row".into());
         }
-        if problems.any() {
-            out.push(problems);
-        }
-    }
-    out
+        problems
+    });
+    problems.filter(RowProblems::any).collect()
 }
 
-fn tree_problems(run: &Run) -> Vec<RowProblems> {
-    let by_key: BTreeMap<String, &Case> = run.cases.iter().map(|c| (c.key(), c)).collect();
-    let mut out = Vec::new();
-    for row in expectations::read_upstream_trees() {
+fn tree_problems(run: &Run, by_key: &BTreeMap<String, &Case>) -> Vec<RowProblems> {
+    let problems = expectations::read_upstream_trees().into_iter().map(|row| {
         let mut problems = RowProblems::new(&row.key);
-        match by_key.get(&row.key) {
-            None => problems.unused.push("no corpus case has this key".into()),
-            Some(case) => {
-                let root = expectations::parse_root(case).name();
-                if row.root != root {
-                    problems.wrong.push(format!(
-                        "recorded under {:?} where this case's root is {root}",
-                        row.root,
-                    ));
-                }
-                match crate::parser::applicability::needs_override(case) {
-                    None => problems.unused.push(
-                        "the case needs no override any more, so it needs no tree from \
-                         googlesql-frontend"
-                            .into(),
-                    ),
-                    Some(cause) if !cause.googlesql_frontend_can_be_asked() => {
-                        problems.wrong.push(format!(
-                            "the case is overridden as `{}`, a configuration googlesql-frontend's \
-                             request cannot express",
-                            cause.text,
-                        ));
-                    }
-                    Some(_) => {}
-                }
-            }
+        let case = by_key.get(&row.key);
+        let root = case.map(|case| expectations::parse_root(case).name());
+        if let Some(root) = root.filter(|root| *root != row.root) {
+            let wrong = format!("recorded under {:?}, not the case's root {root}", row.root);
+            problems.wrong.push(wrong);
+        }
+        let cause = case.and_then(|case| needs_override(case));
+        if let Some(cause) = cause.filter(|cause| !cause.googlesql_frontend_can_be_asked()) {
+            let text = cause.text;
+            problems
+                .wrong
+                .push(format!("googlesql-frontend cannot be asked under `{text}`"));
         }
         if row.tree.is_empty() || row.tree.starts_with("ERROR") {
             problems.wrong.push("the row is not a tree".into());
@@ -85,22 +56,28 @@ fn tree_problems(run: &Run) -> Vec<RowProblems> {
                 "the row carries ` [snippet]` text, which googlesql-frontend never prints".into(),
             );
         }
-        if !run.tree_ledger_read.contains(&row.key) {
+        if !run
+            .overrides
+            .get(&row.key)
+            .is_some_and(|entry| entry.reads_upstream_tree)
+        {
             problems.unused.push("no override uses this row".into());
         }
-        if problems.any() {
-            out.push(problems);
-        }
-    }
-    out
+        problems
+    });
+    problems.filter(RowProblems::any).collect()
+}
+
+fn by_key(run: &Run) -> BTreeMap<String, &Case> {
+    run.cases.iter().map(|case| (case.key(), case)).collect()
 }
 
 /// Describes every problem in the parser tier's evidence files, or returns
 /// `None` when there is none.
 pub fn failure(run: &Run) -> Option<String> {
     let mut sections = Vec::new();
-
-    let verified = verified_problems(run);
+    let by_key = by_key(run);
+    let verified = verified_problems(run, &by_key);
     if !verified.is_empty() {
         sections.push(format!(
             "{} row(s) of {VERIFIED_PATH} have problems:\n{}\n\
@@ -117,37 +94,17 @@ pub fn failure(run: &Run) -> Option<String> {
         ));
     }
 
-    let rows = expectations::read_upstream_trees();
-    let want = expectations::googlesql_frontend_request();
-    match expectations::read_request_header() {
-        Some(header) if header == want => {}
-        Some(header) => sections.push(format!(
-            "The `{}` line of {TREE_LEDGER_PATH} is not the request BigQuery's feature set \
-             gives now:\n{}\
-             Every row was recorded under the committed request. Record them again with \
-             PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance, then \
-             compliance/scripts/ask_googlesql_frontend.py <path>, then {}.\n",
-            REQUEST_HEADER.trim_end(),
-            crate::parser::report::spec_difference(&header, &want),
-            crate::UPDATE_COMMAND,
-        )),
-        None if !rows.is_empty() => sections.push(format!(
-            "{TREE_LEDGER_PATH} has rows but no `{}` line, so nothing records which request \
-             they answer.\n",
-            REQUEST_HEADER.trim_end(),
-        )),
-        None => {}
-    }
-    let trees = tree_problems(run);
-    if !trees.is_empty() {
+    let request = expectations::googlesql_frontend_request();
+    let recorded = expectations::read_request_header().unwrap_or_default();
+    let trees = tree_problems(run, &by_key);
+    if recorded != request || !trees.is_empty() {
         sections.push(format!(
-            "{} row(s) of {TREE_LEDGER_PATH} have problems:\n{}\n\
-             Add or record rows again only through \
-             PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance, then \
-             compliance/scripts/ask_googlesql_frontend.py <path>, then {}. \
-             Remove a row that is no longer needed by deleting its line: googlesql-frontend \
-             runs locally, so a later run can record it again.\n",
-            trees.len(),
+            "{TREE_LEDGER_PATH} does not hold what googlesql-frontend answers for these cases \
+             now.\n{REQUEST_HEADER}{recorded}\n{REQUEST_HEADER}{request}   <- the request \
+             BigQuery's features give\n{}\
+             Record trees with PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance, \
+             then compliance/scripts/ask_googlesql_frontend.py <path>, then {}. Delete the file \
+             first if the request changed, and the line of a row that is no longer needed.\n",
             listing(&trees),
             crate::UPDATE_COMMAND,
         ));
@@ -160,7 +117,7 @@ pub fn failure(run: &Run) -> Option<String> {
 /// lists each removed row with why it went. A row whose answer is wrong stays,
 /// for [`failure`] to report.
 pub fn prune_unused_verified(run: &Run) -> String {
-    let unused: BTreeMap<String, String> = verified_problems(run)
+    let unused: BTreeMap<String, String> = verified_problems(run, &by_key(run))
         .into_iter()
         .filter(|row| row.wrong.is_empty())
         .map(|row| (row.key, row.unused.join("; ")))

@@ -1,4 +1,4 @@
-use crate::feature::Features;
+use crate::feature::FeatureSet;
 
 use super::array;
 use bigquerysql::{QueryParameters, Type, types::StructField};
@@ -150,7 +150,7 @@ const UNMODELLED_PARAMETERS: &[(&str, &str)] = &[
     ),
 ];
 
-fn supported(ty: &Type, features: &Features) -> bool {
+fn supported(ty: &Type, features: &FeatureSet) -> bool {
     match ty {
         Type::Numeric => features.contains("NUMERIC_TYPE"),
         Type::BigNumeric => features.contains("BIGNUMERIC_TYPE"),
@@ -171,16 +171,16 @@ fn supported(ty: &Type, features: &Features) -> bool {
     }
 }
 
-pub fn standard_named(features: &Features) -> QueryParameters {
+pub fn standard_named(features: &FeatureSet) -> QueryParameters {
     QueryParameters::named(supported_declarations(features))
 }
 
-pub fn standard_named_allowing_undeclared(features: &Features) -> QueryParameters {
+pub fn standard_named_allowing_undeclared(features: &FeatureSet) -> QueryParameters {
     QueryParameters::undeclared_named(supported_declarations(features))
 }
 
 fn supported_declarations(
-    features: &Features,
+    features: &FeatureSet,
 ) -> impl Iterator<Item = (&'static str, Type)> + use<'_> {
     declared()
         .into_iter()

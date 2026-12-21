@@ -1,6 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+//! Scores the parser on the corpus GoogleSQL's parser tests record.
 
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use crate::harness::outcome::{self as shared, Evaluation, Evaluations, Reason};
 use crate::harness::status;
 
 pub mod applicability;
@@ -8,11 +11,9 @@ pub mod corpus;
 pub mod evidence;
 pub mod expectations;
 pub mod outcome;
-pub mod report;
 
-use corpus::{Case, Expected};
+use corpus::Case;
 use expectations::Override;
-use outcome::{Evaluation, Reach, Reason};
 
 pub const TIER: status::Tier = status::Tier {
     name: "parser",
@@ -24,10 +25,6 @@ pub const TESTDATA: &str = "googlesql/parser/testdata";
 
 pub fn testdata_dir() -> PathBuf {
     crate::corpus::testdata_dir(TESTDATA).unwrap_or_else(|why| panic!("{why}"))
-}
-
-pub fn score() -> Run {
-    Run::scan(&testdata_dir())
 }
 
 /// How many cases are scored against BigQuery for each reason, which `cases.txt` does not record.
@@ -76,170 +73,77 @@ pub const OVERRIDE_CENSUS: &[(&str, usize)] = &[
     ("supported_generic_sub_entity_types", 4),
 ];
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Run {
     pub cases: Vec<Case>,
-    pub evaluations: BTreeMap<String, Evaluation>,
-    pub rows: status::Rows,
-    pub breakdown: BTreeMap<Reason, usize>,
+    pub evaluations: Evaluations,
+    /// The cases scored against BigQuery instead of their recording.
     pub overrides: BTreeMap<String, Override>,
-    pub override_buckets: BTreeMap<String, usize>,
-    pub self_contradicting: Vec<(String, String)>,
-    pub unreadable_cases: usize,
-    pub tree_pass: usize,
-    pub error_pass: usize,
-    pub tree_unasked: BTreeMap<String, String>,
-    pub unaskable: BTreeMap<String, String>,
-    pub tree_ledger_read: BTreeSet<String>,
+}
+
+pub fn score() -> Run {
+    let (cases, unreadable) = corpus::read(&testdata_dir());
+    let verified = expectations::read_verified();
+    let upstream_trees = expectations::upstream_trees();
+    let mut evaluations = Evaluations::new();
+    let mut overrides = BTreeMap::new();
+    for case in &cases {
+        let mut evaluation = outcome::evaluate(case);
+        let key = case.key();
+        let matches_recording = evaluation.reason.is_none();
+        if let Some(cause) = applicability::needs_override(case)
+            && (!matches_recording || cause.is_certain)
+        {
+            let sibling = expectations::sibling_tree(case, &cases);
+            let upstream_tree = upstream_trees.get(&key).map(String::as_str);
+            let mut entry = expectations::bigquery_output(
+                case,
+                cause,
+                verified.get(&key),
+                sibling,
+                upstream_tree,
+            );
+            entry.matches_recording = matches_recording;
+            evaluation.reason = entry.reason.or(Some(Reason::ParserSettings));
+            evaluation.expected.clone_from(&entry.output);
+            overrides.insert(key.clone(), entry);
+        }
+        evaluations.insert(key, evaluation);
+    }
+    for file in unreadable {
+        for n in 1..=file.approximate_cases {
+            let (file, total) = (&file.file, file.approximate_cases);
+            evaluations.insert(
+                format!(
+                    "{file}{}(unreadable case {n} of {total})",
+                    status::KEY_SEPARATOR
+                ),
+                Evaluation {
+                    reason: Some(Reason::NotUtf8),
+                    expected: String::new(),
+                    actual: String::new(),
+                },
+            );
+        }
+    }
+    Run {
+        cases,
+        evaluations,
+        overrides,
+    }
 }
 
 impl Run {
-    pub fn scan(dir: &Path) -> Run {
-        let (cases, unreadable) = corpus::read(dir);
-        let verified = expectations::read_verified();
-        let upstream_trees = expectations::upstream_trees();
-        let unreadable_cases: usize = unreadable.iter().map(|f| f.approximate_cases).sum();
-        let mut run = Run {
-            cases,
-            unreadable_cases,
-            ..Run::default()
-        };
-        let siblings = expectations::SiblingRecordings::index(&run.cases);
+    pub fn rows(&self) -> status::Rows {
+        shared::rows(&self.evaluations)
+    }
 
-        for case in &run.cases {
-            let evaluation = outcome::evaluate(case);
-            let key = case.key();
-            if let Some(cause) = applicability::needs_override(case)
-                && (!evaluation.passed() || cause.is_certain)
-            {
-                *run.override_buckets.entry(cause.text.clone()).or_insert(0) += 1;
-                let may_ask = cause.googlesql_frontend_can_be_asked();
-                let recorded = match upstream_trees.get(&key) {
-                    _ if !may_ask => expectations::RecordedTree::Unavailable,
-                    Some(tree) => expectations::RecordedTree::Recorded(tree),
-                    None => expectations::RecordedTree::Unasked,
-                };
-                let verified = verified
-                    .get(&key)
-                    .filter(|_| expectations::askable_by_dry_run(case));
-                let judgement = expectations::bigquery_output(
-                    case,
-                    verified,
-                    siblings.tree_for(case),
-                    recorded,
-                );
-                if judgement.tree_ledger_read {
-                    run.tree_ledger_read.insert(key.clone());
-                }
-                let entry = Override {
-                    output: judgement.output,
-                    why: cause.text.clone(),
-                };
-                let reason = entry.reason();
-                if entry.tree_unasked() {
-                    run.tree_unasked.insert(key.clone(), cause.text.clone());
-                }
-                match reason {
-                    Some(reason) => {
-                        *run.breakdown.entry(reason).or_insert(0) += 1;
-                        run.rows.insert(
-                            key.clone(),
-                            row_for(reason, &entry.output, &evaluation.actual),
-                        );
-                    }
-                    None => {
-                        run.rows
-                            .insert(key.clone(), status::Row::passing_override());
-                        if entry.unaskable() {
-                            run.unaskable.insert(key.clone(), cause.text.clone());
-                        } else if entry.output.starts_with("PARSES:") {
-                            run.tree_pass += 1;
-                        } else {
-                            run.error_pass += 1;
-                        }
-                    }
-                }
-                if evaluation.passed() {
-                    run.self_contradicting.push((key.clone(), cause.text));
-                }
-                run.evaluations.insert(
-                    key.clone(),
-                    Evaluation {
-                        reason,
-                        expected: entry.output.clone(),
-                        actual: evaluation.actual,
-                    },
-                );
-                run.overrides.insert(key, entry);
-                continue;
-            }
-            if evaluation.passed() {
-                match case.expected {
-                    Some(Expected::Tree(_)) => run.tree_pass += 1,
-                    _ => run.error_pass += 1,
-                }
-                run.rows.insert(key.clone(), status::Row::passing());
-            } else {
-                let reason = evaluation.reason.expect("not passing");
-                *run.breakdown.entry(reason).or_insert(0) += 1;
-                run.rows.insert(
-                    key.clone(),
-                    row_for(reason, &evaluation.expected, &evaluation.actual),
-                );
-            }
-            run.evaluations.insert(key, evaluation);
+    /// How many cases are scored against BigQuery for each cause.
+    pub fn override_census(&self) -> BTreeMap<&str, usize> {
+        let mut census = BTreeMap::new();
+        for entry in self.overrides.values() {
+            *census.entry(entry.why.as_str()).or_default() += 1;
         }
-        if unreadable_cases > 0 {
-            *run.breakdown.entry(Reason::NotUtf8).or_insert(0) += unreadable_cases;
-        }
-        for file in &unreadable {
-            run.rows.extend((1..=file.approximate_cases).map(|n| {
-                (
-                    format!(
-                        "{}{}(unreadable case {n} of {})",
-                        file.file,
-                        status::KEY_SEPARATOR,
-                        file.approximate_cases,
-                    ),
-                    status::Row::ignored(Reason::NotUtf8.label()),
-                )
-            }));
-        }
-
-        assert_eq!(
-            run.rows.len(),
-            run.total(),
-            "every case, the unreadable files' included, has exactly one row",
-        );
-        assert_eq!(
-            run.counts().passing + run.breakdown.values().sum::<usize>(),
-            run.total(),
-            "every case is passing or counted under exactly one reason",
-        );
-        run
-    }
-
-    pub fn counts(&self) -> status::Counts {
-        status::counts(&self.rows)
-    }
-
-    pub fn total(&self) -> usize {
-        self.cases.len() + self.unreadable_cases
-    }
-
-    pub fn cases_with_reason<'a>(&'a self, filter: &'a str) -> impl Iterator<Item = &'a Case> + 'a {
-        self.cases.iter().filter(move |case| {
-            self.evaluations
-                .get(&case.key())
-                .and_then(|e| e.reason)
-                .is_some_and(|r| r.label().contains(filter))
-        })
-    }
-}
-
-fn row_for(reason: Reason, expected: &str, actual: &str) -> status::Row {
-    match reason.reach() {
-        Reach::Never => status::Row::ignored(reason.label()),
-        _ => crate::harness::outcome::failing_row(reason.label(), expected, actual),
+        census
     }
 }

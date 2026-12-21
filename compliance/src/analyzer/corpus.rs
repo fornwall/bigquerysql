@@ -1,13 +1,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::feature::Features;
-
 use crate::corpus::format::{
-    CaseSettings, RawCase, alternation_group_substitutions, expected_from_lines,
-    is_alternation_group_header, next_alternation_group, read_cases, test_files,
+    self, CaseConfig, expected_from_lines, joined_sections, read_cases, test_files,
 };
 pub use crate::corpus::format::{Expected, SECTION_SEPARATOR, escape_one_line, split_position};
+use crate::feature::FeatureSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -35,8 +33,8 @@ pub enum ParameterMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    pub features: Features,
-    pub unmodelled_features: BTreeSet<String>,
+    pub mode: Mode,
+    pub features: FeatureSet,
     pub product_mode: ProductMode,
     pub parameter_mode: ParameterMode,
     pub positional_parameter_types: Vec<bigquerysql::Type>,
@@ -53,9 +51,9 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        let mut config = Config {
-            features: BTreeSet::new(),
-            unmodelled_features: BTreeSet::new(),
+        Config {
+            mode: Mode::Statement,
+            features: FeatureSet::parse("MAXIMUM"),
             product_mode: ProductMode::Internal,
             parameter_mode: ParameterMode::Named,
             positional_parameter_types: Vec::new(),
@@ -68,98 +66,21 @@ impl Default for Config {
             other_context: BTreeSet::new(),
             unreproducible_options: BTreeSet::new(),
             unrecognized_directives: BTreeSet::new(),
-        };
-        config.set_language_features("MAXIMUM");
-        config
-    }
-}
-
-impl Config {
-    fn set_language_features(&mut self, value: &str) {
-        crate::corpus::format::set_language_features(
-            value,
-            &mut self.features,
-            &mut self.unmodelled_features,
-        );
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Case {
-    pub file: String,
-    pub sql: String,
-    pub substitution: Option<String>,
-    pub occurrence: usize,
-    pub mode: Mode,
-    pub config: Config,
-    pub expected: Option<Expected>,
-    pub recorded_group: bool,
-}
-
-impl Case {
-    pub fn key(&self) -> String {
-        crate::corpus::format::case_key(
-            &self.file,
-            &self.sql,
-            self.substitution.as_deref(),
-            self.occurrence,
-        )
-    }
-}
-
-#[cfg(test)]
-impl Case {
-    /// A statement case under the corpus defaults, as a rule's tests pose one.
-    pub(crate) fn statement(file: &str, sql: &str, expected: Option<Expected>) -> Case {
-        Case {
-            file: file.to_owned(),
-            sql: sql.to_owned(),
-            substitution: None,
-            occurrence: 1,
-            mode: Mode::Statement,
-            config: Config::default(),
-            expected,
-            recorded_group: true,
         }
     }
 }
 
+pub type Case = format::Case<Config>;
+
 pub fn read(dir: &Path) -> Vec<Case> {
     let mut cases = Vec::new();
     for path in test_files(dir) {
-        let name = crate::corpus::format::file_name(&path);
+        let file = format::file_name(&path);
         let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("{name} is not readable as UTF-8: {e}"));
-        cases.extend(parse_file(&name, &text));
+            .unwrap_or_else(|e| panic!("{file} is not readable as UTF-8: {e}"));
+        cases.extend(read_cases(&file, &text));
     }
     cases
-}
-
-fn parse_file(file: &str, text: &str) -> Vec<Case> {
-    read_cases(
-        text,
-        OutputGroups::parse,
-        |groups: &OutputGroups, raw: RawCase<Settings>| Case {
-            file: file.to_string(),
-            sql: raw.sql,
-            mode: raw.settings.mode,
-            expected: if raw.settings.config.parse_multiple || raw.settings.mode == Mode::Type {
-                groups.lookup_sequence(raw.substitution.as_deref())
-            } else {
-                groups.lookup(raw.substitution.as_deref())
-            },
-            config: raw.settings.config,
-            recorded_group: groups.knows(raw.substitution.as_deref()),
-            substitution: raw.substitution,
-            occurrence: raw.occurrence,
-        },
-    )
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-struct Settings {
-    mode: Mode,
-    config: Config,
 }
 
 /// The driver options that change an answer in a way this crate does not reproduce, each with the
@@ -220,56 +141,69 @@ const IGNORED_DIRECTIVES: &[&str] = &[
     "validate_column_visibility",
 ];
 
-impl CaseSettings for Settings {
+impl CaseConfig for Config {
     fn apply(&mut self, name: &str, value: &str) {
-        let config = &mut self.config;
         match (name, value) {
             ("mode", "" | "statement") => self.mode = Mode::Statement,
             ("mode", "expression") => self.mode = Mode::Expression,
             ("mode", "measure_expression") => self.mode = Mode::MeasureExpression,
             ("mode", "type") => self.mode = Mode::Type,
-            ("language_features", _) => config.set_language_features(value),
-            ("use_shared_column_id_sequence_number", _) => config.shared_column_id_sequence = true,
-            ("use_database", _) => config.use_database = value.to_string(),
-            ("prepare_database", _) => config.prepares_database = true,
-            ("parse_multiple", _) => config.parse_multiple = true,
-            ("no_parse_multiple", _) => config.parse_multiple = false,
-            ("product_mode", "external") => config.product_mode = ProductMode::External,
+            ("language_features", _) => self.features = FeatureSet::parse(value),
+            ("use_shared_column_id_sequence_number", _) => self.shared_column_id_sequence = true,
+            ("use_database", _) => self.use_database = value.to_string(),
+            ("prepare_database", _) => self.prepares_database = true,
+            ("parse_multiple", _) => self.parse_multiple = true,
+            ("no_parse_multiple", _) => self.parse_multiple = false,
+            ("product_mode", "external") => self.product_mode = ProductMode::External,
             ("product_mode", "") => {}
-            ("product_mode", "internal") => config.product_mode = ProductMode::Internal,
-            ("parameter_mode", "named") => config.parameter_mode = ParameterMode::Named,
-            ("parameter_mode", "positional") => config.parameter_mode = ParameterMode::Positional,
-            ("parameter_mode", "none") => config.parameter_mode = ParameterMode::None,
-            ("allow_undeclared_parameters", _) => config.allow_undeclared_parameters = true,
+            ("product_mode", "internal") => self.product_mode = ProductMode::Internal,
+            ("parameter_mode", "named") => self.parameter_mode = ParameterMode::Named,
+            ("parameter_mode", "positional") => self.parameter_mode = ParameterMode::Positional,
+            ("parameter_mode", "none") => self.parameter_mode = ParameterMode::None,
+            ("allow_undeclared_parameters", _) => self.allow_undeclared_parameters = true,
             ("positional_parameter_types", _) => {
                 match crate::reference::parameters::positional_types(value) {
-                    Some(types) => config.positional_parameter_types = types,
-                    None => _ = config.other_context.insert("positional query parameters"),
+                    Some(types) => self.positional_parameter_types = types,
+                    None => _ = self.other_context.insert("positional query parameters"),
                 }
             }
             ("in_scope_expression_column_name" | "in_scope_expression_column_type", _) => {
-                config.other_context.insert("in_scope_expression_column");
+                self.other_context.insert("in_scope_expression_column");
             }
-            ("default_timezone", _) => _ = config.other_context.insert("default_timezone"),
+            ("default_timezone", _) => _ = self.other_context.insert("default_timezone"),
             ("default_table_for_subpipeline_stmt", _) => {
-                config.other_context.insert("default table for subpipeline");
+                self.other_context.insert("default table for subpipeline");
             }
             ("coerced_query_output_types", "") => {
-                config.other_context.remove("coerced_query_output_types");
+                self.other_context.remove("coerced_query_output_types");
             }
             ("coerced_query_output_types", _) => {
-                config.other_context.insert("coerced_query_output_types");
+                self.other_context.insert("coerced_query_output_types");
             }
-            ("ddl_pseudo_column_mode", "callback") => config.ddl_pseudo_column_callback = true,
+            ("ddl_pseudo_column_mode", "callback") => self.ddl_pseudo_column_callback = true,
             ("ddl_pseudo_column_mode", "" | "list" | "none") => {
-                config.ddl_pseudo_column_callback = false;
+                self.ddl_pseudo_column_callback = false;
             }
             _ => self.apply_option(name, value),
         }
     }
+
+    fn expected(&self, sections: &[Vec<&str>]) -> Option<Expected> {
+        if self.parse_multiple || self.mode == Mode::Type {
+            let parts = sections
+                .iter()
+                .map(|section| expected_from_section(section));
+            return joined_sections(parts.collect::<Option<_>>()?);
+        }
+        // The answer under the default name resolution mode follows a strict mode error.
+        let (first, rest) = sections.split_first()?;
+        let first_line = format::head_line(first).unwrap_or_default();
+        let is_strict = first_line.starts_with(STRICT_MODE_MARKER);
+        expected_from_section(if is_strict { rest.first()? } else { first })
+    }
 }
 
-impl Settings {
+impl Config {
     fn apply_option(&mut self, name: &str, value: &str) {
         let (option, value) = match name.strip_prefix("no_") {
             Some(option) => (option, "off"),
@@ -285,9 +219,9 @@ impl Settings {
                 default => value.is_empty() || value.eq_ignore_ascii_case(default),
             };
             if is_reproduced {
-                self.config.unreproducible_options.remove(option);
+                self.unreproducible_options.remove(option);
             } else {
-                self.config.unreproducible_options.insert(option);
+                self.unreproducible_options.insert(option);
             }
         } else if !IGNORED_DIRECTIVES.contains(&option) {
             let directive = if value.is_empty() {
@@ -295,7 +229,7 @@ impl Settings {
             } else {
                 format!("{name}={value}")
             };
-            self.config.unrecognized_directives.insert(directive);
+            self.unrecognized_directives.insert(directive);
         }
     }
 }
@@ -318,105 +252,7 @@ const KEPT_LEADING_TAGS: &[&str] = &["[PRE-REWRITE AST]"];
 
 const REWRITE_ERROR_TRAILER: &str = "Rewrite ERROR: ";
 
-fn sections(outputs: &[Vec<&str>], from: usize, to: usize) -> Vec<Option<Expected>> {
-    outputs[from.min(outputs.len())..to.min(outputs.len())]
-        .iter()
-        .map(|section| expected_from_section(section))
-        .collect()
-}
-
-#[derive(Default)]
-struct OutputGroups {
-    single: Option<Expected>,
-    by_substitution: std::collections::HashMap<String, Expected>,
-    single_sections: Vec<Option<Expected>>,
-    sections_by_substitution: std::collections::HashMap<String, Vec<Option<Expected>>>,
-}
-
-impl OutputGroups {
-    fn parse(outputs: &[Vec<&str>]) -> OutputGroups {
-        let mut groups = OutputGroups::default();
-        let Some(first) = outputs.first() else {
-            return groups;
-        };
-        if !is_alternation_group_header(first) {
-            groups.single = expected_after_any_strict_mode_section(outputs, 0);
-            groups.single_sections = sections(outputs, 0, outputs.len());
-            return groups;
-        }
-
-        let mut i = 0;
-        while i < outputs.len() {
-            let Some(subs) = alternation_group_substitutions(&outputs[i]) else {
-                i += 1;
-                continue;
-            };
-
-            let expected = expected_after_any_strict_mode_section(outputs, i + 1);
-            let end = next_alternation_group(outputs, i + 2);
-            let run = sections(outputs, i + 1, end);
-            for sub in subs {
-                if let Some(expected) = expected.clone() {
-                    groups.by_substitution.insert(sub.clone(), expected);
-                }
-                groups.sections_by_substitution.insert(sub, run.clone());
-            }
-
-            i = end;
-        }
-        groups
-    }
-
-    fn lookup(&self, substitution: Option<&str>) -> Option<Expected> {
-        match substitution {
-            Some(sub) if !self.sections_by_substitution.is_empty() => {
-                self.by_substitution.get(sub).cloned()
-            }
-            _ => self.single.clone(),
-        }
-    }
-
-    fn lookup_sequence(&self, substitution: Option<&str>) -> Option<Expected> {
-        let run = match substitution {
-            Some(sub) if !self.sections_by_substitution.is_empty() => {
-                self.sections_by_substitution.get(sub)?
-            }
-            _ => &self.single_sections,
-        };
-        let read: Option<Vec<&Expected>> = run.iter().map(Option::as_ref).collect();
-        crate::corpus::format::joined_sections(&read?)
-    }
-
-    fn knows(&self, substitution: Option<&str>) -> bool {
-        match substitution {
-            Some(sub) if !self.sections_by_substitution.is_empty() => {
-                self.sections_by_substitution.contains_key(sub)
-            }
-            _ => true,
-        }
-    }
-}
-
 const STRICT_MODE_MARKER: &str = "STRICT MODE ERROR: ";
-
-fn is_strict_mode_section(section: &[&str]) -> bool {
-    section
-        .iter()
-        .find(|l| !l.trim().is_empty())
-        .is_some_and(|l| l.starts_with(STRICT_MODE_MARKER))
-}
-
-fn expected_after_any_strict_mode_section(outputs: &[Vec<&str>], index: usize) -> Option<Expected> {
-    let section = outputs.get(index)?;
-    if !is_strict_mode_section(section) {
-        return expected_from_section(section);
-    }
-    let next = outputs.get(index + 1)?;
-    if is_alternation_group_header(next) {
-        return None;
-    }
-    expected_from_section(next)
-}
 
 fn expected_from_section(section: &[&str]) -> Option<Expected> {
     let mut lines: &[&str] = section;
@@ -439,444 +275,255 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
     expected_from_lines(lines)
 }
 
-#[test]
-fn an_empty_output_type_directive_leaves_query_outputs_unconstrained() {
-    let mut settings = Settings::default();
-    settings.apply("coerced_query_output_types", "");
-    assert!(settings.config.other_context.is_empty());
-    settings.apply("coerced_query_output_types", "struct<string>");
-    assert!(
-        settings
-            .config
-            .other_context
-            .contains("coerced_query_output_types")
-    );
-    settings.apply("coerced_query_output_types", "");
-    assert!(settings.config.other_context.is_empty());
+#[cfg(test)]
+fn config(directives: &str) -> Config {
+    let text = format!("{directives}\nselect 1\n");
+    let [case] = &read_cases::<Config>("synthetic.test", &text)[..] else {
+        panic!("{directives} is one case")
+    };
+    case.config.clone()
 }
 
 #[test]
-fn the_product_and_parameter_mode_directives_are_read_by_value() {
-    let read = |directive: &str| {
-        let mut settings = Settings::default();
-        let mut defaults = Settings::default();
-        crate::corpus::format::apply_directive(directive, &mut settings, &mut defaults);
-        settings.config
-    };
-    assert_eq!(
-        read("product_mode=external").product_mode,
-        ProductMode::External
-    );
-    assert_eq!(
-        read("product_mode=internal").product_mode,
-        ProductMode::Internal
-    );
-    assert_eq!(
-        read("parameter_mode=none").parameter_mode,
-        ParameterMode::None
-    );
-    let named = read("parameter_mode=named");
-    assert_eq!(named.parameter_mode, ParameterMode::Named);
-    assert!(named.other_context.is_empty());
-    let positional = read("parameter_mode=positional");
-    assert_eq!(positional.parameter_mode, ParameterMode::Positional);
-    assert!(
-        positional.other_context.is_empty(),
-        "the positional mode and its parameter type declarations are represented",
-    );
-    assert!(!positional.allow_undeclared_parameters);
-    assert!(read("allow_undeclared_parameters").allow_undeclared_parameters);
-    assert!(read("allow_undeclared_parameters").other_context.is_empty());
-    let declared = read("positional_parameter_types=bool,array<int32>,int64");
+fn a_directive_sets_the_mode_it_names() {
+    use ParameterMode::{Named, None, Positional};
+    for (directive, mode) in [
+        ("[mode=statement]", Mode::Statement),
+        ("[mode=]", Mode::Statement),
+        ("[mode=expression]", Mode::Expression),
+        ("[mode=measure_expression]", Mode::MeasureExpression),
+        ("[mode=type]", Mode::Type),
+    ] {
+        assert_eq!(config(directive).mode, mode, "{directive}");
+    }
+    for (directive, mode) in [
+        ("[parameter_mode=named]", Named),
+        ("[parameter_mode=positional]", Positional),
+        ("[parameter_mode=none]", None),
+        ("[allow_undeclared_parameters]", Named),
+    ] {
+        let config = config(directive);
+        assert_eq!(config.parameter_mode, mode, "{directive}");
+        assert_eq!(
+            config.allow_undeclared_parameters,
+            directive.contains("undeclared")
+        );
+        assert!(config.other_context.is_empty(), "{directive}");
+    }
+    let external = config("[product_mode=external]");
+    assert_eq!(external.product_mode, ProductMode::External);
+    let internal = config("[product_mode=external][product_mode=internal]");
+    assert_eq!(internal.product_mode, ProductMode::Internal);
+}
+
+#[test]
+fn positional_parameter_types_are_declared_by_name() {
+    use bigquerysql::Type;
+    let declared = config("[positional_parameter_types=bool,array<int32>,int64]");
     assert!(declared.other_context.is_empty());
     assert_eq!(
         declared.positional_parameter_types,
-        vec![
-            bigquerysql::Type::Bool,
-            bigquerysql::Type::Array(bigquerysql::Type::Int32.into()),
-            bigquerysql::Type::Int64,
-        ]
+        [Type::Bool, Type::Array(Type::Int32.into()), Type::Int64],
     );
 }
 
 #[test]
-fn every_mode_value_upstream_dispatches_on_has_a_root_of_its_own() {
-    let read = |directive: &str| {
-        let mut settings = Settings::default();
-        let mut defaults = Settings::default();
-        crate::corpus::format::apply_directive(directive, &mut settings, &mut defaults);
-        settings.mode
-    };
-    assert_eq!(read("mode=statement"), Mode::Statement);
-    assert_eq!(read("mode="), Mode::Statement);
-    assert_eq!(read("mode=expression"), Mode::Expression);
-    assert_eq!(read("mode=measure_expression"), Mode::MeasureExpression);
-    assert_eq!(read("mode=type"), Mode::Type);
-}
-
-#[test]
-fn a_type_root_reads_the_reparse_section_run_analyzer_test_can_record() {
-    let read = |text: &str| {
-        parse_file("t.test", text)
-            .into_iter()
-            .map(|case| (case.mode, case.expected))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        read("[mode=type]\nint64\n--\nINT64\n"),
-        vec![(Mode::Type, Some(Expected::Tree("INT64".to_string())))],
-    );
-    assert_eq!(
-        read("[mode=type]\nint64\n--\nINT64\n--\nFAILED reparsing type->DebugString: x\n"),
-        vec![(
-            Mode::Type,
-            Some(Expected::Tree(format!(
-                "INT64{SECTION_SEPARATOR}FAILED reparsing type->DebugString: x"
-            ))),
-        )],
-        "HandleOneType records both the resolved type and any reparse failure; \
-         the expectation must retain both sections",
-    );
-    assert_eq!(
-        read("int64 as x\n--\nQueryStmt\n--\nCreateViewStmt\n")[0].1,
-        Some(Expected::Tree("QueryStmt".to_string())),
-        "a statement root without parse_multiple still takes the first section only: those \
-         later sections are the SQLBuilder and rewriter outputs, not a second answer",
-    );
-}
-
-#[test]
-fn a_negative_delta_removes_a_feature() {
-    let mut config = Config::default();
-    config.set_language_features("MAXIMUM");
-    let some = *config
-        .features
-        .iter()
-        .next()
-        .expect("MAXIMUM enables something");
-    config.set_language_features(&format!("MAXIMUM,ignored,é,-{some}"));
-    assert!(!config.features.contains(&some));
-}
-
-#[test]
-fn a_section_is_cut_at_the_first_second_output_tag() {
-    let section = vec![
-        "[PRE-REWRITE AST]",
-        "QueryStmt",
-        "+-query=",
-        "  +-SingleRowScan",
-        "",
-        "[SQLBUILDER_TARGET_SYNTAX_MODE standard]",
-        "SELECT 1;",
-    ];
-    assert_eq!(
-        expected_from_section(&section),
-        Some(Expected::Tree(
-            "QueryStmt\n+-query=\n  +-SingleRowScan".to_string()
-        )),
-    );
-
-    let section = vec![
-        "ERROR: Unrecognized name: abc [at 1:8]",
-        "select abc",
-        "       ^",
-    ];
-    let Some(Expected::Error {
-        message, position, ..
-    }) = expected_from_section(&section)
-    else {
-        panic!("expected an error")
-    };
-    assert_eq!(message, "ERROR: Unrecognized name: abc");
-    assert_eq!(position.as_deref(), Some("1:8"));
-
-    let section = vec![
-        "ERROR: No matching signature for operator ||",
-        "  Argument types: ARRAY<STRING>, ARRAY<INT64>",
-        "  Signature: STRING || ([STRING, ...])",
-        "    Argument 1: Unable to coerce type ARRAY<STRING> to expected type STRING [at 1:8]",
-        "SELECT [\"abc\"] || [2]",
-        "       ^",
-    ];
-    let Some(Expected::Error {
-        line,
-        message,
-        position,
-    }) = expected_from_section(&section)
-    else {
-        panic!("expected an error")
-    };
-    assert_eq!(line.lines().count(), 4);
-    assert!(message.ends_with("to expected type STRING"), "{message}");
-    assert_eq!(position.as_deref(), Some("1:8"));
-
-    let section = vec![
-        "ERROR: Expression columns in a measure expression can only be referenced \
-         within an aggregate function call: int64",
-        "==",
-    ];
-    let Some(Expected::Error {
-        line,
-        message,
-        position,
-    }) = expected_from_section(&section)
-    else {
-        panic!("expected an error")
-    };
-    assert_eq!(line.lines().count(), 1);
-    assert_eq!(line, message);
-    assert_eq!(position, None);
-
-    let section = vec![
-        "ERROR: Invalid table-valued function tvf_joinx [at 2:9]",
-        "|> call tvf_joinx(TABLE KeyValue, INPUT TABLE)",
-        "        ^",
-        "Analysis of table-valued function tvf_joinx failed [at 1:24]",
-        "FROM t1 JOIN t2 USING (x)",
-        "                       ^",
-        "Column x in USING clause not found on left side of join [at 1:24]",
-        "FROM t1 JOIN t2 USING (x)",
-        "                       ^",
-    ];
-    let Some(Expected::Error {
-        line,
-        message,
-        position,
-    }) = expected_from_section(&section)
-    else {
-        panic!("expected an error")
-    };
-    assert_eq!(
-        line,
-        "ERROR: Invalid table-valued function tvf_joinx [at 2:9]"
-    );
-    assert_eq!(message, "ERROR: Invalid table-valued function tvf_joinx");
-    assert_eq!(position.as_deref(), Some("2:9"));
-}
-
-#[test]
-fn the_pre_rewrite_trees_untagged_rewrite_error_trailer_is_cut() {
-    let section = vec![
-        "[PRE-REWRITE AST]",
-        "QueryStmt",
-        "+-query=",
-        "  +-ProjectScan",
-        "",
-        "Rewrite ERROR: generic::unimplemented: The TYPEOF() operator does not support hints.",
-    ];
-    assert_eq!(
-        expected_from_section(&section),
-        Some(Expected::Tree(
-            "QueryStmt\n+-query=\n  +-ProjectScan".to_string()
-        )),
-    );
-
-    let section = vec![
-        "[PRE-REWRITE AST]",
-        "QueryStmt",
-        "+-query=",
-        "  +-WithScan",
-        "",
-        "Rewrite ERROR: generic::internal: Resolved AST validation failed: RET_CHECK failure",
-        "QueryStmt",
-        "+-output_column_list=",
-        "| +-TUMBLE.ts_col#4 AS ts_col [TIMESTAMP]",
-    ];
-    assert_eq!(
-        expected_from_section(&section),
-        Some(Expected::Tree(
-            "QueryStmt\n+-query=\n  +-WithScan".to_string()
-        )),
-    );
-
-    let section = vec![
-        "QueryStmt",
-        "+-query=",
-        "  +-Literal(type=STRING, value=\"Rewrite ERROR: x\")",
-    ];
-    assert!(matches!(
-        expected_from_section(&section),
-        Some(Expected::Tree(t)) if t.lines().count() == 3
-    ));
-}
-
-#[test]
-fn a_strict_mode_section_is_not_an_expectation() {
-    let section = vec![
-        "STRICT MODE ERROR: Alias key cannot be used without a qualifier in strict name \
-         resolution mode [at 1:8]",
-        "select key from KeyValue",
-        "       ^",
-    ];
-    assert_eq!(expected_from_section(&section), None);
-
-    let section = vec![
-        "ERROR: Column name value is ambiguous [at 1:8]",
-        "select value from KeyValue kv1, KeyValue kv2",
-        "       ^",
-    ];
-    let Some(Expected::Error { message, .. }) = expected_from_section(&section) else {
-        panic!("expected an error")
-    };
-    assert_eq!(message, "ERROR: Column name value is ambiguous");
-}
-
-#[test]
-fn the_answer_under_a_strict_mode_section_is_read_rather_than_dropped() {
-    let strict = vec![
-        "STRICT MODE ERROR: Alias key cannot be used without a qualifier in strict name \
-         resolution mode [at 1:20]",
-        "select kv, kv.key, key, x from KeyValue kv",
-        "                   ^",
-    ];
-
-    let outputs = vec![
-        strict.clone(),
-        vec![
-            "ERROR: Unrecognized name: x [at 1:25]",
-            "select kv, kv.key, key, x from KeyValue kv",
-            "                        ^",
-        ],
-    ];
-    let groups = OutputGroups::parse(&outputs);
-    let Some(Expected::Error {
-        message, position, ..
-    }) = groups.lookup(None)
-    else {
-        panic!("expected the default mode's error")
-    };
-    assert_eq!(message, "ERROR: Unrecognized name: x");
-    assert_eq!(position.as_deref(), Some("1:25"));
-
-    let outputs = vec![
-        strict.clone(),
-        vec!["QueryStmt", "+-query=", "  +-ProjectScan"],
-    ];
-    assert_eq!(
-        OutputGroups::parse(&outputs).lookup(None),
-        Some(Expected::Tree(
-            "QueryStmt\n+-query=\n  +-ProjectScan".to_string()
-        )),
-    );
-
-    assert_eq!(
-        OutputGroups::parse(std::slice::from_ref(&strict)).lookup(None),
-        None
-    );
-
-    let outputs = vec![
-        vec!["ALTERNATION GROUP: as struct"],
-        strict.clone(),
-        vec!["ALTERNATION GROUP: <empty>"],
-        vec![],
-    ];
-    let groups = OutputGroups::parse(&outputs);
-    assert!(groups.knows(Some("as struct")));
-    assert!(groups.knows(Some("")));
-    assert!(!groups.knows(Some("missing")));
-    assert_eq!(groups.lookup(Some("as struct")), None);
-    assert_eq!(groups.lookup(Some("<empty>")), None);
-
-    let outputs = vec![
-        vec!["ALTERNATION GROUP: key"],
-        strict.clone(),
-        vec!["ERROR: Column name key is ambiguous [at 2:8]"],
-        vec!["ALTERNATION GROUP: q1.key"],
-        strict,
-        vec!["ERROR: Name key is ambiguous inside q1 [at 2:11]"],
-    ];
-    let groups = OutputGroups::parse(&outputs);
-    let Some(Expected::Error { message, .. }) = groups.lookup(Some("key")) else {
-        panic!("expected the first group's default-mode error")
-    };
-    assert_eq!(message, "ERROR: Column name key is ambiguous");
-    let Some(Expected::Error { message, .. }) = groups.lookup(Some("q1.key")) else {
-        panic!("expected the second group's default-mode error")
-    };
-    assert_eq!(message, "ERROR: Name key is ambiguous inside q1");
-}
-
-#[test]
-fn a_parse_multiple_recording_is_every_section_of_its_group() {
-    fn tree(n: &str) -> Vec<&str> {
-        vec![n, "+-query="]
+fn a_directive_restating_its_default_asks_for_nothing() {
+    for (directive, is_default) in [
+        ("[error_message_mode=multi_line_with_caret]", true),
+        ("[error_message_mode=one_line]", false),
+        (
+            "[parse_location_record_type=PARSE_LOCATION_RECORD_NONE]",
+            true,
+        ),
+        (
+            "[parse_location_record_type=PARSE_LOCATION_RECORD_CODE_SEARCH]",
+            false,
+        ),
+        ("[suppress_functions=]", true),
+        ("[suppress_functions=IFERROR]", false),
+        ("[coerced_query_output_types=]", true),
+        ("[coerced_query_output_types=struct<string>]", false),
+        (
+            "[coerced_query_output_types=int64][coerced_query_output_types=]",
+            true,
+        ),
+    ] {
+        assert_eq!(
+            config(directive) == Config::default(),
+            is_default,
+            "{directive}"
+        );
     }
-    let joined = |parts: &[&str]| Some(Expected::Tree(parts.join(SECTION_SEPARATOR)));
+}
 
-    let outputs = vec![tree("QueryStmt"), tree("CreateViewStmt")];
-    let groups = OutputGroups::parse(&outputs);
-    assert_eq!(
-        groups.lookup_sequence(None),
-        joined(&["QueryStmt\n+-query=", "CreateViewStmt\n+-query="]),
-    );
-    assert_eq!(
-        groups.lookup(None),
-        Some(Expected::Tree("QueryStmt\n+-query=".to_string())),
-    );
-
-    let outputs = vec![
-        tree("QueryStmt"),
-        vec!["ERROR: Table not found: t [at 2:15]"],
-    ];
-    assert_eq!(
-        OutputGroups::parse(&outputs).lookup_sequence(None),
-        joined(&["QueryStmt\n+-query=", "ERROR: Table not found: t [at 2:15]"]),
-    );
-
-    let outputs = vec![vec!["ERROR: Unrecognized name: xyz [at 1:8]"]];
-    assert!(matches!(
-        OutputGroups::parse(&outputs).lookup_sequence(None),
-        Some(Expected::Error { .. }),
-    ));
-
-    let outputs = vec![
-        vec!["ALTERNATION GROUP: <empty>"],
-        tree("QueryStmt"),
-        tree("CreateViewStmt"),
-        vec!["ALTERNATION GROUP: materialized"],
-        tree("QueryStmt"),
-        tree("CreateMaterializedViewStmt"),
-    ];
-    let groups = OutputGroups::parse(&outputs);
-    assert_eq!(
-        groups.lookup_sequence(Some("")),
-        joined(&["QueryStmt\n+-query=", "CreateViewStmt\n+-query="]),
-    );
-    assert_eq!(
-        groups.lookup_sequence(Some("materialized")),
-        joined(&[
-            "QueryStmt\n+-query=",
-            "CreateMaterializedViewStmt\n+-query="
-        ]),
-    );
-
-    let outputs = vec![tree("QueryStmt"), vec![]];
-    assert_eq!(OutputGroups::parse(&outputs).lookup_sequence(None), None);
+/// What the recorded output of `select 1` under `directives` expects.
+#[cfg(test)]
+fn expected(directives: &str, output: &str) -> Option<String> {
+    let text = format!("{directives}\nselect 1\n--\n{output}");
+    let cases = read_cases::<Config>("synthetic.test", &text);
+    cases[0]
+        .expected
+        .as_ref()
+        .map(|expected| expected.text().to_owned())
 }
 
 #[test]
-fn a_directive_restating_its_default_is_not_an_unreproducible_option() {
-    let read = |directive: &str| {
-        let mut settings = Settings::default();
-        let mut defaults = Settings::default();
-        crate::corpus::format::apply_directive(directive, &mut settings, &mut defaults);
-        settings.config.unreproducible_options
+fn a_recorded_section_ends_where_another_output_starts() {
+    const STRICT: &str = "STRICT MODE ERROR: Alias key cannot be used without a qualifier in \
+                          strict name resolution mode [at 1:20]\nselect kv, kv.key\n      ^\n";
+    for (output, want) in [
+        (
+            "[PRE-REWRITE AST]\nQueryStmt\n+-query=\n  +-SingleRowScan\n\n\
+             [SQLBUILDER_TARGET_SYNTAX_MODE standard]\nSELECT 1;",
+            Some("QueryStmt\n+-query=\n  +-SingleRowScan"),
+        ),
+        (
+            "[PRE-REWRITE AST]\nQueryStmt\n+-query=\n  +-ProjectScan\n\nRewrite ERROR: \
+             generic::unimplemented: The TYPEOF() operator does not support hints.",
+            Some("QueryStmt\n+-query=\n  +-ProjectScan"),
+        ),
+        (
+            "[PRE-REWRITE AST]\nQueryStmt\n+-query=\n  +-WithScan\n\nRewrite ERROR: \
+             generic::internal: Resolved AST validation failed: RET_CHECK failure\nQueryStmt\n\
+             +-output_column_list=\n| +-TUMBLE.ts_col#4 AS ts_col [TIMESTAMP]",
+            Some("QueryStmt\n+-query=\n  +-WithScan"),
+        ),
+        (
+            "QueryStmt\n+-query=\n  +-Literal(type=STRING, value=\"Rewrite ERROR: x\")",
+            Some("QueryStmt\n+-query=\n  +-Literal(type=STRING, value=\"Rewrite ERROR: x\")"),
+        ),
+        (
+            "ERROR: Unrecognized name: abc [at 1:8]\nselect abc\n       ^",
+            Some("ERROR: Unrecognized name: abc [at 1:8]"),
+        ),
+        (
+            "ERROR: No matching signature for operator ||\n  \
+             Argument types: ARRAY<STRING>, ARRAY<INT64>\n  \
+             Signature: STRING || ([STRING, ...])\n    \
+             Argument 1: Unable to coerce type ARRAY<STRING> to expected type STRING [at 1:8]\n\
+             SELECT [\"abc\"] || [2]\n       ^",
+            Some(
+                "ERROR: No matching signature for operator ||\n  \
+                 Argument types: ARRAY<STRING>, ARRAY<INT64>\n  \
+                 Signature: STRING || ([STRING, ...])\n    \
+                 Argument 1: Unable to coerce type ARRAY<STRING> to expected type STRING [at 1:8]",
+            ),
+        ),
+        (
+            "ERROR: Expression columns in a measure expression can only be referenced within an \
+             aggregate function call: int64\n== ",
+            Some(
+                "ERROR: Expression columns in a measure expression can only be referenced within \
+                 an aggregate function call: int64",
+            ),
+        ),
+        (
+            "ERROR: Invalid table-valued function tvf_joinx [at 2:9]\n\
+             |> call tvf_joinx(TABLE KeyValue, INPUT TABLE)\n        ^\n\
+             Analysis of table-valued function tvf_joinx failed [at 1:24]\n\
+             FROM t1 JOIN t2 USING (x)\n                       ^\n\
+             Column x in USING clause not found on left side of join [at 1:24]\n\
+             FROM t1 JOIN t2 USING (x)\n                       ^",
+            Some("ERROR: Invalid table-valued function tvf_joinx [at 2:9]"),
+        ),
+        (STRICT, None),
+        (
+            &format!("{STRICT}--\nERROR: Unrecognized name: x [at 1:25]\nselect x\n   ^"),
+            Some("ERROR: Unrecognized name: x [at 1:25]"),
+        ),
+        (
+            &format!("{STRICT}--\nQueryStmt\n+-query=\n  +-ProjectScan"),
+            Some("QueryStmt\n+-query=\n  +-ProjectScan"),
+        ),
+        ("QueryStmt\n--\nCreateViewStmt", Some("QueryStmt")),
+    ] {
+        assert_eq!(expected("", output).as_deref(), want, "{output}");
+    }
+}
+
+#[test]
+fn a_type_or_several_statements_expect_every_section() {
+    for (directives, output, want) in [
+        ("[mode=type]", "INT64", Some("INT64")),
+        (
+            "[mode=type]",
+            "INT64\n--\nFAILED reparsing type->DebugString: x",
+            Some("INT64\n--\nFAILED reparsing type->DebugString: x"),
+        ),
+        (
+            "[parse_multiple]",
+            "QueryStmt\n+-query=\n--\nCreateViewStmt\n+-query=",
+            Some("QueryStmt\n+-query=\n--\nCreateViewStmt\n+-query="),
+        ),
+        (
+            "[parse_multiple]",
+            "QueryStmt\n--\nERROR: Table not found: t [at 2:15]\nselect * from t",
+            Some("QueryStmt\n--\nERROR: Table not found: t [at 2:15]"),
+        ),
+        (
+            "[parse_multiple]",
+            "ERROR: Unrecognized name: xyz [at 1:8]",
+            Some("ERROR: Unrecognized name: xyz [at 1:8]"),
+        ),
+        ("[parse_multiple]", "QueryStmt\n--\n", None),
+    ] {
+        assert_eq!(
+            expected(directives, output).as_deref(),
+            want,
+            "{directives} {output}"
+        );
+    }
+}
+
+#[test]
+fn a_variant_expects_the_sections_of_its_group() {
+    let variants = |text: &str| -> Vec<(bool, Option<String>)> {
+        let cases = read_cases::<Config>("synthetic.test", text);
+        let text = |case: Case| case.expected.map(|expected| expected.text().to_owned());
+        cases
+            .into_iter()
+            .map(|case| (case.is_recorded, text(case)))
+            .collect()
     };
-    assert!(read("error_message_mode=multi_line_with_caret").is_empty());
-    assert!(!read("error_message_mode=one_line").is_empty());
-    assert!(read("parse_location_record_type=PARSE_LOCATION_RECORD_NONE").is_empty());
-    assert!(!read("parse_location_record_type=PARSE_LOCATION_RECORD_CODE_SEARCH").is_empty());
-    assert!(read("suppress_functions=").is_empty());
-    assert!(!read("suppress_functions=IFERROR").is_empty());
-}
-
-#[test]
-fn a_default_directives_last_alternative_is_the_one_that_carries() {
-    let cases = parse_file("synthetic.test", crate::corpus::format::CARRY_FORWARD_FILE);
-    crate::corpus::format::assert_last_alternative_carries(
-        &cases
-            .iter()
-            .map(|c| (c.sql.clone(), c.config.features.contains("FOR_UPDATE")))
-            .collect::<Vec<_>>(),
+    let strict = "STRICT MODE ERROR: Alias key cannot be used [at 1:20]";
+    assert_eq!(
+        variants(&format!(
+            "select {{{{key|q1.key|as struct||missing}}}}\n--\nALTERNATION GROUP: key\n--\n{strict}\n\
+             --\nERROR: Column name key is ambiguous [at 2:8]\n--\nALTERNATION GROUP: q1.key\n--\n\
+             {strict}\n--\nERROR: Name key is ambiguous inside q1 [at 2:11]\n--\n\
+             ALTERNATION GROUP: as struct\n--\n{strict}\n--\nALTERNATION GROUP: <empty>\n--\n"
+        )),
+        [
+            (
+                true,
+                Some("ERROR: Column name key is ambiguous [at 2:8]".to_owned())
+            ),
+            (
+                true,
+                Some("ERROR: Name key is ambiguous inside q1 [at 2:11]".to_owned())
+            ),
+            (true, None),
+            (true, None),
+            (false, None),
+        ],
+    );
+    assert_eq!(
+        variants(
+            "[parse_multiple]\nselect 1; create {{|materialized|recursive}} view v as select 1\n--\n\
+             ALTERNATION GROUP: <empty>\n--\nQueryStmt\n--\nCreateViewStmt\n--\n\
+             ALTERNATION GROUPS:\n    materialized\n    recursive\n--\nQueryStmt\n--\nCreateMaterializedViewStmt\n"
+        ),
+        [
+            (true, Some("QueryStmt\n--\nCreateViewStmt".to_owned())),
+            (
+                true,
+                Some("QueryStmt\n--\nCreateMaterializedViewStmt".to_owned())
+            ),
+            (
+                true,
+                Some("QueryStmt\n--\nCreateMaterializedViewStmt".to_owned())
+            ),
+        ],
     );
 }

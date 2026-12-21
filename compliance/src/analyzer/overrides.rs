@@ -4,8 +4,9 @@
 use std::sync::LazyLock;
 
 use crate::analyzer::corpus::{Case, Mode, ProductMode, split_position};
-use crate::analyzer::outcome::{RESOLVED_SUCCESSFULLY, Reason};
+use crate::analyzer::outcome::RESOLVED_SUCCESSFULLY;
 use crate::feature::{self, FEATURES, Feature, wildcard};
+use crate::harness::outcome::Reason;
 
 struct Rule {
     /// `None` where the recording stands and the case fails.
@@ -152,7 +153,7 @@ fn is_earlier_error(recorded: &str, ours: &str) -> bool {
 /// ours is an error of BigQuery's setting, or the recording one of the case's setting where we
 /// went on. A standalone type has no other error to go on to.
 pub fn feature_explaining(case: &Case, ours: &str, recorded: &str) -> Option<&'static Feature> {
-    let goes_on = case.mode == Mode::Type
+    let goes_on = case.config.mode == Mode::Type
         || ours == RESOLVED_SUCCESSFULLY
         || wildcard("ERROR: * does not support the * date part*", ours).is_some()
         || wildcard("ERROR: * does not support AT TIME ZONE*", ours).is_some();
@@ -186,7 +187,7 @@ pub fn find(case: &Case, ours: &str, recorded: &str, options: &[&str]) -> Option
             .all(|option| *option == "prune_unused_columns")
     })?;
     let name = feature.name;
-    Some(if case.mode == Mode::Type && feature.enabled {
+    Some(if case.config.mode == Mode::Type && feature.enabled {
         (
             Reason::InapplicableConfiguration,
             format!(
@@ -222,10 +223,7 @@ fn every_rule_and_pattern_accounts_for_a_corpus_case() {
         .collect();
     for case in corpus::read(&testdata_dir()) {
         let evaluation = outcome::evaluate_against_recording(&case, &catalog, None);
-        if !evaluation
-            .reason
-            .is_some_and(outcome::Reason::is_comparison)
-        {
+        if !evaluation.reason.is_some_and(Reason::is_comparison) {
             continue;
         }
         let (ours, recorded) = (&evaluation.actual, &evaluation.expected);

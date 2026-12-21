@@ -4,70 +4,74 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bigquerysql::{Catalog, resolved::validate::validate};
 use bigquerysql_compliance::analyzer;
-use bigquerysql_compliance::corpus::format;
+use bigquerysql_compliance::corpus::format::{Case, Expected, test_files};
 use bigquerysql_compliance::harness::report;
-use bigquerysql_compliance::parser::{self, corpus::Case};
+use bigquerysql_compliance::parser;
 use bigquerysql_compliance::reference::{catalog, dump};
 
 #[test]
-fn the_parser_overrides_are_counted_by_reason() {
-    let run = parser::score();
-    let counts: Vec<(&str, usize)> = run
-        .override_buckets
-        .iter()
-        .map(|(reason, cases)| (reason.as_str(), *cases))
-        .collect();
-    assert_eq!(
-        counts,
-        parser::OVERRIDE_CENSUS,
-        "\nReview the cases of a changed reason against BigQuery before updating \
-         OVERRIDE_CENSUS, listed by:\n  \
-         PARSER_GOLDEN_BY_BUCKET=<part of the reason> cargo run -p bigquerysql-compliance",
+fn the_parser_overrides_are_counted_by_cause() {
+    assert!(
+        parser::score()
+            .override_census()
+            .into_iter()
+            .eq(parser::OVERRIDE_CENSUS.iter().copied()),
+        "Review the cases of a changed cause against BigQuery before updating OVERRIDE_CENSUS, \
+         listed by:\n  \
+         PARSER_GOLDEN_BY_BUCKET=<part of the cause> cargo run -p bigquerysql-compliance",
     );
 }
 
-#[test]
-fn alternation_substitutions_match_upstream() {
-    let (cases, _) = parser::corpus::read(&parser::testdata_dir());
-    let orphans: Vec<String> = cases
-        .iter()
-        .filter(|c| c.substitution.is_some() && c.expected.is_none())
-        .map(Case::key)
-        .collect();
+/// Checks that every variant has the output its file records for it, and that every directive is
+/// either applied or ignored by name.
+fn check_reading<C>(
+    cases: &[Case<C>],
+    at_least: usize,
+    is_read: impl Fn(&Case<C>) -> bool,
+    unrecognized: impl Fn(&C) -> &BTreeSet<String>,
+) {
     assert!(
-        orphans.is_empty(),
-        "{} alternation variant(s) have no recorded output, so our substitution \
-         naming disagrees with upstream's. First few:\n{}",
-        orphans.len(),
-        orphans[..orphans.len().min(10)].join("\n"),
-    );
-    assert!(
-        cases.len() > 8000,
-        "expected the full corpus, got {}",
+        cases.len() > at_least,
+        "the corpus has {} cases",
         cases.len()
     );
-}
-
-#[test]
-fn every_directive_the_parser_corpus_writes_is_recognized() {
-    let (cases, _) = parser::corpus::read(&parser::testdata_dir());
-    format::assert_every_directive_is_recognized(
-        &cases,
-        |case| &case.config.unrecognized_directives,
-        Case::key,
-    );
-}
-
-#[test]
-fn every_feature_named_by_the_parser_corpus_is_modelled() {
-    let (cases, _) = parser::corpus::read(&parser::testdata_dir());
-    let mut unmodelled: BTreeSet<&str> = BTreeSet::new();
-    for case in &cases {
-        unmodelled.extend(case.config.unmodelled_features.iter().map(String::as_str));
+    let mut wrong: BTreeMap<String, String> = BTreeMap::new();
+    for case in cases {
+        if case.substitution.is_some() && !is_read(case) {
+            wrong.insert("a variant without recorded output".to_owned(), case.key());
+        }
+        for directive in unrecognized(&case.config) {
+            wrong.insert(
+                format!("the unrecognized directive [{directive}]"),
+                case.key(),
+            );
+        }
     }
-    assert!(
-        unmodelled.is_empty(),
-        "the corpus enables features that src/features.txt lacks: {unmodelled:?}",
+    assert!(wrong.is_empty(), "problems, each with a case: {wrong:#?}");
+}
+
+#[test]
+fn every_parser_directive_and_variant_is_read() {
+    let (cases, _) = parser::corpus::read(&parser::testdata_dir());
+    check_reading(
+        &cases,
+        8_000,
+        |case| case.expected.is_some(),
+        |config| &config.unrecognized_directives,
+    );
+    for case in &cases {
+        let unlisted = &case.config.features.unlisted;
+        assert!(unlisted.is_empty(), "src/features.txt lacks {unlisted:?}");
+    }
+}
+
+#[test]
+fn every_analyzer_directive_and_variant_is_read() {
+    check_reading(
+        &analyzer::corpus::read(&analyzer::testdata_dir()),
+        15_000,
+        |case| case.is_recorded,
+        |config| &config.unrecognized_directives,
     );
 }
 
@@ -110,46 +114,9 @@ fn resolved_trees_the_corpus_produces_are_well_formed() {
 }
 
 #[test]
-fn analyzer_alternation_substitutions_match_upstream() {
-    let cases = analyzer::corpus::read(&analyzer::testdata_dir());
-    let orphans: Vec<String> = cases
-        .iter()
-        .filter(|c| !c.recorded_group)
-        .map(analyzer::corpus::Case::key)
-        .collect();
-    assert!(
-        orphans.is_empty(),
-        "{} alternation variant(s) match no group upstream recorded, so our \
-         substitution naming disagrees with upstream's. First few:\n{}",
-        orphans.len(),
-        orphans[..orphans.len().min(10)].join("\n"),
-    );
-    assert!(
-        cases.len() > 15_000,
-        "expected the full corpus, got {}",
-        cases.len(),
-    );
-}
-
-#[test]
-fn every_directive_the_analyzer_corpus_writes_is_recognized() {
-    let cases = analyzer::corpus::read(&analyzer::testdata_dir());
-    format::assert_every_directive_is_recognized(
-        &cases,
-        |case| &case.config.unrecognized_directives,
-        analyzer::corpus::Case::key,
-    );
-}
-
-#[test]
 fn every_fixture_table_is_one_the_corpus_names() {
-    let dir = analyzer::testdata_dir();
     let mut recorded: BTreeSet<String> = BTreeSet::new();
-    for entry in std::fs::read_dir(&dir).expect("read testdata dir") {
-        let path = entry.expect("dir entry").path();
-        if path.extension().is_none_or(|x| x != "test") {
-            continue;
-        }
+    for path in test_files(&analyzer::testdata_dir()) {
         let text = std::fs::read_to_string(&path).expect("read test file");
         for (at, _) in text.match_indices("table=") {
             let rest = &text[at + "table=".len()..];
@@ -216,11 +183,7 @@ fn recorded_call_signatures(text: &str) -> BTreeSet<(String, TvfSpelling, String
 fn every_transcribed_tvf_signature_is_the_one_the_corpus_records() {
     let sample = catalog::sample_catalog();
     let mut recorded: BTreeSet<(String, TvfSpelling, String)> = BTreeSet::new();
-    for entry in std::fs::read_dir(analyzer::testdata_dir()).expect("read testdata dir") {
-        let path = entry.expect("dir entry").path();
-        if path.extension().is_none_or(|x| x != "test") {
-            continue;
-        }
+    for path in test_files(&analyzer::testdata_dir()) {
         let text = std::fs::read_to_string(&path).expect("read test file");
         recorded.extend(recorded_call_signatures(&text));
     }
@@ -297,9 +260,7 @@ fn no_case_names_a_conditionally_registered_tvf_upstream_answers_not_found_for()
         let answered_not_found: Vec<String> = naming_it
             .iter()
             .filter(|case| match &case.expected {
-                Some(analyzer::corpus::Expected::Error { message, .. }) => {
-                    message.to_ascii_lowercase().contains(&sentence)
-                }
+                Some(Expected::Error(error)) => error.to_ascii_lowercase().contains(&sentence),
                 _ => false,
             })
             .map(|case| case.key())

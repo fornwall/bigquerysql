@@ -1,7 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+//! Scores the analyzer on the corpus GoogleSQL's analyzer tests record.
 
-use crate::harness::status;
+use std::path::PathBuf;
+
+use crate::harness::outcome::Evaluations;
+use crate::harness::{outcome as shared, status};
 
 pub mod corpus;
 pub mod evidence;
@@ -12,8 +14,7 @@ mod pacific_time;
 pub mod report;
 mod tables_looked_up_first;
 
-use corpus::{Case, Expected};
-use outcome::{Evaluation, Reach, Reason};
+use corpus::Case;
 
 pub const TIER: status::Tier = status::Tier {
     name: "analyzer",
@@ -23,160 +24,32 @@ pub const TIER: status::Tier = status::Tier {
 
 pub const TESTDATA: &str = "googlesql/analyzer/testdata";
 
-const SYNTAX_LEDGER_BUCKET: &str =
-    "BigQuery's own syntax error (data/analyzer/bigquery_syntax_verified.txt)";
-
 pub fn testdata_dir() -> PathBuf {
     crate::corpus::testdata_dir(TESTDATA).unwrap_or_else(|why| panic!("{why}"))
 }
 
-pub fn score() -> Run {
-    Run::scan(&testdata_dir())
-}
-
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Run {
     pub cases: Vec<Case>,
-    pub files: usize,
-    pub evaluations: HashMap<String, Evaluation>,
-    pub rows: status::Rows,
-    pub breakdown: BTreeMap<Reason, usize>,
-    pub override_buckets: BTreeMap<&'static str, usize>,
-    pub tree_pass: usize,
-    pub error_pass: usize,
-    pub catalog_gaps: BTreeMap<String, usize>,
-    pub unlisted_catalog_names: BTreeMap<String, usize>,
-    pub not_table_names: BTreeMap<String, usize>,
-    pub unmodelled_features: BTreeMap<String, usize>,
-    pub unsupported_by_file: BTreeMap<String, usize>,
-    pub syntax_verified: BTreeMap<String, crate::harness::ledger::Verified>,
-    pub syntax_verdicts: expectations::SyntaxVerdicts,
+    pub evaluations: Evaluations,
+}
+
+pub fn score() -> Run {
+    let cases = corpus::read(&testdata_dir());
+    let catalog = crate::reference::catalog::sample_catalog();
+    let syntax_errors = expectations::bigquery_syntax_errors(&cases);
+    let evaluate = |case: &Case| {
+        let key = case.key();
+        let evaluation =
+            outcome::evaluate(case, &catalog, syntax_errors.get(&key).map(String::as_str));
+        (key, evaluation)
+    };
+    let evaluations = cases.iter().map(evaluate).collect();
+    Run { cases, evaluations }
 }
 
 impl Run {
-    pub fn scan(dir: &Path) -> Run {
-        let cases = corpus::read(dir);
-        let files = cases
-            .iter()
-            .map(|c| c.file.as_str())
-            .collect::<BTreeSet<_>>()
-            .len();
-        let catalog = crate::reference::catalog::sample_catalog();
-
-        let syntax_verified = expectations::read_syntax_verified();
-        let syntax_verdicts = expectations::build_syntax_verdicts(&cases, &syntax_verified);
-        let mut run = Run {
-            cases,
-            files,
-            syntax_verified,
-            syntax_verdicts,
-            ..Run::default()
-        };
-
-        for case in &run.cases {
-            let key = case.key();
-            let overridden = run.syntax_verdicts.in_force.get(&key).map(String::as_str);
-            let evaluation = outcome::evaluate(case, &catalog, overridden);
-            let substituted = match evaluation.reason {
-                Some(reason) if reason.is_override() => Some(reason.label()),
-                _ => overridden.map(|_| SYNTAX_LEDGER_BUCKET),
-            };
-
-            let row = if let Some(reason) = evaluation.reason.filter(|reason| !reason.is_override())
-            {
-                *run.breakdown.entry(reason).or_insert(0) += 1;
-                if outcome::IS_A_CATALOG_GAP.contains(&reason) {
-                    *run.catalog_gaps
-                        .entry(evaluation.actual.clone())
-                        .or_insert(0) += 1;
-                } else if let Some(missing) = outcome::missing_catalog_object(&evaluation.actual)
-                    && !missing.is_the_fixtures()
-                    && missing.reason != Reason::CatalogGap
-                    && reason.reach() == Reach::Library
-                {
-                    *run.unlisted_catalog_names
-                        .entry(missing.worklist_key())
-                        .or_insert(0) += 1;
-                }
-                if reason == Reason::NotATableName {
-                    let name = outcome::missing_catalog_table(&evaluation.actual)
-                        .expect("Reason::NotATableName is decided by the message")
-                        .to_string();
-                    *run.not_table_names.entry(name).or_insert(0) += 1;
-                }
-                if reason == Reason::Unsupported {
-                    *run.unsupported_by_file
-                        .entry(case.file.clone())
-                        .or_insert(0) += 1;
-                }
-                for feature in &case.config.unmodelled_features {
-                    *run.unmodelled_features.entry(feature.clone()).or_insert(0) += 1;
-                }
-                row_for(reason, &evaluation.expected, &evaluation.actual)
-            } else {
-                if evaluation.reason.is_none() && substituted.is_none() {
-                    match case.expected {
-                        Some(Expected::Tree(_)) => run.tree_pass += 1,
-                        _ => run.error_pass += 1,
-                    }
-                }
-                if let Some(bucket) = substituted {
-                    *run.override_buckets.entry(bucket).or_insert(0) += 1;
-                    status::Row::passing_override()
-                } else {
-                    status::Row::passing()
-                }
-            };
-            run.rows.insert(key.clone(), row);
-            run.evaluations.insert(key, evaluation);
-        }
-
-        let counts = run.counts();
-        let overrides: usize = run.override_buckets.values().sum();
-        assert_eq!(
-            run.rows.len(),
-            run.total(),
-            "every case has exactly one row"
-        );
-        assert_eq!(
-            counts.passing + run.breakdown.values().sum::<usize>(),
-            run.total(),
-            "every case is passing or counted under exactly one reason",
-        );
-        assert_eq!(
-            counts.overrides, overrides,
-            "every `passing(override)` row is counted under one override reason",
-        );
-        assert_eq!(
-            run.tree_pass + run.error_pass + overrides,
-            counts.passing,
-            "a pass matches a recorded tree, a recorded error, or an override",
-        );
-        run
-    }
-
-    pub fn counts(&self) -> status::Counts {
-        status::counts(&self.rows)
-    }
-
-    pub fn total(&self) -> usize {
-        self.cases.len()
-    }
-
-    pub fn cases_with_reason<'a>(&'a self, filter: &'a str) -> impl Iterator<Item = &'a Case> + 'a {
-        self.cases.iter().filter(move |case| {
-            self.evaluations
-                .get(&case.key())
-                .and_then(|e| e.reason)
-                .is_some_and(|r| r.label().contains(filter))
-        })
-    }
-}
-
-fn row_for(reason: Reason, expected: &str, actual: &str) -> status::Row {
-    match (reason.reach(), actual.is_empty()) {
-        (Reach::Never, true) => status::Row::ignored(reason.label()),
-        (Reach::Never, false) => status::Row::ignored(format!("{}: {actual}", reason.label())),
-        _ => crate::harness::outcome::failing_row(reason.label(), expected, actual),
+    pub fn rows(&self) -> status::Rows {
+        shared::rows(&self.evaluations)
     }
 }

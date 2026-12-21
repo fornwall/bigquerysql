@@ -33,13 +33,13 @@ fn a_feature_off_override_never_stands_where_the_feature_on_recording_is_another
             continue;
         };
         let mut features = case.config.features.clone();
-        features.insert(off.name);
+        features.names.insert(off.name);
         for sibling in &by_input[&(case.file.as_str(), case.sql.as_str())] {
-            if sibling.mode != case.mode || sibling.config.features != features {
+            if sibling.config.mode != case.config.mode || sibling.config.features != features {
                 continue;
             }
             compared += 1;
-            let Some(Expected::Error { line, .. }) = &sibling.expected else {
+            let Some(Expected::Error(line)) = &sibling.expected else {
                 continue;
             };
             if FEATURES

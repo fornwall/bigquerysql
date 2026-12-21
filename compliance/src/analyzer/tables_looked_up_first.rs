@@ -1,5 +1,5 @@
 use super::corpus::{Case, Mode};
-use super::outcome::Reason;
+use crate::harness::outcome::Reason;
 use crate::reference::catalog::{Blocker, UNMODELLED_TABLES};
 use bigquerysql::Catalog;
 use bigquerysql::ast::Identifier;
@@ -20,7 +20,8 @@ pub(super) fn bigquery_cannot_pose(
     catalog: &dyn Catalog,
     syntax_verdict_in_force: bool,
 ) -> Option<(Reason, String)> {
-    if syntax_verdict_in_force || case.mode != Mode::Statement || case.config.parse_multiple {
+    if syntax_verdict_in_force || case.config.mode != Mode::Statement || case.config.parse_multiple
+    {
         return None;
     }
     let statement = bigquerysql::parse(&case.sql).ok()?;
@@ -52,7 +53,7 @@ mod tests {
     use crate::analyzer::corpus::Expected;
 
     fn case(sql: &str) -> Case {
-        Case::statement(
+        Case::synthetic(
             "tables_looked_up_first.test",
             sql,
             Some(Expected::Tree("QueryStmt".into())),
@@ -110,7 +111,7 @@ mod tests {
         let sql = "select 1 from ProtoAnonymizationUid";
         assert_eq!(bigquery_cannot_pose(&case(sql), &catalog, true), None);
         let mut expression = case(sql);
-        expression.mode = Mode::Expression;
+        expression.config.mode = Mode::Expression;
         assert_eq!(bigquery_cannot_pose(&expression, &catalog, false), None);
     }
 }
