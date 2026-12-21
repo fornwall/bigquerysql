@@ -63,6 +63,16 @@ pub(super) fn create_scope(
     }
 }
 
+/// Maps a parse enum to the resolved enum whose variants have the same names.
+macro_rules! resolved_enum {
+    ($value:expr, $from:ident => $to:ident { $($variant:ident),+ }) => {
+        match $value {
+            $($crate::ast::$from::$variant => $crate::resolved::$to::$variant,)+
+        }
+    };
+}
+pub(super) use resolved_enum;
+
 pub(super) fn identifier_vector(path: &ast::PathExpression) -> Vec<String> {
     path.names.iter().map(|name| name.name.clone()).collect()
 }

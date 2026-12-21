@@ -157,19 +157,7 @@ pub(super) fn relation_arguments(parameters: &ast::FunctionParameters) -> Vec<&s
     parameters
         .parameters
         .iter()
-        .filter_map(|parameter| {
-            if matches!(
-                parameter.ty,
-                ast::FunctionParameterType::Table(_)
-                    | ast::FunctionParameterType::Templated(ast::TemplatedParameterType {
-                        kind: ast::TemplatedTypeKind::AnyTable,
-                        ..
-                    })
-            ) {
-                parameter.name.as_ref().map(ast::Identifier::as_str)
-            } else {
-                None
-            }
-        })
+        .filter(|parameter| super::ddl::function::is_table_parameter(parameter))
+        .filter_map(|parameter| parameter.name.as_ref().map(ast::Identifier::as_str))
         .collect()
 }

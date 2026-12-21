@@ -1,5 +1,5 @@
 use super::Analyzer;
-use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector};
+use super::ddl::{CreateTableClauses, CreateTableParts, identifier_vector, resolved_enum};
 use super::hint_or_option::reject_unpositioned_option_names;
 use super::output_columns;
 use crate::ascii::EqIgnoreCase as _;
@@ -23,13 +23,6 @@ fn is_written(entries: &[ast::OptionsEntry], name: &str) -> bool {
     entries
         .iter()
         .any(|entry| entry.name.name.eq_ignore_case(name))
-}
-
-fn insertion_mode(written: ast::LoadInsertionMode) -> r::LoadInsertionMode {
-    match written {
-        ast::LoadInsertionMode::Into => r::LoadInsertionMode::Into,
-        ast::LoadInsertionMode::Overwrite => r::LoadInsertionMode::Overwrite,
-    }
 }
 
 impl Analyzer<'_> {
@@ -158,7 +151,9 @@ impl Analyzer<'_> {
 
         Ok(r::Statement::LoadData(r::LoadDataStmt {
             hint_list: Vec::new(),
-            insertion_mode: insertion_mode(stmt.insertion_mode),
+            insertion_mode: resolved_enum!(stmt.insertion_mode, LoadInsertionMode => LoadInsertionMode {
+                Into, Overwrite
+            }),
             base,
             partition_by_list,
             cluster_by_list,

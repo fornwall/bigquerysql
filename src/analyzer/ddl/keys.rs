@@ -332,12 +332,9 @@ impl<'a> ColumnIndex<'a> {
 }
 
 fn foreign_key_action(action: ast::ForeignKeyAction) -> r::ForeignKeyActionOperation {
-    match action {
-        ast::ForeignKeyAction::NoAction => r::ForeignKeyActionOperation::NoAction,
-        ast::ForeignKeyAction::Restrict => r::ForeignKeyActionOperation::Restrict,
-        ast::ForeignKeyAction::Cascade => r::ForeignKeyActionOperation::Cascade,
-        ast::ForeignKeyAction::SetNull => r::ForeignKeyActionOperation::SetNull,
-    }
+    super::resolved_enum!(action, ForeignKeyAction => ForeignKeyActionOperation {
+        NoAction, Restrict, Cascade, SetNull
+    })
 }
 
 fn supports_equality(a: &Type, b: &Type) -> bool {

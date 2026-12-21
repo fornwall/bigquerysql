@@ -1,4 +1,4 @@
-use super::{create_mode, create_scope};
+use super::{create_mode, create_scope, identifier_vector, resolved_enum};
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan,
     select::select_as, types,
@@ -134,13 +134,6 @@ fn table_function_language(
     Ok(language.name.clone())
 }
 
-/// A SQL table function's resolved body.
-struct TableFunctionBody {
-    query: r::Scan,
-    output_column_list: Vec<r::OutputColumn>,
-    schema: Vec<Column>,
-}
-
 fn table_signature_argument(argument: &FunctionArgument) -> TableValuedFunctionArgument {
     let signature_argument = match &argument.kind {
         r::ProcedureArgumentKind::Scalar(ty) => TableValuedFunctionArgument::positional(ty.clone()),
@@ -225,22 +218,18 @@ impl Analyzer<'_> {
         )?;
 
         let has_explicit_return_type = stmt.returns.is_some();
-        let declared_return_type = match &stmt.returns {
-            Some(ty) => Some(self.resolve_signature_type(
-                ty,
-                "function signatures",
-                TypeNames::WithInt64Aliases,
-            )?),
-            None => None,
-        };
+        let declared_return_type = stmt
+            .returns
+            .as_ref()
+            .map(|ty| {
+                self.resolve_signature_type(ty, "function signatures", TypeNames::WithInt64Aliases)
+            })
+            .transpose()?;
 
-        let sql_body = match &stmt.body {
-            Some(ast::FunctionBody::Sql(sql)) => Some(sql),
-            _ => None,
-        };
-        let code_literal = match &stmt.body {
-            Some(ast::FunctionBody::Code(code)) => Some(code),
-            _ => None,
+        let (sql_body, code_literal) = match &stmt.body {
+            Some(ast::FunctionBody::Sql(sql)) => (Some(sql), None),
+            Some(ast::FunctionBody::Code(code)) => (None, Some(code)),
+            Some(ast::FunctionBody::Query(_)) | None => (None, None),
         };
         let language_string = scalar_function_language(stmt)?;
 
@@ -287,30 +276,29 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            match &declared_return_type {
+            function_expression = Some(match &declared_return_type {
                 None => {
                     return_type = resolved.ty().clone();
-                    function_expression = Some(resolved);
+                    resolved
                 }
-                Some(declared) => {
-                    let coerced = self.coerce_to_declared_return_type(
-                        resolved,
-                        declared,
-                        Some(sql.expression.span()),
-                    )?;
-                    function_expression = Some(coerced);
-                }
-            }
+                Some(declared) => self.coerce_to_declared_return_type(
+                    resolved,
+                    declared,
+                    Some(sql.expression.span()),
+                )?,
+            });
         }
 
         let code = match (sql_body, code_literal) {
-            (Some(sql), _) => self.sql_function_body_text(sql.span).to_string(),
+            (Some(sql), _) => self.src[sql.span.start + 1..sql.span.end - 1]
+                .trim()
+                .to_string(),
             (None, Some(code)) => string_literal_value(code)?,
             (None, None) => String::new(),
         };
 
         let sql_security = sql_security(stmt.sql_security);
-        reject_scoped_sql_security(create_scope, sql_security, stmt.span)?;
+        reject_scoped_sql_security(stmt.scope, sql_security, stmt.span)?;
 
         if !stmt.is_aggregate
             && create_scope != r::CreateScope::CreateTemp
@@ -332,7 +320,7 @@ impl Analyzer<'_> {
         };
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             hint_list: Vec::new(),
-            name_path: super::identifier_vector(&stmt.declaration.name),
+            name_path: identifier_vector(&stmt.declaration.name),
             create_scope,
             create_mode,
             has_explicit_return_type,
@@ -348,7 +336,9 @@ impl Analyzer<'_> {
             function_expression,
             option_list,
             sql_security,
-            determinism_level: determinism_level(stmt.determinism),
+            determinism_level: resolved_enum!(stmt.determinism, DeterminismLevel => DeterminismLevel {
+                Unspecified, Deterministic, NotDeterministic, Immutable, Stable, Volatile
+            }),
         }))
     }
 
@@ -385,14 +375,19 @@ impl Analyzer<'_> {
         )?;
 
         let has_explicit_return_schema = stmt.returns.is_some();
-        let declared_schema = match &stmt.returns {
-            Some(schema) => Some(self.resolve_tvf_schema(
-                schema,
-                TvfSchemaSite::OutputSchema,
-                TypeNames::WithInt64Aliases,
-            )?),
-            None => None,
-        };
+        let declared_schema = stmt
+            .returns
+            .as_ref()
+            .map(|schema| {
+                self.resolve_tvf_schema(
+                    schema,
+                    TypeNames::WithInt64Aliases,
+                    "Invalid table-valued function output schema: each column requires a name, \
+                     unless there is exactly one unnamed column, in which case the function \
+                     returns a value table",
+                )
+            })
+            .transpose()?;
 
         let (query, code_literal) = match &stmt.body {
             Some(ast::FunctionBody::Query(query)) => (Some(query.as_ref()), None),
@@ -419,19 +414,19 @@ impl Analyzer<'_> {
         }
         let (resolved_query, output_column_list, return_schema) = match query {
             Some(query) if !is_templated(&arguments) => {
-                let body = self.resolve_table_function_body(
+                let (query, outputs, schema) = self.resolve_table_function_body(
                     stmt.span,
                     query,
                     &arguments,
                     declared_schema,
                 )?;
-                (Some(body.query), body.output_column_list, Some(body.schema))
+                (Some(query), outputs, Some(schema))
             }
             _ => (None, Vec::new(), declared_schema),
         };
 
         let sql_security = sql_security(stmt.sql_security);
-        reject_scoped_sql_security(create_scope, sql_security, stmt.span)?;
+        reject_scoped_sql_security(stmt.scope, sql_security, stmt.span)?;
 
         let option_list =
             self.resolve_routine_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
@@ -442,7 +437,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateTableFunction(
             r::CreateTableFunctionStmt {
                 hint_list: Vec::new(),
-                name_path: super::identifier_vector(&stmt.declaration.name),
+                name_path: identifier_vector(&stmt.declaration.name),
                 create_scope,
                 create_mode,
                 argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
@@ -465,15 +460,15 @@ impl Analyzer<'_> {
         ))
     }
 
-    /// Resolves a SQL table function's body, coerced to the declared schema
-    /// when there is one.
+    /// Resolves the query, output columns and schema of a SQL table function's body, coerced to
+    /// the declared schema when there is one.
     fn resolve_table_function_body(
         &mut self,
         at: Span,
         query: &ast::Query,
         arguments: &[FunctionArgument],
         declared_schema: Option<Vec<Column>>,
-    ) -> Result<TableFunctionBody> {
+    ) -> Result<(r::Scan, Vec<r::OutputColumn>, Vec<Column>)> {
         let (scan, namelist) = self.with_function_arguments(arguments, |analyzer| {
             analyzer.resolve_query(query, QUERY_PRODUCER)
         })?;
@@ -496,11 +491,7 @@ impl Analyzer<'_> {
         if let Some(schema) = declared_schema {
             let (query, output_column_list) =
                 self.coerce_tvf_body_to_return_schema(at, &schema, scan, output_column_list)?;
-            return Ok(TableFunctionBody {
-                query,
-                output_column_list,
-                schema,
-            });
+            return Ok((query, output_column_list, schema));
         }
         let mut schema = Vec::with_capacity(output_column_list.len());
         if body_is_value_table {
@@ -517,11 +508,7 @@ impl Analyzer<'_> {
                 schema.push(Column::new(output.name.clone(), output.column.ty.clone()));
             }
         }
-        Ok(TableFunctionBody {
-            query: scan,
-            output_column_list,
-            schema,
-        })
+        Ok((scan, output_column_list, schema))
     }
 
     pub(in crate::analyzer) fn resolve_create_procedure(
@@ -591,14 +578,14 @@ impl Analyzer<'_> {
         let mut option_list =
             self.resolve_procedure_options(stmt.options.as_ref(), stmt.body.is_some())?;
         if stmt.body.is_some() && !crate::bigquery::procedure_strict_mode_is_off(&option_list) {
-            for parameter in &stmt.parameters.parameters {
-                if matches!(parameter.ty, ast::FunctionParameterType::Simple(_)) {
-                    continue;
-                }
+            let simple = |parameter: &&ast::FunctionParameter| {
+                matches!(parameter.ty, ast::FunctionParameterType::Simple(_))
+            };
+            if let Some(parameter) = stmt.parameters.parameters.iter().find(|p| !simple(p)) {
                 let name = parameter
                     .name
                     .as_ref()
-                    .expect("a named parameter is what resolve_function_parameters requires");
+                    .expect("`resolve_function_parameters` requires every parameter's name");
                 return Err(Error::product_restriction(
                     Some(parameter.span),
                     format!(
@@ -615,7 +602,7 @@ impl Analyzer<'_> {
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
             hint_list: Vec::new(),
-            name_path: super::identifier_vector(&stmt.name),
+            name_path: identifier_vector(&stmt.name),
             create_scope,
             create_mode,
             argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
@@ -637,16 +624,29 @@ impl Analyzer<'_> {
         }))
     }
 
-    fn sql_function_body_text(&self, span: Span) -> &str {
-        self.src[span.start + 1..span.end - 1].trim()
-    }
-
     fn resolve_function_parameters(
         &self,
         parameters: &ast::FunctionParameters,
         kind: DeclarationKind,
         is_aggregate: bool,
     ) -> Result<Vec<FunctionArgument>> {
+        let (type_context, type_names, function_typed) = match kind {
+            DeclarationKind::ScalarFunction => (
+                "function arguments",
+                TypeNames::WithInt64Aliases,
+                "Function-typed arguments in UDFs are not supported",
+            ),
+            DeclarationKind::TableFunction => (
+                "table function signatures",
+                TypeNames::WithInt64Aliases,
+                "Function-typed arguments in UDFs are not supported",
+            ),
+            DeclarationKind::Procedure => (
+                "function arguments",
+                TypeNames::BuiltinOnly,
+                "Function-typed arguments are not supported in procedures",
+            ),
+        };
         let mut seen = NameSet::default();
         let mut arguments = Vec::with_capacity(parameters.parameters.len());
         for parameter in &parameters.parameters {
@@ -706,7 +706,7 @@ impl Analyzer<'_> {
                 ));
             }
             if is_table_parameter(parameter) {
-                if !kind.accepts_table_parameter() {
+                if kind == DeclarationKind::ScalarFunction {
                     return Err(Error::invalid_clause(
                         Some(parameter.span),
                         "TABLE parameters are not allowed in CREATE FUNCTION statement",
@@ -729,21 +729,19 @@ impl Analyzer<'_> {
                 ast::FunctionParameterType::Simple(ty)
                     if matches!(ty.kind, ast::TypeKind::Function { .. }) =>
                 {
-                    return Err(Error::feature_not_enabled(
-                        Some(ty.span),
-                        kind.function_typed_parameter_refusal(),
-                    ));
+                    return Err(Error::feature_not_enabled(Some(ty.span), function_typed));
                 }
                 ast::FunctionParameterType::Simple(ty) => r::ProcedureArgumentKind::Scalar(
-                    self.resolve_signature_type(ty, kind.type_context(), kind.type_names())?,
+                    self.resolve_signature_type(ty, type_context, type_names)?,
                 ),
                 ast::FunctionParameterType::Table(schema) => {
-                    let columns = self.resolve_tvf_schema(
+                    r::ProcedureArgumentKind::Relation(self.resolve_tvf_schema(
                         schema,
-                        TvfSchemaSite::TableArgument,
-                        kind.type_names(),
-                    )?;
-                    r::ProcedureArgumentKind::Relation(columns)
+                        type_names,
+                        "Invalid table argument for table-valued function: each column requires a \
+                         name, unless there is exactly one unnamed column, in which case the \
+                         function argument is a value table",
+                    )?)
                 }
                 ast::FunctionParameterType::Templated(templated) => match templated.kind {
                     ast::TemplatedTypeKind::AnyTable => r::ProcedureArgumentKind::AnyTable,
@@ -753,7 +751,9 @@ impl Analyzer<'_> {
             arguments.push(FunctionArgument {
                 name: name.name.clone(),
                 kind: argument_kind,
-                mode: procedure_argument_mode(parameter.mode),
+                mode: resolved_enum!(parameter.mode, ProcedureParameterMode => ProcedureArgumentMode {
+                    NotSet, In, Out, InOut
+                }),
                 argument_kind: match (is_aggregate, parameter.is_not_aggregate) {
                     (false, _) => r::ArgumentKind::Scalar,
                     (true, false) => r::ArgumentKind::Aggregate,
@@ -768,20 +768,20 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {
-        let argument_types = match &stmt.parameters {
-            None => None,
-            Some(parameters) => Some(
+        let argument_types = stmt
+            .parameters
+            .as_ref()
+            .map(|parameters| {
+                let parameters = parameters.parameters.iter();
                 parameters
-                    .parameters
-                    .iter()
                     .map(|parameter| self.resolve_drop_function_parameter(parameter))
-                    .collect::<Result<Vec<Type>>>()?,
-            ),
-        };
+                    .collect::<Result<Vec<Type>>>()
+            })
+            .transpose()?;
         Ok(r::Statement::DropFunction(r::DropFunctionStmt {
             hint_list: Vec::new(),
             is_if_exists: stmt.is_if_exists,
-            name_path: super::identifier_vector(&stmt.name),
+            name_path: identifier_vector(&stmt.name),
             argument_types,
         }))
     }
@@ -801,52 +801,52 @@ impl Analyzer<'_> {
         Ok(r::Statement::DropTableFunction(r::DropTableFunctionStmt {
             hint_list: Vec::new(),
             is_if_exists: stmt.is_if_exists,
-            name_path: super::identifier_vector(&stmt.name),
+            name_path: identifier_vector(&stmt.name),
         }))
     }
 
     fn resolve_drop_function_parameter(&self, parameter: &ast::FunctionParameter) -> Result<Type> {
-        if let ast::FunctionParameterType::Templated(templated) = &parameter.ty {
-            if let Some(alias) = &parameter.alias {
-                return Err(Error::invalid_clause(
-                    Some(alias.span),
-                    "Templated arguments with type aliases are not supported yet",
-                ));
-            }
-            return Err(match templated.kind {
-                ast::TemplatedTypeKind::AnyString => Error::feature_not_enabled(
-                    Some(templated.span),
-                    "Templated arguments with ANY STRING are not supported",
-                ),
-                ast::TemplatedTypeKind::AnyType => Error::feature_not_enabled(
-                    Some(templated.span),
-                    "Templated arguments in DROP FUNCTION are not supported yet",
-                ),
-                ast::TemplatedTypeKind::AnyTable => {
-                    Error::unsupported(DROP_FUNCTION_TABLE_ARGUMENT)
-                }
-                _ => Error::feature_not_enabled(
-                    Some(templated.span),
-                    "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
-                     not supported yet",
-                ),
-            });
-        }
         if let Some(alias) = &parameter.alias {
             return Err(Error::invalid_clause(
                 Some(alias.span),
-                "Non-templated arguments in DROP FUNCTION do not support type aliases",
+                match parameter.ty {
+                    ast::FunctionParameterType::Templated(_) => {
+                        "Templated arguments with type aliases are not supported yet"
+                    }
+                    ast::FunctionParameterType::Simple(_)
+                    | ast::FunctionParameterType::Table(_) => {
+                        "Non-templated arguments in DROP FUNCTION do not support type aliases"
+                    }
+                },
+            ));
+        }
+        if is_table_parameter(parameter) {
+            return Err(Error::unsupported(
+                "a table argument in DROP FUNCTION (BigQuery returns internal error 21631273 for \
+                 both `ANY TABLE` and `TABLE<...>` arguments, so there is no behavior to follow)",
             ));
         }
         match &parameter.ty {
             ast::FunctionParameterType::Simple(ty) => {
                 self.resolve_signature_type(ty, "function arguments", TypeNames::WithInt64Aliases)
             }
+            ast::FunctionParameterType::Templated(templated) => Err(Error::feature_not_enabled(
+                Some(templated.span),
+                match templated.kind {
+                    ast::TemplatedTypeKind::AnyString => {
+                        "Templated arguments with ANY STRING are not supported"
+                    }
+                    ast::TemplatedTypeKind::AnyType => {
+                        "Templated arguments in DROP FUNCTION are not supported yet"
+                    }
+                    _ => {
+                        "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION \
+                         are not supported yet"
+                    }
+                },
+            )),
             ast::FunctionParameterType::Table(_) => {
-                Err(Error::unsupported(DROP_FUNCTION_TABLE_ARGUMENT))
-            }
-            ast::FunctionParameterType::Templated(_) => {
-                unreachable!("the block above returns for every templated parameter")
+                unreachable!("a table parameter returned above")
             }
         }
     }
@@ -863,29 +863,25 @@ impl Analyzer<'_> {
     fn resolve_tvf_schema(
         &self,
         schema: &ast::TvfSchema,
-        site: TvfSchemaSite,
         names: TypeNames,
+        unnamed_column_error: &str,
     ) -> Result<Vec<Column>> {
         let mut columns = Vec::with_capacity(schema.columns.len());
         let mut seen = NameSet::default();
         for column in &schema.columns {
             let ty = self.resolve_signature_type(&column.ty, "table function signatures", names)?;
-            match &column.name {
-                Some(name) => {
-                    if !seen.insert(&name.name) {
-                        return Err(Error::unsupported(
-                            "a table function signature that names one column twice",
-                        ));
-                    }
-                    columns.push(Column::new(name.name.clone(), ty));
-                }
-                None => columns.push(Column::new("", ty)),
+            let name = column.name.as_ref().map_or("", |name| &name.name);
+            if column.name.is_some() && !seen.insert(name) {
+                return Err(Error::unsupported(
+                    "a table function signature that names one column twice",
+                ));
             }
+            columns.push(Column::new(name, ty));
         }
         if columns.len() != 1 && columns.iter().any(|column| column.name().is_empty()) {
             return Err(Error::invalid_clause(
                 Some(schema.span),
-                site.invalid_schema_message(),
+                unnamed_column_error,
             ));
         }
         Ok(columns)
@@ -908,7 +904,11 @@ impl Analyzer<'_> {
         expr: &ast::Expr,
     ) -> Result<r::Expr> {
         self.with_function_arguments(arguments, |analyzer| {
-            analyzer.resolve_expr_in_clause(NON_AGGREGATE_SQL_FUNCTION_BODY, expr, &Scope::empty())
+            analyzer.resolve_expr_in_clause(
+                "SQL function body for non-AGGREGATE function",
+                expr,
+                &Scope::empty(),
+            )
         })
     }
 
@@ -919,7 +919,7 @@ impl Analyzer<'_> {
         statement: Span,
     ) -> Result<aggregate::AggregateFunctionBody> {
         let body = self.with_function_arguments(arguments, |analyzer| {
-            analyzer.resolve_aggregate_function_body(SQL_FUNCTION_BODY, expr)
+            analyzer.resolve_aggregate_function_body("SQL function body", expr)
         })?;
         if body.has_grouping_call {
             return Err(Error::invalid_clause(
@@ -933,8 +933,7 @@ impl Analyzer<'_> {
                 "Function body with aggregate functions with ORDER BY not currently supported",
             ));
         }
-        if let Some(reference) = aggregate_argument_outside_aggregate(&body.expr) {
-            let (name, at) = reference;
+        if let Some((name, at)) = aggregate_argument_outside_aggregate(&body.expr) {
             return Err(Error::invalid_clause(
                 at,
                 format!(
@@ -955,49 +954,34 @@ impl Analyzer<'_> {
         provided: Vec<r::OutputColumn>,
     ) -> Result<(r::Scan, Vec<r::OutputColumn>)> {
         let required_is_value_table = is_value_table_schema(required);
-        let provided_is_value_table = provided.len() == 1
-            && provided
-                .first()
-                .is_some_and(|output| &*output.name == "$value");
-        let mut duplicated = NameSet::default();
-        let mut first_by_name: Vec<(&str, usize)> = Vec::with_capacity(provided.len());
-        for (index, output) in provided.iter().enumerate() {
-            if first_by_name
-                .iter()
-                .any(|(name, _)| name.eq_ignore_case(&output.name))
-            {
-                duplicated.insert(&output.name);
-            } else {
-                first_by_name.push((&output.name, index));
-            }
-        }
+        let provided_is_value_table = matches!(&provided[..], [only] if &*only.name == "$value");
 
         let mut chosen = Vec::with_capacity(required.len());
         for column in required {
             let index = if required_is_value_table || provided_is_value_table {
                 0
             } else {
-                let Some((_, index)) = first_by_name
+                let mut matches = provided
                     .iter()
-                    .find(|(name, _)| name.eq_ignore_case(column.name()))
-                else {
-                    return Err(required_column_not_returned(column.name(), at));
+                    .enumerate()
+                    .filter(|(_, output)| output.name.eq_ignore_case(column.name()));
+                let problem = match (matches.next(), matches.next()) {
+                    (Some((index, _)), None) => Ok(index),
+                    (Some(_), Some(_)) => Err("returned multiple times"),
+                    (None, _) => Err("not returned"),
                 };
-                if duplicated.contains(column.name()) {
-                    return Err(Error::invalid_clause(
+                problem.map_err(|problem| {
+                    Error::invalid_clause(
                         Some(at),
                         format!(
-                            "Required column name {} returned multiple times from SQL body of \
-                             CREATE TABLE FUNCTION statement",
+                            "Required column name {} {problem} from SQL body of CREATE TABLE \
+                             FUNCTION statement",
                             column.name()
                         ),
-                    ));
-                }
-                *index
+                    )
+                })?
             };
-            let Some(output) = provided.get(index) else {
-                return Err(required_column_not_returned(column.name(), at));
-            };
+            let output = &provided[index];
             if output.column.collation.is_specified() {
                 let column_name = if required_is_value_table {
                     "value-table column".to_string()
@@ -1017,24 +1001,19 @@ impl Analyzer<'_> {
                 &r::Expr::local_column_ref(output.column.clone()),
                 column.ty(),
             )? {
-                let actual = output.column.ty.short_type_name();
-                let required_name = column.ty().short_type_name();
+                let (column_name, role) = if required_is_value_table {
+                    ("Value-table column".to_string(), "the value-table column")
+                } else {
+                    (format!("Column {}", column.name()), "this column")
+                };
                 return Err(Error::type_mismatch(
                     Some(at),
-                    if required_is_value_table {
-                        format!(
-                            "Value-table column for the output table of a CREATE TABLE FUNCTION \
-                             statement has type {required_name}, but the SQL body provides \
-                             incompatible type {actual} for the value-table column"
-                        )
-                    } else {
-                        format!(
-                            "Column {} for the output table of a CREATE TABLE FUNCTION statement \
-                             has type {required_name}, but the SQL body provides incompatible \
-                             type {actual} for this column",
-                            column.name()
-                        )
-                    },
+                    format!(
+                        "{column_name} for the output table of a CREATE TABLE FUNCTION statement \
+                         has type {}, but the SQL body provides incompatible type {} for {role}",
+                        column.ty().short_type_name(),
+                        output.column.ty.short_type_name(),
+                    ),
                 ));
             }
             chosen.push((index, column));
@@ -1098,30 +1077,19 @@ impl Analyzer<'_> {
 }
 
 fn reject_scoped_sql_security(
-    create_scope: r::CreateScope,
+    scope: ast::CreateScope,
     sql_security: r::SqlSecurity,
     span: Span,
 ) -> Result<()> {
-    if create_scope == r::CreateScope::CreateDefaultScope
-        || sql_security == r::SqlSecurity::Unspecified
-    {
+    if scope == ast::CreateScope::Default || sql_security == r::SqlSecurity::Unspecified {
         return Ok(());
     }
-    let scope = match create_scope {
-        r::CreateScope::CreateTemp => "TEMP",
-        r::CreateScope::CreatePublic => "PUBLIC",
-        r::CreateScope::CreatePrivate => "PRIVATE",
-        r::CreateScope::CreateDefaultScope => unreachable!("returned above"),
-    };
+    // `create_scope` accepts no other scope.
     Err(Error::invalid_clause(
         Some(span),
-        format!("SQL SECURITY clause is not supported on statements with the {scope} modifier."),
+        "SQL SECURITY clause is not supported on statements with the TEMP modifier.",
     ))
 }
-
-const SQL_FUNCTION_BODY: &str = "SQL function body";
-
-const NON_AGGREGATE_SQL_FUNCTION_BODY: &str = "SQL function body for non-AGGREGATE function";
 
 fn aggregate_argument_outside_aggregate(expr: &r::Expr) -> Option<(&str, Option<Span>)> {
     crate::resolved::visit::Node::Expr(expr)
@@ -1141,47 +1109,6 @@ const SQL_FUNCTION: &str = "SQL function";
 
 const PROCEDURE: &str = "procedure";
 
-const DROP_FUNCTION_TABLE_ARGUMENT: &str = "a table argument in DROP FUNCTION (BigQuery returns \
-     internal error 21631273 for both `ANY TABLE` and `TABLE<...>` arguments, so there is no \
-     behavior to follow)";
-
-impl DeclarationKind {
-    fn type_context(self) -> &'static str {
-        match self {
-            DeclarationKind::ScalarFunction | DeclarationKind::Procedure => "function arguments",
-            DeclarationKind::TableFunction => "table function signatures",
-        }
-    }
-
-    fn type_names(self) -> TypeNames {
-        match self {
-            DeclarationKind::ScalarFunction | DeclarationKind::TableFunction => {
-                TypeNames::WithInt64Aliases
-            }
-            DeclarationKind::Procedure => TypeNames::BuiltinOnly,
-        }
-    }
-
-    fn accepts_table_parameter(self) -> bool {
-        matches!(
-            self,
-            DeclarationKind::TableFunction | DeclarationKind::Procedure
-        )
-    }
-
-    /// The refusal of a parameter typed `FUNCTION<…>`, which BigQuery reports at the type.
-    fn function_typed_parameter_refusal(self) -> &'static str {
-        match self {
-            DeclarationKind::ScalarFunction | DeclarationKind::TableFunction => {
-                "Function-typed arguments in UDFs are not supported"
-            }
-            DeclarationKind::Procedure => {
-                "Function-typed arguments are not supported in procedures"
-            }
-        }
-    }
-}
-
 fn is_templated(arguments: &[FunctionArgument]) -> bool {
     arguments.iter().any(|argument| {
         matches!(
@@ -1191,46 +1118,25 @@ fn is_templated(arguments: &[FunctionArgument]) -> bool {
     })
 }
 
-#[derive(Clone, Copy)]
-enum TvfSchemaSite {
-    OutputSchema,
-    TableArgument,
-}
-
-impl TvfSchemaSite {
-    fn invalid_schema_message(self) -> &'static str {
-        match self {
-            TvfSchemaSite::OutputSchema => {
-                "Invalid table-valued function output schema: each column requires a name, \
-                 unless there is exactly one unnamed column, in which case the function returns \
-                 a value table"
-            }
-            TvfSchemaSite::TableArgument => {
-                "Invalid table argument for table-valued function: each column requires a name, \
-                 unless there is exactly one unnamed column, in which case the function argument \
-                 is a value table"
-            }
-        }
-    }
-}
-
 fn reject_query_parameter_in_body(
     root: ast::visit::Node<'_>,
     routine: &str,
     name: &str,
 ) -> Result<()> {
-    for node in root.descendants() {
-        let (span, spelling) = match node.as_expr() {
-            Some(ast::Expr::NamedParameter { name, span }) => (*span, format!("@{}", name.name)),
-            Some(ast::Expr::PositionalParameter { span, .. }) => (*span, "?".to_string()),
-            _ => continue,
-        };
-        return Err(Error::invalid_clause_argument(
+    let parameter = root.descendants().find_map(|node| match node.as_expr() {
+        Some(ast::Expr::NamedParameter { name, span }) => Some((*span, format!("@{}", name.name))),
+        Some(ast::Expr::PositionalParameter { span, .. }) => Some((*span, "?".to_string())),
+        _ => None,
+    });
+    match parameter {
+        Some((span, parameter)) => Err(Error::invalid_clause_argument(
             Some(span),
-            format!("Query parameter is not allowed in the body of {routine} '{name}': {spelling}"),
-        ));
+            format!(
+                "Query parameter is not allowed in the body of {routine} '{name}': {parameter}"
+            ),
+        )),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 pub(in crate::analyzer) fn is_value_table_schema(columns: &[Column]) -> bool {
@@ -1246,17 +1152,7 @@ fn string_literal_value(expr: &ast::Expr) -> Result<String> {
     }
 }
 
-fn required_column_not_returned(name: &str, at: Span) -> Error {
-    Error::invalid_clause(
-        Some(at),
-        format!(
-            "Required column name {name} not returned from SQL body of CREATE TABLE FUNCTION \
-             statement"
-        ),
-    )
-}
-
-fn is_table_parameter(parameter: &ast::FunctionParameter) -> bool {
+pub(in crate::analyzer) fn is_table_parameter(parameter: &ast::FunctionParameter) -> bool {
     match &parameter.ty {
         ast::FunctionParameterType::Table(_) => true,
         ast::FunctionParameterType::Templated(templated) => {
@@ -1266,32 +1162,8 @@ fn is_table_parameter(parameter: &ast::FunctionParameter) -> bool {
     }
 }
 
-fn procedure_argument_mode(mode: ast::ProcedureParameterMode) -> r::ProcedureArgumentMode {
-    match mode {
-        ast::ProcedureParameterMode::NotSet => r::ProcedureArgumentMode::NotSet,
-        ast::ProcedureParameterMode::In => r::ProcedureArgumentMode::In,
-        ast::ProcedureParameterMode::Out => r::ProcedureArgumentMode::Out,
-        ast::ProcedureParameterMode::InOut => r::ProcedureArgumentMode::InOut,
-    }
-}
-
-pub(in crate::analyzer) fn sql_security(security: ast::SqlSecurity) -> r::SqlSecurity {
-    match security {
-        ast::SqlSecurity::Unspecified => r::SqlSecurity::Unspecified,
-        ast::SqlSecurity::Definer => r::SqlSecurity::Definer,
-        ast::SqlSecurity::Invoker => r::SqlSecurity::Invoker,
-    }
-}
-
-fn determinism_level(level: ast::DeterminismLevel) -> r::DeterminismLevel {
-    match level {
-        ast::DeterminismLevel::Unspecified => r::DeterminismLevel::Unspecified,
-        ast::DeterminismLevel::Deterministic => r::DeterminismLevel::Deterministic,
-        ast::DeterminismLevel::NotDeterministic => r::DeterminismLevel::NotDeterministic,
-        ast::DeterminismLevel::Immutable => r::DeterminismLevel::Immutable,
-        ast::DeterminismLevel::Stable => r::DeterminismLevel::Stable,
-        ast::DeterminismLevel::Volatile => r::DeterminismLevel::Volatile,
-    }
+pub(super) fn sql_security(security: ast::SqlSecurity) -> r::SqlSecurity {
+    resolved_enum!(security, SqlSecurity => SqlSecurity { Unspecified, Definer, Invoker })
 }
 
 pub(in crate::analyzer) fn relation_argument<'a>(
