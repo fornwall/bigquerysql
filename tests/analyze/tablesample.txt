@@ -188,3 +188,41 @@ SELECT * FROM (SELECT x FROM t LIMIT 1) TABLESAMPLE SYSTEM (10 PERCENT)
   TABLESAMPLE SYSTEM can only be applied directly to base tables.
 WITH w AS (SELECT * FROM t) SELECT * FROM w TABLESAMPLE SYSTEM (10 PERCENT)
   TABLESAMPLE SYSTEM can only be applied directly to base tables.
+
+# A sampled table is read only once
+# A `WITH` entry is read again by each reference to it, and not at all without one.
+SELECT 1 FROM sq_scratch.gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT 1 FROM sq_scratch.gt_person a, sq_scratch.gt_person b TABLESAMPLE SYSTEM (10 PERCENT)
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT id FROM (SELECT * FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) UNION ALL SELECT 1 FROM sq_scratch.gt_person
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT 1 FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WHERE EXISTS (SELECT 1 FROM sq_scratch.gt_person)
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT id FROM (SELECT id, (SELECT COUNT(*) FROM sq_scratch.gt_person) AS c FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT))
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+WITH w AS (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) SELECT 1 FROM w a, w b
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+WITH w AS (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)), v AS (SELECT * FROM w) SELECT 1 FROM v a, v b
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+WITH w AS (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) SELECT 1 FROM w
+WITH w AS (SELECT id FROM sq_scratch.gt_person), v AS (SELECT * FROM w) SELECT 1 FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
+SELECT 1 FROM UNNEST([1]) a, UNNEST([1]) b, sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT a.id FROM sq_scratch.gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
+SELECT AS VALUE 1 FROM sq_scratch.gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT PERCENTILE_CONT(a.id, 0.5) FROM sq_scratch.gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT PERCENTILE_CONT(a.id, 0.5) FROM sq_scratch.gt_person a TABLESAMPLE SYSTEM (10 PERCENT) JOIN sq_scratch.gt_person b ON a.id IN (SELECT 1)
+  IN subquery is not supported inside join predicate.
+INSERT INTO sq_scratch.gt_person (id) SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
+INSERT INTO sq_scratch.gt_person (id) SELECT a.id FROM sq_scratch.gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+DELETE FROM sq_scratch.gt_person WHERE EXISTS (SELECT 1 FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT))
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+UPDATE sq_scratch.gt_person SET id = 1 WHERE EXISTS (SELECT 1 FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT))
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+UPDATE sq_scratch.gt_person a SET name = 'x' FROM (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) b WHERE a.id = b.id
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+MERGE sq_scratch.gt_person a USING (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) b ON a.id = b.id WHEN MATCHED THEN DELETE
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.

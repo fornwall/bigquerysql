@@ -162,9 +162,7 @@ pub(super) fn materialized_view_operations(
             ancestor = definition.blocks[index].parent;
         }
         if repeated || in_subquery {
-            return reject(format!(
-                "Sampling of table {written} not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery."
-            ));
+            return tablesample::sampling_not_supported(written);
         }
     }
     let sampled = reached

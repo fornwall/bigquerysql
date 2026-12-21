@@ -16,25 +16,33 @@
 //! - a called SQL function's body is read at its first call, after the call's arguments, and
 //!   is checked by every rule here but the IS_FIRST count and encryption; creating a
 //!   function, like creating a view, checks none of them;
-//! - multi-level rewrite errors, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
-//!   aggregate-only spatial and elementwise functions are reported after the whole walk, in
-//!   that order.
+//! - multi-level rewrite errors, the IS_FIRST count and the ST_NEAREST_NEIGHBORS arguments are
+//!   reported after the whole walk, in that order.
 
 use super::walk::{CalledFunctions, called_body};
 use super::*;
 use crate::function::Function;
 use crate::resolved::visit::Node;
 
+/// What the walk found for checks BigQuery makes after its join predicates and samples.
+#[derive(Default)]
+pub(super) struct LaterChecks {
+    /// Whether an encryption call needs its arguments checked.
+    pub(super) encryption: bool,
+    /// The error of the first aggregate call to a function without an aggregate form.
+    pub(super) unsupported_aggregate: Option<String>,
+}
+
 /// Walks `stmt` for the query rules `checking` applies, reporting the first violation in
-/// BigQuery's order, and returns whether an encryption call needs its arguments checked.
+/// BigQuery's order.
 pub(super) fn first_query_violation(
     stmt: &r::Statement,
     checking: Checking,
     context: Context<'_>,
-) -> Result<bool> {
+) -> Result<LaterChecks> {
     // A view or function body leaves every rule here to the statements that read or call it.
     if checking.defers_body() {
-        return Ok(false);
+        return Ok(LaterChecks::default());
     }
     let mut walk = Walk {
         rules: Rules::of(checking, context.root == AnalysisRoot::FoldedExpression),
@@ -49,7 +57,7 @@ pub(super) fn first_query_violation(
         rewrites: multilevel::Rewrites::default(),
         is_first_count: false,
         nearest_neighbor_argument: None,
-        aggregate_form: None,
+        unsupported_aggregate: None,
     };
     walk.stack.extend([
         Step::Release(0),
@@ -66,10 +74,10 @@ pub(super) fn first_query_violation(
     if let Some(error) = walk.nearest_neighbor_argument {
         return Err(error);
     }
-    if let Some(message) = walk.aggregate_form {
-        return reject(message);
-    }
-    Ok(walk.encryption)
+    Ok(LaterChecks {
+        encryption: walk.encryption,
+        unsupported_aggregate: walk.unsupported_aggregate,
+    })
 }
 
 /// Which rule families `Checking` applies.
@@ -142,7 +150,7 @@ struct Walk<'a, 'o> {
     rewrites: multilevel::Rewrites,
     is_first_count: bool,
     nearest_neighbor_argument: Option<Error>,
-    aggregate_form: Option<String>,
+    unsupported_aggregate: Option<String>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -310,8 +318,9 @@ impl<'a> Walk<'a, '_> {
                     aggregate::aggregate_call(call)?;
                     self.rewrites.observe_call(call);
                 }
-                if rules.function_calls && self.aggregate_form.is_none() {
-                    self.aggregate_form = unsupported_calls::unsupported_aggregate_form(call);
+                if rules.function_calls && self.unsupported_aggregate.is_none() {
+                    self.unsupported_aggregate =
+                        unsupported_calls::unsupported_aggregate_form(call);
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack

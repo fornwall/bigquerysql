@@ -224,7 +224,7 @@ fn rules_from_table_option_values(
         grouping_sets::grouping_set_size_limits(stmt)?;
     }
     option_values::unsupported_view_options(stmt)?;
-    let checks_encryption = query_rules::first_query_violation(stmt, checking, context)?;
+    let later = query_rules::first_query_violation(stmt, checking, context)?;
     if contents.option_or_hint
         && matches!(
             checking,
@@ -239,7 +239,11 @@ fn rules_from_table_option_values(
     if contents.join_condition && contents.subquery && !checking.defers_body() {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
-    if checks_encryption {
+    if contents.sample && !checking.defers_body() && !creates_a_materialized_view {
+        tablesample::sampled_table_read_again(stmt)?;
+    }
+    reject_if(later.unsupported_aggregate)?;
+    if later.encryption {
         encryption::validate(stmt, context.options)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
