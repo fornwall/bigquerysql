@@ -58,20 +58,16 @@ pub fn temporary_table_name<'a>(segments: &[&'a str]) -> Option<&'a str> {
     }
 }
 
-fn names_of(path: &ast::PathExpression) -> Vec<&str> {
-    path.names.iter().map(ast::Identifier::as_str).collect()
-}
-
 pub(crate) fn is_empty_path(path: &ast::PathExpression) -> bool {
-    path_segments(&names_of(path)).is_empty()
+    path_segments(&path.name_strs()).is_empty()
 }
 
 pub(crate) fn is_temporary_table_path(path: &ast::PathExpression) -> bool {
-    let names = names_of(path);
+    let names = path.name_strs();
     temporary_table_name(&path_segments(&names)).is_some()
 }
 
 pub(crate) fn is_session_path(path: &ast::PathExpression) -> bool {
-    let names = names_of(path);
+    let names = path.name_strs();
     session_path(&path_segments(&names)).is_some()
 }

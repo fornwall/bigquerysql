@@ -6,7 +6,7 @@ use crate::resolved as r;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_call(&mut self, ast: &ast::CallStatement) -> Result<r::Statement> {
-        let path = crate::analyzer::name_strs(&ast.name);
+        let path = ast.name.name_strs();
         if let Some(procedure) = r::SystemProcedure::from_path(&path) {
             return self.resolve_system_call(ast, procedure);
         }

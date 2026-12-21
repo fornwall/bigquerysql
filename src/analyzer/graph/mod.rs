@@ -119,7 +119,7 @@ impl Analyzer<'_> {
     }
 
     fn find_property_graph(&self, path: &ast::PathExpression) -> Result<Arc<dyn PropertyGraph>> {
-        let names = super::name_strs(path);
+        let names = path.name_strs();
         self.property_graph_named(&names, Some(path.span))
     }
 

@@ -315,7 +315,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_constant(&self, path: &ast::PathExpression) -> Result<Option<(r::Expr, usize)>> {
-        let names = crate::analyzer::name_strs(path);
+        let names = path.name_strs();
         let Some((constant, consumed)) =
             crate::analyzer::catalog_hit(self.catalog.find_constant(&names), Some(path.span))?
         else {

@@ -486,7 +486,7 @@ impl Analyzer<'_> {
         }
         let qualified = single
             .is_none_or(|name| name.contains('.'))
-            .then(|| crate::analyzer::name_strs(path));
+            .then(|| path.name_strs());
         let names: &[&str] = match (&qualified, &single) {
             (Some(names), _) => names,
             (None, Some(name)) => std::slice::from_ref(name),
@@ -557,7 +557,7 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Error {
-        let written = crate::analyzer::name_strs(name);
+        let written = name.name_strs();
         let (path, _) = Self::strip_safe_prefix(name);
         let is_table_valued = match written[..] {
             [single] if !single.contains('.') => functions::is_builtin_table_function(single),
@@ -695,7 +695,7 @@ impl Analyzer<'_> {
             ));
         }
         if function.templated_body().is_some() {
-            let path_names = super::super::name_strs(path);
+            let path_names = path.name_strs();
             let path_names = crate::catalog::path_segments(&path_names);
             let mut name: Vec<_> = function.name_path().iter().map(String::as_str).collect();
             if name.len() == 2 && path_names.len() == 3 {

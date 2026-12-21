@@ -253,7 +253,7 @@ fn find_extension<'p>(
     proto: &'p ProtoType,
     path: &ast::PathExpression,
 ) -> Result<Option<&'p ProtoField>> {
-    match proto.find_extension(&crate::analyzer::name_strs(path)) {
+    match proto.find_extension(&path.name_strs()) {
         ExtensionLookup::Found(field) => Ok(Some(field)),
         ExtensionLookup::NotFound => Ok(None),
         ExtensionLookup::WholeNameAsOneIdentifier => Err(Error::invalid_clause(

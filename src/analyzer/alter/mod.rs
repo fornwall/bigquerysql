@@ -412,7 +412,7 @@ fn constraint_table_not_found(name: &ast::PathExpression) -> Error {
         Some(name.span),
         format!("Table not found: {}", name.to_sql()),
     )
-    .with_object_path(super::name_strs(name))
+    .with_object_path(name.name_strs())
 }
 
 fn column_action_name(kind: &ast::AlterColumnKind) -> &'static str {

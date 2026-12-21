@@ -111,10 +111,6 @@ fn name_parts(path: &ast::PathExpression) -> impl ExactSizeIterator<Item = &str>
     path.names.iter().map(|name| name.name.as_str())
 }
 
-fn name_strs(path: &ast::PathExpression) -> Vec<&str> {
-    name_parts(path).collect()
-}
-
 fn catalog_hit<T>(
     found: std::result::Result<T, CatalogError>,
     at: Option<Span>,

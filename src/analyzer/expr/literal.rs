@@ -294,7 +294,7 @@ impl crate::analyzer::Analyzer<'_> {
         path: &ast::PathExpression,
         span: crate::Span,
     ) -> Result<r::Expr> {
-        let names = crate::analyzer::name_strs(path);
+        let names = path.name_strs();
         let variable = crate::system_variable::resolve(&names, span)?;
         Ok(r::Expr::SystemVariable {
             name_path: variable.name_path(),

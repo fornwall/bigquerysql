@@ -101,7 +101,7 @@ impl Analyzer<'_> {
 
     /// Reports a catalog failure to look up the table to create, which need not exist.
     pub(super) fn report_lookup_failure(&self, name: &ast::PathExpression) -> Result<()> {
-        let names = crate::analyzer::name_strs(name);
+        let names = name.name_strs();
         crate::analyzer::catalog_hit(self.catalog.find_table(&names), Some(name.span))
             .map_err(|error| error.with_object_path(names.iter().copied()))?;
         Ok(())

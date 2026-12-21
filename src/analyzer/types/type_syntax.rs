@@ -38,7 +38,7 @@ pub(in crate::analyzer) fn resolve_type_path(
         }
         Lookup::Unknown => {}
     }
-    let names = crate::analyzer::name_strs(path);
+    let names = path.name_strs();
     crate::analyzer::catalog_hit(catalog.find_type(&names), Some(at))?.ok_or_else(|| {
         Error::type_not_found(Some(at), format!("Type not found: {}", path.to_sql()))
     })

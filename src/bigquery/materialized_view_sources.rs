@@ -16,12 +16,7 @@ pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persisten
 pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
     let mut depths = HashMap::new();
     for source in ast::visit::Node::Query(query).catalog_table_paths(&[]) {
-        let path: Vec<_> = source
-            .path
-            .names
-            .iter()
-            .map(|name| name.name.as_str())
-            .collect();
+        let path = source.path.name_strs();
         if let Ok(table) = catalog.find_table(&path) {
             read_view(&*table, &path.join("."), 1, catalog, &mut depths)?;
         }
@@ -29,18 +24,13 @@ pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
     for node in ast::visit::Node::Query(query).descendants() {
         match node {
             ast::visit::Node::Expr(ast::Expr::FunctionCall { name, .. }) => {
-                let path: Vec<_> = name.names.iter().map(|name| name.name.as_str()).collect();
+                let path = name.name_strs();
                 if let Ok(function) = catalog.find_function(&path) {
                     read_function(&function, 1, catalog, &mut depths)?;
                 }
             }
             ast::visit::Node::Tvf(call) => {
-                let path: Vec<_> = call
-                    .name
-                    .names
-                    .iter()
-                    .map(|name| name.name.as_str())
-                    .collect();
+                let path = call.name.name_strs();
                 if let Ok(function) = catalog.find_table_valued_function(&path) {
                     read_table_function(&function, 1, catalog, &mut depths)?;
                 }

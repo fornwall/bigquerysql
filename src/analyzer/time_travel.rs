@@ -75,7 +75,7 @@ impl Analyzer<'_> {
         let table_name = source.to_string();
         crate::bigquery::time_travel::validate_snapshot_expression(&table_name, expression)?;
         let as_timestamp = snapshot_cast_to_timestamp(expression);
-        let table_path = super::name_strs(source);
+        let table_path = source.name_strs();
         let checked = self.catalog.read_table_snapshot(&TableSnapshot {
             table_path: &table_path,
             expression,

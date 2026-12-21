@@ -1,6 +1,5 @@
 use super::{
-    Analyzer, NamedColumn, Scope, TableNames, array, catalog_hit, ddl, join, name_strs,
-    range_variable_name,
+    Analyzer, NamedColumn, Scope, TableNames, array, catalog_hit, ddl, join, range_variable_name,
 };
 use crate::ast;
 use crate::error::{Error, Result};
@@ -38,7 +37,7 @@ impl Analyzer<'_> {
             return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), None, &outer);
         }
         let hints = self.resolve_hint(tp.hint.as_deref())?;
-        let names = name_strs(path);
+        let names = path.name_strs();
         let named_subquery = self.find_named_subquery(&names);
         let relation_argument = match names.as_slice() {
             [only] => ddl::function::relation_argument(&self.function_arguments, only).cloned(),
@@ -111,7 +110,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
     ) -> Result<Arc<dyn crate::catalog::Table>> {
         self.reject_table_missed_by_prefetch(path)?;
-        let names = name_strs(path);
+        let names = path.name_strs();
         let owned = match self.templated_functions.default_project {
             Some(project) => Some(
                 self.catalog
@@ -144,7 +143,7 @@ impl Analyzer<'_> {
 
     pub(super) fn table_not_found_sentence(&self, path: &ast::PathExpression) -> String {
         let mut message = format!("Table not found: {}", path.to_sql());
-        if self.starts_from_named_subquery(&name_strs(path)) {
+        if self.starts_from_named_subquery(&path.name_strs()) {
             let _ = write!(
                 message,
                 "; Table name {} starts with a WITH clause alias and references a column from \

@@ -9,6 +9,11 @@ node! {
 }
 
 impl PathExpression {
+    /// The names of the path, unescaped.
+    pub fn name_strs(&self) -> Vec<&str> {
+        self.names.iter().map(Identifier::as_str).collect()
+    }
+
     /// The path as SQL, backquoting each name that needs it.
     pub fn to_sql(&self) -> String {
         to_path_literal(self.names.iter().map(Identifier::as_str))

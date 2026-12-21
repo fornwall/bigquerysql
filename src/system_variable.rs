@@ -170,9 +170,7 @@ pub(crate) fn resolve(path: &[&str], span: Span) -> Result<&'static SystemVariab
 
 fn name_path(variable: &ast::Expr) -> Vec<&str> {
     match variable {
-        ast::Expr::SystemVariable { path, .. } => {
-            path.names.iter().map(|name| name.name.as_str()).collect()
-        }
+        ast::Expr::SystemVariable { path, .. } => path.name_strs(),
         _ => Vec::new(),
     }
 }

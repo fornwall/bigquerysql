@@ -1142,7 +1142,7 @@ impl<'p> AnalyticName<'p> {
         path: &'p ast::PathExpression,
         error_mode: r::ErrorMode,
     ) -> Self {
-        let written = super::name_strs(path);
+        let written = path.name_strs();
         let single = (written.len() == 1 && !written[0].contains('.')).then_some(written[0]);
         let builtin = BuiltinFunction::lookup(&written);
         AnalyticName {

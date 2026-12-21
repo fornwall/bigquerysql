@@ -40,7 +40,7 @@ impl Analyzer<'_> {
         default: DefaultConnection,
     ) -> Result<Arc<dyn crate::catalog::Connection>> {
         let (path, span) = match name {
-            ast::Expr::Path(path) => (super::name_strs(path), path.span),
+            ast::Expr::Path(path) => (path.name_strs(), path.span),
             _ => {
                 if default == DefaultConnection::Rejected {
                     return Err(Error::feature_not_enabled(

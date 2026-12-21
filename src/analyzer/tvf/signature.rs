@@ -299,7 +299,7 @@ pub(super) fn tvf_signature_error(
     };
     let mut message = format!(
         "No matching signature for {}",
-        crate::analyzer::name_strs(&tvf.name).join(".")
+        tvf.name.name_strs().join(".")
     );
     if resolutions.is_empty() {
         message.push_str(" with no arguments");

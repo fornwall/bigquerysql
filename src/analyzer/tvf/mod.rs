@@ -139,7 +139,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
         self.check_postfix_table_operators(tvf.pivot.is_some(), &tvf.postfix)?;
         let hint_list = self.resolve_hint(tvf.hint.as_deref())?;
-        let path = super::name_strs(&tvf.name);
+        let path = tvf.name.name_strs();
         let builtin = match path[..] {
             [name] => r::BuiltinTableValuedFunction::lookup(name),
             _ => None,
@@ -464,7 +464,7 @@ impl Analyzer<'_> {
         &self,
         path: &ast::PathExpression,
     ) -> Result<Arc<dyn crate::catalog::Model>> {
-        let names = super::name_strs(path);
+        let names = path.name_strs();
         super::catalog_hit(self.catalog.find_model(&names), Some(path.span))?.ok_or_else(|| {
             Error::model_not_found(
                 Some(path.span),
@@ -487,7 +487,7 @@ impl Analyzer<'_> {
         let (mut scan, names) = match &clause.source {
             ast::TableClauseSource::Tvf(inner) => self.resolve_tvf(inner, scope)?,
             ast::TableClauseSource::Path(path) => {
-                let path_names = super::name_strs(path);
+                let path_names = path.name_strs();
                 if let Some(index) = self.find_named_subquery(&path_names) {
                     let range_var = path_names
                         .last()
@@ -594,7 +594,7 @@ fn pipe_input_slot(
                     format!(
                         "Table-valued function {} does not have a relation argument for the \
                          input table",
-                        super::name_strs(&tvf.name).join(".")
+                        tvf.name.name_strs().join(".")
                     ),
                 )
             });

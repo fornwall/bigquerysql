@@ -1,5 +1,5 @@
 use super::time_travel::relation_arguments;
-use super::{Analyzer, name_parts, name_strs};
+use super::{Analyzer, name_parts};
 use crate::ascii;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
@@ -141,11 +141,11 @@ impl Analyzer<'_> {
     /// Reports a graph that no longer resolves ahead of the statement's own names. A missing graph
     /// is reported where the statement names it.
     fn read_graph(&self, path: &ast::PathExpression) -> Result<()> {
-        super::catalog_hit(self.catalog.find_property_graph(&name_strs(path)), None).map(|_| ())
+        super::catalog_hit(self.catalog.find_property_graph(&path.name_strs()), None).map(|_| ())
     }
 
     fn read_routine(&self, name: &ast::PathExpression, is_table_function: bool) -> Result<()> {
-        let names = name_strs(name);
+        let names = name.name_strs();
         if is_table_function && let Ok(function) = self.catalog.find_table_valued_function(&names) {
             return self
                 .catalog
@@ -172,7 +172,7 @@ impl Analyzer<'_> {
         }
         self.catalog.read_stored_body(StoredBodyRead::NamedView {
             view: table,
-            path: &name_strs(path),
+            path: &path.name_strs(),
         })
     }
 

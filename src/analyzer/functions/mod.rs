@@ -98,9 +98,7 @@ pub(super) fn function_not_found(
     safe_qualifier: Option<&str>,
     span: Span,
 ) -> Error {
-    let name = crate::analyzer::name_strs(path)
-        .join(".")
-        .to_ascii_lowercase();
+    let name = path.name_strs().join(".").to_ascii_lowercase();
     let suggestion = crate::analyzer::expr::suggestion::closest_function_name(
         &name,
         BuiltinFunction::ALL
@@ -698,7 +696,8 @@ mod tests {
             Ok(r::Expr::FunctionCall { mut args, .. }) => args.swap_remove(0),
             other => panic!("not a call: {other:?}"),
         };
-        let interval = r::Value::Interval(crate::encoding::interval::Interval::new(0, 1, 0).unwrap());
+        let interval =
+            r::Value::Interval(crate::encoding::interval::Interval::new(0, 1, 0).unwrap());
         let midnight = r::Value::Datetime {
             days: 18262,
             nanos: 0,

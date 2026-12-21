@@ -84,7 +84,7 @@ pub(super) fn check_first_argument_syntax(analyzer: &Analyzer<'_>, tvf: &ast::Tv
             (*span, format!("query parameter `{}`", name.name), reason)
         }
         ast::Expr::Path(path) => {
-            let names = crate::analyzer::name_strs(path);
+            let names = path.name_strs();
             let constant = match analyzer.catalog.find_constant(&names) {
                 Ok((constant, consumed)) if consumed == names.len() => constant,
                 _ => return Err(unexpected_argument_type(argument.span)),
