@@ -140,6 +140,9 @@ off: BIGDECIMAL literals are not supported
 off: Type not found: BIGNUMERIC
 off: Type not found: BIGDECIMAL
 
+BITWISE_AGGREGATE_BYTES_SIGNATURES on maximum
+Accepts `SELECT BIT_AND(x) FROM UNNEST([b'a']) x`, and lists `Signature: BIT_AND(BYTES, [mode => BITWISE_AGG_MODE])` for `BIT_AND()`. A call that names a mode answers `mode argument is not supported for bit_and function with BYTES type` (2026-12-22).
+
 BRACED_PROTO_CONSTRUCTORS off maximum
 BigQuery has no PROTO type; the syntax always parses (resolver_expr.cc:8657).
 

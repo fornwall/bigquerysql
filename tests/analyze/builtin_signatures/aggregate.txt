@@ -188,22 +188,16 @@ SELECT MAX_BY(value => x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
 SELECT MAXBY(x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
   Function not found: MAXBY; Did you mean max_by? at [1:8]
 
-# The bitwise aggregates have the int64 row alone
+# The bitwise aggregates have an INT64 and a BYTES signature
 SELECT BIT_AND(i) FROM t
+  tree: bit_and(INT64) -> INT64
 SELECT BIT_AND(b) FROM t
-  No matching signature for aggregate function BIT_AND
-    Argument types: BYTES
-    Signature: BIT_AND(INT64)
-      Argument 1: Unable to coerce type BYTES to expected type INT64 at [1:8]
+  tree: bit_and(BYTES) -> BYTES
 SELECT BIT_OR(i) FROM t
+  tree: bit_or(INT64) -> INT64
 SELECT BIT_OR(b) FROM t
-  No matching signature for aggregate function BIT_OR
-    Argument types: BYTES
-    Signature: BIT_OR(INT64)
-      Argument 1: Unable to coerce type BYTES to expected type INT64 at [1:8]
+  tree: bit_or(BYTES) -> BYTES
 SELECT BIT_XOR(i) FROM t
+  tree: bit_xor(INT64) -> INT64
 SELECT BIT_XOR(b) FROM t
-  No matching signature for aggregate function BIT_XOR
-    Argument types: BYTES
-    Signature: BIT_XOR(INT64)
-      Argument 1: Unable to coerce type BYTES to expected type INT64 at [1:8]
+  tree: bit_xor(BYTES) -> BYTES

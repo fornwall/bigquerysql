@@ -66,6 +66,12 @@ opaque_enum_type!(
     ["AUTO" = 1, "SAMPLING" = 2, "GREEDY" = 3, "MATCHING" = 4]
 );
 
+opaque_enum_type!(
+    bitwise_agg_mode_type,
+    "BITWISE_AGG_MODE",
+    ["STRICT" = 1, "PAD" = 2]
+);
+
 pub(crate) fn rounding_mode_type() -> Type {
     static TYPE: LazyLock<Type> = LazyLock::new(|| {
         let values = crate::column_schema::RoundingMode::ALL

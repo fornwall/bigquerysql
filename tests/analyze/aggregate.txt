@@ -188,3 +188,43 @@ SELECT STDDEV(x ORDER BY x) FROM UNNEST([1.0]) x
   Aggregate function STDDEV does not support ORDER BY in arguments at [1:17]
 SELECT VARIANCE(x LIMIT 1) FROM UNNEST([1.0]) x
   Aggregate function VARIANCE does not support LIMIT in arguments at [1:19]
+
+# BIT_AND, BIT_OR and BIT_XOR take BYTES without a mode
+SELECT BIT_AND(x), BIT_OR(DISTINCT x), BIT_XOR(x WHERE x != b'') FROM UNNEST([b'a']) x
+SELECT BIT_AND(x) OVER (ORDER BY x ROWS 1 PRECEDING) FROM UNNEST([b'a']) x
+SELECT BIT_AND(x, mode => 'STRICT') FROM UNNEST([b'a']) x
+  mode argument is not supported for bit_and function with BYTES type
+SELECT BIT_OR(x, mode => 'PAD') OVER () FROM UNNEST([b'a']) x
+  mode argument is not supported for bit_or function with BYTES type
+SELECT BIT_XOR(x, mode => NULL HAVING MAX x) FROM UNNEST([b'a']) x
+  mode argument is not supported for bit_xor function with BYTES type
+SELECT PERCENTILE_CONT(1.0, 0.5), BIT_AND(x, mode => 'PAD') FROM UNNEST([b'a']) x
+  mode argument is not supported for bit_and function with BYTES type
+SELECT BIT_AND(x, mode => 'PAD' LIMIT 1) FROM UNNEST([b'a']) x
+  Aggregate function BIT_AND does not support LIMIT in arguments at [1:33]
+SELECT BIT_AND(x, mode => 'nope') FROM UNNEST([b'a']) x
+  Could not cast literal "nope" to type BITWISE_AGG_MODE at [1:19]
+SELECT BIT_AND(x, mode => 'pad') FROM UNNEST([b'a']) x
+  Could not cast literal "pad" to type BITWISE_AGG_MODE; Did you mean 'PAD'? (Note: ENUM values are case sensitive) at [1:19]
+SELECT BIT_AND(x, 'PAD') FROM UNNEST([b'a']) x
+  No matching signature for aggregate function BIT_AND
+    Argument types: BYTES, STRING
+    Signature: BIT_AND(INT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: BIT_AND(BYTES, [mode => BITWISE_AGG_MODE])
+      Positional argument at 2 is invalid because argument `mode` can only be referred to by name at [1:8]
+SELECT BIT_AND(x, mode => 1) FROM UNNEST([b'a']) x
+  No matching signature for aggregate function BIT_AND
+    Argument types: BYTES, mode => INT64
+    Signature: BIT_AND(INT64)
+      Named argument `mode` does not exist in signature
+    Signature: BIT_AND(BYTES, [mode => BITWISE_AGG_MODE])
+      Named argument `mode`: Unable to coerce type INT64 to expected type BITWISE_AGG_MODE at [1:8]
+SELECT BIT_AND(x, mode => 'PAD') FROM UNNEST([1]) x
+  No matching signature for aggregate function BIT_AND
+    Argument types: INT64, mode => STRING
+    Signature: BIT_AND(INT64)
+      Named argument `mode` does not exist in signature
+    Signature: BIT_AND(BYTES, [mode => BITWISE_AGG_MODE])
+      Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]
+CREATE VIEW sq_scratch.zzv AS SELECT BIT_AND(x, mode => 'PAD') AS a FROM UNNEST([b'a']) x

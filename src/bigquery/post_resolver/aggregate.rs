@@ -65,6 +65,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         order_by_item_list,
         ..
     } = call;
+    bitwise_mode(function, args)?;
     if let Some((name, ty)) = argument_type_without_a_sketch(function, *alias, args) {
         return reject(format!(
             "Unsupported type {} for aggregate function {name}",
@@ -112,8 +113,23 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     Ok(())
 }
 
+/// BigQuery resolves `BIT_AND(x, mode => 'PAD')` over `BYTES` but computes no mode, not even
+/// the default one spelled out.
+fn bitwise_mode(function: &Function, args: &[r::Expr]) -> Result<()> {
+    match function {
+        Function::Builtin(
+            builtin @ (BuiltinFunction::BitAnd | BuiltinFunction::BitOr | BuiltinFunction::BitXor),
+        ) if args.len() > 1 => reject(format!(
+            "mode argument is not supported for {} function with BYTES type",
+            builtin.name()
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Checks an analytic call where BigQuery checks an aggregate call.
 pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
+    bitwise_mode(&call.function, &call.args)?;
     if call.distinct {
         composite_distinct("Analytic aggregate functions", &call.args)?;
     }

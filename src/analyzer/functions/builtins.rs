@@ -619,6 +619,10 @@ const ARRAY_SEARCH_PAIR_TO_BOOL: &[Signature] = &[sig!([
     pos_named(ArrayAny1, "search_values"),
 ] -> Bool)];
 
+const BITWISE_AGGREGATE: &[Signature] = &[
+    sig!([Int64] -> Int64),
+    sig!([req(Bytes), named_opt(BitwiseAggMode, "mode")] -> Bytes),
+];
 const TEXT_TO_INT64: &[Signature] = &[sig!([String] -> Int64), sig!([Bytes] -> Int64)];
 
 const VECTOR_DISTANCE: &[Signature] = &[
@@ -922,18 +926,18 @@ builtin_functions! {
     },
     BitAnd => "bit_and" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Int64] -> Int64)],
+        signatures: BITWISE_AGGREGATE,
     },
     BitCount => "bit_count" = Scalar {
         signatures: &[sig!([Int64] -> Int64), sig!([Bytes] -> Int64)],
     },
     BitOr => "bit_or" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Int64] -> Int64)],
+        signatures: BITWISE_AGGREGATE,
     },
     BitXor => "bit_xor" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Int64] -> Int64)],
+        signatures: BITWISE_AGGREGATE,
     },
     Bool => "bool" = Scalar { safe: Allowed, signatures: &[sig!([Json] -> Bool)] },
     ByteLength => "byte_length" | "octet_length" = Scalar { signatures: TEXT_TO_INT64 },
