@@ -165,9 +165,9 @@ impl ArgConstraint {
         let satisfies = |bound: i64, predicate: fn(Ordering) -> bool| match value {
             r::Value::Int64(v) => predicate(v.cmp(&bound)),
             r::Value::Float64(v) => v.partial_cmp(&(bound as f64)).is_some_and(predicate),
-            r::Value::Decimal(image) => predicate(
-                crate::encoding::decimal::compare_image_to_integer(image, bound),
-            ),
+            r::Value::Decimal(text) => {
+                predicate(crate::encoding::decimal::compare_to_integer(text, bound))
+            }
             _ => true,
         };
         let at_least = |b: i64| satisfies(b, Ordering::is_ge);

@@ -1,6 +1,6 @@
 //! `FLOAT64` text: BigQuery's printed forms and its parser.
 
-const DOUBLE_PRECISION_CHECK_MAX: f64 = f64::MAX / 1.000000000000001;
+use super::{split_sign, strip_hex_prefix, trim_ascii_space};
 
 /// The shortest of C's `%.15g` and `%.17g` forms of `d` that reads back as
 /// `d`; non-finite values print as `inf`, `-inf` and `nan`.
@@ -14,14 +14,11 @@ const DOUBLE_PRECISION_CHECK_MAX: f64 = f64::MAX / 1.000000000000001;
 /// ```
 pub fn render(d: f64) -> String {
     let mut out = String::with_capacity(24);
-    if d.abs() <= DOUBLE_PRECISION_CHECK_MAX {
-        write_g(&mut out, d, 15, false, false);
-        if out.parse::<f64>() == Ok(d) {
-            return out;
-        }
+    write_g(&mut out, d, 15, false, false);
+    if out.parse() != Ok(d) {
         out.clear();
+        write_g(&mut out, d, 17, false, false);
     }
-    write_g(&mut out, d, 17, false, false);
     out
 }
 
@@ -110,6 +107,16 @@ fn finish_fraction(out: &mut String, start: usize, keep_trailing_zeros: bool) {
     }
 }
 
+/// The integers whose product `mantissa * 2^exponent` is the finite `value.abs()`.
+pub(super) fn decompose(value: f64) -> (u64, i32) {
+    let bits = value.abs().to_bits();
+    let fraction = bits & ((1 << 52) - 1);
+    match (bits >> 52) as i32 {
+        0 => (fraction, MIN_EXPONENT as i32),
+        biased => (fraction | (1 << 52), biased - 1075),
+    }
+}
+
 /// Parses `s` as `CAST(s AS FLOAT64)` does.
 ///
 /// Accepts ASCII whitespace around an optional sign and a decimal number with
@@ -118,213 +125,111 @@ fn finish_fraction(out: &mut String, start: usize, keep_trailing_zeros: bool) {
 /// Magnitudes past the range round to infinity or zero. `None` means `s` is
 /// none of these.
 pub fn parse(s: &str) -> Option<f64> {
-    let text = super::trim_ascii_space(s);
-    if text.is_empty() {
+    let (negative, unsigned) = split_sign(trim_ascii_space(s));
+    if unsigned.starts_with(['+', '-']) {
         return None;
     }
-    let text = match text.strip_prefix('+') {
-        Some(rest) if rest.is_empty() || rest.starts_with(['-', '+']) => return None,
-        Some(rest) => rest,
-        None => text,
+    let is_nan_payload = |text: &str| {
+        text.strip_suffix(')')
+            .is_some_and(|text| text.bytes().all(|c| c == b'_' || c.is_ascii_alphanumeric()))
     };
-    let (negative, body) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text),
-    };
-    let b = body.as_bytes();
-    if b.len() >= 2 && b[0] == b'0' && (b[1] == b'x' || b[1] == b'X') {
-        return parse_hexadecimal(&b[2..], negative);
-    }
-    if b.len() >= 3 && b[..3].eq_ignore_ascii_case(b"nan") {
-        let rest = &body[3..];
-        if !rest.is_empty() {
-            let payload = rest
-                .strip_prefix('(')
-                .and_then(|inner| inner.strip_suffix(')'));
-            return match payload {
-                Some(chars) if chars.bytes().all(is_nan_char) => {
-                    Some(if negative { -f64::NAN } else { f64::NAN })
-                }
-                _ => None,
-            };
+    let magnitude = if let Some(digits) = strip_hex_prefix(unsigned) {
+        parse_hexadecimal(digits)?
+    } else {
+        match unsigned.split_once('(') {
+            Some((nan, payload)) if nan.eq_ignore_ascii_case("nan") && is_nan_payload(payload) => {
+                f64::NAN
+            }
+            _ => unsigned.parse().ok()?,
         }
-    }
-    text.parse::<f64>().ok()
+    };
+    Some(if negative { -magnitude } else { magnitude })
 }
 
-const HEX_MANTISSA_DIGITS_MAX: usize = 15;
+/// BigQuery rejects numbers with this many hexadecimal digits before or after the point.
 const HEX_DIGIT_LIMIT: usize = 12_500_000;
-const DECIMAL_EXPONENT_DIGITS_MAX: usize = 9;
-const TARGET_MANTISSA_BITS: i64 = 53;
+const MIN_EXPONENT: i64 = -1074;
 const MAX_EXPONENT: i64 = 971;
-const MIN_NORMAL_EXPONENT: i64 = -1074;
 
-fn parse_hexadecimal(b: &[u8], negative: bool) -> Option<f64> {
-    let mut i = 0;
-    while i < b.len() && b[i] == b'0' {
-        i += 1;
+fn parse_hexadecimal(text: &str) -> Option<f64> {
+    let (digits, mut exponent) = match text.split_once(['p', 'P']) {
+        Some((digits, exponent)) => (digits, parse_binary_exponent(exponent)?),
+        None => (text, 0),
+    };
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    if whole.is_empty() && fraction.is_empty() {
+        return None;
     }
-    let mut mantissa = 0u64;
+    let whole = whole.trim_start_matches('0');
+    let significant_fraction = match whole {
+        "" => fraction.trim_start_matches('0'),
+        _ => fraction,
+    };
+    let leading_zeros = fraction.len() - significant_fraction.len();
+    if whole
+        .len()
+        .max(leading_zeros)
+        .max(significant_fraction.len())
+        >= HEX_DIGIT_LIMIT
+    {
+        return None;
+    }
+
+    let mut mantissa = 0_u64;
     let mut inexact = false;
-    let pre = consume_digits::<16>(
-        b,
-        &mut i,
-        HEX_MANTISSA_DIGITS_MAX,
-        &mut mantissa,
-        &mut inexact,
-    );
-    if pre >= HEX_DIGIT_LIMIT {
-        return None;
-    }
-    let mut exponent_adjustment = 0i64;
-    let digits_left = if pre > HEX_MANTISSA_DIGITS_MAX {
-        exponent_adjustment = (pre - HEX_MANTISSA_DIGITS_MAX) as i64;
-        0
-    } else {
-        HEX_MANTISSA_DIGITS_MAX - pre
-    };
-    if i < b.len() && b[i] == b'.' {
-        i += 1;
-        if mantissa == 0 {
-            let zeros_begin = i;
-            while i < b.len() && b[i] == b'0' {
-                i += 1;
-            }
-            let zeros = i - zeros_begin;
-            if zeros >= HEX_DIGIT_LIMIT {
-                return None;
-            }
-            exponent_adjustment -= zeros as i64;
-        }
-        let post = consume_digits::<16>(b, &mut i, digits_left, &mut mantissa, &mut inexact);
-        if post >= HEX_DIGIT_LIMIT {
-            return None;
-        }
-        exponent_adjustment -= post.min(digits_left) as i64;
-    }
-    if i == 0 || (i == 1 && b[0] == b'.') {
-        return None;
-    }
-    if inexact {
-        mantissa |= 1;
-    }
-
-    let exponent_begin = i;
-    let mut literal_exponent = 0i64;
-    if i < b.len() && (b[i] == b'p' || b[i] == b'P') {
-        i += 1;
-        let mut negative_exponent = false;
-        if i < b.len() && b[i] == b'-' {
-            negative_exponent = true;
-            i += 1;
-        } else if i < b.len() && b[i] == b'+' {
-            i += 1;
-        }
-        let mut written = 0u64;
-        let mut dropped = false;
-        let digits = consume_digits::<10>(
-            b,
-            &mut i,
-            DECIMAL_EXPONENT_DIGITS_MAX,
-            &mut written,
-            &mut dropped,
-        );
-        if digits == 0 {
-            i = exponent_begin;
+    for (index, digit) in whole.chars().chain(fraction.chars()).enumerate() {
+        let digit = u64::from(digit.to_digit(16)?);
+        let has_room = mantissa < 1 << 56;
+        if has_room {
+            mantissa = mantissa * 16 + digit;
         } else {
-            let written = written as i64;
-            literal_exponent = if negative_exponent { -written } else { written };
+            inexact |= digit != 0;
+        }
+        match index < whole.len() {
+            true if !has_room => exponent += 4,
+            false if has_room => exponent -= 4,
+            _ => {}
         }
     }
-    if i != b.len() {
-        return None;
-    }
-
     if mantissa == 0 {
-        return Some(if negative { -0.0 } else { 0.0 });
+        return Some(0.0);
     }
-    let exponent = literal_exponent + 4 * exponent_adjustment;
-    let mantissa_width = i64::from(u64::BITS - mantissa.leading_zeros());
-    let shift = (mantissa_width - TARGET_MANTISSA_BITS).max(MIN_NORMAL_EXPONENT - exponent);
-    let mut exponent = exponent + shift;
-    let mut mantissa = shift_right_and_round(u128::from(mantissa), shift);
-    if mantissa == 1u64 << TARGET_MANTISSA_BITS {
-        mantissa >>= 1;
-        exponent += 1;
-    }
+    mantissa |= u64::from(inexact);
+
+    let width = i64::from(u64::BITS - mantissa.leading_zeros());
+    let shift = (width - 53).max(MIN_EXPONENT - exponent);
+    exponent += shift;
     if exponent > MAX_EXPONENT {
-        return Some(if negative {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        });
+        return Some(f64::INFINITY);
     }
-    if mantissa == 0 {
-        return Some(if negative { -0.0 } else { 0.0 });
-    }
-    Some(make_double(mantissa, exponent, negative))
-}
-
-fn consume_digits<const BASE: u32>(
-    b: &[u8],
-    i: &mut usize,
-    max_digits: usize,
-    out: &mut u64,
-    dropped_nonzero_digit: &mut bool,
-) -> usize {
-    let start = *i;
-    while *out == 0 && *i < b.len() && b[*i] == b'0' {
-        *i += 1;
-    }
-    let significant_end = b.len().min(*i + max_digits);
-    while *i < significant_end {
-        let Some(digit) = char::from(b[*i]).to_digit(BASE) else {
-            break;
-        };
-        *out = *out * u64::from(BASE) + u64::from(digit);
-        *i += 1;
-    }
-    while *i < b.len() && char::from(b[*i]).is_digit(BASE) {
-        *dropped_nonzero_digit |= b[*i] != b'0';
-        *i += 1;
-    }
-    *i - start
-}
-
-fn shift_right_and_round(value: u128, shift: i64) -> u64 {
-    if shift <= 0 {
-        return (value << shift.unsigned_abs()) as u64;
-    }
-    if shift >= 128 {
-        return 0;
-    }
-    let shift = shift as u32;
-    let shifted_bits = value & ((1u128 << shift) - 1);
-    let halfway_point = 1u128 << (shift - 1);
-    let value = value >> shift;
-    let round_up =
-        shifted_bits > halfway_point || (shifted_bits == halfway_point && value & 1 == 1);
-    (value + u128::from(round_up)) as u64
-}
-
-fn make_double(mantissa: u64, exponent: i64, negative: bool) -> f64 {
-    const MANTISSA_MASK: u64 = (1u64 << (TARGET_MANTISSA_BITS - 1)) - 1;
-    let mut bits = u64::from(negative) << 63;
-    let mantissa = if mantissa > MANTISSA_MASK {
-        bits += ((exponent + 1023 + TARGET_MANTISSA_BITS - 1) as u64) << 52;
-        mantissa & MANTISSA_MASK
-    } else {
-        mantissa
+    let mantissa = match shift {
+        ..=0 => mantissa << -shift,
+        1..64 => {
+            let half = 1 << (shift - 1);
+            let dropped = mantissa & (2 * half - 1);
+            let kept = mantissa >> shift;
+            kept + u64::from(dropped > half || (dropped == half && kept & 1 == 1))
+        }
+        _ => 0,
     };
-    f64::from_bits(bits + mantissa)
+    // The leading bit of a normal mantissa carries into the biased exponent.
+    let exponent_bits = ((exponent - MIN_EXPONENT) as u64) << 52;
+    Some(f64::from_bits(exponent_bits + mantissa))
 }
 
-fn is_nan_char(c: u8) -> bool {
-    c == b'_' || c.is_ascii_alphanumeric()
+fn parse_binary_exponent(text: &str) -> Option<i64> {
+    let (negative, digits) = split_sign(text);
+    if digits.is_empty() || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
+    // More than enough to round any mantissa to zero or infinity.
+    let exponent = digits.parse().unwrap_or(i64::MAX).min(999_999_999);
+    Some(if negative { -exponent } else { exponent })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::random_numbers;
     use super::*;
 
     #[test]
@@ -356,115 +261,47 @@ mod tests {
 
     #[test]
     fn rendering_round_trips_every_value() {
-        let mut state = 0x2026_0720_dead_beefu64;
-        let mut seeded = [0.0f64, -0.0].into_iter();
-        for _ in 0..200_000 {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            let d = seeded.next().unwrap_or_else(|| f64::from_bits(state));
-            if !d.is_finite() {
-                continue;
+        let random = random_numbers(0x2026_0720_dead_beef).take(200_000);
+        for d in [0.0, -0.0].into_iter().chain(random.map(f64::from_bits)) {
+            if d.is_finite() {
+                let text = render(d);
+                assert_eq!(text.parse().map(f64::to_bits), Ok(d.to_bits()), "{text}");
             }
-            let s = render(d);
-            assert_eq!(
-                s.parse::<f64>().map(f64::to_bits),
-                Ok(d.to_bits()),
-                "{s} did not read back as {d:?}"
-            );
         }
-        assert!(seeded.next().is_none(), "both zeros must have been tested");
     }
 
     #[test]
-    fn the_precision_guard_is_transcribed_but_cannot_change_a_result() {
-        let mut above = 0u32;
-        for i in 0..64u64 {
-            let d = f64::from_bits(f64::MAX.to_bits() - i);
-            if d <= DOUBLE_PRECISION_CHECK_MAX {
-                break;
-            }
-            assert_ne!(
-                format_g(d, 15, false, false).parse::<f64>(),
-                Ok(d),
-                "the 15-digit spelling of {d:e} must not read back as itself"
-            );
-            assert_eq!(render(d), format_g(d, 17, false, false), "rendering {d:e}");
-            above += 1;
-        }
-        assert_eq!(above, 10, "doubles above the guard");
-    }
-
-    #[test]
-    fn the_style_boundary_reads_the_exponent_after_rounding() {
-        let rule = "C99 7.21.6.1: let P be the precision (0 meaning 1) and X the decimal \
-                    exponent the value would get from %e at precision P - 1. If P > X >= -4 \
-                    the value renders in %f style with precision P - 1 - X, otherwise in %e \
-                    style with precision P - 1; then, absent the # flag, trailing zeros go \
-                    from the fraction and a bare trailing `.` goes with them. C's %e exponent \
-                    always carries a sign and at least two digits, which is why 1e20 renders \
-                    1e+20 and not Rust's 1e20. X is read back out of Rust's own {{:.*e}} \
-                    rather than computed, so it is the exponent AFTER rounding -- the \
-                    distinction C makes explicitly, and the whole content of this test";
-        let flip_down = "9.9999e-5 rounds to 1e-4 at precision 4, so X becomes -4 and the style \
-                         flips to %f. Computing X from the unrounded value answers 9.999e-05 \
-                         here. ";
-        let flip_up = "and the same flip upward: 999.9 rounds to 1000 at precision 3, so X \
-                       becomes 3, which is no longer < P. ";
-        let half_even = "Rust's float formatting rounds half to even, as C's printf does over \
-                         the exact decimal expansion. ";
+    fn the_exponent_after_rounding_selects_the_notation() {
         #[rustfmt::skip]
         let cases = [
-            (9.9999e-5, 15, "9.9999e-05", ""),
-            (9.9999e-5, 5, "9.9999e-05", ""),
-            (9.9999e-5, 4, "0.0001", flip_down),
-            (9.9999e-5, 3, "0.0001", ""),
-            (999.9, 3, "1e+03", flip_up),
-            (999.4, 3, "999", ""),
-            (1.5, 0, "2", "precision 0 means 1. "),
-            (1.5, 1, "2", ""),
-            (2.5, 1, "2", half_even),
+            (9.9999e-5, 15, "9.9999e-05"), (9.9999e-5, 5, "9.9999e-05"), (9.9999e-5, 4, "0.0001"),
+            (9.9999e-5, 3, "0.0001"), (999.9, 3, "1e+03"), (999.4, 3, "999"),
+            (1.5, 0, "2"), (1.5, 1, "2"), (2.5, 1, "2"),
         ];
-        for (x, precision, want, note) in cases {
-            assert_eq!(format_g(x, precision, false, false), want, "{note}{rule}");
-        }
-    }
-
-    #[test]
-    fn the_alternate_and_upper_case_flags_write_the_spellings_c_would() {
-        let flag = "`keep_trailing_zeros` is C's `#` flag, which suppresses the trailing-zero \
-                    strip in both styles and keeps a decimal point even where no digit \
-                    follows it. Only FORMAT('%#g', ...) reaches it; the round-trip \
-                    DOUBLE->STRING encoder is the no-flag path, which is the one \
-                    differentially verified against C's snprintf. `upper_case` is C's %G";
-        let non_finite = "the non-finite arm makes this total over every f64. Without it a NaN \
-                          reaches the mantissa/exponent split, which reads an `e` out of {:e} \
-                          output that NaN and inf do not carry, and the `expect` there aborts. \
-                          `render` has no non-finite prologue of its own: NaN and both \
-                          infinities reach this arm through it. ";
-        #[rustfmt::skip]
-        let cases = [
-            (1.0, 6, false, false, "1", ""),
-            (1.0, 6, true, false, "1.00000", ""),
-            (1e20, 6, false, false, "1e+20", ""),
-            (1e20, 6, true, false, "1.00000e+20", ""),
-            (1.0, 1, true, false, "1.", ""),
-            (1e20, 1, true, false, "1.e+20", ""),
-            (0.5, 6, true, false, "0.500000", ""),
-            (1e20, 6, false, true, "1E+20", ""),
-            (1e20, 6, true, true, "1.00000E+20", ""),
-            (f64::NAN, 6, false, true, "NAN", "C prints nan/inf for %g and NAN/INF for %G. "),
-            (f64::NEG_INFINITY, 6, false, true, "-INF", ""),
-            (f64::INFINITY, 6, false, false, "inf", non_finite),
-            (f64::NAN, 6, false, false, "nan", ""),
-            (-f64::NAN, 6, false, false, "nan", "a NaN is never signed; an infinity always is. "),
-        ];
-        for (d, precision, alternate, upper, want, note) in cases {
+        for (d, precision, want) in cases {
             assert_eq!(
-                format_g(d, precision, alternate, upper),
+                format_g(d, precision, false, false),
                 want,
-                "{note}{flag}"
+                "%.{precision}g of {d:e}"
             );
+        }
+    }
+
+    #[test]
+    fn trailing_zeros_and_upper_case_follow_the_flags() {
+        #[rustfmt::skip]
+        let cases = [
+            (1.0, 6, false, false, "1"), (1.0, 6, true, false, "1.00000"),
+            (1e20, 6, false, false, "1e+20"), (1e20, 6, true, false, "1.00000e+20"),
+            (1.0, 1, true, false, "1."), (1e20, 1, true, false, "1.e+20"),
+            (0.5, 6, true, false, "0.500000"),
+            (1e20, 6, false, true, "1E+20"), (1e20, 6, true, true, "1.00000E+20"),
+            (f64::NAN, 6, false, true, "NAN"), (f64::NEG_INFINITY, 6, false, true, "-INF"),
+            (f64::INFINITY, 6, false, false, "inf"), (f64::NAN, 6, false, false, "nan"),
+            (-f64::NAN, 6, false, false, "nan"),
+        ];
+        for (d, precision, keep_zeros, upper, want) in cases {
+            assert_eq!(format_g(d, precision, keep_zeros, upper), want, "{d:e}");
         }
     }
 
@@ -489,11 +326,11 @@ mod tests {
             ("naé", None), ("nan(é)", None), ("iné", None), ("é", None), ("∞", None),
             ("１２３", None), ("nanµ", None),
         ];
-        for (image, want) in cases {
-            assert_eq!(parse(image), want, "{image:?}");
+        for (text, want) in cases {
+            assert_eq!(parse(text), want, "{text:?}");
         }
-        for image in ["nan", "NaN", "nan()", "nan(1_a)", "-nan(x)"] {
-            assert!(matches!(parse(image), Some(v) if v.is_nan()), "{image:?}");
+        for text in ["nan", "NaN", "nan()", "nan(1_a)", "-nan(x)"] {
+            assert!(matches!(parse(text), Some(v) if v.is_nan()), "{text:?}");
         }
     }
 
@@ -515,31 +352,31 @@ mod tests {
             ("0xinf", None), ("0xnan", None), ("0x1p3x", None), ("0x.", None), ("0x.p1", None),
             ("0x_1", None), ("0x1p+", None), (".0x1", None), ("00x1", None),
         ];
-        for (image, want) in cases {
-            assert_eq!(parse(image), want, "{image:?}");
+        for (text, want) in cases {
+            assert_eq!(parse(text), want, "{text:?}");
         }
         assert_eq!(
             parse("0x1.8p-1074"),
             Some(1e-323),
             "one and a half of the smallest subnormal is the tie that rounds up"
         );
-        for (image, want) in [("0x1p-1075", 0.0f64), ("-0x1p-1075", -0.0f64)] {
+        for (text, want) in [("0x1p-1075", 0.0f64), ("-0x1p-1075", -0.0f64)] {
             assert_eq!(
-                parse(image).map(f64::to_bits),
+                parse(text).map(f64::to_bits),
                 Some(want.to_bits()),
                 "half of the smallest subnormal is a tie that rounds to even, sign and all: \
-                 {image:?}"
+                 {text:?}"
             );
         }
     }
 
     #[test]
     fn a_run_of_hexadecimal_digits_past_the_reference_limit_is_rejected() {
-        let mut image = "0x".to_owned();
-        image.push_str(&"1".repeat(HEX_DIGIT_LIMIT - 1));
-        assert!(parse(&image).is_some(), "one digit under the limit");
-        image.push('1');
-        assert_eq!(parse(&image), None, "at the limit");
+        let mut text = "0x".to_owned();
+        text.push_str(&"1".repeat(HEX_DIGIT_LIMIT - 1));
+        assert!(parse(&text).is_some(), "one digit under the limit");
+        text.push('1');
+        assert_eq!(parse(&text), None, "at the limit");
         let mut fraction = "0x1.".to_owned();
         fraction.push_str(&"1".repeat(HEX_DIGIT_LIMIT));
         assert_eq!(parse(&fraction), None, "the limit applies after the point");
@@ -553,94 +390,53 @@ mod tests {
         );
     }
 
+    /// The decimal text of `mantissa * 2^exponent`.
     fn exact_decimal(mantissa: u128, exponent: i32) -> String {
-        let mut limbs = Vec::new();
-        let mut rest = mantissa;
-        while rest > 0 {
-            limbs.push((rest % 1_000_000_000) as u32);
-            rest /= 1_000_000_000;
-        }
-        if limbs.is_empty() {
-            limbs.push(0);
-        }
-        let multiply = |limbs: &mut Vec<u32>, by: u64| {
-            let mut carry = 0u64;
-            for limb in limbs.iter_mut() {
-                let product = u64::from(*limb) * by + carry;
-                *limb = (product % 1_000_000_000) as u32;
-                carry = product / 1_000_000_000;
+        const LIMB: u128 = 10_u128.pow(18);
+        // 2^-n is 5^n * 10^-n.
+        let (factor, decimal_exponent) = if exponent < 0 { (5, exponent) } else { (2, 0) };
+        let mut limbs = vec![mantissa % LIMB, mantissa / LIMB];
+        for _ in 0..exponent.unsigned_abs() {
+            let mut carry = 0;
+            for limb in &mut limbs {
+                let product = *limb * factor + carry;
+                (*limb, carry) = (product % LIMB, product / LIMB);
             }
-            while carry > 0 {
-                limbs.push((carry % 1_000_000_000) as u32);
-                carry /= 1_000_000_000;
+            if carry > 0 {
+                limbs.push(carry);
             }
-        };
-        let (factor, mut count) = if exponent >= 0 {
-            (2u64, exponent)
-        } else {
-            (5u64, -exponent)
-        };
-        let chunk = factor.pow(9);
-        while count >= 9 {
-            multiply(&mut limbs, chunk);
-            count -= 9;
         }
-        if count > 0 {
-            multiply(&mut limbs, factor.pow(count as u32));
-        }
-        let mut digits = limbs.last().expect("a limb").to_string();
-        for limb in limbs.iter().rev().skip(1) {
-            digits.push_str(&format!("{limb:09}"));
-        }
-        if exponent >= 0 {
-            return digits;
-        }
-        let fraction = -exponent as usize;
-        while digits.len() <= fraction {
-            digits.insert(0, '0');
-        }
-        digits.insert(digits.len() - fraction, '.');
-        digits
+        let digits: String = limbs
+            .iter()
+            .rev()
+            .map(|limb| format!("{limb:018}"))
+            .collect();
+        format!("{digits}e{decimal_exponent}")
     }
 
     #[test]
-    fn every_hexadecimal_image_rounds_the_way_an_exact_decimal_of_it_does() {
-        let mut state = 0x2026_0819_0f10_a7c5u64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
+    fn a_hexadecimal_number_rounds_as_its_decimal_text_does() {
+        let mut random = random_numbers(0x2026_0819_0f10_a7c5);
+        let mut below = |bound| (random.next().unwrap() % bound) as usize;
         for _ in 0..2_000 {
-            let count = 1 + (next() % 17) as usize;
-            let point = (next() % (count as u64 + 1)) as usize;
-            let mut mantissa = 0u128;
-            let mut image = String::from("0x");
-            for index in 0..count {
-                if index == point {
-                    image.push('.');
-                }
-                let digit = (next() % 16) as u32;
-                mantissa = mantissa * 16 + u128::from(digit);
-                image.push(char::from_digit(digit, 16).expect("a hex digit"));
-            }
-            if point == count {
-                image.push('.');
-            }
-            let written = (next() % 2201) as i32 - 1100;
+            let count = 1 + below(17);
+            let point = below(count as u64 + 1);
+            let digits: String = (0..count)
+                .map(|_| char::from(b"0123456789abcdef"[below(16)]))
+                .collect();
+            let mantissa = u128::from_str_radix(&digits, 16).unwrap();
+            let mut text = format!("0x{}.{}", &digits[..point], &digits[point..]);
             let mut exponent = -4 * (count - point) as i32;
-            if next() % 4 > 0 {
-                image.push_str(&format!("p{written}"));
-                exponent += written;
+            if below(4) > 0 {
+                let binary_exponent = below(2201) as i32 - 1100;
+                text.push_str(&format!("p{binary_exponent}"));
+                exponent += binary_exponent;
             }
-            let want = exact_decimal(mantissa, exponent)
-                .parse::<f64>()
-                .expect("an exact decimal expansion parses");
+            let want: f64 = exact_decimal(mantissa, exponent).parse().unwrap();
             assert_eq!(
-                parse(&image).map(f64::to_bits),
+                parse(&text).map(f64::to_bits),
                 Some(want.to_bits()),
-                "{image} is {want:e}"
+                "{text}"
             );
         }
     }

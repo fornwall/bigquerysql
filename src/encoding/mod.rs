@@ -24,25 +24,33 @@ pub mod temporal;
 pub mod text;
 pub(crate) mod unicode_version;
 
-use crate::ascii::is_space;
+use crate::ascii::is_space_char;
 
 fn trim_ascii_space(text: &str) -> &str {
-    let bytes = text.as_bytes();
-    let start = bytes
-        .iter()
-        .position(|&c| !is_space(c))
-        .unwrap_or(bytes.len());
-    let end = bytes
-        .iter()
-        .rposition(|&c| !is_space(c))
-        .map_or(start, |last| last + 1);
-    &text[start..end]
+    text.trim_matches(is_space_char)
 }
 
-fn split_sign(bytes: &[u8]) -> (bool, &[u8]) {
-    match bytes {
-        [b'-', unsigned @ ..] => (true, unsigned),
-        [b'+', unsigned @ ..] => (false, unsigned),
-        _ => (false, bytes),
+/// Whether `text` starts with `-`, and `text` without its sign, if any.
+fn split_sign(text: &str) -> (bool, &str) {
+    match text.strip_prefix('-') {
+        Some(unsigned) => (true, unsigned),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
     }
+}
+
+fn strip_hex_prefix(unsigned: &str) -> Option<&str> {
+    unsigned
+        .strip_prefix("0x")
+        .or_else(|| unsigned.strip_prefix("0X"))
+}
+
+/// An endless reproducible sequence of random numbers.
+#[cfg(test)]
+fn random_numbers(seed: u64) -> impl Iterator<Item = u64> {
+    std::iter::successors(Some(seed), |&state| {
+        let state = state ^ (state << 13);
+        let state = state ^ (state >> 7);
+        Some(state ^ (state << 17))
+    })
+    .skip(1)
 }

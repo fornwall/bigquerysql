@@ -1,7 +1,11 @@
 //! `JSON` values: validating and normalizing JSON text as BigQuery stores it,
 //! and writing JSON strings and numbers as BigQuery prints them.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt::Write;
+
+use super::split_sign;
 
 enum Json {
     Null,
@@ -83,68 +87,54 @@ fn document(
     parser.document()
 }
 
+/// The values of an array or object being written.
 enum Items<'a> {
     Array(std::slice::Iter<'a, Json>),
     Object(std::collections::btree_map::Iter<'a, String, Json>),
 }
 
-struct Level<'a> {
-    items: Items<'a>,
-    wrote_an_item: bool,
-}
-
 impl Json {
     fn write(&self, out: &mut String) {
-        let mut open: Vec<Level<'_>> = Vec::new();
-        let mut next = Some(self);
+        let mut open: Vec<Items<'_>> = Vec::new();
+        let mut value = self;
         loop {
-            if let Some(value) = next.take() {
-                match value {
-                    Self::Null => out.push_str("null"),
-                    Self::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
-                    Self::Number(v) => out.push_str(v),
-                    Self::String(v) => write_string(v, LineSeparators::Literal, out),
-                    Self::Array(values) => {
-                        out.push('[');
-                        open.push(Level {
-                            items: Items::Array(values.iter()),
-                            wrote_an_item: false,
-                        });
-                    }
-                    Self::Object(values) => {
-                        out.push('{');
-                        open.push(Level {
-                            items: Items::Object(values.iter()),
-                            wrote_an_item: false,
-                        });
-                    }
+            match value {
+                Self::Null => out.push_str("null"),
+                Self::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
+                Self::Number(v) => out.push_str(v),
+                Self::String(v) => write_string(v, LineSeparators::Literal, out),
+                Self::Array(values) => {
+                    out.push('[');
+                    open.push(Items::Array(values.iter()));
+                }
+                Self::Object(values) => {
+                    out.push('{');
+                    open.push(Items::Object(values.iter()));
                 }
             }
-            let Some(level) = open.last_mut() else {
-                return;
-            };
-            let (item, close) = match &mut level.items {
-                Items::Array(values) => (values.next().map(|value| (None, value)), ']'),
-                Items::Object(values) => (
-                    values
-                        .next()
-                        .map(|(key, value)| (Some(key.as_str()), value)),
-                    '}',
-                ),
-            };
-            if let Some((key, value)) = item {
-                if std::mem::replace(&mut level.wrote_an_item, true) {
+            value = loop {
+                let (item, close) = match open.last_mut() {
+                    Some(Items::Array(values)) => (values.next().map(|value| (None, value)), ']'),
+                    Some(Items::Object(values)) => {
+                        (values.next().map(|(key, value)| (Some(key), value)), '}')
+                    }
+                    None => return,
+                };
+                let Some((key, value)) = item else {
+                    out.push(close);
+                    open.pop();
+                    continue;
+                };
+                // A string ends in a quote, so only an opening bracket can end in one.
+                if !out.ends_with(['[', '{']) {
                     out.push(',');
                 }
                 if let Some(key) = key {
                     write_string(key, LineSeparators::Literal, out);
                     out.push(':');
                 }
-                next = Some(value);
-            } else {
-                out.push(close);
-                open.pop();
-            }
+                break value;
+            };
         }
     }
 
@@ -177,28 +167,50 @@ pub enum LineSeparators {
     Escaped,
 }
 
+#[rustfmt::skip]
+const CONTROL_ESCAPES: [&str; 32] = [
+    "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007",
+    "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f",
+    "\\u0010", "\\u0011", "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017",
+    "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
+];
+
+/// The start and end of the first character at or after `from` that a JSON string escapes, and
+/// its escape.
+fn find_escape(
+    value: &[u8],
+    from: usize,
+    line_separators: LineSeparators,
+) -> Option<(usize, usize, &'static str)> {
+    (from..value.len()).find_map(|at| {
+        let (length, escape) = match value[at] {
+            b'"' => (1, "\\\""),
+            b'\\' => (1, "\\\\"),
+            control @ 0..0x20 => (1, CONTROL_ESCAPES[usize::from(control)]),
+            0xe2 if line_separators == LineSeparators::Escaped => {
+                match value.get(at + 1..at + 3)? {
+                    [0x80, 0xa8] => (3, "\\u2028"),
+                    [0x80, 0xa9] => (3, "\\u2029"),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some((at, at + length, escape))
+    })
+}
+
 /// Appends `value` to `out` as a quoted JSON string, escaping `"`, `\` and
 /// control characters (`\b`, `\t`, `\n`, `\f`, `\r`, otherwise `\u00XX`).
 pub fn write_string(value: &str, line_separators: LineSeparators, out: &mut String) {
     out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\r' => out.push_str("\\r"),
-            '\u{2028}' if line_separators == LineSeparators::Escaped => out.push_str("\\u2028"),
-            '\u{2029}' if line_separators == LineSeparators::Escaped => out.push_str("\\u2029"),
-            c if c < '\u{20}' => {
-                out.push_str("\\u00");
-                out.extend(super::hex::byte_digits(c as u8).map(char::from));
-            }
-            c => out.push(c),
-        }
+    let mut plain = 0;
+    while let Some((start, end, escape)) = find_escape(value.as_bytes(), plain, line_separators) {
+        out.push_str(&value[plain..start]);
+        out.push_str(escape);
+        plain = end;
     }
+    out.push_str(&value[plain..]);
     out.push('"');
 }
 
@@ -206,37 +218,13 @@ pub fn write_string(value: &str, line_separators: LineSeparators, out: &mut Stri
 /// copied unchanged.
 pub fn write_string_bytes(value: &[u8], line_separators: LineSeparators, out: &mut Vec<u8>) {
     out.push(b'"');
-    let mut i = 0;
-    while i < value.len() {
-        let c = value[i];
-        match c {
-            b'"' => out.extend_from_slice(b"\\\""),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            0x08 => out.extend_from_slice(b"\\b"),
-            0x0c => out.extend_from_slice(b"\\f"),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\r' => out.extend_from_slice(b"\\r"),
-            b'\t' => out.extend_from_slice(b"\\t"),
-            0x00..=0x1f => {
-                out.extend_from_slice(b"\\u00");
-                out.extend_from_slice(&super::hex::byte_digits(c));
-            }
-            0xe2 if line_separators == LineSeparators::Escaped
-                && value.get(i + 1) == Some(&0x80)
-                && matches!(value.get(i + 2), Some(0xa8 | 0xa9)) =>
-            {
-                out.extend_from_slice(if value[i + 2] == 0xa8 {
-                    b"\\u2028"
-                } else {
-                    b"\\u2029"
-                });
-                i += 3;
-                continue;
-            }
-            _ => out.push(c),
-        }
-        i += 1;
+    let mut plain = 0;
+    while let Some((start, end, escape)) = find_escape(value, plain, line_separators) {
+        out.extend_from_slice(&value[plain..start]);
+        out.extend_from_slice(escape.as_bytes());
+        plain = end;
     }
+    out.extend_from_slice(&value[plain..]);
     out.push(b'"');
 }
 
@@ -282,7 +270,7 @@ enum Token {
     NumberOverflow(String),
     String(String),
     EndOfInput,
-    Error(&'static str),
+    Error(Cow<'static, str>),
 }
 
 impl Parser<'_> {
@@ -315,7 +303,7 @@ impl Parser<'_> {
             Some(b'"') => self.string(),
             Some(b'-' | b'0'..=b'9') => self.number(),
             Some(b'\0') | None => Token::EndOfInput,
-            Some(_) => self.single(Token::Error("invalid literal")),
+            Some(_) => self.single(Token::Error("invalid literal".into())),
         }
     }
 
@@ -438,14 +426,8 @@ impl Parser<'_> {
 
     fn literal(&mut self, word: &[u8], value: Token) -> Token {
         for &expected in word {
-            match self.bytes.get(self.at) {
-                Some(&actual) if actual == expected => self.at += 1,
-                _ => {
-                    if self.at < self.bytes.len() {
-                        self.at += 1;
-                    }
-                    return Token::Error("invalid literal");
-                }
+            if !scan_expected(self.bytes, &mut self.at, expected) {
+                return Token::Error("invalid literal".into());
             }
         }
         value
@@ -459,7 +441,7 @@ impl Parser<'_> {
         let mut plain = self.at;
         loop {
             let Some(&byte) = self.bytes.get(self.at) else {
-                return Token::Error("invalid string: missing closing quote");
+                return Token::Error("invalid string: missing closing quote".into());
             };
             match byte {
                 b'"' => {
@@ -471,97 +453,79 @@ impl Parser<'_> {
                     out.push_str(&self.text[plain..self.at]);
                     self.at += 1;
                     if let Err(message) = escape_at(self.bytes, &mut self.at, &mut out) {
-                        return Token::Error(message);
+                        return Token::Error(message.into());
                     }
                     plain = self.at;
                 }
                 0x00..=0x1f => {
                     self.at += 1;
-                    return Token::Error(control_character_error(byte));
+                    return Token::Error(control_character_error(byte).into());
                 }
-                b if b < 0x80 => self.at += 1,
-                _ => {
-                    let c = self.text[self.at..]
-                        .chars()
-                        .next()
-                        .expect("input is UTF-8 and byte is present");
-                    self.at += c.len_utf8();
-                }
+                _ => self.at += 1,
             }
         }
     }
 
     fn number(&mut self) -> Token {
+        self.token_start = self.at;
+        let is_integer = match self.scan_number() {
+            Ok(is_integer) => is_integer,
+            Err(message) => {
+                advance_over_error_character(self.bytes, &mut self.at);
+                return Token::Error(message.into());
+            }
+        };
+        let text = &self.text[self.token_start..self.at];
+        if is_integer
+            && let Ok(value) = text.parse::<i128>()
+            && (i64::MIN.into()..=u64::MAX.into()).contains(&value)
+        {
+            return Token::Number(value.to_string());
+        }
+        let Some(value) = text.parse::<f64>().ok().filter(|value| value.is_finite()) else {
+            return Token::NumberOverflow(format!("number overflow parsing '{text}'"));
+        };
+        let mut rendered = String::new();
+        write_double(value, &mut rendered);
+        if self.wide_numbers == WideNumberMode::Exact
+            && let Err(message) = check_same_number(text, &rendered)
+        {
+            return Token::NumberOverflow(message);
+        }
+        Token::Number(rendered)
+    }
+
+    /// Returns whether the number has neither a fraction nor an exponent.
+    fn scan_number(&mut self) -> Result<bool, &'static str> {
+        self.consume(b'-');
+        if !self.consume(b'0') && !self.consume_digits() {
+            return Err("invalid number; expected digit after '-'");
+        }
+        let has_fraction = self.consume(b'.');
+        if has_fraction && !self.consume_digits() {
+            return Err("invalid number; expected digit after '.'");
+        }
+        let has_exponent = self.consume(b'e') || self.consume(b'E');
+        if has_exponent {
+            let has_sign = self.consume(b'+') || self.consume(b'-');
+            if !self.consume_digits() {
+                return Err(if has_sign {
+                    "invalid number; expected digit after exponent sign"
+                } else {
+                    "invalid number; expected '+', '-', or digit after exponent"
+                });
+            }
+        }
+        Ok(!has_fraction && !has_exponent)
+    }
+
+    /// Returns whether there were any.
+    fn consume_digits(&mut self) -> bool {
         let start = self.at;
-        self.token_start = start;
-        if self.consume(b'-') && !matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
-            self.consume_error_character();
-            return Token::Error("invalid number; expected digit after '-'");
-        }
-        match self.bytes.get(self.at) {
-            Some(b'0') => self.at += 1,
-            Some(b'1'..=b'9') => {
-                self.at += 1;
-                while matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
-                    self.at += 1;
-                }
-            }
-            _ => unreachable!("the number scanner is entered on '-' or a digit"),
-        }
-        let mut is_float = false;
-        if self.consume(b'.') {
-            is_float = true;
-            if !matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
-                self.consume_error_character();
-                return Token::Error("invalid number; expected digit after '.'");
-            }
-            while matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
-                self.at += 1;
-            }
-        }
-        if matches!(self.bytes.get(self.at), Some(b'e' | b'E')) {
-            is_float = true;
+        while matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
             self.at += 1;
-            if matches!(self.bytes.get(self.at), Some(b'+' | b'-')) {
-                self.at += 1;
-                if !matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
-                    self.consume_error_character();
-                    return Token::Error("invalid number; expected digit after exponent sign");
-                }
-            } else if !matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
-                self.consume_error_character();
-                return Token::Error("invalid number; expected '+', '-', or digit after exponent");
-            }
-            while matches!(self.bytes.get(self.at), Some(b'0'..=b'9')) {
-                self.at += 1;
-            }
         }
-        let image = &self.text[start..self.at];
-        let as_double = |image: &str| {
-            let mut rendered = String::new();
-            write_double(parse_double(image)?, &mut rendered);
-            match self.wide_numbers {
-                WideNumberMode::Round => Ok(rendered),
-                WideNumberMode::Exact => {
-                    check_number_roundtrip(image, &rendered).map(|()| rendered)
-                }
-            }
-        };
-        let normalized = if !is_float {
-            if let Ok(value) = image.parse::<u64>() {
-                Ok(value.to_string())
-            } else if let Ok(value) = image.parse::<i64>() {
-                Ok(value.to_string())
-            } else {
-                as_double(image)
-            }
-        } else {
-            as_double(image)
-        };
-        match normalized {
-            Ok(normalized) => Token::Number(normalized),
-            Err(message) => Token::NumberOverflow(message),
-        }
+        self.at > start
     }
 
     fn consume(&mut self, byte: u8) -> bool {
@@ -571,10 +535,6 @@ impl Parser<'_> {
         } else {
             false
         }
-    }
-
-    fn consume_error_character(&mut self) {
-        advance_over_error_character(self.bytes, &mut self.at);
     }
 
     fn syntax_error(&self, context: &str, expected: Option<&str>) -> String {
@@ -606,8 +566,7 @@ impl Token {
             Self::Null => "null literal",
             Self::Bool(true) => "true literal",
             Self::Bool(false) => "false literal",
-            Self::Number(_) => "number literal",
-            Self::NumberOverflow(_) => "number literal",
+            Self::Number(_) | Self::NumberOverflow(_) => "number literal",
             Self::String(_) => "string literal",
             Self::EndOfInput => "end of input",
             Self::Error(_) => unreachable!("errors have their own descriptions"),
@@ -621,7 +580,6 @@ fn diagnostic_token(bytes: &[u8]) -> String {
     for (index, &byte) in bytes.iter().enumerate() {
         if byte <= 0x1f {
             out.push_str(String::from_utf8_lossy(&bytes[plain..index]).as_ref());
-            use std::fmt::Write;
             write!(out, "<U+{byte:04X}>").expect("writing to String cannot fail");
             plain = index + 1;
         }
@@ -736,112 +694,66 @@ pub fn unescape_string(text: &str) -> Result<String, &'static str> {
     Ok(out)
 }
 
-fn control_character_error(byte: u8) -> &'static str {
-    const ERRORS: [&str; 32] = [
-        "invalid string: control character U+0000 (NUL) must be escaped to \\u0000",
-        "invalid string: control character U+0001 (SOH) must be escaped to \\u0001",
-        "invalid string: control character U+0002 (STX) must be escaped to \\u0002",
-        "invalid string: control character U+0003 (ETX) must be escaped to \\u0003",
-        "invalid string: control character U+0004 (EOT) must be escaped to \\u0004",
-        "invalid string: control character U+0005 (ENQ) must be escaped to \\u0005",
-        "invalid string: control character U+0006 (ACK) must be escaped to \\u0006",
-        "invalid string: control character U+0007 (BEL) must be escaped to \\u0007",
-        "invalid string: control character U+0008 (BS) must be escaped to \\u0008 or \\b",
-        "invalid string: control character U+0009 (HT) must be escaped to \\u0009 or \\t",
-        "invalid string: control character U+000A (LF) must be escaped to \\u000A or \\n",
-        "invalid string: control character U+000B (VT) must be escaped to \\u000B",
-        "invalid string: control character U+000C (FF) must be escaped to \\u000C or \\f",
-        "invalid string: control character U+000D (CR) must be escaped to \\u000D or \\r",
-        "invalid string: control character U+000E (SO) must be escaped to \\u000E",
-        "invalid string: control character U+000F (SI) must be escaped to \\u000F",
-        "invalid string: control character U+0010 (DLE) must be escaped to \\u0010",
-        "invalid string: control character U+0011 (DC1) must be escaped to \\u0011",
-        "invalid string: control character U+0012 (DC2) must be escaped to \\u0012",
-        "invalid string: control character U+0013 (DC3) must be escaped to \\u0013",
-        "invalid string: control character U+0014 (DC4) must be escaped to \\u0014",
-        "invalid string: control character U+0015 (NAK) must be escaped to \\u0015",
-        "invalid string: control character U+0016 (SYN) must be escaped to \\u0016",
-        "invalid string: control character U+0017 (ETB) must be escaped to \\u0017",
-        "invalid string: control character U+0018 (CAN) must be escaped to \\u0018",
-        "invalid string: control character U+0019 (EM) must be escaped to \\u0019",
-        "invalid string: control character U+001A (SUB) must be escaped to \\u001A",
-        "invalid string: control character U+001B (ESC) must be escaped to \\u001B",
-        "invalid string: control character U+001C (FS) must be escaped to \\u001C",
-        "invalid string: control character U+001D (GS) must be escaped to \\u001D",
-        "invalid string: control character U+001E (RS) must be escaped to \\u001E",
-        "invalid string: control character U+001F (US) must be escaped to \\u001F",
+#[cold]
+fn control_character_error(byte: u8) -> String {
+    #[rustfmt::skip]
+    const NAMES: [&str; 32] = [
+        "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "HT", "LF", "VT", "FF",
+        "CR", "SO", "SI", "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM",
+        "SUB", "ESC", "FS", "GS", "RS", "US",
     ];
-    ERRORS[usize::from(byte)]
+    let index = usize::from(byte);
+    let mut message = format!(
+        "invalid string: control character U+{byte:04X} ({}) must be escaped to \\u{byte:04X}",
+        NAMES[index]
+    );
+    let escape = CONTROL_ESCAPES[index];
+    if escape.len() == 2 {
+        write!(message, " or {escape}").expect("writing to String cannot fail");
+    }
+    message
 }
 
-const MAX_ROUNDTRIP_INPUT_LENGTH: usize = 1500;
-const JSON_NUMBER_WORD_COUNT: u32 = 79;
-const JSON_NUMBER_SCALE: i64 = 1074;
-const DIGIT_TRIM_MODE_ERROR: u32 = 0;
+const MAX_EXACT_NUMBER_LENGTH: usize = 1500;
+const MIN_EXACT_EXPONENT: i64 = -1074;
 
-fn check_number_roundtrip(written: &str, rendered: &str) -> Result<(), String> {
-    if written.len() > MAX_ROUNDTRIP_INPUT_LENGTH {
-        return Err(format!("Input number {written} is too long."));
+fn check_same_number(source: &str, rendered: &str) -> Result<(), String> {
+    if source.len() > MAX_EXACT_NUMBER_LENGTH {
+        return Err(format!("Input number {source} is too long."));
     }
-    if rendered == written {
+    if rendered == source {
         return Ok(());
     }
-    let left = decimal_value(written).ok_or_else(|| failed_to_parse(written))?;
-    let right = decimal_value(rendered).ok_or_else(|| failed_to_parse(rendered))?;
-    if left == right {
+    if decimal_value(source)? == decimal_value(rendered)? {
         Ok(())
     } else {
         Err(format!(
-            "Input number: {written} cannot round-trip through string representation"
+            "Input number: {source} cannot round-trip through string representation"
         ))
     }
 }
 
-fn failed_to_parse(image: &str) -> String {
-    format!(
-        "Failed to parse {image} . word_count: {JSON_NUMBER_WORD_COUNT} scale: \
-         {JSON_NUMBER_SCALE} trim_mode:{DIGIT_TRIM_MODE_ERROR}"
-    )
-}
-
-fn decimal_value(image: &str) -> Option<(bool, Vec<u8>, i64)> {
-    let (mantissa, exponent) = match image.split_once(['e', 'E']) {
-        Some((mantissa, written)) => (mantissa, written.parse::<i64>().ok()?),
-        None => (image, 0),
+/// The sign, significant digits and exponent of the JSON number `text`.
+fn decimal_value(text: &str) -> Result<(bool, String, i64), String> {
+    let error = || format!("Failed to parse {text} . word_count: 79 scale: 1074 trim_mode:0");
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i64>().map_err(|_| error())?),
+        None => (text, 0),
     };
-    let (negative, mantissa) = match mantissa.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, mantissa),
-    };
+    let (negative, mantissa) = split_sign(mantissa);
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let mut digits: Vec<u8> = whole.bytes().chain(fraction.bytes()).collect();
-    if !digits.iter().all(u8::is_ascii_digit) {
-        return None;
+    let digits = format!("{whole}{fraction}");
+    let significant = digits.trim_end_matches('0');
+    if significant.is_empty() {
+        return Ok((negative, String::new(), 0));
     }
-    let leading_zeros = digits.iter().take_while(|&&d| d == b'0').count();
-    digits.drain(..leading_zeros);
-    while digits.last() == Some(&b'0') {
-        digits.pop();
+    let trailing_zeros = (digits.len() - significant.len()) as i64;
+    let exponent = exponent.saturating_add(trailing_zeros - fraction.len() as i64);
+    if exponent < MIN_EXACT_EXPONENT {
+        return Err(error());
     }
-    if digits.is_empty() {
-        return Some((negative, digits, 0));
-    }
-    let place = exponent
-        .checked_add(whole.len() as i64)?
-        .checked_sub(leading_zeros as i64)?
-        .checked_sub(digits.len() as i64)?;
-    if place < -JSON_NUMBER_SCALE {
-        return None;
-    }
-    Some((negative, digits, place))
-}
-
-fn parse_double(image: &str) -> Result<f64, String> {
-    image
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
-        .ok_or_else(|| format!("number overflow parsing '{image}'"))
+    let significant = significant.trim_start_matches('0');
+    Ok((negative, significant.to_string(), exponent))
 }
 
 /// Appends a finite double as a JSON number, as BigQuery prints a `JSON`
@@ -856,18 +768,8 @@ pub fn write_double(value: f64, out: &mut String) {
         return;
     }
     let mut buffer = [0; super::json_dtoa::DIGIT_CAPACITY];
-    let (length, k) = super::json_dtoa::grisu2(value.abs(), &mut buffer);
-    let mut digits = &buffer[..length];
-    let mut point = length as isize + k;
-    while digits.len() > 1 && digits[0] == b'0' {
-        digits = &digits[1..];
-        point -= 1;
-    }
-    while digits.len() > 1 && digits[digits.len() - 1] == b'0' {
-        digits = &digits[..digits.len() - 1];
-    }
-    let digits = std::str::from_utf8(digits).expect("Grisu2 writes ASCII digits");
-    let count = digits.len() as isize;
+    let (digits, point) = super::json_dtoa::digits(value, &mut buffer);
+    let count = digits.len() as i32;
     if count <= point && point <= 15 {
         out.push_str(digits);
         out.extend(std::iter::repeat_n('0', (point - count) as usize));
@@ -879,7 +781,7 @@ pub fn write_double(value: f64, out: &mut String) {
         out.push_str(fraction);
     } else if -4 < point && point <= 0 {
         out.push_str("0.");
-        out.extend(std::iter::repeat_n('0', point.unsigned_abs()));
+        out.extend(std::iter::repeat_n('0', point.unsigned_abs() as usize));
         out.push_str(digits);
     } else {
         let (first, rest) = digits.split_at(1);
@@ -891,7 +793,6 @@ pub fn write_double(value: f64, out: &mut String) {
         let exponent = point - 1;
         out.push('e');
         out.push(if exponent < 0 { '-' } else { '+' });
-        use std::fmt::Write;
         write!(out, "{:02}", exponent.unsigned_abs()).expect("writing to String cannot fail");
     }
 }
@@ -970,14 +871,9 @@ mod tests {
     }
 
     #[test]
-    fn malformed_documents_are_rejected_usefully() {
-        let note = format!(
-            "nlohmann reaches for {EMPTY_INPUT:?} only where the end-of-input token is the first \
-             character it read (`chars_read_total == 1`, json.hpp's `sax_parse_internal`), which \
-             a NUL at offset zero is and a NUL behind a BOM, a space or an open bracket is not. \
-             Each NUL and BOM row was asked of `googlesql-frontend` on 2026-08-04, spelling the \
-             NUL `\\x00` inside the SQL literal, and answered with exactly this sentence."
-        );
+    fn malformed_documents_report_where_they_go_wrong() {
+        // Only a NUL as the first character counts as an empty input, not one after a byte order
+        // mark, a space or an open bracket (googlesql-frontend, 2026-08-04).
         #[rustfmt::skip]
         let whole = [
             ("", EMPTY_INPUT),
@@ -989,7 +885,7 @@ mod tests {
         ];
         for (input, message) in whole {
             let got = normalize(input, WideNumberMode::Round).unwrap_err();
-            assert_eq!(got, message, "{input:?}: {note}");
+            assert_eq!(got, message, "{input:?}");
         }
         #[rustfmt::skip]
         let syntax_errors = [
@@ -1037,119 +933,66 @@ mod tests {
             ("{\"a\":\0", "value - unexpected end of input; expected '[', '{', or a literal"),
             ("[1,\0", "value - unexpected end of input; expected '[', '{', or a literal"),
         ];
-        for (input, tail) in syntax_errors {
+        for (input, message) in syntax_errors {
             let got = normalize(input, WideNumberMode::Round).unwrap_err();
             assert_eq!(
                 got,
-                format!("syntax error while parsing {tail}"),
-                "{input:?}: {note}"
+                format!("syntax error while parsing {message}"),
+                "{input:?}"
             );
         }
     }
 
-    const DEEP_NESTING_CHILD: &str = "BIGQUERYSQL_JSON_DEEP_NESTING";
-
-    const DEEP_NESTING: usize = 85_000;
-
-    const DEEP_NESTING_STACK_BYTES: usize = 1 << 20;
-
-    const DEEP_NESTING_NORMALIZED: &str = "normalized both deep JSON documents, nested ";
-
-    const DEEP_NESTING_TEST: &str = "a_json_document_nested_past_every_stack_normalizes_and_drops";
-
-    fn normalized_length_off_a_small_stack(text: String) -> Result<usize, String> {
+    #[test]
+    fn a_deeply_nested_document_normalizes_and_drops_on_a_small_stack() {
+        // googlesql-frontend resolves literals this deep and overflows its stack at 90000
+        // brackets (2026-08-04), so there is no depth limit. An overflow here aborts the test
+        // process.
+        const DEPTH: usize = 85_000;
         std::thread::Builder::new()
-            .stack_size(DEEP_NESTING_STACK_BYTES)
-            .spawn(move || normalize(&text, WideNumberMode::Round).map(|out| out.len()))
-            .expect("a worker thread can be spawned")
+            .stack_size(128 << 10)
+            .spawn(|| {
+                let arrays = "[".repeat(DEPTH) + &"]".repeat(DEPTH);
+                let objects = "{\"k\":".repeat(DEPTH) + "1" + &"}".repeat(DEPTH);
+                for text in [arrays, objects] {
+                    let normalized = normalize(&text, WideNumberMode::Round);
+                    assert!(normalized.is_ok_and(|normalized| normalized == text));
+                }
+            })
+            .unwrap()
             .join()
-            .expect("the worker thread returns rather than unwinding")
+            .unwrap();
     }
 
     #[test]
-    fn a_json_document_nested_past_every_stack_normalizes_and_drops() {
-        if std::env::var_os(DEEP_NESTING_CHILD).is_some() {
-            let arrays = format!("{}{}", "[".repeat(DEEP_NESTING), "]".repeat(DEEP_NESTING));
-            let objects = format!(
-                "{}1{}",
-                "{\"k\":".repeat(DEEP_NESTING),
-                "}".repeat(DEEP_NESTING),
-            );
-            let measured = (
-                normalized_length_off_a_small_stack(arrays),
-                normalized_length_off_a_small_stack(objects),
-            );
-            assert_eq!(
-                measured,
-                (Ok(DEEP_NESTING * 2), Ok(DEEP_NESTING * 6 + 1)),
-                "`normalize` must accept what the reference accepts, and must do it through \
-                 arrays and objects alike: asked both of these as `SELECT JSON '...'` on \
-                 2026-08-04, `googlesql-frontend` built each literal and its dump matched this \
-                 port's. It is the reference that gives out first, dying between 85000 and 90000 \
-                 brackets, so a depth limit here would reject SQL upstream resolves.",
-            );
-            println!("{DEEP_NESTING_NORMALIZED}{DEEP_NESTING} deep");
-            return;
-        }
-        let exe = std::env::current_exe().expect("the running test binary has a path");
-        let child = std::process::Command::new(&exe)
-            .args(["--nocapture", DEEP_NESTING_TEST])
-            .env(DEEP_NESTING_CHILD, "1")
-            .output()
-            .expect("the running test binary can be run again");
-        let stdout = String::from_utf8_lossy(&child.stdout);
-        assert!(
-            child.status.success() && stdout.contains(DEEP_NESTING_NORMALIZED),
-            "A `JSON '...'` literal is one string token, so its nesting is invisible to \
-             `Parser::recurse` and no `MAX_RECURSION_DEPTH` charge is ever made for it. While \
-             `value`, `Json::write` and `Json`'s drop glue recursed once per bracket, \
-             {DEEP_NESTING} of them overflowed the stack and the process died of SIGABRT, which \
-             no `catch_unwind` can see — so this pin re-runs the test binary and reads the \
-             child's exit status instead. {DEEP_NESTING_STACK_BYTES} bytes of worker stack is \
-             far under the roughly 8 MiB the recursive parser wanted for a mere 31000 brackets \
-             (measured 2026-08-04), so a return to recursion cannot pass by accident.\n\
-             status: {:?}\nstdout:\n{stdout}\nstderr:\n{}",
-            child.status,
-            String::from_utf8_lossy(&child.stderr),
-        );
-    }
-
-    #[test]
-    fn the_exact_mode_rejects_a_number_whose_grisu2_rendering_denotes_a_different_decimal() {
+    fn exact_mode_rejects_numbers_that_print_as_a_different_number() {
         let exact = |input: &str| normalize(input, WideNumberMode::Exact);
         let round = |input: &str| normalize(input, WideNumberMode::Round);
 
-        #[rustfmt::skip]
-        let cases = [
+        for (input, rendered) in [
             ("1e23", "9.999999999999999e+22"),
             ("1523.3523546364323253e2", "152335.23546364324"),
             ("-1523.3523546364323253e-2", "-15.233523546364323"),
             ("-1.003502000000000000000000001", "-1.003502"),
             ("1e-500", "0.0"),
-            ("0.142857142857142857142857142857142857", "0.14285714285714285"),
+            (
+                "0.142857142857142857142857142857142857",
+                "0.14285714285714285",
+            ),
             ("123456789012345678901234567890", "1.2345678901234568e+29"),
-        ];
-        for (input, rendered) in cases {
-            assert_eq!(
-                round(input).as_deref(),
-                Ok(rendered),
-                "`round` stores the Grisu2 rendering of {input} without comparing anything back"
-            );
+        ] {
+            assert_eq!(round(input).as_deref(), Ok(rendered));
             assert_eq!(
                 exact(input).unwrap_err(),
-                format!("Input number: {input} cannot round-trip through string representation"),
-                "`CheckNumberRoundtrip` compares the input's decimal value against the decimal \
-                 value of `JSONValue(val).ToString()`, which is nlohmann's Grisu2 and not a \
-                 shortest-round-trip encoder. Every input here reads back as the same double and \
-                 still denotes a different decimal from the string `dump()` writes. The first four \
-                 rows and `1e-500` are upstream's own `json_value_test.cc` failure list; the sixth \
-                 is `analyzer/testdata/literals.test`'s JSON_STRICT_NUMBER_PARSING case; the \
-                 seventh is an integer too wide for uint64, which nlohmann's lexer therefore hands \
-                 over as a float token"
+                format!("Input number: {input} cannot round-trip through string representation")
             );
         }
+        assert_eq!(
+            exact(r#"{"a":[1e23,2]}"#).unwrap_err(),
+            "Input number: 1e23 cannot round-trip through string representation"
+        );
 
-        for accepted in [
+        for input in [
             "1.5",
             "0.5",
             "-0.0",
@@ -1162,81 +1005,44 @@ mod tests {
             "-9223372036854775808",
             "0",
         ] {
-            assert_eq!(
-                exact(accepted).as_deref(),
-                round(accepted).as_deref(),
-                "{accepted} round-trips, so both modes answer the same normalization"
-            );
-            assert!(exact(accepted).is_ok(), "{accepted}");
+            assert!(exact(input).is_ok(), "{input}");
+            assert_eq!(exact(input), round(input), "{input}");
         }
         assert_eq!(
             exact("18446744073709551615").as_deref(),
-            Ok("18446744073709551615"),
-            "an integer inside uint64 is never a float token, so no roundtrip check runs on it \
-             at all -- which is why the neighbouring 30-digit integer above is rejected and this \
-             one is not"
+            Ok("18446744073709551615")
         );
 
         let too_long = format!("1.0{}1", "0".repeat(1500));
         assert_eq!(
             exact(&too_long).unwrap_err(),
-            format!("Input number {too_long} is too long."),
-            "the 1500-character gate is checked before anything is compared"
+            format!("Input number {too_long} is too long.")
         );
-        assert!(
-            round(&too_long).is_ok(),
-            "the length gate belongs to the check, not to the parse"
-        );
-
-        let too_fine = format!("1.0{}1", "0".repeat(1074));
-        assert_eq!(
-            exact(&too_fine).unwrap_err(),
-            format!("Failed to parse {too_fine} . word_count: 79 scale: 1074 trim_mode:0"),
-            "`ParseJSONNumber` scales by 10^1074 under `DigitTrimMode::kError`, so a non-zero digit \
-             past the 1074th fractional place is a parse failure rather than a rounding. \
-             `trim_mode` streams as an int because `internal::DigitTrimMode` is a plain enum \
-             (`public/numeric_constants.h:26`) and `kError` is its first value"
-        );
-        assert_eq!(
-            exact(&format!("1.0{}", "0".repeat(1074))).as_deref(),
-            Ok("1.0"),
-            "trailing zeros past the scale are discarded rather than rejected -- kError rejects a \
-             non-zero digit only"
-        );
-
+        assert!(round(&too_long).is_ok());
         assert_eq!(
             exact("1e1000").unwrap_err(),
-            "number overflow parsing '1e1000'",
-            "the non-finite gate is nlohmann's own and runs in both modes, ahead of the mode"
+            "number overflow parsing '1e1000'"
         );
         assert_eq!(exact("1e1000"), round("1e1000"));
 
-        assert_eq!(
-            exact(r#"{"a":[1e23,2]}"#).unwrap_err(),
-            "Input number: 1e23 cannot round-trip through string representation",
-            "one bad number anywhere aborts the whole document"
-        );
-
-        for absurd in [
+        let too_fine = format!("1.0{}1", "0".repeat(1074));
+        for input in [
+            &too_fine,
             "1e-9223372036854775808",
             "0.001e-9223372036854775808",
             "1e-99999999999999999999",
             "1e-1075",
         ] {
             assert_eq!(
-                exact(absurd).unwrap_err(),
-                super::failed_to_parse(absurd),
-                "an exponent far below the 1074 scale is a parse failure and never a panic. \
-                 `ParseExponent` clamps such a written exponent to i64::MIN and the kError \
-                 sweep then finds a non-zero digit it never consumed, so upstream answers \
-                 `Failed to parse` here too. The decimal place is accumulated with checked \
-                 arithmetic for exactly this input: a mantissa whose leading zeros outnumber \
-                 its integer digits subtracts from an already-minimal exponent"
+                exact(input).unwrap_err(),
+                format!("Failed to parse {input} . word_count: 79 scale: 1074 trim_mode:0")
             );
-            assert!(
-                round(absurd).is_ok(),
-                "{absurd} still parses to a finite double, so `Round` stores it"
-            );
+            assert!(round(input).is_ok(), "{input}");
         }
+        // Zeros past the 1074th digit are fine.
+        assert_eq!(
+            exact(&format!("1.0{}", "0".repeat(1074))).as_deref(),
+            Ok("1.0")
+        );
     }
 }

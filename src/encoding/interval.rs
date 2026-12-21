@@ -4,7 +4,7 @@
 //! signed parts, each within BigQuery's range of 10,000 years. Errors are
 //! BigQuery's messages.
 
-use super::int64::simple_atoi;
+use super::int64::parse_base_10;
 use crate::ascii::is_space;
 
 use crate::types::DateTimestampPart;
@@ -162,7 +162,7 @@ pub fn render(months: i64, days: i64, nanos: i128) -> String {
 const MAX_FRACTION_DIGITS: usize = 9;
 
 fn nanos_from_fraction_digits(input: &str, digits: &str) -> Result<i128, String> {
-    let Some(nano_fractions) = simple_atoi(digits) else {
+    let Some(nano_fractions) = parse_base_10(digits) else {
         return Err(parsing_error(input));
     };
     let Some(widen) = MAX_FRACTION_DIGITS.checked_sub(digits.len()) else {
@@ -200,7 +200,7 @@ pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<
         }
         let seconds = match seconds_text {
             "" => 0,
-            digits => simple_atoi(digits).ok_or_else(|| parsing_error(input))?,
+            digits => parse_base_10(digits).ok_or_else(|| parsing_error(input))?,
         };
         let nano_fractions = nanos_from_fraction_digits(input, digits)?;
         let mut nanos = NANOS_IN_SECOND * i128::from(seconds) + nano_fractions;
@@ -210,7 +210,7 @@ pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<
         return from_months_days_nanos(0, 0, nanos);
     }
 
-    let Some(value) = simple_atoi(input) else {
+    let Some(value) = parse_base_10(input) else {
         return Err(parsing_error(input));
     };
     match part {
@@ -456,7 +456,7 @@ impl<'a> Iso8601Parser<'a> {
                 }
             }
             self.parse_number(input)?;
-            let Some(number) = simple_atoi(self.digits) else {
+            let Some(number) = parse_base_10(self.digits) else {
                 return iso(&format!("Cannot convert '{}' to integer", self.digits));
             };
             let number = if sign { -number } else { number };

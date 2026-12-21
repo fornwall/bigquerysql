@@ -8,6 +8,10 @@
 //! big-endian two's complement bytes for `BIGNUMERIC` (scale 38). Conversions
 //! that drop digits round half away from zero, as BigQuery does.
 
+use super::double::decompose;
+use super::{split_sign, trim_ascii_space};
+use std::cmp::Ordering;
+
 /// One of BigQuery's two decimal types.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DecimalKind {
@@ -26,10 +30,108 @@ pub enum NumericFromDoubleError {
     OutOfRange,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum DigitTrimMode {
-    Error,
-    RoundHalfAwayFromZero,
+/// The width of a packed `BIGNUMERIC` coefficient: the value times 10^38 as a
+/// big-endian two's complement 256-bit integer.
+pub const BIGNUMERIC_COEFFICIENT_BYTES: usize = 32;
+
+const TEN_POW_19: u64 = 10_u64.pow(19);
+const NUMERIC_MAX_COEFFICIENT: i128 = 10_i128.pow(38) - 1;
+const NUMERIC_SCALING_FACTOR: u128 = 10_u128.pow(9);
+
+/// An unsigned 256-bit integer, its least significant limb first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct U256([u64; BIGNUMERIC_COEFFICIENT_BYTES / 8]);
+
+impl U256 {
+    const ZERO: U256 = U256([0; 4]);
+
+    fn from_digits(digits: impl Iterator<Item = u8>) -> Option<U256> {
+        let mut value = U256::ZERO;
+        let (mut chunk, mut chunk_scale) = (0, 1);
+        for digit in digits {
+            if !digit.is_ascii_digit() {
+                return None;
+            }
+            if chunk_scale == TEN_POW_19 {
+                value.multiply_add(chunk_scale, chunk)?;
+                (chunk, chunk_scale) = (0, 1);
+            }
+            chunk = chunk * 10 + u64::from(digit - b'0');
+            chunk_scale *= 10;
+        }
+        value.multiply_add(chunk_scale, chunk)?;
+        Some(value)
+    }
+
+    fn to_i128(self, negative: bool) -> Option<i128> {
+        let [low, high, 0, 0] = self.0 else {
+            return None;
+        };
+        let magnitude = i128::try_from((u128::from(high) << 64) | u128::from(low)).ok()?;
+        Some(if negative { -magnitude } else { magnitude })
+    }
+
+    /// `None` when the result overflows.
+    fn multiply_add(&mut self, factor: u64, mut addend: u64) -> Option<()> {
+        for limb in &mut self.0 {
+            (*limb, addend) = limb.carrying_mul(factor, addend);
+        }
+        (addend == 0).then_some(())
+    }
+
+    /// `None` when the result overflows.
+    fn multiply_by_power(&mut self, base: u64, mut exponent: u64) -> Option<()> {
+        while exponent > 0 && *self != U256::ZERO {
+            let step = exponent.min(u64::MAX.ilog(base).into());
+            self.multiply_add(base.pow(step as u32), 0)?;
+            exponent -= step;
+        }
+        Some(())
+    }
+
+    /// Returns the remainder.
+    fn divide(&mut self, divisor: u64) -> u64 {
+        let divisor = u128::from(divisor);
+        let mut remainder = 0;
+        for limb in self.0.iter_mut().rev() {
+            let dividend = (remainder << 64) | u128::from(*limb);
+            *limb = (dividend / divisor) as u64;
+            remainder = dividend % divisor;
+        }
+        remainder as u64
+    }
+
+    /// Rounds half up; `divisor` is even.
+    fn divide_rounding(&mut self, divisor: u64) {
+        let round_up = self.divide(divisor) >= divisor / 2;
+        self.multiply_add(1, round_up.into())
+            .expect("a quotient has room for one more");
+    }
+
+    fn negated(self) -> U256 {
+        let mut negated = U256(self.0.map(|limb| !limb));
+        // Overflows for zero, wrapping to the zero it should be.
+        let _ = negated.multiply_add(1, 1);
+        negated
+    }
+
+    fn from_coefficient(coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES]) -> (bool, U256) {
+        let mut value = U256::ZERO;
+        for (limb, bytes) in value.0.iter_mut().rev().zip(coefficient.as_chunks().0) {
+            *limb = u64::from_be_bytes(*bytes);
+        }
+        let negative = coefficient[0] >= 0x80;
+        (negative, if negative { value.negated() } else { value })
+    }
+
+    fn to_coefficient(self, negative: bool) -> [u8; BIGNUMERIC_COEFFICIENT_BYTES] {
+        let value = if negative { self.negated() } else { self };
+        let mut bytes = [0; BIGNUMERIC_COEFFICIENT_BYTES];
+        for (bytes, limb) in bytes.as_chunks_mut().0.iter_mut().rev().zip(value.0) {
+            *bytes = limb.to_be_bytes();
+        }
+        bytes
+    }
 }
 
 impl DecimalKind {
@@ -40,49 +142,36 @@ impl DecimalKind {
         }
     }
 
-    const fn max_magnitude(self, negative: bool) -> &'static str {
-        match (self, negative) {
-            (DecimalKind::Numeric, _) => "99999999999999999999999999999999999999",
-            (DecimalKind::BigNumeric, false) => {
-                "57896044618658097711785492504343953926634992332820282019728792003956564819967"
+    /// `magnitude` with its sign, if the type has such a coefficient.
+    fn in_range(self, negative: bool, magnitude: U256) -> Option<(bool, U256)> {
+        let in_range = match self {
+            DecimalKind::Numeric => numeric_coefficient(negative, magnitude).is_some(),
+            DecimalKind::BigNumeric => {
+                magnitude.0[3] < 1 << 63 || (negative && magnitude.0 == [0, 0, 0, 1 << 63])
             }
-            (DecimalKind::BigNumeric, true) => {
-                "57896044618658097711785492504343953926634992332820282019728792003956564819968"
-            }
-        }
-    }
-
-    const fn packed_bits(self) -> i32 {
-        match self {
-            DecimalKind::Numeric => 128,
-            DecimalKind::BigNumeric => 256,
-        }
-    }
-}
-
-fn exceeds(magnitude: &[u8], max: &str) -> bool {
-    magnitude.len() > max.len() || (magnitude.len() == max.len() && magnitude > max.as_bytes())
-}
-
-/// Compares a canonical NUMERIC or BIGNUMERIC image with an integer.
-pub(crate) fn compare_image_to_integer(image: &str, bound: i64) -> std::cmp::Ordering {
-    let negative = image.starts_with('-');
-    if negative != (bound < 0) {
-        return if negative {
-            std::cmp::Ordering::Less
-        } else {
-            std::cmp::Ordering::Greater
         };
+        in_range.then_some((negative, magnitude))
     }
-    let magnitude = image.strip_prefix('-').unwrap_or(image);
-    let (whole, fraction) = magnitude.split_once('.').unwrap_or((magnitude, ""));
-    let bound = bound.unsigned_abs().to_string();
-    let order = whole
-        .len()
-        .cmp(&bound.len())
-        .then_with(|| whole.cmp(&bound))
-        .then_with(|| fraction.bytes().any(|digit| digit != b'0').cmp(&false));
-    if negative { order.reverse() } else { order }
+}
+
+fn numeric_coefficient(negative: bool, magnitude: U256) -> Option<i128> {
+    let coefficient = magnitude.to_i128(negative)?;
+    (coefficient.abs() <= NUMERIC_MAX_COEFFICIENT).then_some(coefficient)
+}
+
+/// Compares a canonical `NUMERIC` or `BIGNUMERIC` text with an integer.
+pub(crate) fn compare_to_integer(text: &str, integer: i64) -> Ordering {
+    let away_from_zero = if text.starts_with('-') {
+        Ordering::Less
+    } else {
+        Ordering::Greater
+    };
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    match whole.parse::<i128>() {
+        Ok(whole) if whole == i128::from(integer) && fraction.is_empty() => Ordering::Equal,
+        Ok(whole) if whole != i128::from(integer) => whole.cmp(&integer.into()),
+        _ => away_from_zero,
+    }
 }
 
 /// The image of a `NUMERIC` or `BIGNUMERIC` literal's text, rejecting digits
@@ -91,7 +180,8 @@ pub(crate) fn compare_image_to_integer(image: &str, bound: i64) -> std::cmp::Ord
 /// Accepts what [`from_string`] accepts. `None` means the text is not a
 /// number, is out of range, or has nonzero digits past the scale.
 pub fn from_string_strict(text: &str, kind: DecimalKind) -> Option<String> {
-    from_string_with_mode(text, kind, DigitTrimMode::Error)
+    let (negative, magnitude) = parse(text, kind, ExcessDigits::MustBeZero)?;
+    Some(render(negative, magnitude, kind))
 }
 
 /// The image of `CAST(text AS NUMERIC)` or `CAST(text AS BIGNUMERIC)`,
@@ -101,107 +191,89 @@ pub fn from_string_strict(text: &str, kind: DecimalKind) -> Option<String> {
 /// `.`, and an optional `e` or `E` exponent (`" -1.5e3 "`). `None` means the
 /// text is not such a number or its rounded value is out of range.
 pub fn from_string(text: &str, kind: DecimalKind) -> Option<String> {
-    match kind {
-        DecimalKind::Numeric => Some(numeric_coefficient_image(numeric_coefficient_from_string(
-            text,
-        )?)),
-        DecimalKind::BigNumeric => {
-            from_string_with_mode(text, kind, DigitTrimMode::RoundHalfAwayFromZero)
-        }
+    let (negative, magnitude) = parse(text, kind, ExcessDigits::Round)?;
+    Some(render(negative, magnitude, kind))
+}
+
+/// What to do with the digits past a type's scale.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExcessDigits {
+    MustBeZero,
+    Round,
+}
+
+fn parse(text: &str, kind: DecimalKind, excess: ExcessDigits) -> Option<(bool, U256)> {
+    let (negative, unsigned) = split_sign(trim_ascii_space(text));
+    let scale = kind.scale() as i64;
+    let (digits, exponent) = match unsigned.rsplit_once(['e', 'E']) {
+        Some((digits, exponent)) => (digits, parse_exponent(exponent, scale)?),
+        None => (unsigned, scale),
+    };
+    let (int, fract) = digits.split_once('.').unwrap_or((digits, ""));
+    if int.is_empty() && (fract.is_empty() || exponent == 0) {
+        return None;
+    }
+    let kept = exponent.saturating_add(int.len() as i64);
+    let mut digits = int.bytes().chain(fract.bytes());
+    let mut magnitude = U256::from_digits(digits.by_ref().take(kept.max(0) as usize))?;
+    let round_up = kept >= 0 && digits.clone().next().is_some_and(|digit| digit >= b'5');
+    let is_allowed = |digit: u8| match excess {
+        ExcessDigits::MustBeZero => digit == b'0',
+        ExcessDigits::Round => digit.is_ascii_digit(),
+    };
+    if !digits.all(is_allowed) {
+        return None;
+    }
+    magnitude.multiply_add(1, round_up.into())?;
+    let missing = kept.saturating_sub((int.len() + fract.len()) as i64);
+    magnitude.multiply_by_power(10, missing.max(0) as u64)?;
+    kind.in_range(negative, magnitude)
+}
+
+/// The exponent `text` plus `scale`. An exponent too large for an `i64` still multiplies a zero,
+/// except after a `+`.
+fn parse_exponent(text: &str, scale: i64) -> Option<i64> {
+    let (_, digits) = split_sign(text);
+    if digits.is_empty() || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
+    match text.parse::<i64>() {
+        Ok(exponent) => exponent.checked_add(scale),
+        Err(_) if text.starts_with('-') => Some(i64::MIN),
+        Err(_) if text.starts_with('+') => None,
+        Err(_) => Some(i64::MAX),
     }
 }
 
-fn from_string_with_mode(
-    text: &str,
-    kind: DecimalKind,
-    trim_mode: DigitTrimMode,
-) -> Option<String> {
-    let scale = kind.scale();
-    let parts = split_e_notation_parts(text)?;
-    let exp = parse_exponent(parts.exp_part, scale as i64)?;
-    let magnitude = parse_number_internal(
-        parts.int_part,
-        parts.fract_part,
-        exp,
-        parts.negative,
-        kind,
-        trim_mode,
-    )?;
-    Some(render(parts.negative, &magnitude, scale))
+/// Reads an optional `-`, digits, and up to the type's scale of digits after an optional `.`.
+fn parse_plain(text: &str, kind: DecimalKind) -> Option<(bool, U256)> {
+    let is_plain = |c| matches!(c, b'0'..=b'9' | b'-' | b'.');
+    let fraction = text.split_once('.').map_or("", |(_, fraction)| fraction);
+    if fraction.len() > kind.scale() || !text.bytes().all(is_plain) {
+        return None;
+    }
+    parse(text, kind, ExcessDigits::MustBeZero)
 }
 
-fn decompose(value: f64) -> (bool, u64, i32) {
-    const MANTISSA_BITS: u32 = 52;
-    const SIGN_MASK: u64 = 1 << 63;
-    const MANTISSA_MASK: u64 = (1 << MANTISSA_BITS) - 1;
-    const EXPONENT_BIAS: i32 = 53 - (-1021);
-
-    let bits = value.to_bits();
-    let mut mantissa = bits & MANTISSA_MASK;
-    let mut exponent =
-        i32::try_from((bits & !SIGN_MASK) >> MANTISSA_BITS).expect("eleven bits fit in an `i32`");
-    if exponent > 0 {
-        exponent -= 1;
-        mantissa |= MANTISSA_MASK + 1;
-    }
-    (bits & SIGN_MASK != 0, mantissa, exponent - EXPONENT_BIAS)
-}
-
-fn halve(digits: &mut Vec<u8>) {
-    let mut remainder = 0;
-    for digit in digits.iter_mut() {
-        let value = remainder * 10 + (*digit - b'0');
-        *digit = b'0' + value / 2;
-        remainder = value % 2;
-    }
-    strip_leading_zeros(digits);
-}
-
-fn double(digits: &mut Vec<u8>) {
-    let mut carry = 0;
-    for digit in digits.iter_mut().rev() {
-        let value = (*digit - b'0') * 2 + carry;
-        *digit = b'0' + value % 10;
-        carry = value / 10;
-    }
-    if carry != 0 {
-        digits.insert(0, b'0' + carry);
-    }
-}
-
-fn decimal_image_from_double(value: f64, kind: DecimalKind) -> Option<String> {
-    let scale = kind.scale();
+fn parse_double(value: f64, kind: DecimalKind) -> Option<(bool, U256)> {
     if !value.is_finite() {
         return None;
     }
-    if value == 0.0 {
-        return Some(render(false, &[], scale));
-    }
-    let (negative, mantissa, exponent) = decompose(value);
-    let output_bits = kind.packed_bits();
-    if exponent <= -output_bits {
-        return Some(render(false, &[], scale));
-    }
-    if exponent >= output_bits - 1 {
-        return None;
-    }
-    let mut digits: Vec<u8> = mantissa.to_string().into_bytes();
-    digits.resize(digits.len() + scale, b'0');
-    if exponent < 0 {
-        for _ in 0..(-1 - exponent) {
-            halve(&mut digits);
-        }
-        increment_digits(&mut digits);
-        halve(&mut digits);
+    let (mantissa, exponent) = decompose(value);
+    let mut magnitude = U256([mantissa, 0, 0, 0]);
+    magnitude.multiply_by_power(10, kind.scale() as u64)?;
+    if exponent >= 0 {
+        magnitude.multiply_by_power(2, exponent as u64)?;
     } else {
-        for _ in 0..exponent {
-            double(&mut digits);
+        let mut truncated = -1 - exponent;
+        while truncated > 0 {
+            let step = truncated.min(63);
+            magnitude.divide(1 << step);
+            truncated -= step;
         }
+        magnitude.divide_rounding(2);
     }
-    if exceeds(&digits, kind.max_magnitude(false)) {
-        return None;
-    }
-    Some(render(negative, &digits, scale))
+    kind.in_range(value.is_sign_negative(), magnitude)
 }
 
 /// The image of `CAST(value AS NUMERIC)` or `CAST(value AS BIGNUMERIC)`:
@@ -209,99 +281,8 @@ fn decimal_image_from_double(value: f64, kind: DecimalKind) -> Option<String> {
 ///
 /// `None` means `value` is NaN, infinite or out of range.
 pub fn from_double(value: f64, kind: DecimalKind) -> Option<String> {
-    match kind {
-        DecimalKind::Numeric => Some(numeric_coefficient_image(
-            numeric_coefficient_from_double(value).ok()?,
-        )),
-        DecimalKind::BigNumeric => decimal_image_from_double(value, kind),
-    }
-}
-
-/// The width of a packed `BIGNUMERIC` coefficient: the value times 10^38 as a
-/// big-endian two's complement 256-bit integer.
-pub const BIGNUMERIC_COEFFICIENT_BYTES: usize = 32;
-
-const COEFFICIENT_LIMBS: usize = BIGNUMERIC_COEFFICIENT_BYTES / 8;
-const TEN_POW_19: u64 = 10_000_000_000_000_000_000;
-const TEN_POW_10: u64 = 10_000_000_000;
-const NUMERIC_MAX_COEFFICIENT: u128 = 10_u128.pow(38) - 1;
-const NUMERIC_SCALING_FACTOR: u128 = 10_u128.pow(DecimalKind::Numeric.scale() as u32);
-
-type Magnitude = [u64; COEFFICIENT_LIMBS];
-
-fn multiply_by_ten_and_add(magnitude: &mut Magnitude, digit: u8) -> Option<()> {
-    let mut carry = u128::from(digit);
-    for limb in &mut *magnitude {
-        let value = u128::from(*limb) * 10 + carry;
-        *limb = value as u64;
-        carry = value >> 64;
-    }
-    (carry == 0).then_some(())
-}
-
-fn divide_by(magnitude: &mut Magnitude, divisor: u64) -> u64 {
-    let mut remainder = 0_u64;
-    for limb in magnitude.iter_mut().rev() {
-        let value = (u128::from(remainder) << 64) | u128::from(*limb);
-        *limb = (value / u128::from(divisor)) as u64;
-        remainder = (value % u128::from(divisor)) as u64;
-    }
-    remainder
-}
-
-fn add_one(magnitude: &mut Magnitude) {
-    for limb in &mut *magnitude {
-        let (value, carried) = limb.overflowing_add(1);
-        *limb = value;
-        if !carried {
-            return;
-        }
-    }
-}
-
-fn negate(magnitude: &mut Magnitude) {
-    let mut carry = true;
-    for limb in &mut *magnitude {
-        let (value, carried) = (!*limb).overflowing_add(u64::from(carry));
-        *limb = value;
-        carry = carried;
-    }
-}
-
-fn magnitude_of(coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES]) -> (bool, Magnitude) {
-    let mut magnitude = [0_u64; COEFFICIENT_LIMBS];
-    for (index, limb) in magnitude.iter_mut().enumerate() {
-        let start = BIGNUMERIC_COEFFICIENT_BYTES - 8 * (index + 1);
-        let mut bytes = [0_u8; 8];
-        bytes.copy_from_slice(&coefficient[start..start + 8]);
-        *limb = u64::from_be_bytes(bytes);
-    }
-    let negative = coefficient[0] & 0x80 != 0;
-    if negative {
-        negate(&mut magnitude);
-    }
-    (negative, magnitude)
-}
-
-fn coefficient_of(
-    negative: bool,
-    mut magnitude: Magnitude,
-) -> Option<[u8; BIGNUMERIC_COEFFICIENT_BYTES]> {
-    let top = magnitude[COEFFICIENT_LIMBS - 1];
-    let at_the_negative_bound =
-        negative && top == 1 << 63 && magnitude[..COEFFICIENT_LIMBS - 1].iter().all(|&l| l == 0);
-    if top >= 1 << 63 && !at_the_negative_bound {
-        return None;
-    }
-    if negative {
-        negate(&mut magnitude);
-    }
-    let mut bytes = [0_u8; BIGNUMERIC_COEFFICIENT_BYTES];
-    for (index, limb) in magnitude.iter().enumerate() {
-        let start = BIGNUMERIC_COEFFICIENT_BYTES - 8 * (index + 1);
-        bytes[start..start + 8].copy_from_slice(&limb.to_be_bytes());
-    }
-    Some(bytes)
+    let (negative, magnitude) = parse_double(value, kind)?;
+    Some(render(negative, magnitude, kind))
 }
 
 /// The packed coefficient of a `BIGNUMERIC` decimal string: an optional `-`,
@@ -310,80 +291,14 @@ fn coefficient_of(
 /// Leading and trailing zeros are allowed. `None` means the text is malformed
 /// or out of range.
 pub fn image_to_bignumeric_coefficient(image: &str) -> Option<[u8; BIGNUMERIC_COEFFICIENT_BYTES]> {
-    let (negative, digits) = image_digits(image, DecimalKind::BigNumeric.scale())?;
-    let mut magnitude = [0_u64; COEFFICIENT_LIMBS];
-    for digit in digits {
-        multiply_by_ten_and_add(&mut magnitude, decimal_digit(digit)?)?;
-    }
-    coefficient_of(negative, magnitude)
-}
-
-fn image_digits(image: &str, scale: usize) -> Option<(bool, impl Iterator<Item = u8> + '_)> {
-    let (negative, rest) = match image.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, image),
-    };
-    let (int_part, fract_part) = rest.split_once('.').unwrap_or((rest, ""));
-    let fract = fract_part.as_bytes();
-    if (int_part.is_empty() && fract.is_empty()) || fract.len() > scale {
-        return None;
-    }
-    let digits = int_part
-        .as_bytes()
-        .iter()
-        .copied()
-        .chain((0..scale).map(move |index| *fract.get(index).unwrap_or(&b'0')));
-    Some((negative, digits))
-}
-
-fn decimal_digit(byte: u8) -> Option<u8> {
-    byte.is_ascii_digit().then(|| byte - b'0')
-}
-
-fn descaled_magnitude(
-    coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
-    last_divisor: u64,
-) -> (bool, Magnitude) {
-    let (negative, mut magnitude) = magnitude_of(coefficient);
-    divide_by(&mut magnitude, TEN_POW_19);
-    let remainder = divide_by(&mut magnitude, last_divisor);
-    if remainder >= last_divisor / 2 {
-        add_one(&mut magnitude);
-    }
-    (negative, magnitude)
+    let (negative, magnitude) = parse_plain(image, DecimalKind::BigNumeric)?;
+    Some(magnitude.to_coefficient(negative))
 }
 
 /// The image of a packed `BIGNUMERIC` coefficient.
 pub fn bignumeric_coefficient_image(coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES]) -> String {
-    let (negative, mut magnitude) = magnitude_of(coefficient);
-    let mut buffer = [0; BIGNUMERIC_DIGIT_CAPACITY];
-    let mut at = buffer.len();
-    loop {
-        let chunk = divide_by(&mut magnitude, TEN_POW_19);
-        let most_significant = magnitude.iter().all(|&limb| limb == 0);
-        prepend_chunk(&mut buffer, &mut at, chunk, !most_significant);
-        if most_significant {
-            break;
-        }
-    }
-    render(negative, &buffer[at..], DecimalKind::BigNumeric.scale())
-}
-
-const TEN_POW_19_DIGITS: usize = 19;
-const NUMERIC_DIGIT_CAPACITY: usize = u128::MAX.ilog10() as usize + 1;
-const BIGNUMERIC_DIGIT_CAPACITY: usize = 5 * TEN_POW_19_DIGITS;
-
-fn prepend_chunk(buffer: &mut [u8], at: &mut usize, mut chunk: u64, zero_padded: bool) {
-    let floor = if zero_padded {
-        *at - TEN_POW_19_DIGITS
-    } else {
-        0
-    };
-    while chunk != 0 || (zero_padded && *at > floor) {
-        *at -= 1;
-        buffer[*at] = b'0' + (chunk % 10) as u8;
-        chunk /= 10;
-    }
+    let (negative, magnitude) = U256::from_coefficient(coefficient);
+    render(negative, magnitude, DecimalKind::BigNumeric)
 }
 
 /// A packed `BIGNUMERIC` coefficient rounded half away from zero to an
@@ -391,12 +306,10 @@ fn prepend_chunk(buffer: &mut [u8], at: &mut usize, mut chunk: u64, zero_padded:
 pub fn bignumeric_coefficient_to_int64(
     coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
 ) -> Option<i64> {
-    let (negative, magnitude) = descaled_magnitude(coefficient, TEN_POW_19);
-    if magnitude[1..].iter().any(|&limb| limb != 0) {
-        return None;
-    }
-    let absolute = i128::from(magnitude[0]);
-    i64::try_from(if negative { -absolute } else { absolute }).ok()
+    let (negative, mut magnitude) = U256::from_coefficient(coefficient);
+    magnitude.divide(TEN_POW_19);
+    magnitude.divide_rounding(TEN_POW_19);
+    magnitude.to_i128(negative)?.try_into().ok()
 }
 
 /// A packed `BIGNUMERIC` coefficient rescaled to a `NUMERIC` coefficient,
@@ -404,28 +317,17 @@ pub fn bignumeric_coefficient_to_int64(
 pub fn bignumeric_coefficient_to_numeric_coefficient(
     coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
 ) -> Option<i128> {
-    let (negative, magnitude) = descaled_magnitude(coefficient, TEN_POW_10);
-    if magnitude[2..].iter().any(|&limb| limb != 0) {
-        return None;
-    }
-    let absolute = (u128::from(magnitude[1]) << 64) | u128::from(magnitude[0]);
-    signed_numeric_coefficient(negative, absolute)
-}
-
-fn signed_numeric_coefficient(negative: bool, magnitude: u128) -> Option<i128> {
-    if magnitude > NUMERIC_MAX_COEFFICIENT {
-        return None;
-    }
-    let magnitude = magnitude as i128;
-    Some(if negative { -magnitude } else { magnitude })
+    let (negative, mut magnitude) = U256::from_coefficient(coefficient);
+    magnitude.divide(TEN_POW_19);
+    magnitude.divide_rounding(10_u64.pow(10));
+    numeric_coefficient(negative, magnitude)
 }
 
 /// The image of `CAST(x AS NUMERIC)` for the `BIGNUMERIC` decimal string
 /// `image`; `None` when `image` is malformed or the result is out of range.
 pub fn bignumeric_image_to_numeric(image: &str) -> Option<String> {
-    let coefficient =
-        bignumeric_coefficient_to_numeric_coefficient(&image_to_bignumeric_coefficient(image)?)?;
-    Some(numeric_coefficient_image(coefficient))
+    let coefficient = image_to_bignumeric_coefficient(image)?;
+    bignumeric_coefficient_to_numeric_coefficient(&coefficient).map(numeric_coefficient_image)
 }
 
 /// The `NUMERIC` coefficient of a decimal string: an optional `-`, digits,
@@ -433,8 +335,8 @@ pub fn bignumeric_image_to_numeric(image: &str) -> Option<String> {
 ///
 /// `None` means the text is malformed or out of range.
 pub fn image_to_numeric_coefficient(image: &str) -> Option<i128> {
-    let (negative, digits) = image_digits(image, DecimalKind::Numeric.scale())?;
-    signed_numeric_coefficient(negative, u128_from_digits(digits)?)
+    let (negative, magnitude) = parse_plain(image, DecimalKind::Numeric)?;
+    numeric_coefficient(negative, magnitude)
 }
 
 /// The image of a `NUMERIC` coefficient, for any `i128` including those past
@@ -447,94 +349,15 @@ pub fn image_to_numeric_coefficient(image: &str) -> Option<i128> {
 /// ```
 pub fn numeric_coefficient_image(coefficient: i128) -> String {
     let magnitude = coefficient.unsigned_abs();
-    let high = (magnitude / u128::from(TEN_POW_19)) as u64;
-    let low = (magnitude % u128::from(TEN_POW_19)) as u64;
-    let mut buffer = [0; NUMERIC_DIGIT_CAPACITY];
-    let mut at = buffer.len();
-    prepend_chunk(&mut buffer, &mut at, low, high != 0);
-    prepend_chunk(&mut buffer, &mut at, high, false);
-    render(coefficient < 0, &buffer[at..], DecimalKind::Numeric.scale())
+    let magnitude = U256([magnitude as u64, (magnitude >> 64) as u64, 0, 0]);
+    render(coefficient < 0, magnitude, DecimalKind::Numeric)
 }
 
 /// The coefficient of `CAST(text AS NUMERIC)`, accepting and rounding as
 /// [`from_string`] does.
 pub fn numeric_coefficient_from_string(text: &str) -> Option<i128> {
-    let parts = split_e_notation_parts(text)?;
-    let exp = parse_exponent(parts.exp_part, DecimalKind::Numeric.scale() as i64)?;
-    let magnitude = parse_numeric_coefficient(parts.int_part, parts.fract_part, exp)?;
-    signed_numeric_coefficient(parts.negative, magnitude)
-}
-
-fn parse_numeric_coefficient(int_part: &[u8], fract_part: &[u8], exp: i64) -> Option<u128> {
-    let mut output = 0_u128;
-    let mut round_up = false;
-    let int_rest: &[u8];
-    let fract_rest: &[u8];
-    if exp >= 0 {
-        let promoted_count = if exp < fract_part.len() as i64 {
-            round_up = fract_part[exp as usize] >= b'5';
-            exp as usize
-        } else {
-            fract_part.len()
-        };
-        let promoted_fract = &fract_part[..promoted_count];
-        fract_rest = &fract_part[promoted_count..];
-        if int_part.is_empty() && promoted_fract.is_empty() {
-            return None;
-        }
-        output = u128_from_digits(int_part.iter().chain(promoted_fract).copied())?;
-        int_rest = &[];
-        if round_up {
-            output = output.checked_add(1)?;
-        }
-        if output != 0 {
-            output = scale_numeric_coefficient(exp - promoted_count as i64, output)?;
-        }
-    } else {
-        if int_part.is_empty() && fract_part.is_empty() {
-            return None;
-        }
-        if exp >= -(int_part.len() as i64) {
-            let int_digits = (int_part.len() as i64 + exp) as usize;
-            round_up = int_part[int_digits] >= b'5';
-            output = u128_from_digits(int_part[..int_digits].iter().copied())?;
-            if round_up {
-                output = output.checked_add(1)?;
-            }
-            int_rest = &int_part[int_digits..];
-        } else {
-            int_rest = int_part;
-        }
-        fract_rest = fract_part;
-    }
-    if int_rest
-        .iter()
-        .chain(fract_rest)
-        .any(|digit| !digit.is_ascii_digit())
-    {
-        return None;
-    }
-    Some(output)
-}
-
-fn scale_numeric_coefficient(extra_exp: i64, mut output: u128) -> Option<u128> {
-    let mut scale = u64::try_from(extra_exp).ok()?;
-    while scale >= 19 {
-        output = output.checked_mul(10_u128.pow(19))?;
-        scale -= 19;
-    }
-    if scale != 0 {
-        output = output.checked_mul(10_u128.pow(scale as u32))?;
-    }
-    Some(output)
-}
-
-fn u128_from_digits(digits: impl IntoIterator<Item = u8>) -> Option<u128> {
-    digits.into_iter().try_fold(0_u128, |value, digit| {
-        value
-            .checked_mul(10)?
-            .checked_add(u128::from(decimal_digit(digit)?))
-    })
+    let (negative, magnitude) = parse(text, DecimalKind::Numeric, ExcessDigits::Round)?;
+    numeric_coefficient(negative, magnitude)
 }
 
 /// The coefficient of `CAST(value AS NUMERIC)`: the double's exact binary
@@ -547,30 +370,9 @@ pub fn numeric_coefficient_from_double(value: f64) -> Result<i128, NumericFromDo
     if !value.is_finite() {
         return Err(NumericFromDoubleError::NonFinite);
     }
-    if value == 0.0 {
-        return Ok(0);
-    }
-    let (negative, mantissa, exponent) = decompose(value);
-    let output_bits = DecimalKind::Numeric.packed_bits();
-    if exponent <= -output_bits {
-        return Ok(0);
-    }
-    if exponent >= output_bits - 1 {
-        return Err(NumericFromDoubleError::OutOfRange);
-    }
-    let mut magnitude = u128::from(mantissa) * NUMERIC_SCALING_FACTOR;
-    if exponent < 0 {
-        magnitude >>= -1 - exponent;
-        magnitude += 1;
-        magnitude >>= 1;
-    } else if exponent > 0 {
-        let most_significant_bit = magnitude.ilog2() as i32;
-        if most_significant_bit >= output_bits - 1 - exponent {
-            return Err(NumericFromDoubleError::OutOfRange);
-        }
-        magnitude <<= exponent;
-    }
-    signed_numeric_coefficient(negative, magnitude).ok_or(NumericFromDoubleError::OutOfRange)
+    parse_double(value, DecimalKind::Numeric)
+        .and_then(|(negative, magnitude)| numeric_coefficient(negative, magnitude))
+        .ok_or(NumericFromDoubleError::OutOfRange)
 }
 
 /// The `FLOAT64` nearest to a `NUMERIC` coefficient's value.
@@ -578,44 +380,21 @@ pub fn numeric_coefficient_to_double(coefficient: i128) -> f64 {
     if coefficient == 0 {
         return 0.0;
     }
-    let mut magnitude = coefficient.unsigned_abs();
-    let mut binary_scaling_factor = 1.0_f64;
-    if magnitude < (1_u128 << 96) {
-        if magnitude >= (1_u128 << 64) {
-            magnitude <<= 32;
-            binary_scaling_factor = (1_u128 << 32) as f64;
-        } else if magnitude >= (1_u128 << 32) {
-            magnitude <<= 64;
-            binary_scaling_factor = (1_u128 << 64) as f64;
-        } else {
-            magnitude <<= 96;
-            binary_scaling_factor = (1_u128 << 96) as f64;
-        }
-    }
-    let quotient = magnitude / NUMERIC_SCALING_FACTOR;
-    let remainder = magnitude % NUMERIC_SCALING_FACTOR;
-    let quotient = quotient | u128::from(remainder != 0);
-    let result = quotient as f64 / binary_scaling_factor;
-    if coefficient >= 0 { result } else { -result }
-}
-
-/// The `FLOAT64` nearest to the value of `image`, a decimal string of `kind`;
-/// `None` when it cannot be read.
-pub(crate) fn image_to_double(image: &str, kind: DecimalKind) -> Option<f64> {
-    match kind {
-        DecimalKind::Numeric => Some(numeric_coefficient_to_double(image_to_numeric_coefficient(
-            image,
-        )?)),
-        DecimalKind::BigNumeric => image.parse().ok(),
-    }
+    let magnitude = coefficient.unsigned_abs();
+    let shift = magnitude.leading_zeros();
+    let shifted = magnitude << shift;
+    // The quotient has more bits than a double, so its lowest bit only decides ties.
+    let inexact = !shifted.is_multiple_of(NUMERIC_SCALING_FACTOR);
+    let quotient = (shifted / NUMERIC_SCALING_FACTOR) | u128::from(inexact);
+    let result = quotient as f64 / (1_u128 << shift) as f64;
+    if coefficient < 0 { -result } else { result }
 }
 
 /// A `NUMERIC` coefficient rounded half away from zero to an integer; `None`
 /// when that is outside `INT64`.
 pub fn numeric_coefficient_to_int64(coefficient: i128) -> Option<i64> {
-    let magnitude = coefficient.unsigned_abs();
-    let rounded = magnitude.checked_add(NUMERIC_SCALING_FACTOR / 2)? / NUMERIC_SCALING_FACTOR;
-    let rounded = i128::try_from(rounded).ok()?;
+    let half = NUMERIC_SCALING_FACTOR / 2;
+    let rounded = ((coefficient.unsigned_abs() + half) / NUMERIC_SCALING_FACTOR) as i128;
     i64::try_from(if coefficient < 0 { -rounded } else { rounded }).ok()
 }
 
@@ -644,187 +423,43 @@ pub fn increment_digits(digits: &mut Vec<u8>) {
     digits.insert(0, b'1');
 }
 
-struct ENotationParts<'a> {
-    negative: bool,
-    int_part: &'a [u8],
-    fract_part: &'a [u8],
-    exp_part: Option<&'a [u8]>,
-}
-
-fn split_e_notation_parts(text: &str) -> Option<ENotationParts<'_>> {
-    let trimmed = super::trim_ascii_space(text).as_bytes();
-    if trimmed.is_empty() {
-        return None;
+fn render(negative: bool, mut magnitude: U256, kind: DecimalKind) -> String {
+    let mut buffer = [b'0'; 5 * 19];
+    let mut start = buffer.len();
+    while magnitude != U256::ZERO {
+        let mut chunk = magnitude.divide(TEN_POW_19);
+        for digit in buffer[start - 19..start].iter_mut().rev() {
+            *digit += (chunk % 10) as u8;
+            chunk /= 10;
+        }
+        start -= 19;
     }
-    let (negative, unsigned) = super::split_sign(trimmed);
-    let (mantissa, exp_part) = match unsigned.iter().rposition(|&c| c == b'e' || c == b'E') {
-        Some(e) => (&unsigned[..e], Some(&unsigned[e + 1..])),
-        None => (unsigned, None),
-    };
-    let (int_part, fract_part) = match mantissa.iter().position(|&c| c == b'.') {
-        Some(point) => (&mantissa[..point], &mantissa[point + 1..]),
-        None => (mantissa, &[][..]),
-    };
-    Some(ENotationParts {
-        negative,
-        int_part,
-        fract_part,
-        exp_part,
-    })
-}
-
-fn parse_exponent(exp_part: Option<&[u8]>, extra_scale: i64) -> Option<i64> {
-    let Some(exp_part) = exp_part else {
-        return Some(extra_scale);
-    };
-    let (_, digits) = super::split_sign(exp_part);
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let text = std::str::from_utf8(exp_part).ok()?;
-    match text.parse::<i64>() {
-        Ok(written) => written.checked_add(extra_scale),
-        Err(_) => match exp_part[0] {
-            b'-' => Some(i64::MIN),
-            b'+' => None,
-            _ => Some(i64::MAX),
-        },
-    }
-}
-
-fn parse_number_internal(
-    int_part: &[u8],
-    fract_part: &[u8],
-    exp: i64,
-    negative: bool,
-    kind: DecimalKind,
-    trim_mode: DigitTrimMode,
-) -> Option<Vec<u8>> {
-    let max = kind.max_magnitude(negative);
-    let limit = max.len();
-    let mut int_rest = int_part;
-    let mut fract_rest = fract_part;
-    let mut magnitude: Vec<u8> = Vec::new();
-    let mut round_up = false;
-    if exp >= 0 {
-        let promoted_len = match usize::try_from(exp) {
-            Ok(e) => e.min(fract_part.len()),
-            Err(_) => fract_part.len(),
-        };
-        if trim_mode == DigitTrimMode::RoundHalfAwayFromZero && promoted_len < fract_part.len() {
-            round_up = fract_part[promoted_len] >= b'5';
-        }
-        let promoted = &fract_part[..promoted_len];
-        fract_rest = &fract_part[promoted_len..];
-        if int_part.is_empty() && promoted.is_empty() {
-            return None;
-        }
-        if !int_part.iter().all(u8::is_ascii_digit) || !promoted.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        magnitude.extend_from_slice(int_part);
-        magnitude.extend_from_slice(promoted);
-        int_rest = &[];
-        strip_leading_zeros(&mut magnitude);
-        if round_up {
-            increment_digits(&mut magnitude);
-        }
-        if !magnitude.is_empty() {
-            let promoted_len = i64::try_from(promoted_len).ok()?;
-            let extra = usize::try_from(exp.checked_sub(promoted_len)?).ok()?;
-            if extra > limit {
-                return None;
-            }
-            if magnitude.len() + extra > limit {
-                return None;
-            }
-            magnitude.resize(magnitude.len() + extra, b'0');
-        }
-    } else {
-        if int_part.is_empty() && fract_part.is_empty() {
-            return None;
-        }
-        if exp >= -(int_part.len() as i64) {
-            let int_digits = (int_part.len() as i64 + exp) as usize;
-            if trim_mode == DigitTrimMode::RoundHalfAwayFromZero {
-                round_up = int_part[int_digits] >= b'5';
-            }
-            if int_digits != 0 {
-                let kept = &int_part[..int_digits];
-                if !kept.iter().all(u8::is_ascii_digit) {
-                    return None;
-                }
-                magnitude.extend_from_slice(kept);
-                strip_leading_zeros(&mut magnitude);
-            }
-            if round_up {
-                increment_digits(&mut magnitude);
-            }
-            int_rest = &int_part[int_digits..];
-        }
-    }
-    let discarded_are_valid = match trim_mode {
-        DigitTrimMode::Error => {
-            int_rest.iter().all(|&c| c == b'0') && fract_rest.iter().all(|&c| c == b'0')
-        }
-        DigitTrimMode::RoundHalfAwayFromZero => {
-            int_rest.iter().all(u8::is_ascii_digit) && fract_rest.iter().all(u8::is_ascii_digit)
-        }
-    };
-    if !discarded_are_valid {
-        return None;
-    }
-    if exceeds(&magnitude, max) {
-        return None;
-    }
-    Some(magnitude)
-}
-
-fn strip_leading_zeros(digits: &mut Vec<u8>) {
-    let first = digits
-        .iter()
-        .position(|&c| c != b'0')
-        .unwrap_or(digits.len());
-    digits.drain(..first);
-}
-
-fn render(negative: bool, digits: &[u8], scale: usize) -> String {
-    if digits.is_empty() {
-        return "0".to_string();
-    }
-    let length = digits.len();
-    let trailing_zeros = length - 1 - digits.iter().rposition(|&c| c != b'0').unwrap_or(0);
-    let truncate = trailing_zeros.min(scale);
-    let kept = &digits[..length - truncate];
-    let fractional = scale - truncate;
-    let mut out = String::with_capacity(length + 3);
-    if negative {
+    let digits = std::str::from_utf8(&buffer).expect("digits are ASCII");
+    let (int, fract) = digits.split_at(digits.len() - kind.scale());
+    let int = int[start.min(int.len() - 1)..].trim_start_matches('0');
+    let fract = fract.trim_end_matches('0');
+    let mut out = String::with_capacity(int.len() + fract.len() + 3);
+    if negative && start < digits.len() {
         out.push('-');
     }
-    if length < scale + 1 {
-        out.push_str("0.");
-        for _ in 0..scale - length {
-            out.push('0');
-        }
-        out.push_str(std::str::from_utf8(kept).expect("digits are ASCII"));
-    } else {
-        let split = kept.len() - fractional;
-        out.push_str(std::str::from_utf8(&kept[..split]).expect("digits are ASCII"));
-        if fractional != 0 {
-            out.push('.');
-            out.push_str(std::str::from_utf8(&kept[split..]).expect("digits are ASCII"));
-        }
+    out.push_str(if int.is_empty() { "0" } else { int });
+    if !fract.is_empty() {
+        out.push('.');
+        out.push_str(fract);
     }
     out
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::random_numbers;
+    use super::*;
+
     #[test]
     fn decimal_integer_comparison_preserves_fractional_and_large_integer_digits() {
         use std::cmp::Ordering::{Equal, Greater, Less};
 
-        for (image, bound, expected) in [
+        for (text, integer, expected) in [
             ("0", 0, Equal),
             ("1", 1, Equal),
             ("-1", -1, Equal),
@@ -848,52 +483,11 @@ mod tests {
             ("-578960446186580977117854925043439539266", i64::MIN, Less),
         ] {
             assert_eq!(
-                super::compare_image_to_integer(image, bound),
+                compare_to_integer(text, integer),
                 expected,
-                "{image} compared with {bound}"
+                "{text} compared with {integer}"
             );
         }
-    }
-
-    use super::{
-        DecimalKind, DigitTrimMode, NumericFromDoubleError, decimal_image_from_double, decompose,
-        double, exceeds, from_double, from_string, from_string_strict, from_string_with_mode,
-        image_to_numeric_coefficient, increment_digits, numeric_coefficient_from_double,
-        numeric_coefficient_from_string, numeric_coefficient_image, numeric_coefficient_to_double,
-        render, strip_leading_zeros,
-    };
-
-    fn numeric(s: &str) -> Option<String> {
-        from_string_strict(s, DecimalKind::Numeric)
-    }
-
-    fn bignumeric(s: &str) -> Option<String> {
-        from_string_strict(s, DecimalKind::BigNumeric)
-    }
-
-    fn repeat(digit: char, count: usize) -> String {
-        std::iter::repeat_n(digit, count).collect()
-    }
-
-    fn random_magnitudes(seed: u64, modulus: u64, count: usize) -> Vec<String> {
-        let mut state = seed;
-        let mut next = || {
-            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            z ^ (z >> 31)
-        };
-        let mut magnitudes = Vec::with_capacity(count);
-        for _ in 0..count {
-            let length = (next() % modulus) as usize + 1;
-            let mut digits = String::with_capacity(length);
-            for _ in 0..length {
-                digits.push(char::from(b'0' + (next() % 10) as u8));
-            }
-            magnitudes.push(digits);
-        }
-        magnitudes
     }
 
     #[test]
@@ -929,118 +523,6 @@ mod tests {
     }
 
     #[test]
-    fn numeric_coefficient_string_route_matches_the_image_route() {
-        #[rustfmt::skip]
-        let seeds = [
-            "0", "-0", "+1", ".5", "5.", "1e2", "1E+2", "1e-2",
-            "1.000000004", "1.0000000004", "1.0000000005", "1.0000000006",
-            "9.9999999994", "9.9999999995", "9.9999999996",
-            "99999999999999999999999999999.999999999",
-            "-99999999999999999999999999999.999999999",
-            "99999999999999999999999999999.9999999994",
-            "99999999999999999999999999999.9999999995",
-            "100000000000000000000000000000",
-            "1e999999999999999999999999999999999999999",
-            "1e-999999999999999999999999999999999999999",
-            "", ".", "e5", "1e", "1.2.3", "1\0", "１",
-        ];
-        let mut inputs: Vec<String> = seeds.into_iter().map(str::to_owned).collect();
-        for space in [" ", "\t", "\n", "\u{b}", "\u{c}", "\r"] {
-            inputs.push(format!("{space}-12.5000000005{space}"));
-        }
-        let mut state = 0x8ebc_6af0_9c88_c6e3_u64;
-        let mut next = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        for _ in 0..1_024 {
-            let integer = ((u128::from(next()) << 64) | u128::from(next())) % 10_u128.pow(29);
-            let fraction = next() % 10_000_000_000;
-            let sign = if next() & 1 == 0 { "" } else { "-" };
-            let exponent = if next() & 1 == 0 { "e0" } else { "E+0" };
-            inputs.push(format!("{sign}{integer}.{fraction:010}{exponent}"));
-        }
-
-        for input in inputs {
-            let coefficient = numeric_coefficient_from_string(&input);
-            let image_oracle = from_string_with_mode(
-                &input,
-                DecimalKind::Numeric,
-                DigitTrimMode::RoundHalfAwayFromZero,
-            );
-            assert_eq!(
-                coefficient,
-                image_oracle
-                    .as_deref()
-                    .and_then(image_to_numeric_coefficient),
-                "the fixed-u128 and decimal-image parsers disagree for {input:?}"
-            );
-            assert_eq!(
-                from_string(&input, DecimalKind::Numeric)
-                    .as_deref()
-                    .and_then(image_to_numeric_coefficient),
-                coefficient,
-                "the NUMERIC image wrapper changed the coefficient for {input:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn numeric_coefficient_double_route_matches_the_image_route() {
-        let tie = 0.0009765625_f64;
-        let ceiling = 1e29_f64;
-        #[rustfmt::skip]
-        let mut inputs = vec![
-            0.0, -0.0, f64::from_bits(1), -f64::from_bits(1),
-            f64::MIN_POSITIVE, -f64::MIN_POSITIVE,
-            tie, f64::from_bits(tie.to_bits() - 1), f64::from_bits(tie.to_bits() + 1), -tie,
-            5e-10, -5e-10,
-            f64::from_bits(ceiling.to_bits() - 1), ceiling, f64::from_bits(ceiling.to_bits() + 1),
-            -ceiling,
-            1.2e29, -1.2e29, 1e30, -1e30, f64::MAX, f64::MIN,
-            f64::INFINITY, f64::NEG_INFINITY, f64::NAN,
-            f64::from_bits(0x3e11_2e0b_e826_d695),
-            f64::from_bits(0x45d3_2cc5_5fc8_a42c),
-            f64::from_bits(0xc5d3_2cc5_5fc8_a42c),
-        ];
-        let mut state = 0xe703_7ed1_a0b4_28db_u64;
-        for _ in 0..4_096 {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            inputs.push(f64::from_bits(state));
-        }
-
-        for input in inputs {
-            let coefficient = numeric_coefficient_from_double(input);
-            let image_oracle = decimal_image_from_double(input, DecimalKind::Numeric);
-            assert_eq!(
-                coefficient.ok(),
-                image_oracle
-                    .as_deref()
-                    .and_then(image_to_numeric_coefficient),
-                "the fixed-width and decimal-image routes disagree for bits {:016x}",
-                input.to_bits()
-            );
-            assert_eq!(
-                from_double(input, DecimalKind::Numeric)
-                    .as_deref()
-                    .and_then(image_to_numeric_coefficient),
-                coefficient.ok(),
-                "the NUMERIC image wrapper changed the coefficient for bits {:016x}",
-                input.to_bits()
-            );
-            if !input.is_finite() {
-                assert_eq!(coefficient, Err(NumericFromDoubleError::NonFinite));
-            } else if image_oracle.is_none() {
-                assert_eq!(coefficient, Err(NumericFromDoubleError::OutOfRange));
-            }
-        }
-    }
-
-    #[test]
     fn strict_numeric_parsing_pins_the_accepted_spellings() {
         #[rustfmt::skip]
         let cases = [
@@ -1070,7 +552,11 @@ mod tests {
             ("-100000000000000000000000000000000000000e-9", None),
         ];
         for (input, want) in cases {
-            assert_eq!(numeric(input).as_deref(), want, "NUMERIC '{input}'");
+            assert_eq!(
+                from_string_strict(input, DecimalKind::Numeric).as_deref(),
+                want,
+                "NUMERIC '{input}'"
+            );
         }
     }
 
@@ -1094,7 +580,11 @@ mod tests {
             ("1e-39", None),
             ("5e-39", None),
         ] {
-            assert_eq!(bignumeric(input).as_deref(), want, "BIGNUMERIC '{input}'");
+            assert_eq!(
+                from_string_strict(input, DecimalKind::BigNumeric).as_deref(),
+                want,
+                "BIGNUMERIC '{input}'"
+            );
         }
     }
 
@@ -1117,12 +607,34 @@ mod tests {
             ("1e+99999999999999999999", None), ("  ", None), ("+", None), ("-", None),
             ("1.2.3", None), ("1_000", None), ("e5", None), ("1 2", None), ("1. 5", None),
             ("0x1F", None), ("0xE5", None), ("NaN", None), ("inf", None), ("-Infinity", None),
-            ("--1", None), ("+-1", None), ("1-", None),
+            ("--1", None), ("+-1", None), ("1-", None), ("", None), (".", None), ("1e", None),
+            ("1\0", None), ("１", None),
+            ("0", Some("0")), ("-0", Some("0")), ("+1", Some("1")), ("1e2", Some("100")),
+            ("1E+2", Some("100")), ("1e-2", Some("0.01")),
+            ("1.000000004", Some("1.000000004")), ("1.0000000004", Some("1")),
+            ("1.0000000005", Some("1.000000001")), ("1.0000000006", Some("1.000000001")),
+            ("9.9999999994", Some("9.999999999")), ("9.9999999996", Some("10")),
+            ("99999999999999999999999999999.999999999",
+                Some("99999999999999999999999999999.999999999")),
+            ("-99999999999999999999999999999.999999999",
+                Some("-99999999999999999999999999999.999999999")),
+            ("100000000000000000000000000000", None),
+            ("1e999999999999999999999999999999999999999", None),
+            ("1e-999999999999999999999999999999999999999", Some("0")),
+            (" -12.5000000005 ", Some("-12.500000001")), ("\t-12.5000000005\t", Some("-12.500000001")),
+            ("\n-12.5000000005\n", Some("-12.500000001")), ("\r-12.5000000005\r", Some("-12.500000001")),
+            ("\x0b-12.5000000005\x0b", Some("-12.500000001")),
+            ("\x0c-12.5000000005\x0c", Some("-12.500000001")),
         ];
         for (input, want) in cases {
             assert_eq!(
                 from_string(input, DecimalKind::Numeric).as_deref(),
                 want,
+                "NUMERIC '{input}'"
+            );
+            assert_eq!(
+                numeric_coefficient_from_string(input),
+                want.and_then(image_to_numeric_coefficient),
                 "NUMERIC '{input}'"
             );
         }
@@ -1135,6 +647,26 @@ mod tests {
                 want,
                 "BIGNUMERIC '{input}'"
             );
+        }
+    }
+
+    #[test]
+    fn a_numeric_text_rounds_as_its_coefficient_does() {
+        let mut random = random_numbers(0x8ebc_6af0_9c88_c6e3);
+        let mut next = || random.next().unwrap();
+        for _ in 0..1_024 {
+            let integer = i128::from(next()) * i128::from(next() >> 1) % 10_i128.pow(29);
+            let fraction = i128::from(next() % 10_000_000_000);
+            let coefficient = integer * 1_000_000_000 + (fraction + 5) / 10;
+            let exponent = if next() & 1 == 0 { "e0" } else { "E+0" };
+            for (sign, coefficient) in [("", coefficient), ("-", -coefficient)] {
+                let text = format!("{sign}{integer}.{fraction:010}{exponent}");
+                assert_eq!(
+                    numeric_coefficient_from_string(&text),
+                    (coefficient.abs() <= NUMERIC_MAX_COEFFICIENT).then_some(coefficient),
+                    "{text}"
+                );
+            }
         }
     }
 
@@ -1160,7 +692,7 @@ mod tests {
         ];
         for (input, want) in cases {
             assert_eq!(
-                super::bignumeric_image_to_numeric(input).as_deref(),
+                bignumeric_image_to_numeric(input).as_deref(),
                 want,
                 "{input}"
             );
@@ -1188,151 +720,72 @@ mod tests {
         ];
         for (input, want) in cases {
             assert_eq!(
-                super::image_to_int64(input, DecimalKind::BigNumeric),
+                image_to_int64(input, DecimalKind::BigNumeric),
                 want,
                 "{input}"
             );
         }
     }
 
-    fn textual_bignumeric_image_to_numeric(image: &str) -> Option<String> {
-        let (negative, rest) = match image.strip_prefix('-') {
-            Some(rest) => (true, rest),
-            None => (false, image),
-        };
-        let (int_part, fract_part) = rest.split_once('.').unwrap_or((rest, ""));
-        let fract = fract_part.as_bytes();
-        let scale = DecimalKind::Numeric.scale();
-        let mut digits: Vec<u8> = Vec::with_capacity(int_part.len() + scale);
-        digits.extend_from_slice(int_part.as_bytes());
-        for i in 0..scale {
-            digits.push(*fract.get(i).unwrap_or(&b'0'));
-        }
-        if fract.get(scale).is_some_and(|&d| d >= b'5') {
-            increment_digits(&mut digits);
-        }
-        strip_leading_zeros(&mut digits);
-        if exceeds(&digits, DecimalKind::Numeric.max_magnitude(negative)) {
-            return None;
-        }
-        Some(render(negative, &digits, scale))
-    }
-
-    fn textual_image_to_int64(image: &str) -> Option<i64> {
-        let (negative, rest) = match image.strip_prefix('-') {
-            Some(rest) => (true, rest),
-            None => (false, image),
-        };
-        let (int_part, fract_part) = rest.split_once('.').unwrap_or((rest, ""));
-        let mut digits: Vec<u8> = int_part.as_bytes().to_vec();
-        strip_leading_zeros(&mut digits);
-        if fract_part.as_bytes().first().is_some_and(|&d| d >= b'5') {
-            increment_digits(&mut digits);
-        }
-        let mut result: i64 = 0;
-        for &digit in &digits {
-            result = result.checked_mul(10)?;
-            let digit = i64::from(digit - b'0');
-            result = if negative {
-                result.checked_sub(digit)?
-            } else {
-                result.checked_add(digit)?
-            };
-        }
-        Some(result)
-    }
-
-    fn image_of(kind: DecimalKind, negative: bool, magnitude: &str) -> String {
-        let mut digits: Vec<u8> = magnitude.as_bytes().to_vec();
-        strip_leading_zeros(&mut digits);
-        render(negative, &digits, kind.scale())
-    }
-
     #[test]
-    fn the_coefficient_route_agrees_with_the_textual_route() {
-        let mut magnitudes = vec![
+    fn converting_a_coefficient_rounds_as_reading_its_text_does() {
+        let zeros = |digits: &str, count| format!("{digits}{}", "0".repeat(count));
+        let nines = "9".repeat(38);
+        let mut coefficients = vec![
             "0".to_string(),
             "1".to_string(),
-            format!("4{}", repeat('9', 37)),
-            format!("5{}", repeat('0', 37)),
-            format!("5{}1", repeat('0', 36)),
-            repeat('9', 38),
-            format!("1{}", repeat('0', 38)),
-            format!("4{}", repeat('9', 28)),
-            format!("5{}", repeat('0', 28)),
-            format!("5{}1", repeat('0', 27)),
-            format!("9223372036854775807{}", repeat('0', 38)),
-            format!("92233720368547758075{}", repeat('0', 37)),
-            format!("9223372036854775808{}", repeat('0', 38)),
-            format!("{}{}", repeat('9', 38), repeat('0', 29)),
-            format!("{}{}5{}", repeat('9', 38), repeat('0', 29), repeat('0', 28)),
+            format!("4{}", "9".repeat(37)),
+            zeros("5", 37),
+            format!("{}1", zeros("5", 36)),
+            nines.clone(),
+            zeros("1", 38),
+            format!("4{}", "9".repeat(28)),
+            zeros("5", 28),
+            format!("{}1", zeros("5", 27)),
+            zeros("9223372036854775807", 38),
+            zeros("92233720368547758074", 37),
+            zeros("92233720368547758075", 37),
+            zeros("9223372036854775808", 38),
+            zeros(&nines, 29),
+            format!("{}{}", zeros(&nines, 29), zeros("5", 28)),
             "57896044618658097711785492504343953926634992332820282019728792003956564819967"
                 .to_string(),
             "57896044618658097711785492504343953926634992332820282019728792003956564819968"
                 .to_string(),
             "57896044618658097711785492504343953926634992332820282019728792003956564819969"
                 .to_string(),
-            repeat('9', 77),
+            "9".repeat(77),
         ];
-        magnitudes.extend(random_magnitudes(0x51ed_2701_c0de_f00d, 76, 512));
-
-        for magnitude in &magnitudes {
-            for negative in [false, true] {
-                let image = image_of(DecimalKind::BigNumeric, negative, magnitude);
+        let mut random = random_numbers(0x51ed_2701_c0de_f00d);
+        coefficients.extend((0..1_024).map(|_| {
+            let digits: String = random.by_ref().take(4).map(|n| n.to_string()).collect();
+            let length = random.next().unwrap() as usize % 76 + 1;
+            digits[..length.min(digits.len())].to_string()
+        }));
+        for coefficient in coefficients {
+            for sign in ["", "-"] {
+                let text =
+                    from_string(&format!("{sign}{coefficient}e-38"), DecimalKind::BigNumeric);
+                let Some(text) = text else { continue };
                 assert_eq!(
-                    super::image_to_int64(&image, DecimalKind::BigNumeric),
-                    textual_image_to_int64(&image),
-                    "dividing the scale-38 coefficient by 10^38 must round `{image}` the way \
-                     cutting the image at the point and reading the first discarded digit does"
+                    bignumeric_image_to_numeric(&text),
+                    from_string(&text, DecimalKind::Numeric),
+                    "{text}"
                 );
+                let integer = numeric_coefficient_from_string(&format!("{text}e-9"))
+                    .and_then(|integer| i64::try_from(integer).ok());
                 assert_eq!(
-                    super::bignumeric_image_to_numeric(&image),
-                    textual_bignumeric_image_to_numeric(&image),
-                    "dividing the scale-38 coefficient by 10^29 must round `{image}` the way \
-                     keeping nine fractional digits and reading the tenth does"
+                    image_to_int64(&text, DecimalKind::BigNumeric),
+                    integer,
+                    "{text}"
                 );
-            }
-        }
-    }
-
-    #[test]
-    fn the_numeric_route_agrees_with_the_bignumeric_route() {
-        let mut magnitudes = vec![
-            "0".to_string(),
-            "1".to_string(),
-            format!("4{}", repeat('9', 8)),
-            format!("5{}", repeat('0', 8)),
-            format!("5{}1", repeat('0', 7)),
-            repeat('9', 9),
-            format!("1{}", repeat('0', 9)),
-            format!("9223372036854775807{}", repeat('0', 9)),
-            format!("92233720368547758074{}", repeat('0', 8)),
-            format!("92233720368547758075{}", repeat('0', 8)),
-            format!("9223372036854775808{}", repeat('0', 9)),
-            repeat('9', 38),
-            format!("1{}", repeat('0', 38)),
-            format!("{}9", repeat('9', 38)),
-        ];
-        magnitudes.extend(random_magnitudes(0x9e_1d_c0_ff_ee_ba_5e_11, 39, 512));
-
-        for magnitude in &magnitudes {
-            for negative in [false, true] {
-                let image = image_of(DecimalKind::Numeric, negative, magnitude);
-                let numeric_route = super::image_to_int64(&image, DecimalKind::Numeric);
-                assert_eq!(
-                    numeric_route,
-                    super::image_to_int64(&image, DecimalKind::BigNumeric),
-                    "`CAST(NUMERIC '{image}' AS INT64)` is the constant fold and the executor's \
-                     `numeric::to_int64` column read agreeing; a coefficient past 10^38 - 1 is out \
-                     of `i64` range either way, so both reject"
-                );
-                assert_eq!(
-                    numeric_route,
-                    textual_image_to_int64(&image),
-                    "dividing the scale-9 coefficient by 10^9 half away from zero must round \
-                     `{image}` the way cutting at the point and reading the first discarded digit \
-                     does"
-                );
+                if image_to_numeric_coefficient(&text).is_some() {
+                    assert_eq!(
+                        image_to_int64(&text, DecimalKind::Numeric),
+                        integer,
+                        "{text}"
+                    );
+                }
             }
         }
     }
@@ -1340,13 +793,13 @@ mod tests {
     #[test]
     fn an_image_outside_the_numeric_domain_has_no_coefficient() {
         assert_eq!(
-            super::image_to_numeric_coefficient("99999999999999999999999999999.999999999"),
-            Some(super::NUMERIC_MAX_COEFFICIENT as i128),
+            image_to_numeric_coefficient("99999999999999999999999999999.999999999"),
+            Some(NUMERIC_MAX_COEFFICIENT),
             "NUMERIC's range is symmetric, so its two extrema are the packed +-(10^38 - 1)"
         );
         assert_eq!(
-            super::image_to_numeric_coefficient("-99999999999999999999999999999.999999999"),
-            Some(-(super::NUMERIC_MAX_COEFFICIENT as i128))
+            image_to_numeric_coefficient("-99999999999999999999999999999.999999999"),
+            Some(-(NUMERIC_MAX_COEFFICIENT))
         );
         #[rustfmt::skip]
         let images = [
@@ -1356,7 +809,7 @@ mod tests {
         ];
         for image in images {
             assert_eq!(
-                super::image_to_numeric_coefficient(image),
+                image_to_numeric_coefficient(image),
                 None,
                 "`render` never produces `{image}` for a NUMERIC, so it is unreachable rather \
                  than accepted"
@@ -1375,17 +828,17 @@ mod tests {
         ];
         for image in images {
             assert_eq!(
-                super::image_to_bignumeric_coefficient(image),
+                image_to_bignumeric_coefficient(image),
                 None,
                 "`render` never produces `{image}`, so it is unreachable rather than accepted"
             );
         }
         assert_eq!(
-            super::image_to_bignumeric_coefficient(
+            image_to_bignumeric_coefficient(
                 "-578960446186580977117854925043439539266.34992332820282019728792003956564819968"
             ),
             Some({
-                let mut bytes = [0_u8; super::BIGNUMERIC_COEFFICIENT_BYTES];
+                let mut bytes = [0_u8; BIGNUMERIC_COEFFICIENT_BYTES];
                 bytes[0] = 0x80;
                 bytes
             }),
@@ -1407,10 +860,9 @@ mod tests {
             "-578960446186580977117854925043439539266.34992332820282019728792003956564819968",
         ];
         for image in images {
-            let coefficient =
-                super::image_to_bignumeric_coefficient(image).expect("a renderable image");
+            let coefficient = image_to_bignumeric_coefficient(image).expect("a renderable image");
             assert_eq!(
-                super::bignumeric_coefficient_image(&coefficient),
+                bignumeric_coefficient_image(&coefficient),
                 image,
                 "the packed coefficient is what the engine stores, so reading it back must \
                  reproduce the image it was built from"
@@ -1462,56 +914,79 @@ mod tests {
     }
 
     #[test]
+    fn a_double_rounds_as_its_exact_decimal_expansion_does() {
+        let tie = 0.0009765625_f64;
+        let ceiling = 1e29_f64;
+        #[rustfmt::skip]
+        let mut inputs = vec![
+            0.0, -0.0, f64::from_bits(1), -f64::from_bits(1),
+            f64::MIN_POSITIVE, -f64::MIN_POSITIVE,
+            tie, f64::from_bits(tie.to_bits() - 1), f64::from_bits(tie.to_bits() + 1), -tie,
+            5e-10, -5e-10,
+            f64::from_bits(ceiling.to_bits() - 1), ceiling, f64::from_bits(ceiling.to_bits() + 1),
+            -ceiling,
+            1.2e29, -1.2e29, 1e30, -1e30, f64::MAX, f64::MIN,
+            f64::INFINITY, f64::NEG_INFINITY, f64::NAN,
+            f64::from_bits(0x3e11_2e0b_e826_d695),
+            f64::from_bits(0x45d3_2cc5_5fc8_a42c),
+            f64::from_bits(0xc5d3_2cc5_5fc8_a42c),
+        ];
+        let random = random_numbers(0xe703_7ed1_a0b4_28db).take(4_096);
+        inputs.extend(random.map(f64::from_bits));
+        for input in inputs {
+            let exact = format!("{input:.1074}");
+            for kind in [DecimalKind::Numeric, DecimalKind::BigNumeric] {
+                assert_eq!(
+                    from_double(input, kind),
+                    from_string(&exact, kind),
+                    "{input:e}"
+                );
+            }
+            let coefficient = numeric_coefficient_from_string(&exact);
+            let error = if input.is_finite() {
+                NumericFromDoubleError::OutOfRange
+            } else {
+                NumericFromDoubleError::NonFinite
+            };
+            assert_eq!(
+                numeric_coefficient_from_double(input),
+                coefficient.ok_or(error),
+                "{input:e}"
+            );
+        }
+    }
+
+    #[test]
     fn a_numeric_coefficient_converts_to_the_nearest_double() {
-        let scale = super::NUMERIC_SCALING_FACTOR as i128;
-        let max = super::NUMERIC_MAX_COEFFICIENT as i128;
+        let scale = NUMERIC_SCALING_FACTOR as i128;
+        let max = NUMERIC_MAX_COEFFICIENT;
         let half = scale / 2;
         let mut coefficients = vec![0, 1, -1, max, -max, half - 1, half, half + 1, scale - 1];
         for bound in [i128::from(i64::MAX) * scale, i128::from(i64::MIN) * scale] {
             coefficients.extend([bound, bound + half - 1, bound + half, bound - half]);
         }
-        for p in 0..38 {
-            let t = 10_i128.pow(p);
-            coefficients.extend([t, t - 1, t + 1, -t, -t + 1, -t - 1]);
-        }
-        for shift in [32, 64, 96] {
-            let power = 1_i128 << shift;
+        let tens = (0..38).map(|power| 10_i128.pow(power));
+        for power in tens.chain([32, 64, 96].map(|shift| 1 << shift)) {
             coefficients.extend([power - 1, power, power + 1, -power + 1, -power, -power - 1]);
         }
-        coefficients.extend([10_i128.pow(32) + 1, -(10_i128.pow(32) + 1)]);
-        let mut state = 0x1cea_5e11_ab1e_0f5e_u64;
-        let mut next = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
+        let mut random = random_numbers(0x1cea_5e11_ab1e_0f5e);
         for _ in 0..20_000 {
-            let raw = (((u128::from(next()) << 64) | u128::from(next())) as i128) >> (next() % 128);
-            coefficients.push(raw % (max + 1));
+            let [high, low, shift] = [(); 3].map(|()| random.next().unwrap());
+            let wide = (i128::from(high as i64) << 64) | i128::from(low);
+            coefficients.push((wide >> (shift % 128)) % (max + 1));
         }
-
-        let mut naive_disagreements = 0;
         for coefficient in coefficients {
-            let image = numeric_coefficient_image(coefficient);
-            let nearest: f64 = image.parse().expect("a rendered NUMERIC parses as f64");
+            let text = numeric_coefficient_image(coefficient);
             assert_eq!(
                 numeric_coefficient_to_double(coefficient).to_bits(),
-                nearest.to_bits(),
-                "NUMERIC {image}"
+                text.parse::<f64>().unwrap().to_bits(),
+                "{text}"
             );
-            if ((coefficient as f64) / 1e9).to_bits() != nearest.to_bits() {
-                naive_disagreements += 1;
-            }
         }
-        assert!(
-            naive_disagreements > 0,
-            "`v as f64 / 1e9` agreed everywhere"
-        );
     }
 
     #[test]
-    fn the_range_bound_is_the_last_double_the_shift_test_admits() {
+    fn the_largest_convertible_doubles() {
         for (kind, ok, bad) in [
             (DecimalKind::Numeric, 1e29, 1.0000000000000001e29),
             (
@@ -1531,53 +1006,6 @@ mod tests {
         for kind in [DecimalKind::Numeric, DecimalKind::BigNumeric] {
             for input in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
                 assert_eq!(from_double(input, kind), None, "{input} in {kind:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_early_returns_of_from_double_cannot_change_a_result() {
-        fn pow2(n: u32) -> Vec<u8> {
-            let mut digits = vec![b'1'];
-            for _ in 0..n {
-                double(&mut digits);
-            }
-            digits
-        }
-        let scaled = |mantissa: u64, kind: DecimalKind| {
-            let mut digits = mantissa.to_string().into_bytes();
-            digits.resize(digits.len() + kind.scale(), b'0');
-            digits
-        };
-        for kind in [DecimalKind::Numeric, DecimalKind::BigNumeric] {
-            let bits = u32::try_from(kind.packed_bits()).expect("a positive width");
-            let widest = scaled((1 << 53) - 1, kind);
-            let half = pow2(bits - 1);
-            assert!(
-                exceeds(&half, &String::from_utf8(widest).expect("digits are ASCII")),
-                "{kind:?}: 2^{} must exceed the widest scaled mantissa",
-                bits - 1
-            );
-            let mut narrowest = scaled(1 << 52, kind);
-            for _ in 0..bits - 1 {
-                double(&mut narrowest);
-            }
-            assert!(
-                exceeds(&narrowest, kind.max_magnitude(false)),
-                "{kind:?}: the smallest value the guard rejects is out of range anyway"
-            );
-            for zero in [0.0_f64, -0.0_f64] {
-                assert!(
-                    decompose(zero).2 <= -kind.packed_bits(),
-                    "{kind:?}: {zero} would take the first shift guard anyway"
-                );
-            }
-            for input in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
-                assert_eq!(decompose(input).2, 972);
-                assert!(
-                    decompose(input).2 >= kind.packed_bits() - 1,
-                    "{kind:?}: {input} would take the second shift guard anyway"
-                );
             }
         }
     }

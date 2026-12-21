@@ -280,8 +280,7 @@ fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Fol
             decimal::bignumeric_image_to_numeric(image).map_or(Failed, |v| To(r::Value::Decimal(v)))
         }
         (r::Value::Decimal(image), Type::Float64) => {
-            decimal::image_to_double(image, decimal_kind(from))
-                .map_or(Failed, |v| To(r::Value::Float64(v)))
+            image.parse().map_or(Failed, |v| To(r::Value::Float64(v)))
         }
         (r::Value::Decimal(image), Type::String) => To(r::Value::String(image.clone())),
         (r::Value::Decimal(image), Type::Int64) => {
