@@ -173,3 +173,18 @@ CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scr
   Collation 'binary' is unsupported.
 CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
   Collation 'binary' is unsupported.
+
+# A table is sampled directly through column selection, WITH and another sample
+SELECT * FROM (SELECT x AS y FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
+SELECT * FROM (SELECT x FROM (SELECT * FROM t)) TABLESAMPLE SYSTEM (10 PERCENT)
+SELECT * FROM (SELECT * FROM t TABLESAMPLE SYSTEM (10 PERCENT)) TABLESAMPLE SYSTEM (10 PERCENT)
+SELECT * FROM (WITH w AS (SELECT 1 AS a) SELECT x FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
+FROM t |> SELECT x |> TABLESAMPLE SYSTEM (10 PERCENT)
+SELECT * FROM (SELECT x + 1 AS y FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+SELECT * FROM (SELECT x FROM t WHERE TRUE) TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+SELECT * FROM (SELECT x FROM t LIMIT 1) TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+WITH w AS (SELECT * FROM t) SELECT * FROM w TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.

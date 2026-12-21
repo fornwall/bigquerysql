@@ -33,8 +33,21 @@ pub(super) fn tablesample_shape(sample: &r::SampleScan) -> Result<()> {
     if sample.weight_column.is_some() {
         return reject("WITH WEIGHT is unsupported with TABLESAMPLE.");
     }
-    if !matches!(*sample.input_scan, r::Scan::Table(_)) {
+    if !reads_table_directly(&sample.input_scan) {
         return reject("TABLESAMPLE SYSTEM can only be applied directly to base tables.");
     }
     Ok(())
+}
+
+/// Whether `scan` produces columns of a table's rows as they are stored.
+fn reads_table_directly(mut scan: &r::Scan) -> bool {
+    loop {
+        scan = match scan {
+            r::Scan::Table(_) => return true,
+            r::Scan::Project(project) if project.exprs.is_empty() => &project.input,
+            r::Scan::Sample(sample) => &sample.input_scan,
+            r::Scan::With(with) => &with.query,
+            _ => return false,
+        };
+    }
 }
