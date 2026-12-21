@@ -1,4 +1,4 @@
-use super::{rejected, resolved};
+use super::{catalog, resolved, tree};
 use bigquerysql::dialect::ErrorExt as _;
 
 #[test]
@@ -67,7 +67,8 @@ QueryStmt
 #[test]
 fn distinct_needs_a_groupable_argument_in_two_layers() {
     assert!(
-        rejected("SELECT MIN(DISTINCT st) FROM nested")
+        tree(&catalog(), "SELECT MIN(DISTINCT st) FROM nested")
+            .unwrap_err()
             .upstream_string()
             .starts_with("ERROR: MIN is not defined for arguments of type STRUCT<"),
     );

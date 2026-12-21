@@ -1,4 +1,4 @@
-use super::{ACCEPTED, analyzed, analyzed_against, assert_outcomes_against, catalog, resolved};
+use super::{analyzed, analyzed_against, assert_cases, catalog, resolved, tree};
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r};
 
@@ -92,87 +92,50 @@ fn merge_catalog() -> SimpleCatalog {
 
 #[test]
 fn a_correlated_subquery_in_a_merge_clause_is_refused_after_resolution() {
-    assert_outcomes_against(
-        &merge_catalog(),
-        &[
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND (SELECT t.a)>0 THEN UPDATE SET a=s.a",
-                "Correlated Subquery is unsupported in WHEN clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))",
-                "Correlated Subquery is unsupported in INSERT clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a=(SELECT t.a)",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT (SELECT x) FROM UNNEST([1]) x)",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=WITH(x AS 1, (SELECT x))",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST([1]) x WHERE x=s.a))",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND false AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE t.a=1) THEN UPDATE SET a=s.a",
-                "Correlated Subquery is unsupported in WHEN clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT MAX(x) FROM UNNEST([1]) x)",
-                ACCEPTED,
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1) THEN UPDATE SET a=s.a",
-                ACCEPTED,
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT 1))",
-                ACCEPTED,
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&merge_catalog(), sql),
+        "
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND (SELECT t.a)>0 THEN UPDATE SET a=s.a
+          Correlated Subquery is unsupported in WHEN clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))
+          Correlated Subquery is unsupported in INSERT clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a=(SELECT t.a)
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT (SELECT x) FROM UNNEST([1]) x)
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=WITH(x AS 1, (SELECT x))
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST([1]) x WHERE x=s.a))
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND false AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE t.a=1) THEN UPDATE SET a=s.a
+          Correlated Subquery is unsupported in WHEN clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT MAX(x) FROM UNNEST([1]) x)
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1) THEN UPDATE SET a=s.a
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT 1))
+        ",
     );
 }
 
 #[test]
 fn the_first_merge_clause_with_a_correlated_subquery_is_reported() {
-    assert_outcomes_against(
-        &merge_catalog(),
-        &[
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a)) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)",
-                "Correlated Subquery is unsupported in INSERT clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN DELETE",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN UPDATE SET a=(SELECT s.a)",
-                "Correlated Subquery is unsupported in WHEN clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a AND EXISTS(SELECT 1) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)",
-                "Correlated Subquery is unsupported in UPDATE clause.",
-            ),
-            (
-                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(no_such_column) VALUES (1)",
-                "Column no_such_column is not present in target table  at [1:116]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&merge_catalog(), sql),
+        "
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a)) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)
+          Correlated Subquery is unsupported in INSERT clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN DELETE
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN UPDATE SET a=(SELECT s.a)
+          Correlated Subquery is unsupported in WHEN clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a AND EXISTS(SELECT 1) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)
+          Correlated Subquery is unsupported in UPDATE clause.
+        MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(no_such_column) VALUES (1)
+          Column no_such_column is not present in target table  at [1:116]
+        ",
     );
 }
 

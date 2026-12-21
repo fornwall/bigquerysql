@@ -15,7 +15,7 @@ use bigquerysql::{
     resolved as r,
 };
 
-use crate::analysis::{assert_outcomes_against, rejected_with};
+use crate::{assert_cases, tree, tree_with};
 
 fn table(name: &str, columns: Vec<Column>) -> Arc<dyn Table> {
     Arc::new(SimpleTable::new(name, columns))
@@ -658,14 +658,14 @@ fn yield_of_a_name_the_tvf_returns_twice_is_ambiguous_and_quoted() {
         }],
         TableValuedFunctionOutput::Fixed(twice),
     ));
-    // a host TVF may answer one name twice; upstream's YIELD lookup RET_CHECKs a column there, and
-    // this analyzer answers the ambiguity as its other graph name lookups do
-    assert_outcomes_against(
-        &catalog,
-        &[(
-            "GRAPH ds.g MATCH (n) CALL twice(n.id) YIELD `a b` RETURN 1 AS x",
-            "Ambiguous name: `a b` at [1:45]",
-        )],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # a host TVF may answer one name twice; upstream's YIELD lookup RET_CHECKs a column there, and
+        # this analyzer answers the ambiguity as its other graph name lookups do
+        GRAPH ds.g MATCH (n) CALL twice(n.id) YIELD `a b` RETURN 1 AS x
+          Ambiguous name: `a b` at [1:45]
+        ",
     );
 }
 
@@ -750,7 +750,7 @@ fn graph_expand_reads_the_node_tables_of_a_graph_that_also_has_edges() {
 fn graph_expand_requires_a_literal_catalog_graph_name() {
     let string_p = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::String)]));
-    let error = rejected_with(&catalog(), "SELECT * FROM GRAPH_EXPAND(@p)", &string_p);
+    let error = tree_with(&catalog(), &string_p, "SELECT * FROM GRAPH_EXPAND(@p)").unwrap_err();
     assert_eq!(
         error.upstream_string(),
         "ERROR: Invalid table-valued function GRAPH_EXPAND\nThe 'property_graph' argument in \
@@ -797,7 +797,9 @@ fn graph_expand_refuses_a_query_parameter_for_its_optional_arguments_after_signa
         ),
     ] {
         assert_eq!(
-            rejected_with(&catalog(), sql, &options).upstream_string(),
+            tree_with(&catalog(), &options, sql)
+                .unwrap_err()
+                .upstream_string(),
             expected,
             "`smallquery-spectests`' `gql/graphs-within-sql/graph-expand.yml` holds these \
              answers as BigQuery's, each sent with its parameters declared: the reference's \
@@ -823,9 +825,6 @@ fn a_system_variable_is_not_a_written_graph_reference() {
 
 #[test]
 fn a_pipe_call_into_graph_expand_is_refused_once_its_graph_reference_has_resolved() {
-    const REFUSAL: &str = "Table-valued function cannot be called with pipe CALL syntax \
-                           because its signature does not include a table-typed argument; \
-                           Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]";
     #[rustfmt::skip]
     // the pipe-CALL table-slot refusal names the signature the property graph reference resolves
     // to, so the arity gate, the written-STRING-reference check and the reference's own lookup all
@@ -833,38 +832,29 @@ fn a_pipe_call_into_graph_expand_is_refused_once_its_graph_reference_has_resolve
     // GRAPH_EXPAND('ds.g', use_row_type => TRUE)` and `SELECT * FROM GRAPH_EXPAND('ds.g', 'x')`
     // answer instead -- come after it. `smallquery-spectests`' `gql/graphs-within-sql/graph-
     // expand.yml` holds each of these answers as BigQuery gave them on 2026-11-06
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            (
-                "SELECT 1 AS a |> CALL GRAPH_EXPAND()",
-                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. at [1:23]",
-            ),
-            (
-                "SELECT 1 AS a |> CALL GRAPH_EXPAND('g', 'g', 'g', 'g')",
-                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. at [1:23]",
-            ),
-            (
-                "SELECT 1 AS a |> CALL GRAPH_EXPAND(1)",
-                "Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING at [1:36]",
-            ),
-            (
-                "SELECT 1 AS a |> CALL GRAPH_EXPAND(use_row_type => TRUE)",
-                "Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING at [1:36]",
-            ),
-            (
-                "SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.absent')",
-                "Not found: Property graph ds.absent",
-            ),
-            ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g')", REFUSAL),
-            ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', use_row_type => TRUE)", REFUSAL),
-            ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x')", REFUSAL),
-            ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x', TRUE)", REFUSAL),
-        ],);
+    assert_cases(
+        |sql| tree(&catalog(), sql),
+        "
+        SELECT 1 AS a |> CALL GRAPH_EXPAND()
+          GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:23]
+        SELECT 1 AS a |> CALL GRAPH_EXPAND('g', 'g', 'g', 'g')
+          GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:23]
+        SELECT 1 AS a |> CALL GRAPH_EXPAND(1)
+          Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
+        SELECT 1 AS a |> CALL GRAPH_EXPAND(use_row_type => TRUE)
+          Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
+        SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.absent')
+          PropertyGraphNotFound: Not found: Property graph ds.absent
+        SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g')
+          Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+        SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', use_row_type => TRUE)
+          Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+        SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x')
+          Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+        SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x', TRUE)
+          Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+        ",
+    );
 }
 
 #[test]

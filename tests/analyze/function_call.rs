@@ -1,4 +1,4 @@
-use super::{assert_outcomes_against, resolved};
+use super::{assert_cases, resolved, tree};
 use bigquerysql::catalog::{
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
     TableValuedFunctionResult, TableValuedFunctionSignature,
@@ -18,23 +18,17 @@ fn a_catalog_tvf_in_scalar_call_position_is_not_expected_there() {
         }],
         TableValuedFunctionOutput::Fixed(vec![Column::new("predicted", Type::Float64)]),
     ));
-    // When the scalar lookup misses, the table-valued lookup keeps the SAFE prefix in its path.
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "SELECT ML.PREDICT(MODEL sq_scratch.m)",
-                "Table-valued function is not expected here: ML.PREDICT at [1:8]",
-            ),
-            (
-                "SELECT ML.PREDICT(1)",
-                "Table-valued function is not expected here: ML.PREDICT at [1:8]",
-            ),
-            (
-                "SELECT SAFE.ML.PREDICT(1)",
-                "Function not found: ML.PREDICT at [1:8]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # When the scalar lookup misses, the table-valued lookup keeps the SAFE prefix in its path.
+        SELECT ML.PREDICT(MODEL sq_scratch.m)
+          Table-valued function is not expected here: ML.PREDICT at [1:8]
+        SELECT ML.PREDICT(1)
+          Table-valued function is not expected here: ML.PREDICT at [1:8]
+        SELECT SAFE.ML.PREDICT(1)
+          Function not found: ML.PREDICT at [1:8]
+        ",
     );
 }
 
@@ -63,12 +57,12 @@ fn an_array_position_coerces_to_int64() {
             "for `{sql}`:\n{tree}"
         );
     }
-    assert_outcomes_against(
-        &narrow,
-        &[(
-            "SELECT [1,2][OFFSET(s)] FROM narrow",
-            "Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]",
-        )],
+    assert_cases(
+        |sql| tree(&narrow, sql),
+        "
+        SELECT [1,2][OFFSET(s)] FROM narrow
+          Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]
+        ",
     );
 }
 

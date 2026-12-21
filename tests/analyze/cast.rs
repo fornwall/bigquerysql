@@ -1,4 +1,4 @@
-use super::{rejected, resolved};
+use super::{catalog, resolved, tree};
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalysisKind, Span};
@@ -101,7 +101,7 @@ fn types_without_a_bigquery_spelling_are_not_found() {
             "ERROR: Type not found: MEASURE [at 1:28]",
         ),
     ] {
-        let error = rejected(sql);
+        let error = tree(&catalog(), sql).unwrap_err();
         assert_eq!(
             error.kind(),
             ErrorKind::Analysis(AnalysisKind::TypeNotFound),

@@ -1,4 +1,4 @@
-use super::{ACCEPTED, assert_outcomes_against, catalog, udf_stub::StubFunction};
+use super::{assert_cases, catalog, tree, udf_stub::StubFunction};
 use bigquerysql::analyze;
 use bigquerysql::{
     Analysis, Column, SimpleCatalog, SimpleTable, Span, Type,
@@ -23,10 +23,12 @@ fn a_user_defined_function_accepts_a_collated_argument() {
             result_type: Type::String,
         }],
     ));
-    // Upstream sets `rejects_collation` on every non-SQL function signature; BigQuery does not.
-    assert_outcomes_against(
-        &catalog,
-        &[("SELECT jsf(COLLATE('a', 'und:ci'))", ACCEPTED)],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # Upstream sets `rejects_collation` on every non-SQL function signature; BigQuery does not.
+        SELECT jsf(COLLATE('a', 'und:ci'))
+        ",
     );
 }
 
@@ -36,22 +38,17 @@ fn only_a_written_collation_spec_is_refused() {
         "collated",
         vec![Column::new("b", Type::String).with_collation(Collation::named("binary"))],
     ));
-    // Upstream accepts the catalog's collation; BigQuery has no `binary` column to ask about.
-    assert_outcomes_against(
-        &catalog,
-        &[
-            ("CREATE TABLE t2 AS SELECT b FROM collated", ACCEPTED),
-            ("CREATE VIEW v2 AS SELECT b FROM collated", ACCEPTED),
-            (
-                "CREATE TABLE t2 AS SELECT CONCAT(b, 'x') AS c FROM collated",
-                ACCEPTED,
-            ),
-            ("SELECT b FROM collated", ACCEPTED),
-            (
-                "CREATE TABLE t2 AS SELECT COLLATE(b, 'binary') AS c FROM collated",
-                "Collation 'binary' is unsupported.",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # Upstream accepts the catalog's collation; BigQuery has no `binary` column to ask about.
+        CREATE TABLE t2 AS SELECT b FROM collated
+        CREATE VIEW v2 AS SELECT b FROM collated
+        CREATE TABLE t2 AS SELECT CONCAT(b, 'x') AS c FROM collated
+        SELECT b FROM collated
+        CREATE TABLE t2 AS SELECT COLLATE(b, 'binary') AS c FROM collated
+          Collation 'binary' is unsupported.
+        ",
     );
 }
 
@@ -307,19 +304,16 @@ fn a_column_built_from_the_empty_bigquery_spec_conflicts_with_nothing() {
             Column::new("u", Type::String).with_collation(Collation::named("und:ci")),
         ],
     ));
-    // dry runs of 2026-07-31 against `sq_scratch.coll_t (b STRING COLLATE '', u STRING
-    // COLLATE 'und:ci')`; `binary`, unlike the empty spec, conflicts with und:ci
-    assert_outcomes_against(
-        &catalog,
-        &[
-            ("SELECT CONCAT(b, u) FROM coll_t", ACCEPTED),
-            ("SELECT CONCAT(u, b) FROM coll_t", ACCEPTED),
-            ("SELECT b = u FROM coll_t", ACCEPTED),
-            (
-                "SELECT 1 FROM coll_t JOIN (SELECT COLLATE('x', 'und:ci') AS b) s USING (b)",
-                ACCEPTED,
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # dry runs of 2026-07-31 against `sq_scratch.coll_t (b STRING COLLATE '', u STRING
+        # COLLATE 'und:ci')`; `binary`, unlike the empty spec, conflicts with und:ci
+        SELECT CONCAT(b, u) FROM coll_t
+        SELECT CONCAT(u, b) FROM coll_t
+        SELECT b = u FROM coll_t
+        SELECT 1 FROM coll_t JOIN (SELECT COLLATE('x', 'und:ci') AS b) s USING (b)
+        ",
     );
 }
 
@@ -535,14 +529,19 @@ fn a_using_collation_conflict_is_worded_as_an_equality_failure() {
 fn a_null_order_resolves_and_collate_beside_it_is_refused() {
     let catalog =
         SimpleCatalog::new().with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
-    #[rustfmt::skip]
-    let replies = [
-        ("SELECT x FROM t ORDER BY x NULLS FIRST", ACCEPTED),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY x NULLS LAST) FROM t", ACCEPTED),
-        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci' NULLS LAST", "COLLATE is not supported at [1:28]"),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci' NULLS LAST) FROM t", "COLLATE is not supported at [1:38]"),
-        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci', missing", "Unrecognized name: missing at [1:46]"),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci', missing) FROM t", "Unrecognized name: missing at [1:56]"),
-    ];
-    assert_outcomes_against(&catalog, &replies);
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT x FROM t ORDER BY x NULLS FIRST
+        SELECT ROW_NUMBER() OVER (ORDER BY x NULLS LAST) FROM t
+        SELECT x FROM t ORDER BY x COLLATE 'und:ci' NULLS LAST
+          COLLATE is not supported at [1:28]
+        SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci' NULLS LAST) FROM t
+          COLLATE is not supported at [1:38]
+        SELECT x FROM t ORDER BY x COLLATE 'und:ci', missing
+          Unrecognized name: missing at [1:46]
+        SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci', missing) FROM t
+          Unrecognized name: missing at [1:56]
+        ",
+    );
 }

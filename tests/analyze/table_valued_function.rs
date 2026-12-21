@@ -1,4 +1,4 @@
-use super::{analyzed_against, assert_outcomes_against, assert_well_formed, rejected_against};
+use super::{analyzed_against, assert_cases, assert_well_formed, tree};
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 
@@ -405,7 +405,7 @@ fn a_pipe_call_with_an_uncertain_optional_placement_is_unsupported() {
             arguments,
             one_int64_column(),
         ));
-        let error = rejected_against(&catalog, "FROM KeyValue |> CALL optional_inputs()");
+        let error = tree(&catalog, "FROM KeyValue |> CALL optional_inputs()").unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
     }
     let catalog = catalog().with_table_valued_function(fixed_output(
@@ -436,7 +436,7 @@ fn a_catalog_default_must_match_a_concrete_scalar_type() {
             vec![argument],
             one_int64_column(),
         ));
-        let error = rejected_against(&catalog, "SELECT * FROM optional_input()");
+        let error = tree(&catalog, "SELECT * FROM optional_input()").unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
     }
 }
@@ -451,7 +451,7 @@ fn a_skipped_optional_model_is_unsupported() {
         ],
         one_int64_column(),
     ));
-    let error = rejected_against(&catalog, "SELECT * FROM optional_inputs(mode => 'text')");
+    let error = tree(&catalog, "SELECT * FROM optional_inputs(mode => 'text')").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
 }
 
@@ -466,7 +466,9 @@ fn a_descriptor_cannot_resolve_names_against_an_absent_optional_relation() {
         one_int64_column(),
     ));
     assert_eq!(
-        rejected_against(&catalog, "SELECT * FROM optional_input(DESCRIPTOR(Key))").message(),
+        tree(&catalog, "SELECT * FROM optional_input(DESCRIPTOR(Key))")
+            .unwrap_err()
+            .message(),
         "DESCRIPTOR specifies resolving names from non-table argument 1"
     );
 }
@@ -492,7 +494,7 @@ fn a_non_descriptor_in_a_descriptor_slot_is_a_signature_mismatch() {
             "Signature accepts at most 3 arguments, found 5 arguments (including pipe input table)",
         ),
     ] {
-        let error = rejected_against(&catalog, sql);
+        let error = tree(&catalog, sql).unwrap_err();
         assert_eq!(
             error.kind(),
             ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),
@@ -555,22 +557,16 @@ fn only_a_catalog_that_asks_for_it_upper_cases_the_name_in_a_message() {
             )
             .with_upper_case_sql_name(),
         );
-    // BigQuery spells a stored routine as its catalog does, so stored routines leave
-    // upper-casing off.
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "SELECT out FROM sq_scratch.AsWritten(1)",
-                "Table-valued function sq_scratch.AsWritten argument 1 ('t') must be a \
-                 relation (i.e. table subquery) at [1:38]",
-            ),
-            (
-                "SELECT out FROM sq_scratch.UpperCased(1)",
-                "Table-valued function SQ_SCRATCH.UPPERCASED argument 1 ('t') must be a \
-                 relation (i.e. table subquery) at [1:39]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # BigQuery spells a stored routine as its catalog does, so stored routines leave
+        # upper-casing off.
+        SELECT out FROM sq_scratch.AsWritten(1)
+          Table-valued function sq_scratch.AsWritten argument 1 ('t') must be a relation (i.e. table subquery) at [1:38]
+        SELECT out FROM sq_scratch.UpperCased(1)
+          Table-valued function SQ_SCRATCH.UPPERCASED argument 1 ('t') must be a relation (i.e. table subquery) at [1:39]
+        ",
     );
 }
 
@@ -653,7 +649,7 @@ fn the_argument_types_listing_spells_each_argument_kind() {
         ("SELECT out FROM scalar_only(DESCRIPTOR(x))", "INT64"),
     ] {
         assert_eq!(
-            rejected_against(&catalog(), sql).upstream_string(),
+            tree(&catalog(), sql).unwrap_err().upstream_string(),
             format!(
                 "ERROR: No matching signature for scalar_only\n  Argument types: {listed}\n  \
                  Signature: SCALAR_ONLY(INT64)\n    Argument 1: expected INT64, found {listed} \
@@ -678,7 +674,7 @@ fn an_unnamed_relation_column_is_listed_as_a_bare_type() {
         ("(SELECT 1 AS `$a`)", "TABLE<INT64>"),
     ] {
         let sql = format!("SELECT * FROM tvf_one_relation_arg_with_fixed_output({relation}, 1)");
-        let refused = rejected_against(&catalog(), &sql).upstream_string();
+        let refused = tree(&catalog(), &sql).unwrap_err().upstream_string();
         assert!(
             refused.contains(&format!("\n  Argument types: {listed}, INT64\n")),
             "for `{sql}`: {refused}"
@@ -718,7 +714,7 @@ fn an_argument_never_fills_a_slot_of_another_kind() {
         "SELECT out FROM takes_a_model(MODEL nested_catalog.onedoublemodel, TABLE KeyValue)",
         "SELECT out FROM scalar_only(MODEL nested_catalog.onedoublemodel)",
     ] {
-        let refused = rejected_against(&catalog(), sql).upstream_string();
+        let refused = tree(&catalog(), sql).unwrap_err().upstream_string();
         assert!(
             refused.contains("No matching signature"),
             "for `{sql}`: {refused}"
@@ -811,20 +807,14 @@ fn several_signatures_report_the_argument_error() {
         ],
         TableValuedFunctionOutput::Fixed(one_int64_column()),
     ));
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "SELECT out FROM one_relation_or_one_relation_and_one_scalar(1)",
-                "Table-valued function one_relation_or_one_relation_and_one_scalar \
-                 argument 1 must be a relation (i.e. table subquery) at [1:61]",
-            ),
-            (
-                "SELECT out FROM one_relation_or_one_relation_and_one_scalar((SELECT 1, 2), 3, 4)",
-                "Scalar subquery cannot have more than one column unless using SELECT AS \
-                 STRUCT to build STRUCT values at [1:61]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT out FROM one_relation_or_one_relation_and_one_scalar(1)
+          Table-valued function one_relation_or_one_relation_and_one_scalar argument 1 must be a relation (i.e. table subquery) at [1:61]
+        SELECT out FROM one_relation_or_one_relation_and_one_scalar((SELECT 1, 2), 3, 4)
+          Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values at [1:61]
+        ",
     );
 }
 
@@ -851,10 +841,11 @@ fn overloads_disagreeing_on_a_slots_kind_are_unsupported() {
             ],
             TableValuedFunctionOutput::Fixed(one_int64_column()),
         ));
-    let error = rejected_against(
+    let error = tree(
         &catalog,
         "SELECT out FROM tvf_overload_int64_or_relation_arg(TABLE KeyValue)",
-    );
+    )
+    .unwrap_err();
     assert!(
         error.kind() == ErrorKind::Unsupported && error.message().contains("signatures disagree"),
         "{error:?}"
@@ -1270,7 +1261,7 @@ fn a_signature_enforces_its_argument_modes() {
             "SELECT out FROM overloaded(1)",
         ),
     ] {
-        let error = rejected_against(&overloaded_catalog(vec![vec![argument]]), sql);
+        let error = tree(&overloaded_catalog(vec![vec![argument]]), sql).unwrap_err();
         assert_eq!(
             error.kind(),
             ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),
@@ -1291,7 +1282,7 @@ fn named_overloads_of_different_argument_kinds_are_unsupported() {
         vec![TableValuedFunctionArgument::scalar("input", Type::Int64)],
         vec![TableValuedFunctionArgument::any_relation().with_name("input")],
     ]);
-    let error = rejected_against(&catalog, "SELECT out FROM overloaded(input => (SELECT 1))");
+    let error = tree(&catalog, "SELECT out FROM overloaded(input => (SELECT 1))").unwrap_err();
     assert!(
         error.kind() == ErrorKind::Unsupported && error.message().contains("kind"),
         "{error:?}"
@@ -1337,13 +1328,12 @@ fn a_pipe_call_needs_a_signature_with_a_relation_argument() {
         ],
         TableValuedFunctionOutput::Fixed(one_int64_column()),
     ));
-    assert_outcomes_against(
-        &catalog,
-        &[(
-            "SELECT 1 AS x |> CALL one_scalar_or_two_scalars(2)",
-            "Table-valued function one_scalar_or_two_scalars does not have a relation \
-             argument for the input table at [1:23]",
-        )],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT 1 AS x |> CALL one_scalar_or_two_scalars(2)
+          Table-valued function one_scalar_or_two_scalars does not have a relation argument for the input table at [1:23]
+        ",
     );
 }
 
@@ -1392,11 +1382,11 @@ fn a_host_tvf_refusing_without_a_reason_invalidates_the_call() {
             result: TableValuedFunctionResult::AnyRelation,
         }],
     });
-    assert_outcomes_against(
-        &catalog,
-        &[(
-            "SELECT * FROM refuses_without_a_reason(1)",
-            "Invalid table-valued function refuses_without_a_reason at [1:15]",
-        )],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT * FROM refuses_without_a_reason(1)
+          Invalid table-valued function refuses_without_a_reason at [1:15]
+        ",
     );
 }

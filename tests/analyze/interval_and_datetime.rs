@@ -1,4 +1,4 @@
-use super::{rejected, resolved};
+use super::{catalog, resolved, tree};
 
 #[test]
 fn interval_literals_over_strings_and_integers_resolve() {
@@ -114,7 +114,7 @@ fn date_time_arithmetic_resolves_to_add_and_subtract_overloads() {
             "No matching signature for operator *\n  Argument types: INTERVAL, FLOAT64",
         ),
     ] {
-        let got = rejected(sql).message().to_string();
+        let got = tree(&catalog(), sql).unwrap_err().message().to_string();
         assert!(got.starts_with(head), "for `{sql}`: {got}");
     }
 }

@@ -1,5 +1,5 @@
-use super::{analyzed, catalog};
-use crate::{ACCEPTED, assert_outcomes_against};
+use super::catalog;
+use crate::{analyzed, assert_cases, tree};
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
 
@@ -37,40 +37,35 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
             format!("Argument 3: Unable to coerce type {ty} to expected type ROUNDING_MODE");
         listing(&format!("NUMERIC, INT64, {ty}"), &reason, &reason)
     };
-    assert_outcomes_against(
-        &catalog(),
-        &[
-            ("SELECT ROUND(NUMERIC '1.5', 0, NULL)", ACCEPTED),
-            (
-                "SELECT ROUND(NUMERIC '1.5', NULL, 'ROUND_HALF_EVEN')",
-                ACCEPTED,
-            ),
-            (
-                "SELECT SAFE.ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVEN')",
-                ACCEPTED,
-            ),
-            (
-                "SELECT CAST('ROUND_HALF_EVEN' AS ROUNDING_MODE)",
-                "Type not found: ROUNDING_MODE at [1:34]",
-            ),
-            (
-                "SELECT ROUND(NUMERIC '1.5', 0, s) FROM t",
-                &uncoercible("STRING"),
-            ),
-            (
-                "SELECT ROUND(NUMERIC '1.5', 0, b'ROUND_HALF_EVEN')",
-                &uncoercible("BYTES"),
-            ),
-            ("SELECT ROUND(NUMERIC '1.5', 0, 1)", &uncoercible("INT64")),
-            (
-                "SELECT ROUND(1.5, 0, 'ROUND_HALF_EVEN')",
-                &listing(
-                    "FLOAT64, INT64, STRING",
-                    "At least one argument must have NUMERIC type",
-                    "At least one argument must have BigNumeric type",
-                ),
-            ),
-        ],
+    let error = |sql| tree(&catalog(), sql).unwrap_err().to_string();
+    for sql in [
+        "SELECT ROUND(NUMERIC '1.5', 0, NULL)",
+        "SELECT ROUND(NUMERIC '1.5', NULL, 'ROUND_HALF_EVEN')",
+        "SELECT SAFE.ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVEN')",
+    ] {
+        analyzed(sql);
+    }
+    assert_eq!(
+        error("SELECT CAST('ROUND_HALF_EVEN' AS ROUNDING_MODE)"),
+        "Type not found: ROUNDING_MODE at [1:34]",
+    );
+    for (sql, ty) in [
+        ("SELECT ROUND(NUMERIC '1.5', 0, s) FROM t", "STRING"),
+        (
+            "SELECT ROUND(NUMERIC '1.5', 0, b'ROUND_HALF_EVEN')",
+            "BYTES",
+        ),
+        ("SELECT ROUND(NUMERIC '1.5', 0, 1)", "INT64"),
+    ] {
+        assert_eq!(error(sql), uncoercible(ty));
+    }
+    assert_eq!(
+        error("SELECT ROUND(1.5, 0, 'ROUND_HALF_EVEN')"),
+        listing(
+            "FLOAT64, INT64, STRING",
+            "At least one argument must have NUMERIC type",
+            "At least one argument must have BigNumeric type",
+        ),
     );
 }
 
@@ -85,33 +80,27 @@ fn mixed_sign_rows_are_listed_and_never_matched() {
             Column::new("uint64", Type::Uint64),
         ],
     ));
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "SELECT int64 = uint64 FROM SimpleTypes",
-                "No matching signature for operator = for argument types: INT64, UINT64\n  \
-                 Signature: T1 = T1\n    \
-                 Unable to find common supertype for templated argument <T1>\n      \
-                 Input types for <T1>: {INT64, UINT64} at [1:8]",
-            ),
-            (
-                "SELECT int64 IS DISTINCT FROM uint64 FROM SimpleTypes",
-                "No matching signature for operator IS DISTINCT FROM\n  \
-                 Argument types: INT64, UINT64\n  \
-                 Signature: T1 IS DISTINCT FROM T1\n    \
-                 Unable to find common supertype for templated argument <T1>\n      \
-                 Input types for <T1>: {INT64, UINT64} at [1:8]",
-            ),
-            (
-                "SELECT int64 BETWEEN uint64 AND uint64 FROM SimpleTypes",
-                "No matching signature for operator BETWEEN\n  \
-                 Argument types: INT64, UINT64, UINT64\n  \
-                 Signature: (T1) BETWEEN (T1) AND (T1)\n    \
-                 Unable to find common supertype for templated argument <T1>\n      \
-                 Input types for <T1>: {INT64, UINT64} at [1:14]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT int64 = uint64 FROM SimpleTypes
+          No matching signature for operator = for argument types: INT64, UINT64
+            Signature: T1 = T1
+              Unable to find common supertype for templated argument <T1>
+                Input types for <T1>: {INT64, UINT64} at [1:8]
+        SELECT int64 IS DISTINCT FROM uint64 FROM SimpleTypes
+          No matching signature for operator IS DISTINCT FROM
+            Argument types: INT64, UINT64
+            Signature: T1 IS DISTINCT FROM T1
+              Unable to find common supertype for templated argument <T1>
+                Input types for <T1>: {INT64, UINT64} at [1:8]
+        SELECT int64 BETWEEN uint64 AND uint64 FROM SimpleTypes
+          No matching signature for operator BETWEEN
+            Argument types: INT64, UINT64, UINT64
+            Signature: (T1) BETWEEN (T1) AND (T1)
+              Unable to find common supertype for templated argument <T1>
+                Input types for <T1>: {INT64, UINT64} at [1:14]
+        ",
     );
     for sql in [
         "SELECT int64 = uint64 FROM SimpleTypes",
@@ -121,7 +110,7 @@ fn mixed_sign_rows_are_listed_and_never_matched() {
         "SELECT IFNULL(int64, uint64) FROM SimpleTypes",
         "SELECT COALESCE(int64, uint64) FROM SimpleTypes",
     ] {
-        let error = crate::rejected_against(&catalog, sql);
+        let error = tree(&catalog, sql).unwrap_err();
         assert_eq!(
             error.kind(),
             ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),

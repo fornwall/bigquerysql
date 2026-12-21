@@ -1,4 +1,4 @@
-use super::{ACCEPTED, assert_outcomes_against, rejected};
+use super::{assert_cases, catalog, tree};
 use bigquerysql::AnalysisKind;
 use bigquerysql::ErrorKind;
 
@@ -20,7 +20,7 @@ const FIELD_HEAD_REFUSAL: &str = "Aliases referenced in the from clause must ref
 #[track_caller]
 fn assert_head_refusals(cases: &[(String, &str, &str)]) {
     for (sql, refusal, at) in cases {
-        let error = rejected(sql);
+        let error = tree(&catalog(), sql).unwrap_err();
         assert_eq!(
             error.to_string(),
             format!("{refusal} at [{at}]"),
@@ -173,19 +173,17 @@ fn a_catalog_value_tables_range_variable_is_the_value_itself() {
             "plain",
             vec![Column::new("a", Type::Int64)],
         ));
-    assert_outcomes_against(
-        &catalog,
-        &[
-            ("SELECT t + 1 AS v FROM ints t", ACCEPTED),
-            ("SELECT t.a FROM pairs t", ACCEPTED),
-            ("SELECT t FROM plain t", ACCEPTED),
-            ("SELECT ints + 1 AS v FROM ints", ACCEPTED),
-            ("SELECT a FROM pairs", ACCEPTED),
-            (
-                "SELECT value FROM ints",
-                "Unrecognized name: value at [1:8]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT t + 1 AS v FROM ints t
+        SELECT t.a FROM pairs t
+        SELECT t FROM plain t
+        SELECT ints + 1 AS v FROM ints
+        SELECT a FROM pairs
+        SELECT value FROM ints
+          Unrecognized name: value at [1:8]
+        ",
     );
     // An ordinary table's range variable is a STRUCT row.
     let ordinary = bigquerysql::analyze("SELECT plain + 1 FROM plain", &catalog)

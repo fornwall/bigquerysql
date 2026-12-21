@@ -380,3 +380,99 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit
   GROUP BY GROUPING SETS is not supported in anonymization queries at [1:126]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t GROUP BY ROLLUP(int64)
   GROUP BY ROLLUP is not supported in anonymization queries at [1:126]
+
+# A privacy policy admits only epsilon and the unit column
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0.1) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = NULL) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 1+2) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta += 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: max_groups_contributed
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: max_groups_contributed
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1+2) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: max_groups_contributed
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy = LAPLACE_THRESHOLD) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: group_selection_strategy
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(DeLtA = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: DeLtA
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(MAX_GROUPS_CONTRIBUTED = 1) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: MAX_GROUPS_CONTRIBUTED
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(Epsilon = 1) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: Epsilon
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(EPSILON = 1+2) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: EPSILON
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(Privacy_Unit_Column = uid) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: Privacy_Unit_Column
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, max_groups_contributed = 1) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(max_groups_contributed = 1, delta = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: max_groups_contributed
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, epsilon = 1+2) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, epsilon = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(privacy_unit_column = uid, delta = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0, privacy_unit_column = uid) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0)) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('abc' AS FLOAT64)) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, delta = 0) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, max_groups_contributed = 1) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2, privacy_unit_column = uid) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be non-null and > 0.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0.0) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be non-null and > 0.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = -1.0) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be non-null and > 0.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = NULL) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be non-null and > 0.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST(NULL AS FLOAT64)) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be non-null and > 0.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = SAFE_CAST('abc' AS FLOAT64)) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be non-null and > 0.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 0, delta = 0) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be non-null and > 0.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1.0) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 10) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('1' AS FLOAT64)) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST(1 AS FLOAT64)) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST(1 AS INT64)) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = (1.0)) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = NUMERIC '1') COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon += 1) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(privacy_unit_column = uid) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(privacy_unit_column = UID) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(privacy_unit_column = dp_v.uid) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, privacy_unit_column = uid) COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY COUNT(*) AS c FROM dp_v
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM (SELECT * FROM dp_v)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+WITH q AS (SELECT * FROM dp_v) SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM q
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT * FROM (SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v JOIN t USING (uid)
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1) COUNT(*) AS c FROM dp_v JOIN t USING (uid)
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = 0) COUNT(*) AS c FROM dp_v
+  Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta
+CREATE VIEW v_probe AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1+2) COUNT(*) AS c FROM dp_v
+  Differential Privacy Epsilon option must be a FLOAT64 literal.
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, privacy_unit_column = uid) COUNT(*) AS c FROM t

@@ -40,6 +40,8 @@ mod match_recognize;
 mod multi_level_aggregation;
 mod name_resolution;
 mod namespace_ddl;
+#[path = "../support/nest.rs"]
+mod nest;
 mod nesting_depth;
 mod operator;
 mod option_constant_expression;
@@ -74,7 +76,8 @@ mod user_defined_call;
 mod vector_search_metadata;
 mod with_expression;
 
-use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, analyze_with, parse};
+use bigquerysql::service::script::validate;
+use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, parse, parse_script};
 
 #[path = "../support/analyze_fixture.rs"]
 mod analyze_fixture;
@@ -86,8 +89,7 @@ mod well_formed;
 #[path = "../support/analysis.rs"]
 mod analysis;
 pub(crate) use analysis::{
-    ACCEPTED, analyzed, analyzed_against, assert_outcomes, assert_outcomes_against,
-    assert_outcomes_with, assert_well_formed, rejected, rejected_against, rejected_with,
+    analyzed, analyzed_against, assert_cases, assert_well_formed, tree, tree_with,
 };
 
 #[path = "../support/udf_stub.rs"]
@@ -99,16 +101,6 @@ fn resolved(sql: &str) -> String {
     analyzed(sql).debug_string()
 }
 
-/// The debug string of the tree `sql` resolves to with `options`.
-#[track_caller]
-fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
-    let stmt = analyze_with(sql, &catalog(), options)
-        .expect("should analyze")
-        .into_statement();
-    assert_well_formed(sql, &stmt);
-    stmt.debug_string()
-}
-
 /// Analyzes `sql` through `bigquerysql::service::analyze_request`, which adds the checks BigQuery
 /// applies to a whole request.
 fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
@@ -116,25 +108,16 @@ fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
     bigquerysql::service::analyze_request(&parsed, sql, catalog, &AnalyzeOptions::default())
 }
 
-/// Checks that each statement analyzes into a well-formed tree.
-#[track_caller]
-fn assert_resolves<S: AsRef<str>>(sqls: &[S]) {
-    for sql in sqls {
-        analyzed(sql.as_ref());
-    }
+/// Checks the rules on a script as a whole.
+fn validated(sql: &str) -> bigquerysql::Result<String> {
+    validate(&parse_script(sql)?, sql)?;
+    Ok(String::new())
 }
 
-/// Pins known divergences from BigQuery as `(sql, this crate's outcome, BigQuery's outcome)`,
-/// both written as [`assert_outcomes`] expects them.
-#[track_caller]
-fn assert_divergences(cases: &[(&str, &str, &str)]) {
-    for (sql, ours, bigquery) in cases {
-        assert_ne!(
-            ours, bigquery,
-            "`{sql}` no longer diverges: pin it with `assert_outcomes`"
-        );
-        assert_outcomes(&[(sql, ours)]);
-    }
+/// Expands `50 «(»1«)»`.
+fn nested(line: &str) -> String {
+    let (levels, template) = line.split_once(' ').expect("a count and a template");
+    nest::nest(template, levels.parse().expect("a count"))
 }
 
 #[test]
@@ -149,6 +132,13 @@ fn case_files_have_their_recorded_outcomes() {
             "type_spelling" => type_spelling::catalog(),
             _ => catalog(),
         };
-        move |sql: &str| analysis::tree(&catalog, sql)
+        let topic = topic.to_string();
+        move |sql: &str| match topic.as_str() {
+            "nesting_depth" => tree(&catalog, &nested(sql)),
+            "privacy_call" => tree(&catalog, &privacy::call(sql)),
+            "script_nesting" => validated(&nested(sql)),
+            "script_validation" => validated(sql),
+            _ => tree(&catalog, sql),
+        }
     });
 }

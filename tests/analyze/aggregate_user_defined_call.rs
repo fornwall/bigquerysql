@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED, analyzed_against, assert_outcomes_against, assert_outcomes_with, rejected_against,
-    udf_stub::StubFunction,
-};
+use super::{analyzed_against, assert_cases, tree, tree_with, udf_stub::StubFunction};
 use bigquerysql::ErrorKind;
 
 use bigquerysql::{
@@ -63,15 +60,14 @@ fn a_not_aggregate_argument_takes_a_constant_or_parameter() {
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::Named(
         NamedParameters::new([("p", Type::Int64)]),
     ));
-    assert_outcomes_with(
-        &catalog(),
-        &options,
-        &[
-            ("SELECT h(x, 10) AS r FROM t", ACCEPTED),
-            ("SELECT h(x, NULL) AS r FROM t", ACCEPTED),
-            ("SELECT h(x, CAST(1 AS INT64)) AS r FROM t", ACCEPTED),
-            ("SELECT h(x, @p) AS r FROM t", ACCEPTED),
-        ],
+    assert_cases(
+        |sql| tree_with(&catalog(), &options, sql),
+        "
+        SELECT h(x, 10) AS r FROM t
+        SELECT h(x, NULL) AS r FROM t
+        SELECT h(x, CAST(1 AS INT64)) AS r FROM t
+        SELECT h(x, @p) AS r FROM t
+        ",
     );
 }
 
@@ -125,7 +121,7 @@ fn a_sql_declaration_refuses_argument_annotations() {
                 parameter_name,
             });
             assert!(analyze("SELECT declaration('x') FROM UNNEST([1])", &catalog).is_ok());
-            let error = rejected_against(&catalog, sql);
+            let error = tree(&catalog, sql).unwrap_err();
             match parameter_name {
                 Some(_) => {
                     assert_eq!(
@@ -220,31 +216,18 @@ fn catalog_function_catalog() -> SimpleCatalog {
 
 #[test]
 fn a_catalog_function_takes_what_a_routine_is_refused() {
-    assert_outcomes_against(
-        &catalog_function_catalog(),
-        &[
-            (
-                "SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
-                ACCEPTED,
-            ),
-            (
-                "SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t",
-                ACCEPTED,
-            ),
-            (
-                "SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
-                "Aggregate function f does not support an OVER clause at [1:8]",
-            ),
-            (
-                "SELECT f(x IGNORE NULLS) AS r FROM t",
-                "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function f \
-                 at [1:8]",
-            ),
-            (
-                "SELECT f(x ORDER BY x) AS r FROM t",
-                "Aggregate function f does not support ORDER BY in arguments at [1:12]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog_function_catalog(), sql),
+        "
+        SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
+        SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t
+        SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
+          Aggregate function f does not support an OVER clause at [1:8]
+        SELECT f(x IGNORE NULLS) AS r FROM t
+          IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function f at [1:8]
+        SELECT f(x ORDER BY x) AS r FROM t
+          Aggregate function f does not support ORDER BY in arguments at [1:12]
+        ",
     );
 }
 
@@ -258,7 +241,8 @@ fn a_catalog_function_unifies_templated_arguments() {
         ),
         "{resolved}"
     );
-    let refused = rejected_against(&catalog_function_catalog(), "SELECT g(x, 'a') AS r FROM t")
+    let refused = tree(&catalog_function_catalog(), "SELECT g(x, 'a') AS r FROM t")
+        .unwrap_err()
         .message()
         .to_string();
     assert!(
@@ -303,13 +287,14 @@ fn a_resolved_analytic_call_on_a_routine_is_malformed() {
 
 #[test]
 fn a_signature_refusal_calls_an_analytic_function_one() {
-    assert_outcomes_against(
-        &catalog_function_catalog(),
-        &[(
-            "SELECT nullary_analytic(x) OVER () AS r FROM t",
-            "No matching signature for analytic function nullary_analytic\n  \
-             Argument types: INT64\n  Signature: nullary_analytic()\n    Signature accepts at \
-             most 0 arguments, found 1 argument at [1:8]",
-        )],
+    assert_cases(
+        |sql| tree(&catalog_function_catalog(), sql),
+        "
+        SELECT nullary_analytic(x) OVER () AS r FROM t
+          No matching signature for analytic function nullary_analytic
+            Argument types: INT64
+            Signature: nullary_analytic()
+              Signature accepts at most 0 arguments, found 1 argument at [1:8]
+        ",
     );
 }

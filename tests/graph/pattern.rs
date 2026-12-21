@@ -1,4 +1,7 @@
-use super::support::{analyzed, catalog, rejected_against};
+use super::{
+    support::{analyzed, catalog},
+    tree,
+};
 use bigquerysql::dialect::ErrorExt as _;
 
 #[test]
@@ -24,7 +27,7 @@ fn a_costed_path_is_resolved_a_second_time_and_its_first_pass_keeps_its_column_i
 fn catalog_lookup_precedes_pattern_validation() {
     let sql = "GRAPH missing MATCH ((a)){1, 3} RETURN 1 AS x";
     assert_eq!(
-        rejected_against(&catalog(), sql).upstream_string(),
+        tree(&catalog(), sql).unwrap_err().upstream_string(),
         "ERROR: Not found: Property graph missing"
     );
 }

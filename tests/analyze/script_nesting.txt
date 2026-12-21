@@ -1,0 +1,63 @@
+# Each line starts with how often its `«…»` repeat, see `nest`.
+
+# The fifty first nested scripting statement is refused
+50 «BEGIN »SELECT 1;« END;»
+51 «BEGIN »SELECT 1;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:301]
+50 «IF TRUE THEN »SELECT 1;« END IF;»
+51 «IF TRUE THEN »SELECT 1;« END IF;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:651]
+50 «WHILE FALSE DO »SELECT 1;« END WHILE;»
+51 «WHILE FALSE DO »SELECT 1;« END WHILE;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:751]
+50 «LOOP »SELECT 1;« END LOOP;»
+51 «LOOP »SELECT 1;« END LOOP;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:251]
+50 «CASE WHEN TRUE THEN »SELECT 1;« END CASE;»
+51 «CASE WHEN TRUE THEN »SELECT 1;« END CASE;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:1001]
+50 «REPEAT »SELECT 1;« UNTIL TRUE END REPEAT;»
+51 «REPEAT »SELECT 1;« UNTIL TRUE END REPEAT;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:351]
+
+# Only a scripting statement counts towards the nesting limit
+50 DECLARE x INT64; «BEGIN »SELECT 1;« END;»
+50 DECLARE x INT64; «BEGIN »ASSERT TRUE;« END;»
+50 DECLARE x INT64; «BEGIN »CREATE TEMP FUNCTION f() AS (1);« END;»
+50 DECLARE x INT64; «BEGIN »EXECUTE IMMEDIATE 'SELECT 1';« END;»
+50 DECLARE x INT64; «BEGIN »SET @@time_zone = 'UTC';« END;»
+50 DECLARE x INT64; «BEGIN »SET x = 1;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:318]
+50 DECLARE x INT64; «BEGIN »DECLARE y INT64;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:318]
+50 DECLARE x INT64; «BEGIN »RETURN;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:318]
+50 DECLARE x INT64; «BEGIN »RAISE USING MESSAGE = 'x';« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:318]
+51 DECLARE x INT64; «BEGIN »SELECT 1;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:318]
+50 DECLARE x INT64; «BEGIN »IF TRUE THEN SELECT 1; END IF;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:318]
+50 DECLARE x INT64; «BEGIN »SET @p = 1;« END;»
+  Statement not supported: ParameterAssignment at [1:318]
+
+# A jump counts towards the nesting limit
+48 lbl: LOOP «BEGIN »BREAK lbl;« END;» END LOOP;
+49 lbl: LOOP «BEGIN »BREAK lbl;« END;» END LOOP;
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:305]
+50 «LOOP »SELECT 1; BREAK;« END LOOP;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:261]
+
+# The nesting limit is reached before a declaration is checked
+# Nested FOR loops reuse their loop variable.
+50 «FOR r IN (SELECT 1 AS a) DO »SELECT 1;« END FOR;»
+  Variable 'r' redeclaration at [1:33]
+51 «FOR r IN (SELECT 1 AS a) DO »SELECT 1;« END FOR;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:1401]
+
+# A procedure body block is not a nesting level of its own
+48 DECLARE x INT64; «BEGIN »CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BEGIN SELECT 1; END; END;« END;»
+49 DECLARE x INT64; «BEGIN »CREATE PROCEDURE sq_scratch.zz_nope() BEGIN SET x = 1; END;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:356]
+50 DECLARE x INT64; «BEGIN »CREATE PROCEDURE sq_scratch.zz_nope() BEGIN SELECT 1; END;« END;»
+  Script statement nesting level exceeds maximum supported limit of 50 at [1:356]

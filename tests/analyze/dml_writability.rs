@@ -1,4 +1,4 @@
-use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
+use super::{analyzed_against, assert_cases, tree};
 use bigquerysql::ErrorKind;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r, types::StructField};
 
@@ -61,10 +61,11 @@ fn inserted_columns(columns: &[r::ResolvedColumn]) -> Vec<&str> {
 
 #[test]
 fn a_non_writable_column_is_refused_where_it_is_written() {
-    let error = super::rejected_against(
+    let error = tree(
         &catalog(),
         "INSERT INTO stamped(_PARTITIONTIME) VALUES(TIMESTAMP '2020-01-01')",
-    );
+    )
+    .unwrap_err();
     assert!(matches!(error.kind(), ErrorKind::Analysis(_)), "{error:?}");
 }
 
@@ -106,30 +107,19 @@ fn a_column_may_allow_only_an_update_to_default() {
                 .with_update_unwritable_to_default(true),
         ],
     ));
-    assert_outcomes_against(
-        &catalog,
-        &[
-            ("UPDATE t SET a = DEFAULT WHERE true", ACCEPTED),
-            (
-                "MERGE t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = DEFAULT",
-                ACCEPTED,
-            ),
-            (
-                "UPDATE t SET a = 1 WHERE true",
-                "Cannot UPDATE value on non-writable column: a at [1:14]",
-            ),
-            (
-                "UPDATE t SET a = NULL WHERE true",
-                "Cannot UPDATE value on non-writable column: a at [1:14]",
-            ),
-            (
-                "INSERT t(a) VALUES(DEFAULT)",
-                "Cannot INSERT value on non-writable column: a at [1:10]",
-            ),
-            (
-                "MERGE t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = 1",
-                "Cannot UPDATE value on non-writable column: a at [1:67]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        UPDATE t SET a = DEFAULT WHERE true
+        MERGE t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = DEFAULT
+        UPDATE t SET a = 1 WHERE true
+          Cannot UPDATE value on non-writable column: a at [1:14]
+        UPDATE t SET a = NULL WHERE true
+          Cannot UPDATE value on non-writable column: a at [1:14]
+        INSERT t(a) VALUES(DEFAULT)
+          Cannot INSERT value on non-writable column: a at [1:10]
+        MERGE t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = 1
+          Cannot UPDATE value on non-writable column: a at [1:67]
+        ",
     );
 }

@@ -341,3 +341,11 @@ CREATE SCHEMA sq_scratch_probe_zz OPTIONS(rounding_mode = 1)
   InvalidClauseArgument: Unknown option: rounding_mode at [1:43]
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(`no such option` = 1)
   InvalidClauseArgument: Unknown option: `no such option` at [1:56]
+
+# ALTER TABLE with constraint changes does not support IF EXISTS
+⏎ALTER TABLE IF EXISTS t DROP PRIMARY KEY
+  ALTER TABLE with constraint changes does not support IF EXISTS clause at [2:1]
+ALTER TABLE IF EXISTS t ALTER CONSTRAINT IF EXISTS c SET OPTIONS(description = 'y')
+  ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:25]
+ALTER TABLE IF EXISTS t ADD COLUMN z INT64
+  ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]

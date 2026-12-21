@@ -1,5 +1,9 @@
-use super::catalog_stub::{CatalogAnswers, StubCatalog};
-use super::{ACCEPTED, analyzed_against, assert_outcomes_against, rejected_against};
+use super::analyzed_against;
+use super::{
+    assert_cases,
+    catalog_stub::{CatalogAnswers, StubCatalog},
+    tree,
+};
 use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalysisKind, Column, SimpleCatalog, SimpleTable, Type,
@@ -116,34 +120,18 @@ fn an_alter_foreign_key_cannot_reference_its_own_table() {
             vec![Column::new("x", Type::Int64)],
         ));
     assert_eq!(
-        rejected_against(&catalog, SELF_REFERENCE).kind(),
+        tree(&catalog, SELF_REFERENCE).unwrap_err().kind(),
         ErrorKind::Analysis(AnalysisKind::ProductRestriction)
     );
-    // The rule stands down beside a foreign key it cannot judge, and CREATE is outside it.
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                SELF_REFERENCE,
-                "Foreign key constraints cannot reference the table itself.",
-            ),
-            (
-                "ALTER TABLE self_ref \
-                 ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED, \
-                 ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE self_ref \
-                 ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED, \
-                 ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED",
-                ACCEPTED,
-            ),
-            (
-                "CREATE TABLE self_ref (x INT64, FOREIGN KEY (x) REFERENCES self_ref(x) NOT \
-                 ENFORCED)",
-                ACCEPTED,
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # The rule stands down beside a foreign key it cannot judge, and CREATE is outside it.
+        ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED
+          Foreign key constraints cannot reference the table itself.
+        ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED, ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED
+        ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED, ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED
+        CREATE TABLE self_ref (x INT64, FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED)
+        ",
     );
 }

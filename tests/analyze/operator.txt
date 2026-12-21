@@ -852,3 +852,27 @@ SELECT CAST(NULL AS STRUCT<s STRUCT<g GEOGRAPHY>>) IS DISTINCT FROM CAST(NULL AS
   Grouping is not defined for arguments of type STRUCT<s STRUCT<g GEOGRAPHY>> at [1:8]
 SELECT CAST(NULL AS ARRAY<JSON>) IS DISTINCT FROM CAST(NULL AS ARRAY<JSON>)
   Grouping is not defined for arguments of type ARRAY<JSON> at [1:8]
+
+# Concat operator lists its four overloads
+SELECT b'a' || 'b'
+  No matching signature for operator ||
+    Argument types: BYTES, STRING
+    Signature: STRING || ([STRING, ...])
+      Argument 1: Unable to coerce type BYTES to expected type STRING
+    Signature: BYTES || ([BYTES, ...])
+      Argument 2: Unable to coerce type STRING to expected type BYTES
+    Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])
+      Argument 1: expected array type but found BYTES
+    Signature: GRAPH_PATH || ([GRAPH_PATH, ...])
+      Argument 1: expected GRAPH_PATH, found BYTES at [1:8]
+SELECT b'a' || 'b' || 'c'
+  No matching signature for operator ||
+    Argument types: BYTES, STRING, STRING
+    Signature: STRING || ([STRING, ...])
+      Argument 1: Unable to coerce type BYTES to expected type STRING
+    Signature: BYTES || ([BYTES, ...])
+      Argument 2: Unable to coerce type STRING to expected type BYTES
+    Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])
+      Argument 1: expected array type but found BYTES
+    Signature: GRAPH_PATH || ([GRAPH_PATH, ...])
+      Argument 1: expected GRAPH_PATH, found BYTES at [1:8]

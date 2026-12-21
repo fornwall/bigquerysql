@@ -75,3 +75,30 @@ SELECT 'a' LIKE ANY UNNEST([1, 2])
   No matching signature for operator LIKE ANY|SOME UNNEST for argument types: STRING, ARRAY<INT64> at [1:12]
 SELECT 'a' LIKE ALL UNNEST([1, 2])
   No matching signature for operator LIKE ALL UNNEST for argument types: STRING, ARRAY<INT64> at [1:12]
+
+# Extract lists its five overloads
+# Only a literal STRING meets the literal constraint; a cast one lists the overloads.
+SELECT EXTRACT(YEAR FROM 5)
+  No matching signature for function EXTRACT for argument types: DATE_TIME_PART FROM INT64
+    Signature: EXTRACT(DATE_TIME_PART FROM DATE)
+      Argument 1: Unable to coerce type INT64 to expected type DATE
+    Signature: EXTRACT(DATE_TIME_PART FROM TIMESTAMP [AT TIME ZONE STRING])
+      Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP
+    Signature: EXTRACT(DATE_TIME_PART FROM DATETIME)
+      Argument 1: Unable to coerce type INT64 to expected type DATETIME
+    Signature: EXTRACT(DATE_TIME_PART FROM TIME)
+      Argument 1: Unable to coerce type INT64 to expected type TIME
+    Signature: EXTRACT(DATE_TIME_PART FROM INTERVAL)
+      Argument 1: Unable to coerce type INT64 to expected type INTERVAL at [1:8]
+SELECT EXTRACT(YEAR FROM CAST('2020-01-01' AS STRING))
+  No matching signature for function EXTRACT for argument types: DATE_TIME_PART FROM STRING
+    Signature: EXTRACT(DATE_TIME_PART FROM DATE)
+      Argument 1: Unable to coerce type STRING to expected type DATE
+    Signature: EXTRACT(DATE_TIME_PART FROM TIMESTAMP [AT TIME ZONE STRING])
+      Argument 1: Unable to coerce type STRING to expected type TIMESTAMP
+    Signature: EXTRACT(DATE_TIME_PART FROM DATETIME)
+      Argument 1: Unable to coerce type STRING to expected type DATETIME
+    Signature: EXTRACT(DATE_TIME_PART FROM TIME)
+      Argument 1: Unable to coerce type STRING to expected type TIME
+    Signature: EXTRACT(DATE_TIME_PART FROM INTERVAL)
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]

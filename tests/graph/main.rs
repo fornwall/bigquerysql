@@ -3,6 +3,7 @@ mod well_formed;
 
 #[path = "../support/analysis.rs"]
 mod analysis;
+use analysis::{assert_cases, tree, tree_with};
 
 #[path = "../support/cases.rs"]
 mod cases;

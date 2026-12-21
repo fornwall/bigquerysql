@@ -1,6 +1,6 @@
 use bigquerysql::{SimpleCatalog, catalog::SimplePropertyGraph, resolved as r};
 
-pub(crate) use crate::analysis::{analyzed, analyzed_against, rejected_against};
+pub(crate) use crate::analysis::{analyzed, analyzed_against};
 
 /// A catalog holding one property graph, `g`, with no labels.
 pub(crate) fn catalog() -> SimpleCatalog {

@@ -1,4 +1,4 @@
-use crate::analysis::assert_outcomes_against;
+use super::{assert_cases, tree};
 use std::sync::Arc;
 
 use bigquerysql::{
@@ -27,7 +27,9 @@ fn catalog_measure_values_cannot_escape_as_statement_outputs() {
         )],
     ));
     assert_eq!(
-        super::support::rejected_against(&nested, "SELECT a FROM nested").to_string(),
+        tree(&nested, "SELECT a FROM nested")
+            .unwrap_err()
+            .to_string(),
         "Returning expressions of type MEASURE is not allowed at [1:1]",
     );
 }
@@ -42,7 +44,9 @@ fn distinct_measure_types_still_reject_a_common_array_element_type() {
         ],
     ));
     assert_eq!(
-        super::support::rejected_against(&distinct, "SELECT [m,n] FROM independent").to_string(),
+        tree(&distinct, "SELECT [m,n] FROM independent")
+            .unwrap_err()
+            .to_string(),
         "Array elements of types {MEASURE<INT64>, MEASURE<INT64>} do not have a common supertype; each MEASURE type is unique and does not coerce to other MEASURE types at [1:8]",
         "BigQuery dry run on 2026-11-07 over two measures of one GRAPH_EXPAND node table: \
          distinct MEASURE types stay two members of the set though they print alike"
@@ -102,111 +106,73 @@ fn agg_requires_a_measure_and_observes_its_modifier_boundaries() {
             Column::new("n_key", Type::Int64),
         ],
     ));
-    // BigQuery dry runs over GRAPH_EXPAND on 2026-10-24 via bq_oracle.py
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "SELECT AGG(DISTINCT n_metric) FROM measures",
-                "Aggregate function AGG does not support DISTINCT in arguments at [1:8]",
-            ),
-            (
-                "SELECT AGG(n_metric IGNORE NULLS) FROM measures",
-                "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function AGG at [1:8]",
-            ),
-            (
-                "SELECT AGG(n_metric RESPECT NULLS) FROM measures",
-                "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function AGG at [1:8]",
-            ),
-            (
-                "SELECT AGG(n_metric ORDER BY n_key) FROM measures",
-                "Aggregate function AGG does not support ORDER BY in arguments at [1:21]",
-            ),
-            (
-                "SELECT AGG(n_metric LIMIT 1) FROM measures",
-                "Aggregate function AGG does not support LIMIT in arguments at [1:21]",
-            ),
-            (
-                "SELECT AGG(n_metric HAVING MAX n_key) FROM measures",
-                "Aggregate function AGG does not support HAVING in arguments at [1:21]",
-            ),
-            (
-                "SELECT AGG(n_metric WHERE TRUE) FROM measures",
-                "AGG Function does not support WHERE modifier at [1:21]",
-            ),
-            (
-                "SELECT AGG(n_metric GROUP BY n_key) FROM measures",
-                "AGG Function does not support GROUP BY modifiers at [1:8]",
-            ),
-            (
-                "SELECT AGG(n_metric) OVER () FROM measures",
-                "AGG function cannot be used as an analytic function at [1:8]",
-            ),
-            (
-                "SELECT SAFE.AGG(n_metric) FROM measures",
-                "Function AGG does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT AGG(STRUCT(n_metric)) FROM measures",
-                "No matching signature for aggregate function AGG\n  Argument types: STRUCT<n_metric MEASURE<INT64>>\n  Signature: AGG(MEASURE<T1>)\n    Argument 1: expected MEASURE<T1>, found STRUCT<n_metric MEASURE<INT64>> at [1:8]",
-            ),
-            (
-                "SELECT AGG(n_metric,n_metric) FROM measures",
-                "No matching signature for aggregate function AGG\n  Argument types: MEASURE<INT64>, MEASURE<INT64>\n  Signature: AGG(MEASURE<T1>)\n    Signature accepts at most 1 argument, found 2 arguments at [1:8]",
-            ),
-            (
-                "SELECT AGG(metric => n_metric) FROM measures",
-                "No matching signature for aggregate function AGG\n  Argument types: metric => MEASURE<INT64>\n  Signature: AGG(MEASURE<T1>)\n    Named argument `metric` does not exist in signature at [1:8]",
-            ),
-            (
-                "SELECT AGG(1 GROUP BY missing) FROM measures",
-                "AGG Function does not support GROUP BY modifiers at [1:8]",
-            ),
-            (
-                "SELECT AGG(missing GROUP BY n_key) FROM measures",
-                "AGG Function does not support GROUP BY modifiers at [1:8]",
-            ),
-            (
-                "SELECT AGG(1 WHERE missing) FROM measures",
-                "No matching signature for aggregate function AGG\n  Argument types: INT64\n  Signature: AGG(MEASURE<T1>)\n    Argument 1: expected MEASURE<T1>, found INT64 at [1:8]",
-            ),
-            (
-                "SELECT AGG(missing WHERE TRUE) FROM measures",
-                "Unrecognized name: missing at [1:12]",
-            ),
-            (
-                "SELECT SAFE.AGG(missing) FROM measures",
-                "Function AGG does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT AGG(missing) OVER () FROM measures",
-                "Unrecognized name: missing at [1:12]",
-            ),
-            (
-                "SELECT AGG(1) OVER () FROM measures",
-                "AGG function cannot be used as an analytic function at [1:8]",
-            ),
-            (
-                "SELECT AGG(n_metric,n_metric) OVER () FROM measures",
-                "AGG function cannot be used as an analytic function at [1:8]",
-            ),
-            (
-                "SELECT AGG(metric => n_metric) OVER () FROM measures",
-                "AGG function cannot be used as an analytic function at [1:8]",
-            ),
-            (
-                "SELECT AGG(n_metric GROUP BY ()) FROM measures",
-                "GROUP BY () is not supported inside an aggregate function. at [1:30]",
-            ),
-            (
-                "SELECT AGG(n_metric GROUP BY ROLLUP(n_key)) FROM measures",
-                "GROUP BY ROLLUP is not supported inside an aggregate function. at [1:30]",
-            ),
-            (
-                "SELECT AGG(n_metric HAVING MAX n_key GROUP BY n_key) FROM measures",
-                "GROUP BY cannot be used with a HAVING MAX/MIN modifier. at [1:38]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # BigQuery dry runs over GRAPH_EXPAND on 2026-10-24 via bq_oracle.py
+        SELECT AGG(DISTINCT n_metric) FROM measures
+          Aggregate function AGG does not support DISTINCT in arguments at [1:8]
+        SELECT AGG(n_metric IGNORE NULLS) FROM measures
+          IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function AGG at [1:8]
+        SELECT AGG(n_metric RESPECT NULLS) FROM measures
+          IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function AGG at [1:8]
+        SELECT AGG(n_metric ORDER BY n_key) FROM measures
+          Aggregate function AGG does not support ORDER BY in arguments at [1:21]
+        SELECT AGG(n_metric LIMIT 1) FROM measures
+          Aggregate function AGG does not support LIMIT in arguments at [1:21]
+        SELECT AGG(n_metric HAVING MAX n_key) FROM measures
+          Aggregate function AGG does not support HAVING in arguments at [1:21]
+        SELECT AGG(n_metric WHERE TRUE) FROM measures
+          AGG Function does not support WHERE modifier at [1:21]
+        SELECT AGG(n_metric GROUP BY n_key) FROM measures
+          AGG Function does not support GROUP BY modifiers at [1:8]
+        SELECT AGG(n_metric) OVER () FROM measures
+          AGG function cannot be used as an analytic function at [1:8]
+        SELECT SAFE.AGG(n_metric) FROM measures
+          Function AGG does not support SAFE error mode at [1:8]
+        SELECT AGG(STRUCT(n_metric)) FROM measures
+          No matching signature for aggregate function AGG
+            Argument types: STRUCT<n_metric MEASURE<INT64>>
+            Signature: AGG(MEASURE<T1>)
+              Argument 1: expected MEASURE<T1>, found STRUCT<n_metric MEASURE<INT64>> at [1:8]
+        SELECT AGG(n_metric,n_metric) FROM measures
+          No matching signature for aggregate function AGG
+            Argument types: MEASURE<INT64>, MEASURE<INT64>
+            Signature: AGG(MEASURE<T1>)
+              Signature accepts at most 1 argument, found 2 arguments at [1:8]
+        SELECT AGG(metric => n_metric) FROM measures
+          No matching signature for aggregate function AGG
+            Argument types: metric => MEASURE<INT64>
+            Signature: AGG(MEASURE<T1>)
+              Named argument `metric` does not exist in signature at [1:8]
+        SELECT AGG(1 GROUP BY missing) FROM measures
+          AGG Function does not support GROUP BY modifiers at [1:8]
+        SELECT AGG(missing GROUP BY n_key) FROM measures
+          AGG Function does not support GROUP BY modifiers at [1:8]
+        SELECT AGG(1 WHERE missing) FROM measures
+          No matching signature for aggregate function AGG
+            Argument types: INT64
+            Signature: AGG(MEASURE<T1>)
+              Argument 1: expected MEASURE<T1>, found INT64 at [1:8]
+        SELECT AGG(missing WHERE TRUE) FROM measures
+          Unrecognized name: missing at [1:12]
+        SELECT SAFE.AGG(missing) FROM measures
+          Function AGG does not support SAFE error mode at [1:8]
+        SELECT AGG(missing) OVER () FROM measures
+          Unrecognized name: missing at [1:12]
+        SELECT AGG(1) OVER () FROM measures
+          AGG function cannot be used as an analytic function at [1:8]
+        SELECT AGG(n_metric,n_metric) OVER () FROM measures
+          AGG function cannot be used as an analytic function at [1:8]
+        SELECT AGG(metric => n_metric) OVER () FROM measures
+          AGG function cannot be used as an analytic function at [1:8]
+        SELECT AGG(n_metric GROUP BY ()) FROM measures
+          GROUP BY () is not supported inside an aggregate function. at [1:30]
+        SELECT AGG(n_metric GROUP BY ROLLUP(n_key)) FROM measures
+          GROUP BY ROLLUP is not supported inside an aggregate function. at [1:30]
+        SELECT AGG(n_metric HAVING MAX n_key GROUP BY n_key) FROM measures
+          GROUP BY cannot be used with a HAVING MAX/MIN modifier. at [1:38]
+        ",
     );
 }
 
@@ -220,166 +186,82 @@ fn keyed_measures() -> SimpleCatalog {
     ))
 }
 
-const AGG_ARGUMENT: &str = "Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure";
-const MATCH_RECOGNIZE_AGGREGATE: &str =
-    "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan";
-const WITH_EXPRESSION: &str =
-    "Measure type rewriter does not support WITH expressions emitting a measure type";
-const WITH_SCAN_DUPLICATE: &str =
-    "Measure type rewriter does not support WITH scans emitting duplicate measure columns";
-const SCALAR_SUBQUERY: &str =
-    "Measure type rewriter does not support scalar subqueries that emit measure columns";
-
 #[test]
 fn the_measure_rewriter_refuses_its_unsupported_shapes_only_when_agg_is_called() {
-    use crate::analysis::ACCEPTED;
-    // BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 via
-    // bq_oracle.py; the catalog measure column stands for the expanded measure
-    assert_outcomes_against(
-        &keyed_measures(),
-        &[
-            ("SELECT AGG(WITH(p AS 1, m)) FROM measures", AGG_ARGUMENT),
-            (
-                "SELECT AGG((SELECT m FROM measures LIMIT 1)) FROM measures",
-                AGG_ARGUMENT,
-            ),
-            ("SELECT AGG(t.m) FROM measures AS t", ACCEPTED),
-            ("SELECT AGG(STRUCT(m AS x).x) FROM measures", ACCEPTED),
-            (
-                "SELECT AGG(s.x) FROM (SELECT STRUCT(m AS x) AS s FROM measures)",
-                ACCEPTED,
-            ),
-            (
-                "SELECT AGG(s.x) FROM (SELECT WITH(p AS 1, STRUCT(m AS x)) AS s FROM measures)",
-                WITH_EXPRESSION,
-            ),
-            (
-                "SELECT AGG(m) FROM (SELECT m, WITH(p AS 1, m) AS r FROM measures)",
-                WITH_EXPRESSION,
-            ),
-            (
-                "SELECT 1 FROM (SELECT WITH(p AS 1, m) AS r FROM measures)",
-                ACCEPTED,
-            ),
-            (
-                "SELECT AGG(m), (SELECT WITH(p AS 1, 2)) FROM measures",
-                ACCEPTED,
-            ),
-            (
-                "WITH w AS (SELECT k AS a, k AS b, m FROM measures) SELECT AGG(m) FROM w",
-                WITH_SCAN_DUPLICATE,
-            ),
-            (
-                "WITH w AS (SELECT x AS a, x AS b FROM (SELECT 1 AS x)) SELECT AGG(m) FROM measures",
-                WITH_SCAN_DUPLICATE,
-            ),
-            (
-                "WITH w AS (SELECT m AS a, m AS b FROM measures) SELECT 1 FROM w",
-                ACCEPTED,
-            ),
-            (
-                "SELECT AGG(a) FROM (SELECT m AS a, m AS b FROM measures)",
-                ACCEPTED,
-            ),
-            (
-                "WITH w AS (SELECT 1 AS a, 1 AS b) SELECT AGG(m) FROM measures, w",
-                ACCEPTED,
-            ),
-            (
-                "SELECT AGG(x) FROM (SELECT (SELECT m FROM measures LIMIT 1) AS x)",
-                SCALAR_SUBQUERY,
-            ),
-            (
-                "SELECT 1 FROM (SELECT (SELECT m FROM measures LIMIT 1) FROM measures)",
-                ACCEPTED,
-            ),
-            (
-                "SELECT AGG(m), (SELECT STRUCT(m AS x, 1 AS n) FROM measures LIMIT 1).n FROM measures",
-                ACCEPTED,
-            ),
-            (
-                "SELECT AGG(m), EXISTS(SELECT m FROM measures) FROM measures",
-                ACCEPTED,
-            ),
-            (
-                "SELECT * FROM measures MATCH_RECOGNIZE(ORDER BY k MEASURES AGG(m) AS a PATTERN (x) DEFINE x AS true)",
-                MATCH_RECOGNIZE_AGGREGATE,
-            ),
-            (
-                "SELECT * FROM measures MATCH_RECOGNIZE(ORDER BY k MEASURES MAX(k) AS a PATTERN (x) DEFINE x AS true)",
-                ACCEPTED,
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&keyed_measures(), sql),
+        "
+        # BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 via
+        # bq_oracle.py; the catalog measure column stands for the expanded measure
+        SELECT AGG(WITH(p AS 1, m)) FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        SELECT AGG((SELECT m FROM measures LIMIT 1)) FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        SELECT AGG(t.m) FROM measures AS t
+        SELECT AGG(STRUCT(m AS x).x) FROM measures
+        SELECT AGG(s.x) FROM (SELECT STRUCT(m AS x) AS s FROM measures)
+        SELECT AGG(s.x) FROM (SELECT WITH(p AS 1, STRUCT(m AS x)) AS s FROM measures)
+          Measure type rewriter does not support WITH expressions emitting a measure type
+        SELECT AGG(m) FROM (SELECT m, WITH(p AS 1, m) AS r FROM measures)
+          Measure type rewriter does not support WITH expressions emitting a measure type
+        SELECT 1 FROM (SELECT WITH(p AS 1, m) AS r FROM measures)
+        SELECT AGG(m), (SELECT WITH(p AS 1, 2)) FROM measures
+        WITH w AS (SELECT k AS a, k AS b, m FROM measures) SELECT AGG(m) FROM w
+          Measure type rewriter does not support WITH scans emitting duplicate measure columns
+        WITH w AS (SELECT x AS a, x AS b FROM (SELECT 1 AS x)) SELECT AGG(m) FROM measures
+          Measure type rewriter does not support WITH scans emitting duplicate measure columns
+        WITH w AS (SELECT m AS a, m AS b FROM measures) SELECT 1 FROM w
+        SELECT AGG(a) FROM (SELECT m AS a, m AS b FROM measures)
+        WITH w AS (SELECT 1 AS a, 1 AS b) SELECT AGG(m) FROM measures, w
+        SELECT AGG(x) FROM (SELECT (SELECT m FROM measures LIMIT 1) AS x)
+          Measure type rewriter does not support scalar subqueries that emit measure columns
+        SELECT 1 FROM (SELECT (SELECT m FROM measures LIMIT 1) FROM measures)
+        SELECT AGG(m), (SELECT STRUCT(m AS x, 1 AS n) FROM measures LIMIT 1).n FROM measures
+        SELECT AGG(m), EXISTS(SELECT m FROM measures) FROM measures
+        SELECT * FROM measures MATCH_RECOGNIZE(ORDER BY k MEASURES AGG(m) AS a PATTERN (x) DEFINE x AS true)
+          Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan
+        SELECT * FROM measures MATCH_RECOGNIZE(ORDER BY k MEASURES MAX(k) AS a PATTERN (x) DEFINE x AS true)
+        ",
     );
 }
 
 #[test]
 fn measure_rewriter_errors_follow_tree_order_and_precede_request_validation() {
-    // BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 and
-    // 2026-11-08 via bq_oracle.py; each competing refusal answers alone in its own control
-    assert_outcomes_against(
-        &keyed_measures(),
-        &[
-            (
-                "SELECT 1 FROM (SELECT (SELECT m FROM measures LIMIT 1), AGG(WITH(p AS 1, m)) FROM measures)",
-                SCALAR_SUBQUERY,
-            ),
-            (
-                "SELECT 1 FROM (SELECT AGG(WITH(p AS 1, m)), (SELECT m FROM measures LIMIT 1) FROM measures)",
-                SCALAR_SUBQUERY,
-            ),
-            (
-                "WITH w AS (SELECT (SELECT m FROM measures LIMIT 1) AS s, m AS a, m AS b FROM measures) SELECT AGG(a) FROM w",
-                WITH_SCAN_DUPLICATE,
-            ),
-            (
-                "WITH w AS (SELECT m AS a, m AS b FROM measures) SELECT 1 FROM (SELECT AGG(a), (SELECT m FROM measures LIMIT 1) FROM w)",
-                WITH_SCAN_DUPLICATE,
-            ),
-            (
-                "SELECT AGG(WITH(p AS 1, m)) FROM (SELECT * FROM measures) TABLESAMPLE BERNOULLI (1 PERCENT)",
-                AGG_ARGUMENT,
-            ),
-            (
-                "SELECT AGG(WITH(p AS 1, m)), MAX(k HAVING MAX k) FROM measures",
-                AGG_ARGUMENT,
-            ),
-            (
-                "SELECT MAX(k HAVING MAX k), AGG(WITH(p AS 1, m)) FROM measures",
-                AGG_ARGUMENT,
-            ),
-            (
-                "SELECT AGG(WITH(p AS 1, m)), COLLATE('a', 'binary') FROM measures",
-                AGG_ARGUMENT,
-            ),
-            (
-                "SELECT AGG(WITH(p AS 1, m)), (WITH RECURSIVE q AS (SELECT 1 AS x) SELECT x FROM q) FROM measures",
-                "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.",
-            ),
-            (
-                "CREATE VIEW sq.v AS SELECT AGG(WITH(p AS 1, m)) AS x FROM measures",
-                AGG_ARGUMENT,
-            ),
-            (
-                "CREATE TABLE sq.t AS SELECT AGG(WITH(p AS 1, m)) AS x FROM measures",
-                AGG_ARGUMENT,
-            ),
-            (
-                "CREATE TABLE FUNCTION sq.tf() AS (SELECT AGG(WITH(p AS 1, m)) AS x FROM measures)",
-                AGG_ARGUMENT,
-            ),
-            (
-                "CREATE MATERIALIZED VIEW sq.mv (x) AS SELECT AGG(WITH(p AS 1, m)) AS x FROM measures",
-                AGG_ARGUMENT,
-            ),
-            (
-                "CREATE VIEW sq.v AS SELECT AS VALUE AGG(WITH(p AS 1, m)) FROM measures",
-                AGG_ARGUMENT,
-            ),
-            (
-                "CREATE TABLE sq.t AS SELECT AS VALUE AGG(WITH(p AS 1, m)) FROM measures",
-                AGG_ARGUMENT,
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&keyed_measures(), sql),
+        "
+        # BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 and
+        # 2026-11-08 via bq_oracle.py; each competing refusal answers alone in its own control
+        SELECT 1 FROM (SELECT (SELECT m FROM measures LIMIT 1), AGG(WITH(p AS 1, m)) FROM measures)
+          Measure type rewriter does not support scalar subqueries that emit measure columns
+        SELECT 1 FROM (SELECT AGG(WITH(p AS 1, m)), (SELECT m FROM measures LIMIT 1) FROM measures)
+          Measure type rewriter does not support scalar subqueries that emit measure columns
+        WITH w AS (SELECT (SELECT m FROM measures LIMIT 1) AS s, m AS a, m AS b FROM measures) SELECT AGG(a) FROM w
+          Measure type rewriter does not support WITH scans emitting duplicate measure columns
+        WITH w AS (SELECT m AS a, m AS b FROM measures) SELECT 1 FROM (SELECT AGG(a), (SELECT m FROM measures LIMIT 1) FROM w)
+          Measure type rewriter does not support WITH scans emitting duplicate measure columns
+        SELECT AGG(WITH(p AS 1, m)) FROM (SELECT * FROM measures) TABLESAMPLE BERNOULLI (1 PERCENT)
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        SELECT AGG(WITH(p AS 1, m)), MAX(k HAVING MAX k) FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        SELECT MAX(k HAVING MAX k), AGG(WITH(p AS 1, m)) FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        SELECT AGG(WITH(p AS 1, m)), COLLATE('a', 'binary') FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        SELECT AGG(WITH(p AS 1, m)), (WITH RECURSIVE q AS (SELECT 1 AS x) SELECT x FROM q) FROM measures
+          WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+        CREATE VIEW sq.v AS SELECT AGG(WITH(p AS 1, m)) AS x FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        CREATE TABLE sq.t AS SELECT AGG(WITH(p AS 1, m)) AS x FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        CREATE TABLE FUNCTION sq.tf() AS (SELECT AGG(WITH(p AS 1, m)) AS x FROM measures)
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        CREATE MATERIALIZED VIEW sq.mv (x) AS SELECT AGG(WITH(p AS 1, m)) AS x FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        CREATE VIEW sq.v AS SELECT AS VALUE AGG(WITH(p AS 1, m)) FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        CREATE TABLE sq.t AS SELECT AS VALUE AGG(WITH(p AS 1, m)) FROM measures
+          Measure type rewriter expects argument to AGG function to be a direct column reference or a struct field access resolving to measure, or a row field access resolving to measure
+        ",
     );
 }

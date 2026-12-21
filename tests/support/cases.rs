@@ -43,7 +43,11 @@ pub(crate) fn assert_case_files<R: Fn(&str) -> Result<String, Error>>(
 }
 
 /// Describes each expectation in `cases` that does not hold, after its place in `file`.
-fn mismatches(file: &str, cases: &str, run: impl Fn(&str) -> Result<String, Error>) -> Vec<String> {
+pub(crate) fn mismatches(
+    file: &str,
+    cases: &str,
+    run: impl Fn(&str) -> Result<String, Error>,
+) -> Vec<String> {
     let mut found = Vec::new();
     let mut lines = (1..)
         .zip(cases.lines())

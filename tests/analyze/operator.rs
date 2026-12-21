@@ -1,6 +1,10 @@
-use super::{assert_outcomes, catalog, rejected, rejected_with, resolved};
+use super::{assert_cases, catalog, resolved, tree, tree_with};
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
+
+fn error(sql: &str) -> String {
+    tree(&catalog(), sql).unwrap_err().to_string()
+}
 
 #[test]
 fn both_not_equal_spellings_lower_to_the_same_builtin() {
@@ -26,7 +30,10 @@ fn safe_prefix_becomes_an_error_mode_on_the_call() {
 
 #[test]
 fn arithmetic_mismatches_list_every_overload() {
-    let divide = rejected("SELECT 'a' / true").message().to_string();
+    let divide = tree(&catalog(), "SELECT 'a' / true")
+        .unwrap_err()
+        .message()
+        .to_string();
     assert!(
         divide.starts_with(
             "No matching signature for operator /\n  \
@@ -40,8 +47,8 @@ fn arithmetic_mismatches_list_every_overload() {
 
 #[test]
 fn a_cast_string_operand_lists_overloads_instead_of_folding() {
-    let plus = rejected("SELECT CAST('2020-01-01' AS STRING) + 1").to_string();
-    let minus = rejected("SELECT CAST('2020-01-01' AS STRING) - 1").to_string();
+    let plus = error("SELECT CAST('2020-01-01' AS STRING) + 1");
+    let minus = error("SELECT CAST('2020-01-01' AS STRING) - 1");
     for (reply, head) in [
         (
             &plus,
@@ -64,16 +71,11 @@ fn a_cast_string_operand_lists_overloads_instead_of_folding() {
             "{reply}"
         );
     }
-    assert_outcomes(&[
-        ("SELECT CAST(NULL AS STRING) + 1", plus.as_str()),
-        (
-            "SELECT CAST('2020-01-02' AS STRING) - CAST('2020-01-01' AS STRING)",
-            &minus.replace(
-                "Argument types: STRING, INT64",
-                "Argument types: STRING, STRING",
-            ),
-        ),
-    ]);
+    assert_eq!(error("SELECT CAST(NULL AS STRING) + 1"), plus);
+    assert_eq!(
+        error("SELECT CAST('2020-01-02' AS STRING) - CAST('2020-01-01' AS STRING)"),
+        minus.replace("types: STRING, INT64", "types: STRING, STRING"),
+    );
 }
 
 #[test]
@@ -83,58 +85,36 @@ fn timestamp_from_unix_functions_are_not_implemented() {
         "TIMESTAMP_FROM_UNIX_MILLIS",
         "TIMESTAMP_FROM_UNIX_MICROS",
     ] {
-        let refusal = format!("Function {name} is not yet implemented");
-        let calls = [
-            format!("SELECT {name}(1)"),
-            format!("SELECT {name}()"),
-            format!("SELECT {name}(1, 2)"),
-            format!("SELECT {name}('x')"),
-            format!("SELECT {name}(nosuchcolumn)"),
-            format!("SELECT {name}(nosuchfunction(1))"),
-            format!("SELECT SAFE.{name}(1)"),
-            format!("SELECT {name}(DISTINCT 1)"),
-            format!("SELECT {name}(1) OVER () FROM UNNEST([1]) AS x"),
-            format!("SELECT {name}(1), 1 + 'a'"),
-            format!("CREATE VIEW v2 AS SELECT {name}(1) AS a"),
-        ];
-        let cases: Vec<_> = calls.iter().map(|sql| (sql, refusal.as_str())).collect();
-        assert_outcomes(&cases);
-        assert_outcomes(&[
-            (
-                format!("SELECT 1 + 'a', {name}(1)"),
-                "Could not cast literal \"a\" to type DATE at [1:12]",
-            ),
-            (
-                format!("SELECT nosuchcolumn, {name}(1)"),
-                "Unrecognized name: nosuchcolumn at [1:8]",
-            ),
-        ]);
+        let cases = r#"
+        SELECT NAME(1)
+          Function NAME is not yet implemented
+        SELECT NAME()
+          Function NAME is not yet implemented
+        SELECT NAME(1, 2)
+          Function NAME is not yet implemented
+        SELECT NAME('x')
+          Function NAME is not yet implemented
+        SELECT NAME(nosuchcolumn)
+          Function NAME is not yet implemented
+        SELECT NAME(nosuchfunction(1))
+          Function NAME is not yet implemented
+        SELECT SAFE.NAME(1)
+          Function NAME is not yet implemented
+        SELECT NAME(DISTINCT 1)
+          Function NAME is not yet implemented
+        SELECT NAME(1) OVER () FROM UNNEST([1]) AS x
+          Function NAME is not yet implemented
+        SELECT NAME(1), 1 + 'a'
+          Function NAME is not yet implemented
+        CREATE VIEW v2 AS SELECT NAME(1) AS a
+          Function NAME is not yet implemented
+        SELECT 1 + 'a', NAME(1)
+          Could not cast literal "a" to type DATE at [1:12]
+        SELECT nosuchcolumn, NAME(1)
+          Unrecognized name: nosuchcolumn at [1:8]
+        "#;
+        assert_cases(|sql| tree(&catalog(), sql), &cases.replace("NAME", name));
     }
-}
-
-#[test]
-fn concat_operator_lists_its_four_overloads() {
-    let listing = |types: &str| {
-        format!(
-            "No matching signature for operator ||\n  \
-             Argument types: {types}\n  \
-             Signature: STRING || ([STRING, ...])\n    \
-             Argument 1: Unable to coerce type BYTES to expected type STRING\n  \
-             Signature: BYTES || ([BYTES, ...])\n    \
-             Argument 2: Unable to coerce type STRING to expected type BYTES\n  \
-             Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])\n    \
-             Argument 1: expected array type but found BYTES\n  \
-             Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    \
-             Argument 1: expected GRAPH_PATH, found BYTES at [1:8]"
-        )
-    };
-    assert_outcomes(&[
-        ("SELECT b'a' || 'b'", listing("BYTES, STRING").as_str()),
-        (
-            "SELECT b'a' || 'b' || 'c'",
-            listing("BYTES, STRING, STRING").as_str(),
-        ),
-    ]);
 }
 
 #[test]
@@ -181,7 +161,7 @@ fn concat_rejections_name_the_failing_slot() {
             "{array_mismatch}\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    \
              Argument 1: expected GRAPH_PATH, found {first}"
         );
-        let got = rejected(sql).message().to_string();
+        let got = tree(&catalog(), sql).unwrap_err().message().to_string();
         assert!(got.ends_with(&tail), "for `{sql}`: {got}");
     }
     for (sql, part) in [
@@ -198,7 +178,7 @@ fn concat_rejections_name_the_failing_slot() {
             "Argument types: ARRAY<STRING>, [], ARRAY<INT64>",
         ),
     ] {
-        let got = rejected(sql).message().to_string();
+        let got = tree(&catalog(), sql).unwrap_err().message().to_string();
         assert!(got.contains(part), "for `{sql}`: {got}");
     }
 }
@@ -222,7 +202,9 @@ fn diagnostic_type_sets_keep_literals_and_parameters_apart() {
              ...])\n    Argument 1: expected GRAPH_PATH, found ARRAY<STRING> [at 1:8]",
         ),
     ] {
-        let got = rejected_with(&catalog(), sql, &options).upstream_string();
+        let got = tree_with(&catalog(), &options, sql)
+            .unwrap_err()
+            .upstream_string();
         assert!(got.ends_with(tail), "for `{sql}`: {got}");
     }
 }
@@ -260,7 +242,7 @@ fn literal_null_operands_are_refused_after_the_call_resolves() {
             "No matching signature for operator LIKE for argument types: INT64, NULL",
         ),
     ] {
-        let got = rejected(sql).message().to_string();
+        let got = tree(&catalog(), sql).unwrap_err().message().to_string();
         assert!(got.starts_with(head), "for `{sql}`: {got}");
     }
 }
@@ -272,10 +254,9 @@ fn is_true_and_is_false_list_their_bool_signature() {
             "No matching signature for operator {op}\n  \
              Argument types: {ty}\n  \
              Signature: (BOOL) {op}\n    \
-             Argument 1: Unable to coerce type {ty} to expected type BOOL"
+             Argument 1: Unable to coerce type {ty} to expected type BOOL at [1:8]"
         )
     };
-    let mut cases = Vec::new();
     for (sql, ty) in [
         ("SELECT 1.5 IS TRUE", "FLOAT64"),
         ("SELECT [1] IS TRUE", "ARRAY<INT64>"),
@@ -291,12 +272,11 @@ fn is_true_and_is_false_list_their_bool_signature() {
         ("SELECT CAST(NULL AS INT64) IS TRUE", "INT64"),
         ("SELECT 1 IS NOT TRUE", "INT64"),
     ] {
-        cases.push((sql, format!("{} at [1:8]", listing("IS TRUE", ty))));
+        assert_eq!(error(sql), listing("IS TRUE", ty));
     }
-    let is_false = format!("{} at [1:8]", listing("IS FALSE", "INT64"));
-    cases.push(("SELECT 1 IS FALSE", is_false.clone()));
-    cases.push(("SELECT 1 IS NOT FALSE", is_false));
-    assert_outcomes(&cases);
+    for sql in ["SELECT 1 IS FALSE", "SELECT 1 IS NOT FALSE"] {
+        assert_eq!(error(sql), listing("IS FALSE", "INT64"));
+    }
 }
 
 #[test]
@@ -307,10 +287,9 @@ fn is_distinct_from_lists_its_templated_signature() {
              Argument types: {args}\n  \
              Signature: T1 {name} T1\n    \
              Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {set}"
+             Input types for <T1>: {set} at [1:8]"
         )
     };
-    let mut cases = Vec::new();
     for (sql, args, set) in [
         (
             "SELECT 1.5 IS DISTINCT FROM 'a'",
@@ -358,41 +337,16 @@ fn is_distinct_from_lists_its_templated_signature() {
             "{STRING, GEOGRAPHY}",
         ),
     ] {
-        cases.push((
-            sql.to_string(),
-            format!("{} at [1:8]", listing("IS DISTINCT FROM", args, set)),
-        ));
-        cases.push((
-            sql.replace(" IS DISTINCT FROM ", " IS NOT DISTINCT FROM "),
-            format!("{} at [1:8]", listing("IS NOT DISTINCT FROM", args, set)),
-        ));
+        assert_eq!(error(sql), listing("IS DISTINCT FROM", args, set));
+        let negated = sql.replace(" IS DISTINCT FROM ", " IS NOT DISTINCT FROM ");
+        assert_eq!(error(&negated), listing("IS NOT DISTINCT FROM", args, set));
     }
-    cases.push((
-        "SELECT [1] IS NOT DISTINCT FROM [1.5]".to_string(),
-        format!(
-            "{} at [1:8]",
-            listing(
-                "IS NOT DISTINCT FROM",
-                "ARRAY<INT64>, ARRAY<FLOAT64>",
-                "{ARRAY<DOUBLE>, ARRAY<INT64>}",
-            )
-        ),
-    ));
-    assert_outcomes(&cases);
-}
-
-#[test]
-fn grouping_is_not_defined_for_ungroupable_types() {
-    let mut cases = Vec::new();
-    for ty in [
-        "ARRAY<GEOGRAPHY>",
-        "STRUCT<a GEOGRAPHY>",
-        "STRUCT<s STRUCT<g GEOGRAPHY>>",
-        "ARRAY<JSON>",
-    ] {
-        cases.push((
-            format!("SELECT CAST(NULL AS {ty}) IS DISTINCT FROM CAST(NULL AS {ty})"),
-            format!("Grouping is not defined for arguments of type {ty} at [1:8]"),
-        ));
-    }
+    assert_eq!(
+        error("SELECT [1] IS NOT DISTINCT FROM [1.5]"),
+        listing(
+            "IS NOT DISTINCT FROM",
+            "ARRAY<INT64>, ARRAY<FLOAT64>",
+            "{ARRAY<DOUBLE>, ARRAY<INT64>}",
+        )
+    );
 }

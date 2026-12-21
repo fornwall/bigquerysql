@@ -1,4 +1,4 @@
-use super::support::inner_linear as linear;
+use super::{assert_cases, support::inner_linear as linear, tree};
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use std::sync::Arc;
@@ -111,51 +111,30 @@ fn analyzed(sql: &str) -> r::Statement {
     analyzed_with(&fixture(), sql)
 }
 
-fn rejected(sql: &str) -> bigquerysql::Error {
-    super::support::rejected_against(&fixture().catalog, sql)
-}
-
 #[test]
 fn statement_outputs_reject_graph_types_nested_in_arrays_and_structs_in_output_order() {
-    use crate::analysis::assert_outcomes_against;
     // BigQuery dry runs on 2026-10-21, sq_scratch.ggraph_20261021_audit, scripts/bq_oracle.py;
     // graph name replaced with this catalog's
-    assert_outcomes_against(
-        &fixture().catalog,
-        &[
-            (
-                "GRAPH g MATCH (n) RETURN n",
-                "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]",
-            ),
-            (
-                "  GRAPH g MATCH (n) RETURN [STRUCT(n)] AS a",
-                "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:3]",
-            ),
-            (
-                "@{unknown=1} SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)",
-                "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:14]",
-            ),
-            (
-                "GRAPH g MATCH p=(n) RETURN STRUCT(p,n) AS s",
-                "Returning expressions of type GRAPH_PATH is not allowed at [1:1]",
-            ),
-            (
-                "GRAPH g MATCH p=(n) RETURN STRUCT(n,p) AS s",
-                "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]",
-            ),
-            (
-                "GRAPH g MATCH p=(n) RETURN [p] AS a",
-                "Returning expressions of type GRAPH_PATH is not allowed at [1:1]",
-            ),
-            (
-                "SELECT AS VALUE n FROM GRAPH_TABLE(g MATCH(n) RETURN n)",
-                "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]",
-            ),
-            (
-                "SELECT AS STRUCT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)",
-                "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&fixture().catalog, sql),
+        "
+        GRAPH g MATCH (n) RETURN n
+          Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+        ⏎GRAPH g MATCH (n) RETURN [STRUCT(n)] AS a
+          Returning expressions of type GRAPH_ELEMENT is not allowed at [2:1]
+        @{unknown=1} SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+          Returning expressions of type GRAPH_ELEMENT is not allowed at [1:14]
+        GRAPH g MATCH p=(n) RETURN STRUCT(p,n) AS s
+          Returning expressions of type GRAPH_PATH is not allowed at [1:1]
+        GRAPH g MATCH p=(n) RETURN STRUCT(n,p) AS s
+          Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+        GRAPH g MATCH p=(n) RETURN [p] AS a
+          Returning expressions of type GRAPH_PATH is not allowed at [1:1]
+        SELECT AS VALUE n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+          Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+        SELECT AS STRUCT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+          Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+        ",
     );
 }
 
@@ -413,7 +392,7 @@ fn label_kind_and_property_errors_precede_operator_resolution() {
              [at 1:35]",
         ),
     ] {
-        let error = rejected(sql);
+        let error = tree(&catalog(), sql).unwrap_err();
         assert_eq!(error.upstream_string(), expected, "{sql}");
     }
 }
@@ -669,7 +648,7 @@ fn a_search_prefix_path_count_is_refused_at_the_count() {
     ] {
         let at = sql.find(|c: char| c.is_ascii_digit()).expect("a count") + 1;
         assert_eq!(
-            rejected(sql).upstream_string(),
+            tree(&catalog(), sql).unwrap_err().upstream_string(),
             format!("ERROR: Path search prefix with path count is not supported [at 1:{at}]"),
             "{sql}"
         );
@@ -679,7 +658,7 @@ fn a_search_prefix_path_count_is_refused_at_the_count() {
 #[test]
 fn invalid_selective_prefixes_are_rejected() {
     let all_shortest = "GRAPH g MATCH ALL SHORTEST (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x";
-    let error = rejected(all_shortest);
+    let error = tree(&catalog(), all_shortest).unwrap_err();
     assert_eq!(
         error.upstream_string(),
         "ERROR: ALL SHORTEST search is unimplemented [at 1:15]"
@@ -869,7 +848,7 @@ fn a_hint_value_resolves_as_a_string_a_constant_or_an_error_named_for_the_hint_c
     };
     for value in ["(node_hint)", "((node_hint))"] {
         let sql = hinted(value);
-        let error = rejected(&sql);
+        let error = tree(&catalog(), &sql).unwrap_err();
         assert_eq!(
             error.message(),
             "Unrecognized name: node_hint",
@@ -881,7 +860,7 @@ fn a_hint_value_resolves_as_a_string_a_constant_or_an_error_named_for_the_hint_c
     }
 
     let clash = hinted("TestConstantString");
-    let error = rejected(&clash);
+    let error = tree(&catalog(), &clash).unwrap_err();
     assert_eq!(
         error.message(),
         "Unable to determine if TestConstantString is a string or expression.  If a string is \
@@ -902,7 +881,7 @@ fn a_hint_value_resolves_as_a_string_a_constant_or_an_error_named_for_the_hint_c
         ),
     ] {
         let sql = hinted(value);
-        let error = rejected(&sql);
+        let error = tree(&catalog(), &sql).unwrap_err();
         assert_eq!(
             error.message(),
             expected,
@@ -1092,7 +1071,7 @@ fn redeclaration_equality_precedes_where_when_filters_are_combined() {
 #[test]
 fn one_name_cannot_be_redeclared_as_both_a_node_and_an_edge() {
     let sql = "GRAPH g MATCH (a:Person)-[a:Knows]->(b:Person) RETURN 1 AS x";
-    let error = rejected(sql);
+    let error = tree(&catalog(), sql).unwrap_err();
     assert_eq!(
         error.upstream_string(),
         "ERROR: Cannot multiply declare an element as both a node and an edge pattern: `a` \

@@ -1,15 +1,17 @@
-use super::{catalog, rejected, resolved_with};
+use super::{catalog, tree, tree_with};
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, resolved as r};
 
 #[test]
 fn a_language_procedure_needs_a_spark_language_and_an_engine_option() {
     // Deferred option checks leave the engine to `service::validate_procedure_options`.
-    let tree = resolved_with(
+    let tree = tree_with(
+        &catalog(),
+        &AnalyzeOptions::default().with_deferred_procedure_options(true),
         "CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python \
          AS \"print(1)\"",
-        &AnalyzeOptions::default().with_deferred_procedure_options(true),
-    );
+    )
+    .unwrap();
     assert!(
         tree.contains(
             "  language: python\n  code: print(1)\n  external_security: SQL_SECURITY_INVOKER\n"
@@ -23,7 +25,7 @@ fn a_language_procedure_needs_a_spark_language_and_an_engine_option() {
 #[track_caller]
 fn assert_invalid_values(cases: &[(&str, &str)]) {
     for (sql, sentence) in cases {
-        let error = rejected(sql);
+        let error = tree(&catalog(), sql).unwrap_err();
         assert_eq!(
             (error.kind(), error.span(), error.message()),
             (
@@ -435,7 +437,7 @@ fn a_deferred_procedure_option_check_reports_what_analysis_does() {
             &options,
         )
         .unwrap_err();
-        let analyzed = rejected(&sql);
+        let analyzed = tree(&catalog(), &sql).unwrap_err();
         assert_eq!(
             (deferred.kind(), deferred.to_string()),
             (analyzed.kind(), analyzed.to_string()),

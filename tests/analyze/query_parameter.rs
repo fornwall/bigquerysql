@@ -1,6 +1,4 @@
-use super::{
-    ACCEPTED, assert_outcomes_with, assert_well_formed, catalog, rejected_with, resolved_with,
-};
+use super::{assert_cases, assert_well_formed, catalog, tree_with};
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved::visit::{Node, Visitable};
@@ -48,7 +46,7 @@ fn parameter_of(sql: &str, options: &AnalyzeOptions) -> (r::ParameterBinding, Ty
 #[test]
 fn a_string_parameter_casts_into_a_temporal_slot() {
     let string_p = with_parameters(QueryParameters::named([("p", Type::String)]));
-    let dump = |sql: &str| resolved_with(sql, &string_p);
+    let dump = |sql: &str| tree_with(&catalog(), &string_p, sql).unwrap();
 
     assert_eq!(
         dump("SELECT ARRAY<DATE>[@p]"),
@@ -104,30 +102,32 @@ InsertStmt
     }
     // The INT64 operand, not a blanket STRING-to-DATE rule, picks `DATE + INT64` above.
     assert_eq!(
-        rejected_with(&catalog(), "SELECT @p + @p", &string_p)
+        tree_with(&catalog(), &string_p, "SELECT @p + @p")
+            .unwrap_err()
             .message()
             .lines()
             .next(),
         Some("No matching signature for operator +"),
     );
-
-    assert_outcomes_with(
-        &catalog(),
-        &with_parameters(QueryParameters::named([("p", Type::Bool)])),
-        &[(
-            "INSERT INTO dated (d) VALUES (@p)",
-            "Value has type BOOL which cannot be inserted into column d, which has type \
-             DATE at [1:31]",
-        )],
+    assert_cases(
+        |sql| {
+            tree_with(
+                &catalog(),
+                &with_parameters(QueryParameters::named([("p", Type::Bool)])),
+                sql,
+            )
+        },
+        "
+        INSERT INTO dated (d) VALUES (@p)
+          Value has type BOOL which cannot be inserted into column d, which has type DATE at [1:31]
+        ",
     );
-    assert_outcomes_with(
-        &catalog(),
-        &string_p,
-        &[(
-            "INSERT INTO measured (v) VALUES (@p)",
-            "Value has type STRING which cannot be inserted into column v, which has type \
-             FLOAT64 at [1:34]",
-        )],
+    assert_cases(
+        |sql| tree_with(&catalog(), &string_p, sql),
+        "
+        INSERT INTO measured (v) VALUES (@p)
+          Value has type STRING which cannot be inserted into column v, which has type FLOAT64 at [1:34]
+        ",
     );
 }
 
@@ -197,7 +197,7 @@ fn each_parameter_mode_refuses_what_it_cannot_bind() {
         ),
     ] {
         let options = with_parameters(parameters);
-        let error = rejected_with(&catalog(), sql, &options);
+        let error = tree_with(&catalog(), &options, sql).unwrap_err();
         assert_eq!(error.upstream_string(), reply, "for `{sql}`");
         assert_eq!(error.kind(), ErrorKind::Analysis(kind), "for `{sql}`");
     }
@@ -318,109 +318,72 @@ fn an_undeclared_parameter_takes_the_type_its_use_implies() {
 
 #[test]
 fn conflicting_assumptions_are_refused_at_the_newly_assuming_use() {
-    // The pair reads (already assumed vs newly assumed).
-    assert_outcomes_with(
-        &catalog(),
-        &undeclared_named(),
-        &[
-            (
-                "SELECT @pArAm < 1 AND @PaRaM > \"foo\"",
-                "Undeclared parameter 'param' is used assuming different types \
-                 (STRING vs INT64) at [1:8]",
-            ),
-            (
-                "SELECT @pArAm < \"foo\" AND @PaRaM > 1",
-                "Undeclared parameter 'param' is used assuming different types \
-                 (STRING vs INT64) at [1:27]",
-            ),
-            (
-                "SELECT CAST(@p AS INT64), CONCAT(@p, 'x')",
-                "Undeclared parameter 'p' is used assuming different types \
-                 (INT64 vs STRING) at [1:34]",
-            ),
-            (
-                "SELECT CONCAT(@p, 'x'), @p, @p + 1",
-                "Undeclared parameter 'p' is used assuming different types \
-                 (STRING vs INT64) at [1:25]",
-            ),
-            (
-                "SELECT @p + 1, @p, CONCAT(@p, 'x')",
-                "Undeclared parameter 'p' is used assuming different types \
-                 (STRING vs INT64) at [1:8]",
-            ),
-            (
-                "SELECT ARRAY_LENGTH(@p), @p + 1",
-                "Undeclared parameter 'p' is used assuming different types \
-                 (ARRAY<INT64> vs INT64) at [1:26]",
-            ),
-            (
-                "SELECT x FROM t WHERE @p AND CONCAT(@p, 'x') = 'y'",
-                "Undeclared parameter 'p' is used assuming different types \
-                 (STRING vs BOOL) at [1:23]",
-            ),
-            (
-                "SELECT x FROM t WHERE @p AND @p + 1 = 2",
-                "Undeclared parameter 'p' is used assuming different types \
-                 (BOOL vs INT64) at [1:30]",
-            ),
-            // Only the default sweep types a shift's operand, so the conflict is reported there.
-            (
-                "SELECT @p << 1, CONCAT(@p, 'x')",
-                "Undeclared parameter 'p' is used assuming different types \
-                 (STRING vs INT64) at [1:8]",
-            ),
-            ("SELECT @p + 1, @p + 2", ACCEPTED),
-        ],
+    assert_cases(
+        |sql| tree_with(&catalog(), &undeclared_named(), sql),
+        r#"
+        SELECT @pArAm < 1 AND @PaRaM > "foo"
+          Undeclared parameter 'param' is used assuming different types (STRING vs INT64) at [1:8]
+        SELECT @pArAm < "foo" AND @PaRaM > 1
+          Undeclared parameter 'param' is used assuming different types (STRING vs INT64) at [1:27]
+        SELECT CAST(@p AS INT64), CONCAT(@p, 'x')
+          Undeclared parameter 'p' is used assuming different types (INT64 vs STRING) at [1:34]
+        SELECT CONCAT(@p, 'x'), @p, @p + 1
+          Undeclared parameter 'p' is used assuming different types (STRING vs INT64) at [1:25]
+        SELECT @p + 1, @p, CONCAT(@p, 'x')
+          Undeclared parameter 'p' is used assuming different types (STRING vs INT64) at [1:8]
+        SELECT ARRAY_LENGTH(@p), @p + 1
+          Undeclared parameter 'p' is used assuming different types (ARRAY<INT64> vs INT64) at [1:26]
+        SELECT x FROM t WHERE @p AND CONCAT(@p, 'x') = 'y'
+          Undeclared parameter 'p' is used assuming different types (STRING vs BOOL) at [1:23]
+        SELECT x FROM t WHERE @p AND @p + 1 = 2
+          Undeclared parameter 'p' is used assuming different types (BOOL vs INT64) at [1:30]
+        # Only the default sweep types a shift's operand, so the conflict is reported there.
+        SELECT @p << 1, CONCAT(@p, 'x')
+          Undeclared parameter 'p' is used assuming different types (STRING vs INT64) at [1:8]
+        SELECT @p + 1, @p + 2
+        "#,
     );
 }
 
 #[test]
 fn an_untyped_parameter_is_named_in_rejections() {
-    assert_outcomes_with(
-        &catalog(),
-        &undeclared_named(),
-        &[
-            (
-                "SELECT @p.x",
-                "Cannot access field x on parameter p whose type is unknown at [1:11]",
-            ),
-            (
-                "SELECT @p.x.y",
-                "Cannot access field x on parameter p whose type is unknown at [1:11]",
-            ),
-            (
-                "SELECT CAST(@p AS INT64), @p.x",
-                "Cannot access field x on parameter p whose type is unknown at [1:30]",
-            ),
-            // Elsewhere the untyped parameter is spelled by its placeholder type.
-            (
-                "SELECT * FROM UNNEST(@p)",
-                "Values referenced in UNNEST must be arrays. UNNEST contains expression of \
-                 type INT64 at [1:22]",
-            ),
-            (
-                "SELECT @p[OFFSET(0)]",
-                "Subscript access using [OFFSET()] is not supported on values of type \
-                 INT64 at [1:10]",
-            ),
-            (
-                "SELECT MOD(@p, 'x')",
-                "No matching signature for function MOD\n  Argument types: INT64, STRING\n  \
-                 Signature: MOD(INT64, INT64)\n    Argument 2: Unable to coerce type STRING to \
-                 expected type INT64\n  Signature: MOD(NUMERIC, NUMERIC)\n    Argument 2: Unable \
-                 to coerce type STRING to expected type NUMERIC\n  Signature: MOD(BIGNUMERIC, \
-                 BIGNUMERIC)\n    Argument 2: Unable to coerce type STRING to expected type \
-                 BIGNUMERIC at [1:8]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree_with(&catalog(), &undeclared_named(), sql),
+        "
+        SELECT @p.x
+          Cannot access field x on parameter p whose type is unknown at [1:11]
+        SELECT @p.x.y
+          Cannot access field x on parameter p whose type is unknown at [1:11]
+        SELECT CAST(@p AS INT64), @p.x
+          Cannot access field x on parameter p whose type is unknown at [1:30]
+        # Elsewhere the untyped parameter is spelled by its placeholder type.
+        SELECT * FROM UNNEST(@p)
+          Values referenced in UNNEST must be arrays. UNNEST contains expression of type INT64 at [1:22]
+        SELECT @p[OFFSET(0)]
+          Subscript access using [OFFSET()] is not supported on values of type INT64 at [1:10]
+        SELECT MOD(@p, 'x')
+          No matching signature for function MOD
+            Argument types: INT64, STRING
+            Signature: MOD(INT64, INT64)
+              Argument 2: Unable to coerce type STRING to expected type INT64
+            Signature: MOD(NUMERIC, NUMERIC)
+              Argument 2: Unable to coerce type STRING to expected type NUMERIC
+            Signature: MOD(BIGNUMERIC, BIGNUMERIC)
+              Argument 2: Unable to coerce type STRING to expected type BIGNUMERIC at [1:8]
+        ",
     );
-    assert_outcomes_with(
-        &catalog(),
-        &with_parameters(QueryParameters::UndeclaredPositional),
-        &[(
-            "SELECT ?.a",
-            "Cannot access field a on parameter #1 whose type is unknown at [1:10]",
-        )],
+    assert_cases(
+        |sql| {
+            tree_with(
+                &catalog(),
+                &with_parameters(QueryParameters::UndeclaredPositional),
+                sql,
+            )
+        },
+        "
+        SELECT ?.a
+          Cannot access field a on parameter #1 whose type is unknown at [1:10]
+        ",
     );
 }
 
@@ -478,7 +441,7 @@ fn the_dump_tells_the_three_parameter_declarations_apart() {
         ),
         ("SELECT @p", &declared, "Parameter(@p) [INT64]"),
     ] {
-        let dump = resolved_with(sql, options);
+        let dump = tree_with(&catalog(), options, sql).unwrap();
         assert!(dump.contains(parameter), "for `{sql}`:\n{dump}");
     }
 }

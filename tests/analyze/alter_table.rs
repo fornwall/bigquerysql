@@ -1,13 +1,14 @@
-use super::{
-    ACCEPTED, analyzed_against, assert_outcomes_against, rejected, rejected_against, resolved,
-};
+use super::{analyzed_against, assert_cases, catalog, resolved, tree};
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     types::{ParameterBound, StructField, TypeParameterTree, TypeParameters},
 };
 use std::sync::Arc;
 
-fn tree(parameters: TypeParameters, children: Vec<TypeParameterTree>) -> TypeParameterTree {
+fn type_parameters(
+    parameters: TypeParameters,
+    children: Vec<TypeParameterTree>,
+) -> TypeParameterTree {
     TypeParameterTree {
         parameters,
         children,
@@ -15,7 +16,7 @@ fn tree(parameters: TypeParameters, children: Vec<TypeParameterTree>) -> TypePar
 }
 
 fn leaf(parameters: TypeParameters) -> TypeParameterTree {
-    tree(parameters, Vec::new())
+    type_parameters(parameters, Vec::new())
 }
 
 fn strukt<const N: usize>(fields: [(&str, Type); N]) -> Type {
@@ -34,7 +35,7 @@ fn strukt<const N: usize>(fields: [(&str, Type); N]) -> Type {
 fn set_data_type_checks_parameters_at_every_depth() {
     let length = |length| TypeParameters::StringLength(ParameterBound::Written(length));
     let source_type = strukt([("a", Type::Int64), ("b", Type::String)]);
-    let source_parameters = tree(
+    let source_parameters = type_parameters(
         TypeParameters::Unwritten,
         vec![TypeParameterTree::default(), leaf(length(5))],
     );
@@ -43,15 +44,19 @@ fn set_data_type_checks_parameters_at_every_depth() {
         vec![
             Column::new("s", source_type.clone())
                 .with_type_parameter_tree(source_parameters.clone()),
-            Column::new("a", Type::Array(Arc::new(Type::String)))
-                .with_type_parameter_tree(tree(TypeParameters::Unwritten, vec![leaf(length(5))])),
+            Column::new("a", Type::Array(Arc::new(Type::String))).with_type_parameter_tree(
+                type_parameters(TypeParameters::Unwritten, vec![leaf(length(5))]),
+            ),
             Column::new("u", source_type),
             Column::new("r", strukt([("x", Type::BigNumeric)])),
             Column::new("deep", strukt([("deep", strukt([("i", Type::Int64)]))])),
             Column::new("ar", Type::Array(Arc::new(strukt([("b", Type::String)]))))
-                .with_type_parameter_tree(tree(
+                .with_type_parameter_tree(type_parameters(
                     TypeParameters::Unwritten,
-                    vec![tree(TypeParameters::Unwritten, vec![leaf(length(5))])],
+                    vec![type_parameters(
+                        TypeParameters::Unwritten,
+                        vec![leaf(length(5))],
+                    )],
                 )),
         ],
     ));
@@ -73,49 +78,26 @@ fn set_data_type_checks_parameters_at_every_depth() {
         set.updated_type_parameter_tree.children[1].parameters,
         length(7)
     );
-    const INCOMPATIBLE: &str = "Incompatible field change within RECORD column";
-    assert_outcomes_against(
-        &catalog,
-        &[
-            // An ARRAY element's parameters may widen though its type may not change.
-            (
-                "ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
-                 STRUCT<a NUMERIC, b STRING(4)>",
-                INCOMPATIBLE,
-            ),
-            (
-                "ALTER TABLE parameterized ALTER COLUMN u SET DATA TYPE \
-                 STRUCT<a NUMERIC, b STRING(7)>",
-                INCOMPATIBLE,
-            ),
-            (
-                "ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>",
-                INCOMPATIBLE,
-            ),
-            (
-                "ALTER TABLE parameterized ALTER COLUMN ar SET DATA TYPE \
-                 ARRAY<STRUCT<b STRING(4)>>",
-                INCOMPATIBLE,
-            ),
-            (
-                "ALTER TABLE parameterized ALTER COLUMN deep SET DATA TYPE \
-                 STRUCT<deep STRUCT<x NUMERIC>>",
-                INCOMPATIBLE,
-            ),
-            (
-                "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
-                 STRUCT<a NUMERIC, b STRING(MAX)>",
-                "Field 's.b' has unsupported type parameter MAX",
-            ),
-            (
-                "ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(MAX)>",
-                "Field 'a' has unsupported type parameter MAX",
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        # An ARRAY element's parameters may widen though its type may not change.
+        ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>
+        ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(4)>
+          Incompatible field change within RECORD column
+        ALTER TABLE parameterized ALTER COLUMN u SET DATA TYPE STRUCT<a NUMERIC, b STRING(7)>
+          Incompatible field change within RECORD column
+        ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>
+          Incompatible field change within RECORD column
+        ALTER TABLE parameterized ALTER COLUMN ar SET DATA TYPE ARRAY<STRUCT<b STRING(4)>>
+          Incompatible field change within RECORD column
+        ALTER TABLE parameterized ALTER COLUMN deep SET DATA TYPE STRUCT<deep STRUCT<x NUMERIC>>
+          Incompatible field change within RECORD column
+        ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(MAX)>
+          Field 's.b' has unsupported type parameter MAX
+        ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(MAX)>
+          Field 'a' has unsupported type parameter MAX
+        ",
     );
 }
 
@@ -132,55 +114,25 @@ fn set_data_type_admits_only_bigquerys_widenings_fieldwise() {
             Column::new("s", strukt([("i", Type::Int64), ("n", Type::Numeric)])),
         ],
     ));
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>",
-                "Incompatible field change within RECORD column",
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN bn SET DATA TYPE FLOAT64",
-                "Field bn has changed type from BIGNUMERIC to FLOAT",
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN d SET DATA TYPE DATETIME",
-                "Field d has changed type from DATE to DATETIME",
-            ),
-        ],
-    );
-    // A widening pair does not apply to an ARRAY element.
-    assert_outcomes_against(
-        &catalog,
-        &[(
-            "ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>",
-            "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type \
-             (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) at [1:19]",
-        )],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC
+        ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC
+        ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64
+        ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC
+        ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64
+        ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>
+        ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>
+          Incompatible field change within RECORD column
+        ALTER TABLE widen ALTER COLUMN bn SET DATA TYPE FLOAT64
+          Field bn has changed type from BIGNUMERIC to FLOAT
+        ALTER TABLE widen ALTER COLUMN d SET DATA TYPE DATETIME
+          Field d has changed type from DATE to DATETIME
+        # A widening pair does not apply to an ARRAY element.
+        ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>
+          ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) at [1:19]
+        ",
     );
     // Field names keep the existing column's case.
     let statement = analyzed_against(
@@ -219,67 +171,37 @@ fn set_data_type_parameters_may_only_become_less_restrictive() {
         ],
     ));
     const NARROWING: &str = "Narrowing type parameters is not compatible";
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(20)",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC(12,8)",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
-                ACCEPTED,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(9)",
-                NARROWING,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(9)",
-                NARROWING,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(10,8)",
-                NARROWING,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,4)",
-                NARROWING,
-            ),
-            (
-                "ALTER TABLE params ALTER COLUMN un SET DATA TYPE NUMERIC(12,8)",
-                NARROWING,
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)
+        ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING
+        ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(20)
+        ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES
+        ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)
+        ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC(12,8)
+        ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC
+        ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(9)
+          Narrowing type parameters is not compatible
+        ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(9)
+          Narrowing type parameters is not compatible
+        ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(10,8)
+          Narrowing type parameters is not compatible
+        ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,4)
+          Narrowing type parameters is not compatible
+        ALTER TABLE params ALTER COLUMN un SET DATA TYPE NUMERIC(12,8)
+          Narrowing type parameters is not compatible
+        ",
     );
     let qualified = SimpleCatalog::new().with_table(SimpleTable::new(
         "params",
         vec![Column::new("n", Type::Numeric)],
     ));
-    let error = rejected_against(
+    let error = tree(
         &qualified,
         "ALTER TABLE project.dataset.params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
-    );
+    )
+    .unwrap_err();
     assert_eq!(error.message(), NARROWING);
     assert_eq!(
         error.object_path(),
@@ -352,7 +274,11 @@ fn the_service_returns_the_alter_errors_analysis_reports_before_names() {
             "for `{sql}`"
         );
         if let Some(expected) = if_exists.or(view_action) {
-            assert_eq!(rejected(sql).to_string(), expected, "for `{sql}`");
+            assert_eq!(
+                tree(&catalog(), sql).unwrap_err().to_string(),
+                expected,
+                "for `{sql}`"
+            );
         }
     }
 }
@@ -399,7 +325,7 @@ fn the_if_exists_refusal_skips_an_unresolved_alter_kind() {
             "for `{sql}`"
         );
         assert_eq!(
-            rejected(sql).message(),
+            tree(&catalog(), sql).unwrap_err().message(),
             format!(
                 "Statement not supported: {}",
                 match &statement.kind {

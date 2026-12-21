@@ -1,4 +1,4 @@
-use super::{analyzed, assert_resolves, catalog, rejected_with, resolved};
+use super::{analyzed, catalog, resolved, tree_with};
 use bigquerysql::DeprecationKind;
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
@@ -245,7 +245,7 @@ fn is_first_does_not_assume_a_value_for_an_unbound_parameter() {
     ] {
         let options = AnalyzeOptions::default().with_query_parameters(parameters);
         assert_eq!(
-            rejected_with(&catalog(), sql, &options).kind(),
+            tree_with(&catalog(), &options, sql).unwrap_err().kind(),
             ErrorKind::Unsupported,
             "for `{sql}`"
         );
@@ -254,7 +254,6 @@ fn is_first_does_not_assume_a_value_for_an_unbound_parameter() {
 
 #[test]
 fn analytic_distinct_is_refused_by_function_name() {
-    let mut accepted = Vec::new();
     for call in [
         "ANY_VALUE(DISTINCT x)",
         "AVG(DISTINCT x)",
@@ -264,10 +263,9 @@ fn analytic_distinct_is_refused_by_function_name() {
         "SUM(DISTINCT x)",
     ] {
         for window in ["OVER ()", "OVER (PARTITION BY x)"] {
-            accepted.push(format!(
+            analyzed(&format!(
                 "SELECT {call} {window} AS c FROM UNNEST([1,2,3]) AS x"
             ));
         }
     }
-    assert_resolves(&accepted);
 }

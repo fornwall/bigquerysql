@@ -1,5 +1,8 @@
-use super::support::{analyzed, catalog, inner_linear, outer_linear};
-use crate::analysis::assert_outcomes_with;
+use super::{
+    assert_cases,
+    support::{analyzed, catalog, inner_linear, outer_linear},
+    tree_with,
+};
 use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleTable, Type, resolved as r};
@@ -63,45 +66,26 @@ fn a_sample_operand_parameter_is_type_checked_rather_than_coerced() {
         ("f", Type::Float64),
         ("s", Type::String),
     ]));
-    // BigQuery has no BERNOULLI, so a well-typed operand passes the operand type check and can only
-    // get as far as the unpositioned post-resolver method gate
-    assert_outcomes_with(
-        &catalog(),
-        &options,
-        &[
-            (
-                "GRAPH g TABLESAMPLE BERNOULLI (@i PERCENT) RETURN 1 AS x",
-                "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
-            ),
-            (
-                "GRAPH g TABLESAMPLE BERNOULLI (@f PERCENT) RETURN 1 AS x",
-                "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
-            ),
-            (
-                "GRAPH g TABLESAMPLE BERNOULLI (@i ROWS) RETURN 1 AS x",
-                "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
-            ),
-        ],
-    );
-    // a mistyped parameter is refused by a positioned resolver gate, before the post-resolver ever
-    // sees the method
-    assert_outcomes_with(
-        &catalog(),
-        &options,
-        &[
-            (
-                "GRAPH g TABLESAMPLE BERNOULLI (@s PERCENT) RETURN 1 AS x",
-                "PERCENT expects either a double or an integer literal or parameter at [1:32]",
-            ),
-            (
-                "GRAPH g TABLESAMPLE BERNOULLI (@f ROWS) RETURN 1 AS x",
-                "ROWS expects an integer literal or parameter at [1:32]",
-            ),
-            (
-                "GRAPH g TABLESAMPLE BERNOULLI (5 PERCENT) REPEATABLE(@f) RETURN 1",
-                "REPEATABLE expects an integer literal or parameter at [1:54]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree_with(&catalog(), &options, sql),
+        "
+        # BigQuery has no BERNOULLI, so a well-typed operand passes the operand type check and can only
+        # get as far as the unpositioned post-resolver method gate
+        GRAPH g TABLESAMPLE BERNOULLI (@i PERCENT) RETURN 1 AS x
+          Unsupported sampling method BERNOULLI for TABLESAMPLE.
+        GRAPH g TABLESAMPLE BERNOULLI (@f PERCENT) RETURN 1 AS x
+          Unsupported sampling method BERNOULLI for TABLESAMPLE.
+        GRAPH g TABLESAMPLE BERNOULLI (@i ROWS) RETURN 1 AS x
+          Unsupported sampling method BERNOULLI for TABLESAMPLE.
+        # a mistyped parameter is refused by a positioned resolver gate, before the post-resolver ever
+        # sees the method
+        GRAPH g TABLESAMPLE BERNOULLI (@s PERCENT) RETURN 1 AS x
+          PERCENT expects either a double or an integer literal or parameter at [1:32]
+        GRAPH g TABLESAMPLE BERNOULLI (@f ROWS) RETURN 1 AS x
+          ROWS expects an integer literal or parameter at [1:32]
+        GRAPH g TABLESAMPLE BERNOULLI (5 PERCENT) REPEATABLE(@f) RETURN 1
+          REPEATABLE expects an integer literal or parameter at [1:54]
+        ",
     );
 }
 

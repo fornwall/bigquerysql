@@ -1,4 +1,4 @@
-use super::{analyzed, assert_outcomes_against, catalog, resolved};
+use super::{analyzed, assert_cases, catalog, resolved, tree};
 use crate::sink::Sink;
 use bigquerysql::analyze;
 
@@ -25,12 +25,12 @@ fn pipe_call_written_arguments_cannot_resolve_input_columns() {
             }],
             TableValuedFunctionOutput::Fixed(out()),
         ));
-    assert_outcomes_against(
-        &catalog,
-        &[(
-            "FROM t |> CALL relation_and_scalar(x)",
-            "Unrecognized name: x at [1:36]",
-        )],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        FROM t |> CALL relation_and_scalar(x)
+          Unrecognized name: x at [1:36]
+        ",
     );
 }
 

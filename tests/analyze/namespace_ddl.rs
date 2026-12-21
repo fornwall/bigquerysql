@@ -1,4 +1,4 @@
-use super::{assert_outcomes, catalog, request, resolved};
+use super::{catalog, request, resolved};
 use bigquerysql::ErrorKind;
 
 #[test]
@@ -68,26 +68,4 @@ fn a_request_checks_the_schema_location_before_analysis() {
         )
         .is_err_and(|e| e.kind() == ErrorKind::Unsupported)
     );
-}
-
-#[test]
-fn create_or_replace_schema_is_refused() {
-    assert_outcomes(&[
-        (
-            "CREATE OR REPLACE SCHEMA sq_scratch_probe_zz",
-            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]",
-        ),
-        (
-            "  CREATE OR REPLACE SCHEMA sq_scratch_probe_zz",
-            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:3]",
-        ),
-        (
-            "CREATE OR REPLACE SCHEMA IF NOT EXISTS sq_scratch_probe_zz",
-            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]",
-        ),
-        (
-            "CREATE OR REPLACE SCHEMA sq_scratch_probe_zz OPTIONS(zzz_not_an_option = 1)",
-            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]",
-        ),
-    ]);
 }

@@ -1,4 +1,4 @@
-use super::{ACCEPTED, assert_outcomes_with, catalog, rejected_with, resolved, resolved_with};
+use super::{assert_cases, catalog, resolved, tree_with};
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalyzeOptions, Column, SimpleCatalog, SimpleTable, TimeZone, Type, ZoneOffset};
 use std::sync::Arc;
@@ -106,7 +106,7 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
         "SELECT CAST('2020-01-01' AS TIMESTAMP)",
     ] {
         assert_eq!(
-            rejected_with(&catalog(), sql, &la).kind(),
+            tree_with(&catalog(), &la, sql).unwrap_err().kind(),
             ErrorKind::Unsupported,
             "for `{sql}`"
         );
@@ -133,7 +133,7 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
             NEW_YEAR_2020,
         ),
     ] {
-        let dump = resolved_with(sql, options);
+        let dump = tree_with(&catalog(), options, sql).unwrap();
         assert!(dump.contains(&at(picos)), "for `{sql}`:\n{dump}");
     }
 
@@ -143,17 +143,14 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
         vec![Column::new("ts", Type::Timestamp)],
     ));
     let sql = "SELECT ts = '2020-01-01' FROM instants";
-    assert_outcomes_with(
-        &instants,
-        &la,
-        &[(
-            sql,
-            "unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` \
-             (a named zone needs time zone offsets from the caller, and none were supplied; \
-             `UTC` and every fixed offset fold)",
-        )],
+    assert_cases(
+        |sql| tree_with(&instants, &la, sql),
+        "
+        SELECT ts = '2020-01-01' FROM instants
+          unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+        ",
     );
-    assert_outcomes_with(&instants, &plus_two, &[(sql, ACCEPTED)]);
+    tree_with(&instants, &plus_two, sql).unwrap();
 }
 
 #[derive(Debug)]
@@ -213,10 +210,12 @@ fn a_supplied_zone_resolver_folds_named_zones() {
         "SELECT CAST('2008-12-25 15:30:00' AS TIMESTAMP) AS t",
         "SELECT TIMESTAMP '2008-12-25 15:30:00' AS t",
     ] {
-        let dump = resolved_with(sql, &resolved_la);
+        let dump = tree_with(&catalog(), &resolved_la, sql).unwrap();
         assert!(dump.contains(&christmas), "for `{sql}`:\n{dump}");
         assert_eq!(
-            rejected_with(&catalog(), sql, &los_angeles()).kind(),
+            tree_with(&catalog(), &los_angeles(), sql)
+                .unwrap_err()
+                .kind(),
             ErrorKind::Unsupported,
             "for `{sql}`"
         );
@@ -244,24 +243,25 @@ fn a_supplied_zone_resolver_folds_named_zones() {
         ),
     ];
     for (sql, expected) in cases {
-        let dump = resolved_with(sql, &resolved_la);
+        let dump = tree_with(&catalog(), &resolved_la, sql).unwrap();
         assert!(dump.contains(expected), "for `{sql}`:\n{dump}");
     }
     assert!(
-        resolved_with(cases[0].0, &los_angeles()).contains(cases[0].1),
+        tree_with(&catalog(), &los_angeles(), cases[0].0)
+            .unwrap()
+            .contains(cases[0].1),
         "for `{}`",
         cases[0].0
     );
 
     // Only a resolver can tell a bogus zone name from a real one.
     let bogus = "SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'";
-    assert_outcomes_with(
-        &super::catalog(),
-        &resolved_la,
-        &[(bogus, "Invalid TIMESTAMP literal at [1:8]")],
-    );
+    let error = tree_with(&catalog(), &resolved_la, bogus).unwrap_err();
+    assert_eq!(error.to_string(), "Invalid TIMESTAMP literal at [1:8]");
     assert_eq!(
-        rejected_with(&catalog(), bogus, &los_angeles()).kind(),
+        tree_with(&catalog(), &los_angeles(), bogus)
+            .unwrap_err()
+            .kind(),
         ErrorKind::Unsupported
     );
 }
@@ -321,11 +321,12 @@ fn a_temporal_literal_renders_into_a_string_through_a_cast() {
     // Only a TIMESTAMP rendering needs the default zone.
     let la = los_angeles();
     assert_eq!(
-        rejected_with(
+        tree_with(
             &catalog(),
-            "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)",
-            &la
+            &la,
+            "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)"
         )
+        .unwrap_err()
         .kind(),
         ErrorKind::Unsupported
     );
@@ -334,7 +335,10 @@ fn a_temporal_literal_renders_into_a_string_through_a_cast() {
         "SELECT CAST(TIME '12:34:56' AS STRING) AS c",
         "SELECT CAST(DATETIME '2020-01-01 12:34:56' AS STRING) AS c",
     ] {
-        assert!(!resolved_with(sql, &la).contains("Cast("), "for `{sql}`");
+        assert!(
+            !tree_with(&catalog(), &la, sql).unwrap().contains("Cast("),
+            "for `{sql}`"
+        );
     }
 
     let minus_eight = offset_zone("-08:00");
@@ -355,15 +359,20 @@ fn a_temporal_literal_renders_into_a_string_through_a_cast() {
         ("01:23:45.000000", "01:23:45-08"),
     ] {
         let sql = format!("SELECT CAST(TIMESTAMP '2012-02-29 {written}' AS STRING)");
-        let dump = resolved_with(&sql, &minus_eight);
+        let dump = tree_with(&catalog(), &minus_eight, &sql).unwrap();
         assert!(
             dump.contains(&image(&format!("2012-02-29 {expected}"))),
             "for `{sql}`:\n{dump}"
         );
     }
     assert!(
-        resolved_with("SELECT CAST(DATE '2012-02-29' AS STRING)", &minus_eight)
-            .contains(&image("2012-02-29"))
+        tree_with(
+            &catalog(),
+            &minus_eight,
+            "SELECT CAST(DATE '2012-02-29' AS STRING)"
+        )
+        .unwrap()
+        .contains(&image("2012-02-29"))
     );
 }
 

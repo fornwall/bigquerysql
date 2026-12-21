@@ -272,3 +272,294 @@ ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description = LPAD('a', 3), ro
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(rounding_mode = IF(CEILING(1.5) = 2, 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN'))
   Unsupported built-in function: ceiling; failed to evaluate 'rounding_mode' in ALTER COLUMN options
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(rounding_mode = IF(ARRAY_INCLUDES([1], 1), 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN'))
+
+# The option evaluator refuses calls by kind
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AEAD.DECRYPT_BYTES(b'k', b'x', b'y')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'AEAD.DECRYPT_BYTES'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AEAD.DECRYPT_STRING(b'k', b'x', 'y')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'AEAD.DECRYPT_STRING'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AEAD.ENCRYPT(b'k', 'p', 'a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'AEAD.ENCRYPT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AEAD.ENVELOPE_DECRYPT_BYTES('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x', b'y', b'z')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'AEAD.ENVELOPE_DECRYPT_BYTES'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AEAD.ENVELOPE_DECRYPT_STRING('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x', b'y', 'z')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'AEAD.ENVELOPE_DECRYPT_STRING'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AEAD.ENVELOPE_ENCRYPT('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x', 'p', 'a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'AEAD.ENVELOPE_ENCRYPT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.CLASSIFY('hi',['a','b'],examples=>NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.CLASSIFY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.COUNT_TOKENS('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.COUNT_TOKENS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.EMBED(JSON '1', endpoint => 'text-embedding-005')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.EMBED'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.GENERATE('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.GENERATE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.GENERATE_BOOL('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.GENERATE_BOOL'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.GENERATE_DOUBLE('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.GENERATE_DOUBLE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.GENERATE_INT('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.GENERATE_INT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.IF('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.IF'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.SCORE('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.SCORE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.SIMILARITY('a','b',model_params=>JSON '{}')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.SIMILARITY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((AI.TRANSLATE('hi','fr',model=>NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:AI.TRANSLATE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ARRAY_INCLUDES_ALL([1], [1])) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ARRAY_INCLUDES_ALL'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ARRAY_INCLUDES_ANY([1], [1])) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ARRAY_INCLUDES_ANY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((BAG_OF_WORDS(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:BAG_OF_WORDS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DETERMINISTIC_DECRYPT_BYTES(b'k', b'x', b'y')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'DETERMINISTIC_DECRYPT_BYTES'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DETERMINISTIC_DECRYPT_STRING(b'k', b'x', 'y')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'DETERMINISTIC_DECRYPT_STRING'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DETERMINISTIC_ENCRYPT(b'k', b'p', b'a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'DETERMINISTIC_ENCRYPT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DLP_DETERMINISTIC_DECRYPT(DLP_KEY_CHAIN('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x'), 'a', 'b')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:DLP_DETERMINISTIC_DECRYPT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DLP_DETERMINISTIC_ENCRYPT(DLP_KEY_CHAIN('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x'), 'a', 'b')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:DLP_DETERMINISTIC_ENCRYPT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((DLP_KEY_CHAIN('x', b'x')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:DLP_KEY_CHAIN'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.ADD_KEY_FROM_RAW_BYTES(b'x', 'AES_CBC_PKCS', b'1234567890123456')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.ADD_KEY_FROM_RAW_BYTES'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.KEYSET_CHAIN('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.KEYSET_CHAIN'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.KEYSET_FROM_JSON('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.KEYSET_FROM_JSON'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.KEYSET_LENGTH(b'k')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.KEYSET_LENGTH'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.KEYSET_TO_JSON(b'k')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.KEYSET_TO_JSON'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.NEW_KEYSET('AEAD_AES_GCM_256')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.NEW_KEYSET'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.NEW_WRAPPED_KEYSET('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', 'AEAD_AES_GCM_256')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.NEW_WRAPPED_KEYSET'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.REWRAP_KEYSET('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', 'gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k2', b'x')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.REWRAP_KEYSET'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.ROTATE_KEYSET(b'x', 'AEAD_AES_GCM_256')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.ROTATE_KEYSET'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((KEYS.ROTATE_WRAPPED_KEYSET('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x', 'AEAD_AES_GCM_256')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'KEYS.ROTATE_WRAPPED_KEYSET'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((LPAD('a', 1)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'LPAD'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.BUCKETIZE(1, [0, 2])) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.BUCKETIZE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.CONVERT_COLOR_SPACE(([1, 1, 3], NULL), 'HSV')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.CONVERT_COLOR_SPACE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.CONVERT_IMAGE_TYPE(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.CONVERT_IMAGE_TYPE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.DECODE_IMAGE(b'a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.DECODE_IMAGE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.DISTANCE([STRUCT(1 AS k,2 AS v)],[STRUCT(1 AS k,2.0 AS v)])) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.DISTANCE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.FEATURE_CROSS(STRUCT('x' AS a_b,'y' AS a,'z' AS b))) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.FEATURE_CROSS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.HASH_BUCKETIZE('a',0)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.HASH_BUCKETIZE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.LP_NORM([1])) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.LP_NORM'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.NGRAMS(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.NGRAMS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.NORMALIZER([1])) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.NORMALIZER'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.POLYNOMIAL_EXPAND(STRUCT(1 AS x))) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.POLYNOMIAL_EXPAND'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.RESIZE_IMAGE(STRUCT([1,1,1] AS dimensions,[1] AS values),NULL,1,FALSE)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.RESIZE_IMAGE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ML.TFDV_VALIDATE(JSON '{}', JSON '{}')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ML.TFDV_VALIDATE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((OBJ.FETCH_METADATA(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:OBJ.FETCH_METADATA'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((OBJ.GET_ACCESS_URL(NULL, 'r')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:OBJ.GET_ACCESS_URL'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((OBJ.GET_READ_URL(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:OBJ.GET_READ_URL'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((OBJ.MAKE_REF('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:OBJ.MAKE_REF'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((REGEXP_REPLACE('a', 'a', 'a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'REGEXP_REPLACE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((REPEAT('a', 1)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'REPEAT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((RPAD('a', 1)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'RPAD'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((S2_CELLIDFROMPOINT(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'S2_CELLIDFROMPOINT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((S2_COVERINGCELLIDS(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'S2_COVERINGCELLIDS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((SEARCH(1, 'x')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:SEARCH'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ANGLE(NULL, NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ANGLE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_AREA(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_AREA'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ASBINARY(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ASBINARY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ASGEOJSON(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ASGEOJSON'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ASTEXT(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ASTEXT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_AZIMUTH(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_AZIMUTH'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_BOUNDARY(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_BOUNDARY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_BOUNDINGBOX(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_BOUNDINGBOX'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_BUFFER(ST_GEOGPOINT(1,2), 100, num_seg_quarter_circle => 8)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_BUFFER'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_BUFFERWITHTOLERANCE(ST_GEOGPOINT(1,2), 100, 10, use_spheroid => FALSE)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_BUFFERWITHTOLERANCE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_CENTROID(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_CENTROID'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_CLOSESTPOINT(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_CLOSESTPOINT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_CONTAINS(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_CONTAINS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_CONVEXHULL(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_CONVEXHULL'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_COVEREDBY(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_COVEREDBY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_COVERS(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_COVERS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_DIFFERENCE(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_DIFFERENCE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_DIMENSION(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_DIMENSION'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_DISJOINT(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_DISJOINT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_DISTANCE(ST_GEOGPOINT(0,0), ST_GEOGPOINT(1,1))) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_DISTANCE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_DUMP(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_DUMP'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_DWITHIN(NULL, NULL, 1.0)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_DWITHIN'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ENDPOINT(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ENDPOINT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_EQUALS(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_EQUALS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_EXTERIORRING(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_EXTERIORRING'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_GEOGFROM('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_GEOGFROM'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_GEOGFROMGEOJSON('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_GEOGFROMGEOJSON'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_GEOGFROMTEXT('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_GEOGFROMTEXT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_GEOGFROMWKB('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_GEOGFROMWKB'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_GEOGPOINTFROMGEOHASH('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_GEOGPOINTFROMGEOHASH'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_GEOHASH(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_GEOHASH'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_GEOMETRYTYPE(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_GEOMETRYTYPE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_HAUSDORFFDISTANCE(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_HAUSDORFFDISTANCE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_HAUSDORFFDWITHIN(NULL, NULL, 1.0)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_HAUSDORFFDWITHIN'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_INTERIORRINGS(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_INTERIORRINGS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_INTERSECTION(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_INTERSECTION'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_INTERSECTS(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_INTERSECTS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_INTERSECTSBOX(NULL, 0, 0, 1, 1)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_INTERSECTSBOX'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ISCLOSED(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ISCLOSED'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ISCOLLECTION(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ISCOLLECTION'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ISEMPTY(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ISEMPTY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_ISRING(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_ISRING'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_LENGTH(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_LENGTH'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_LINEINTERPOLATEPOINT(NULL, 0.5)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_LINEINTERPOLATEPOINT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_LINELOCATEPOINT(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_LINELOCATEPOINT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_LINESUBSTRING(NULL, 0.1, 0.5)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_LINESUBSTRING'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_MAKELINE(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_MAKELINE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_MAKEPOLYGON(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_MAKEPOLYGON'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_MAKEPOLYGONORIENTED(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_MAKEPOLYGONORIENTED'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_MAXDISTANCE(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_MAXDISTANCE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_NPOINTS(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_NPOINTS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_NUMGEOMETRIES(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_NUMGEOMETRIES'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_NUMPOINTS(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_NUMPOINTS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_PERIMETER(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_PERIMETER'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_POINTN(NULL, 1)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_POINTN'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_REGIONSTATS(ST_GEOGPOINT(0,0), 'x')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:ST_REGIONSTATS'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_SIMPLIFY(NULL, 1.0)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_SIMPLIFY'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_SNAPTOGRID(NULL, 1.0)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_SNAPTOGRID'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_STARTPOINT(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_STARTPOINT'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_TOUCHES(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_TOUCHES'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_UNION(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_UNION'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_WITHIN(NULL, NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_WITHIN'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_X(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_X'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_Y(NULL)) IS NULL, 'a', 'b'))
+  Found unsupported function call 'ST_Y'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((TEXT_ANALYZE('a')) IS NULL, 'a', 'b'))
+  Found unsupported function call 'BIGQUERYGOOGLESQL:TEXT_ANALYZE'; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ALL ('b')) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ALL UNNEST(['b'])) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ANY ('b')) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ANY UNNEST(['b'])) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ALL ('b')) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ALL UNNEST(['b'])) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ANY ('b')) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ANY UNNEST(['b'])) IS NULL, 'a', 'b'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((GREATEST(COLLATE('a', 'und:ci'), 'b')) IS NULL, 'a', 'b'))
+  Collation is not supported for function: greatest; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((LEAST(COLLATE('a', 'und:ci'), 'b')) IS NULL, 'a', 'b'))
+  Collation is not supported for function: least; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((NULLIF(COLLATE('a', 'und:ci'), 'b')) IS NULL, 'a', 'b'))
+  Collation is not supported for function: nullif; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((RANGE_BUCKET(COLLATE('a', 'und:ci'), ['b'])) IS NULL, 'a', 'b'))
+  Collation is not supported for function: range_bucket; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((CEILING(1)) IS NULL, 'a', 'b'))
+  Unsupported built-in function: ceiling; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((CHARACTER_LENGTH('a')) IS NULL, 'a', 'b'))
+  Unsupported built-in function: character_length; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((OCTET_LENGTH('a')) IS NULL, 'a', 'b'))
+  Unsupported built-in function: octet_length; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((POWER(1, 1)) IS NULL, 'a', 'b'))
+  Unsupported built-in function: power; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((SUBSTRING('a', 1)) IS NULL, 'a', 'b'))
+  Unsupported built-in function: substring; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((REGEXP_SUBSTR('a', 'a')) IS NULL, 'a', 'b'))
+  Unsupported built-in function: regexp_substr; failed to evaluate 'description' in table OPTIONS
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ARRAY_FIRST([1])) IS NULL, 'a', 'b'))
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ARRAY_SLICE([1], 1, 1)) IS NULL, 'a', 'b'))
+CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ARRAY_INCLUDES([1], 1)) IS NULL, 'a', 'b'))

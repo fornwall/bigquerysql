@@ -1,5 +1,5 @@
-use super::udf_stub::StubFunction;
-use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
+use super::analyzed_against;
+use super::{assert_cases, tree, udf_stub::StubFunction};
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
     FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument, UserDefinedArgumentType,
@@ -119,22 +119,22 @@ fn a_catalog_udf_resolves_after_builtin_lookup_however_written() {
         Function::Builtin(BuiltinFunction::lookup(&["abs"]).unwrap())
     );
     let net = SimpleCatalog::new().with_function(twice().renamed(["net", "ip_from_string"]));
-    assert_outcomes_against(
-        &net,
-        &[(
-            "SELECT NET.IP_FROM_STRING(1)",
-            "No matching signature for function NET.IP_FROM_STRING\n  \
-             Argument types: INT64\n  \
-             Signature: NET.IP_FROM_STRING(STRING)\n    \
-             Argument 1: Unable to coerce type INT64 to expected type STRING at [1:8]",
-        )],
+    assert_cases(
+        |sql| tree(&net, sql),
+        "
+        SELECT NET.IP_FROM_STRING(1)
+          No matching signature for function NET.IP_FROM_STRING
+            Argument types: INT64
+            Signature: NET.IP_FROM_STRING(STRING)
+              Argument 1: Unable to coerce type INT64 to expected type STRING at [1:8]
+        ",
     );
-    assert_outcomes_against(
-        &abs,
-        &[(
-            "SELECT missing_dataset.missing_function(21)",
-            "Function not found: missing_dataset.missing_function at [1:8]",
-        )],
+    assert_cases(
+        |sql| tree(&abs, sql),
+        "
+        SELECT missing_dataset.missing_function(21)
+          Function not found: missing_dataset.missing_function at [1:8]
+        ",
     );
 }
 
@@ -166,28 +166,22 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
             Column::new("c", Type::Int64),
         ],
     ));
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "SELECT dataset.widen(STRUCT(a, b)) FROM t",
-                "No matching signature for function dataset.widen\n  \
-                 Argument types: STRUCT<a INT64, b INT64>\n  \
-                 Signature: dataset.widen(STRUCT<f0 INT64, f1 INT64, f2 INT64>)\n    \
-                 Argument 1: Unable to coerce type STRUCT<a INT64, b INT64> to expected type \
-                 STRUCT<f0 INT64, f1 INT64, f2 INT64> at [1:8]",
-            ),
-            (
-                "SELECT dataset.narrow(STRUCT(a, b, c)) FROM t",
-                "No matching signature for function dataset.narrow\n  \
-                 Argument types: STRUCT<a INT64, b INT64, c INT64>\n  \
-                 Signature: dataset.narrow(STRUCT<f0 INT64, f1 INT64>)\n    \
-                 Argument 1: Unable to coerce type STRUCT<a INT64, b INT64, c INT64> to expected \
-                 type STRUCT<f0 INT64, f1 INT64> at [1:8]",
-            ),
-            ("SELECT dataset.narrow(STRUCT(a, b)) FROM t", ACCEPTED),
-            ("SELECT dataset.widen(STRUCT(a, b, c)) FROM t", ACCEPTED),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT dataset.widen(STRUCT(a, b)) FROM t
+          No matching signature for function dataset.widen
+            Argument types: STRUCT<a INT64, b INT64>
+            Signature: dataset.widen(STRUCT<f0 INT64, f1 INT64, f2 INT64>)
+              Argument 1: Unable to coerce type STRUCT<a INT64, b INT64> to expected type STRUCT<f0 INT64, f1 INT64, f2 INT64> at [1:8]
+        SELECT dataset.narrow(STRUCT(a, b, c)) FROM t
+          No matching signature for function dataset.narrow
+            Argument types: STRUCT<a INT64, b INT64, c INT64>
+            Signature: dataset.narrow(STRUCT<f0 INT64, f1 INT64>)
+              Argument 1: Unable to coerce type STRUCT<a INT64, b INT64, c INT64> to expected type STRUCT<f0 INT64, f1 INT64> at [1:8]
+        SELECT dataset.narrow(STRUCT(a, b)) FROM t
+        SELECT dataset.widen(STRUCT(a, b, c)) FROM t
+        ",
     );
 }
 
@@ -249,15 +243,15 @@ fn udf_arguments_coerce_implicitly_before_the_tree_adds_a_cast() {
         ),
         "{args:?}"
     );
-
-    assert_outcomes_against(
-        &catalog,
-        &[(
-            "SELECT dataset.as_date(s) FROM coercions",
-            "No matching signature for function dataset.as_date\n  Argument types: STRING\n  \
-             Signature: dataset.as_date(DATE)\n    \
-             Argument 1: Unable to coerce type STRING to expected type DATE at [1:8]",
-        )],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT dataset.as_date(s) FROM coercions
+          No matching signature for function dataset.as_date
+            Argument types: STRING
+            Signature: dataset.as_date(DATE)
+              Argument 1: Unable to coerce type STRING to expected type DATE at [1:8]
+        ",
     );
 }
 
@@ -369,13 +363,9 @@ fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
              Argument types: STRING, INT64\n  Signature: {signature}(INT64, INT64)\n    \
              Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]"
         );
-        assert_outcomes_against(
-            &catalog,
-            &[
-                ("SELECT MiXeD(1, 2)", ACCEPTED),
-                ("SELECT MiXeD('bad', 2)", &mismatch),
-            ],
-        );
+        tree(&catalog, "SELECT MiXeD(1, 2)").unwrap();
+        let error = tree(&catalog, "SELECT MiXeD('bad', 2)").unwrap_err();
+        assert_eq!(error.to_string(), mismatch);
         let duplicate = analyze("SELECT MiXeD(x => 1, X => 2)", &catalog).unwrap_err();
         if policy.is_some() {
             assert_eq!(
@@ -399,82 +389,45 @@ fn a_udf_call_refuses_unknown_names_before_arity() {
         ],
         Type::Int64,
     ));
-    let listing = |argument_types: &str, signature: &str, reason: &str| {
-        format!(
-            "No matching signature for function sq_scratch.sq_w2_named_pair_20261014\n  \
-             Argument types: {argument_types}\n  \
-             Signature: sq_scratch.sq_w2_named_pair_20261014({signature})\n    \
-             {reason} at [1:8]"
-        )
-    };
-    let named = "[x=>]INT64, [y=>]INT64";
-    assert_outcomes_against(
-        &catalog,
-        &[
-            (
-                "SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, w => 2, 3)",
-                listing(
-                    "x => INT64, w => INT64, INT64",
-                    named,
-                    "Named argument `w` does not exist in signature",
-                )
-                .as_str(),
-            ),
-            (
-                "SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, y => 2, 3)",
-                listing(
-                    "x => INT64, y => INT64, INT64",
-                    named,
-                    "Signature accepts at most 2 arguments, found 3 arguments",
-                )
-                .as_str(),
-            ),
-            (
-                "SELECT sq_scratch.sq_w2_named_pair_20261014(1, y => 2, y => 3)",
-                listing(
-                    "INT64, y => INT64, y => INT64",
-                    named,
-                    "Signature accepts at most 2 arguments, found 3 arguments",
-                )
-                .as_str(),
-            ),
-            (
-                "SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1)",
-                listing(
-                    "x => INT64",
-                    named,
-                    "Signature requires at least 2 arguments, found 1 argument",
-                )
-                .as_str(),
-            ),
-            (
-                "SELECT sq_scratch.sq_w2_named_pair_20261014(1, 2, 3)",
-                listing(
-                    "INT64, INT64, INT64",
-                    "INT64, INT64",
-                    "Signature accepts at most 2 arguments, found 3 arguments",
-                )
-                .as_str(),
-            ),
-            (
-                "SELECT sq_scratch.sq_w2_named_pair_20261014(y => 1, x => 'a')",
-                listing(
-                    "y => INT64, x => STRING",
-                    named,
-                    "Named argument `x`: Unable to coerce type STRING to expected type INT64",
-                )
-                .as_str(),
-            ),
-            (
-                "SELECT sq_scratch.sq_w2_named_pair_20261014(1, x => 2)",
-                listing(
-                    "INT64, x => INT64",
-                    named,
-                    "Named argument `x` duplicates positional argument 1, which also provides `x`",
-                )
-                .as_str(),
-            ),
-        ],
+    assert_cases(
+        |sql| tree(&catalog, sql),
+        "
+        SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, w => 2, 3)
+          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
+            Argument types: x => INT64, w => INT64, INT64
+            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
+              Named argument `w` does not exist in signature at [1:8]
+        SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, y => 2, 3)
+          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
+            Argument types: x => INT64, y => INT64, INT64
+            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
+              Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+        SELECT sq_scratch.sq_w2_named_pair_20261014(1, y => 2, y => 3)
+          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
+            Argument types: INT64, y => INT64, y => INT64
+            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
+              Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+        SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1)
+          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
+            Argument types: x => INT64
+            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
+              Signature requires at least 2 arguments, found 1 argument at [1:8]
+        SELECT sq_scratch.sq_w2_named_pair_20261014(1, 2, 3)
+          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
+            Argument types: INT64, INT64, INT64
+            Signature: sq_scratch.sq_w2_named_pair_20261014(INT64, INT64)
+              Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+        SELECT sq_scratch.sq_w2_named_pair_20261014(y => 1, x => 'a')
+          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
+            Argument types: y => INT64, x => STRING
+            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
+              Named argument `x`: Unable to coerce type STRING to expected type INT64 at [1:8]
+        SELECT sq_scratch.sq_w2_named_pair_20261014(1, x => 2)
+          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
+            Argument types: INT64, x => INT64
+            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
+              Named argument `x` duplicates positional argument 1, which also provides `x` at [1:8]
+        ",
     );
     // BigQuery names the routine's function group, which varies by language and which the
     // catalog does not carry.
@@ -535,7 +488,7 @@ fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
     };
     let sql = "SELECT body_sql(signature_name => COLLATE('x', 'und:ci'))";
     let generic = SimpleCatalog::new().with_function(function());
-    assert_outcomes_against(&generic, &[(sql, ACCEPTED)]);
+    tree(&generic, sql).unwrap();
     for parameter_name in [Some("body_parameter"), None] {
         let catalog = SimpleCatalog::new().with_function(SqlBody {
             function: function(),
@@ -547,7 +500,7 @@ fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
             },
             parameter_name,
         });
-        assert_outcomes_against(&catalog, &[("SELECT body_sql('x')", ACCEPTED)]);
+        tree(&catalog, "SELECT body_sql('x')").unwrap();
         let error = analyze(sql, &catalog).unwrap_err();
         match parameter_name {
             Some(_) => {

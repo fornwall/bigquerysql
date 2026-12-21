@@ -395,3 +395,13 @@ CREATE EXTERNAL SCHEMA `FOO:bar.ds` OPTIONS(external_source = 'x')
   Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 ALTER EXTERNAL SCHEMA `FOO:bar.ds` SET OPTIONS(description = 'x')
   Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+
+# CREATE OR REPLACE SCHEMA is an error
+CREATE OR REPLACE SCHEMA sq_scratch_probe_zz
+  OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]
+⏎CREATE OR REPLACE SCHEMA sq_scratch_probe_zz
+  OR REPLACE is not allowed with CREATE SCHEMA. at [2:1]
+CREATE OR REPLACE SCHEMA IF NOT EXISTS sq_scratch_probe_zz
+  OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]
+CREATE OR REPLACE SCHEMA sq_scratch_probe_zz OPTIONS(zzz_not_an_option = 1)
+  OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]

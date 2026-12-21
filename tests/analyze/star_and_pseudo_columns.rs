@@ -1,4 +1,4 @@
-use super::rejected;
+use super::{catalog, tree};
 
 #[test]
 fn wide_star_modifiers_cover_columns_structs_and_value_table_fields() {
@@ -60,13 +60,13 @@ fn value_table_star_modifiers_behave_the_same_on_both_sides_of_the_name_index_th
         assert_eq!(expanded, expected, "{kept}");
         let missing = format!("SELECT * EXCEPT (nope) FROM UNNEST([STRUCT({fields})])");
         assert_eq!(
-            rejected(&missing).message(),
+            tree(&catalog(), &missing).unwrap_err().message(),
             "Column nope in SELECT * EXCEPT list does not exist",
             "{missing}"
         );
         let ambiguous = format!("SELECT * REPLACE (-1 AS f0) FROM UNNEST([STRUCT({duplicated})])");
         assert_eq!(
-            rejected(&ambiguous).message(),
+            tree(&catalog(), &ambiguous).unwrap_err().message(),
             "Column f0 in SELECT * REPLACE list is ambiguous",
             "{ambiguous}"
         );

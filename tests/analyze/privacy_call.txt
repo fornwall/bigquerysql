@@ -1,0 +1,111 @@
+# Each line is a call in a SELECT WITH DIFFERENTIAL_PRIVACY, see `privacy::call`.
+
+# Dp aggregates bind named arguments through the shared binder
+COUNT(uid, contribution_bounds_per_group => (0,1), uid)
+  Call to function GoogleSQL:$differential_privacy_count must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:129]
+COUNT(contribution_bounds_per_group => (0,1), uid)
+  Call to function GoogleSQL:$differential_privacy_count must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:124]
+COUNT(*, contribution_bounds_per_group => (0,1), uid)
+  Call to function GoogleSQL:$differential_privacy_count_star must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:127]
+AVG(d, contribution_bounds_per_group => (0,1), d)
+  Call to function GoogleSQL:$differential_privacy_avg must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:125]
+COUNT(uid, contribution_bounds_per_group => (0,1), contribution_bounds_per_group => (0,1))
+  Duplicate named argument contribution_bounds_per_group found in call to function GoogleSQL:$differential_privacy_count at [1:169]
+SUM(uid, contribution_bounds_per_group => (0, 1), contribution_bounds_per_group => (0, 1))
+  Duplicate named argument contribution_bounds_per_group found in call to function GoogleSQL:$differential_privacy_sum at [1:168]
+COUNT(*, uid)
+  No matching signature for aggregate operator COUNT(*) in DIFFERENTIAL_PRIVACY context for argument types: INT64
+    Signature: COUNT(*, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Positional argument at 1 is invalid because argument `contribution_bounds_per_group` can only be referred to by name at [1:118]
+PERCENTILE_CONT(d, 0.5, contribution_bounds_per_group => (0,1))
+  No matching signature for aggregate operator PERCENTILE_CONT in DIFFERENTIAL_PRIVACY context for argument types: FLOAT64, FLOAT64, STRUCT<INT64, INT64>
+    Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
+      Named argument `contribution_bounds_per_group` does not exist in signature at [1:118]
+PERCENTILE_CONT(d, 0.5, contribution_bounds_per_row => (0,1), d)
+  No matching signature for aggregate operator PERCENTILE_CONT in DIFFERENTIAL_PRIVACY context for argument types: FLOAT64, FLOAT64, STRUCT<INT64, INT64>, FLOAT64
+    Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
+      Signature accepts at most 3 arguments, found 4 arguments at [1:118]
+
+# Dp aggregates bind names against report signatures
+COUNT(uid, report_format => 'JSON', report_format => 'JSON')
+  Duplicate named argument report_format found in call to function GoogleSQL:$differential_privacy_count at [1:154]
+COUNT(*, report_format => 'JSON', report_format => 'JSON')
+  Duplicate named argument report_format found in call to function GoogleSQL:$differential_privacy_count_star at [1:152]
+SUM(uid, report_format => 'JSON', report_format => 'JSON')
+  Duplicate named argument report_format found in call to function GoogleSQL:$differential_privacy_sum at [1:152]
+COUNT(uid, report_format => 'JSON', uid)
+  Call to function GoogleSQL:$differential_privacy_count must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:129]
+PERCENTILE_CONT(d, 0.5, report_format => 'JSON', report_format => 'JSON')
+  No matching signature for aggregate operator PERCENTILE_CONT in DIFFERENTIAL_PRIVACY context for argument types: FLOAT64, FLOAT64, STRING, STRING
+    Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
+      Named argument `report_format` does not exist in signature at [1:118]
+
+# Dp count lists its argument as the second template
+COUNT(uid, uid)
+  No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, INT64
+    Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Positional argument at 2 is invalid because argument `contribution_bounds_per_group` can only be referred to by name at [1:118]
+COUNT(uid, uid, contribution_bounds_per_group => (0,1))
+  No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, INT64, STRUCT<INT64, INT64>
+    Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Signature accepts at most 2 arguments, found 3 arguments at [1:118]
+COUNT(contribution_bounds_per_group => (0,1))
+  No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: STRUCT<INT64, INT64>
+    Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Required positional argument number 1 is not provided at [1:118]
+COUNT(uid, bogus => 1, bogus => 2)
+  No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, INT64, INT64
+    Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Named argument `bogus` does not exist in signature at [1:118]
+COUNT(uid, report_format => 1)
+  No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, INT64
+    Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Named argument `report_format` does not exist in signature at [1:118]
+COUNT(uid, contribution_bounds_per_group => (0.5, 1))
+  No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, STRUCT<FLOAT64, INT64>
+    Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
+      Named argument `contribution_bounds_per_group`: Unable to coerce type STRUCT<FLOAT64, INT64> to expected type STRUCT<INT64, INT64> at [1:118]
+
+# A dp contribution bound must be a literal or parameter
+COUNT(uid, contribution_bounds_per_group => (0, uid))
+  Argument 'contribution_bounds_per_group' to COUNT must be a literal or query parameter at [1:129]
+COUNT(*, contribution_bounds_per_group => (0, uid))
+  Argument 'contribution_bounds_per_group' to COUNT(*) must be a literal or query parameter at [1:127]
+SUM(uid, contribution_bounds_per_group => (0, uid))
+  Argument 'contribution_bounds_per_group' to SUM must be a literal or query parameter at [1:127]
+COUNT(uid, contribution_bounds_per_group => (0, 1+1))
+  Argument 'contribution_bounds_per_group' to COUNT must be a literal or query parameter at [1:129]
+
+# Dp contribution bounds coerce field by field
+AVG(uid, contribution_bounds_per_group => (0,100))
+AVG(d, contribution_bounds_per_group => (0, 1))
+AVG(d, contribution_bounds_per_group => STRUCT<a INT64, b INT64>(0, 1))
+SUM(uid, contribution_bounds_per_group => (0.5, 1))
+AVG(d, contribution_bounds_per_group => (uid, uid))
+  Argument 'contribution_bounds_per_group' to AVG must be a literal or query parameter at [1:125]
+AVG(d, contribution_bounds_per_group => (0, NULL))
+  Argument 'contribution_bounds_per_group' to AVG must be a literal or query parameter at [1:125]
+AVG(d, contribution_bounds_per_group => (0, d))
+  Argument 'contribution_bounds_per_group' to AVG must be a literal or query parameter at [1:125]
+PERCENTILE_CONT(d, 0.5, contribution_bounds_per_row => (0, d))
+  Argument 'contribution_bounds_per_row' to PERCENTILE_CONT must be a literal or query parameter at [1:142]
+
+# A dp aggregate refuses argument modifiers as an aggregate operator
+AVG(DISTINCT uid, contribution_bounds_per_group => (0, 1))
+  Aggregate operator AVG does not support DISTINCT in arguments at [1:118]
+AVG(DISTINCT d)
+  Aggregate operator AVG does not support DISTINCT in arguments at [1:118]
+SUM(uid ORDER BY uid)
+  Aggregate operator SUM does not support ORDER BY in arguments at [1:126]
+SUM(uid LIMIT 1)
+  Aggregate operator SUM does not support LIMIT in arguments at [1:126]
+SUM(uid HAVING MAX uid)
+  Aggregate operator SUM does not support HAVING in arguments at [1:126]
+
+# Dp argument values resolve before their names are bound
+COUNT(uid, contribution_bounds_per_group => no_such, contribution_bounds_per_group => (0,1))
+  Unrecognized name: no_such at [1:162]
+COUNT(no_such, contribution_bounds_per_group => (0,1), uid)
+  Unrecognized name: no_such at [1:124]
+COUNT(uid, bogus => no_such)
+  Unrecognized name: no_such at [1:138]

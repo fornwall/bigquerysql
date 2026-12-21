@@ -87,13 +87,6 @@ fn call_shape(sql: &str) -> String {
         .unwrap_or_else(|| panic!("no function call in `{sql}`"))
 }
 
-#[track_caller]
-fn assert_call_shapes(cases: &[(&str, &str)]) {
-    for (sql, want) in cases {
-        assert_eq!(call_shape(sql), *want, "for `{sql}`");
-    }
-}
-
 fn output_types(sql: &str) -> Vec<String> {
     let r::Statement::Query(query) = analyzed(sql) else {
         panic!("`{sql}` is not a query");

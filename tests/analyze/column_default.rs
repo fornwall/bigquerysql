@@ -1,79 +1,46 @@
-use super::{assert_outcomes, assert_outcomes_with, catalog};
+use super::{assert_cases, catalog, tree, tree_with};
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
 #[test]
 fn a_column_default_expression_sees_no_column_and_no_query() {
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
-    assert_outcomes_with(
-        &catalog(),
-        &options,
-        &[
-            (
-                "CREATE TABLE t (a INT64, b INT64 DEFAULT a)",
-                "Default value expressions cannot reference columns at [1:42]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT a)",
-                "Default value expressions cannot reference columns at [1:33]",
-            ),
-            (
-                "ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT KEy",
-                "Default value expressions cannot reference columns at [1:53]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT nosuchname)",
-                "Unrecognized name: nosuchname at [1:33]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT (SELECT 1))",
-                "A column default expression must not include a subquery at [1:33]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT 1 + (SELECT 1))",
-                "A column default expression must not include a subquery at [1:37]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT @p)",
-                "Query parameters cannot be used inside a column default expression at [1:33]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT SUM(1))",
-                "Aggregate function SUM not allowed in a column default expression at [1:33]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT SUM(1) OVER ())",
-                "Analytic functions cannot be used inside a column default expression at [1:33]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT 'x')",
-                "Column default expression has type STRING which cannot be assigned to column \
-                 type INT64 at [1:33]",
-            ),
-            (
-                "ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT DATE '2020-01-01'",
-                "Column default expression has type DATE which cannot be assigned to column \
-                 type STRING at [1:53]",
-            ),
-            (
-                "ALTER TABLE KeyValue ALTER COLUMN nope SET DEFAULT 'x'",
-                "Column not found: nope at [1:35]",
-            ),
-        ],
+    assert_cases(
+        |sql| tree_with(&catalog(), &options, sql),
+        "
+        CREATE TABLE t (a INT64, b INT64 DEFAULT a)
+          Default value expressions cannot reference columns at [1:42]
+        CREATE TABLE t (a INT64 DEFAULT a)
+          Default value expressions cannot reference columns at [1:33]
+        ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT KEy
+          Default value expressions cannot reference columns at [1:53]
+        CREATE TABLE t (a INT64 DEFAULT nosuchname)
+          Unrecognized name: nosuchname at [1:33]
+        CREATE TABLE t (a INT64 DEFAULT (SELECT 1))
+          A column default expression must not include a subquery at [1:33]
+        CREATE TABLE t (a INT64 DEFAULT 1 + (SELECT 1))
+          A column default expression must not include a subquery at [1:37]
+        CREATE TABLE t (a INT64 DEFAULT @p)
+          Query parameters cannot be used inside a column default expression at [1:33]
+        CREATE TABLE t (a INT64 DEFAULT SUM(1))
+          Aggregate function SUM not allowed in a column default expression at [1:33]
+        CREATE TABLE t (a INT64 DEFAULT SUM(1) OVER ())
+          Analytic functions cannot be used inside a column default expression at [1:33]
+        CREATE TABLE t (a INT64 DEFAULT 'x')
+          Column default expression has type STRING which cannot be assigned to column type INT64 at [1:33]
+        ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT DATE '2020-01-01'
+          Column default expression has type DATE which cannot be assigned to column type STRING at [1:53]
+        ALTER TABLE KeyValue ALTER COLUMN nope SET DEFAULT 'x'
+          Column not found: nope at [1:35]
+        ",
     );
-}
-
-fn unsupported_call(call: &str) -> String {
-    format!(
-        "Invalid default value expression for column a; Found unsupported function call '{call}'"
-    )
 }
 
 #[test]
 fn a_default_value_may_only_call_an_allowed_function() {
     // The sentence names the resolved call: a SAFE prefix and an alias drop out, an operator
     // answers with its symbol and a subscript with its bracket form.
-    let refused = [
+    for (ty, default, call) in [
         ("INT64", "LENGTH('a')", "LENGTH"),
         ("INT64", "length('a')", "LENGTH"),
         ("INT64", "SAFE.LENGTH('a')", "LENGTH"),
@@ -130,12 +97,13 @@ fn a_default_value_may_only_call_an_allowed_function() {
         ("STRING", "FORMAT('%d', 1)", "FORMAT"),
         ("STRING", "JSON_VALUE(JSON '{}', '$.a')", "JSON_VALUE"),
         ("STRING", "NET.HOST('a')", "NET.HOST"),
-    ]
-    .map(|(ty, default, call)| {
-        (
-            format!("CREATE TABLE t (a {ty} DEFAULT {default})"),
-            unsupported_call(call),
-        )
-    });
-    assert_outcomes(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
+    ] {
+        let sql = format!("CREATE TABLE t (a {ty} DEFAULT {default})");
+        assert_eq!(
+            tree(&catalog(), &sql).unwrap_err().to_string(),
+            format!(
+                "Invalid default value expression for column a; Found unsupported function call '{call}'"
+            )
+        );
+    }
 }
