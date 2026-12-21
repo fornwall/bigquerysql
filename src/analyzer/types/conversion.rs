@@ -74,17 +74,21 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                     enum_literal_coercion_failure(at, name, enum_type, target)
                 })?
             }
-            (r::Value::Int64(number), Type::Enum(_)) => {
-                let image = number.to_string();
-                folded_cast_value(&e, target, env, || cast_failure(at, &image, target))?
-            }
-            (r::Value::Int64(v), Type::Int32) if i32::try_from(*v).is_ok() => r::Value::Int64(*v),
-            (r::Value::Int64(v), Type::Uint32) if u32::try_from(*v).is_ok() => r::Value::Int64(*v),
-            (r::Value::Int64(v), Type::Uint64) if *v >= 0 => r::Value::Int64(*v),
-            (r::Value::Int64(v), Type::Int64) => r::Value::Int64(*v),
+            (r::Value::Int64(number), Type::Enum(_)) => folded_cast_value(&e, target, env, || {
+                cast_failure(at, &number.to_string(), target)
+            })?,
             (r::Value::Int64(v), Type::Float32) => r::Value::Float64(f64::from(*v as f32)),
-            (r::Value::Int64(v), Type::Int32 | Type::Uint32 | Type::Uint64) => {
-                return Err(cast_failure(at, &v.to_string(), target));
+            (r::Value::Int64(v), Type::Int32 | Type::Uint32 | Type::Int64 | Type::Uint64) => {
+                let fits = match target {
+                    Type::Int32 => i32::try_from(*v).is_ok(),
+                    Type::Uint32 => u32::try_from(*v).is_ok(),
+                    Type::Uint64 => *v >= 0,
+                    _ => true,
+                };
+                if !fits {
+                    return Err(cast_failure(at, &v.to_string(), target));
+                }
+                r::Value::Int64(*v)
             }
             (r::Value::Null, _) => r::Value::Null,
             (r::Value::Struct(_) | r::Value::Array(_), _) if e.ty().equivalent(target) => {
@@ -238,25 +242,25 @@ fn unsupported_literal_coercion(from: &Type, to: &Type) -> Error {
     ))
 }
 
-pub(in crate::analyzer) fn cast_failure(at: Option<Span>, image: &str, target: &Type) -> Error {
-    cast_failure_with_trailer(at, image, target, String::new())
+pub(in crate::analyzer) fn cast_failure(at: Option<Span>, literal: &str, target: &Type) -> Error {
+    cast_failure_with_trailer(at, literal, target, "")
 }
 
 fn cast_failure_with_trailer(
     at: Option<Span>,
-    image: &str,
+    literal: &str,
     target: &Type,
-    trailer: String,
+    trailer: &str,
 ) -> Error {
     let target = target.short_type_name();
     match at {
         Some(span) => Error::type_mismatch(
             Some(span),
-            format!("Could not cast literal {image} to type {target}{trailer}"),
+            format!("Could not cast literal {literal} to type {target}{trailer}"),
         ),
         None => Error::unsupported(format!(
-            "the literal {image} does not fit {target} where the error has no position \
-             (GoogleSQL reports `Could not cast literal {image} to type {target}{trailer}` at \
+            "the literal {literal} does not fit {target} where the error has no position \
+             (GoogleSQL reports `Could not cast literal {literal} to type {target}{trailer}` at \
              the literal)"
         )),
     }
@@ -278,7 +282,7 @@ fn enum_literal_coercion_failure(
             trailer.push_str(" (Note: ENUM values are case sensitive)");
         }
     }
-    cast_failure_with_trailer(at, &format!("{name:?}"), target, trailer)
+    cast_failure_with_trailer(at, &format!("{name:?}"), target, &trailer)
 }
 
 pub(in crate::analyzer) fn unsupported_float32_literal_coercion() -> Error {

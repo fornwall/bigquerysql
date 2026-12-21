@@ -11,11 +11,6 @@ use crate::resolved as r;
 use crate::types::Type;
 use std::sync::Arc;
 
-struct StructArg<'a> {
-    expr: &'a ast::Expr,
-    alias: Option<&'a ast::Identifier>,
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_array_element_expr(
         &mut self,
@@ -41,22 +36,22 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_array_constructor(
         &mut self,
-        written: Option<&ast::Type>,
+        declared_type: Option<&ast::Type>,
         elements: &[ast::Expr],
-        span: crate::Span,
+        span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let written_element = written
+        let declared_element = declared_type
             .map(|t| resolve_constructor_array_type(t, self.catalog, self.src))
             .transpose()?;
 
-        let mut has_explicit_type = written_element.is_some();
+        let mut has_explicit_type = declared_element.is_some();
         let mut resolved: Vec<r::Expr> = Vec::with_capacity(elements.len());
-        for ast_e in elements {
-            let e = self.resolve_expr(ast_e, scope)?;
+        for element in elements {
+            let e = self.resolve_expr(element, scope)?;
             if matches!(e.ty(), Type::Array(_)) {
                 return Err(Error::type_mismatch(
-                    Some(ast_e.span()),
+                    Some(element.span()),
                     format!(
                         "Cannot construct array with element type {} because nested arrays are not supported",
                         e.ty().short_type_name()
@@ -69,7 +64,7 @@ impl Analyzer<'_> {
             resolved.push(e);
         }
 
-        let element_ty = match written_element {
+        let element_ty = match declared_element {
             Some(ty) => ty,
             None => {
                 let Some(ty) = unify_args(resolved.iter().map(Arg::of)) else {
@@ -94,13 +89,13 @@ impl Analyzer<'_> {
         };
 
         let mut args: Vec<r::Expr> = Vec::with_capacity(resolved.len());
-        for (e, ast_e) in resolved.into_iter().zip(elements) {
-            let coerced = match written {
+        for (e, element) in resolved.into_iter().zip(elements) {
+            let coerced = match declared_type {
                 Some(_) => self.coerce_expr_to_type(
                     e,
                     &element_ty,
                     CoercionMode::ImplicitCoercion,
-                    Some(ast_e.span()),
+                    Some(element.span()),
                     AnalysisKind::TypeMismatch,
                     &|target, found| {
                         format!("Array element type {found} does not coerce to {target}")
@@ -110,7 +105,7 @@ impl Analyzer<'_> {
                     e,
                     &element_ty,
                     self.fold_env(),
-                    Some(ast_e.span()),
+                    Some(element.span()),
                 )?,
             };
             args.push(coerced);
@@ -145,9 +140,9 @@ impl Analyzer<'_> {
                 float_literal_id: r::FloatLiteralId::default(),
             }),
             None => {
-                let written = args.first().map_or(&element_ty, r::Expr::ty);
-                let ty = Type::Array(Arc::new(written.clone()));
-                let elements = r::SignatureArgument::repeated(written.clone(), args.len());
+                let element_ty = args.first().map_or(&element_ty, r::Expr::ty).clone();
+                let elements = r::SignatureArgument::repeated(element_ty.clone(), args.len());
+                let ty = Type::Array(Arc::new(element_ty));
                 functions::resolve_synthetic_call(
                     BuiltinFunction::InternalMakeArray,
                     args,
@@ -166,10 +161,7 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let args: Vec<StructArg<'_>> = fields
-            .iter()
-            .map(|expr| StructArg { expr, alias: None })
-            .collect();
+        let args: Vec<_> = fields.iter().map(|expr| (expr, None)).collect();
         self.resolve_struct_constructor(None, &args, false, span, scope)
     }
 
@@ -180,28 +172,25 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let args: Vec<StructArg<'_>> = args
+        let args: Vec<_> = args
             .iter()
-            .map(|a| StructArg {
-                expr: &a.expr,
-                alias: a.alias.as_ref().map(|alias| &alias.name),
-            })
+            .map(|arg| (&arg.expr, arg.alias.as_ref().map(|alias| &alias.name)))
             .collect();
         self.resolve_struct_constructor(ty, &args, true, span, scope)
     }
 
     fn resolve_struct_constructor(
         &mut self,
-        written: Option<&ast::Type>,
-        args: &[StructArg<'_>],
+        declared_type: Option<&ast::Type>,
+        args: &[(&ast::Expr, Option<&ast::Identifier>)],
         named: bool,
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let written_fields = written
+        let declared_fields = declared_type
             .map(|t| resolve_constructor_struct_type(t, self.catalog, self.src))
             .transpose()?;
-        if let (Some(fields), Some(t)) = (&written_fields, written)
+        if let (Some(fields), Some(t)) = (&declared_fields, declared_type)
             && fields.len() != args.len()
         {
             return Err(Error::type_mismatch(
@@ -216,14 +205,14 @@ impl Analyzer<'_> {
 
         let mut exprs: Vec<r::Expr> = Vec::with_capacity(args.len());
         let mut inferred_fields: Vec<crate::types::StructField> = Vec::with_capacity(args.len());
-        for (i, arg) in args.iter().enumerate() {
-            let mut e = self.resolve_expr(arg.expr, scope)?;
-            match written_fields.as_ref().map(|fields| &fields[i].ty) {
+        for (i, &(arg, alias)) in args.iter().enumerate() {
+            let mut e = self.resolve_expr(arg, scope)?;
+            match declared_fields.as_ref().map(|fields| &fields[i].ty) {
                 Some(target) => {
                     if !e.ty().equals(target) {
                         if !implicitly_coerces_to(&e, target)? {
                             return Err(Error::type_mismatch(
-                                Some(arg.expr.span()),
+                                Some(arg.span()),
                                 format!(
                                     "Struct field {} has type {} which does not coerce to {}",
                                     i + 1,
@@ -236,24 +225,16 @@ impl Analyzer<'_> {
                             e,
                             target,
                             self.fold_env(),
-                            Some(arg.expr.span()),
+                            Some(arg.span()),
                         )?;
                     }
                     if let r::Expr::Literal {
-                        value,
-                        ty,
-                        float_literal_id,
-                        ..
-                    } = e
+                        has_explicit_type, ..
+                    } = &mut e
                     {
-                        e = r::Expr::Literal {
-                            value,
-                            ty,
-                            has_explicit_type: true,
-                            float_literal_id,
-                        };
+                        *has_explicit_type = true;
                     }
-                    if let Some(alias) = arg.alias {
+                    if let Some(alias) = alias {
                         return Err(Error::invalid_clause(
                             Some(alias.span),
                             "STRUCT constructors cannot specify both an explicit type and field \
@@ -262,27 +243,18 @@ impl Analyzer<'_> {
                     }
                 }
                 None => inferred_fields.push(crate::types::StructField {
-                    name: named
-                        .then(|| {
-                            arg.alias
-                                .map(|a| a.name.clone())
-                                .or_else(|| implicit_field_name(arg.expr).map(str::to_owned))
-                        })
-                        .flatten(),
+                    name: alias
+                        .map(|alias| alias.name.as_str())
+                        .or_else(|| implicit_field_name(arg).filter(|_| named))
+                        .map(str::to_owned),
                     ty: e.ty().clone(),
                 }),
             }
             exprs.push(e);
         }
 
-        let ty = Type::Struct(
-            match written_fields {
-                Some(fields) => fields,
-                None => inferred_fields,
-            }
-            .into(),
-        );
-        match struct_literal_values(&exprs, written.is_some()) {
+        let ty = Type::Struct(declared_fields.unwrap_or(inferred_fields).into());
+        match struct_literal_values(&exprs, declared_type.is_some()) {
             Some((values, has_explicit_type)) => Ok(r::Expr::Literal {
                 value: r::Value::Struct(values),
                 ty,
@@ -290,8 +262,8 @@ impl Analyzer<'_> {
                 float_literal_id: r::FloatLiteralId::default(),
             }),
             None => {
-                self.struct_field_spans
-                    .insert(span.start, args.iter().map(|arg| arg.expr.span()).collect());
+                let field_spans = args.iter().map(|(arg, _)| arg.span()).collect();
+                self.struct_field_spans.insert(span.start, field_spans);
                 Ok(r::Expr::MakeStruct { fields: exprs, ty })
             }
         }
@@ -312,12 +284,17 @@ impl Analyzer<'_> {
         let Type::Array(element_ty) = base.ty().clone() else {
             return self.resolve_non_array_subscript(base, position, bracket_loc, span, scope);
         };
-        let (wrapper, arg) = match position_wrapper(position) {
-            Some(wrapped) => wrapped,
-            None => (PositionWrapper::Offset, position),
-        };
+        let named_position = subscript_call(position).and_then(|(name, args)| match args {
+            [arg] => Some((element_function(name)?, arg)),
+            _ => None,
+        });
+        let (function, arg) =
+            named_position.unwrap_or((BuiltinFunction::InternalArrayAtOffset, position));
         let pos = self.resolve_expr(arg, scope)?;
-        if matches!(wrapper, PositionWrapper::Key | PositionWrapper::SafeKey) {
+        if matches!(
+            function,
+            BuiltinFunction::InternalProtoMapAtKey | BuiltinFunction::InternalSafeProtoMapAtKey
+        ) {
             return Err(Error::type_mismatch(
                 Some(position.span()),
                 format!(
@@ -339,7 +316,7 @@ impl Analyzer<'_> {
             },
         )?;
         functions::resolve_synthetic_call(
-            wrapper.builtin(),
+            function,
             vec![base, pos],
             Arc::unwrap_or_clone(element_ty),
             "array subscript",
@@ -361,37 +338,39 @@ impl Analyzer<'_> {
                 "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL.",
             )
         };
-        let call = subscript_wrapper_call(position);
+        let call = subscript_call(position);
         if call.is_none() && matches!(position, ast::Expr::FunctionCall { .. }) {
             return Err(must_be_wrapped());
         }
-        let (written, arg) = match call {
-            Some((written, args)) => {
+        let (name, arg) = match call {
+            Some((name, args)) => {
                 let [arg] = args else {
                     return Err(Error::invalid_clause_argument(
                         Some(position.span()),
                         format!(
-                            "Subscript access using [{written}()] on structs only supports one \
+                            "Subscript access using [{name}()] on structs only supports one \
                              argument"
                         ),
                     ));
                 };
-                (Some(written), arg)
+                (Some(name), arg)
             }
             None => (None, position),
         };
         let resolved = self.resolve_expr(arg, scope)?;
-        let (starting_position, position_name) = match written.map(wrapper_from_name) {
-            None | Some(Some(PositionWrapper::Offset | PositionWrapper::SafeOffset)) => {
-                (0, "offset")
-            }
-            Some(Some(PositionWrapper::Ordinal | PositionWrapper::SafeOrdinal)) => (1, "ordinal"),
-            Some(Some(PositionWrapper::Key | PositionWrapper::SafeKey) | None) => {
-                return Err(must_be_wrapped());
-            }
+        let (starting_position, position_name) = match name.map(element_function) {
+            None
+            | Some(Some(
+                BuiltinFunction::InternalArrayAtOffset | BuiltinFunction::InternalSafeArrayAtOffset,
+            )) => (0, "offset"),
+            Some(Some(
+                BuiltinFunction::InternalArrayAtOrdinal
+                | BuiltinFunction::InternalSafeArrayAtOrdinal,
+            )) => (1, "ordinal"),
+            Some(_) => return Err(must_be_wrapped()),
         };
         let r::Expr::Literal {
-            value: r::Value::Int64(written),
+            value: r::Value::Int64(position_value),
             ..
         } = &resolved
         else {
@@ -400,11 +379,18 @@ impl Analyzer<'_> {
                 "Field element access is only supported for literal integer positions",
             ));
         };
-        let field_idx = written.wrapping_sub(starting_position);
-        let (field_idx, field) = usize::try_from(field_idx)
+        let field = usize::try_from(position_value.wrapping_sub(starting_position))
             .ok()
-            .and_then(|i| fields.get(i).map(|f| (i, f)))
-            .ok_or_else(|| out_of_bounds(position_name, *written, &base, position.span()))?;
+            .and_then(|index| Some((index, fields.get(index)?)));
+        let Some((field_idx, field)) = field else {
+            return Err(Error::invalid_clause_argument(
+                Some(position.span()),
+                format!(
+                    "Field {position_name} {position_value} is out of bounds in {}",
+                    base.ty().debug_string()
+                ),
+            ));
+        };
         Ok(r::Expr::GetStructField {
             expr: Box::new(base),
             field_idx,
@@ -421,15 +407,14 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let wrapper = subscript_wrapper_call(position)
-            .filter(|(written, _)| wrapper_from_name(written).is_some());
-        let arg = match wrapper {
-            Some((written, args)) => {
+        let call = subscript_call(position).filter(|(name, _)| element_function(name).is_some());
+        let arg = match call {
+            Some((name, args)) => {
                 let [arg] = args else {
                     return Err(Error::invalid_clause_argument(
                         Some(position.span()),
                         format!(
-                            "Subscript access using [{written}()] on value of type {} only \
+                            "Subscript access using [{name}()] on value of type {} only \
                              support one argument",
                             base.ty().short_type_name()
                         ),
@@ -440,33 +425,23 @@ impl Analyzer<'_> {
             None => position,
         };
         let pos = self.resolve_expr(arg, scope)?;
-        if let Some((written, _)) = wrapper {
+        if let Some((name, _)) = call {
             return Err(Error::no_matching_signature(
                 Some(bracket_loc),
                 format!(
-                    "Subscript access using [{written}()] is not supported on values of type {}",
+                    "Subscript access using [{name}()] is not supported on values of type {}",
                     base.ty().short_type_name()
                 ),
             ));
         }
-        let position_span = arg.span();
-        self.resolve_operator(
+        functions::resolve_operator(
             BuiltinFunction::InternalSubscript,
             vec![base, pos],
-            &|index| (index == 1).then_some(position_span),
+            &|index| (index == 1).then(|| arg.span()),
             span,
+            self.fold_env(),
         )
     }
-}
-
-fn out_of_bounds(position_name: &str, written: i64, base: &r::Expr, span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "Field {position_name} {written} is out of bounds in {}",
-            base.ty().debug_string()
-        ),
-    )
 }
 
 fn literal_values(exprs: &[r::Expr]) -> Option<Vec<r::Value>> {
@@ -489,9 +464,12 @@ fn literal_is_explicit(e: &r::Expr) -> bool {
     )
 }
 
-fn struct_literal_values(exprs: &[r::Expr], written: bool) -> Option<(Vec<r::Value>, bool)> {
+fn struct_literal_values(
+    exprs: &[r::Expr],
+    has_declared_type: bool,
+) -> Option<(Vec<r::Value>, bool)> {
     let values = literal_values(exprs)?;
-    if written {
+    if has_declared_type {
         return Some((values, true));
     }
     if exprs.iter().any(is_untyped_null) {
@@ -504,48 +482,21 @@ fn struct_literal_values(exprs: &[r::Expr], written: bool) -> Option<(Vec<r::Val
     Some((values, all_explicit))
 }
 
-#[derive(Clone, Copy)]
-enum PositionWrapper {
-    Offset,
-    Ordinal,
-    SafeOffset,
-    SafeOrdinal,
-    Key,
-    SafeKey,
-}
-
-impl PositionWrapper {
-    const fn builtin(self) -> BuiltinFunction {
-        match self {
-            Self::Offset => BuiltinFunction::InternalArrayAtOffset,
-            Self::Ordinal => BuiltinFunction::InternalArrayAtOrdinal,
-            Self::SafeOffset => BuiltinFunction::InternalSafeArrayAtOffset,
-            Self::SafeOrdinal => BuiltinFunction::InternalSafeArrayAtOrdinal,
-            Self::Key => BuiltinFunction::InternalProtoMapAtKey,
-            Self::SafeKey => BuiltinFunction::InternalSafeProtoMapAtKey,
-        }
-    }
-}
-
-fn wrapper_from_name(name: &str) -> Option<PositionWrapper> {
+/// The function that reads the element a subscript names as `name(position)`, as in
+/// `a[OFFSET(0)]`.
+fn element_function(name: &str) -> Option<BuiltinFunction> {
     Some(match crate::ascii::lower(name).as_str() {
-        "offset" => PositionWrapper::Offset,
-        "ordinal" => PositionWrapper::Ordinal,
-        "safe_offset" => PositionWrapper::SafeOffset,
-        "safe_ordinal" => PositionWrapper::SafeOrdinal,
-        "key" => PositionWrapper::Key,
-        "safe_key" => PositionWrapper::SafeKey,
+        "offset" => BuiltinFunction::InternalArrayAtOffset,
+        "ordinal" => BuiltinFunction::InternalArrayAtOrdinal,
+        "safe_offset" => BuiltinFunction::InternalSafeArrayAtOffset,
+        "safe_ordinal" => BuiltinFunction::InternalSafeArrayAtOrdinal,
+        "key" => BuiltinFunction::InternalProtoMapAtKey,
+        "safe_key" => BuiltinFunction::InternalSafeProtoMapAtKey,
         _ => return None,
     })
 }
 
-fn position_wrapper(position: &ast::Expr) -> Option<(PositionWrapper, &ast::Expr)> {
-    let (written, args) = subscript_wrapper_call(position)?;
-    let [arg] = args else { return None };
-    Some((wrapper_from_name(written)?, arg))
-}
-
-fn subscript_wrapper_call(position: &ast::Expr) -> Option<(&str, &[ast::Expr])> {
+fn subscript_call(position: &ast::Expr) -> Option<(&str, &[ast::Expr])> {
     let ast::Expr::FunctionCall {
         name,
         chained_base,

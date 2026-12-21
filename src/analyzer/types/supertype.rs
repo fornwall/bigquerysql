@@ -221,16 +221,10 @@ pub(super) fn supertypes(ty: &Type) -> &'static [Type] {
 }
 
 #[derive(PartialEq, Eq, Hash)]
-enum FieldIdentity {
-    FromType,
-    Exprs(*const r::Expr, usize),
-    Values(*const r::Value, usize),
-}
-
-#[derive(PartialEq, Eq, Hash)]
 enum ArgIdentity {
     Untyped(Untyped),
-    Typed(TypeIdentity, ValueSource, FieldIdentity),
+    /// A typed argument, by the address of its field expressions or values, or null.
+    Typed(TypeIdentity, ValueSource, *const ()),
 }
 
 impl From<Arg<'_>> for ArgIdentity {
@@ -241,9 +235,9 @@ impl From<Arg<'_>> for ArgIdentity {
                 TypeIdentity(operand.ty.clone()),
                 operand.source,
                 match operand.fields {
-                    Fields::FromType => FieldIdentity::FromType,
-                    Fields::Exprs(fields) => FieldIdentity::Exprs(fields.as_ptr(), fields.len()),
-                    Fields::Values(fields) => FieldIdentity::Values(fields.as_ptr(), fields.len()),
+                    Fields::FromType => std::ptr::null(),
+                    Fields::Exprs(fields) => fields.as_ptr().cast(),
+                    Fields::Values(fields) => fields.as_ptr().cast(),
                 },
             ),
         }

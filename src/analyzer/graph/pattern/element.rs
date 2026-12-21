@@ -247,11 +247,12 @@ impl Analyzer<'_> {
             let value =
                 self.resolve_expr_in_clause("Property value expr", &property.value, &scope)?;
             let value_span = property.value.span();
-            equalities.push(self.resolve_operator(
+            equalities.push(crate::analyzer::functions::resolve_operator(
                 BuiltinFunction::InternalEqual,
                 vec![access, value],
                 &|index| (index == 1).then_some(value_span),
                 property.span,
+                self.fold_env(),
             )?);
         }
         self.combine_graph_filter_exprs(equalities, specification.span)

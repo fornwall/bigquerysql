@@ -350,12 +350,7 @@ impl Analyzer<'_> {
         if predicates.len() == 1 {
             Ok(predicates.pop().expect("one USING predicate"))
         } else {
-            self.resolve_operator(
-                BuiltinFunction::InternalAnd,
-                predicates,
-                &super::functions::no_operand_spans,
-                at,
-            )
+            self.resolve_operator(BuiltinFunction::InternalAnd, predicates, [], at)
         }
     }
 
@@ -448,7 +443,7 @@ impl Analyzer<'_> {
         match self.resolve_operator(
             BuiltinFunction::InternalEqual,
             vec![lhs, rhs],
-            &super::functions::no_operand_spans,
+            [],
             name.span,
         ) {
             Ok(equal) => Ok(equal),

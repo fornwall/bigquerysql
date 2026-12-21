@@ -42,16 +42,10 @@ impl Analyzer<'_> {
         let op_type = quantifier.label();
         match rhs {
             ast::PredicateRhs::List(list) => {
-                let name = like_function(quantifier, negated, false);
-                let mut args = vec![self.resolve_expr(left, scope)?];
-                for pattern in list {
-                    args.push(self.resolve_expr(pattern, scope)?);
-                }
-                let spans = std::iter::once(left)
-                    .chain(list)
-                    .map(ast::Expr::span)
-                    .collect::<Vec<_>>();
-                self.resolve_operator(name, args, &|index| spans.get(index).copied(), like_loc)
+                let operands = std::iter::once(left).chain(list);
+                let args = self.resolve_exprs(operands.clone(), scope)?;
+                let function = like_function(quantifier, negated, false);
+                self.resolve_operator(function, args, operands, like_loc)
             }
             ast::PredicateRhs::Subquery(query) => Err(Error::feature_not_enabled(
                 Some(query.span),
@@ -63,12 +57,8 @@ impl Analyzer<'_> {
             )),
             ast::PredicateRhs::Unnest(unnest) => {
                 self.validate_unnest_single_expression(unnest, &format!("LIKE {op_type}"))?;
-                let name = like_function(quantifier, negated, true);
-                let array_arg = &unnest.args[0].expr;
-                let args = vec![
-                    self.resolve_expr(left, scope)?,
-                    self.resolve_expr(array_arg, scope)?,
-                ];
+                let operands = [left, &unnest.args[0].expr];
+                let args = self.resolve_exprs(operands, scope)?;
                 if !matches!(args[1].ty(), Type::Array(_))
                     && !crate::analyzer::types::is_untyped_parameter(&args[1])
                 {
@@ -80,8 +70,8 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                let spans = [left, array_arg].map(ast::Expr::span);
-                self.resolve_operator(name, args, &|index| spans.get(index).copied(), like_loc)
+                let function = like_function(quantifier, negated, true);
+                self.resolve_operator(function, args, operands, like_loc)
             }
         }
     }
@@ -111,22 +101,15 @@ impl Analyzer<'_> {
 }
 
 fn like_function(quantifier: ast::AnySomeAll, negated: bool, array: bool) -> BuiltinFunction {
-    match (quantifier, negated, array) {
-        (ast::AnySomeAll::Any | ast::AnySomeAll::Some, false, false) => {
-            BuiltinFunction::InternalLikeAny
-        }
-        (ast::AnySomeAll::Any | ast::AnySomeAll::Some, true, false) => {
-            BuiltinFunction::InternalNotLikeAny
-        }
-        (ast::AnySomeAll::Any | ast::AnySomeAll::Some, false, true) => {
-            BuiltinFunction::InternalLikeAnyArray
-        }
-        (ast::AnySomeAll::Any | ast::AnySomeAll::Some, true, true) => {
-            BuiltinFunction::InternalNotLikeAnyArray
-        }
-        (ast::AnySomeAll::All, false, false) => BuiltinFunction::InternalLikeAll,
-        (ast::AnySomeAll::All, true, false) => BuiltinFunction::InternalNotLikeAll,
-        (ast::AnySomeAll::All, false, true) => BuiltinFunction::InternalLikeAllArray,
-        (ast::AnySomeAll::All, true, true) => BuiltinFunction::InternalNotLikeAllArray,
+    let any = !matches!(quantifier, ast::AnySomeAll::All);
+    match (any, negated, array) {
+        (true, false, false) => BuiltinFunction::InternalLikeAny,
+        (true, true, false) => BuiltinFunction::InternalNotLikeAny,
+        (true, false, true) => BuiltinFunction::InternalLikeAnyArray,
+        (true, true, true) => BuiltinFunction::InternalNotLikeAnyArray,
+        (false, false, false) => BuiltinFunction::InternalLikeAll,
+        (false, true, false) => BuiltinFunction::InternalNotLikeAll,
+        (false, false, true) => BuiltinFunction::InternalLikeAllArray,
+        (false, true, true) => BuiltinFunction::InternalNotLikeAllArray,
     }
 }

@@ -6,13 +6,12 @@ mod properties;
 mod supertype;
 #[cfg(test)]
 mod tests;
-mod written;
+mod type_syntax;
 
 pub(super) use cast::{cast_resolution_error, explicit_cast_allowed};
 pub use coercion::type_is_assignable;
 pub(super) use coercion::{
-    AssignmentCoercion, CoercionMode, array_coerces_implicitly, assignment_coercion,
-    coerces_by_value, coerces_implicitly, coercion_cost, expected_type_found,
+    CoercionMode, coerces_by_value, coerces_implicitly, coercion_cost, expected_type_found,
     implicitly_coerces_to,
 };
 pub(super) use conversion::{
@@ -33,12 +32,11 @@ pub(super) use supertype::{
     Arg, Operand, Untyped, ValueSource, common_supertype, set_operation_column_supertype,
     unify_args,
 };
-pub(super) use written::{
-    array_of, resolve_braced_constructor_type, resolve_cast_type, resolve_constructor_array_type,
-    resolve_constructor_struct_type, resolve_constructor_type, resolve_signature_type,
-    resolve_type_path,
+pub(super) use type_syntax::{
+    array_of, resolve_cast_type, resolve_constructor_array_type, resolve_constructor_struct_type,
+    resolve_constructor_type, resolve_signature_type, resolve_type_path,
 };
-pub(crate) use written::{resolve_standalone_type, resolve_variable_type};
+pub(crate) use type_syntax::{resolve_standalone_type, resolve_variable_type};
 
 use crate::types::{EnumType, EnumValue, Type};
 use std::sync::LazyLock;

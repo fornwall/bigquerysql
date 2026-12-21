@@ -23,6 +23,7 @@ pub(in crate::analyzer) use call::{
 use crate::analyzer::select::star::unpack_is_not_supported;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
+use crate::bigquery::type_name::TypeNames;
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
@@ -33,28 +34,35 @@ impl Analyzer<'_> {
         if !negated {
             return Ok(inner);
         }
-        self.resolve_operator(
-            BuiltinFunction::InternalNot,
-            vec![inner],
-            &crate::analyzer::functions::no_operand_spans,
-            at,
-        )
+        self.resolve_operator(BuiltinFunction::InternalNot, vec![inner], [], at)
     }
 
-    pub(super) fn resolve_operator(
+    /// Resolves a call of `function` with `args`, whose errors point at the `operands` they were
+    /// resolved from, or at `span` where there are none.
+    pub(super) fn resolve_operator<'e>(
         &self,
         function: BuiltinFunction,
         args: Vec<r::Expr>,
-        arg_span: &dyn Fn(usize) -> Option<crate::Span>,
+        operands: impl IntoIterator<Item = &'e ast::Expr, IntoIter: Clone>,
         span: crate::Span,
     ) -> Result<r::Expr> {
+        let operands = operands.into_iter();
         crate::analyzer::functions::resolve_operator(
             function,
             args,
-            arg_span,
+            &|index| operands.clone().nth(index).map(ast::Expr::span),
             span,
             self.fold_env(),
         )
+    }
+
+    fn resolve_exprs<'e>(
+        &mut self,
+        exprs: impl IntoIterator<Item = &'e ast::Expr>,
+        scope: &Scope,
+    ) -> Result<Vec<r::Expr>> {
+        let exprs = exprs.into_iter();
+        exprs.map(|expr| self.resolve_expr(expr, scope)).collect()
     }
 
     fn reject_typed_braced_constructor(
@@ -62,8 +70,13 @@ impl Analyzer<'_> {
         ty: &ast::Type,
         span: crate::Span,
     ) -> Result<r::Expr> {
-        let ty =
-            crate::analyzer::types::resolve_braced_constructor_type(ty, self.catalog, self.src)?;
+        let ty = crate::analyzer::types::resolve_signature_type(
+            ty,
+            self.catalog,
+            self.src,
+            "braced constructor",
+            TypeNames::WithInt64Aliases,
+        )?;
         Err(Error::feature_not_enabled(
             Some(span),
             format!(

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use crate::analyzer::types::{
-    Arg, Operand, Untyped, add_cast_or_convert_literal, array_coerces_implicitly, coerces_by_value,
-    coerces_implicitly, coercion_cost, folded_cast_value, implicitly_coerces_to, is_literal,
-    is_untyped_argument, is_untyped_empty_array, unify_args,
+    Arg, Operand, Untyped, add_cast_or_convert_literal, coerces_by_value, coerces_implicitly,
+    coercion_cost, folded_cast_value, implicitly_coerces_to, is_literal, is_untyped_argument,
+    is_untyped_empty_array, unify_args,
 };
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
@@ -329,7 +329,7 @@ fn match_argument(
             (Type::Struct(_), Type::Struct(_)) => {
                 actual.equivalent(expected) || coercible && implicitly_coerces_to(arg, expected)?
             }
-            (Type::Array(_), Type::Array(_)) => array_coerces_implicitly(actual, expected),
+            (Type::Array(_), Type::Array(_)) => actual.equivalent(expected),
             _ => false,
         };
     if equal {
@@ -529,7 +529,7 @@ impl TemplatedTypes {
         }
         let inferred = Type::Array(Arc::new(element.clone()));
         let mut typed = arrays.filter(|arg| matches!(Arg::of(arg), Arg::Typed(_)));
-        if let Some(array) = typed.find(|array| !array_coerces_implicitly(array.ty(), &inferred)) {
+        if let Some(array) = typed.find(|array| !array.ty().equivalent(&inferred)) {
             return Err(explain.say(|| {
                 format!(
                     "Unable to coerce type {} to inferred array type {} for argument {}",

@@ -44,90 +44,62 @@ pub(in crate::analyzer) fn resolve_type_path(
     })
 }
 
-enum TypeUse<'a> {
+/// What a type is written in, which decides the names, parameters and collation it may have.
+enum TypeContext<'a> {
     Standalone,
-    Variable(Span),
+    Variable,
+    /// A `CAST`, whose error for a parameterized type is kept for later.
     Cast(&'a mut Option<Error>),
-    BracedConstructor,
-    Signature(&'a str, TypeNames),
+    /// A signature or a constructor, as errors name it.
+    Other(&'a str, TypeNames),
 }
 
-impl TypeUse<'_> {
+impl TypeContext<'_> {
     fn names(&self) -> TypeNames {
         match self {
-            TypeUse::Standalone | TypeUse::Variable(_) => TypeNames::BuiltinOnly,
-            TypeUse::Cast(_) | TypeUse::BracedConstructor => TypeNames::WithInt64Aliases,
-            TypeUse::Signature(_, names) => *names,
+            TypeContext::Standalone | TypeContext::Variable => TypeNames::BuiltinOnly,
+            TypeContext::Cast(_) => TypeNames::WithInt64Aliases,
+            TypeContext::Other(_, names) => *names,
         }
-    }
-
-    fn at(&self, written: Span) -> Span {
-        match self {
-            TypeUse::Variable(variable) => *variable,
-            TypeUse::Standalone
-            | TypeUse::Cast(_)
-            | TypeUse::BracedConstructor
-            | TypeUse::Signature(..) => written,
-        }
-    }
-
-    fn at_variable(&self, error: Error) -> Error {
-        if let TypeUse::Variable(variable) = self
-            && error.analysis_kind().is_some()
-        {
-            let position = error.position();
-            return error.with_location(Some(*variable), position);
-        }
-        error
     }
 
     fn parameters(&mut self, t: &ast::Type, ty: &Type) -> Result<TypeParameters> {
         let Some(parameters) = &t.parameters else {
             return Ok(TypeParameters::default());
         };
-        match self {
-            TypeUse::Standalone | TypeUse::Variable(_) => {
-                crate::analyzer::type_parameters::resolve(parameters, ty)
-                    .map_err(|error| self.at_variable(error))
-            }
-            TypeUse::Cast(parameter_restriction) => {
-                let resolved = crate::analyzer::type_parameters::resolve(parameters, ty)?;
-                parameter_restriction.get_or_insert_with(|| {
-                    Error::product_restriction(
-                        None,
-                        "Parameterized types are not allowed in CAST expressions.",
-                    )
-                });
-                Ok(resolved)
-            }
-            TypeUse::Signature(context, _) => Err(Error::feature_not_enabled(
+        if let TypeContext::Other(context, _) = self {
+            return Err(Error::feature_not_enabled(
                 Some(parameters.span),
                 format!("Parameterized types are not supported in {context}"),
-            )),
-            TypeUse::BracedConstructor => Err(Error::feature_not_enabled(
-                Some(parameters.span),
-                "Parameterized types are not supported in braced constructor",
-            )),
+            ));
         }
+        let resolved = crate::analyzer::type_parameters::resolve(parameters, ty)?;
+        if let TypeContext::Cast(parameters_error) = self {
+            parameters_error.get_or_insert_with(|| {
+                Error::product_restriction(
+                    None,
+                    "Parameterized types are not allowed in CAST expressions.",
+                )
+            });
+        }
+        Ok(resolved)
     }
 
     fn collation(&self, collate: &ast::Collate, ty: &Type) -> Result<Collation> {
-        let rejected = match self {
-            TypeUse::Standalone => {
+        let context = match self {
+            TypeContext::Standalone => {
                 return Ok(
                     crate::analyzer::ddl::resolve_column_collation(collate, ty)?.into_collation()
                 );
             }
-            TypeUse::Variable(_) => "Type with collation name is not supported".to_owned(),
-            TypeUse::Cast(_) => "Type with collation name is not supported in cast".to_owned(),
-            TypeUse::BracedConstructor => {
-                "Type with collation name is not supported in braced constructor".to_owned()
-            }
-            TypeUse::Signature(context, _) => {
-                format!("Type with collation name is not supported in {context}")
-            }
+            TypeContext::Variable => String::new(),
+            TypeContext::Cast(_) => " in cast".to_owned(),
+            TypeContext::Other(context, _) => format!(" in {context}"),
         };
-        Err(Error::feature_not_enabled(Some(collate.span), rejected))
+        Err(Error::feature_not_enabled(
+            Some(collate.span),
+            format!("Type with collation name is not supported{context}"),
+        ))
     }
 }
 
@@ -136,7 +108,7 @@ pub(crate) fn resolve_standalone_type(
     catalog: &dyn Catalog,
     src: &str,
 ) -> Result<AnalyzedType> {
-    resolve_written_type(t, catalog, src, &mut TypeUse::Standalone)
+    resolve_type(t, catalog, src, &mut TypeContext::Standalone)
 }
 
 pub(crate) fn resolve_variable_type(
@@ -155,7 +127,14 @@ pub(crate) fn resolve_variable_type(
             ));
         }
     }
-    let resolved = resolve_written_type(t, catalog, src, &mut TypeUse::Variable(t.span))?;
+    let resolved = resolve_type(t, catalog, src, &mut TypeContext::Variable).map_err(|error| {
+        // Wherever in the type an error is, BigQuery points at the start of the type.
+        if error.analysis_kind().is_none() {
+            return error;
+        }
+        let position = error.position();
+        error.with_location(Some(t.span), position)
+    })?;
     fn contains_max(parameters: &TypeParameterTree) -> bool {
         parameters.parameters.is_max() || parameters.children.iter().any(contains_max)
     }
@@ -182,14 +161,6 @@ pub(in crate::analyzer) fn resolve_constructor_type(
     )
 }
 
-pub(in crate::analyzer) fn resolve_braced_constructor_type(
-    t: &ast::Type,
-    catalog: &dyn Catalog,
-    src: &str,
-) -> Result<Type> {
-    Ok(resolve_written_type(t, catalog, src, &mut TypeUse::BracedConstructor)?.ty)
-}
-
 pub(in crate::analyzer) fn resolve_signature_type(
     t: &ast::Type,
     catalog: &dyn Catalog,
@@ -197,32 +168,30 @@ pub(in crate::analyzer) fn resolve_signature_type(
     context: &str,
     names: TypeNames,
 ) -> Result<Type> {
-    let mut use_ = TypeUse::Signature(context, names);
-    Ok(resolve_written_type(t, catalog, src, &mut use_)?.ty)
+    Ok(resolve_type(t, catalog, src, &mut TypeContext::Other(context, names))?.ty)
 }
 
 pub(in crate::analyzer) fn resolve_cast_type(
     t: &ast::Type,
     catalog: &dyn Catalog,
     src: &str,
-    parameter_restriction: &mut Option<Error>,
+    parameters_error: &mut Option<Error>,
 ) -> Result<Type> {
-    let mut use_ = TypeUse::Cast(parameter_restriction);
-    Ok(resolve_written_type(t, catalog, src, &mut use_)?.ty)
+    Ok(resolve_type(t, catalog, src, &mut TypeContext::Cast(parameters_error))?.ty)
 }
 
-fn resolve_written_type(
+fn resolve_type(
     t: &ast::Type,
     catalog: &dyn Catalog,
     src: &str,
-    use_: &mut TypeUse<'_>,
+    context: &mut TypeContext<'_>,
 ) -> Result<AnalyzedType> {
     let mut children = Vec::new();
     let mut collations = Vec::new();
     let ty = match &t.kind {
         ast::TypeKind::Array(element) => {
-            let element = resolve_written_type(element, catalog, src, use_)?;
-            let array = array_of(element.ty, use_.at(t.span))?;
+            let element = resolve_type(element, catalog, src, context)?;
+            let array = array_of(element.ty, t.span)?;
             children.push(element.type_parameters);
             collations.push(element.collation);
             array
@@ -230,7 +199,7 @@ fn resolve_written_type(
         ast::TypeKind::Struct(fields) => {
             let mut resolved_fields = Vec::with_capacity(fields.len());
             for field in fields {
-                let resolved = resolve_written_type(&field.ty, catalog, src, use_)
+                let resolved = resolve_type(&field.ty, catalog, src, context)
                     .map_err(|e| struct_field_hint(e, field, src))?;
                 children.push(resolved.type_parameters);
                 collations.push(resolved.collation);
@@ -242,11 +211,11 @@ fn resolve_written_type(
             Type::Struct(resolved_fields.into())
         }
         ast::TypeKind::Range(element) => {
-            let element_type = resolve_written_type(element, catalog, src, use_)?;
-            range_of(element_type.ty, use_.at(element.span))?
+            let element_type = resolve_type(element, catalog, src, context)?;
+            range_of(element_type.ty, element.span)?
         }
         ast::TypeKind::Map { .. } | ast::TypeKind::Function { .. }
-            if matches!(use_, TypeUse::Variable(_)) =>
+            if matches!(context, TypeContext::Variable) =>
         {
             // A dry run of `DECLARE m MAP<STRING, INT64>; SELECT 1`, or of the same with
             // `FUNCTION<INT64->INT64>`, answers HTTP 500 internalError (measured 2026-12-09), so
@@ -263,17 +232,16 @@ fn resolve_written_type(
                     "Collation is not supported on MAP or its key and value types",
                 ));
             }
-            resolve_written_type(key, catalog, src, use_)?;
-            resolve_written_type(value, catalog, src, use_)?;
+            resolve_type(key, catalog, src, context)?;
+            resolve_type(value, catalog, src, context)?;
             return Err(Error::feature_not_enabled(
                 Some(t.span),
                 "MAP datatype is not supported",
             ));
         }
-        ast::TypeKind::Simple(path) => resolve_type_path(path, t.span, catalog, use_.names())
-            .map_err(|error| use_.at_variable(error))?,
-        // A routine parameter's own `FUNCTION<…>` type is refused before it gets here, with a
-        // sentence that names the routine kind.
+        ast::TypeKind::Simple(path) => resolve_type_path(path, t.span, catalog, context.names())?,
+        // A routine parameter's own `FUNCTION<…>` type fails before it gets here, with an
+        // error that names the routine kind.
         ast::TypeKind::Function { .. } => {
             return Err(Error::feature_not_enabled(
                 Some(t.span),
@@ -281,9 +249,9 @@ fn resolve_written_type(
             ));
         }
     };
-    let parameters = use_.parameters(t, &ty)?;
+    let parameters = context.parameters(t, &ty)?;
     let collation = match &t.collate {
-        Some(collate) => use_.collation(collate, &ty)?,
+        Some(collate) => context.collation(collate, &ty)?,
         None if collations.iter().any(Collation::is_specified) => {
             Collation::Children(collations.into())
         }
@@ -313,7 +281,7 @@ pub(in crate::analyzer) fn resolve_constructor_array_type(
     match resolve_constructor_type(t, catalog, src)? {
         Type::Array(element) => Ok(Arc::unwrap_or_clone(element)),
         other => Err(Error::unsupported(format!(
-            "an array constructor written with the non-array type {other}"
+            "an array constructor with the non-array type {other}"
         ))),
     }
 }
@@ -326,7 +294,7 @@ pub(in crate::analyzer) fn resolve_constructor_struct_type(
     match resolve_constructor_type(t, catalog, src)? {
         Type::Struct(fields) => Ok(Arc::unwrap_or_clone(fields)),
         other => Err(Error::unsupported(format!(
-            "a struct constructor written with the non-struct type {other}"
+            "a struct constructor with the non-struct type {other}"
         ))),
     }
 }
@@ -344,14 +312,14 @@ fn struct_field_hint(error: Error, field: &ast::StructField, src: &str) -> Error
     ) {
         return error;
     }
-    let Some(written) = src.get(field.ty.span.start..field.ty.span.end) else {
+    let Some(field_type) = src.get(field.ty.span.start..field.ty.span.end) else {
         return error;
     };
     Error::analysis_of(
         kind,
         error.span(),
         format!(
-            "{}; Did you mean to define the STRUCT field as `{written} {}` instead? ",
+            "{}; Did you mean to define the STRUCT field as `{field_type} {}` instead? ",
             error.message(),
             name.name
         ),

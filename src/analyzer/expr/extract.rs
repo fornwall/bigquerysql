@@ -34,23 +34,20 @@ impl Analyzer<'_> {
             }
         };
 
-        let form = ExtractForm::of(date_part);
-        match form {
-            ExtractForm::Date | ExtractForm::Time => {
-                if matches!(source_ty, Type::Date | Type::Time) {
-                    return Err(unsupported_date_part(&source_ty, date_part, span));
-                }
-            }
-            ExtractForm::Datetime => {
-                if source_ty != Type::Timestamp {
-                    return Err(unsupported_date_part(&source_ty, date_part, span));
-                }
-            }
-            ExtractForm::Generic => {}
+        let function = match date_part {
+            DateTimestampPart::Date => BuiltinFunction::InternalExtractDate,
+            DateTimestampPart::Time => BuiltinFunction::InternalExtractTime,
+            DateTimestampPart::Datetime => BuiltinFunction::InternalExtractDatetime,
+            _ => BuiltinFunction::InternalExtract,
+        };
+        let takes_part = function == BuiltinFunction::InternalExtract;
+        let supported = source_has_part(&source_ty, date_part);
+        if !takes_part && !supported {
+            return Err(unsupported_date_part(&source_ty, date_part, span));
         }
 
         let mut args = vec![source_expr];
-        if form.carries_part_argument() {
+        if takes_part {
             args.push(date_part_literal(date_part));
         }
 
@@ -74,47 +71,11 @@ impl Analyzer<'_> {
             ));
         }
 
-        let source_span = source.span();
-        let call = self.resolve_operator(
-            form.builtin(),
-            args,
-            &|index| (index == 0).then_some(source_span),
-            span,
-        )?;
-        check_extract_post_resolution(&source_ty, date_part, form, span)?;
+        let call = self.resolve_operator(function, args, [source], span)?;
+        if !supported {
+            return Err(unsupported_date_part(&source_ty, date_part, span));
+        }
         Ok(call)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ExtractForm {
-    Date,
-    Time,
-    Datetime,
-    Generic,
-}
-
-impl ExtractForm {
-    const fn of(part: DateTimestampPart) -> Self {
-        match part {
-            DateTimestampPart::Date => Self::Date,
-            DateTimestampPart::Time => Self::Time,
-            DateTimestampPart::Datetime => Self::Datetime,
-            _ => Self::Generic,
-        }
-    }
-
-    const fn builtin(self) -> BuiltinFunction {
-        match self {
-            Self::Date => BuiltinFunction::InternalExtractDate,
-            Self::Time => BuiltinFunction::InternalExtractTime,
-            Self::Datetime => BuiltinFunction::InternalExtractDatetime,
-            Self::Generic => BuiltinFunction::InternalExtract,
-        }
-    }
-
-    const fn carries_part_argument(self) -> bool {
-        matches!(self, Self::Generic)
     }
 }
 
@@ -140,48 +101,20 @@ pub(super) fn date_part_literal(part: DateTimestampPart) -> r::Expr {
     types::lit(r::Value::DatePart(part), Type::DatePart)
 }
 
-fn check_extract_post_resolution(
-    source: &Type,
-    part: DateTimestampPart,
-    form: ExtractForm,
-    span: Span,
-) -> Result<()> {
-    use DateTimestampPart::{
-        Day, DayOfWeek, DayOfYear, Hour, IsoWeek, IsoYear, Microsecond, Millisecond, Minute, Month,
-        Nanosecond, Quarter, Second, Week, WeekFriday, WeekMonday, WeekSaturday, WeekThursday,
-        WeekTuesday, WeekWednesday, Year,
-    };
-    if form != ExtractForm::Generic {
-        return Ok(());
-    }
-    let valid = match source {
-        Type::Date => matches!(
+fn source_has_part(source: &Type, part: DateTimestampPart) -> bool {
+    use DateTimestampPart::*;
+    match (source, part) {
+        (Type::Date | Type::Time, Date | Time) => false,
+        (_, Datetime) => *source == Type::Timestamp,
+        (Type::Date, _) => !matches!(
             part,
-            Year | IsoYear
-                | Quarter
-                | Month
-                | Week
-                | WeekMonday
-                | WeekTuesday
-                | WeekWednesday
-                | WeekThursday
-                | WeekFriday
-                | WeekSaturday
-                | IsoWeek
-                | Day
-                | DayOfWeek
-                | DayOfYear
+            Picosecond | Nanosecond | Microsecond | Millisecond | Second | Minute | Hour
         ),
-        Type::Time => matches!(
+        (Type::Time, _) => matches!(
             part,
             Nanosecond | Microsecond | Millisecond | Second | Minute | Hour
         ),
         _ => true,
-    };
-    if valid {
-        Ok(())
-    } else {
-        Err(unsupported_date_part(source, part, span))
     }
 }
 

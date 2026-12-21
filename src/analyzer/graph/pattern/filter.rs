@@ -7,7 +7,7 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 
-use super::super::super::{Analyzer, NamedColumn, Scope, functions};
+use super::super::super::{Analyzer, NamedColumn, Scope};
 
 impl Analyzer<'_> {
     pub(super) fn graph_pattern_filter_scope(
@@ -147,7 +147,7 @@ impl Analyzer<'_> {
                         is_correlated,
                     },
                 ],
-                &functions::no_operand_spans,
+                [],
                 span,
             )?);
         }
@@ -179,7 +179,7 @@ impl Analyzer<'_> {
             _ => Ok(Some(self.resolve_operator(
                 BuiltinFunction::InternalAnd,
                 filters,
-                &functions::no_operand_spans,
+                [],
                 span,
             )?)),
         }

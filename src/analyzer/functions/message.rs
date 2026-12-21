@@ -348,39 +348,27 @@ fn string_literal_vs_bytes_elements(lhs: &r::Expr, array: &r::Expr) -> bool {
 }
 
 #[inline(never)]
+/// The error for a `CASE` whose `args`, its operand, if it has one, each `WHEN` and `THEN` in turn
+/// and its `ELSE`, have no common types.
 pub(in crate::analyzer) fn no_matching_signature_for_case(
-    operand: Option<&r::Expr>,
-    whens: &[r::Expr],
-    thens: &[r::Expr],
-    otherwise: &r::Expr,
+    has_operand: bool,
+    args: &[r::Expr],
     span: Span,
 ) -> Error {
-    let Some(operand) = operand else {
-        return Error::no_matching_signature(
-            Some(span),
-            case_without_operand(whens, thens, otherwise),
-        );
-    };
-    let arms = whens
-        .iter()
-        .zip(thens)
-        .flat_map(|(when, then)| [when, then]);
-    let types: Vec<String> = [operand]
-        .into_iter()
-        .chain(arms)
-        .chain([otherwise])
-        .map(argument_user_facing_name)
-        .collect();
-    Error::no_matching_signature(
-        Some(span),
+    let message = if has_operand {
+        let types: Vec<String> = args.iter().map(argument_user_facing_name).collect();
         format!(
             "No matching signature for operator CASE\n  Argument types: {}",
             types.join(", ")
-        ),
-    )
+        )
+    } else {
+        case_without_operand(args)
+    };
+    Error::no_matching_signature(Some(span), message)
 }
 
-fn case_without_operand(whens: &[r::Expr], thens: &[r::Expr], otherwise: &r::Expr) -> String {
+fn case_without_operand(args: &[r::Expr]) -> String {
+    let (otherwise, arms) = args.split_last().expect("a CASE has an ELSE argument");
     let caseless_set = |args: &mut dyn Iterator<Item = &r::Expr>| {
         let mut names: Vec<String> = args.map(argument_user_facing_name).collect();
         stable_sort::sort_by_key(&mut names, |name| name.to_lower());
@@ -388,14 +376,17 @@ fn case_without_operand(whens: &[r::Expr], thens: &[r::Expr], otherwise: &r::Exp
         names
     };
     let mut message = "No matching signature for operator CASE".to_string();
-    let non_bool_whens = caseless_set(&mut whens.iter().filter(|when| *when.ty() != Type::Bool));
+    let whens = arms.iter().step_by(2);
+    let non_bool_whens = caseless_set(&mut whens.filter(|when| *when.ty() != Type::Bool));
     if !non_bool_whens.is_empty() {
         message.push_str("; all WHEN argument types must be BOOL but found: ");
         message.push_str(&non_bool_whens.join(", "));
     }
     let results = caseless_set(
-        &mut thens
+        &mut arms
             .iter()
+            .skip(1)
+            .step_by(2)
             .chain([otherwise])
             .filter(|result| !is_untyped_argument(result) && !is_untyped_empty_array(result)),
     );
@@ -405,7 +396,7 @@ fn case_without_operand(whens: &[r::Expr], thens: &[r::Expr], otherwise: &r::Exp
         message.push_str(&results.join(", "));
     }
     message.push_str("; actual argument types (WHEN THEN) ELSE:");
-    for (when, then) in whens.iter().zip(thens) {
+    for [when, then] in arms.as_chunks().0 {
         let _ = write!(
             message,
             " ({} {})",

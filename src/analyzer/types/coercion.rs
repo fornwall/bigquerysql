@@ -20,14 +20,6 @@ pub(in crate::analyzer) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
         }
 }
 
-pub(in crate::analyzer) fn array_coerces_implicitly(from: &Type, to: &Type) -> bool {
-    debug_assert!(
-        matches!(from, Type::Array(_)) && matches!(to, Type::Array(_)),
-        "array coercion compares two arrays: {from} to {to}"
-    );
-    from.equivalent(to)
-}
-
 pub(in crate::analyzer) fn coercion_cost(a: &Type, b: &Type) -> u32 {
     kind_cost(a).abs_diff(kind_cost(b))
 }
@@ -72,7 +64,7 @@ pub(in crate::analyzer) enum CoercionMode {
 }
 
 impl CoercionMode {
-    fn admits(self, e: &r::Expr, target: &Type) -> Result<bool> {
+    fn allows(self, e: &r::Expr, target: &Type) -> Result<bool> {
         match self {
             CoercionMode::ImplicitAssignment => Ok(
                 implicitly_coerces_to(e, target)? || is_assignment_only_coercion(e.ty(), target)
@@ -121,7 +113,7 @@ impl crate::analyzer::Analyzer<'_> {
         kind: AnalysisKind,
         make_error: &dyn Fn(&str, &str) -> String,
     ) -> Result<r::Expr> {
-        if !mode.admits(&expr, target)? {
+        if !mode.allows(&expr, target)? {
             return Err(Error::analysis_of(
                 kind,
                 at,
@@ -217,7 +209,7 @@ pub fn type_is_assignable(from: &Type, to: &Type) -> bool {
             &mut TypePairs::default(),
             &mut comparisons,
         )
-        .expect("only a FLOAT32 literal coercion rejects, and a plain operand is no literal");
+        .expect("only coercing a literal to FLOAT32 fails, and a plain operand is no literal");
     }
     coerces_implicitly(from, to) || is_assignment_only_coercion(from, to)
 }
@@ -227,27 +219,6 @@ fn is_assignment_only_coercion(from: &Type, to: &Type) -> bool {
         (from, to),
         (Type::Int64, Type::Int32) | (Type::Uint64, Type::Uint32)
     )
-}
-
-pub(in crate::analyzer) enum AssignmentCoercion {
-    Equal,
-    Coercible,
-    Incompatible,
-}
-
-pub(in crate::analyzer) fn assignment_coercion(
-    from: &Type,
-    to: &Type,
-    produces_untyped_literal: bool,
-) -> AssignmentCoercion {
-    if from.equals(to) {
-        return AssignmentCoercion::Equal;
-    }
-    if type_is_assignable(from, to) || produces_untyped_literal {
-        AssignmentCoercion::Coercible
-    } else {
-        AssignmentCoercion::Incompatible
-    }
 }
 
 /// Whether `operand` coerces to `to` because its value is written into the query rather than
@@ -266,14 +237,11 @@ pub(super) fn is_literal_only_coercion(from: &Type, to: &Type) -> bool {
             to,
             Type::Date | Type::Timestamp | Type::Time | Type::Datetime | Type::Uuid | Type::Enum(_)
         ))
-        || (matches!(from, Type::Int32 | Type::Int64) && integer_coerces_to(to))
+        || (matches!(from, Type::Int32 | Type::Int64) && is_open_enum(to))
 }
 
-fn integer_coerces_to(to: &Type) -> bool {
-    match to {
-        Type::Enum(enum_type) => !enum_type.is_opaque(),
-        _ => false,
-    }
+fn is_open_enum(ty: &Type) -> bool {
+    matches!(ty, Type::Enum(enum_type) if !enum_type.is_opaque())
 }
 
 pub(super) fn is_float_literal_coercion(from: &Type, to: &Type) -> bool {
@@ -282,7 +250,7 @@ pub(super) fn is_float_literal_coercion(from: &Type, to: &Type) -> bool {
 
 fn is_narrowing_literal_coercion(from: &Type, to: &Type) -> bool {
     use Type::{Float32, Int32, Int64, Uint32, Uint64};
-    (matches!(from, Int32 | Int64 | Uint32 | Uint64) && integer_coerces_to(to))
+    (matches!(from, Int32 | Int64 | Uint32 | Uint64) && is_open_enum(to))
         || matches!(
             (from, to),
             (Int32, Uint32 | Uint64 | Float32)

@@ -2,15 +2,18 @@ use crate::error::{Error, Result, Span};
 use crate::types::Type;
 use std::sync::Arc;
 
-#[derive(Clone, Copy)]
-struct TypeProperties {
-    ordering: bool,
-    equality: bool,
-    grouping_key: bool,
+/// What the values of a type can be used for, each use including the ones before it.
+#[derive(PartialEq, PartialOrd)]
+enum Comparison {
+    Unsupported,
+    Equality,
+    Grouping,
+    Ordering,
 }
 
-fn type_properties(ty: &Type) -> TypeProperties {
-    let (ordering, equality, grouping_key) = match ty {
+/// How values of `ty` compare, leaving aside the types it contains.
+fn comparison(ty: &Type) -> Comparison {
+    match ty {
         Type::Int32
         | Type::Int64
         | Type::Uint32
@@ -31,25 +34,20 @@ fn type_properties(ty: &Type) -> TypeProperties {
         | Type::BigNumeric
         | Type::Interval
         | Type::Range(_)
-        | Type::Uuid => (true, true, true),
-        Type::GraphElement(_) => (false, true, true),
-        Type::GraphPath(_) => (false, true, false),
+        | Type::Uuid => Comparison::Ordering,
+        Type::GraphElement(_) => Comparison::Grouping,
+        Type::GraphPath(_) => Comparison::Equality,
         Type::Array(_)
         | Type::Struct(_)
         | Type::Json
         | Type::Geography
         | Type::Proto(_)
-        | Type::Measure(_) => (false, false, false),
-    };
-    TypeProperties {
-        ordering,
-        equality,
-        grouping_key,
+        | Type::Measure(_) => Comparison::Unsupported,
     }
 }
 
 pub(in crate::analyzer) fn supports_ordering(ty: &Type) -> bool {
-    type_properties(ty).ordering
+    comparison(ty) == Comparison::Ordering
 }
 
 pub(in crate::analyzer) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
@@ -66,7 +64,7 @@ pub(in crate::analyzer) fn reject_unorderable_order_by(ty: &Type, at: Span) -> R
 }
 
 pub(in crate::analyzer) fn supports_equality(ty: &Type) -> bool {
-    ty.find_leaf(false, |ty| !type_properties(ty).equality)
+    ty.find_leaf(false, |ty| comparison(ty) < Comparison::Equality)
         .is_none()
 }
 
@@ -79,7 +77,7 @@ pub(super) enum KeyUse {
 pub(super) fn no_key_type(ty: &Type, use_: KeyUse) -> Option<&Type> {
     ty.find_leaf(true, |ty| {
         (use_ == KeyUse::Partitioning && matches!(ty, Type::Float32 | Type::Float64))
-            || !type_properties(ty).grouping_key
+            || comparison(ty) < Comparison::Grouping
     })
 }
 
@@ -121,9 +119,9 @@ pub(in crate::analyzer) fn range_element(
 }
 
 pub(in crate::analyzer) fn range_of(element: Type, at: Span) -> Result<Type> {
-    let rejected = range_element(&element).is_none();
+    let supported = range_element(&element).is_some();
     let range = Type::Range(Arc::new(element));
-    if rejected {
+    if !supported {
         return Err(Error::feature_not_enabled(
             Some(at),
             format!(

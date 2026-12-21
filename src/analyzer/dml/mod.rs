@@ -193,28 +193,25 @@ impl Analyzer<'_> {
             .extend(output.iter().map(|column| column.id));
         let mut needs_cast = false;
         for (i, (from, to)) in output.iter().zip(insert_columns).enumerate() {
-            let assignment = types::assignment_coercion(
-                &from.ty,
-                &to.ty,
-                super::produces_untyped_literal(&scan, from),
-            );
-            match assignment {
-                types::AssignmentCoercion::Equal => continue,
-                types::AssignmentCoercion::Coercible => needs_cast = true,
-                types::AssignmentCoercion::Incompatible => {
-                    return Err(Error::type_mismatch(
-                        Some(query.span),
-                        format!(
-                            "Query column {} has type {} which cannot be inserted into column {}, \
-                             which has type {}",
-                            i + 1,
-                            from.ty.short_type_name(),
-                            to.name,
-                            to.ty.short_type_name()
-                        ),
-                    ));
-                }
+            if from.ty.equals(&to.ty) {
+                continue;
             }
+            if !types::type_is_assignable(&from.ty, &to.ty)
+                && !super::produces_untyped_literal(&scan, from)
+            {
+                return Err(Error::type_mismatch(
+                    Some(query.span),
+                    format!(
+                        "Query column {} has type {} which cannot be inserted into column {}, \
+                             which has type {}",
+                        i + 1,
+                        from.ty.short_type_name(),
+                        to.name,
+                        to.ty.short_type_name()
+                    ),
+                ));
+            }
+            needs_cast = true;
         }
         if !needs_cast {
             return Ok((scan, output));

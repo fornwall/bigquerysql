@@ -183,10 +183,7 @@ impl Analyzer<'_> {
             let from = &nc.column.ty;
             let to = &definition.ty;
             let untyped = crate::analyzer::produces_untyped_literal(&scan, &nc.column);
-            if matches!(
-                types::assignment_coercion(from, to, untyped),
-                types::AssignmentCoercion::Incompatible
-            ) {
+            if !untyped && !types::type_is_assignable(from, to) {
                 let (span, column) = match declared {
                     DeclaredColumns::LikeTable(path) => {
                         (path.span, format!("{}'s column", path.to_sql()))

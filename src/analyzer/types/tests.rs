@@ -317,7 +317,7 @@ fn graph_arrays_still_require_equivalent_element_types() {
         supertype(&[array(person.clone()), array(account.clone())]),
         None
     );
-    assert!(!array_coerces_implicitly(&array(account), &array(person)));
+    assert!(!array(account).equivalent(&array(person)));
 }
 
 #[test]
