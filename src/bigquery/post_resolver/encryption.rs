@@ -19,13 +19,9 @@ fn wraps_a_keyset(builtin: BuiltinFunction) -> bool {
     )
 }
 
-pub(super) fn validate(
-    stmt: &r::Statement,
-    nodes: &Nodes<'_>,
-    options: &crate::AnalyzeOptions,
-) -> Result<()> {
+pub(super) fn validate(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
     let mut has_wrapped_key_call = false;
-    for node in nodes.in_the_statement() {
+    for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
         if let Some(r::Expr::FunctionCall {
             function: Function::Builtin(builtin),
             args,

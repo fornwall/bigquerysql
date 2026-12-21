@@ -4,13 +4,14 @@ use crate::bigquery::privacy_option::{reads_privacy_policy, rejected_value, unse
 /// The rejections of differential privacy and aggregation threshold queries, which BigQuery
 /// reports before any query rule, whichever query block they are in.
 pub(super) fn privacy_restrictions(
-    nodes: &Nodes<'_>,
+    stmt: &r::Statement,
     checking: Checking,
     deferred: &mut DeferredErrors,
 ) -> Result<()> {
     if checking == Checking::ForeignKeyWithoutPrimaryKey {
         return deferred.report(ErrorPriority::DifferentialPrivacyFunction);
     }
+    let follows_calls = !checking.defers_body();
     let mut aggregation_threshold = None;
     let mut threshold_literal = None;
     let mut privacy_unit = None;
@@ -18,11 +19,13 @@ pub(super) fn privacy_restrictions(
     let mut policy_entries = None;
     let mut reads_a_policy = |input: &r::Scan| {
         let entries = policy_entries.get_or_insert_with(|| {
-            privacy_policy_entries(nodes.through_called_bodies().map(|(node, _)| node))
+            privacy_policy_entries(
+                nodes_through_called_bodies(stmt, follows_calls).map(|(node, _)| node),
+            )
         });
         reads_privacy_policy(input, entries)
     };
-    for (node, called_body) in nodes.through_called_bodies() {
+    for (node, called_body) in nodes_through_called_bodies(stmt, follows_calls) {
         match node.as_scan() {
             Some(r::Scan::AggregationThresholdAggregate(scan))
                 if !called_body && aggregation_threshold.is_none() =>
@@ -37,7 +40,7 @@ pub(super) fn privacy_restrictions(
                     privacy_unit =
                         privacy_unit.or_else(|| missing_privacy_unit_column(scan, reads_a_policy));
                 }
-                if !checking.defers_body() {
+                if follows_calls {
                     differential_privacy_value = differential_privacy_value
                         .or_else(|| rejected_differential_privacy_value(scan, reads_a_policy));
                 }

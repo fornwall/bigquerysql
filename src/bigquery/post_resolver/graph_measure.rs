@@ -1,11 +1,14 @@
-use super::{Nodes, nodes_except_options};
+use super::nodes_except_options;
 use crate::ascii::AsciiCase as _;
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::{self as r, visit::Node};
 
-pub(super) fn definitions(nodes: &Nodes<'_>) -> Result<()> {
-    for node in nodes.in_the_statement() {
+pub(super) fn definitions(stmt: &r::Statement) -> Result<()> {
+    if !matches!(stmt, r::Statement::CreatePropertyGraph(_)) {
+        return Ok(());
+    }
+    for node in nodes_except_options(Node::Statement(stmt)) {
         let Node::GraphPropertyDefinition(definition) = node else {
             continue;
         };

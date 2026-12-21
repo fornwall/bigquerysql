@@ -20,32 +20,28 @@
 //!   aggregate-only spatial and elementwise functions are reported after the whole walk, in
 //!   that order.
 
-use super::pre_order::{Buffers, Followed, Following, Place, Visit, push_children_except_options};
+use super::walk::{CalledFunctions, called_body};
 use super::*;
 use crate::function::Function;
 use crate::resolved::visit::Node;
 
 /// Walks `stmt` for the query rules `checking` applies, reporting the first violation in
 /// BigQuery's order, and returns whether an encryption call needs its arguments checked.
-pub(super) fn first_query_violation<'a>(
-    stmt: &'a r::Statement,
-    buffers: Buffers<'a>,
-    following: Following,
+pub(super) fn first_query_violation(
+    stmt: &r::Statement,
     checking: Checking,
-    folded_script: bool,
-    options: &crate::AnalyzeOptions,
+    context: Context<'_>,
 ) -> Result<bool> {
     // A view or function body leaves every rule here to the statements that read or call it.
     if checking.defers_body() {
         return Ok(false);
     }
     let mut walk = Walk {
-        rules: Rules::of(checking, folded_script),
-        options,
-        following,
-        followed: buffers.followed,
+        rules: Rules::of(checking, context.folded_script),
+        options: context.options,
+        functions: CalledFunctions::new(),
         stack: Vec::with_capacity(32),
-        children: buffers.children,
+        children: Vec::new(),
         deferred: Vec::new(),
         groups: Vec::new(),
         in_a_column_default: 0,
@@ -55,12 +51,17 @@ pub(super) fn first_query_violation<'a>(
         nearest_neighbor_argument: None,
         aggregate_form: None,
     };
-    walk.stack
-        .extend([Step::Release(0), Step::Enter(Visit::statement(stmt))]);
+    walk.stack.extend([
+        Step::Release(0),
+        Step::Enter(Visit {
+            node: Node::Statement(stmt),
+            location: Location::Statement,
+        }),
+    ]);
     walk.run()?;
     walk.rewrites.raise()?;
     if walk.is_first_count {
-        analytic::is_first_count_on_a_read_column(stmt, options)?;
+        analytic::is_first_count_on_a_read_column(stmt, context.options)?;
     }
     if let Some(error) = walk.nearest_neighbor_argument {
         return Err(error);
@@ -104,11 +105,34 @@ enum Step<'a> {
     SetOperationColumns(&'a r::SetOperationScan),
 }
 
+/// Where in the walk a node is, as some rules leave a graph table or a called body alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Location {
+    Statement,
+    GraphTable,
+    CalledBody,
+}
+
+#[derive(Clone, Copy)]
+struct Visit<'a> {
+    node: Node<'a>,
+    location: Location,
+}
+
+impl<'a> Visit<'a> {
+    fn child(self, node: Node<'a>) -> Visit<'a> {
+        let location = match (self.location, node.as_scan()) {
+            (Location::Statement, Some(r::Scan::GraphTable(_))) => Location::GraphTable,
+            (location, _) => location,
+        };
+        Visit { node, location }
+    }
+}
+
 struct Walk<'a, 'o> {
     rules: Rules,
     options: &'o crate::AnalyzeOptions,
-    following: Following,
-    followed: Followed,
+    functions: CalledFunctions,
     stack: Vec<Step<'a>>,
     children: Vec<Node<'a>>,
     deferred: Vec<(Visit<'a>, &'a r::AggregateCall, &'a r::AggregateGrouping)>,
@@ -149,7 +173,7 @@ impl<'a> Walk<'a, '_> {
                 }
             }
             Node::AnalyticFunctionGroup(group) => {
-                if self.rules.query && visit.place != Place::InAGraphTable {
+                if self.rules.query && visit.location != Location::GraphTable {
                     composite_grouping::partition_by_composite(group)?;
                 }
                 self.groups.push(group);
@@ -224,7 +248,7 @@ impl<'a> Walk<'a, '_> {
                 push_children_except_options(node, &mut self.children);
                 if let Some(r::Scan::SetOperation(scan)) = node.as_scan()
                     && self.rules.query
-                    && visit.place != Place::InAGraphTable
+                    && visit.location != Location::GraphTable
                 {
                     debug_assert_eq!(self.children.len(), scan.input_item_list.len());
                     column_check = composite_grouping::inputs_before_the_column_check(scan)
@@ -246,9 +270,13 @@ impl<'a> Walk<'a, '_> {
         match visit.node {
             Node::Expr(expr) => {
                 self.after_arguments(visit, expr)?;
-                if let Some(body) = self.following.body_called_by(expr, &mut self.followed) {
-                    self.stack
-                        .extend(body.rev().map(|node| Step::Enter(Visit::called_body(node))));
+                if let Some(body) = called_body(expr, &mut self.functions) {
+                    self.stack.extend(body.rev().map(|node| {
+                        Step::Enter(Visit {
+                            node,
+                            location: Location::CalledBody,
+                        })
+                    }));
                 }
             }
             Node::Scan(scan) => {
@@ -269,7 +297,7 @@ impl<'a> Walk<'a, '_> {
     }
 
     fn after_arguments(&mut self, visit: Visit<'a>, expr: &'a r::Expr) -> Result<()> {
-        let in_the_statement = visit.place != Place::InACalledBody;
+        let in_the_statement = visit.location != Location::CalledBody;
         let rules = self.rules;
         match expr {
             r::Expr::FunctionCall {
@@ -288,7 +316,7 @@ impl<'a> Walk<'a, '_> {
                 if rules.query {
                     collation::collated_array_is_distinct(expr)?;
                 }
-                if rules.query && !rules.folded_script && visit.place != Place::InAGraphTable {
+                if rules.query && !rules.folded_script && visit.location != Location::GraphTable {
                     composite_grouping::distinct_from_composite(expr)?;
                 }
             }

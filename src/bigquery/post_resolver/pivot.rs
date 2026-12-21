@@ -1,8 +1,8 @@
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
-pub(super) fn pivot_expression_restrictions(nodes: &Nodes<'_>) -> Result<()> {
-    for node in nodes.in_the_statement() {
+pub(super) fn pivot_expression_restrictions(stmt: &r::Statement) -> Result<()> {
+    for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
         let Some(r::Scan::Pivot(pivot)) = node.as_scan() else {
             continue;
         };

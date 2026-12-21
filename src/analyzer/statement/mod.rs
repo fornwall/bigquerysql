@@ -38,22 +38,17 @@ pub(super) fn finish_analysis(
         .undeclared
         .finish(analyze_options.query_parameters())
         .map_err(|e| e.with_source(src))?;
-    let facts = post_resolver::ResolverFacts {
-        stored_body_catalog: analyzer.facts.reads_stored_body.then_some(analyzer.catalog),
-        with_recursive_placed: analyzer.facts.with_recursive_placed_before_resolution,
-        resolves_measure_aggregate: analyzer.facts.resolves_measure_aggregate,
-        stored_bodies: analyze_options.stored_bodies(),
-    };
-    post_resolver::validate(
-        &mut resolved,
-        analyzer.deferred_errors,
-        facts,
-        analyze_options,
-        folded_script,
+    let context = post_resolver::Context {
+        options: analyze_options,
+        catalog: analyzer.catalog,
         request_catalog,
-        analyzer.catalog,
-    )
-    .map_err(|e| e.with_source(src))?;
+        folded_script,
+        reads_stored_body: analyzer.facts.reads_stored_body,
+        with_recursive_checked: analyzer.facts.with_recursive_placed_before_resolution,
+        calls_measure_aggregate: analyzer.facts.resolves_measure_aggregate,
+    };
+    post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
+        .map_err(|e| e.with_source(src))?;
     Ok(Analysis::new(
         resolved,
         analyzer.warnings.into_warnings(),

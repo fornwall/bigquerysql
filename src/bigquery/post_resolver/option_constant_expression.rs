@@ -28,10 +28,6 @@ impl<'c> OptionValueChecker<'c> {
         }
     }
 
-    pub(super) fn request_catalog(&self) -> Option<&'c dyn crate::Catalog> {
-        self.request_catalog
-    }
-
     pub(super) fn settle<T>(&self, outcome: Result<T>) -> Result<T> {
         match outcome {
             Err(error)

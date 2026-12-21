@@ -3,8 +3,8 @@ use super::*;
 const MOST_DISTINCT_COLUMNS: usize = 50;
 const MOST_GROUPING_SETS: u64 = 4096;
 
-pub(super) fn grouping_set_size_limits(nodes: &Nodes<'_>) -> Result<()> {
-    for node in nodes.in_the_statement() {
+pub(super) fn grouping_set_size_limits(stmt: &r::Statement) -> Result<()> {
+    for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
         let Some(list) = grouping_set_list(node) else {
             continue;
         };

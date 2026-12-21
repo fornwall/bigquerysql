@@ -6,11 +6,8 @@ use crate::resolved::visit::{Node, Visitable};
 
 pub(super) fn read_stored_bodies(
     stmt: &r::Statement,
-    catalog: Option<&dyn crate::catalog::Catalog>,
+    catalog: &dyn crate::catalog::Catalog,
 ) -> Result<()> {
-    let Some(catalog) = catalog else {
-        return Ok(());
-    };
     if copies_its_source(stmt) {
         return Ok(());
     }

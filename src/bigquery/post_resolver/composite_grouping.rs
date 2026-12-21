@@ -2,8 +2,8 @@ use super::*;
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved::visit::Node;
 
-pub(super) fn struct_grouping_key_in_a_called_body(nodes: &Nodes<'_>) -> Result<()> {
-    for (node, called_body) in nodes.through_called_bodies() {
+pub(super) fn struct_grouping_key_in_a_called_body(stmt: &r::Statement) -> Result<()> {
+    for (node, called_body) in nodes_through_called_bodies(stmt, true) {
         if !called_body {
             continue;
         }

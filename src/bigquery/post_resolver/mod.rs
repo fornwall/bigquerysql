@@ -31,7 +31,6 @@ mod null_order;
 mod option_constant_expression;
 mod partition_by;
 mod pivot;
-mod pre_order;
 mod query_rules;
 mod rejected_calls;
 mod rounding_mode;
@@ -45,6 +44,7 @@ mod tablesample;
 mod temporary_table;
 mod value_table;
 mod view_kind;
+mod walk;
 mod with_recursive;
 
 use std::borrow::Cow;
@@ -57,14 +57,21 @@ use crate::types::{ParameterBound, Type, TypeParameterTree, TypeParameters};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
 use constraints::references_no_primary_key;
-use pre_order::{Following, Nodes, nodes_except_options, push_children_except_options};
+use walk::{
+    Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
+};
 
+/// What the rules on a resolved statement read besides the statement.
 #[derive(Clone, Copy)]
-pub(crate) struct ResolverFacts<'a> {
-    pub(crate) stored_body_catalog: Option<&'a dyn crate::catalog::Catalog>,
-    pub(crate) stored_bodies: crate::StoredBodies,
-    pub(crate) with_recursive_placed: bool,
-    pub(crate) resolves_measure_aggregate: bool,
+pub(crate) struct Context<'a> {
+    pub(crate) options: &'a crate::AnalyzeOptions,
+    pub(crate) catalog: &'a dyn crate::Catalog,
+    /// The catalog that evaluates option values, when a whole request is analyzed.
+    pub(crate) request_catalog: Option<&'a dyn crate::Catalog>,
+    pub(crate) folded_script: bool,
+    pub(crate) reads_stored_body: bool,
+    pub(crate) with_recursive_checked: bool,
+    pub(crate) calls_measure_aggregate: bool,
 }
 
 /// The labels, then the clustering rules of a table schema; a materialized view's definition
@@ -86,21 +93,17 @@ fn labels_then_clustering(
 
 pub(crate) fn validate(
     stmt: &mut r::Statement,
+    context: Context<'_>,
     mut deferred: DeferredErrors,
-    facts: ResolverFacts<'_>,
-    options: &crate::AnalyzeOptions,
-    folded_script: bool,
-    request_catalog: Option<&dyn crate::Catalog>,
-    catalog: &dyn crate::Catalog,
 ) -> Result<()> {
     deferred.report(ErrorPriority::PrivacyPolicyOption)?;
     deferred.report(ErrorPriority::DifferentialPrivacyOptionValue)?;
     routine_options::temporary_function_option(stmt)?;
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unsupported_language(stmt)?;
-    let checking = Checking::of(stmt, facts.stored_bodies);
-    if !checking.defers_body() {
-        stored_body::read_stored_bodies(stmt, facts.stored_body_catalog)?;
+    let checking = Checking::of(stmt, context.options.stored_bodies());
+    if context.reads_stored_body && !checking.defers_body() {
+        stored_body::read_stored_bodies(stmt, context.catalog)?;
     }
     hints::statement_hint_on_a_ddl_job(stmt)?;
     body_variable::variable_in_a_stored_body(stmt)?;
@@ -108,12 +111,16 @@ pub(crate) fn validate(
     namespace::rejected_statement(stmt)?;
     option_constant_expression::namespace_option_values(stmt)?;
     namespace::undrop_snapshot(stmt)?;
-    with_recursive::with_recursive_nesting_then_set_operation(
-        stmt,
-        checking,
-        facts.with_recursive_placed,
-    )?;
-    if facts.resolves_measure_aggregate {
+    let contents = Contents::of(stmt);
+    // an option's value can hold a WITH of its own
+    if contents.with || contents.option_or_hint {
+        with_recursive::with_recursive_nesting_then_set_operation(
+            stmt,
+            checking,
+            context.with_recursive_checked,
+        )?;
+    }
+    if context.calls_measure_aggregate {
         measure_rewriter::rejected_shape(stmt)?;
     }
     deferred.report(ErrorPriority::MaterializedViewExplicitColumns)?;
@@ -121,7 +128,9 @@ pub(crate) fn validate(
     deferred.report(ErrorPriority::DmlFeature)?;
     dml_subquery::merge_clause_subqueries(stmt)?;
     dml::column_writes(stmt)?;
-    tablesample::tablesample_method(stmt, checking)?;
+    if contents.sample {
+        tablesample::tablesample_method(stmt, checking)?;
+    }
     deferred.report(ErrorPriority::GraphPathModeSimple)?;
     view_kind::rejected_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
@@ -132,14 +141,13 @@ pub(crate) fn validate(
     namespace::required_option(stmt)?;
     cluster_by::cluster_by_unsupported_shapes(stmt)?;
     constraints::key_constraints(stmt)?;
-    let mut values = option_constant_expression::OptionValueChecker::new(request_catalog);
+    let mut values = option_constant_expression::OptionValueChecker::new(context.request_catalog);
     let outcome = rules_from_table_option_values(
         stmt,
+        context,
         checking,
+        &contents,
         &mut deferred,
-        options,
-        folded_script,
-        catalog,
         &mut values,
     );
     values.settle(outcome)
@@ -147,11 +155,10 @@ pub(crate) fn validate(
 
 fn rules_from_table_option_values(
     stmt: &mut r::Statement,
+    context: Context<'_>,
     checking: Checking,
+    contents: &Contents,
     deferred: &mut DeferredErrors,
-    options: &crate::AnalyzeOptions,
-    folded_script: bool,
-    catalog: &dyn crate::Catalog,
     values: &mut option_constant_expression::OptionValueChecker<'_>,
 ) -> Result<()> {
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
@@ -178,7 +185,6 @@ fn rules_from_table_option_values(
         column_walk::first_rejected_column(stmt, values)?;
         external_table::declared_schema(stmt, values)?;
     }
-    let request_catalog = values.request_catalog();
     option_constant_expression::view_option_values(stmt)?;
     deferred.report(ErrorPriority::BuiltinTvf)?;
     partition_by::clone_or_copy_partition_options(stmt)?;
@@ -187,45 +193,45 @@ fn rules_from_table_option_values(
     collation::collation_name_of_a_schema_or_a_view_column(stmt)?;
     schema_option_values::schema_table_expiration_labels_then_time_travel(stmt, values)?;
     option_constant_expression::materialized_view_option_values(stmt)?;
-    materialized_view::evaluate_options(stmt, request_catalog)?;
-    let following = if checking.defers_body() {
-        Following::NoCall
-    } else {
-        Following::EveryCall
-    };
-    let mut nodes = Nodes::of(stmt, following);
-    composite_grouping::struct_grouping_key_in_a_called_body(&nodes)?;
+    materialized_view::evaluate_options(stmt, context.request_catalog)?;
+    if contents.user_defined_call && !checking.defers_body() {
+        composite_grouping::struct_grouping_key_in_a_called_body(stmt)?;
+    }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         fields::ddl_field_names(stmt)?;
     }
-    graph_measure::definitions(&nodes)?;
-    pivot::pivot_expression_restrictions(&nodes)?;
+    graph_measure::definitions(stmt)?;
+    if contents.pivot {
+        pivot::pivot_expression_restrictions(stmt)?;
+    }
     aggregate::templated_aggregate_argument(stmt)?;
     deferred.report(ErrorPriority::AggregateWhereInlining)?;
-    aggregation_threshold::privacy_restrictions(&nodes, checking, deferred)?;
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        grouping_sets::grouping_set_size_limits(&nodes)?;
+    if contents.privacy_aggregate || contents.user_defined_call {
+        aggregation_threshold::privacy_restrictions(stmt, checking, deferred)?;
+    } else {
+        deferred.report(ErrorPriority::DifferentialPrivacyFunction)?;
+    }
+    if contents.grouping_sets && checking != Checking::ForeignKeyWithoutPrimaryKey {
+        grouping_sets::grouping_set_size_limits(stmt)?;
     }
     constraints::view_option_list(stmt)?;
-    let checks_encryption = query_rules::first_query_violation(
-        stmt,
-        nodes.take_buffers(),
-        following,
-        checking,
-        folded_script,
-        options,
-    )?;
-    if checking == Checking::Ordinary || checking == Checking::ForeignKeyWithoutPrimaryKey {
+    let checks_encryption = query_rules::first_query_violation(stmt, checking, context)?;
+    if contents.option_or_hint
+        && matches!(
+            checking,
+            Checking::Ordinary | Checking::ForeignKeyWithoutPrimaryKey
+        )
+    {
         hints::hint_kept_by_the_query_plan(stmt)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         cluster_by::a_query_clustering_repeat(stmt)?;
     }
-    if !checking.defers_body() {
+    if contents.join_condition && contents.subquery && !checking.defers_body() {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
     if checks_encryption {
-        encryption::validate(stmt, &nodes, options)?;
+        encryption::validate(stmt, context.options)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         fields::field_repeated_in_another_case(stmt)?;
@@ -245,12 +251,12 @@ fn rules_from_table_option_values(
         constraints::primary_key_shape(stmt)?;
     }
     constraints::alter_foreign_key_references_self(stmt)?;
-    materialized_view::materialized_view_operations(stmt, Some(catalog))?;
+    materialized_view::materialized_view_operations(stmt, Some(context.catalog))?;
     if creates_a_materialized_view {
         fields::reserved_field_name_then_column_default(stmt)?;
         labels_then_clustering(stmt, checking, values)?;
     }
-    if request_catalog.is_none() {
+    if context.request_catalog.is_none() {
         materialized_view::non_incremental_definition_without_max_staleness(stmt)?;
     }
     option_constant_expression::export_data_option_values(stmt)
