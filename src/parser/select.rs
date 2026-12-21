@@ -1,11 +1,11 @@
 use super::Parser;
 use super::expr::ExprContext;
 use crate::ascii::EqIgnoreCase as _;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::list::list_span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectionList {
@@ -65,7 +65,13 @@ impl Parser<'_> {
         if !self.eat(kw::SELECT) {
             return Err(self.unexpected());
         }
-        let mut select = Box::new(Select::over_list(Vec::new(), start, start));
+        let mut select = Box::new(Select::over_list(
+            SelectList {
+                items: Vec::new(),
+                span: start,
+            },
+            start,
+        ));
         select.hint = self.parse_optional_hint()?;
         select.with_modifier =
             self.parse_if(self.at_with_outside_expression(), Self::parse_with_modifier)?;
@@ -74,7 +80,7 @@ impl Parser<'_> {
         if self.at(kw::FROM) {
             return Err(self.error(self.span(), "SELECT list must not be empty"));
         }
-        (select.select_list, select.select_list_span) = self.parse_select_list()?;
+        select.select_list = self.parse_select_list()?;
         select.span = start.to(self.prev_span());
         Ok(select)
     }
@@ -109,20 +115,17 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn parse_select_list(&mut self) -> Result<(Vec<SelectColumn>, Span)> {
+    pub(super) fn parse_select_list(&mut self) -> Result<SelectList> {
         self.parse_selection_list(SelectionList::Select)
     }
 
-    pub(super) fn parse_selection_list(
-        &mut self,
-        kind: SelectionList,
-    ) -> Result<(Vec<SelectColumn>, Span)> {
-        let (columns, trailing_comma) = self.comma_separated_with_trailing_comma(
+    pub(super) fn parse_selection_list(&mut self, kind: SelectionList) -> Result<SelectList> {
+        let (items, trailing_comma) = self.comma_separated_with_trailing_comma(
             |p| p.parse_select_column(kind),
             |p| p.at_select_column_start(kind),
         )?;
-        let span = list_span(&columns).to_opt(trailing_comma);
-        Ok((columns, span))
+        let span = list_span(&items).to_opt(trailing_comma);
+        Ok(SelectList { items, span })
     }
 
     pub(super) fn at_select_column_start(&self, kind: SelectionList) -> bool {
@@ -135,8 +138,10 @@ impl Parser<'_> {
             let modifiers = self.parse_if(self.at_star_modifier(), Self::parse_star_modifiers)?;
             let span = start.to(self.prev_span());
             return Ok(match modifiers {
-                Some(modifiers) => SelectColumn::StarWithModifiers { modifiers, span },
-                None => SelectColumn::Star { span },
+                Some(modifiers) => {
+                    SelectColumn::StarWithModifiers(StarWithModifiers { modifiers, span })
+                }
+                None => SelectColumn::Star(Star { span }),
             });
         }
         let expr = self.parse_expr_in(ExprContext::DotStarAllowed, 0)?;
@@ -144,12 +149,12 @@ impl Parser<'_> {
             let modifiers = self.parse_if(self.at_star_modifier(), Self::parse_star_modifiers)?;
             let span = expr.span_with_parentheses().to(self.prev_span());
             return Ok(match modifiers {
-                Some(modifiers) => SelectColumn::DotStarWithModifiers {
+                Some(modifiers) => SelectColumn::DotStarWithModifiers(DotStarWithModifiers {
                     expr,
                     modifiers,
                     span,
-                },
-                None => SelectColumn::DotStar { expr, span },
+                }),
+                None => SelectColumn::DotStar(DotStar { expr, span }),
             });
         }
         if matches!(self.kind(), TokenKind::AttachedAlias(_)) {
@@ -180,12 +185,11 @@ impl Parser<'_> {
         Ok(StarModifiers {
             except: self.parse_at(kw::EXCEPT, |p| {
                 let start = p.bump();
-                let (columns, list_span) =
+                let (items, span) =
                     p.parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))?;
                 Ok(StarExceptList {
-                    columns,
-                    list_span,
-                    span: start.to(list_span),
+                    columns: IdentifierOrUnpackList { items, span },
+                    span: start.to(span),
                 })
             })?,
             replace_items: self

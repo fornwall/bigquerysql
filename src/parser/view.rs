@@ -60,6 +60,9 @@ impl Parser<'_> {
                 options,
             })
         })?;
-        Ok(ColumnWithOptionsList { columns, span })
+        Ok(ColumnWithOptionsList {
+            items: columns,
+            span,
+        })
     }
 }

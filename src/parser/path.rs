@@ -1,11 +1,13 @@
 use super::Parser;
 use super::cursor::Terminal;
-use crate::ast::{Expr, Identifier, IdentifierList, IdentifierOrUnpack, PathExpression, Spine};
+use crate::ast::visit::list_span;
+use crate::ast::{
+    Expr, Identifier, IdentifierList, IdentifierOrUnpack, Location, PathExpression, Spine,
+};
 use crate::error::{Result, Span};
 use crate::lexer::keyword::Keyword;
 use crate::lexer::string::literal_value;
 use crate::lexer::token::TokenKind;
-use crate::parser::list::list_span;
 
 pub(super) fn path_of(name: Identifier) -> PathExpression {
     PathExpression {
@@ -82,7 +84,7 @@ impl Parser<'_> {
     pub(super) fn parse_identifier_list(&mut self) -> Result<IdentifierList> {
         let names = self.comma_separated(Self::parse_identifier)?;
         let span = list_span(&names);
-        Ok(IdentifierList { names, span })
+        Ok(IdentifierList { items: names, span })
     }
 
     pub(super) fn parse_identifier_or_unpack(&mut self) -> Result<IdentifierOrUnpack> {
@@ -181,7 +183,7 @@ impl Parser<'_> {
             span: array.span_with_parentheses().to(close),
             array: Spine::new(array),
             position: Box::new(position),
-            bracket_loc,
+            bracket_loc: Location { span: bracket_loc },
         })
     }
 

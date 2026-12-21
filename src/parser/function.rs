@@ -152,7 +152,7 @@ impl Parser<'_> {
             let block = self.parse_begin_end_block(begin, None, HeadLookback::Unknown)?;
             let span = block.span;
             let statements = StatementList {
-                statements: vec![block],
+                items: vec![block],
                 span,
             };
             body = Some(Script { statements, span });

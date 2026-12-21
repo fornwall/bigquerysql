@@ -105,9 +105,9 @@ impl Analyzer<'_> {
         stmt: &ast::AlterEntityStatement,
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
-        let actions = &stmt.actions.actions;
+        let actions = &stmt.actions;
         if entity.alter_actions == AlterActions::ExactlyOneSetOptions
-            && !matches!(actions.as_slice(), [ast::AlterAction::SetOptions { .. }])
+            && !matches!(actions[..], [ast::AlterAction::SetOptions { .. }])
         {
             return Err(Error::product_restriction(
                 Some(stmt.span),

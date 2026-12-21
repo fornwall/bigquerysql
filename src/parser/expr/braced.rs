@@ -72,9 +72,11 @@ impl Parser<'_> {
                 span,
             });
         }
-        let field_end = key.span_with_parentheses();
-        let Expr::BracedConstructorExtendedExpr { expr, ctor, .. } = key.unparenthesized_mut()
-        else {
+        let span = start.to(key.span_with_parentheses());
+        while let Expr::Parenthesized { inner, .. } = key {
+            key = *inner;
+        }
+        let Expr::BracedConstructorExtendedExpr { mut expr, ctor, .. } = key else {
             return Err(self.error(
                 self.span(),
                 "Invalid braced constructor element, expected ':' followed by an expression \
@@ -94,16 +96,7 @@ impl Parser<'_> {
                 "Unexpected braced constructor. Did you mean to use a ':' before the '{'?",
             ));
         }
-        let value_span = ctor.span;
-        let ctor = std::mem::replace(
-            ctor,
-            BracedConstructor {
-                fields: Vec::new(),
-                span: value_span,
-            },
-        );
-        let key = std::mem::replace(&mut **expr, Expr::NullLiteral { span: value_span });
-        let span = start.to(field_end);
+        let key = std::mem::replace(&mut *expr, Expr::NullLiteral { span: ctor.span });
         Ok(BracedConstructorField {
             lhs: BracedConstructorLhs {
                 key,

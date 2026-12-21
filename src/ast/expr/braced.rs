@@ -4,18 +4,15 @@ use super::Expr;
 
 node! {
     /// `{field: value, ...}`, the fields of a braced constructor.
-    BracedConstructor { ..fields: BracedConstructorField },
+    BracedConstructor { fields: Vec<BracedConstructorField> },
     /// One `field: value` of a braced constructor; `comma_separated` is false when the comma
     /// before it was omitted.
     BracedConstructorField {
-        !lhs: BracedConstructorLhs, !value: BracedConstructorFieldValue, -comma_separated: bool,
+        lhs: BracedConstructorLhs, value: BracedConstructorFieldValue, -comma_separated: bool,
     },
-}
-
-node!(
     /// The field name of a braced constructor field and how it updates the field.
-    BracedConstructorLhs { !key: Expr, -operation: FieldUpdateOperation }
-);
+    BracedConstructorLhs { key: Expr, -operation: FieldUpdateOperation },
+}
 
 /// How a braced constructor field sets its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -31,15 +28,12 @@ pub enum FieldUpdateOperation {
 
 node! {
     /// The value of a braced constructor field; `colon_prefixed` is false for `field {...}`.
-    BracedConstructorFieldValue { !expr: Expr, -colon_prefixed: bool },
+    BracedConstructorFieldValue { expr: Expr, -colon_prefixed: bool },
     /// One `expression [AS name]` argument of a `NEW type(...)` constructor.
-    NewConstructorArg { !expr: Expr, ?name: NewConstructorArgName },
-}
-
-node!(
+    NewConstructorArg { expr: Expr, name: Option<NewConstructorArgName> },
     /// The `AS` name of a [`NewConstructorArg`]: a field name or a parenthesized extension path.
     enum NewConstructorArgName {
         Identifier(Identifier),
         Path(PathExpression),
-    }
-);
+    },
+}

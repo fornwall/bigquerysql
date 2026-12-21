@@ -107,8 +107,8 @@ impl Analyzer<'_> {
         let mut not_null = false;
         for attribute in column_attributes(schema) {
             match attribute {
-                ast::ColumnAttribute::NotNull(_) => not_null = true,
-                ast::ColumnAttribute::Hidden(_) => {
+                ast::ColumnAttribute::NotNull { .. } => not_null = true,
+                ast::ColumnAttribute::Hidden { .. } => {
                     return Err(Error::unsupported("HIDDEN columns"));
                 }
                 ast::ColumnAttribute::PrimaryKey { .. }
@@ -293,8 +293,5 @@ pub(super) fn table_constraints(
 pub(in crate::analyzer) fn column_attributes(
     schema: &ast::ColumnSchema,
 ) -> impl Iterator<Item = &ast::ColumnAttribute> {
-    schema
-        .attributes
-        .iter()
-        .flat_map(|list| list.attributes.iter())
+    schema.attributes.iter().flat_map(|list| list.iter())
 }

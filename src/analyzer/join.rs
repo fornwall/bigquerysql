@@ -77,7 +77,7 @@ impl Analyzer<'_> {
             ast::TableExpr::Tvf(tvf) => self.resolve_tvf_operand(tvf),
             ast::TableExpr::GraphTable(graph) => self.resolve_graph_table_operand(graph),
             ast::TableExpr::GroupRows(gr) => self.reject_group_rows(gr, is_leftmost),
-            ast::TableExpr::PipeJoinLhsPlaceholder(_) => {
+            ast::TableExpr::PipeJoinLhsPlaceholder { .. } => {
                 unreachable!("a pipe join's left is the pipe input, not a table expression")
             }
         }
@@ -229,7 +229,7 @@ impl Analyzer<'_> {
                     }
                     _ if kind.takes_condition => {
                         return Err(Error::invalid_clause(
-                            Some(join.op_loc),
+                            Some(join.op_loc.span),
                             format!(
                                 "{} must have an immediately following ON or USING clause",
                                 kind.name
@@ -579,7 +579,7 @@ pub(super) struct UsingResolution {
 fn reject_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<()> {
     if join.natural {
         return Err(Error::invalid_clause(
-            Some(join.op_loc),
+            Some(join.op_loc.span),
             if kind.takes_condition {
                 "Natural join not supported".to_string()
             } else {
@@ -655,7 +655,7 @@ fn alias_location(te: &ast::TableExpr) -> Span {
         ast::TableExpr::ParenthesizedJoin(_)
         | ast::TableExpr::Join(_)
         | ast::TableExpr::GraphTable(_)
-        | ast::TableExpr::PipeJoinLhsPlaceholder(_) => te.span(),
+        | ast::TableExpr::PipeJoinLhsPlaceholder { .. } => te.span(),
     }
 }
 

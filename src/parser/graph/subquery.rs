@@ -1,4 +1,3 @@
-use super::linear::gql_operator_list;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -58,7 +57,7 @@ impl Parser<'_> {
             let operators = self.recurse(|p| p.parse_graph_linear_operators(Vec::new()))?;
             if !operators.is_empty() && self.at(TokenKind::RBrace) {
                 let span = start.to(self.bump());
-                let ops = gql_operator_list(operators);
+                let ops = GqlOperatorList::from(operators);
                 let query = GqlLinearOpsQuery { graph, ops, span };
                 (QueryBody::GqlLinearOps(Box::new(query)), span)
             } else {

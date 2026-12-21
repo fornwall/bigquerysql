@@ -1,6 +1,6 @@
 use super::Parser;
 use super::create::CreateHead;
-use super::list::list_span;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
@@ -140,7 +140,10 @@ impl Parser<'_> {
             }
             p.comma_separated(Self::parse_string_literal_or_parameter)
         })?;
-        Ok(GranteeList { grantees, span })
+        Ok(GranteeList {
+            items: grantees,
+            span,
+        })
     }
 
     /// Parses the object of a `GRANT` or `REVOKE` and the keyword after it: up to two words
@@ -190,7 +193,7 @@ impl Parser<'_> {
             },
             paths: self.parse_at(TokenKind::LParen, |p| {
                 let (paths, span) = p.comma_list_in_parens(Self::parse_path_expression)?;
-                Ok(PathExpressionList { paths, span })
+                Ok(PathExpressionList { items: paths, span })
             })?,
             span: start.to(self.prev_span()),
         })

@@ -1,6 +1,6 @@
 use super::create::CreateHead;
-use super::list::list_span;
 use super::{Parser, deferred_survives, raise_deferred};
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -187,7 +187,10 @@ impl Parser<'_> {
         let span = list_span(&sources);
         Ok(CloneDataStatement {
             target,
-            sources: CloneDataSourceList { sources, span },
+            sources: CloneDataSourceList {
+                items: sources,
+                span,
+            },
             span: start.to(span),
         }
         .into())

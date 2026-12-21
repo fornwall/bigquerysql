@@ -1,5 +1,5 @@
 use super::Parser;
-use super::list::list_span;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -44,7 +44,10 @@ impl Parser<'_> {
             clauses.push(self.parse_merge_when_clause()?);
         }
         let span = list_span(&clauses);
-        Ok(MergeWhenClauseList { clauses, span })
+        Ok(MergeWhenClauseList {
+            items: clauses,
+            span,
+        })
     }
 
     fn parse_merge_when_clause(&mut self) -> Result<MergeWhenClause> {

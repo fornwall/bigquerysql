@@ -124,7 +124,7 @@ impl Analyzer<'_> {
 
         let recursive = r::Scan::Recursive(Box::new(r::RecursiveScan {
             hint_list,
-            op_type: match syntax.first().all_or_distinct {
+            op_type: match syntax.first().all_or_distinct.kind {
                 ast::AllOrDistinct::All => r::RecursiveSetOperationType::UnionAll,
                 ast::AllOrDistinct::Distinct => r::RecursiveSetOperationType::UnionDistinct,
             },
@@ -185,7 +185,7 @@ fn recursive_union(query: &ast::Query) -> Result<SetOperationSyntax<'_>> {
         (None, _) => None,
     };
     syntax
-        .filter(|syntax| syntax.first().op == ast::SetOpType::Union)
+        .filter(|syntax| syntax.first().op.kind == ast::SetOpType::Union)
         .ok_or_else(|| {
             Error::invalid_clause(
                 Some(query.span),

@@ -382,9 +382,8 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
             || schema.info.is_some()
             || schema.attributes.as_ref().is_some_and(|attributes| {
                 attributes
-                    .attributes
                     .iter()
-                    .any(|attribute| !matches!(attribute, ast::ColumnAttribute::NotNull(_)))
+                    .any(|attribute| !matches!(attribute, ast::ColumnAttribute::NotNull { .. }))
             })
         {
             return Err(invalid(span, PARSE_MESSAGE));
@@ -455,11 +454,8 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
         Ok(())
     }
     let mut fields = Vec::new();
-    for element in table
-        .elements
-        .ok_or_else(|| invalid(span, PARSE_MESSAGE))?
-        .elements
-    {
+    let elements = table.elements.ok_or_else(|| invalid(span, PARSE_MESSAGE))?;
+    for element in elements.items {
         let ast::TableElement::Column(column) = element else {
             return Err(invalid(span, PARSE_MESSAGE));
         };

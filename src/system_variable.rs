@@ -237,7 +237,7 @@ pub fn canonical_location(text: &str) -> Option<&'static str> {
 /// The location a script selects by starting with `SET @@location = '...'` and a known
 /// location; `None` otherwise.
 pub fn initial_script_location(script: &ast::Script, sql: &str) -> Option<&'static str> {
-    let first = script.statements.statements.first()?;
+    let first = script.statements.first()?;
     let ast::StatementKind::SystemVariableAssignment(assignment) = &first.kind else {
         return None;
     };

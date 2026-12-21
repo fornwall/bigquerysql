@@ -1,16 +1,17 @@
 use super::Expr;
 use super::node::node;
+use crate::lexer::keyword::{to_identifier_literal, to_path_literal};
 use std::fmt;
 
-node!(
+node! {
     /// A dotted name such as `project.dataset.table`, `t.column` or `struct_value.field`.
-    PathExpression { ..names: Identifier }
-);
+    PathExpression { names: Vec<Identifier> },
+}
 
 impl PathExpression {
     /// The path as SQL, backquoting each name that needs it.
     pub fn to_sql(&self) -> String {
-        crate::lexer::keyword::to_path_literal(self.names.iter().map(Identifier::as_str))
+        to_path_literal(self.names.iter().map(Identifier::as_str))
     }
 
     /// The names joined with `.`, unquoted, as messages quote a path.
@@ -31,15 +32,10 @@ impl fmt::Display for PathExpression {
     }
 }
 
-node!(
+node! {
     /// A single name, quoted or not; `name` holds it unescaped.
-    Identifier label: |n| format!(
-        "Identifier({})",
-        crate::lexer::keyword::to_identifier_literal(&n.name)
-    ), {
-        -name: String,
-    }
-);
+    Identifier { -name: String } as format!("Identifier({})", to_identifier_literal(name)),
+}
 
 impl Identifier {
     /// The unescaped name.
@@ -60,20 +56,16 @@ impl fmt::Display for Identifier {
     }
 }
 
-node!(
+node! {
     /// A comma-separated list of names, as in `DECLARE a, b INT64`.
-    IdentifierList { ..names: Identifier }
-);
-
-node!(
+    list IdentifierList { Identifier },
     /// A column name, or a `**` unpack expression, in a column list such as `SELECT * EXCEPT`'s.
     enum IdentifierOrUnpack {
         Identifier(Identifier),
         Unpack(Expr),
-    }
-);
-
-node!(
+    },
+    /// The columns of a list such as `SELECT * EXCEPT`'s.
+    list IdentifierOrUnpackList { IdentifierOrUnpack } as "ExpressionList",
     /// An alias introduced with or without `AS`.
-    Alias { !name: Identifier }
-);
+    Alias { name: Identifier },
+}

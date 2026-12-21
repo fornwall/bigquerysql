@@ -229,7 +229,7 @@ impl Parser<'_> {
             low: Box::new(low),
             high: Box::new(high),
             negated,
-            between_loc,
+            between_loc: Location { span: between_loc },
         })
     }
 
@@ -252,7 +252,7 @@ impl Parser<'_> {
             hint: hint?,
             rhs,
             negated,
-            in_loc,
+            in_loc: Location { span: in_loc },
         })
     }
 
@@ -307,12 +307,12 @@ impl Parser<'_> {
                 && self.at_nth(self.past_matching_rparen(1), TokenKind::RParen);
             let (query, span) = self.parenthesized(Self::parse_query)?;
             return Ok(if is_scalar_subquery {
-                PredicateRhs::List(vec![Expr::ExpressionSubquery {
+                PredicateRhs::List(Box::new(InList::from(vec![Expr::ExpressionSubquery {
                     modifier: SubqueryModifier::Scalar,
                     hint: None,
                     query,
                     span,
-                }])
+                }])))
             } else {
                 PredicateRhs::Subquery(query)
             });
@@ -324,7 +324,7 @@ impl Parser<'_> {
         } else {
             self.expect_list_close(TokenKind::RParen)?;
         }
-        Ok(PredicateRhs::List(list))
+        Ok(PredicateRhs::List(Box::new(list.into())))
     }
 
     #[inline(never)]
@@ -369,8 +369,10 @@ impl Parser<'_> {
         quantifier: AnySomeAll,
         mut deferred: Option<Error>,
     ) -> Result<Expr> {
-        let quantifier_span = self.bump();
-
+        let quantifier = AnySomeAllOp {
+            op: quantifier,
+            span: self.bump(),
+        };
         let hint = self.parse_optional_hint()?;
         let rhs = deferred_survives(
             &mut deferred,
@@ -385,9 +387,8 @@ impl Parser<'_> {
             span: left.span_with_parentheses().to(self.prev_span()),
             left: Box::new(left),
             op,
-            op_loc,
+            op_loc: Location { span: op_loc },
             quantifier,
-            quantifier_span,
             hint: self.check_predicate_hint(hint, &rhs, clause)?,
             rhs,
         })

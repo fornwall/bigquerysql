@@ -14,7 +14,10 @@ impl Parser<'_> {
         let (entries, span) = self.parenthesized(|p| {
             p.comma_separated_until_naming_closer(TokenKind::RParen, Self::parse_options_entry)
         })?;
-        Ok(OptionsList { entries, span })
+        Ok(OptionsList {
+            items: entries,
+            span,
+        })
     }
 
     fn parse_options_entry(&mut self) -> Result<OptionsEntry> {

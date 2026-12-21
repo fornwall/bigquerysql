@@ -1,5 +1,5 @@
 use super::Parser;
-use super::list::list_span;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::token::TokenKind;
@@ -12,7 +12,10 @@ impl Parser<'_> {
             tables: self.parse_if(self.at_identifier(), |p| {
                 let entries = p.comma_separated(Self::parse_table_and_column_info)?;
                 let span = list_span(&entries);
-                Ok(TableAndColumnInfoList { entries, span })
+                Ok(TableAndColumnInfoList {
+                    items: entries,
+                    span,
+                })
             })?,
             span: start.to(self.prev_span()),
         }

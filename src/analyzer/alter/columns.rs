@@ -23,7 +23,6 @@ impl Analyzer<'_> {
             && alter
                 .stmt
                 .actions
-                .actions
                 .iter()
                 .any(|action| matches!(action, ast::AlterAction::DropColumn { .. }))
         {

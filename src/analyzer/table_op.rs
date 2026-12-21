@@ -176,7 +176,7 @@ impl Analyzer<'_> {
         reject_value_table(&input_scope, "UNPIVOT", unpivot.span)?;
         if unpivot.in_items.is_empty() {
             return Err(Error::invalid_clause_argument(
-                Some(unpivot.in_items_span),
+                Some(unpivot.in_items.span),
                 "UNPIVOT IN clause must have at least one column group",
             ));
         }
@@ -189,12 +189,12 @@ impl Analyzer<'_> {
             .collect::<FastSet<_>>();
         let mut referenced = FastSet::default();
         let mut positional_types = None::<Vec<Type>>;
-        let group_width = unpivot.in_items[0].columns.columns.len();
+        let group_width = unpivot.in_items[0].columns.len();
         let mut unpivot_arg_list = Vec::with_capacity(unpivot.in_items.len());
         let mut label_list = Vec::<r::Expr>::with_capacity(unpivot.in_items.len());
 
         for item in &unpivot.in_items {
-            if item.columns.columns.len() != group_width {
+            if item.columns.len() != group_width {
                 return Err(Error::invalid_clause_argument(
                     Some(item.columns.span),
                     "All column groups in UNPIVOT IN clause must have the same number of columns",
@@ -203,7 +203,7 @@ impl Analyzer<'_> {
             let mut column_list = Vec::with_capacity(group_width);
             let mut group_types = Vec::with_capacity(group_width);
             let mut column_names = Vec::with_capacity(group_width);
-            for expr in &item.columns.columns {
+            for expr in &item.columns {
                 let ast::Expr::Path(path) = expr else {
                     // The grammar takes only a path or a `**` here.
                     return Err(unpack_is_not_supported(expr.span()));
@@ -281,7 +281,6 @@ impl Analyzer<'_> {
 
         let value_names = unpivot
             .value_columns
-            .columns
             .iter()
             .map(unpivot_value_name)
             .collect::<Result<Vec<_>>>()?;

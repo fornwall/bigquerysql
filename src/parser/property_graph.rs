@@ -1,10 +1,10 @@
 use super::Parser;
 use super::create::CreateHead;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
-use crate::parser::list::list_span;
 
 impl Parser<'_> {
     pub(super) fn parse_create_property_graph(&mut self, head: CreateHead) -> Result<Statement> {
@@ -77,7 +77,7 @@ impl Parser<'_> {
         }
         let end = self.expect_list_close(TokenKind::RParen)?;
         Ok(GraphElementTypeList {
-            types,
+            items: types,
             span: start.to(end),
         })
     }
@@ -124,7 +124,7 @@ impl Parser<'_> {
             })
         })?;
         Ok(GraphPropertyDeclarationList {
-            declarations,
+            items: declarations,
             span: start.to(parens),
         })
     }
@@ -140,7 +140,7 @@ impl Parser<'_> {
         }
         let end = self.expect_list_close(TokenKind::RParen)?;
         Ok(GraphElementTableList {
-            tables,
+            items: tables,
             span: start.to(end),
         })
     }
@@ -257,7 +257,7 @@ impl Parser<'_> {
                 self.parenthesized(|p| p.comma_separated(Self::parse_graph_derived_property))?;
             GraphPropertiesKind::Derived(GraphDerivedPropertyList {
                 span: list_span(&properties),
-                properties,
+                items: properties,
             })
         } else {
             if self.eat(kw::ARE) {

@@ -152,12 +152,18 @@ impl Parser<'_> {
             )),
             (GraphPathBase::Edge(mut edge), None) => {
                 edge.span = hint.span.to(edge.span);
-                edge.lhs_hint = Some(Box::new(hint));
+                edge.lhs_hint = Some(GraphLhsHint {
+                    span: hint.span,
+                    hint: Box::new(hint),
+                });
                 Ok(GraphPathBase::Edge(edge))
             }
             (factor @ (GraphPathBase::Node(_) | GraphPathBase::Path(_)), Some(left_edge)) => {
                 left_edge.span.end = hint.span.end;
-                left_edge.rhs_hint = Some(Box::new(hint));
+                left_edge.rhs_hint = Some(GraphRhsHint {
+                    span: hint.span,
+                    hint: Box::new(hint),
+                });
                 Ok(factor)
             }
             (GraphPathBase::Path(mut inner), None) => {
@@ -237,10 +243,20 @@ impl Parser<'_> {
             }))
         };
         if self.eat(TokenKind::Star) {
-            return quantifier(QuantifierKind::Symbol(QuantifierSymbol::Star), start);
+            return quantifier(
+                QuantifierKind::Symbol {
+                    symbol: QuantifierSymbol::Star,
+                },
+                start,
+            );
         }
         if self.eat(TokenKind::Plus) {
-            return quantifier(QuantifierKind::Symbol(QuantifierSymbol::Plus), start);
+            return quantifier(
+                QuantifierKind::Symbol {
+                    symbol: QuantifierSymbol::Plus,
+                },
+                start,
+            );
         }
         if !self.eat(TokenKind::LBrace) {
             return Ok(None);

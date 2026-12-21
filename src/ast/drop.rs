@@ -1,5 +1,3 @@
-use super::alter::if_exists_label;
-use super::create::labelled;
 use super::node::node;
 use super::{
     ForVersionClause, FunctionParameters, Identifier, OptionsList, PathExpression, Privileges,
@@ -7,23 +5,14 @@ use super::{
 };
 use crate::labelled_enum::labelled_enum;
 
-node!(
+node! {
     /// `DROP object_kind [IF EXISTS] name [RESTRICT | CASCADE]` for the object kinds without
     /// their own drop node.
-    DropStatement label: |n| {
-        let mut mods: Vec<&str> = Vec::new();
-        if n.is_if_exists {
-            mods.push("is_if_exists");
-        }
-        if let Some(mode) = n.drop_mode.label() {
-            mods.push(mode);
-        }
-        labelled(&format!("DropStatement {}", n.object_kind.name()), &mods)
-    }, {
-        -object_kind: SchemaObjectKind, -is_if_exists: bool, -drop_mode: DropMode,
-        !name: PathExpression,
-    }
-);
+    DropStatement {
+        -object_kind: SchemaObjectKind, +is_if_exists: bool, +drop_mode: DropMode,
+        name: PathExpression,
+    } as format!("DropStatement {}", object_kind.name()),
+}
 
 labelled_enum! {
     /// The `RESTRICT` or `CASCADE` suffix of a [`DropStatement`].
@@ -36,7 +25,7 @@ labelled_enum! {
         /// `CASCADE`
         Cascade => Some("drop_mode=CASCADE"),
     }
-    fn label(self) -> Option<&'static str>;
+    pub(super) fn label(self) -> Option<&'static str>;
 }
 
 impl DropMode {
@@ -50,21 +39,17 @@ impl DropMode {
     }
 }
 
-node!(
+node! {
     /// `DROP {FUNCTION | TABLE FUNCTION | SNAPSHOT TABLE | MATERIALIZED VIEW | ... INDEX}
     /// [IF EXISTS] name ...`; `parameters` holds a function's written signature and `target`
     /// the table after an index's `ON`.
-    DropObjectStatement label: |n| {
-        let node = n
-            .kind
-            .drop_object_node_name()
-            .expect("DropObjectStatement holds a kind that drops to its own node");
-        if_exists_label(node, n.is_if_exists)
-    }, {
-        -kind: SchemaObjectKind, !name: PathExpression, ?parameters: FunctionParameters,
-        ?target: PathExpression, -is_if_exists: bool,
-    }
-);
+    DropObjectStatement {
+        -kind: SchemaObjectKind, name: PathExpression, parameters: Option<FunctionParameters>,
+        target: Option<PathExpression>, +is_if_exists: bool,
+    } as kind
+        .drop_object_node_name()
+        .expect("DropObjectStatement holds a kind that drops to its own node"),
+}
 
 impl SchemaObjectKind {
     pub(crate) fn drop_object_node_name(self) -> Option<&'static str> {
@@ -76,48 +61,26 @@ impl SchemaObjectKind {
             SchemaObjectKind::SearchIndex => Some("DropSearchIndexStatement"),
             SchemaObjectKind::VectorIndex => Some("DropVectorIndexStatement"),
             SchemaObjectKind::AiIndex => Some("DropAiIndexStatement"),
-            SchemaObjectKind::Table
-            | SchemaObjectKind::View
-            | SchemaObjectKind::Schema
-            | SchemaObjectKind::ExternalTable
-            | SchemaObjectKind::ExternalSchema
-            | SchemaObjectKind::Index
-            | SchemaObjectKind::Constant
-            | SchemaObjectKind::Database
-            | SchemaObjectKind::Model
-            | SchemaObjectKind::Connection
-            | SchemaObjectKind::Sequence
-            | SchemaObjectKind::Procedure
-            | SchemaObjectKind::AggregateFunction
-            | SchemaObjectKind::ApproxView
-            | SchemaObjectKind::LiveTable
-            | SchemaObjectKind::PropertyGraph
-            | SchemaObjectKind::PropertyGraphType => None,
+            _ => None,
         }
     }
 }
 
-node!(
+node! {
     /// `UNDROP SCHEMA [IF NOT EXISTS] name [FOR SYSTEM_TIME AS OF ...] [OPTIONS (...)]`.
     UndropStatement {
-        !name: PathExpression, -is_if_not_exists: bool, ?for_system_time: ForVersionClause,
-        ?options: OptionsList,
-    }
-);
-
-node!(
+        name: PathExpression, -is_if_not_exists: bool, for_system_time: Option<ForVersionClause>,
+        options: Option<OptionsList>,
+    },
     /// `DROP ROW ACCESS POLICY [IF EXISTS] name ON target`.
-    DropRowAccessPolicyStatement
-    label: |n| if_exists_label("DropRowAccessPolicyStatement", n.is_if_exists),
-    { !name: PathExpression, !target: PathExpression, -is_if_exists: bool }
-);
-
-node! {
+    DropRowAccessPolicyStatement {
+        name: PathExpression, target: PathExpression, +is_if_exists: bool,
+    },
     /// `DROP ALL ROW [ACCESS] POLICIES ON target`.
-    DropAllRowAccessPoliciesStatement { !target: PathExpression, -has_access_keyword: bool },
+    DropAllRowAccessPoliciesStatement { target: PathExpression, -has_access_keyword: bool },
     /// `DROP PRIVILEGE RESTRICTION [IF EXISTS] ON privileges ON object_type name`.
     DropPrivilegeRestrictionStatement {
-        !privileges: Privileges, !object_type: Identifier, !name: PathExpression,
+        privileges: Privileges, object_type: Identifier, name: PathExpression,
         -is_if_exists: bool,
     },
 }

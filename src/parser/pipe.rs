@@ -1,9 +1,9 @@
 use super::Parser;
-use super::list::list_span;
 use super::lookahead::ParenLookback;
 use super::query::{DepthLookback, OrderingItemKind};
 use super::select::SelectionList;
 use super::tvf::TvfSuffix;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -213,12 +213,15 @@ impl Parser<'_> {
     /// Parses the items of the operator whose keyword is at `start`, as a `SELECT` of them.
     fn parse_pipe_selection(&mut self, start: Span, kind: SelectionList) -> Result<Select> {
         let is_empty = kind == SelectionList::PipeWithOrder && !self.at_select_column_start(kind);
-        let (columns, span) = if is_empty {
-            (Vec::new(), self.empty_span_after_prev())
+        let select_list = if is_empty {
+            SelectList {
+                items: Vec::new(),
+                span: self.empty_span_after_prev(),
+            }
         } else {
             self.parse_selection_list(kind)?
         };
-        Ok(Select::over_list(columns, span, start.to(self.prev_span())))
+        Ok(Select::over_list(select_list, start.to(self.prev_span())))
     }
 
     fn parse_pipe_aggregate(&mut self) -> Result<PipeOperatorKind> {
@@ -262,8 +265,7 @@ impl Parser<'_> {
             },
             |p| p.at_identifier() || p.at(TokenKind::DoubleStar),
         )?;
-        let span = list_span(&items);
-        Ok(PipeOperatorKind::Drop(PipeDropList { items, span }))
+        Ok(PipeOperatorKind::Drop(items.into()))
     }
 
     fn parse_pipe_set(&mut self) -> Result<PipeOperatorKind> {

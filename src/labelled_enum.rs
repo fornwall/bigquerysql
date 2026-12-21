@@ -4,7 +4,8 @@ macro_rules! labelled_enum {
         $enum_vis:vis enum $name:ident {
             $($(#[$variant_meta:meta])* $variant:ident => $label:expr,)+
         }
-        $label_vis:vis fn label($self:ident) -> $label_ty:ty;
+        $(#[$method_meta:meta])*
+        $method_vis:vis fn $method:ident($self:ident) -> $label_ty:ty;
     ) => {
         $(#[$enum_meta])*
         $enum_vis enum $name {
@@ -13,7 +14,8 @@ macro_rules! labelled_enum {
 
         impl $name {
             /// The fixed text that names this value.
-            $label_vis fn label($self) -> $label_ty {
+            $(#[$method_meta])*
+            $method_vis fn $method($self) -> $label_ty {
                 match $self {
                     $($name::$variant => $label,)+
                 }

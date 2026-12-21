@@ -1,4 +1,3 @@
-use super::create::labelled;
 use super::node::node;
 use super::{
     ClusterBy, Collate, Expr, OptionsList, PartitionBy, PathExpression, TableElementList,
@@ -15,39 +14,22 @@ labelled_enum! {
         /// `LOAD DATA OVERWRITE`
         Overwrite => "overwrite",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
-node!(
+node! {
     /// `LOAD DATA {INTO | OVERWRITE} [TEMP TABLE] name ... FROM FILES (...)`.
-    AuxLoadDataStatement label: |n| {
-        let mut mods = vec![n.insertion_mode.label()];
-        if n.is_temp_table {
-            mods.push("is_temp");
-        }
-        labelled("AuxLoadDataStatement", &mods)
-    }, {
-        -insertion_mode: LoadInsertionMode, -is_temp_table: bool, !name: PathExpression,
-        ?elements: TableElementList, ?partitions: AuxLoadDataPartitionsClause,
-        ?collate: Collate, ?partition_by: PartitionBy, ?cluster_by: ClusterBy,
-        ?options: OptionsList, !from_files: AuxLoadDataFromFilesOptionsList,
-        ?with_partition_columns: WithPartitionColumnsClause,
-        ?with_connection: WithConnectionClause,
-    }
-);
-
-node!(
+    AuxLoadDataStatement {
+        +insertion_mode: LoadInsertionMode, +is_temp: bool, name: PathExpression,
+        elements: Option<TableElementList>, partitions: Option<AuxLoadDataPartitionsClause>,
+        collate: Option<Collate>, partition_by: Option<PartitionBy>,
+        cluster_by: Option<ClusterBy>, options: Option<OptionsList>,
+        from_files: AuxLoadDataFromFilesOptionsList,
+        with_partition_columns: Option<WithPartitionColumnsClause>,
+        with_connection: Option<WithConnectionClause>,
+    },
     /// `[OVERWRITE] PARTITIONS (filter)` of `LOAD DATA`.
-    AuxLoadDataPartitionsClause label: |n| if n.is_overwrite {
-        "AuxLoadDataPartitionsClause(is_overwrite)"
-    } else {
-        "AuxLoadDataPartitionsClause"
-    }, {
-        -is_overwrite: bool, !filter: Expr,
-    }
-);
-
-node!(
+    AuxLoadDataPartitionsClause { +is_overwrite: bool, filter: Expr },
     /// `FROM FILES (options)` of `LOAD DATA`.
-    AuxLoadDataFromFilesOptionsList { !options: OptionsList }
-);
+    AuxLoadDataFromFilesOptionsList { options: OptionsList },
+}

@@ -62,11 +62,8 @@ impl Analyzer<'_> {
         )?;
         let create_scope = create_scope(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
 
-        let node_tables = &stmt.node_tables.tables[..];
-        let edge_tables = stmt
-            .edge_tables
-            .as_ref()
-            .map_or(&[][..], |list| &list.tables);
+        let node_tables = &stmt.node_tables[..];
+        let edge_tables = stmt.edge_tables.as_ref().map_or(&[][..], |list| list);
         for table in node_tables.iter().chain(edge_tables) {
             self.find_table(&table.name)?;
         }
@@ -350,10 +347,9 @@ impl Analyzer<'_> {
             }
             ast::GraphPropertiesKind::Derived(list) => {
                 let (measures, others): (Vec<_>, Vec<_>) = list
-                    .properties
                     .iter()
                     .partition(|property| is_measure_property(&property.expr));
-                let mut resolved = Vec::with_capacity(list.properties.len());
+                let mut resolved = Vec::with_capacity(list.len());
                 for property in others {
                     resolved.push((
                         self.resolve_derived_property(property, scope)?,
@@ -439,7 +435,7 @@ fn resolve_all_columns_properties(
 ) -> Result<Vec<r::GraphPropertyDefinition>> {
     let mut excluded: Vec<&str> = Vec::new();
     if let Some(except) = except {
-        for name in &except.names {
+        for name in except {
             if !input_scan
                 .column_list
                 .iter()
@@ -594,7 +590,7 @@ fn is_measure_property(expr: &ast::Expr) -> bool {
 
 fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::Expr>> {
     let mut seen = NameSet::default();
-    if let Some(name) = columns.names.iter().find(|name| !seen.insert(&name.name)) {
+    if let Some(name) = columns.iter().find(|name| !seen.insert(&name.name)) {
         return Err(Error::duplicate_name(
             Some(name.span),
             format!(
@@ -604,7 +600,6 @@ fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<V
         ));
     }
     columns
-        .names
         .iter()
         .map(|name| {
             scan.column_list

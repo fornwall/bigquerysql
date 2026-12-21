@@ -81,8 +81,8 @@ impl Analyzer<'_> {
             working_names,
         )?;
         let hint_list = self.resolve_hint(filler.and_then(|filler| filler.hint.as_deref()))?;
-        let lhs_hint_list = self.resolve_hint(edge.lhs_hint.as_deref())?;
-        let rhs_hint_list = self.resolve_hint(edge.rhs_hint.as_deref())?;
+        let lhs_hint_list = self.resolve_hint(edge.lhs_hint.as_ref().map(|edge| &*edge.hint))?;
+        let rhs_hint_list = self.resolve_hint(edge.rhs_hint.as_ref().map(|edge| &*edge.hint))?;
         let orientation = match edge.orientation {
             ast::EdgeOrientation::Any => r::GraphEdgeOrientation::Any,
             ast::EdgeOrientation::Left => r::GraphEdgeOrientation::Left,

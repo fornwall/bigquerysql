@@ -1,36 +1,24 @@
 use super::node::node;
 use super::{Collate, CreateScope, OptionsList, PathExpression, WithConnectionClause};
 
-node!(
+node! {
     /// `CREATE SCHEMA name [DEFAULT COLLATE ...] [OPTIONS (...)]`.
-    create(Default) CreateSchemaStatement {
-        !name: PathExpression, ?collate: Collate, ?options: OptionsList, -is_or_replace: bool,
-        -is_if_not_exists: bool,
-    }
-);
-
-node!(
+    CreateSchemaStatement {
+        name: PathExpression, collate: Option<Collate>, options: Option<OptionsList>,
+        +is_or_replace: bool, +is_if_not_exists: bool,
+    },
     /// `CREATE EXTERNAL SCHEMA name [WITH CONNECTION ...] OPTIONS (...)`.
-    create CreateExternalSchemaStatement {
-        !name: PathExpression, ?with_connection: WithConnectionClause, !options: OptionsList,
-        -scope: CreateScope, -is_or_replace: bool, -is_if_not_exists: bool,
-    }
-);
-
-node!(
+    CreateExternalSchemaStatement {
+        name: PathExpression, with_connection: Option<WithConnectionClause>, options: OptionsList,
+        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
+    },
     /// `CREATE DATABASE name [OPTIONS (...)]`.
-    CreateDatabaseStatement { !name: PathExpression, ?options: OptionsList }
-);
-
-node!(
+    CreateDatabaseStatement { name: PathExpression, options: Option<OptionsList> },
     /// `CREATE SEQUENCE name [OPTIONS (...)]`.
-    create(Default) CreateSequenceStatement {
-        !name: PathExpression, ?options: OptionsList, -is_or_replace: bool,
-        -is_if_not_exists: bool,
-    }
-);
-
-node!(
+    CreateSequenceStatement {
+        name: PathExpression, options: Option<OptionsList>, +is_or_replace: bool,
+        +is_if_not_exists: bool,
+    },
     /// `DEFINE TABLE name (options)`.
-    DefineTableStatement { !name: PathExpression, !options: OptionsList }
-);
+    DefineTableStatement { name: PathExpression, options: OptionsList },
+}

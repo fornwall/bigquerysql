@@ -1,25 +1,20 @@
-use super::dump::{Dump, Dumper};
 use super::node::node;
 use super::{
-    Alias, Expr, FromClause, Hint, Identifier, PathExpression, Query, SelectColumn, Statement,
+    Alias, Expr, FromClause, Hint, Identifier, PathExpression, Query, SelectList, Statement,
     TableExpr,
 };
-use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
 
-node!(
+node! {
     /// `INSERT [OR mode] [INTO] target [(column, ...)] {VALUES ... | query}`; `target` is a
     /// path, or a nested array path inside an `UPDATE`.
-    InsertStatement label: |n| match n.insert_mode.label() {
-        Some(mode) => format!("InsertStatement(insert_mode={mode})"),
-        None => "InsertStatement".to_string(),
-    }, {
-        !target: Expr, ?hint: Hint, -insert_mode: InsertMode,
-        ?version_aware: VersionAwareClause, ?columns: InsertColumnList,
-        ?source: InsertSource, ?on_conflict: OnConflictClause,
-        ?assert_rows_modified: AssertRowsModified, ?returning: ReturningClause,
-    }
-);
+    InsertStatement {
+        target: Expr, hint: Option<Hint>, +insert_mode: InsertMode,
+        version_aware: Option<VersionAwareClause>, columns: Option<InsertColumnList>,
+        source: Option<InsertSource>, on_conflict: Option<OnConflictClause>,
+        assert_rows_modified: Option<AssertRowsModified>, returning: Option<ReturningClause>,
+    },
+}
 
 labelled_enum! {
     /// The `INSERT OR ...` conflict mode.
@@ -28,138 +23,103 @@ labelled_enum! {
         /// Plain `INSERT`.
         Default => None,
         /// `INSERT OR IGNORE`
-        Ignore => Some("IGNORE"),
+        Ignore => Some("insert_mode=IGNORE"),
         /// `INSERT OR REPLACE`
-        Replace => Some("REPLACE"),
+        Replace => Some("insert_mode=REPLACE"),
         /// `INSERT OR UPDATE`
-        Update => Some("UPDATE"),
+        Update => Some("insert_mode=UPDATE"),
     }
-    fn label(self) -> Option<&'static str>;
+    pub(super) fn label(self) -> Option<&'static str>;
 }
 
-node!(
+node! {
     /// The rows an [`InsertStatement`] inserts.
     enum InsertSource {
         Values(InsertValuesRowList),
         Query(Box<Query>),
-    }
-);
-
-node! {
+    },
     /// The `(column, ...)` list of an `INSERT`.
-    InsertColumnList { ..items: InsertColumnItem },
+    list InsertColumnList { InsertColumnItem },
     /// One column of an `INSERT` column list.
-    InsertColumnItem { !identifier: Identifier },
+    InsertColumnItem { identifier: Identifier },
     /// `VALUES (...), ...`.
-    InsertValuesRowList { ..rows: InsertValuesRow },
+    list InsertValuesRowList { InsertValuesRow },
     /// One `(value, ...)` row of `VALUES`.
-    InsertValuesRow { ..values: Expr },
+    InsertValuesRow { values: Vec<Expr> },
     /// `DELETE [FROM] target [[AS] alias] [WITH OFFSET ...] [USING ...] WHERE condition`.
     DeleteStatement {
-        !target: Expr, ?hint: Hint, ?alias: Alias, ?version_aware: VersionAwareClause,
-        ?with_offset: WithOffset, ?using: DeleteUsingClause, ?where_expr: Expr,
-        ?assert_rows_modified: AssertRowsModified, ?returning: ReturningClause,
+        target: Expr, hint: Option<Hint>, alias: Option<Alias>,
+        version_aware: Option<VersionAwareClause>, with_offset: Option<WithOffset>,
+        using: Option<DeleteUsingClause>, where_expr: Option<Expr>,
+        assert_rows_modified: Option<AssertRowsModified>, returning: Option<ReturningClause>,
     },
     /// `USING table, ...` of a `DELETE`, which BigQuery parses but rejects.
-    DeleteUsingClause { !table: TableExpr },
+    DeleteUsingClause { table: TableExpr },
     /// `UPDATE target [[AS] alias] SET item, ... [FROM ...] WHERE condition`.
     UpdateStatement {
-        !target: Expr, ?hint: Hint, ?alias: Alias, ?version_aware: VersionAwareClause,
-        ?with_offset: WithOffset, !items: UpdateItemList, ?from: FromClause,
-        ?where_expr: Expr, ?assert_rows_modified: AssertRowsModified,
-        ?returning: ReturningClause,
+        target: Expr, hint: Option<Hint>, alias: Option<Alias>,
+        version_aware: Option<VersionAwareClause>, with_offset: Option<WithOffset>,
+        items: UpdateItemList, from: Option<FromClause>, where_expr: Option<Expr>,
+        assert_rows_modified: Option<AssertRowsModified>, returning: Option<ReturningClause>,
     },
     /// `TRUNCATE TABLE target [WHERE condition]`.
-    TruncateStatement { !target: PathExpression, ?where_expr: Expr },
+    TruncateStatement { target: PathExpression, where_expr: Option<Expr> },
     /// The `SET` items of an `UPDATE`.
-    UpdateItemList { ..items: UpdateItem },
+    list UpdateItemList { UpdateItem },
     /// One `SET` item of an `UPDATE`.
-    UpdateItem { !value: UpdateItemValue },
-}
-
-node!(
+    UpdateItem { value: UpdateItemValue },
     /// An `UPDATE` item: `target = value`, or a parenthesized nested DML statement on an array
     /// field.
     enum UpdateItemValue {
         SetValue(Box<UpdateSetValue>),
         Nested(Box<Statement>),
-    }
-);
-
-node! {
+    },
     /// `target = value` in `UPDATE ... SET`.
-    UpdateSetValue { !target: Expr, !value: Expr },
+    UpdateSetValue { target: Expr, value: Expr },
     /// `WITH OFFSET [[AS] alias]`.
-    WithOffset { ?alias: Alias },
-}
-
-node!(
+    WithOffset { alias: Option<Alias> },
     /// `AT (expression)` or `WITH TIMESTAMP [AS alias]` after a DML target.
     enum VersionAwareClause {
         TemporalAt(TemporalAt),
         WithTimestamp(WithTimestamp),
-    }
-);
-
-node! {
+    },
     /// `AT (expression)` after a DML target.
-    TemporalAt { !expr: Expr },
+    TemporalAt { expr: Expr },
     /// `WITH TIMESTAMP [AS alias]` after a DML target.
-    WithTimestamp { ?alias: Alias },
+    WithTimestamp { alias: Option<Alias> },
     /// A parenthesized list of column names, `(column, ...)`.
-    ColumnList { ..names: Identifier },
-}
-
-node!(
+    list ColumnList { Identifier },
     /// `ON CONFLICT [target] DO {NOTHING | UPDATE SET ... [WHERE ...]}` of an `INSERT`.
-    OnConflictClause label: |n| match n.action {
-        ConflictAction::Nothing => "OnConflictClause(conflict_action=NOTHING)",
-        ConflictAction::Update => "OnConflictClause(conflict_action=UPDATE)",
-    }, {
-        ?target: ConflictTarget, -action: ConflictAction, ?update_items: UpdateItemList,
-        ?where_expr: Expr,
-    }
-);
-
-node!(
+    OnConflictClause {
+        target: Option<ConflictTarget>, +action: ConflictAction,
+        update_items: Option<UpdateItemList>, where_expr: Option<Expr>,
+    },
     /// The columns or the named constraint an `ON CONFLICT` clause applies to.
     enum ConflictTarget {
         Columns(ColumnList),
         Constraint(Identifier),
-    }
-);
-
-/// What an [`OnConflictClause`] does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ConflictAction {
-    /// `DO NOTHING`
-    Nothing,
-    /// `DO UPDATE`
-    Update,
+    },
 }
 
-node!(
+labelled_enum! {
+    /// What an [`OnConflictClause`] does.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ConflictAction {
+        /// `DO NOTHING`
+        Nothing => "conflict_action=NOTHING",
+        /// `DO UPDATE`
+        Update => "conflict_action=UPDATE",
+    }
+    pub(super) fn label(self) -> &'static str;
+}
+
+node! {
     /// `ASSERT_ROWS_MODIFIED count`.
-    AssertRowsModified { !value: Expr }
-);
-
-/// `THEN RETURN [WITH ACTION [AS alias]] select_list` of a DML statement.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct ReturningClause {
-    pub columns: Vec<SelectColumn>,
-    pub select_list_span: Span,
-    /// The `WITH ACTION` column's alias, named `ACTION` when no alias is written.
-    pub action_alias: Option<Alias>,
-    pub span: Span,
-}
-
-impl Dump for ReturningClause {
-    fn dump(&self, d: &mut Dumper) {
-        d.line("ReturningClause", self.span);
-        d.child(|d| {
-            d.list_node("SelectList", self.select_list_span, &self.columns);
-            d.opt(self.action_alias.as_ref());
-        });
-    }
+    AssertRowsModified { value: Expr },
+    /// `THEN RETURN [WITH ACTION [AS alias]] select_list` of a DML statement.
+    ReturningClause {
+        select_list: SelectList,
+        /// The `WITH ACTION` column's alias, named `ACTION` when no alias is written.
+        action_alias: Option<Alias>,
+    },
 }

@@ -4,30 +4,17 @@ use super::{
     SqlSecurity,
 };
 
-node!(
+node! {
     /// `CREATE [MATERIALIZED | APPROX] [RECURSIVE] VIEW name ... AS query`; a materialized
     /// replica, `AS REPLICA OF source`, sets `replica_source` instead of `query`.
-    CreateViewStatement label: |n| {
-        let mut mods = super::create::create_statement_modifiers(
-            n.scope,
-            n.is_or_replace,
-            n.is_if_not_exists,
-        );
-        if let Some(security) = n.sql_security.label() {
-            mods.push(security);
-        }
-        if n.recursive {
-            mods.push("recursive");
-        }
-        super::create::labelled(n.kind.node_name(), &mods)
-    }, {
-        -kind: ViewKind, !name: PathExpression, ?columns: ColumnWithOptionsList,
-        ?partition_by: PartitionBy, ?cluster_by: ClusterBy, ?options: OptionsList,
-        ?query: Query, ?replica_source: PathExpression, -scope: CreateScope,
-        -is_or_replace: bool, -is_if_not_exists: bool, -recursive: bool,
-        -sql_security: SqlSecurity,
-    }
-);
+    CreateViewStatement {
+        -kind: ViewKind, name: PathExpression, columns: Option<ColumnWithOptionsList>,
+        partition_by: Option<PartitionBy>, cluster_by: Option<ClusterBy>,
+        options: Option<OptionsList>, query: Option<Query>,
+        replica_source: Option<PathExpression>, +scope: CreateScope, +is_or_replace: bool,
+        +is_if_not_exists: bool, +sql_security: SqlSecurity, +recursive: bool,
+    } as kind.node_name(),
+}
 
 /// Which kind of view a [`CreateViewStatement`] creates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,7 +48,7 @@ impl ViewKind {
 
 node! {
     /// A view's `(column [OPTIONS (...)], ...)` list.
-    ColumnWithOptionsList { ..columns: ColumnWithOptions },
+    list ColumnWithOptionsList { ColumnWithOptions },
     /// One column name of a view's column list, with its options.
-    ColumnWithOptions { !name: Identifier, ?options: OptionsList },
+    ColumnWithOptions { name: Identifier, options: Option<OptionsList> },
 }

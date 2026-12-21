@@ -77,7 +77,7 @@ impl Parser<'_> {
                 QueryBody::Primary(QueryPrimary::Parenthesized(inner)) if is_whole_query => {
                     return Ok(inner.query);
                 }
-                QueryBody::Primary(QueryPrimary::Table(table)) => QueryBody::Table(table),
+                QueryBody::Primary(QueryPrimary::Table { table, .. }) => QueryBody::Table(table),
                 body => body,
             };
         }
@@ -207,7 +207,10 @@ impl Parser<'_> {
             }))
         })?;
         Ok(AliasedQuery {
-            span: name.span.to(query.span).to_end_of(&modifiers),
+            span: name
+                .span
+                .to(query.span)
+                .to_opt(modifiers.as_ref().map(|modifiers| modifiers.span)),
             name,
             query,
             modifiers,

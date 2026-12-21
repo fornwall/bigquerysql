@@ -1,5 +1,5 @@
 use super::Parser;
-use super::list::list_span;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
@@ -11,7 +11,10 @@ impl Parser<'_> {
     ) -> Result<AlterActionList> {
         let actions = self.comma_separated(action)?;
         let span = list_span(&actions);
-        Ok(AlterActionList { actions, span })
+        Ok(AlterActionList {
+            items: actions,
+            span,
+        })
     }
 
     pub(super) fn parse_alter_action(&mut self) -> Result<AlterAction> {

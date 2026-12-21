@@ -17,7 +17,7 @@ pub(super) const OPTION_CLAUSE: &str = "option";
 
 /// The entries of an `OPTIONS` clause, none if the statement has no such clause.
 pub(super) fn option_entries(list: Option<&ast::OptionsList>) -> &[ast::OptionsEntry] {
-    list.map_or(&[], |list| &list.entries)
+    list.map_or(&[], |list| list)
 }
 
 impl Analyzer<'_> {

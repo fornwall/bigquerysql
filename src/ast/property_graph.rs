@@ -1,27 +1,24 @@
-use super::dump::{Dump, Dumper};
 use super::node::node;
 use super::{Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression, Type};
 use crate::labelled_enum::labelled_enum;
 
-node!(
-    /// `CREATE PROPERTY GRAPH name NODE TABLES (...) [EDGE TABLES (...)]`.
-    create CreatePropertyGraphStatement {
-        !name: PathExpression, !node_tables: GraphElementTableList,
-        ?edge_tables: GraphElementTableList, ?options: OptionsList, -scope: CreateScope,
-        -is_or_replace: bool, -is_if_not_exists: bool,
-    }
-);
-
 node! {
+    /// `CREATE PROPERTY GRAPH name NODE TABLES (...) [EDGE TABLES (...)]`.
+    CreatePropertyGraphStatement {
+        name: PathExpression, node_tables: GraphElementTableList,
+        edge_tables: Option<GraphElementTableList>, options: Option<OptionsList>,
+        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
+    },
     /// The node or edge tables of a property graph definition.
-    GraphElementTableList { ..tables: GraphElementTable },
+    list GraphElementTableList { GraphElementTable },
     /// One node or edge table of a property graph; edge tables set `source` and `destination`.
     GraphElementTable {
-        !name: PathExpression, ?alias: Alias, ?key: ColumnList,
-        ?source: GraphNodeTableReference, ?destination: GraphNodeTableReference,
-        !label_properties: GraphElementLabelAndPropertiesList,
-        ?dynamic_label: GraphDynamicLabel, ?dynamic_properties: GraphDynamicProperties,
-        ?options: OptionsList, ..inlined_edges: GraphInlinedEdgeDefinition,
+        name: PathExpression, alias: Option<Alias>, key: Option<ColumnList>,
+        source: Option<GraphNodeTableReference>, destination: Option<GraphNodeTableReference>,
+        label_properties: GraphElementLabelAndPropertiesList,
+        dynamic_label: Option<GraphDynamicLabel>,
+        dynamic_properties: Option<GraphDynamicProperties>, options: Option<OptionsList>,
+        inlined_edges: Vec<GraphInlinedEdgeDefinition>,
     },
 }
 
@@ -34,99 +31,64 @@ labelled_enum! {
         /// `DESTINATION`
         Destination => "DESTINATION",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
-node!(
+node! {
     /// `{SOURCE | DESTINATION} KEY (columns) REFERENCES node_table [(columns)]` of an edge
     /// table.
-    GraphNodeTableReference
-    label: |n| format!("GraphNodeTableReference({})", n.kind.label()), {
-        -kind: GraphNodeReferenceKind, !table: Identifier, !edge_columns: ColumnList,
-        ?node_columns: ColumnList,
-    }
-);
-
-node!(
+    GraphNodeTableReference {
+        +kind: GraphNodeReferenceKind, table: Identifier, edge_columns: ColumnList,
+        node_columns: Option<ColumnList>,
+    },
     /// `CREATE PROPERTY GRAPH TYPE name NODE TYPES (...) [EDGE TYPES (...)]`.
-    create CreatePropertyGraphTypeStatement {
-        !name: PathExpression, !node_types: GraphElementTypeList,
-        ?edge_types: GraphElementTypeList, ?options: OptionsList, -scope: CreateScope,
-        -is_or_replace: bool, -is_if_not_exists: bool,
-    }
-);
-
-node! {
+    CreatePropertyGraphTypeStatement {
+        name: PathExpression, node_types: GraphElementTypeList,
+        edge_types: Option<GraphElementTypeList>, options: Option<OptionsList>,
+        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
+    },
     /// The node or edge types of a property graph type.
-    GraphElementTypeList { ..types: GraphElementType },
+    list GraphElementTypeList { GraphElementType },
     /// One node or edge type of a property graph type; edge types set `source` and
     /// `destination`.
     GraphElementType {
-        !name: Identifier, ?source: GraphNodeTypeReference,
-        ?destination: GraphNodeTypeReference, ?properties: GraphPropertyDeclarationList,
-        ?options: OptionsList,
+        name: Identifier, source: Option<GraphNodeTypeReference>,
+        destination: Option<GraphNodeTypeReference>,
+        properties: Option<GraphPropertyDeclarationList>, options: Option<OptionsList>,
     },
     /// The declared properties of a graph element type.
-    GraphPropertyDeclarationList { ..declarations: GraphPropertyDeclaration },
+    list GraphPropertyDeclarationList { GraphPropertyDeclaration },
     /// One `name type` property declaration.
-    GraphPropertyDeclaration { !name: Identifier, !ty: Type, ?options: OptionsList },
-}
-
-node!(
+    GraphPropertyDeclaration { name: Identifier, ty: Type, options: Option<OptionsList> },
     /// The node type an edge type's `SOURCE` or `DESTINATION` names.
-    GraphNodeTypeReference
-    label: |n| format!("GraphNodeTypeReference({})", n.kind.label()), {
-        -kind: GraphNodeReferenceKind, !name: Identifier,
-    }
-);
-
-node! {
+    GraphNodeTypeReference { +kind: GraphNodeReferenceKind, name: Identifier },
     /// The labels of a graph element table, each with its properties.
-    GraphElementLabelAndPropertiesList { ..items: GraphElementLabelAndProperties },
+    list GraphElementLabelAndPropertiesList { GraphElementLabelAndProperties },
     /// `LABEL name [properties]`; `label` is `None` for `DEFAULT LABEL` and for properties
     /// written without a label.
     GraphElementLabelAndProperties {
-        ?label: Identifier, ?options: OptionsList, !properties: GraphProperties,
+        label: Option<Identifier>, options: Option<OptionsList>, properties: GraphProperties,
     },
-}
-
-node!(
     /// The properties a graph element label exposes.
-    GraphProperties { !kind: {GraphPropertiesKind} }
-);
-
-/// How a [`GraphProperties`] defines its properties.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub enum GraphPropertiesKind {
-    /// `NO PROPERTIES`.
-    NoProperties,
-    /// `PROPERTIES [ARE] ALL COLUMNS [EXCEPT (...)]`, also implied by a label without a
-    /// properties clause.
-    AllColumns { except: Option<ColumnList> },
-    /// `PROPERTIES (expression [AS name], ...)`.
-    Derived(GraphDerivedPropertyList),
-}
-
-impl Dump for GraphPropertiesKind {
-    fn dump(&self, d: &mut Dumper) {
-        match self {
-            GraphPropertiesKind::NoProperties => {}
-            GraphPropertiesKind::AllColumns { except } => d.opt(except.as_ref()),
-            GraphPropertiesKind::Derived(list) => list.dump(d),
-        }
-    }
-}
-
-node! {
+    GraphProperties { kind: GraphPropertiesKind },
+    /// How a [`GraphProperties`] defines its properties.
+    kind GraphPropertiesKind {
+        /// `NO PROPERTIES`.
+        NoProperties,
+        /// `PROPERTIES [ARE] ALL COLUMNS [EXCEPT (...)]`, also implied by a label without a
+        /// properties clause.
+        AllColumns { except: Option<ColumnList> },
+        /// `PROPERTIES (expression [AS name], ...)`.
+        Derived(GraphDerivedPropertyList),
+    },
     /// The properties of `PROPERTIES (...)`.
-    GraphDerivedPropertyList { ..properties: GraphDerivedProperty },
+    list GraphDerivedPropertyList { GraphDerivedProperty },
     /// One `expression [AS name]` property.
-    GraphDerivedProperty { !expr: Expr, ?alias: Alias, ?options: OptionsList },
+    GraphDerivedProperty { expr: Expr, alias: Option<Alias>, options: Option<OptionsList> },
     /// `DYNAMIC LABEL (expression)`.
-    GraphDynamicLabel { !expr: Expr },
+    GraphDynamicLabel { expr: Expr },
     /// `DYNAMIC PROPERTIES (expression)`.
-    GraphDynamicProperties { !expr: Expr },
+    GraphDynamicProperties { expr: Expr },
 }
 
 /// The direction an inlined edge definition declares.
@@ -138,14 +100,14 @@ pub enum GraphInlinedEdgeDirection {
     Backwards,
 }
 
-node!(
+node! {
     /// `EDGE AS alias JOIN KEY (columns) REFERENCES table [(columns)] ...` inside a node table
     /// definition; `direction` is `None` when neither `FORWARDS` nor `BACKWARDS` is written.
     GraphInlinedEdgeDefinition {
-        !alias: Alias, !join_columns: ColumnList, !target_table: Identifier,
-        ?target_columns: ColumnList, -direction: Option<GraphInlinedEdgeDirection>,
-        !label_properties: GraphElementLabelAndPropertiesList,
-        ?dynamic_label: GraphDynamicLabel, ?dynamic_properties: GraphDynamicProperties,
-        ?options: OptionsList,
-    }
-);
+        alias: Alias, join_columns: ColumnList, target_table: Identifier,
+        target_columns: Option<ColumnList>, -direction: Option<GraphInlinedEdgeDirection>,
+        label_properties: GraphElementLabelAndPropertiesList,
+        dynamic_label: Option<GraphDynamicLabel>,
+        dynamic_properties: Option<GraphDynamicProperties>, options: Option<OptionsList>,
+    },
+}

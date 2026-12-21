@@ -1,5 +1,4 @@
 use super::Parser;
-use super::list::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -169,7 +168,7 @@ impl Parser<'_> {
         ))
     }
 
-    pub(super) fn parse_table_clause(&mut self) -> Result<TableClause> {
+    pub(super) fn parse_table_clause(&mut self) -> Result<Box<TableClause>> {
         let start = self.bump();
         let name = self.parse_path_expression()?;
         let source = if self.at(TokenKind::LParen) {
@@ -180,11 +179,11 @@ impl Parser<'_> {
             TableClauseSource::Path(name)
         };
         let where_clause = self.parse_at(kw::WHERE, |p| p.parse_where_clause().map(Box::new))?;
-        Ok(TableClause {
-            span: start.to(source.span()).to_end_of(&where_clause),
+        Ok(Box::new(TableClause {
+            span: start.to(self.prev_span()),
             source,
             where_clause,
-        })
+        }))
     }
 
     fn connection_clause_at(&self, offset: usize) -> bool {
@@ -204,10 +203,7 @@ impl Parser<'_> {
             })
         })?;
         Ok(Descriptor {
-            columns: DescriptorColumnList {
-                span: list_span(&columns),
-                columns,
-            },
+            columns: columns.into(),
             span: start.to(parens),
         })
     }

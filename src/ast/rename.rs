@@ -1,7 +1,7 @@
 use super::node::node;
 use super::{Identifier, PathExpression};
 
-node!(
+node! {
     /// `RENAME object_kind from TO to`.
-    RenameStatement { !kind: Identifier, !from: PathExpression, !to: PathExpression }
-);
+    RenameStatement { kind: Identifier, from: PathExpression, to: PathExpression },
+}

@@ -70,7 +70,7 @@ fn a_variable_assigned_twice_by_one_set_is_positioned_on_the_second_name() {
             .statements
             .iter()
             .find_map(|statement| match &statement.kind {
-                ast::StatementKind::AssignmentFromStruct(a) => Some(&a.variables.names[..]),
+                ast::StatementKind::AssignmentFromStruct(a) => Some(&a.variables[..]),
                 _ => None,
             })
             .expect("a multi-target SET statement");
@@ -227,7 +227,7 @@ fn dynamic_sql_refuses_every_statement_the_script_executor_owns() {
         ("CREATE TABLE sq_scratch.t (a INT64)", None),
     ] {
         let script = parse_script(sql).expect("parses as a script");
-        let [statement] = script.statements.statements.as_slice() else {
+        let [statement] = &script.statements[..] else {
             panic!("`{sql}` is one statement");
         };
         assert_eq!(

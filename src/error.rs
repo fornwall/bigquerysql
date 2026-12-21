@@ -34,7 +34,7 @@ impl Span {
     }
 
     #[must_use]
-    pub(crate) fn to_end_of<T: crate::ast::visit::NodeSpan>(self, other: &Option<T>) -> Span {
+    pub(crate) fn to_end_of<T: crate::ast::visit::SyntaxNode>(self, other: &Option<T>) -> Span {
         other
             .as_ref()
             .map_or(self, |other| self.to(other.node_span()))

@@ -230,7 +230,7 @@ impl Analyzer<'_> {
             ast::QueryBody::GqlLinearOps(gql) => {
                 return self.resolve_graph_linear_exists_subquery(gql).map(columns);
             }
-            ast::QueryBody::Primary(ast::QueryPrimary::Table(table))
+            ast::QueryBody::Primary(ast::QueryPrimary::Table { table, .. })
             | ast::QueryBody::Table(table) => return Err(set_op::table_statement_error(table)),
             ast::QueryBody::Primary(ast::QueryPrimary::Parenthesized(inner)) => {
                 let inner = &inner.query;

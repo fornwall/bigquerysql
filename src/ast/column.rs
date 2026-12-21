@@ -1,40 +1,34 @@
-use super::dump::{Dump, Dumper, affixed_labels};
-use super::node::node;
+use super::node::{Kind as _, node};
 use super::{
     Collate, ColumnList, Expr, Identifier, OptionsList, PathExpression, TypeParameterList,
 };
-use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
 
-node!(
+node! {
     /// The parenthesized column definitions and table constraints of a table definition.
-    TableElementList { ..elements: TableElement }
-);
+    list TableElementList { TableElement },
+}
 
 impl TableElementList {
     pub(crate) fn has_constraints(&self) -> bool {
-        self.elements
-            .iter()
+        self.iter()
             .any(|e| matches!(e, TableElement::Constraint(_)))
     }
 }
 
-node!(
+node! {
     /// A column definition or a table constraint.
     enum TableElement {
         Column(Box<ColumnDefinition>),
         Constraint(Box<TableConstraint>),
-    }
-);
-
-node!(
+    },
     /// A table-level constraint.
     enum TableConstraint {
         PrimaryKey(PrimaryKey),
         ForeignKey(ForeignKey),
         Check(CheckConstraint),
-    }
-);
+    },
+}
 
 impl TableConstraint {
     /// The constraint's syntax node name, such as `"PrimaryKey"`, for messages.
@@ -47,110 +41,63 @@ impl TableConstraint {
     }
 }
 
-node!(
+node! {
     /// `name column_schema` in a table definition.
-    ColumnDefinition { !name: Identifier, !schema: ColumnSchema }
-);
-
-node!(
+    ColumnDefinition { name: Identifier, schema: ColumnSchema },
     /// A column's type with its parameters, collation, generated or default value,
     /// attributes and options.
-    ColumnSchema label: |n| n.kind.label(), {
-        !kind: {ColumnSchemaKind}, ?parameters: TypeParameterList, ?collate: Box<Collate>,
-        ?info: Box<ColumnInfo>, ?attributes: ColumnAttributeList, ?options: OptionsList,
-    }
-);
-
-/// The type shape of a [`ColumnSchema`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub enum ColumnSchemaKind {
-    /// A named type such as `INT64`.
-    Simple(PathExpression),
-    /// `ARRAY<element>`.
-    Array(Box<ColumnSchema>),
-    /// `STRUCT<field, ...>`.
-    Struct(Vec<StructColumnField>),
-    /// `RANGE<element>`.
-    Range(Box<ColumnSchema>),
-    /// `MAP<key, value>`.
-    Map {
-        key: Box<ColumnSchema>,
-        value: Box<ColumnSchema>,
+    ColumnSchema {
+        kind: ColumnSchemaKind, parameters: Option<TypeParameterList>,
+        collate: Option<Box<Collate>>, info: Option<Box<ColumnInfo>>,
+        attributes: Option<ColumnAttributeList>, options: Option<OptionsList>,
+    } as format!("{}ColumnSchema", kind.name()),
+    /// The type shape of a [`ColumnSchema`].
+    kind ColumnSchemaKind {
+        /// A named type such as `INT64`.
+        Simple(PathExpression),
+        /// `ARRAY<element>`.
+        Array(Box<ColumnSchema>),
+        /// `STRUCT<field, ...>`.
+        Struct(Vec<StructColumnField>),
+        /// `RANGE<element>`.
+        Range(Box<ColumnSchema>),
+        /// `MAP<key, value>`.
+        Map {
+            key: Box<ColumnSchema>,
+            value: Box<ColumnSchema>,
+        },
+        /// No written type, as for a generated column whose type its expression decides.
+        Inferred as "InferredType",
     },
-    /// No written type, as for a generated column whose type its expression decides.
-    Inferred,
-}
-
-affixed_labels!(
-    ColumnSchemaKind, fn label, "", "ColumnSchema",
-    [Simple, Array, Struct, Range, Map],
-    [Inferred => "InferredTypeColumnSchema"]
-);
-
-impl Dump for ColumnSchemaKind {
-    fn dump(&self, d: &mut Dumper) {
-        match self {
-            ColumnSchemaKind::Inferred => {}
-            ColumnSchemaKind::Simple(path) => path.dump(d),
-            ColumnSchemaKind::Array(element) | ColumnSchemaKind::Range(element) => element.dump(d),
-            ColumnSchemaKind::Struct(fields) => d.each(fields),
-            ColumnSchemaKind::Map { key, value } => {
-                key.dump(d);
-                value.dump(d);
-            }
-        }
-    }
-}
-
-node!(
     /// One `[name] column_schema` field of a `STRUCT<...>` column type.
-    StructColumnField { ?name: Identifier, !schema: ColumnSchema }
-);
-
-node!(
+    StructColumnField { name: Option<Identifier>, schema: ColumnSchema },
     /// A column's `GENERATED ... AS` or `DEFAULT` value.
     enum ColumnInfo {
         Generated(GeneratedColumnInfo),
         Default(Expr),
-    }
-);
-
-node!(
+    },
     /// `[GENERATED {ALWAYS | BY DEFAULT}] AS (expression) [STORED [VOLATILE]]`, or an identity
     /// column.
-    GeneratedColumnInfo label: |n| {
-        let stored_mode = match n.stored_mode {
-            StoredMode::NonStored => String::new(),
-            mode => format!(", stored_mode={}", mode.label()),
-        };
-        format!(
-            "GeneratedColumnInfo(generated_mode={}{stored_mode})",
-            n.generated_mode.label()
-        )
-    }, {
-        !value: GeneratedColumnValue, -generated_mode: GeneratedMode, -stored_mode: StoredMode,
-    }
-);
-
-node!(
+    GeneratedColumnInfo {
+        value: GeneratedColumnValue, +generated_mode: GeneratedMode, +stored_mode: StoredMode,
+    },
     /// What a generated column computes: an expression or an identity sequence.
     enum GeneratedColumnValue {
         Expr(Expr),
         Identity(Box<IdentityColumnInfo>),
-    }
-);
+    },
+}
 
 labelled_enum! {
     /// Whether a generated column always computes its value.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum GeneratedMode {
         /// `GENERATED ALWAYS`, or no `GENERATED` keyword.
-        Always => "ALWAYS",
+        Always => "generated_mode=ALWAYS",
         /// `GENERATED BY DEFAULT`
-        ByDefault => "BY_DEFAULT",
+        ByDefault => "generated_mode=BY_DEFAULT",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
 labelled_enum! {
@@ -158,118 +105,67 @@ labelled_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum StoredMode {
         /// Neither `STORED` nor `STORED VOLATILE`.
-        NonStored => "",
+        NonStored => None,
         /// `STORED`
-        Stored => "STORED",
+        Stored => Some("stored_mode=STORED"),
         /// `STORED VOLATILE`
-        StoredVolatile => "STORED_VOLATILE",
+        StoredVolatile => Some("stored_mode=STORED_VOLATILE"),
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> Option<&'static str>;
 }
 
-/// `IDENTITY [(START WITH ... INCREMENT BY ... MAXVALUE ... MINVALUE ...)]` of a generated
-/// column.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct IdentityColumnInfo {
-    pub start_with: Option<IdentityColumnBound>,
-    pub increment_by: Option<IdentityColumnBound>,
-    pub max_value: Option<IdentityColumnBound>,
-    pub min_value: Option<IdentityColumnBound>,
-    pub span: Span,
-}
-
-impl Dump for IdentityColumnInfo {
-    fn dump(&self, d: &mut Dumper) {
-        d.line("IdentityColumnInfo", self.span);
-        d.child(|d| {
-            for (label, bound) in [
-                ("IdentityColumnStartWith", &self.start_with),
-                ("IdentityColumnIncrementBy", &self.increment_by),
-                ("IdentityColumnMaxValue", &self.max_value),
-                ("IdentityColumnMinValue", &self.min_value),
-            ] {
-                if let Some(bound) = bound {
-                    d.wrap(label, bound.span, &bound.value);
-                }
-            }
-        });
-    }
-}
-
-node!(
-    /// One bound of an identity column, such as the value of `START WITH`.
-    IdentityColumnBound { !value: Expr }
-);
-
-node!(
-    /// The attributes after a column's type.
-    ColumnAttributeList { ..attributes: ColumnAttribute }
-);
-
-/// One column attribute.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub enum ColumnAttribute {
-    /// `NOT NULL`.
-    NotNull(Span),
-    /// `HIDDEN`.
-    Hidden(Span),
-    /// `PRIMARY KEY [NOT ENFORCED]`.
-    PrimaryKey { enforced: bool, span: Span },
-    /// `[CONSTRAINT name] REFERENCES table (column) ...`.
-    ForeignKey {
-        constraint_name: Option<Identifier>,
-        reference: ForeignKeyReference,
-        span: Span,
+node! {
+    /// `IDENTITY [(START WITH ... INCREMENT BY ... MAXVALUE ... MINVALUE ...)]` of a generated
+    /// column.
+    IdentityColumnInfo {
+        start_with: Option<IdentityColumnStartWith>,
+        increment_by: Option<IdentityColumnIncrementBy>,
+        max_value: Option<IdentityColumnMaxValue>, min_value: Option<IdentityColumnMinValue>,
     },
-}
-
-impl Dump for ColumnAttribute {
-    fn dump(&self, d: &mut Dumper) {
-        match self {
-            ColumnAttribute::NotNull(span) => d.line("NotNullColumnAttribute", *span),
-            ColumnAttribute::Hidden(span) => d.line("HiddenColumnAttribute", *span),
-            ColumnAttribute::PrimaryKey { enforced, span } => {
-                d.line(
-                    &format!(
-                        "PrimaryKeyColumnAttribute({})",
-                        enforcement_label(*enforced)
-                    ),
-                    *span,
-                );
-            }
-            ColumnAttribute::ForeignKey {
-                constraint_name,
-                reference,
-                span,
-            } => {
-                d.line("ForeignKeyColumnAttribute", *span);
-                d.child(|d| {
-                    d.opt(constraint_name.as_ref());
-                    reference.dump(d);
-                });
-            }
-        }
-    }
+    /// `START WITH value` of an identity column.
+    IdentityColumnStartWith { value: Expr },
+    /// `INCREMENT BY value` of an identity column.
+    IdentityColumnIncrementBy { value: Expr },
+    /// `MAXVALUE value` of an identity column.
+    IdentityColumnMaxValue { value: Expr },
+    /// `MINVALUE value` of an identity column.
+    IdentityColumnMinValue { value: Expr },
+    /// The attributes after a column's type.
+    list ColumnAttributeList { ColumnAttribute },
+    /// One column attribute.
+    enum ColumnAttribute {
+        /// `NOT NULL`.
+        NotNull {} as "NotNullColumnAttribute",
+        /// `HIDDEN`.
+        Hidden {} as "HiddenColumnAttribute",
+        /// `PRIMARY KEY [NOT ENFORCED]`.
+        PrimaryKey { -enforced: bool } as format!(
+            "PrimaryKeyColumnAttribute({})", enforcement_label(*enforced),
+        ),
+        /// `[CONSTRAINT name] REFERENCES table (column) ...`.
+        ForeignKey {
+            constraint_name: Option<Identifier>,
+            reference: ForeignKeyReference,
+        } as "ForeignKeyColumnAttribute",
+    },
 }
 
 fn enforcement_label(enforced: bool) -> &'static str {
     if enforced { "ENFORCED" } else { "NOT ENFORCED" }
 }
 
-node!(
+node! {
     /// `REFERENCES table (column, ...) [MATCH ...] [ON UPDATE ...] [ON DELETE ...]
     /// [NOT ENFORCED]`.
-    ForeignKeyReference label: |n| format!(
+    ForeignKeyReference {
+        path: PathExpression, columns: ColumnList, -match_mode: ForeignKeyMatch,
+        actions: ForeignKeyActions, -enforced: bool,
+    } as format!(
         "ForeignKeyReference(MATCH {} {})",
-        n.match_mode.label(),
-        enforcement_label(n.enforced),
-    ), {
-        !path: PathExpression, !columns: ColumnList, -match_mode: ForeignKeyMatch,
-        !actions: ForeignKeyActions, -enforced: bool,
-    }
-);
+        match_mode.label(),
+        enforcement_label(*enforced),
+    ),
+}
 
 labelled_enum! {
     /// The `MATCH` mode of a foreign key reference.
@@ -282,19 +178,18 @@ labelled_enum! {
         /// `MATCH NOT DISTINCT`
         NotDistinct => "NOT DISTINCT",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
-node!(
+node! {
     /// The `ON UPDATE` and `ON DELETE` actions of a foreign key reference.
-    #[derive(Copy)] ForeignKeyActions label: |n| format!(
+    #[derive(Copy)]
+    ForeignKeyActions { -update: ForeignKeyAction, -delete: ForeignKeyAction } as format!(
         "ForeignKeyActions(ON UPDATE {} ON DELETE {})",
-        n.update.label(),
-        n.delete.label(),
-    ), {
-        -update: ForeignKeyAction, -delete: ForeignKeyAction,
-    }
-);
+        update.label(),
+        delete.label(),
+    ),
+}
 
 labelled_enum! {
     /// A referential action.
@@ -309,39 +204,27 @@ labelled_enum! {
         /// `SET NULL`
         SetNull => "SET NULL",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
-node!(
+node! {
     /// `[CONSTRAINT name] PRIMARY KEY (column, ...) [NOT ENFORCED] [OPTIONS (...)]`.
-    PrimaryKey label: |n| format!("PrimaryKey({})", enforcement_label(n.enforced)), {
-        ?elements: PrimaryKeyElementList, ?options: OptionsList, ?constraint_name: Identifier,
-        -enforced: bool,
-    }
-);
-
-node!(
+    PrimaryKey {
+        elements: Option<PrimaryKeyElementList>, options: Option<OptionsList>,
+        constraint_name: Option<Identifier>, -enforced: bool,
+    } as format!("PrimaryKey({})", enforcement_label(*enforced)),
     /// The columns of a `PRIMARY KEY` constraint.
-    PrimaryKeyElementList { ..elements: PrimaryKeyElement }
-);
-
-node!(
+    list PrimaryKeyElementList { PrimaryKeyElement },
     /// One column of a `PRIMARY KEY` constraint.
-    PrimaryKeyElement as "PrimaryKeyElement(ASC)" { !name: Identifier }
-);
-
-node!(
+    PrimaryKeyElement { name: Identifier } as "PrimaryKeyElement(ASC)",
     /// `[CONSTRAINT name] FOREIGN KEY (column, ...) REFERENCES ...`.
     ForeignKey {
-        !columns: ColumnList, !reference: ForeignKeyReference, ?options: OptionsList,
-        ?constraint_name: Identifier,
-    }
-);
-
-node!(
+        columns: ColumnList, reference: ForeignKeyReference, options: Option<OptionsList>,
+        constraint_name: Option<Identifier>,
+    },
     /// `[CONSTRAINT name] CHECK (expression) [[NOT] ENFORCED] [OPTIONS (...)]`.
-    CheckConstraint
-    label: |n| format!("CheckConstraint({})", enforcement_label(n.is_enforced)), {
-        !expr: Expr, ?options: OptionsList, ?constraint_name: Identifier, -is_enforced: bool,
-    }
-);
+    CheckConstraint {
+        expr: Expr, options: Option<OptionsList>, constraint_name: Option<Identifier>,
+        -is_enforced: bool,
+    } as format!("CheckConstraint({})", enforcement_label(*is_enforced)),
+}

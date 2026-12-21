@@ -1,25 +1,22 @@
-use super::dump::{Dump, Dumper, dump_delegating};
 use super::node::node;
 use super::{
     Alias, Collate, Expr, FromClause, GqlGraphPatternQuery, GqlLinearOpsQuery, GqlQuery, Hint,
-    Identifier, IdentifierOrUnpack, OptionsList, PipeOperator, Select, TableClause,
+    Identifier, IdentifierOrUnpackList, OptionsList, PipeOperator, Select, TableClause,
 };
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
 
-node!(
+node! {
     /// A query used as a statement.
-    QueryStatement { !query: Query }
-);
-
-node!(
+    QueryStatement { query: Query },
     /// A query, `[WITH ...] body [ORDER BY ...] [LIMIT ...] [|> operator ...]`;
     /// `is_pivot_input` marks a parenthesized subquery in `FROM` that a `PIVOT` follows.
-    Query label: |n| if n.is_pivot_input { "Query (pivot input)" } else { "Query" }, {
-        ?with_clause: Box<WithClause>, !body: QueryBody, ?order_by: Box<OrderBy>,
-        ?limit_offset: Box<LimitOffset>, ..pipe_operators: PipeOperator, -is_pivot_input: bool,
-    }
-);
+    Query {
+        with_clause: Option<Box<WithClause>>, body: QueryBody, order_by: Option<Box<OrderBy>>,
+        limit_offset: Option<Box<LimitOffset>>, pipe_operators: Vec<PipeOperator>,
+        -is_pivot_input: bool,
+    } as if *is_pivot_input { "Query (pivot input)" } else { "Query" },
+}
 
 impl Query {
     pub(crate) fn bare(body: QueryBody, span: Span) -> Self {
@@ -35,13 +32,11 @@ impl Query {
     }
 }
 
-/// `WITH [RECURSIVE] entry, ...`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct WithClause {
-    pub recursive: bool,
-    pub entries: Vec<WithClauseEntry>,
-    pub span: Span,
+node! {
+    /// `WITH [RECURSIVE] entry, ...`.
+    WithClause {
+        -recursive: bool, entries: Vec<WithClauseEntry>,
+    } as if *recursive { "WithClause (recursive)" } else { "WithClause" },
 }
 
 impl WithClause {
@@ -53,186 +48,88 @@ impl WithClause {
     }
 }
 
-impl Dump for WithClause {
-    fn dump(&self, d: &mut Dumper) {
-        let label = if self.recursive {
-            "WithClause (recursive)"
-        } else {
-            "WithClause"
-        };
-        d.line(label, self.span);
-        d.child(|d| {
-            for entry in &self.entries {
-                d.wrap("WithClauseEntry", entry.span(), entry);
-            }
-        });
-    }
-}
-
-/// One entry of a [`WithClause`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum WithClauseEntry {
-    /// `name AS (query)`.
-    Query(AliasedQuery),
-    /// `name AS GROUP ROWS`.
-    GroupRows(AliasedGroupRows),
-}
-
-impl WithClauseEntry {
-    /// The entry's byte range in the original SQL.
-    pub fn span(&self) -> Span {
-        match self {
-            WithClauseEntry::Query(query) => query.span,
-            WithClauseEntry::GroupRows(group_rows) => group_rows.span,
-        }
-    }
-}
-
-dump_delegating!(WithClauseEntry { Query, GroupRows });
-
 node! {
+    /// One entry of a [`WithClause`].
+    enum WithClauseEntry {
+        /// `name AS (query)`.
+        Query(AliasedQuery),
+        /// `name AS GROUP ROWS`.
+        GroupRows(AliasedGroupRows),
+    } as "WithClauseEntry",
     /// `name AS (query)` in a `WITH` clause, with an optional recursion depth modifier.
     AliasedQuery {
-        !name: Identifier, !query: Box<Query>, ?modifiers: Box<AliasedQueryModifiers>,
+        name: Identifier, query: Box<Query>, modifiers: Option<Box<AliasedQueryModifiers>>,
     },
     /// `name AS GROUP ROWS` in a `WITH` clause.
-    AliasedGroupRows { !name: Identifier },
+    AliasedGroupRows { name: Identifier },
     /// The modifiers after a recursive `WITH` entry.
-    AliasedQueryModifiers { !recursion_depth: RecursionDepthModifier },
+    AliasedQueryModifiers { recursion_depth: RecursionDepthModifier },
     /// `WITH DEPTH [AS alias] [BETWEEN lower AND upper | MAX upper]` of a recursive query.
     RecursionDepthModifier {
-        ?alias: Alias, !lower_bound: IntOrUnbounded, !upper_bound: IntOrUnbounded,
+        alias: Option<Alias>, lower_bound: IntOrUnbounded, upper_bound: IntOrUnbounded,
     },
     /// A recursion depth bound; `value` is `None` when the bound is unbounded or unwritten.
-    IntOrUnbounded { ?value: Expr },
-}
-
-node!(
+    IntOrUnbounded { value: Option<Expr> },
     /// The body of a [`Query`].
     enum QueryBody {
         Primary(QueryPrimary),
-        Table(TableClause),
-        SetOperation(SetOperation),
+        Table(Box<TableClause>),
+        SetOperation(Box<SetOperation>),
         From(FromQuery),
         Gql(Box<GqlQuery>),
         GqlGraphPattern(Box<GqlGraphPatternQuery>),
         GqlLinearOps(Box<GqlLinearOpsQuery>),
-    }
-);
-
-node!(
+    },
     /// A query that starts with `FROM`, usually followed by pipe operators.
-    FromQuery { !from_clause: FromClause }
-);
-
-/// An operand of a set operation, or a whole query body.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum QueryPrimary {
-    /// A `SELECT` block.
-    Select(Box<Select>),
-    /// `TABLE name`.
-    Table(TableClause),
-    /// `(query)`.
-    Parenthesized(ParenthesizedQuery),
-    /// `(query) AS alias`.
-    Aliased(Box<AliasedQueryExpression>),
-}
-
-dump_delegating!(QueryPrimary { Select, Parenthesized, Aliased } else |d| {
-    QueryPrimary::Table(t) => d.wrap("Query", t.span, t),
-});
-
-/// `(query)` as a query operand.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct ParenthesizedQuery {
-    pub query: Box<Query>,
-    pub span: Span,
-}
-
-impl Dump for ParenthesizedQuery {
-    fn dump(&self, d: &mut Dumper) {
-        self.query.dump(d);
-    }
-}
-
-node!(
+    FromQuery { from_clause: FromClause },
+    /// An operand of a set operation, or a whole query body.
+    enum QueryPrimary {
+        /// A `SELECT` block.
+        Select(Box<Select>),
+        /// `TABLE name`.
+        Table { table: Box<TableClause> } as "Query",
+        /// `(query)`.
+        Parenthesized(ParenthesizedQuery),
+        /// `(query) AS alias`.
+        Aliased(Box<AliasedQueryExpression>),
+    },
+    /// `(query)` as a query operand.
+    ParenthesizedQuery { query: Box<Query> } as "",
     /// `(query) AS alias` as a query operand.
-    AliasedQueryExpression { !query: Box<Query>, !alias: Alias }
-);
-
-/// Two or more queries combined with `UNION`, `INTERSECT` or `EXCEPT`; `metadata` holds the
-/// operator between each pair of adjacent `inputs`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct SetOperation {
-    pub metadata: Vec<SetOperationMetadata>,
-    pub inputs: Vec<QueryPrimary>,
-    pub span: Span,
-}
-
-impl Dump for SetOperation {
-    fn dump(&self, d: &mut Dumper) {
-        let label = self.metadata.first().map(|first| {
-            format!(
-                "SetOperation({} {})",
-                first.op.label(),
-                first.all_or_distinct.label()
-            )
-        });
-        d.line(label.as_deref().unwrap_or("SetOperation"), self.span);
-        d.child(|d| {
-            dump_set_operation_metadata_list(d, &self.metadata, self.span);
-            d.each(&self.inputs);
-        });
-    }
-}
-
-pub(super) fn dump_set_operation_metadata_list(
-    d: &mut Dumper,
-    metadata: &[SetOperationMetadata],
-    fallback_span: Span,
-) {
-    let span = metadata
-        .first()
-        .zip(metadata.last())
-        .map_or(fallback_span, |(first, last)| first.span.to(last.span));
-    d.list_node("SetOperationMetadataList", span, metadata);
-}
-
-/// One set operator, such as `UNION ALL` or `FULL UNION ALL BY NAME`, with its modifiers.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct SetOperationMetadata {
-    pub op: SetOpType,
-    pub op_span: Span,
-    pub all_or_distinct: AllOrDistinct,
-    pub quantifier_span: Span,
-    pub hint: Option<Hint>,
-    pub column_match: Option<ColumnMatch>,
-    pub column_propagation: Option<ColumnPropagation>,
-    pub column_list: Option<ColumnMatchList>,
-    pub span: Span,
-}
-
-impl Dump for SetOperationMetadata {
-    fn dump(&self, d: &mut Dumper) {
-        d.line("SetOperationMetadata", self.span);
-        d.child(|d| {
-            d.line("SetOperationType", self.op_span);
-            d.line("SetOperationAllOrDistinct", self.quantifier_span);
-            d.opt(self.hint.as_ref());
-            d.opt(self.column_match.as_ref());
-            d.opt(self.column_propagation.as_ref());
-            d.opt(self.column_list.as_ref());
-        });
-    }
-}
-
-node!(
+    AliasedQueryExpression { query: Box<Query>, alias: Alias },
+    /// Two or more queries combined with `UNION`, `INTERSECT` or `EXCEPT`; `metadata` holds the
+    /// operator between each pair of adjacent `inputs`.
+    SetOperation {
+        metadata: SetOperationMetadataList, inputs: Vec<QueryPrimary>,
+    } as match metadata.first() {
+        Some(first) => format!(
+            "SetOperation({} {})",
+            first.op.kind.label(),
+            first.all_or_distinct.kind.label(),
+        ),
+        None => "SetOperation".to_string(),
+    },
+    /// One set operator, such as `UNION ALL` or `FULL UNION ALL BY NAME`, with its modifiers.
+    SetOperationMetadata {
+        op: SetOperationType, all_or_distinct: SetOperationAllOrDistinct, hint: Option<Hint>,
+        column_match: Option<ColumnMatch>, column_propagation: Option<ColumnPropagation>,
+        column_list: Option<IdentifierOrUnpackList>,
+    },
+    /// The operators of a set operation.
+    list SetOperationMetadataList { SetOperationMetadata },
+    /// The set operator keyword.
+    SetOperationType { -kind: SetOpType },
+    /// `ALL` or `DISTINCT` after a set operator.
+    SetOperationAllOrDistinct { -kind: AllOrDistinct },
     /// How a set operation matches columns between its inputs.
-    ColumnMatch as "SetOperationColumnMatchMode" { -mode: ColumnMatchMode }
-);
+    ColumnMatch { -mode: ColumnMatchMode } as "SetOperationColumnMatchMode",
+}
+
+impl SetOperationMetadata {
+    pub(crate) fn operator(&self) -> (SetOpType, AllOrDistinct) {
+        (self.op.kind, self.all_or_distinct.kind)
+    }
+}
 
 /// The column matching of a [`ColumnMatch`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -247,10 +144,10 @@ pub enum ColumnMatchMode {
     ByNameOn,
 }
 
-node!(
+node! {
     /// Which columns a name-matching set operation keeps.
-    ColumnPropagation as "SetOperationColumnPropagationMode" { -mode: ColumnPropagationMode }
-);
+    ColumnPropagation { -mode: ColumnPropagationMode } as "SetOperationColumnPropagationMode",
+}
 
 /// The column propagation of a [`ColumnPropagation`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -265,11 +162,6 @@ pub enum ColumnPropagationMode {
     Strict,
 }
 
-node!(
-    /// The columns of `CORRESPONDING BY (...)` or `BY NAME ON (...)`.
-    ColumnMatchList as "ExpressionList" { ..columns: IdentifierOrUnpack }
-);
-
 labelled_enum! {
     /// A set operator.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -281,7 +173,7 @@ labelled_enum! {
         /// `EXCEPT`
         Except => "EXCEPT",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
 labelled_enum! {
@@ -293,28 +185,25 @@ labelled_enum! {
         /// `DISTINCT`
         Distinct => "DISTINCT",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
 node! {
     /// `LIMIT count [OFFSET skip]`.
-    LimitOffset { !limit: Limit, ?offset: Expr },
+    LimitOffset { limit: Limit, offset: Option<Expr> },
     /// The count of a `LIMIT`, or `ALL`.
-    Limit { ?expr: Expr, ?all: LimitAll },
+    Limit { expr: Option<Expr>, all: Option<LimitAll> },
     /// `LIMIT ALL`.
-    #[derive(Copy)] LimitAll { },
+    #[derive(Copy)]
+    LimitAll {},
     /// `ORDER BY item, ...`.
-    OrderBy { ?hint: Hint, ..items: OrderingExpression },
-}
-
-node!(
+    OrderBy { hint: Option<Hint>, items: Vec<OrderingExpression> },
     /// One `ORDER BY` item, `expression [COLLATE ...] [ASC | DESC] [NULLS {FIRST | LAST}]`.
-    OrderingExpression
-    label: |n| format!("OrderingExpression({})", n.direction.label()), {
-        !expr: Expr, ?collate: Collate, -direction: OrderingDirection, ?null_order: NullOrder,
-        ?options: OptionsList,
-    }
-);
+    OrderingExpression {
+        expr: Expr, collate: Option<Collate>, +direction: OrderingDirection,
+        null_order: Option<NullOrder>, options: Option<OptionsList>,
+    },
+}
 
 labelled_enum! {
     /// The sort direction of an ordering item.
@@ -330,13 +219,11 @@ labelled_enum! {
     pub(super) fn label(self) -> &'static str;
 }
 
-node!(
+node! {
     /// `NULLS FIRST` or `NULLS LAST`.
-    NullOrder label: |n| if n.nulls_first {
+    NullOrder { -nulls_first: bool } as if *nulls_first {
         "NullOrder(NULLS FIRST)"
     } else {
         "NullOrder(NULLS LAST)"
-    }, {
-        -nulls_first: bool,
-    }
-);
+    },
+}

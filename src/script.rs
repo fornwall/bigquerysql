@@ -53,7 +53,7 @@ pub fn request_shape(sql: &str) -> RequestShape {
     if validate(&script, sql).is_err() {
         return RequestShape::Statement(None);
     }
-    let statements: Vec<&ast::Statement> = script.statements.statements.iter().collect();
+    let statements: Vec<&ast::Statement> = script.statements.iter().collect();
     match statements.as_slice() {
         [statement] if !is_a_script_step(statement) => {
             RequestShape::Statement(statement.kind.statement_type())
@@ -70,7 +70,7 @@ pub fn request_shape(sql: &str) -> RequestShape {
 pub fn defines_procedure(sql: &str) -> bool {
     crate::parse_script(sql).is_ok_and(|script| {
         matches!(
-            script.statements.statements.as_slice(),
+            &script.statements[..],
             [statement] if matches!(statement.kind, S::CreateProcedure(_))
         )
     })
@@ -380,7 +380,7 @@ fn check_declarations<'a>(
                 "Variable declarations are allowed only at the start of a block or script",
             ));
         }
-        for name in &declaration.names.names {
+        for name in &declaration.names {
             declared.declare(name, declared.scope_depth == 1)?;
         }
     }
@@ -443,7 +443,7 @@ fn nested_lists(statement: &ast::Statement) -> impl Iterator<Item = &ast::Statem
             let elseifs = branches.elseif_clauses.as_ref();
             (
                 Some(&branches.then_list),
-                elseifs.map_or(&[][..], |list| &list.clauses[..]),
+                elseifs.map_or(&[][..], |list| &list[..]),
                 &[][..],
                 branches.else_list.as_ref(),
             )
@@ -451,7 +451,7 @@ fn nested_lists(statement: &ast::Statement) -> impl Iterator<Item = &ast::Statem
         S::Case(branches) => (
             None,
             &[][..],
-            &branches.when_then.clauses[..],
+            &branches.when_then[..],
             branches.else_list.as_ref(),
         ),
         S::While(loop_) => (Some(&loop_.statements), &[][..], &[][..], None),
@@ -548,7 +548,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
             S::Break(jump) => {
                 check_jump(
                     statement.span,
-                    jump.keyword.text(),
+                    jump.keyword.keyword(),
                     jump.label.as_ref(),
                     false,
                     labels,
@@ -558,7 +558,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
             S::Continue(jump) => {
                 check_jump(
                     statement.span,
-                    jump.keyword.text(),
+                    jump.keyword.keyword(),
                     jump.label.as_ref(),
                     true,
                     labels,

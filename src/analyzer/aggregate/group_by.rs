@@ -117,7 +117,7 @@ impl Analyzer<'_> {
                     not_with_and_order_by("GROUPING SETS", item.span)?;
                     only_grouping_item("GROUPING SETS", list.span)?;
                     let before = self.aggregation().group_by_list.len();
-                    for set in &list.sets {
+                    for set in list {
                         let resolved = match &set.kind {
                             ast::GroupingSetKind::Empty => r::GroupingSet::Set(Vec::new()),
                             ast::GroupingSetKind::Expr(expr) => r::GroupingSet::Set(

@@ -387,7 +387,7 @@ fn finish_resolving_descriptors(
         };
         let mut columns = Vec::with_capacity(descriptor.descriptor_column_name_list.len());
         for (index, name) in descriptor.descriptor_column_name_list.iter().enumerate() {
-            let span = source.columns.columns[index].span;
+            let span = source.columns[index].span;
             match argument_scope.lookup_unqualified(name) {
                 Lookup::ExplicitColumn(column)
                 | Lookup::ImplicitColumn(column)

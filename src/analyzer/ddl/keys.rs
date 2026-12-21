@@ -65,7 +65,7 @@ impl Analyzer<'_> {
         let mut column_offset_list = Vec::new();
         let mut column_name_list: Vec<String> = Vec::new();
         let mut column_names = NameSet::default();
-        for element in pk.elements.iter().flat_map(|list| list.elements.iter()) {
+        for element in pk.elements.iter().flat_map(|list| list.iter()) {
             if !column_names.insert(&element.name.name) {
                 return Err(Error::duplicate_name(
                     Some(element.span),
@@ -131,7 +131,7 @@ impl Analyzer<'_> {
                         else {
                             continue;
                         };
-                        if reference.columns.names.len() != 1 {
+                        if reference.columns.len() != 1 {
                             return Err(Error::invalid_clause(
                                 Some(reference.columns.span),
                                 "Foreign key definition must include exactly one column name",
@@ -169,7 +169,7 @@ impl Analyzer<'_> {
     ) -> Result<r::ForeignKey> {
         let mut key = self.resolve_foreign_key_reference(
             fk.constraint_name.as_ref(),
-            &fk.columns.names,
+            &fk.columns,
             &fk.reference,
             index,
         )?;
@@ -185,7 +185,7 @@ impl Analyzer<'_> {
         reference: &ast::ForeignKeyReference,
         index: &ColumnIndex,
     ) -> Result<r::ForeignKey> {
-        let referenced = &reference.columns.names;
+        let referenced = &reference.columns;
         if referencing.len() != referenced.len() {
             return Err(Error::invalid_clause(
                 Some(reference.columns.span),

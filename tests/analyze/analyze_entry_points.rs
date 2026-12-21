@@ -73,7 +73,7 @@ fn analyze_parsed_refuses_an_empty_path_expression() {
     let ast::SelectColumn::Expr {
         expr: ast::Expr::Path(path),
         ..
-    } = &mut select.select_list[0]
+    } = &mut select.select_list.items[0]
     else {
         unreachable!()
     };

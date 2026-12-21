@@ -1,8 +1,8 @@
 use super::Parser;
-use super::list::list_span;
 use super::lookahead::ParenLookback;
+use crate::ast::visit::list_span;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 
@@ -50,16 +50,20 @@ impl Parser<'_> {
             self.reject_plain_table_behind_parens(lookback)?;
             inputs.push(self.parse_query_primary()?);
         }
-        Ok(QueryBody::SetOperation(SetOperation {
-            metadata,
+        Ok(QueryBody::SetOperation(Box::new(SetOperation {
+            metadata: metadata.into(),
             span: list_span(&inputs),
             inputs,
-        }))
+        })))
     }
 
     fn parse_query_primary(&mut self) -> Result<QueryPrimary> {
         if self.at(kw::TABLE) {
-            return Ok(QueryPrimary::Table(self.parse_table_clause()?));
+            let table = self.parse_table_clause()?;
+            return Ok(QueryPrimary::Table {
+                span: table.span,
+                table,
+            });
         }
         if self.at(TokenKind::LParen) {
             let open = self.span();
@@ -82,9 +86,9 @@ impl Parser<'_> {
     pub(super) fn parse_set_operation_metadata(&mut self) -> Result<SetOperationMetadata> {
         let start = self.span();
         let outer_mode = self.parse_set_operation_outer_mode();
-        let (op, op_span) = self.parse_set_operator()?;
+        let op = self.parse_set_operator()?;
         let hint = self.parse_optional_hint()?;
-        let (all_or_distinct, quantifier_span) = self.parse_all_or_distinct()?;
+        let all_or_distinct = self.parse_all_or_distinct()?;
         let strict = self.eat_span(kw::STRICT);
         let column_match = self.parse_set_operation_column_match();
         let match_mode = column_match.as_ref().map(|column_match| column_match.mode);
@@ -116,9 +120,7 @@ impl Parser<'_> {
         }
         Ok(SetOperationMetadata {
             op,
-            op_span,
             all_or_distinct,
-            quantifier_span,
             hint,
             column_match,
             column_propagation,
@@ -127,19 +129,25 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn parse_set_operator(&mut self) -> Result<(SetOpType, Span)> {
+    pub(super) fn parse_set_operator(&mut self) -> Result<SetOperationType> {
         match self.set_operator_at(0) {
-            Some(op) => Ok((op, self.bump())),
+            Some(kind) => Ok(SetOperationType {
+                kind,
+                span: self.bump(),
+            }),
             None => Err(self.expected([kw::EXCEPT, kw::INTERSECT, kw::UNION])),
         }
     }
 
-    pub(super) fn parse_all_or_distinct(&mut self) -> Result<(AllOrDistinct, Span)> {
-        let quantifier = self.expect_choice(&[
+    pub(super) fn parse_all_or_distinct(&mut self) -> Result<SetOperationAllOrDistinct> {
+        let kind = self.expect_choice(&[
             (kw::ALL, AllOrDistinct::All),
             (kw::DISTINCT, AllOrDistinct::Distinct),
         ])?;
-        Ok((quantifier, self.prev_span()))
+        Ok(SetOperationAllOrDistinct {
+            kind,
+            span: self.prev_span(),
+        })
     }
 
     pub(super) fn parse_set_operation_outer_mode(&mut self) -> Option<ColumnPropagation> {
@@ -186,11 +194,11 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_set_operation_column_list(&mut self) -> Result<ColumnMatchList> {
-        let (columns, span) =
+    fn parse_set_operation_column_list(&mut self) -> Result<IdentifierOrUnpackList> {
+        let (items, span) =
             self.parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))?;
         self.override_lookback_behind_cursor();
-        Ok(ColumnMatchList { columns, span })
+        Ok(IdentifierOrUnpackList { items, span })
     }
 
     pub(super) fn set_operation_starts_at(&self, offset: usize) -> bool {

@@ -1,7 +1,7 @@
 use super::Statement;
 use super::node::node;
 
-node!(
+node! {
     /// `EXPLAIN statement`.
-    ExplainStatement { !statement: Box<Statement> }
-);
+    ExplainStatement { statement: Box<Statement> },
+}

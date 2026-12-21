@@ -1,7 +1,6 @@
 use super::Parser;
 use super::expr::ExprContext;
 use super::expr::binding_power;
-use super::list::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -154,11 +153,9 @@ impl Parser<'_> {
         })?;
         self.expect(TokenKind::RParen)?;
         Ok(PivotClause {
-            exprs_span: list_span(&exprs),
-            exprs,
+            exprs: exprs.into(),
             for_expr,
-            values_span: list_span(&values),
-            values,
+            values: values.into(),
             alias: self.parse_optional_alias()?,
             span: start.to(self.prev_span()),
         })
@@ -187,8 +184,10 @@ impl Parser<'_> {
             null_filter: null_filter.unwrap_or(UnpivotNullFilter::Unspecified),
             value_columns,
             for_expr,
-            in_items,
-            in_items_span,
+            in_items: UnpivotInItemList {
+                items: in_items,
+                span: in_items_span,
+            },
             alias: self.parse_optional_alias()?,
             span: start.to(self.prev_span()),
         })
@@ -196,16 +195,12 @@ impl Parser<'_> {
 
     /// Parses one column, or several in parentheses, which the span leaves out.
     fn parse_unpivot_column_list(&mut self) -> Result<UnpivotColumnList> {
-        let columns = if self.at(TokenKind::LParen) {
-            self.parenthesized(|p| p.comma_separated(Self::parse_unpivot_column))?
-                .0
-        } else {
-            vec![Expr::Path(self.parse_path_expression()?)]
-        };
-        Ok(UnpivotColumnList {
-            span: list_span(&columns),
-            columns,
-        })
+        if self.at(TokenKind::LParen) {
+            let (columns, _) =
+                self.parenthesized(|p| p.comma_separated(Self::parse_unpivot_column))?;
+            return Ok(columns.into());
+        }
+        Ok(vec![Expr::Path(self.parse_path_expression()?)].into())
     }
 
     fn parse_unpivot_column(&mut self) -> Result<Expr> {
@@ -222,10 +217,7 @@ impl Parser<'_> {
             let unpack = self.parse_unpack_expression()?;
             let span = unpack.span_with_parentheses();
             return Ok(UnpivotInItem {
-                columns: UnpivotColumnList {
-                    columns: vec![unpack],
-                    span,
-                },
+                columns: vec![unpack].into(),
                 label: None,
                 span,
             });

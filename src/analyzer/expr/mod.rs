@@ -154,7 +154,7 @@ impl Analyzer<'_> {
                 right,
                 shift_loc,
                 span: _,
-            } => self.resolve_shift_expr(*op, left, right, *shift_loc, scope),
+            } => self.resolve_shift_expr(*op, left, right, shift_loc.span, scope),
             ast::Expr::Concat { operands, span } => {
                 self.resolve_concat_expr(operands, *span, scope)
             }
@@ -165,7 +165,7 @@ impl Analyzer<'_> {
                 negated,
                 between_loc,
                 ..
-            } => self.resolve_between_expr(operand, low, high, *negated, *between_loc, scope),
+            } => self.resolve_between_expr(operand, low, high, *negated, between_loc.span, scope),
             ast::Expr::In {
                 operand,
                 rhs,
@@ -173,7 +173,7 @@ impl Analyzer<'_> {
                 in_loc,
                 hint,
                 ..
-            } => self.resolve_in_expr(operand, rhs, *negated, *in_loc, scope, hint.as_deref()),
+            } => self.resolve_in_expr(operand, rhs, *negated, in_loc.span, scope, hint.as_deref()),
             ast::Expr::Case {
                 operand,
                 when_thens,
@@ -206,14 +206,14 @@ impl Analyzer<'_> {
                     hint.is_none() || matches!(rhs, ast::PredicateRhs::Subquery(_)),
                     "only a quantified subquery carries a hint",
                 );
-                self.resolve_quantified(left, *op, *op_loc, *quantifier, rhs, scope)
+                self.resolve_quantified(left, *op, op_loc.span, quantifier.op, rhs, scope)
             }
             ast::Expr::ArrayElement {
                 array,
                 position,
                 bracket_loc,
                 span,
-            } => self.resolve_array_element_expr(array, position, *bracket_loc, *span, scope),
+            } => self.resolve_array_element_expr(array, position, bracket_loc.span, *span, scope),
             ast::Expr::DotIdentifier { expr, name, .. } => {
                 self.resolve_field_access_expr(expr, name, scope)
             }

@@ -51,7 +51,10 @@ impl Parser<'_> {
         })?;
         Ok(ConnectionClause {
             span: start.to(span),
-            value: ConnectionClauseValue::Properties(ConnectionKeyValuePairList { pairs, span }),
+            value: ConnectionClauseValue::Properties(ConnectionKeyValuePairList {
+                items: pairs,
+                span,
+            }),
         })
     }
 }

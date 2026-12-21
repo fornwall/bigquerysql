@@ -1,5 +1,4 @@
 use super::Parser;
-use super::list::list_span;
 use super::select::aliased_select_column;
 use crate::ast::*;
 use crate::error::{Result, Span};
@@ -34,12 +33,10 @@ impl Parser<'_> {
             options,
             partition_by,
             order_by,
-            measures_span: list_span(&measures),
-            measures,
+            measures: measures.into(),
             after_match_skip,
             pattern,
-            definitions_span: list_span(&definitions),
-            definitions,
+            definitions: definitions.into(),
             alias: self.parse_optional_alias()?,
             span: start.to(self.prev_span()),
         })
@@ -132,12 +129,16 @@ impl Parser<'_> {
     fn parse_row_pattern_factor(&mut self) -> Result<RowPattern> {
         let start = self.span();
         if self.eat(TokenKind::Caret) {
-            let kind = RowPatternKind::Anchor(RowPatternAnchor::Start);
+            let kind = RowPatternKind::Anchor {
+                anchor: RowPatternAnchor::Start,
+            };
             return Ok(row_pattern(kind, start));
         }
         if self.eat(TokenKind::Dollar) {
             return Ok(row_pattern(
-                RowPatternKind::Anchor(RowPatternAnchor::End),
+                RowPatternKind::Anchor {
+                    anchor: RowPatternAnchor::End,
+                },
                 start,
             ));
         }
@@ -170,11 +171,15 @@ impl Parser<'_> {
     fn parse_row_pattern_quantifier(&mut self) -> Result<Option<Quantifier>> {
         let start = self.span();
         let kind = match self.kind() {
-            TokenKind::PositionalParameter => {
-                QuantifierKind::Symbol(QuantifierSymbol::QuestionMark)
-            }
-            TokenKind::Plus => QuantifierKind::Symbol(QuantifierSymbol::Plus),
-            TokenKind::Star => QuantifierKind::Symbol(QuantifierSymbol::Star),
+            TokenKind::PositionalParameter => QuantifierKind::Symbol {
+                symbol: QuantifierSymbol::QuestionMark,
+            },
+            TokenKind::Plus => QuantifierKind::Symbol {
+                symbol: QuantifierSymbol::Plus,
+            },
+            TokenKind::Star => QuantifierKind::Symbol {
+                symbol: QuantifierSymbol::Star,
+            },
             TokenKind::LBrace => return self.parse_braced_quantifier().map(Some),
             _ => return Ok(None),
         };

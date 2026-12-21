@@ -16,6 +16,7 @@ statement SELECT (x)«.f»
 statement SELECT (x)«.(f)»
 statement SELECT x«{}»
 statement SELECT (x)«.f()»
+statement SELECT (x)«.f() OVER ()»
 statement SELECT x« IS LABELED a»
 statement SELECT x« IS UNKNOWN»
 statement SELECT 1 FROM t«, t»

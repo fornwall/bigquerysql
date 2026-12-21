@@ -1,7 +1,7 @@
 use super::Parser;
 use super::create::CreateHead;
-use super::list::list_span;
 use super::query::OrderingItemKind;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -79,13 +79,12 @@ impl Parser<'_> {
                 with_offset,
             });
         }
-        let span = list_span(&items);
-        Ok(Some(IndexUnnestExpressionList { items, span }))
+        Ok(Some(items.into()))
     }
 
     fn parse_index_order_by_and_options(&mut self) -> Result<IndexItemList> {
         let lparen = self.expect(TokenKind::LParen)?;
-        let items = if self.eat(kw::ALL) {
+        if self.eat(kw::ALL) {
             self.expect(kw::COLUMNS)?;
             if !self.at(kw::WITH) && !self.at(TokenKind::RParen) {
                 return Err(self.expected_one_of(&[")", "WITH"]));
@@ -96,35 +95,34 @@ impl Parser<'_> {
                 let items = p.comma_separated(Self::parse_index_item)?;
                 let span = lparen.to(list_span(&items));
                 p.expect_list_close(TokenKind::RParen)?;
-                Ok(Box::new(IndexItemList {
-                    items: IndexItems::Ordering(items),
-                    span,
-                }))
+                Ok(Box::new(IndexItemList { items, span }))
             })?;
-            self.expect(TokenKind::RParen)?;
-            IndexItems::AllColumns(column_options)
-        } else if self.eat_pair(kw::AUTO, kw::COLUMNS).is_some() {
-            self.expect(TokenKind::RParen)?;
-            IndexItems::AutoColumns
-        } else {
-            let items = self.comma_separated(Self::parse_index_item)?;
-            self.expect_list_close(TokenKind::RParen)?;
-            IndexItems::Ordering(items)
-        };
-        Ok(IndexItemList {
-            items,
-            span: lparen.to(self.prev_span()),
-        })
+            let span = lparen.to(self.expect(TokenKind::RParen)?);
+            let columns = IndexAllColumns {
+                column_options,
+                span,
+            };
+            return Ok(vec![IndexItem::AllColumns { columns, span }].into());
+        }
+        if self.eat_pair(kw::AUTO, kw::COLUMNS).is_some() {
+            let span = lparen.to(self.expect(TokenKind::RParen)?);
+            let columns = IndexAutoColumns { span };
+            return Ok(vec![IndexItem::AutoColumns { columns, span }].into());
+        }
+        let items = self.comma_separated(Self::parse_index_item)?;
+        let span = lparen.to(self.expect_list_close(TokenKind::RParen)?);
+        Ok(IndexItemList { items, span })
     }
 
-    fn parse_index_item(&mut self) -> Result<OrderingExpression> {
+    fn parse_index_item(&mut self) -> Result<IndexItem> {
         self.parse_ordering_expression(OrderingItemKind::WithOptions)
+            .map(|item| IndexItem::Ordering(Box::new(item)))
     }
 
     fn parse_index_storing_list(&mut self) -> Result<Option<IndexStoringExpressionList>> {
         self.parse_after(kw::STORING, |p| {
             let (exprs, span) = p.comma_list_in_parens(|p| p.parse_expr(0))?;
-            Ok(IndexStoringExpressionList { exprs, span })
+            Ok(IndexStoringExpressionList { items: exprs, span })
         })
     }
 }

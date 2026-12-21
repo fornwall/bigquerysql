@@ -404,7 +404,6 @@ impl Analyzer<'_> {
                     descriptor_column_list: Vec::new(),
                     descriptor_column_name_list: descriptor
                         .columns
-                        .columns
                         .iter()
                         .map(|column| column.name.name.clone())
                         .collect(),

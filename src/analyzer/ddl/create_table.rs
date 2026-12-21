@@ -226,7 +226,7 @@ impl Analyzer<'_> {
             .transpose()?
             .unwrap_or_default();
 
-        let elements = ast.elements.map_or(&[][..], |list| &list.elements);
+        let elements = ast.elements.map_or(&[][..], |list| list);
         let columns = column_definitions(elements);
 
         let mut column_definition_list = Vec::new();
@@ -411,10 +411,7 @@ impl Analyzer<'_> {
         ast: &CreateTableClauses<'_>,
         already_defined: &[r::ColumnDefinition],
     ) -> Result<r::WithPartitionColumns> {
-        let elements = clause
-            .elements
-            .as_ref()
-            .map_or(&[][..], |list| &list.elements);
+        let elements = clause.elements.as_ref().map_or(&[][..], |list| list);
         for element in elements {
             let (span, message) = match element {
                 ast::TableElement::Constraint(constraint) => (

@@ -1,47 +1,38 @@
-use super::alter::if_exists_label;
 use super::node::node;
 use super::{AlterActionList, GranteeList, Identifier, PathExpression};
 
-node!(
-    /// `CREATE PRIVILEGE RESTRICTION ON privileges ON object_type name [RESTRICT TO (...)]`.
-    create(Default) CreatePrivilegeRestrictionStatement {
-        !privileges: Privileges, !object_type: Identifier, !name: PathExpression,
-        ?restrict_to: RestrictToClause, -is_or_replace: bool, -is_if_not_exists: bool,
-    }
-);
-
-node!(
-    /// `ALTER PRIVILEGE RESTRICTION [IF EXISTS] ON privileges ON object_type name action, ...`.
-    AlterPrivilegeRestrictionStatement
-    label: |n| if_exists_label("AlterPrivilegeRestrictionStatement", n.is_if_exists),
-    {
-        !privileges: Privileges, !object_type: Identifier, !name: PathExpression,
-        !actions: AlterActionList, -is_if_exists: bool,
-    }
-);
-
 node! {
+    /// `CREATE PRIVILEGE RESTRICTION ON privileges ON object_type name [RESTRICT TO (...)]`.
+    CreatePrivilegeRestrictionStatement {
+        privileges: Privileges, object_type: Identifier, name: PathExpression,
+        restrict_to: Option<RestrictToClause>, +is_or_replace: bool, +is_if_not_exists: bool,
+    },
+    /// `ALTER PRIVILEGE RESTRICTION [IF EXISTS] ON privileges ON object_type name action, ...`.
+    AlterPrivilegeRestrictionStatement {
+        privileges: Privileges, object_type: Identifier, name: PathExpression,
+        actions: AlterActionList, +is_if_exists: bool,
+    },
     /// `RESTRICT TO (grantee, ...)`.
-    RestrictToClause { !restrictees: GranteeList },
+    RestrictToClause { restrictees: GranteeList },
     /// `ADD [IF NOT EXISTS] (grantee, ...)` to a restriction or row access policy.
-    AddToRestricteeListClause { -is_if_not_exists: bool, !restrictees: GranteeList },
+    AddToRestricteeListClause { -is_if_not_exists: bool, restrictees: GranteeList },
     /// `REMOVE [IF EXISTS] (grantee, ...)` from a restriction or row access policy.
-    RemoveFromRestricteeListClause { -is_if_exists: bool, !restrictees: GranteeList },
+    RemoveFromRestricteeListClause { -is_if_exists: bool, restrictees: GranteeList },
     /// `GRANT privileges ON [object_type] target TO grantee, ...`.
     GrantStatement {
-        !privileges: Privileges, ..object_type: Identifier, !target: PathExpression,
-        !grantees: GranteeList,
+        privileges: Privileges, object_type: Vec<Identifier>, target: PathExpression,
+        grantees: GranteeList,
     },
     /// `REVOKE privileges ON [object_type] target FROM grantee, ...`.
     RevokeStatement {
-        !privileges: Privileges, ..object_type: Identifier, !target: PathExpression,
-        !grantees: GranteeList,
+        privileges: Privileges, object_type: Vec<Identifier>, target: PathExpression,
+        grantees: GranteeList,
     },
     /// The privileges of a `GRANT`, `REVOKE` or privilege restriction; empty for
     /// `ALL [PRIVILEGES]`.
-    Privileges { ..privileges: Privilege },
+    Privileges { privileges: Vec<Privilege> },
     /// One privilege, such as `SELECT` or `UPDATE (column, ...)`.
-    Privilege { !action: Identifier, ?paths: PathExpressionList },
+    Privilege { action: Identifier, paths: Option<PathExpressionList> },
     /// A comma-separated list of paths.
-    PathExpressionList { ..paths: PathExpression },
+    list PathExpressionList { PathExpression },
 }

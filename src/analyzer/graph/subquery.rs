@@ -156,9 +156,9 @@ impl Analyzer<'_> {
             Error::unsupported("inline graph CALL outside an active property graph")
         })?;
 
-        let mut captures = Vec::with_capacity(capture_list.names.len());
-        let mut parameters = Vec::with_capacity(capture_list.names.len());
-        for name in &capture_list.names {
+        let mut captures = Vec::with_capacity(capture_list.len());
+        let mut parameters = Vec::with_capacity(capture_list.len());
+        for name in capture_list {
             let local: Vec<&NamedColumn> = input
                 .names
                 .iter()

@@ -47,7 +47,7 @@ impl Analyzer<'_> {
 
         let mut storing_expression_list = Vec::new();
         if let Some(storing) = &stmt.storing {
-            for expr in &storing.exprs {
+            for expr in storing {
                 storing_expression_list.push(self.resolve_expr_in_clause(
                     "INDEX STORING Items",
                     expr,
@@ -105,40 +105,40 @@ impl Analyzer<'_> {
         index_name: &str,
         scope: &Scope,
     ) -> Result<(bool, Vec<r::IndexItem>)> {
-        let ordering = match &items.items {
-            ast::IndexItems::Ordering(ordering) => ordering,
-            ast::IndexItems::AllColumns(column_options) => {
-                if kind != r::IndexType::Search {
-                    return Err(Error::unsupported(format!(
-                        "ALL COLUMNS in CREATE {} (GoogleSQL rejects it as `'ALL COLUMNS' is not a \
-                         supported index key expression`; BigQuery's response is not known)",
-                        kind.sql()
-                    )));
-                }
-                if column_options.is_some() {
-                    return Err(Error::unsupported(
-                        "ALL COLUMNS WITH COLUMN OPTIONS in CREATE SEARCH INDEX (GoogleSQL \
-                         resolves the per-column options; BigQuery's response is not known)",
-                    ));
-                }
-                return Ok((true, Vec::new()));
-            }
-            ast::IndexItems::AutoColumns => {
-                return Err(Error::unsupported(format!(
-                    "AUTO COLUMNS in CREATE {} (GoogleSQL accepts it on an AI index only, and \
-                     CREATE AI INDEX is not supported)",
-                    kind.sql()
-                )));
-            }
-        };
-        if kind == r::IndexType::Vector && ordering.len() != 1 {
+        if kind == r::IndexType::Vector && items.len() != 1 {
             return Err(Error::product_restriction(
                 Some(items.span),
                 " One and only one column is required to be indexed when creating vector index",
             ));
         }
-        let mut resolved: Vec<r::IndexItem> = Vec::with_capacity(ordering.len());
-        for item in ordering {
+        let mut resolved: Vec<r::IndexItem> = Vec::with_capacity(items.len());
+        for item in items {
+            let item = match item {
+                ast::IndexItem::Ordering(item) => item,
+                ast::IndexItem::AllColumns { columns, .. } => {
+                    if kind != r::IndexType::Search {
+                        return Err(Error::unsupported(format!(
+                            "ALL COLUMNS in CREATE {} (GoogleSQL rejects it as `'ALL COLUMNS' is not a \
+                             supported index key expression`; BigQuery's response is not known)",
+                            kind.sql()
+                        )));
+                    }
+                    if columns.column_options.is_some() {
+                        return Err(Error::unsupported(
+                            "ALL COLUMNS WITH COLUMN OPTIONS in CREATE SEARCH INDEX (GoogleSQL \
+                             resolves the per-column options; BigQuery's response is not known)",
+                        ));
+                    }
+                    return Ok((true, Vec::new()));
+                }
+                ast::IndexItem::AutoColumns { .. } => {
+                    return Err(Error::unsupported(format!(
+                        "AUTO COLUMNS in CREATE {} (GoogleSQL accepts it on an AI index only, and \
+                         CREATE AI INDEX is not supported)",
+                        kind.sql()
+                    )));
+                }
+            };
             if !matches!(item.expr.unparenthesized(), ast::Expr::Path(_)) {
                 return Err(Error::product_restriction(
                     Some(item.span),
@@ -180,7 +180,7 @@ impl Analyzer<'_> {
         let Some(table_name) = &stmt.table_name else {
             return Err(kind.missing_on_clause(DdlVerb::Alter));
         };
-        let actions = &stmt.actions.actions;
+        let actions = &stmt.actions;
         for action in actions {
             reject_unsupported_alter_index_action(kind, action)?;
         }
@@ -189,7 +189,7 @@ impl Analyzer<'_> {
         if kind == r::IndexType::Vector {
             for action in actions {
                 if let ast::AlterAction::SetOptions { options, .. } = action {
-                    reject_unpositioned_option_names(kind.option_target(), &options.entries)?;
+                    reject_unpositioned_option_names(kind.option_target(), options)?;
                     option_lists.push(
                         self.resolve_options_list(Some(options), Some(kind.option_target()))?,
                     );

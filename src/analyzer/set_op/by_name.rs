@@ -109,7 +109,7 @@ pub(super) fn reject_value_tables(
     let value_table = |b: &&BranchNames<'_>| b.columns.iter().any(|c| c.is_value_table_column);
     branches.iter().find(value_table).map_or(Ok(()), |branch| {
         Err(Error::invalid_clause(
-            Some(syntax.first().op_span),
+            Some(syntax.first().op.span),
             format!(
                 "Value table type not allowed in set operations when {} is used: {}",
                 mode_name(syntax.first()),
@@ -206,14 +206,14 @@ pub(super) fn names_from_branches(
     };
     match mismatch {
         None => Ok(names),
-        Some(message) => Err(Error::invalid_clause(Some(operator.op_span), message)),
+        Some(message) => Err(Error::invalid_clause(Some(operator.op.span), message)),
     }
 }
 
 /// The names in the BY NAME ON or CORRESPONDING BY list.
 fn names_from_list(
     syntax: &SetOperationSyntax<'_>,
-    list: &ast::ColumnMatchList,
+    list: &ast::IdentifierOrUnpackList,
     branches: &[BranchNames<'_>],
 ) -> Result<Vec<Arc<str>>> {
     let operator = syntax.first();
@@ -221,8 +221,8 @@ fn names_from_list(
     let preposition = if is_by_name(operator) { "ON" } else { "BY" };
 
     let mut listed = NameSet::default();
-    let mut names: Vec<(Arc<str>, crate::Span)> = Vec::with_capacity(list.columns.len());
-    for element in &list.columns {
+    let mut names: Vec<(Arc<str>, crate::Span)> = Vec::with_capacity(list.len());
+    for element in list {
         let identifier = listed_identifier(element)?;
         if !listed.insert(&identifier.name) {
             return Err(Error::duplicate_name(

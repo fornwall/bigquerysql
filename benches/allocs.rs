@@ -448,7 +448,7 @@ fn time_parse(w: &Workload, arena: bool) -> f64 {
 
 const PARSE_ALLOC_PINS: &[(&str, u64)] = &[
     ("select_small", 31),
-    ("select_typical", 96),
+    ("select_typical", 97),
     ("corpus_analytic", 99),
     ("analytic_large", 1_437),
     ("analytic_qualify", 1_446),
@@ -456,7 +456,7 @@ const PARSE_ALLOC_PINS: &[(&str, u64)] = &[
     ("nested_paren_30", 41),
     ("nested_query_126", 889),
     ("graph_exists_42", 394),
-    ("in_list_10k", 10_026),
+    ("in_list_10k", 10_027),
     ("spine_join_1k", 16_022),
     ("script_1k", 23_011),
     ("spine_add_100k", 300_005),

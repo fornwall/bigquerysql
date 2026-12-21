@@ -107,7 +107,7 @@ impl Parser<'_> {
         };
         let (sets, parens) = self.comma_list_in_parens(Self::parse_grouping_set)?;
         let span = start.to(parens);
-        let sets = GroupingItemKind::GroupingSets(GroupingSetList { sets, span });
+        let sets = GroupingItemKind::GroupingSets(GroupingSetList { items: sets, span });
         Ok(Some((sets, span)))
     }
 

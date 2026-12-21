@@ -247,7 +247,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn validate_gql_patterns(&self, ops: &ast::GqlOperatorList) -> Result<()> {
-        for op in &ops.ops {
+        for op in ops {
             match op {
                 ast::GqlOperator::Match(match_op) => {
                     self.validate_graph_pattern(&match_op.pattern)?;
@@ -465,8 +465,12 @@ fn can_match_nothing(quantifier: &ast::Quantifier) -> Result<bool> {
     use ast::{QuantifierKind as Kind, QuantifierSymbol as Symbol};
 
     let (lower, upper) = match &quantifier.kind {
-        Kind::Symbol(Symbol::QuestionMark) => return Ok(true),
-        Kind::Symbol(Symbol::Plus | Symbol::Star) => (None, None),
+        Kind::Symbol {
+            symbol: Symbol::QuestionMark,
+        } => return Ok(true),
+        Kind::Symbol {
+            symbol: Symbol::Plus | Symbol::Star,
+        } => (None, None),
         Kind::Fixed(bound) => (Some(bound), Some(bound)),
         Kind::Bounded { lower, upper } => (lower.bound.as_ref(), upper.bound.as_ref()),
     };

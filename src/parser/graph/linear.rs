@@ -1,8 +1,8 @@
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::{Keyword, kw};
 use crate::parser::Parser;
-use crate::parser::list::list_span;
 use crate::parser::query::OrderingItemKind;
 
 const LINEAR_OPERATORS: &[Keyword] = &[
@@ -52,7 +52,7 @@ impl Parser<'_> {
         while self.eat(kw::NEXT) {
             statements.push(self.parse_graph_statement(Vec::new())?);
         }
-        Ok(gql_operator_list(statements))
+        Ok(statements.into())
     }
 
     fn parse_graph_statement(&mut self, operators: Vec<GqlOperator>) -> Result<GqlOperator> {
@@ -62,7 +62,7 @@ impl Parser<'_> {
             if self.at(kw::RETURN) {
                 operators.push(self.parse_graph_return_operator()?);
             }
-            return Ok(GqlOperator::List(gql_operator_list(operators)));
+            return Ok(GqlOperator::List(operators.into()));
         }
         if !self.at(kw::RETURN) {
             // A first linear query may continue with RETURN or a data-modifying operator, too
@@ -71,7 +71,7 @@ impl Parser<'_> {
             return Err(self.unexpected());
         }
         operators.push(self.parse_graph_return_operator()?);
-        let first = gql_operator_list(operators);
+        let first = GqlOperatorList::from(operators);
         if !self.set_operation_starts_at(0) {
             return Ok(GqlOperator::List(first));
         }
@@ -88,10 +88,10 @@ impl Parser<'_> {
                 });
             }
             operators.push(self.parse_graph_return_operator()?);
-            inputs.push(gql_operator_list(operators));
+            inputs.push(operators.into());
         }
         Ok(GqlOperator::SetOperation(Box::new(GqlSetOperation {
-            metadata,
+            metadata: metadata.into(),
             span: list_span(&inputs),
             inputs,
         })))
@@ -100,18 +100,16 @@ impl Parser<'_> {
     fn parse_graph_set_operation_metadata(&mut self) -> Result<SetOperationMetadata> {
         let start = self.span();
         let column_propagation = self.parse_set_operation_outer_mode();
-        let (op, op_span) = self.parse_set_operator()?;
-        let (all_or_distinct, quantifier_span) = self.parse_all_or_distinct()?;
+        let op = self.parse_set_operator()?;
+        let all_or_distinct = self.parse_all_or_distinct()?;
         Ok(SetOperationMetadata {
             op,
-            op_span,
             all_or_distinct,
-            quantifier_span,
             hint: None,
             column_match: None,
             column_propagation,
             column_list: None,
-            span: start.to(quantifier_span),
+            span: start.to(self.prev_span()),
         })
     }
 
@@ -176,9 +174,4 @@ impl Parser<'_> {
             _ => return self.parse_graph_call_operator(start, false),
         })
     }
-}
-
-pub(super) fn gql_operator_list(ops: Vec<GqlOperator>) -> GqlOperatorList {
-    let span = list_span(&ops);
-    GqlOperatorList { ops, span }
 }

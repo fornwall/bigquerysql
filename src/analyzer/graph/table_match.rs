@@ -56,7 +56,7 @@ impl Analyzer<'_> {
     ) -> Result<(Vec<r::ComputedColumn>, Vec<NamedColumn>)> {
         if shape.select_list.is_empty() {
             return Err(Error::invalid_clause(
-                Some(shape.select_list_span),
+                Some(shape.select_list.span),
                 "COLUMNS cannot be empty",
             ));
         }
@@ -95,7 +95,7 @@ impl Analyzer<'_> {
                     })?;
                     self.add_graph_table_shape_column(name, resolved, &mut exprs, &mut names);
                 }
-                ast::SelectColumn::DotStar { expr, span } => {
+                ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
                     let element = self.resolve_expr_in_clause("graph table shape", expr, &scope)?;
                     let Type::GraphElement(element_type) = element.ty() else {
                         return Err(Error::type_mismatch(
@@ -121,21 +121,21 @@ impl Analyzer<'_> {
                         );
                     }
                 }
-                ast::SelectColumn::Star { span } => {
+                ast::SelectColumn::Star(star) => {
                     return Err(Error::invalid_clause_argument(
-                        Some(*span),
+                        Some(star.span),
                         "Argument * can only be used in COUNT(*)",
                     ));
                 }
-                ast::SelectColumn::DotStarWithModifiers { span, .. } => {
+                ast::SelectColumn::DotStarWithModifiers(star) => {
                     return Err(Error::invalid_clause(
-                        Some(*span),
+                        Some(star.span),
                         "Dot-star is only supported in SELECT expression",
                     ));
                 }
-                ast::SelectColumn::StarWithModifiers { span, .. } => {
+                ast::SelectColumn::StarWithModifiers(star) => {
                     return Err(Error::invalid_clause(
-                        Some(*span),
+                        Some(star.span),
                         "Unhandled select-list expression for node kind StarWithModifiers",
                     ));
                 }
@@ -144,11 +144,11 @@ impl Analyzer<'_> {
 
         if self.has_analytic() {
             return Err(Error::invalid_clause(
-                Some(shape.select_list_span),
+                Some(shape.select_list.span),
                 "Analytic functions are not supported in GRAPH_TABLE COLUMNS clause",
             ));
         }
-        check_unambiguous(&names, shape.select_list_span)?;
+        check_unambiguous(&names, shape.select_list.span)?;
         Ok((exprs, names))
     }
 

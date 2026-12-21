@@ -191,7 +191,7 @@ impl Analyzer<'_> {
                     self.resolve_select(select, None, None, &alias, false)
                 }
                 ast::QueryPrimary::Parenthesized(p) => self.resolve_query(&p.query, &alias),
-                ast::QueryPrimary::Table(table) => Err(table_statement_error(table)),
+                ast::QueryPrimary::Table { table, .. } => Err(table_statement_error(table)),
                 ast::QueryPrimary::Aliased(aliased) => self
                     .resolve_aliased_query_expression(aliased)
                     .map(|(scan, scope)| (scan, QueryNames::Scope(scope).into_columns())),
@@ -611,53 +611,49 @@ fn validate_same_operator(
     first: &ast::SetOperationMetadata,
     first_list: &[&ast::Identifier],
 ) -> Result<()> {
-    let (at, message) =
-        if metadata.op != first.op || metadata.all_or_distinct != first.all_or_distinct {
-            let message = "Syntax error: Different set operations cannot be used in the same query \
+    let (at, message) = if metadata.operator() != first.operator() {
+        let message = "Syntax error: Different set operations cannot be used in the same query \
                        without using parentheses for grouping";
-            (Some(metadata.op_span), message.to_string())
-        } else if metadata.column_match.as_ref().map(|m| m.mode)
-            != first.column_match.as_ref().map(|m| m.mode)
-        {
-            let at = metadata
-                .column_match
-                .as_ref()
-                .or(first.column_match.as_ref());
-            let message = "Different set operation modifiers cannot be used in the same query \
+        (Some(metadata.op.span), message.to_string())
+    } else if metadata.column_match.as_ref().map(|m| m.mode)
+        != first.column_match.as_ref().map(|m| m.mode)
+    {
+        let at = metadata
+            .column_match
+            .as_ref()
+            .or(first.column_match.as_ref());
+        let message = "Different set operation modifiers cannot be used in the same query \
                        without using parentheses for grouping";
-            (at.map(|m| m.span), message.to_string())
-        } else if propagation_mode(metadata) != propagation_mode(first) {
-            let at = metadata.column_propagation.as_ref();
-            let message = format!(
-                "Different set operation modifiers ({} and {}) cannot be used in the same query \
+        (at.map(|m| m.span), message.to_string())
+    } else if propagation_mode(metadata) != propagation_mode(first) {
+        let at = metadata.column_propagation.as_ref();
+        let message = format!(
+            "Different set operation modifiers ({} and {}) cannot be used in the same query \
              without using parentheses for grouping",
-                propagation_mode_name(first),
-                propagation_mode_name(metadata),
-            );
-            (
-                at.or(first.column_propagation.as_ref()).map(|p| p.span),
-                message,
-            )
-        } else if !same_names(&listed_identifiers(metadata)?, first_list) {
-            let message = format!(
-                "Different {} lists cannot be used in the same query without using parentheses for \
+            propagation_mode_name(first),
+            propagation_mode_name(metadata),
+        );
+        (
+            at.or(first.column_propagation.as_ref()).map(|p| p.span),
+            message,
+        )
+    } else if !same_names(&listed_identifiers(metadata)?, first_list) {
+        let message = format!(
+            "Different {} lists cannot be used in the same query without using parentheses for \
              grouping",
-                by_name::list_name(first),
-            );
-            (metadata.column_list.as_ref().map(|l| l.span), message)
-        } else {
-            return Ok(());
-        };
+            by_name::list_name(first),
+        );
+        (metadata.column_list.as_ref().map(|l| l.span), message)
+    } else {
+        return Ok(());
+    };
     Err(Error::invalid_clause(at, message))
 }
 
 /// The columns a BY NAME ON or CORRESPONDING BY list names; empty without a list.
 fn listed_identifiers(metadata: &ast::SetOperationMetadata) -> Result<Vec<&ast::Identifier>> {
     let lists = metadata.column_list.iter();
-    lists
-        .flat_map(|list| &list.columns)
-        .map(listed_identifier)
-        .collect()
+    lists.flatten().map(listed_identifier).collect()
 }
 
 fn same_names(a: &[&ast::Identifier], b: &[&ast::Identifier]) -> bool {
@@ -665,14 +661,14 @@ fn same_names(a: &[&ast::Identifier], b: &[&ast::Identifier]) -> bool {
 }
 
 pub(super) fn operation_type(metadata: &ast::SetOperationMetadata) -> r::SetOperationType {
-    let distinct = metadata.all_or_distinct == ast::AllOrDistinct::Distinct;
-    match (metadata.op, distinct) {
-        (ast::SetOpType::Union, false) => r::SetOperationType::UnionAll,
-        (ast::SetOpType::Union, true) => r::SetOperationType::UnionDistinct,
-        (ast::SetOpType::Intersect, false) => r::SetOperationType::IntersectAll,
-        (ast::SetOpType::Intersect, true) => r::SetOperationType::IntersectDistinct,
-        (ast::SetOpType::Except, false) => r::SetOperationType::ExceptAll,
-        (ast::SetOpType::Except, true) => r::SetOperationType::ExceptDistinct,
+    use ast::AllOrDistinct::{All, Distinct};
+    match metadata.operator() {
+        (ast::SetOpType::Union, All) => r::SetOperationType::UnionAll,
+        (ast::SetOpType::Union, Distinct) => r::SetOperationType::UnionDistinct,
+        (ast::SetOpType::Intersect, All) => r::SetOperationType::IntersectAll,
+        (ast::SetOpType::Intersect, Distinct) => r::SetOperationType::IntersectDistinct,
+        (ast::SetOpType::Except, All) => r::SetOperationType::ExceptAll,
+        (ast::SetOpType::Except, Distinct) => r::SetOperationType::ExceptDistinct,
     }
 }
 

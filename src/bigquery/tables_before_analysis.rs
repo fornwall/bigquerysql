@@ -80,7 +80,7 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
     };
     options
         .iter()
-        .flat_map(|options| &options.entries)
+        .flatten()
         .filter(|entry| entry.name.as_str().eq_ignore_case("kms_key_name"))
         .collect()
 }
@@ -101,7 +101,6 @@ pub(crate) fn location_read_before_analysis(
         _ => return None,
     };
     let entry = options
-        .entries
         .iter()
         .rev()
         .find(|entry| entry.name.as_str().eq_ignore_case("location"))?;

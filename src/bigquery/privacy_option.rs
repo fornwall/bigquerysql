@@ -80,7 +80,6 @@ pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option
         .into_iter()
         .find_map(|name| {
             let entry = list
-                .entries
                 .iter()
                 .find(|entry| entry.name.name.eq_ignore_case(name))?;
             Some(Error::product_restriction(
@@ -95,8 +94,7 @@ pub(crate) fn option_value_not_enabled(
     resolved: &[r::ResolvedOption],
 ) -> Option<Error> {
     let named = |name: &str| {
-        list.entries
-            .iter()
+        list.iter()
             .zip(resolved)
             .find(|(entry, _)| entry.name.name.eq_ignore_case(name))
     };

@@ -86,7 +86,7 @@ impl Parser<'_> {
         let window = self.parse_over_clause()?;
         Ok(Expr::AnalyticFunctionCall {
             span: start.to(window.span),
-            function: Box::new(call),
+            function: Spine::new(call),
             window: Box::new(window),
         })
     }

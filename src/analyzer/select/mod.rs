@@ -617,7 +617,7 @@ impl Analyzer<'_> {
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
         match column {
-            ast::SelectColumn::Star { span } => {
+            ast::SelectColumn::Star(ast::Star { span }) => {
                 reject_star_without_columns(kind, scope, *span)?;
                 self.expand_star(
                     *span,
@@ -627,20 +627,20 @@ impl Analyzer<'_> {
                     items,
                 )
             }
-            ast::SelectColumn::StarWithModifiers { modifiers, span } => {
+            ast::SelectColumn::StarWithModifiers(ast::StarWithModifiers { modifiers, span }) => {
                 reject_star_without_columns(kind, scope, *span)?;
                 let names = StarNames::of_columns(&scope.columns);
                 let replacements = self.resolve_star_modifiers(modifiers, scope, &names, kind)?;
                 self.expand_star(*span, "*", &scope.columns, replacements, items)
             }
-            ast::SelectColumn::DotStar { expr, span } => {
+            ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
                 self.resolve_dot_star(expr, None, *span, scope, kind, items)
             }
-            ast::SelectColumn::DotStarWithModifiers {
+            ast::SelectColumn::DotStarWithModifiers(ast::DotStarWithModifiers {
                 expr,
                 modifiers,
                 span,
-            } => self.resolve_dot_star(expr, Some(modifiers), *span, scope, kind, items),
+            }) => self.resolve_dot_star(expr, Some(modifiers), *span, scope, kind, items),
             ast::SelectColumn::Expr { .. } => {
                 unreachable!("expression columns resolve without star expansion")
             }

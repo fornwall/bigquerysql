@@ -2,97 +2,66 @@ use super::node::node;
 use super::{
     Alias, Expr, Identifier, IdentifierList, PathExpression, Statement, TvfArgument, Type,
 };
+use crate::labelled_enum::labelled_enum;
 
 node! {
     /// A multi-statement script, as [`parse_script`](crate::parse_script) returns it.
-    Script { !statements: StatementList },
+    Script { statements: StatementList },
     /// The statements of a script or of a block or loop body.
-    StatementList { ..statements: Statement },
-}
-
-impl std::ops::Deref for StatementList {
-    type Target = [Statement];
-
-    fn deref(&self) -> &[Statement] {
-        &self.statements
-    }
-}
-
-impl<'a> IntoIterator for &'a StatementList {
-    type Item = &'a Statement;
-    type IntoIter = std::slice::Iter<'a, Statement>;
-
-    fn into_iter(self) -> std::slice::Iter<'a, Statement> {
-        self.statements.iter()
-    }
-}
-
-node! {
+    list StatementList { Statement },
     /// `label:` before a block or loop, or the label a `BREAK` or `CONTINUE` names.
-    Label { !name: Identifier },
+    Label { name: Identifier },
     /// `DECLARE name, ... [type] [DEFAULT value]`.
-    VariableDeclaration { !names: IdentifierList, ?ty: Type, ?default: Expr },
+    VariableDeclaration { names: IdentifierList, ty: Option<Type>, default: Option<Expr> },
 }
 
-/// The keyword of a [`BreakStatement`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BreakKeyword {
-    /// `BREAK`
-    Break,
-    /// `LEAVE`
-    Leave,
-}
-
-impl BreakKeyword {
-    /// The keyword as written in upper case.
-    pub(crate) fn text(self) -> &'static str {
-        match self {
-            BreakKeyword::Break => "BREAK",
-            BreakKeyword::Leave => "LEAVE",
-        }
+labelled_enum! {
+    /// The keyword of a [`BreakStatement`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum BreakKeyword {
+        /// `BREAK`
+        Break => "BREAK",
+        /// `LEAVE`
+        Leave => "LEAVE",
     }
+    pub(crate) fn keyword(self) -> &'static str;
 }
 
-/// The keyword of a [`ContinueStatement`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ContinueKeyword {
-    /// `CONTINUE`
-    Continue,
-    /// `ITERATE`
-    Iterate,
-}
-
-impl ContinueKeyword {
-    /// The keyword as written in upper case.
-    pub(crate) fn text(self) -> &'static str {
-        match self {
-            ContinueKeyword::Continue => "CONTINUE",
-            ContinueKeyword::Iterate => "ITERATE",
-        }
+labelled_enum! {
+    /// The keyword of a [`ContinueStatement`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ContinueKeyword {
+        /// `CONTINUE`
+        Continue => "CONTINUE",
+        /// `ITERATE`
+        Iterate => "ITERATE",
     }
+    pub(crate) fn keyword(self) -> &'static str;
 }
 
 node! {
     /// `BREAK [label]` or `LEAVE [label]`.
-    BreakStatement { -keyword: BreakKeyword, ?label: Label },
+    BreakStatement { -keyword: BreakKeyword, label: Option<Label> },
     /// `CONTINUE [label]` or `ITERATE [label]`.
-    ContinueStatement { -keyword: ContinueKeyword, ?label: Label },
+    ContinueStatement { -keyword: ContinueKeyword, label: Option<Label> },
     /// `RETURN`.
-    #[derive(Copy)] ReturnStatement { },
+    #[derive(Copy)]
+    ReturnStatement { },
     /// `RAISE [USING MESSAGE = message]`.
-    RaiseStatement { ?message: Expr },
+    RaiseStatement { message: Option<Expr> },
     /// `ASSERT condition [AS description]`.
-    AssertStatement { !expr: Expr, ?description: Expr },
+    AssertStatement { expr: Expr, description: Option<Expr> },
     /// `CALL procedure(argument, ...)`.
-    CallStatement { !name: PathExpression, ..args: TvfArgument },
+    CallStatement { name: PathExpression, args: Vec<TvfArgument> },
     /// `EXECUTE IMMEDIATE sql [INTO variable, ...] [USING argument, ...]`.
     ExecuteImmediateStatement {
-        !sql: Expr, ?into_clause: ExecuteIntoClause, ?using_clause: ExecuteUsingClause,
+        sql: Expr, into_clause: Option<ExecuteIntoClause>,
+        using_clause: Option<ExecuteUsingClause>,
     },
     /// `INTO variable, ...` of `EXECUTE IMMEDIATE`.
-    ExecuteIntoClause { !identifiers: IdentifierList },
+    ExecuteIntoClause { identifiers: IdentifierList },
     /// `USING argument, ...` of `EXECUTE IMMEDIATE`.
-    ExecuteUsingClause { ..args: ExecuteUsingArgument },
+    ExecuteUsingClause { args: Vec<ExecuteUsingArgument> },
     /// One `value [AS name]` argument of `EXECUTE IMMEDIATE ... USING`.
-    ExecuteUsingArgument { !expr: Expr, ?alias: Alias },
+    ExecuteUsingArgument { expr: Expr, alias: Option<Alias> },
 }

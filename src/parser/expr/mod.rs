@@ -207,7 +207,7 @@ impl Parser<'_> {
                             op,
                             left: Spine::new(left),
                             right: Box::new(right),
-                            shift_loc,
+                            shift_loc: Location { span: shift_loc },
                         }
                     } else {
                         binary(op, left, right)

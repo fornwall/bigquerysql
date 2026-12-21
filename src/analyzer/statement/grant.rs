@@ -66,8 +66,7 @@ impl Analyzer<'_> {
         &mut self,
         list: &ast::GranteeList,
     ) -> Result<Vec<r::Expr>> {
-        list.grantees
-            .iter()
+        list.iter()
             .map(|grantee| {
                 let resolved =
                     self.resolve_expr_in_clause("GRANTEE LIST", grantee, &Scope::default())?;
@@ -91,7 +90,7 @@ fn resolve_privileges(privileges: &ast::Privileges, verb: DclVerb) -> Result<Vec
         .iter()
         .map(|privilege| {
             let mut unit_list = Vec::new();
-            for path in privilege.paths.iter().flat_map(|paths| &paths.paths) {
+            for path in privilege.paths.iter().flatten() {
                 if path.names.len() > 1 {
                     return Err(Error::invalid_clause(
                         Some(path.span),

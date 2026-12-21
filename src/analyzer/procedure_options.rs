@@ -335,18 +335,20 @@ fn missing_function(value: &ast::Expr) -> Option<(String, Span)> {
         | ast::Expr::BitwiseShift {
             op,
             right,
-            shift_loc: span,
+            shift_loc: ast::Location { span },
             ..
         } => (binary_operator_function(*op, right)?, *span),
         ast::Expr::And { span, .. } => (BuiltinFunction::InternalAnd, *span),
         ast::Expr::Or { span, .. } => (BuiltinFunction::InternalOr, *span),
         ast::Expr::Concat { span, .. } => (BuiltinFunction::InternalConcatOp, *span),
-        ast::Expr::Between { between_loc, .. } => (BuiltinFunction::InternalBetween, *between_loc),
+        ast::Expr::Between { between_loc, .. } => {
+            (BuiltinFunction::InternalBetween, between_loc.span)
+        }
         ast::Expr::In {
             rhs: ast::PredicateRhs::List(_),
             in_loc,
             ..
-        } => (BuiltinFunction::InternalIn, *in_loc),
+        } => (BuiltinFunction::InternalIn, in_loc.span),
         ast::Expr::Case { operand, span, .. } => {
             let function = if operand.is_some() {
                 BuiltinFunction::InternalCaseWithValue

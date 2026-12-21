@@ -25,7 +25,7 @@ impl Analyzer<'_> {
             input.reject_optional_call_without_columns(call.span)?;
         }
         if let Some(per) = &call.per {
-            if !per.names.is_empty() {
+            if !per.is_empty() {
                 return Err(Error::invalid_clause(
                     Some(per.span),
                     "CALL PER() TVF must have an empty list of arguments",

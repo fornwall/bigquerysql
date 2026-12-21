@@ -98,9 +98,9 @@ impl Analyzer<'_> {
         let Some(entries) = modifier.and_then(|with| with.options.as_ref()) else {
             return Ok(PrivacyOptions::default());
         };
-        let mut resolved = Vec::with_capacity(entries.entries.len());
+        let mut resolved = Vec::with_capacity(entries.len());
         let mut names = crate::ascii::NameSet::default();
-        for entry in &entries.entries {
+        for entry in entries {
             let name: &str = &entry.name.name;
             let key = crate::ascii::lower(name);
             if !names.insert(name) {

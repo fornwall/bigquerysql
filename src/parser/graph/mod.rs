@@ -68,7 +68,7 @@ impl Parser<'_> {
 
     fn parse_graph_table_columns(&mut self) -> Result<Select> {
         let start = self.bump();
-        let ((columns, span), parens) = self.parenthesized(Self::parse_select_list)?;
-        Ok(Select::over_list(columns, span, start.to(parens)))
+        let (select_list, parens) = self.parenthesized(Self::parse_select_list)?;
+        Ok(Select::over_list(select_list, start.to(parens)))
     }
 }

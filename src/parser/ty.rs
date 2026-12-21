@@ -120,19 +120,19 @@ impl Parser<'_> {
         self.parse_template(|p| {
             let args = if let Some(span) = p.eat_pair(TokenKind::LParen, TokenKind::RParen) {
                 FunctionTypeArgList {
-                    types: Vec::new(),
+                    items: Vec::new(),
                     span,
                 }
             } else if p.eat(TokenKind::LParen) {
                 let types = p.comma_separated(Parser::parse_type)?;
                 let span = start.to(p.prev_span());
                 p.expect_list_close(TokenKind::RParen)?;
-                FunctionTypeArgList { types, span }
+                FunctionTypeArgList { items: types, span }
             } else {
                 let ty = p.parse_type()?;
                 FunctionTypeArgList {
                     span: ty.span,
-                    types: vec![ty],
+                    items: vec![ty],
                 }
             };
             p.expect(TokenKind::Arrow)?;
@@ -159,12 +159,15 @@ impl Parser<'_> {
         }
         let span = start.to(self.prev_span());
         self.expect_list_close(TokenKind::RParen)?;
-        Ok(Some(TypeParameterList { parameters, span }))
+        Ok(Some(TypeParameterList {
+            items: parameters,
+            span,
+        }))
     }
 
     fn parse_type_parameter(&mut self) -> Result<TypeParameter> {
         if self.at(kw::MAX) {
-            return Ok(TypeParameter::Max(self.bump()));
+            return Ok(TypeParameter::Max { span: self.bump() });
         }
         match self.kind() {
             TokenKind::IntLiteral

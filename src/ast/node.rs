@@ -1,230 +1,393 @@
-//! The `node!` macro, which defines a syntax node type together with its rendering in
-//! [`Visitable::debug_string`](super::visit::Visitable::debug_string) and its children for
-//! [`super::visit`].
+//! The `node!` macro, which defines syntax node types together with their children and their
+//! line in [`Visitable::debug_string`](super::visit::Visitable::debug_string).
 //!
-//! A struct node lists its fields after a prefix saying how the tree holds them:
-//! `!field: Type` is a child node, `?field: Type` an optional one and `..field: Type` a list
-//! of them; `!field: Box<Type>` and `?field: Box<Type>` box the child, `!field: {Type}`
-//! holds a value whose children count as this node's own, and `-field: Type` is data
-//! outside the tree. The macro adds a `span` field. The rendering labels a node with its
-//! type name, `as "label"`, a `label: |node| expression`, or, for `create`, the type name
-//! and the statement's `CREATE` modifiers. One invocation can define several struct nodes.
-//! `enum Name { Variant(Type), ... }` defines a node that is one of several node types.
+//! `Name { fields }` defines a struct with a `span`. A plain field holds child nodes: a node, a
+//! kind (below), or a `Box`, `Spine`, `Option`, `Vec` or pair of them. The children are walked
+//! and rendered in the order of the fields. `-field` is data outside the tree, and `+field` is
+//! data that the node's line shows as a [`Modifier`].
+//!
+//! The line starts with the type's name or with the label after `as`, a string or a closure from
+//! the SQL and the node's span to one, in which the fields are in scope as references. A node with
+//! an empty label has no line of its own.
+//!
+//! `enum Name { variants }` defines a node with a `span` in each `Variant { fields }`, which
+//! takes a label as a struct does. `Variant(Node)` wraps another node, and has its span and no
+//! line unless the enum has a label.
+//!
+//! `list Name { Item }` defines a struct whose only field is `items: Vec<Item>`, and which
+//! dereferences to them.
+//!
+//! `kind Name { variants }` defines a part of the node that holds it, whose fields count as that
+//! node's own. Its [`name`](Kind::name) is the variant's name or label.
+
+use super::visit::Node;
+use super::{
+    AnySomeAll, BoundaryType, ConflictAction, CreateScope, DropMode, FrameUnit, GeneratedMode,
+    GraphLabelOp, GraphNodeReferenceKind, InsertMode, LoadInsertionMode, MergeMatchType,
+    OrderingDirection, SqlSecurity, StoredMode, UnpivotNullFilter,
+};
+use crate::error::Span;
+use crate::spine::{Spine, SpineNode};
 
 macro_rules! node {
-    ($(#[$attr:meta])* enum $ty:ident { $($body:tt)* }) => {
-        $crate::ast::node::node!(@variants $ty [$(#[$attr])*] [] $($body)* ,);
-    };
-
-    ($(#[$attr:meta])* create $(($scope:ident))? $ty:ident { $($body:tt)* }) => {
-        $crate::ast::node::node!(
-            @emit $ty [$(#[$attr])*] [create $($scope)?] [] [] [] $($body)* ,
-        );
-    };
-
-    ($(#[$attr:meta])* $ty:ident label: |$n:ident| $label:expr, { $($body:tt)* }) => {
-        $crate::ast::node::node!(
-            @emit $ty [$(#[$attr])*] [label $n $label] [] [] [] $($body)* ,
-        );
-    };
-
-    (
-        $(
-            $(#[$attr:meta])*
-            $ty:ident $(as $label:literal)? { $($body:tt)* }
-        ),+ $(,)?
-    ) => {$(
-        $crate::ast::node::node!(@emit $ty [$(#[$attr])*] [$(as $label)?] [] [] [] $($body)* ,);
+    ($(
+        $(#[$attr:meta])* $($head:ident)+ { $($body:tt)* } $(as $label:expr)?
+    ),+ $(,)?) => {$(
+        $crate::ast::node::define_node! {
+            [$(#[$attr])*] [$($label)?] $($head)+ { $($body)* }
+        }
     )+};
+}
 
-    (@emit $ty:ident [$($a:tt)*] [$($l:tt)*] [$($decl:tt)*] [$($slot:tt)*] [$($kid:tt)*]) => {
-        $crate::ast::node::node!(@struct $ty [$($a)*] [$($decl)*]);
-        $crate::ast::node::node!(@dump $ty [$($l)*] [$($slot)*]);
-        $crate::ast::node::node!(@visit $ty [$($kid)*]);
-    };
-    (@emit $ty:ident $a:tt $l:tt $d:tt $s:tt $k:tt , $($rest:tt)*) => {
-        $crate::ast::node::node!(@emit $ty $a $l $d $s $k $($rest)*);
-    };
-    (@emit $ty:ident $a:tt $l:tt [$($d:tt)*] [$($s:tt)*] [$($k:tt)*]
-        ! $f:ident : {$t:ident}, $($rest:tt)*) => {
-        $crate::ast::node::node!(
-            @emit $ty $a $l [$($d)* pub $f: $t,] [$($s)* ! $f,] [$($k)* (flat $f $t)] $($rest)*);
-    };
-    (@emit $ty:ident $a:tt $l:tt [$($d:tt)*] [$($s:tt)*] [$($k:tt)*]
-        ! $f:ident : Box<$t:ident>, $($rest:tt)*) => {
-        $crate::ast::node::node!(@emit $ty $a $l
-            [$($d)* pub $f: Box<$t>,] [$($s)* ! $f,] [$($k)* (one $f $t)] $($rest)*);
-    };
-    (@emit $ty:ident $a:tt $l:tt [$($d:tt)*] [$($s:tt)*] [$($k:tt)*]
-        ! $f:ident : $t:ident, $($rest:tt)*) => {
-        $crate::ast::node::node!(
-            @emit $ty $a $l [$($d)* pub $f: $t,] [$($s)* ! $f,] [$($k)* (one $f $t)] $($rest)*);
-    };
-    (@emit $ty:ident $a:tt $l:tt [$($d:tt)*] [$($s:tt)*] [$($k:tt)*]
-        ? $f:ident : Box<$t:ident>, $($rest:tt)*) => {
-        $crate::ast::node::node!(@emit $ty $a $l
-            [$($d)* pub $f: Option<Box<$t>>,] [$($s)* ? $f,] [$($k)* (optbox $f $t)] $($rest)*);
-    };
-    (@emit $ty:ident $a:tt $l:tt [$($d:tt)*] [$($s:tt)*] [$($k:tt)*]
-        ? $f:ident : $t:ident, $($rest:tt)*) => {
-        $crate::ast::node::node!(@emit $ty $a $l
-            [$($d)* pub $f: Option<$t>,] [$($s)* ? $f,] [$($k)* (opt $f $t)] $($rest)*);
-    };
-    (@emit $ty:ident $a:tt $l:tt [$($d:tt)*] [$($s:tt)*] [$($k:tt)*]
-        .. $f:ident : $t:ident, $($rest:tt)*) => {
-        $crate::ast::node::node!(@emit $ty $a $l
-            [$($d)* pub $f: Vec<$t>,] [$($s)* .. $f,] [$($k)* (list $f $t)] $($rest)*);
-    };
-    (@emit $ty:ident $a:tt $l:tt [$($d:tt)*] [$($s:tt)*] [$($k:tt)*]
-        - $f:ident : $t:ty, $($rest:tt)*) => {
-        $crate::ast::node::node!(@emit $ty $a $l [$($d)* pub $f: $t,] [$($s)*] [$($k)*] $($rest)*);
-    };
-
-    (
-        @variants $ty:ident [$(#[$attr:meta])*] [$($v:ident [$($field:tt)*] $t:ident)*] $(,)?
-    ) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+macro_rules! define_node {
+    ([$(#[$attr:meta])*] [$($label:expr)?] enum $name:ident { $(
+        $(#[$doc:meta])* $variant:ident
+        $(($wrapped:ty))?
+        $({ $(
+            $(-$data:ident)? $(+$modifier:ident)? $($child:ident)? : $field_ty:ty
+        ),* $(,)? })?
+        $(as $variant_label:expr)?
+    ),+ $(,)? }) => {
         $(#[$attr])*
-        pub enum $ty {
-            $(
-                #[allow(missing_docs, reason = "variants are named after GoogleSQL's parse tree")]
-                $v($($field)*),
-            )*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub enum $name {$(
+            $(#[$doc])*
+            #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
+            $variant $(($wrapped))? $({
+                $($($data)? $($modifier)? $($child)?: $field_ty,)*
+                span: $crate::error::Span,
+            })?,
+        )+}
+
+        impl $crate::ast::visit::SyntaxNode for $name {
+            fn node_span(&self) -> $crate::error::Span {
+                #[allow(unused_imports, reason = "a variant need not wrap a node")]
+                use $crate::ast::visit::SyntaxNode as _;
+                match self {$(
+                    $($name::$variant(node) => {
+                        (node as &$wrapped).node_span()
+                    })?
+                    $($name::$variant { $($($data: _,)? $($modifier: _,)? $($child: _,)?)* span } => {
+                        *span
+                    })?
+                )+}
+            }
+
+            #[allow(unused_variables, reason = "a label need not use every field")]
+            fn label(&self, sql: &str) -> String {
+                #[allow(unused_imports, reason = "a node need not show a field")]
+                use $crate::ast::node::Modifier as _;
+                let wrapper = $crate::ast::node::label!("" $(, $label)?);
+                match self {$(
+                    $name::$variant
+                        $(($crate::ast::node::first!(node $wrapped)))?
+                        $({ $($($data)? $($modifier)? $($child)?,)* span })?
+                    => {
+                        $(let span = &(node as &$wrapped).node_span();)?
+                        let label = $crate::ast::node::label!(
+                            @variant [$($wrapped)?] wrapper,
+                            stringify!($variant) $(, $variant_label)?
+                        );
+                        $crate::ast::node::with_modifiers(
+                            $crate::ast::node::Label::text(label, sql, *span),
+                            &[$($($($modifier.text(stringify!($modifier)),)?)*)?],
+                        )
+                    }
+                )+}
+            }
+
+            fn push_children<'a>(&'a self, out: &mut Vec<$crate::ast::visit::Node<'a>>) {
+                match self {$(
+                    $($name::$variant(node) => {
+                        $crate::ast::node::Nodes::push_nodes(node as &$wrapped, out);
+                    })?
+                    $($name::$variant { $($($data: _,)? $($modifier: _,)? $($child,)?)* span: _ } => {
+                        $($($crate::ast::node::Nodes::push_nodes($child, out);)?)*
+                    })?
+                )+}
+            }
         }
 
-        impl $crate::ast::dump::Dump for $ty {
-            fn dump(&self, d: &mut $crate::ast::dump::Dumper) {
+        $crate::ast::node::define_node!(@span $name);
+        $crate::ast::node::define_node!(@nodes $name);
+    };
+
+    ([$(#[$attr:meta])*] [] kind $name:ident { $(
+        $(#[$doc:meta])* $variant:ident
+        $(($wrapped:ty))?
+        $({ $($(-$data:ident)? $($child:ident)? : $field_ty:ty),* $(,)? })?
+        $(as $label:literal)?
+    ),+ $(,)? }) => {
+        $(#[$attr])*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub enum $name {$(
+            $(#[$doc])*
+            #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
+            $variant $(($wrapped))? $({ $($($data)? $($child)?: $field_ty,)* })?,
+        )+}
+
+        impl $crate::ast::node::Kind for $name {
+            fn name(&self) -> &'static str {
+                match self {$(
+                    $name::$variant { .. } => {
+                        $crate::ast::node::label!(stringify!($variant) $(, $label)?)
+                    }
+                )+}
+            }
+        }
+
+        impl $crate::ast::node::Nodes for $name {
+            #[allow(unreachable_patterns, reason = "every variant may hold nodes")]
+            fn push_nodes<'a>(&'a self, out: &mut Vec<$crate::ast::visit::Node<'a>>) {
                 match self {
-                    $($ty::$v(inner) => $crate::ast::dump::Dump::dump(inner, d),)*
+                    $(
+                        $($name::$variant(node) => {
+                            $crate::ast::node::Nodes::push_nodes(node as &$wrapped, out);
+                        })?
+                        $($name::$variant { $($($data: _,)? $($child,)?)* } => {
+                            $($($crate::ast::node::Nodes::push_nodes($child, out);)?)*
+                        })?
+                    )+
+                    _ => {}
                 }
             }
         }
-
-        $crate::visit_nodes::visit_nodes!(@span_impl $ty { [$($v($t)),*] });
-
-        impl<'a> $crate::ast::visit::Children<'a> for &'a $ty {
-            fn push_children(self, out: &mut Vec<$crate::ast::visit::Node<'a>>) {
-                out.push(match self {
-                    $($ty::$v(inner) => $crate::ast::visit::Node::$t(inner),)*
-                });
-            }
-        }
-
-        $crate::ast::node::node!(@visitable $ty);
-    };
-    (@variants $ty:ident $attrs:tt [$($acc:tt)*] $v:ident(Box<$t:ident>), $($rest:tt)*) => {
-        $crate::ast::node::node!(@variants $ty $attrs [$($acc)* $v [Box<$t>] $t] $($rest)*);
-    };
-    (@variants $ty:ident $attrs:tt [$($acc:tt)*] $v:ident($t:ident), $($rest:tt)*) => {
-        $crate::ast::node::node!(@variants $ty $attrs [$($acc)* $v [$t] $t] $($rest)*);
     };
 
-    (@struct $ty:ident [$(#[$attr:meta])*] [$(pub $f:ident : $t:ty,)*]) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    ([$(#[$attr:meta])*] [$($label:expr)?] $name:ident { $(
+        $(#[$doc:meta])*
+        $(-$data:ident)? $(+$modifier:ident)? $($child:ident)? : $field_ty:ty
+    ),* $(,)? }) => {
         $(#[$attr])*
-        pub struct $ty {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub struct $name {
             $(
+                $(#[$doc])*
                 #[allow(missing_docs, reason = "fields are named after GoogleSQL's parse tree")]
-                pub $f: $t,
+                pub $($data)? $($modifier)? $($child)?: $field_ty,
             )*
             /// The byte range of this node in the original SQL.
             pub span: $crate::error::Span,
         }
-    };
 
-    (@dump $ty:ident [] $slots:tt) => {
-        $crate::ast::node::node!(@dump_impl $ty |_node| stringify!($ty), $slots);
-    };
-    (@dump $ty:ident [as $label:literal] $slots:tt) => {
-        $crate::ast::node::node!(@dump_impl $ty |_node| $label, $slots);
-    };
-    (@dump $ty:ident [label $n:ident $label:expr] $slots:tt) => {
-        $crate::ast::node::node!(@dump_impl $ty |$n| $label, $slots);
-    };
-    (@dump $ty:ident [create] $slots:tt) => {
-        $crate::ast::node::node!(@dump_impl $ty |node| $crate::ast::create::create_statement_label(
-            stringify!($ty), node.scope, node.is_or_replace, node.is_if_not_exists,
-        ), $slots);
-    };
-    (@dump $ty:ident [create $scope:ident] $slots:tt) => {
-        $crate::ast::node::node!(@dump_impl $ty |node| $crate::ast::create::create_statement_label(
-            stringify!($ty), $crate::ast::CreateScope::$scope, node.is_or_replace,
-            node.is_if_not_exists,
-        ), $slots);
-    };
-    (@dump_impl $ty:ident |$n:ident| $label:expr, []) => {
-        impl $crate::ast::dump::Dump for $ty {
-            fn dump(&self, d: &mut $crate::ast::dump::Dumper) {
-                let $n = self;
-                d.line(&$label, self.span);
-            }
-        }
-    };
-    (@dump_impl $ty:ident |$n:ident| $label:expr, [$($mode:tt $field:ident,)+]) => {
-        impl $crate::ast::dump::Dump for $ty {
-            fn dump(&self, d: &mut $crate::ast::dump::Dumper) {
-                let $n = self;
-                d.line(&$label, self.span);
-                d.child(|d| {
-                    $($crate::ast::node::node!(@slot d, $mode self.$field);)+
-                });
-            }
-        }
-    };
-    (@slot $d:ident, ! $child:expr) => { $crate::ast::dump::Dump::dump(&$child, $d) };
-    (@slot $d:ident, ? $child:expr) => { $d.opt($child.as_ref()) };
-    (@slot $d:ident, .. $children:expr) => { $d.each(&$children) };
-
-    (@visit $ty:ident [$(($kind:ident $f:ident $t:tt))*]) => {
-        impl<'a> $crate::ast::visit::Children<'a> for &'a $ty {
-            #[allow(
-                unused_variables,
-                reason = "a node with no child slots never reaches `out`, and `expect` would \
-                          go unfulfilled on every node that has one"
-            )]
-            fn push_children(self, out: &mut Vec<$crate::ast::visit::Node<'a>>) {
-                $($crate::ast::node::node!(@push $kind out, self.$f, $t);)*
-            }
-        }
-
-        impl $crate::ast::visit::NodeSpan for $ty {
+        impl $crate::ast::visit::SyntaxNode for $name {
             fn node_span(&self) -> $crate::error::Span {
                 self.span
             }
+
+            #[allow(unused_variables, reason = "a label need not use every field")]
+            fn label(&self, sql: &str) -> String {
+                #[allow(unused_imports, reason = "a node need not show a field")]
+                use $crate::ast::node::Modifier as _;
+                let $name { $($($data)? $($modifier)? $($child)?,)* span } = self;
+                let label = $crate::ast::node::label!(stringify!($name) $(, $label)?);
+                $crate::ast::node::with_modifiers(
+                    $crate::ast::node::Label::text(label, sql, *span),
+                    &[$($($modifier.text(stringify!($modifier)),)?)*],
+                )
+            }
+
+            #[allow(unused_variables, reason = "a node may have no children")]
+            fn push_children<'a>(&'a self, out: &mut Vec<$crate::ast::visit::Node<'a>>) {
+                $($($crate::ast::node::Nodes::push_nodes(&self.$child, out);)?)*
+            }
         }
 
-        $crate::ast::node::node!(@visitable $ty);
+        $crate::ast::node::define_node!(@nodes $name);
     };
 
-    (@visitable $ty:ident) => {
-        impl $crate::ast::visit::Visitable for $ty {
-            fn as_node(&self) -> $crate::ast::visit::Node<'_> {
-                $crate::ast::visit::Node::$ty(self)
+    ([$(#[$attr:meta])*] [$($label:expr)?] list $name:ident { $item:ty }) => {
+        $crate::ast::node::define_node! {
+            [$(#[$attr])*] [$($label)?] $name { items: Vec<$item> }
+        }
+
+        impl std::ops::Deref for $name {
+            type Target = [$item];
+
+            fn deref(&self) -> &[$item] {
+                &self.items
+            }
+        }
+
+        /// The node spans from the first of its items, of which there is at least one, to the last.
+        impl From<Vec<$item>> for $name {
+            fn from(items: Vec<$item>) -> Self {
+                Self {
+                    span: $crate::ast::visit::list_span(&items),
+                    items,
+                }
+            }
+        }
+
+        impl<'a> IntoIterator for &'a $name {
+            type Item = &'a $item;
+            type IntoIter = std::slice::Iter<'a, $item>;
+
+            fn into_iter(self) -> Self::IntoIter {
+                self.items.iter()
             }
         }
     };
 
-    (@push one $out:ident, $e:expr, $t:ident) => {
-        $crate::visit_nodes::push_node($out, $crate::ast::visit::Node::$t(&$e))
-    };
-    (@push flat $out:ident, $e:expr, $t:ident) => {
-        $crate::ast::visit::Children::push_children(&$e, $out)
-    };
-    (@push opt $out:ident, $e:expr, $t:ident) => {
-        if let Some(child) = $e.as_ref() {
-            $crate::visit_nodes::push_node($out, $crate::ast::visit::Node::$t(child));
+    // `Expr::span` leaves out parentheses.
+    (@span Expr) => {};
+    (@span $name:ident) => {
+        impl $name {
+            /// The node's byte range in the original SQL.
+            pub fn span(&self) -> $crate::error::Span {
+                $crate::ast::visit::SyntaxNode::node_span(self)
+            }
         }
     };
-    (@push optbox $out:ident, $e:expr, $t:ident) => {
-        if let Some(child) = $e.as_deref() {
-            $crate::visit_nodes::push_node($out, $crate::ast::visit::Node::$t(child));
-        }
-    };
-    (@push list $out:ident, $e:expr, $t:ident) => {
-        if !$e.is_empty() {
-            $crate::visit_nodes::extend_nodes($out, $e.iter().map($crate::ast::visit::Node::$t));
+
+    (@nodes $name:ident) => {
+        impl $crate::ast::node::Nodes for $name {
+            fn push_nodes<'a>(&'a self, out: &mut Vec<$crate::ast::visit::Node<'a>>) {
+                $crate::ast::node::push_node(out, $crate::ast::visit::Node::$name(self));
+            }
         }
     };
 }
 
-pub(crate) use node;
+/// The label if there is one, or else the default.
+macro_rules! label {
+    ($default:expr) => {
+        $default
+    };
+    ($default:expr, $label:expr) => {
+        $label
+    };
+    (@variant [] $wrapper:expr, $($label:tt)*) => {
+        $crate::ast::node::label!($($label)*)
+    };
+    (@variant [$wrapped:ty] $wrapper:expr, $($label:tt)*) => {
+        $wrapper
+    };
+}
+
+/// The first of two tokens.
+macro_rules! first {
+    ($first:tt $second:ty) => {
+        $first
+    };
+}
+
+pub(super) use {define_node, first, label, node};
+
+/// `label(modifier, modifier)`, or only the label without modifiers.
+pub(super) fn with_modifiers(label: impl Into<String>, modifiers: &[Option<&str>]) -> String {
+    let label = label.into();
+    let modifiers: Vec<&str> = modifiers.iter().copied().flatten().collect();
+    if modifiers.is_empty() {
+        label
+    } else {
+        format!("{label}({})", modifiers.join(", "))
+    }
+}
+
+/// A field's value that its node's line can show.
+pub(super) trait Modifier {
+    /// What the line shows, if anything; `field` is the field's name.
+    fn text(&self, field: &'static str) -> Option<&'static str>;
+}
+
+/// A flag shows its field's name when it is set.
+impl Modifier for bool {
+    fn text(&self, field: &'static str) -> Option<&'static str> {
+        self.then_some(field)
+    }
+}
+
+macro_rules! modifiers {
+    ($($text:ident: $($ty:ident),*;)*) => {$($(
+        impl Modifier for $ty {
+            fn text(&self, _: &'static str) -> Option<&'static str> {
+                self.$text().into()
+            }
+        }
+    )*)*};
+}
+
+modifiers! {
+    keyword: AnySomeAll;
+    label: BoundaryType, ConflictAction, CreateScope, DropMode, FrameUnit, GeneratedMode,
+        GraphLabelOp, GraphNodeReferenceKind, InsertMode, LoadInsertionMode, MergeMatchType,
+        OrderingDirection, SqlSecurity, StoredMode, UnpivotNullFilter;
+}
+
+/// The label a node definition gives after `as`.
+pub(super) trait Label {
+    fn text(self, sql: &str, span: Span) -> String;
+}
+
+impl Label for &str {
+    fn text(self, _: &str, _: Span) -> String {
+        self.to_string()
+    }
+}
+
+impl Label for String {
+    fn text(self, _: &str, _: Span) -> String {
+        self
+    }
+}
+
+impl<F: FnOnce(&str, Span) -> String> Label for F {
+    fn text(self, sql: &str, span: Span) -> String {
+        self(sql, span)
+    }
+}
+
+/// The nodes a field holds.
+pub(super) trait Nodes {
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>);
+}
+
+/// Appends `node` to `out`, out of line because inlining it grows each of the hundreds of fields
+/// that hold a node by about 60 bytes.
+#[inline(never)]
+pub(super) fn push_node<'a>(out: &mut Vec<Node<'a>>, node: Node<'a>) {
+    out.push(node);
+}
+
+impl<T: Nodes> Nodes for Box<T> {
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        (**self).push_nodes(out);
+    }
+}
+
+impl<T: Nodes + SpineNode> Nodes for Spine<T> {
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        (**self).push_nodes(out);
+    }
+}
+
+impl<T: Nodes> Nodes for Option<T> {
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        if let Some(value) = self {
+            value.push_nodes(out);
+        }
+    }
+}
+
+impl<T: Nodes> Nodes for Vec<T> {
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        out.reserve(self.len());
+        for value in self {
+            value.push_nodes(out);
+        }
+    }
+}
+
+impl<A: Nodes, B: Nodes> Nodes for (A, B) {
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        self.0.push_nodes(out);
+        self.1.push_nodes(out);
+    }
+}
+
+/// The variants of a `kind`.
+pub(super) trait Kind {
+    /// The variant's name, or its label where it has one.
+    fn name(&self) -> &'static str;
+}

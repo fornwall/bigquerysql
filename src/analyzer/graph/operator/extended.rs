@@ -140,9 +140,9 @@ impl Analyzer<'_> {
                     "Gql set operation does not support column propagation mode",
                 ));
             }
-            if metadata.op != first.op || metadata.all_or_distinct != first.all_or_distinct {
+            if metadata.operator() != first.operator() {
                 return Err(Error::invalid_clause(
-                    Some(metadata.op_span),
+                    Some(metadata.op.span),
                     "Gql set operation must have the same set operation type",
                 ));
             }
@@ -168,7 +168,7 @@ impl Analyzer<'_> {
             });
         }
 
-        let names = align_graph_set_branches(&mut branches, first.op_span)?;
+        let names = align_graph_set_branches(&mut branches, first.op.span)?;
         let supertypes =
             column_supertypes(&branches, names.iter(), op_type, set_op.inputs[1].span)?;
         let column_list: Vec<r::ResolvedColumn> = names

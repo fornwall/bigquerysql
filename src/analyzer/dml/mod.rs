@@ -96,8 +96,8 @@ impl Analyzer<'_> {
 
         let source = match stmt.source.as_ref() {
             Some(ast::InsertSource::Values(rows)) => {
-                let mut row_list = Vec::with_capacity(rows.rows.len());
-                for row in &rows.rows {
+                let mut row_list = Vec::with_capacity(rows.len());
+                for row in rows {
                     row_list.push(self.resolve_insert_row(
                         row,
                         &insert_column_list,
@@ -515,11 +515,11 @@ impl Analyzer<'_> {
         let merge_expr = self.resolve_expr_in_clause("merge condition", &stmt.on, &all_scope)?;
         let merge_expr = self.coerce_to_bool(merge_expr, "merge condition", stmt.on.span())?;
 
-        let mut when_clause_list = Vec::with_capacity(stmt.when_clauses.clauses.len());
+        let mut when_clause_list = Vec::with_capacity(stmt.when_clauses.len());
         let mut access = AccessList::default();
         access.record_reads(&merge_expr);
 
-        for clause in &stmt.when_clauses.clauses {
+        for clause in &stmt.when_clauses {
             let (match_type, visible_scope) = match clause.match_type {
                 ast::MergeMatchType::Matched => (r::MergeMatchType::Matched, &all_scope),
                 ast::MergeMatchType::NotMatchedBySource => {
@@ -580,7 +580,7 @@ impl Analyzer<'_> {
                             clause.action.span,
                         )?,
                         Some(list) => listed_columns(
-                            list.names.iter(),
+                            list.iter(),
                             None,
                             &table_scan,
                             &target_scope.columns,

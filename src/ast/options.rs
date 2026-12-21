@@ -3,9 +3,9 @@ use super::{Expr, Identifier};
 
 node! {
     /// `OPTIONS (name = value, ...)`.
-    OptionsList { ..entries: OptionsEntry },
+    list OptionsList { OptionsEntry },
     /// One `name = value`, `name += value` or `name -= value` entry of an `OPTIONS` list.
-    OptionsEntry { !name: Identifier, -op: AssignmentOp, !value: Expr },
+    OptionsEntry { name: Identifier, -op: AssignmentOp, value: Expr },
 }
 
 /// The operator of an [`OptionsEntry`].

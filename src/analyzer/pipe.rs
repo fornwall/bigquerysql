@@ -381,7 +381,7 @@ fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>
     ))
 }
 
-fn pipe_drop(scope: Scope, list: &ast::PipeDropList, at: Span) -> Result<Scope> {
+fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Result<Scope> {
     let mut names: Vec<&str> = Vec::with_capacity(list.items.len());
     let mut dropped: FastSet<CaseInsensitiveName<'_>> = FastSet::default();
     for item in &list.items {

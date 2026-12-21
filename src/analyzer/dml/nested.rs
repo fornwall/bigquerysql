@@ -158,7 +158,7 @@ impl Analyzer<'_> {
                 let columns = [element];
                 match stmt.source.as_ref() {
                     Some(ast::InsertSource::Values(rows)) => {
-                        for row in &rows.rows {
+                        for row in rows {
                             self.resolve_insert_row(row, &columns, &Scope::default())?;
                         }
                     }

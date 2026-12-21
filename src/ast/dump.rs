@@ -1,212 +1,32 @@
 //! Renders a syntax tree as the indented text of
 //! [`Visitable::debug_string`](super::visit::Visitable::debug_string).
 
+use super::visit::Node;
 use crate::ascii::is_space_char;
 use crate::error::Span;
 use std::fmt::Write as _;
 
-pub(crate) fn dump_root(node: &dyn Dump, src: &str) -> String {
-    dump_with(node, src, true)
-}
-
-pub(crate) fn dump_root_without_snippets(node: &dyn Dump, src: &str) -> String {
-    dump_with(node, src, false)
-}
-
-fn dump_with(node: &dyn Dump, src: &str, snippets: bool) -> String {
-    let mut d = Dumper {
-        src,
-        out: String::new(),
-        depth: 0,
-        label_only: false,
-        snippets,
-    };
-    node.dump(&mut d);
-    d.out
-}
-
-macro_rules! affixed_labels {
-    (
-        $enum:ident, $(#[$m:meta])* $vis:vis fn $name:ident, $prefix:literal, $suffix:literal,
-        [$($v:ident),* $(,)?]
-    ) => {
-        $crate::ast::dump::affixed_labels!(
-            $enum, $(#[$m])* $vis fn $name, $prefix, $suffix, [$($v),*], []
-        );
-    };
-    (
-        $enum:ident, $(#[$m:meta])* $vis:vis fn $name:ident, $prefix:literal, $suffix:literal,
-        [$($v:ident),* $(,)?], [$($ov:ident => $olabel:literal),* $(,)?]
-    ) => {
-        impl $enum {
-            $(#[$m])*
-            $vis fn $name(&self) -> &'static str {
-                match self {
-                    $($enum::$v { .. } => concat!($prefix, stringify!($v), $suffix),)*
-                    $($enum::$ov { .. } => $olabel,)*
-                }
+/// Renders the tree below `root`, one line for each node that has a label.
+pub(super) fn render(root: Node, sql: &str, snippets: bool) -> String {
+    let mut out = String::new();
+    let mut children = Vec::new();
+    let mut stack = vec![(root, 0)];
+    while let Some((node, mut depth)) = stack.pop() {
+        let label = node.label(sql);
+        if !label.is_empty() {
+            let Span { start, end } = node.span();
+            let indent = depth * 2;
+            let _ = write!(out, "{:indent$}{label} [{start}-{end}]", "");
+            if snippets {
+                let _ = write!(out, " [{}]", summary_string(node.span().text(sql)));
             }
+            out.push('\n');
+            depth += 1;
         }
-    };
-}
-
-pub(crate) use affixed_labels;
-
-macro_rules! dump_delegating {
-    ($ty:ident { $($variant:ident),+ $(,)? }) => {
-        impl $crate::ast::dump::Dump for $ty {
-            fn dump(&self, d: &mut $crate::ast::dump::Dumper) {
-                match self {
-                    $($ty::$variant(inner) => $crate::ast::dump::Dump::dump(inner, d),)+
-                }
-            }
-        }
-    };
-    ($ty:ident { $($variant:ident),+ $(,)? } else |$d:ident| { $($arm:tt)+ }) => {
-        impl $crate::ast::dump::Dump for $ty {
-            fn dump(&self, $d: &mut $crate::ast::dump::Dumper) {
-                match self {
-                    $($ty::$variant(inner) => $crate::ast::dump::Dump::dump(inner, $d),)+
-                    $($arm)+
-                }
-            }
-        }
-    };
-}
-
-pub(crate) use dump_delegating;
-
-pub(crate) trait Dump {
-    fn dump(&self, d: &mut Dumper);
-}
-
-impl<T: Dump + ?Sized> Dump for Box<T> {
-    fn dump(&self, d: &mut Dumper) {
-        (**self).dump(d);
+        node.children(&mut children);
+        stack.extend(children.drain(..).rev().map(|child| (child, depth)));
     }
-}
-
-pub(crate) struct Dumper<'a> {
-    src: &'a str,
-    out: String,
-    depth: usize,
-    label_only: bool,
-    snippets: bool,
-}
-
-impl Dumper<'_> {
-    pub(crate) fn single_node_label(&self, node: &dyn Dump) -> String {
-        let mut d = Dumper {
-            src: self.src,
-            out: String::new(),
-            depth: 0,
-            label_only: true,
-            snippets: self.snippets,
-        };
-        node.dump(&mut d);
-        d.out
-    }
-
-    pub(crate) fn line(&mut self, label: &str, span: Span) {
-        if self.label_only {
-            if self.out.is_empty() {
-                self.out.push_str(label);
-            }
-            return;
-        }
-        for _ in 0..self.depth {
-            self.out.push_str("  ");
-        }
-        self.out.push_str(label);
-        let _ = if self.snippets {
-            let snippet = summary_string(span.text(self.src));
-            writeln!(self.out, " [{}-{}] [{}]", span.start, span.end, snippet)
-        } else {
-            writeln!(self.out, " [{}-{}]", span.start, span.end)
-        };
-    }
-
-    pub(crate) fn image(&self, span: Span) -> &str {
-        span.text(self.src)
-    }
-
-    pub(crate) fn child(&mut self, f: impl FnOnce(&mut Self)) {
-        if self.label_only {
-            return;
-        }
-        self.depth += 1;
-        f(self);
-        self.depth -= 1;
-    }
-
-    pub(crate) fn list_node<T: Dump>(&mut self, label: &str, span: Span, items: &[T]) {
-        self.line(label, span);
-        self.children(items);
-    }
-
-    pub(crate) fn wrap<T: Dump>(&mut self, label: &str, span: Span, item: &T) {
-        self.line(label, span);
-        self.child(|d| item.dump(d));
-    }
-
-    pub(crate) fn pair<A: Dump, B: Dump>(
-        &mut self,
-        label: &str,
-        span: Span,
-        first: &A,
-        second: &B,
-    ) {
-        self.line(label, span);
-        self.child(|d| {
-            first.dump(d);
-            second.dump(d);
-        });
-    }
-
-    pub(crate) fn children<T: Dump>(&mut self, items: &[T]) {
-        self.child(|d| {
-            for item in items {
-                item.dump(d);
-            }
-        });
-    }
-
-    pub(crate) fn each<T: Dump>(&mut self, items: &[T]) {
-        for item in items {
-            item.dump(self);
-        }
-    }
-
-    pub(crate) fn opt<T: Dump>(&mut self, item: Option<&T>) {
-        if let Some(item) = item {
-            item.dump(self);
-        }
-    }
-
-    pub(crate) fn spine<T>(
-        &mut self,
-        root: &T,
-        link: impl Fn(&T) -> Option<&T>,
-        head: impl Fn(&T, &mut Self),
-        tail: impl Fn(&T, &mut Self),
-        base: impl FnOnce(&T, &mut Self),
-    ) {
-        let mut nodes = vec![root];
-        let mut last = root;
-        while let Some(next) = link(last) {
-            nodes.push(next);
-            last = next;
-        }
-        for node in &nodes {
-            head(node, self);
-            self.depth += 1;
-        }
-        base(last, self);
-        for node in nodes.iter().rev() {
-            tail(node, self);
-            self.depth -= 1;
-        }
-    }
+    out
 }
 
 const MAX_SNIPPET_CHARS: usize = 30;

@@ -100,7 +100,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::AuxLoadDataStatement,
     ) -> Result<r::Statement> {
-        let from_files = &stmt.from_files.options.entries;
+        let from_files = &stmt.from_files.options;
         reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
         let from_files_option_list = from_files
             .iter()
@@ -116,7 +116,7 @@ impl Analyzer<'_> {
                 "Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.",
             ));
         }
-        if stmt.is_temp_table {
+        if stmt.is_temp {
             return Err(match self.analyze_options.temporary_table_holder() {
                 crate::TemporaryTableHolder::None => Error::product_restriction(
                     None,

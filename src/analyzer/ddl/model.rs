@@ -73,7 +73,7 @@ impl Analyzer<'_> {
         }
 
         let mut aliased_query_list = Vec::new();
-        for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
+        for aliased in stmt.queries.iter().flat_map(|list| list.iter()) {
             let output = self.resolve_model_query(&aliased.query, &aliased.name.name)?;
             aliased_query_list.push(r::CreateModelAliasedQuery {
                 alias: aliased.name.name.clone(),
@@ -114,7 +114,7 @@ impl Analyzer<'_> {
             "the parser rejects constraints in INPUT and OUTPUT",
         );
         self.resolve_column_definitions(
-            &column_definitions(&list.elements),
+            &column_definitions(list),
             model_name,
             "CREATE MODEL",
             OptionTarget::Column,
@@ -172,7 +172,7 @@ fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<
     if stmt
         .queries
         .iter()
-        .flat_map(|list| &list.queries)
+        .flatten()
         .any(|aliased| aliased.modifiers.is_some())
     {
         return Err(Error::unsupported(
@@ -185,7 +185,7 @@ fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<
 
 fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
     let mut aliases = NameSet::default();
-    for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
+    for aliased in stmt.queries.iter().flat_map(|list| list.iter()) {
         if !aliases.insert(&aliased.name.name) {
             return Err(Error::duplicate_name(
                 Some(aliased.name.span),

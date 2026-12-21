@@ -1,40 +1,26 @@
 use super::Identifier;
-use super::dump::{Dump, Dumper};
 use super::node::node;
-use crate::error::Span;
 
 node! {
     /// `BEGIN [TRANSACTION] [mode, ...]`.
-    BeginStatement { ?modes: TransactionModeList },
+    BeginStatement { modes: Option<TransactionModeList> },
     /// `SET TRANSACTION mode, ...`.
-    SetTransactionStatement { !modes: TransactionModeList },
+    SetTransactionStatement { modes: TransactionModeList },
     /// `COMMIT [TRANSACTION]`.
-    #[derive(Copy)] CommitStatement { },
+    #[derive(Copy)]
+    CommitStatement { },
     /// `ROLLBACK [TRANSACTION]`.
-    #[derive(Copy)] RollbackStatement { },
+    #[derive(Copy)]
+    RollbackStatement { },
     /// The modes of a `BEGIN` or `SET TRANSACTION` statement.
-    TransactionModeList { ..modes: TransactionMode },
-}
-
-/// One transaction mode.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub enum TransactionMode {
-    /// `READ ONLY` or `READ WRITE`.
-    ReadWrite { mode: ReadWriteMode, span: Span },
-    /// `ISOLATION LEVEL level_words ...`.
-    IsolationLevel { levels: Vec<Identifier>, span: Span },
-}
-
-impl Dump for TransactionMode {
-    fn dump(&self, d: &mut Dumper) {
-        match self {
-            TransactionMode::ReadWrite { span, .. } => d.line("TransactionReadWriteMode", *span),
-            TransactionMode::IsolationLevel { levels, span } => {
-                d.list_node("TransactionIsolationLevel", *span, levels);
-            }
-        }
-    }
+    list TransactionModeList { TransactionMode },
+    /// One transaction mode.
+    enum TransactionMode {
+        /// `READ ONLY` or `READ WRITE`.
+        ReadWrite { -mode: ReadWriteMode } as "TransactionReadWriteMode",
+        /// `ISOLATION LEVEL level_words ...`.
+        IsolationLevel { levels: Vec<Identifier> } as "TransactionIsolationLevel",
+    },
 }
 
 /// The access mode of [`TransactionMode::ReadWrite`].

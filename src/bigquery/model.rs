@@ -8,14 +8,14 @@ pub(crate) fn writes_no_training_option(stmt: &ast::CreateModelStatement) -> boo
         && stmt
             .options
             .as_ref()
-            .is_none_or(|options| options.entries.is_empty())
+            .is_none_or(|options| options.is_empty())
 }
 
 pub(crate) fn queries_of(stmt: &ast::CreateModelStatement) -> impl Iterator<Item = &ast::Query> {
     stmt.query.iter().chain(
         stmt.queries
             .iter()
-            .flat_map(|list| list.queries.iter().map(|aliased| &*aliased.query)),
+            .flat_map(|list| list.iter().map(|aliased| &*aliased.query)),
     )
 }
 

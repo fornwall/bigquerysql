@@ -1,6 +1,6 @@
 use super::Parser;
-use super::list::list_span;
 use super::lookahead::ParenLookback;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -139,7 +139,7 @@ impl Parser<'_> {
     fn parse_insert_column_list(&mut self) -> Result<InsertColumnList> {
         let list = self.parse_column_list()?;
         let items = list
-            .names
+            .items
             .into_iter()
             .map(|identifier| InsertColumnItem {
                 span: identifier.span,
@@ -155,7 +155,7 @@ impl Parser<'_> {
     pub(super) fn parse_column_list(&mut self) -> Result<ColumnList> {
         let (names, span) = self.parenthesized(|p| p.comma_separated(Self::parse_identifier))?;
         self.override_lookback_behind_cursor();
-        Ok(ColumnList { names, span })
+        Ok(ColumnList { items: names, span })
     }
 
     fn parse_insert_source(&mut self) -> Result<InsertSource> {
@@ -178,7 +178,7 @@ impl Parser<'_> {
         let start = self.bump();
         let rows = self.comma_separated(Self::parse_insert_values_row)?;
         let span = start.to(list_span(&rows));
-        Ok(InsertValuesRowList { rows, span })
+        Ok(InsertValuesRowList { items: rows, span })
     }
 
     pub(super) fn parse_insert_values_row(&mut self) -> Result<InsertValuesRow> {
@@ -265,9 +265,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_update_item_list(&mut self) -> Result<UpdateItemList> {
-        let items = self.comma_separated(Self::parse_update_item)?;
-        let span = list_span(&items);
-        Ok(UpdateItemList { items, span })
+        Ok(self.comma_separated(Self::parse_update_item)?.into())
     }
 
     fn parse_update_item(&mut self) -> Result<UpdateItem> {
@@ -386,11 +384,10 @@ impl Parser<'_> {
                 span,
             }))
         })?;
-        let (columns, select_list_span) = self.parse_select_list()?;
+        let select_list = self.parse_select_list()?;
         let span = start.to(self.prev_span());
         Ok(ReturningClause {
-            columns,
-            select_list_span,
+            select_list,
             action_alias: action_name.map(|name| Alias { name, span }),
             span,
         })

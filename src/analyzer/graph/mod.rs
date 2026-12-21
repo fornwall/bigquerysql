@@ -141,7 +141,7 @@ impl Analyzer<'_> {
 }
 
 fn starts_with_match(ops: &ast::GqlOperatorList) -> bool {
-    match ops.ops.first() {
+    match ops.first() {
         Some(ast::GqlOperator::Match(_)) => true,
         Some(ast::GqlOperator::List(nested)) => starts_with_match(nested),
         Some(ast::GqlOperator::SetOperation(set)) => {

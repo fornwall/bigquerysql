@@ -1,5 +1,5 @@
 use super::Parser;
-use super::list::list_span;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -61,7 +61,7 @@ impl Parser<'_> {
         self.parse_at([kw::READ, kw::ISOLATION], |p| {
             let modes = p.comma_separated(Self::parse_transaction_mode)?;
             let span = list_span(&modes);
-            Ok(TransactionModeList { modes, span })
+            Ok(TransactionModeList { items: modes, span })
         })
     }
 

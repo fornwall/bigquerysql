@@ -39,7 +39,7 @@ impl Parser<'_> {
 
         let rparen = self.expect_list_close(TokenKind::RParen)?;
         Ok(TableElementList {
-            elements,
+            items: elements,
             span: lparen.to(rparen),
         })
     }
@@ -213,7 +213,7 @@ impl Parser<'_> {
         self.parse_at(kw::NOT, |p| {
             let span = p.bump().to(p.expect(kw::NULL)?);
             Ok(ColumnAttributeList {
-                attributes: vec![ColumnAttribute::NotNull(span)],
+                items: vec![ColumnAttribute::NotNull { span }],
                 span,
             })
         })
@@ -225,7 +225,9 @@ impl Parser<'_> {
         loop {
             if let Some(not) = self.eat_span(kw::NOT) {
                 if self.at(kw::NULL) {
-                    attributes.push(ColumnAttribute::NotNull(not.to(self.bump())));
+                    attributes.push(ColumnAttribute::NotNull {
+                        span: not.to(self.bump()),
+                    });
                 } else if !attributes.is_empty() && self.at(kw::ENFORCED) {
                     let clause = not.to(self.bump());
                     self.apply_constraint_enforcement(&mut attributes, false, clause)?;
@@ -235,7 +237,7 @@ impl Parser<'_> {
                     return Err(self.expected_one_of(&["ENFORCED", "NULL"]));
                 }
             } else if self.at(kw::HIDDEN) {
-                attributes.push(ColumnAttribute::Hidden(self.bump()));
+                attributes.push(ColumnAttribute::Hidden { span: self.bump() });
             } else if let Some(primary) = self.eat_span(kw::PRIMARY) {
                 let key = self.expect(kw::KEY)?;
                 attributes.push(ColumnAttribute::PrimaryKey {
@@ -264,7 +266,7 @@ impl Parser<'_> {
         }
         Ok(Some(ColumnAttributeList {
             span: start.to(self.prev_span()),
-            attributes,
+            items: attributes,
         }))
     }
 
@@ -379,10 +381,18 @@ impl Parser<'_> {
         let identity = self.expect(kw::IDENTITY)?;
         self.expect(TokenKind::LParen)?;
         let mut identity = IdentityColumnInfo {
-            start_with: self.parse_identity_bound(&[kw::START, kw::WITH])?,
-            increment_by: self.parse_identity_bound(&[kw::INCREMENT, kw::BY])?,
-            max_value: self.parse_identity_bound(&[kw::MAXVALUE])?,
-            min_value: self.parse_identity_bound(&[kw::MINVALUE])?,
+            start_with: self
+                .parse_identity_value(&[kw::START, kw::WITH])?
+                .map(|(value, span)| IdentityColumnStartWith { value, span }),
+            increment_by: self
+                .parse_identity_value(&[kw::INCREMENT, kw::BY])?
+                .map(|(value, span)| IdentityColumnIncrementBy { value, span }),
+            max_value: self
+                .parse_identity_value(&[kw::MAXVALUE])?
+                .map(|(value, span)| IdentityColumnMaxValue { value, span }),
+            min_value: self
+                .parse_identity_value(&[kw::MINVALUE])?
+                .map(|(value, span)| IdentityColumnMinValue { value, span }),
             span: identity,
         };
         if !self.eat(kw::CYCLE) {
@@ -397,15 +407,13 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_identity_bound(&mut self, words: &[Keyword]) -> Result<Option<IdentityColumnBound>> {
+    /// Parses the value after `words`, and returns the span with them.
+    fn parse_identity_value(&mut self, words: &[Keyword]) -> Result<Option<(Expr, Span)>> {
         self.parse_at(words[0], |p| {
             let start = p.span();
             p.expect_all(words)?;
             let value = p.parse_signed_numerical_literal()?;
-            Ok(IdentityColumnBound {
-                span: start.to(value.span_with_parentheses()),
-                value,
-            })
+            Ok((value, start.to(p.prev_span())))
         })
     }
 

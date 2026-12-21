@@ -1,41 +1,33 @@
-use super::dump::{Dump, Dumper};
-use super::node::node;
+use super::node::{node, with_modifiers};
+use super::visit::Visitable as _;
 use super::{
     Alias, CreateScope, Expr, Identifier, OptionsList, PathExpression, Query, Script, SqlSecurity,
     Type, WithConnectionClause,
 };
-use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
-use std::fmt::Write;
 
-node!(
+node! {
     /// `CREATE [TEMP] [AGGREGATE] FUNCTION name(parameters) [RETURNS type] ...`, with a SQL,
     /// code or `REMOTE` body.
-    CreateFunctionStatement label: |n| {
-        let mut label = super::create::create_statement_label(
+    CreateFunctionStatement {
+        declaration: FunctionDeclaration, returns: Option<Type>, language: Option<Identifier>,
+        connection: Option<WithConnectionClause>, body: Option<FunctionBody>,
+        options: Option<OptionsList>, -scope: CreateScope, -is_or_replace: bool,
+        -is_aggregate: bool, -is_if_not_exists: bool, -is_remote: bool,
+        -sql_security: SqlSecurity, -determinism: DeterminismLevel,
+    } as {
+        let label = with_modifiers(
             "CreateFunctionStatement",
-            n.scope,
-            n.is_or_replace,
-            n.is_if_not_exists,
+            &[
+                scope.label(),
+                is_or_replace.then_some("is_or_replace"),
+                is_if_not_exists.then_some("is_if_not_exists"),
+            ],
         );
-        if n.is_aggregate {
-            label.push_str("(is_aggregate=true)");
-        }
-        if let Some(security) = n.sql_security.label() {
-            let _ = write!(label, "({security})");
-        }
-        if let Some(determinism) = n.determinism.label() {
-            let _ = write!(label, "({determinism})");
-        }
-        label
-    }, {
-        !declaration: FunctionDeclaration, ?returns: Type, ?language: Identifier,
-        ?connection: WithConnectionClause, ?body: FunctionBody, ?options: OptionsList,
-        -scope: CreateScope, -is_or_replace: bool, -is_aggregate: bool,
-        -is_if_not_exists: bool, -is_remote: bool, -sql_security: SqlSecurity,
-        -determinism: DeterminismLevel,
-    }
-);
+        let label = with_modifiers(label, &[is_aggregate.then_some("is_aggregate=true")]);
+        with_modifiers(with_modifiers(label, &[sql_security.label()]), &[determinism.label()])
+    },
+}
 
 labelled_enum! {
     /// The determinism a function declares.
@@ -54,106 +46,69 @@ labelled_enum! {
         /// `VOLATILE`
         Volatile => Some("VOLATILE"),
     }
-    fn label(self) -> Option<&'static str>;
+    pub(super) fn label(self) -> Option<&'static str>;
 }
 
-node!(
+node! {
     /// The `AS (expression)` body of a SQL function.
-    SqlFunctionBody { !expression: Expr }
-);
-
-node!(
+    SqlFunctionBody { expression: Expr },
     /// `CREATE [TEMP] TABLE FUNCTION name(parameters) [RETURNS TABLE<...>] AS query`.
-    create CreateTableFunctionStatement {
-        !declaration: FunctionDeclaration, ?returns: TvfSchema, ?options: OptionsList,
-        ?language: Identifier, ?with_connection: WithConnectionClause, ?body: FunctionBody,
-        -scope: CreateScope, -is_or_replace: bool, -is_if_not_exists: bool,
+    CreateTableFunctionStatement {
+        declaration: FunctionDeclaration, returns: Option<TvfSchema>,
+        options: Option<OptionsList>, language: Option<Identifier>,
+        with_connection: Option<WithConnectionClause>, body: Option<FunctionBody>,
+        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
         -sql_security: SqlSecurity,
-    }
-);
-
-node!(
+    },
     /// `CREATE PROCEDURE name(parameters) [OPTIONS (...)]` with a `BEGIN ... END` body, or with
     /// `WITH CONNECTION ... LANGUAGE ... AS code` for a non-SQL procedure.
-    CreateProcedureStatement label: |n| {
-        let mut label = super::create::create_statement_label(
+    CreateProcedureStatement {
+        name: PathExpression, parameters: FunctionParameters, options: Option<OptionsList>,
+        body: Option<Script>, connection: Option<WithConnectionClause>,
+        language: Option<Identifier>, code: Option<Expr>, -scope: CreateScope,
+        -is_or_replace: bool, -is_if_not_exists: bool, -external_security: SqlSecurity,
+    } as with_modifiers(
+        with_modifiers(
             "CreateProcedureStatement",
-            n.scope,
-            n.is_or_replace,
-            n.is_if_not_exists,
-        );
-        if let Some(security) = n.external_security.external_label() {
-            let _ = write!(label, "({security})");
-        }
-        label
-    }, {
-        !name: PathExpression, !parameters: FunctionParameters, ?options: OptionsList,
-        ?body: Script, ?connection: WithConnectionClause, ?language: Identifier, ?code: Expr,
-        -scope: CreateScope, -is_or_replace: bool, -is_if_not_exists: bool,
-        -external_security: SqlSecurity,
-    }
-);
-
-node!(
+            &[
+                scope.label(),
+                is_or_replace.then_some("is_or_replace"),
+                is_if_not_exists.then_some("is_if_not_exists"),
+            ],
+        ),
+        &[external_security.external_label()],
+    ),
     /// The body of a function: a query for a table function, a SQL expression, or a code
     /// string for a function in another language.
     enum FunctionBody {
         Query(Box<Query>),
         Sql(SqlFunctionBody),
         Code(Expr),
-    }
-);
-
-node! {
+    },
     /// A function's name and parameter list.
-    FunctionDeclaration { !name: PathExpression, !parameters: FunctionParameters },
+    FunctionDeclaration { name: PathExpression, parameters: FunctionParameters },
     /// The parenthesized parameters of a function or procedure.
-    FunctionParameters { ..parameters: FunctionParameter },
-}
-
-/// One function or procedure parameter,
-/// `[IN | OUT | INOUT] [name] type [AS alias] [DEFAULT value] [NOT AGGREGATE]`; `name` is
-/// `None` when only a type is written.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct FunctionParameter {
-    pub name: Option<Identifier>,
-    pub ty: FunctionParameterType,
-    pub alias: Option<Alias>,
-    pub default_value: Option<Expr>,
-    pub is_not_aggregate: bool,
-    pub mode: ProcedureParameterMode,
-    pub span: Span,
-}
-
-impl Dump for FunctionParameter {
-    fn dump(&self, d: &mut Dumper) {
-        let mut modifiers: Vec<&str> = Vec::new();
-        if self.is_not_aggregate {
-            modifiers.push("is_not_aggregate=true");
-        }
-        let mode = self.mode.label().map(|word| format!("mode={word}"));
-        if let Some(mode) = &mode {
-            modifiers.push(mode);
-        }
-        let default = self
-            .default_value
-            .as_ref()
-            .map(|expr| format!("default_value=({})", d.single_node_label(expr as &dyn Dump)));
-        if let Some(default) = &default {
-            modifiers.push(default);
-        }
-        d.line(
-            &super::create::labelled("FunctionParameter", &modifiers),
-            self.span,
-        );
-        d.child(|d| {
-            d.opt(self.name.as_ref());
-            self.ty.dump(d);
-            d.opt(self.alias.as_ref());
-            d.opt(self.default_value.as_ref());
+    FunctionParameters { parameters: Vec<FunctionParameter> },
+    /// One function or procedure parameter,
+    /// `[IN | OUT | INOUT] [name] type [AS alias] [DEFAULT value] [NOT AGGREGATE]`; `name` is
+    /// `None` when only a type is written.
+    FunctionParameter {
+        name: Option<Identifier>, ty: FunctionParameterType, alias: Option<Alias>,
+        default_value: Option<Expr>, -is_not_aggregate: bool, -mode: ProcedureParameterMode,
+    } as |sql: &str, _| {
+        let default = default_value.as_ref().map(|value| {
+            let label = value.descendants().map(|node| node.label(sql)).find(|label| !label.is_empty());
+            format!("default_value=({})", label.unwrap_or_default())
         });
-    }
+        with_modifiers(
+            "FunctionParameter",
+            &[
+                is_not_aggregate.then_some("is_not_aggregate=true"),
+                mode.label(),
+                default.as_deref(),
+            ],
+        )
+    },
 }
 
 labelled_enum! {
@@ -164,28 +119,26 @@ labelled_enum! {
         #[default]
         NotSet => None,
         /// `IN`
-        In => Some("IN"),
+        In => Some("mode=IN"),
         /// `OUT`
-        Out => Some("OUT"),
+        Out => Some("mode=OUT"),
         /// `INOUT`
-        InOut => Some("INOUT"),
+        InOut => Some("mode=INOUT"),
     }
-    fn label(self) -> Option<&'static str>;
+    pub(super) fn label(self) -> Option<&'static str>;
 }
 
-node!(
+node! {
     /// The type of a [`FunctionParameter`]: a type, `TABLE<...>`, or a templated `ANY ...`.
     enum FunctionParameterType {
         Simple(Type),
         Table(TvfSchema),
         Templated(TemplatedParameterType),
-    }
-);
-
-node!(
+    },
     /// A templated parameter type such as `ANY TYPE` or `ANY TABLE`.
-    #[derive(Copy)] TemplatedParameterType { -kind: TemplatedTypeKind }
-);
+    #[derive(Copy)]
+    TemplatedParameterType { -kind: TemplatedTypeKind },
+}
 
 /// Which values a [`TemplatedParameterType`] accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -208,7 +161,7 @@ pub enum TemplatedTypeKind {
 
 node! {
     /// `TABLE<[name] type, ...>`, a table-valued parameter or result schema.
-    TvfSchema as "TVFSchema" { ..columns: TvfSchemaColumn },
+    TvfSchema { columns: Vec<TvfSchemaColumn> } as "TVFSchema",
     /// One `[name] type` column of a `TABLE<...>` schema.
-    TvfSchemaColumn as "TVFSchemaColumn" { ?name: Identifier, !ty: Type },
+    TvfSchemaColumn { name: Option<Identifier>, ty: Type } as "TVFSchemaColumn",
 }

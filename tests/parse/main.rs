@@ -13,7 +13,6 @@ mod expr_predicate;
 mod long_chain;
 mod nesting;
 mod path;
-mod set_op;
 mod spine;
 mod standalone;
 mod utf8_boundaries;
@@ -27,7 +26,7 @@ use nestings::parse_as;
 
 fn statement_type(sql: &str) -> Result<String, Error> {
     let script = parse_script(sql)?;
-    let [statement] = &script.statements.statements[..] else {
+    let [statement] = &script.statements[..] else {
         panic!("one statement");
     };
     let statement_type = statement.kind.statement_type();

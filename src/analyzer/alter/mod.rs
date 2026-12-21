@@ -25,7 +25,7 @@ fn column_named<'t>(table: &'t CatalogTable, name: &str) -> Option<&'t crate::ca
 /// The error BigQuery reports before it checks any name in `stmt`.
 pub(crate) fn statement_error(stmt: &ast::AlterStatement) -> Option<Error> {
     let object = resolved_object(stmt.kind)?;
-    let mut actions = stmt.actions.actions.iter();
+    let mut actions = stmt.actions.iter();
     actions
         .find_map(|action| unsupported_action(object, action))
         .or_else(|| if_exists_error(stmt))
@@ -35,23 +35,18 @@ fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
     if stmt.kind != ast::AlterKind::Table || !stmt.is_if_exists {
         return None;
     }
-    let changes = stmt
-        .actions
-        .actions
-        .iter()
-        .find_map(|action| match action {
-            ast::AlterAction::AddConstraint { .. }
-            | ast::AlterAction::DropConstraint { .. }
-            | ast::AlterAction::DropPrimaryKey { .. } => Some("constraint changes"),
-            ast::AlterAction::AddColumn(_)
-            | ast::AlterAction::DropColumn { .. }
-            | ast::AlterAction::RenameColumn { .. } => Some("schema changes"),
-            ast::AlterAction::AlterColumn(column) => {
-                matches!(column.kind, ast::AlterColumnKind::SetDataType(_))
-                    .then_some("schema changes")
-            }
-            _ => None,
-        })?;
+    let changes = stmt.actions.iter().find_map(|action| match action {
+        ast::AlterAction::AddConstraint { .. }
+        | ast::AlterAction::DropConstraint { .. }
+        | ast::AlterAction::DropPrimaryKey { .. } => Some("constraint changes"),
+        ast::AlterAction::AddColumn(_)
+        | ast::AlterAction::DropColumn { .. }
+        | ast::AlterAction::RenameColumn { .. } => Some("schema changes"),
+        ast::AlterAction::AlterColumn(column) => {
+            matches!(column.kind, ast::AlterColumnKind::SetDataType(_)).then_some("schema changes")
+        }
+        _ => None,
+    })?;
     Some(Error::invalid_clause(
         Some(stmt.span),
         format!("ALTER TABLE with {changes} does not support IF EXISTS clause"),
@@ -106,7 +101,7 @@ impl Analyzer<'_> {
             super::ddl::schema::check_dataset_name(&name_path)?;
         }
 
-        let actions = &stmt.actions.actions;
+        let actions = &stmt.actions;
         let mut alter = Alter {
             stmt,
             object,
@@ -348,7 +343,7 @@ impl Alter<'_> {
     }
 
     fn alters_a_column(&self) -> bool {
-        let mut actions = self.stmt.actions.actions.iter();
+        let mut actions = self.stmt.actions.iter();
         actions.any(|action| matches!(action, ast::AlterAction::AlterColumn(_)))
     }
 
@@ -370,7 +365,7 @@ impl Alter<'_> {
     }
 
     fn reject_drop_with_unknown_result(&self) -> Result<()> {
-        let actions = &self.stmt.actions.actions;
+        let actions = &self.stmt.actions;
         let drops_a_constraint = actions.iter().any(|action| {
             matches!(
                 action,

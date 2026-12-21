@@ -64,19 +64,19 @@ impl Analyzer<'_> {
         let mut explicit_annotations = Vec::new();
         let output_column_list = match explicit {
             Some(list) => {
-                if list.columns.len() != namelist.len() {
+                if list.len() != namelist.len() {
                     return Err(Error::invalid_clause(
                         Some(list.span),
                         format!(
                             "The number of view column names ({}) must be equal to the number of \
                              columns from the view query ({})",
-                            list.columns.len(),
+                            list.len(),
                             namelist.len(),
                         ),
                     ));
                 }
-                let mut out = Vec::with_capacity(list.columns.len());
-                for (column, nc) in list.columns.iter().zip(namelist.iter()) {
+                let mut out = Vec::with_capacity(list.len());
+                for (column, nc) in list.iter().zip(namelist.iter()) {
                     if is_internal_alias(&column.name.name) {
                         return Err(Error::invalid_clause(
                             Some(column.name.span),

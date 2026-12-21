@@ -2,20 +2,16 @@ use super::node::node;
 use super::{Expr, Identifier, OrderBy, PartitionBy};
 use crate::labelled_enum::labelled_enum;
 
-node!(
+node! {
     /// A window, `([base_window] [PARTITION BY ...] [ORDER BY ...] [frame])`, or a bare window
     /// name after `OVER`.
     WindowSpecification {
-        ?name: Identifier, ?partition_by: PartitionBy, ?order_by: OrderBy, ?frame: WindowFrame,
-    }
-);
-
-node!(
+        name: Option<Identifier>, partition_by: Option<PartitionBy>, order_by: Option<OrderBy>,
+        frame: Option<WindowFrame>,
+    },
     /// `{ROWS | RANGE} start` or `{ROWS | RANGE} BETWEEN start AND end`.
-    WindowFrame label: |n| format!("WindowFrame({})", n.unit.label()), {
-        -unit: FrameUnit, !start: WindowFrameExpr, ?end: WindowFrameExpr,
-    }
-);
+    WindowFrame { +unit: FrameUnit, start: WindowFrameExpr, end: Option<WindowFrameExpr> },
+}
 
 labelled_enum! {
     /// Whether a window frame counts rows or ordering-key values.
@@ -26,15 +22,13 @@ labelled_enum! {
         /// `RANGE`
         Range => "RANGE",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
-node!(
+node! {
     /// One bound of a window frame; `offset` is set for the `OFFSET` boundaries.
-    WindowFrameExpr label: |n| format!("WindowFrameExpr({})", n.boundary.label()), {
-        -boundary: BoundaryType, ?offset: Expr,
-    }
-);
+    WindowFrameExpr { +boundary: BoundaryType, offset: Option<Expr> },
+}
 
 labelled_enum! {
     /// The kind of a window frame bound.
@@ -51,12 +45,12 @@ labelled_enum! {
         /// `UNBOUNDED FOLLOWING`
         UnboundedFollowing => "UNBOUNDED FOLLOWING",
     }
-    fn label(self) -> &'static str;
+    pub(super) fn label(self) -> &'static str;
 }
 
 node! {
     /// `WINDOW name AS (...), ...`.
-    WindowClause { ..definitions: WindowDefinition },
+    WindowClause { definitions: Vec<WindowDefinition> },
     /// `name AS (window)` in a `WINDOW` clause.
-    WindowDefinition { !name: Identifier, !window: WindowSpecification },
+    WindowDefinition { name: Identifier, window: WindowSpecification },
 }

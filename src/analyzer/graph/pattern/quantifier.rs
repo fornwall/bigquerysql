@@ -29,9 +29,15 @@ impl Analyzer<'_> {
                 resolve(lower.bound.as_ref())?,
                 resolve(upper.bound.as_ref())?,
             ),
-            Kind::Symbol(Symbol::Plus) => (Some(literal(1)), None),
-            Kind::Symbol(Symbol::Star) => (None, None),
-            Kind::Symbol(Symbol::QuestionMark) => (None, Some(literal(1))),
+            Kind::Symbol {
+                symbol: Symbol::Plus,
+            } => (Some(literal(1)), None),
+            Kind::Symbol {
+                symbol: Symbol::Star,
+            } => (None, None),
+            Kind::Symbol {
+                symbol: Symbol::QuestionMark,
+            } => (None, Some(literal(1))),
         };
         Ok(r::GraphPathPatternQuantifier {
             lower_bound: lower_bound.unwrap_or_else(|| literal(0)),

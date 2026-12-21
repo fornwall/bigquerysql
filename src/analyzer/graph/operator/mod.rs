@@ -136,10 +136,10 @@ impl Analyzer<'_> {
         ops: &ast::GqlOperatorList,
         mut input: WorkingTable,
     ) -> Result<WorkingTable> {
-        check_operator_order(&ops.ops)?;
+        check_operator_order(ops)?;
 
-        let mut scan_list = Vec::with_capacity(ops.ops.len());
-        for op in &ops.ops {
+        let mut scan_list = Vec::with_capacity(ops.len());
+        for op in ops {
             let resolved = self.resolve_graph_operator(property_graph, op, input)?;
 
             let next_input = r::Scan::GraphRef(r::GraphRefScan {
@@ -263,7 +263,7 @@ impl Analyzer<'_> {
         if let Some(page) = suffix.and_then(|suffix| suffix.page.as_ref()) {
             resolved = self.resolve_graph_page(page, resolved)?;
         }
-        check_unambiguous(&resolved.names, select.select_list_span)?;
+        check_unambiguous(&resolved.names, select.select_list.span)?;
         Ok(resolved)
     }
 
@@ -318,7 +318,7 @@ impl Analyzer<'_> {
             });
             names.push(NamedColumn::explicit(name, column));
         }
-        check_unambiguous(&names, let_op.defs_span)?;
+        check_unambiguous(&names, let_op.defs.span)?;
 
         Ok(WorkingTable {
             scan: project_scan(input.scan, exprs, column_list),

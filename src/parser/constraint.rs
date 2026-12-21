@@ -69,7 +69,10 @@ impl Parser<'_> {
                 name,
             })
         })?;
-        Ok(Some(PrimaryKeyElementList { elements, span }))
+        Ok(Some(PrimaryKeyElementList {
+            items: elements,
+            span,
+        }))
     }
 
     pub(super) fn parse_foreign_key_reference(&mut self) -> Result<ForeignKeyReference> {

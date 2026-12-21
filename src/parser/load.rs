@@ -11,7 +11,7 @@ impl Parser<'_> {
             (kw::INTO, LoadInsertionMode::Into),
             (kw::OVERWRITE, LoadInsertionMode::Overwrite),
         ])?;
-        let is_temp_table = self
+        let is_temp = self
             .eat_pair([kw::TEMP, kw::TEMPORARY], kw::TABLE)
             .is_some();
         let name = self.parse_maybe_dashed_path_expression()?;
@@ -34,7 +34,7 @@ impl Parser<'_> {
             self.parse_with_partition_and_connection_clauses()?;
         Ok(AuxLoadDataStatement {
             insertion_mode,
-            is_temp_table,
+            is_temp,
             name,
             elements,
             partitions,

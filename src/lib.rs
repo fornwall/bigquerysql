@@ -63,7 +63,6 @@ mod stable_sort;
 mod stack;
 mod system_variable;
 pub mod types;
-mod visit_nodes;
 
 pub use analysis::{
     Analysis, DeprecationKind, DeprecationWarning, ExpressionAnalysis, UndeclaredParameters,

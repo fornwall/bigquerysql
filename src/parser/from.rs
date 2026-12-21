@@ -302,7 +302,7 @@ fn postfix_operators_mut(table: &mut TableExpr) -> (&mut Span, &mut Vec<PostfixT
         TableExpr::ParenthesizedJoin(j) => (&mut j.span, &mut j.postfix),
         TableExpr::GraphTable(g) => (&mut g.span, &mut g.postfix),
         TableExpr::GroupRows(g) => (&mut g.span, &mut g.postfix),
-        TableExpr::Join(_) | TableExpr::PipeJoinLhsPlaceholder(_) => {
+        TableExpr::Join(_) | TableExpr::PipeJoinLhsPlaceholder { .. } => {
             unreachable!("a bare join is not a table_primary")
         }
     }

@@ -31,6 +31,26 @@ experimental: any release may change its API.
 - The time to analyze `ORDER BY` grows with the number of its expressions, no
   longer with its square: 3200 expressions take about 5% of the instructions
   they took.
+- In `ast`, a node that is only a list has the field `items` in place of a name
+  of its own, such as `StatementList::statements` or `OptionsList::entries`. It
+  dereferences to a slice, and `&list` can be iterated.
+- Lists that were a `Vec` beside a span are such nodes too, and their `*_span`
+  fields are gone: `Select::select_list` is a `SelectList`, `PredicateRhs::List`
+  holds an `InList`, `SetOperation::metadata` is a `SetOperationMetadataList`,
+  and `PivotClause`, `UnpivotClause` and `GqlLet` hold their own list nodes.
+- Every line of `debug_string` now has a node: `Location` for fields such as
+  `Join::op_loc`, `Star`, `DotStar` and their `WithModifiers` forms,
+  `AnySomeAllOp`, `SetOperationType`, `SetOperationAllOrDistinct`,
+  `GraphLhsHint`, `GraphRhsHint` and `IndexItem`. `IdentityColumnBound` is now
+  one type per bound, from `IdentityColumnStartWith` to `IdentityColumnMaxValue`.
+- `ast::ColumnMatchList` and `PipeDropList` are now `IdentifierOrUnpackList`,
+  `ReturningClause::columns` is `select_list`, `AuxLoadDataStatement`'s
+  `is_temp_table` is `is_temp`, and the `shape` of `GraphTableBody::Match` is
+  `columns`.
+- `ast::StatementKind` boxes every statement, and `QueryBody`, `QueryPrimary`,
+  `PipeSetInput` and `TvfArgumentValue` box their `TableClause`.
+- `ast::Expr` and `ast::TableExpr` no longer implement `Drop`, so a `match` can
+  move their fields out.
 
 ### Removed
 

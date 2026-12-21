@@ -411,7 +411,6 @@ fn the_positional_mode_lists_each_occurrence_in_order() {
     let script = bigquerysql::parse_script(sql).expect(sql);
     let listings: Vec<_> = script
         .statements
-        .statements
         .iter()
         .map(|statement| {
             bigquerysql::analyze_parsed(statement, sql, &catalog(), &options)

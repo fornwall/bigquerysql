@@ -43,10 +43,9 @@ pub(super) fn resolve(list: &ast::TypeParameterList, ty: &Type) -> Result<TypePa
 
 /// The parameters' values, `None` for a literal that is not an integer.
 fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Option<ParameterBound>>> {
-    list.parameters
-        .iter()
+    list.iter()
         .map(|parameter| match parameter {
-            ast::TypeParameter::Max(_) => Ok(Some(ParameterBound::MaxKeyword)),
+            ast::TypeParameter::Max { .. } => Ok(Some(ParameterBound::MaxKeyword)),
             ast::TypeParameter::Literal(ast::Expr::IntLiteral { text, span }) => {
                 int_literal(text, false, *span).map(|value| Some(ParameterBound::Integer(value)))
             }

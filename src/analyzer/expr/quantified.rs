@@ -21,7 +21,7 @@ impl Analyzer<'_> {
                 format!(
                     "Quantified comparisons ({} {}) are not supported",
                     cmp.symbol(),
-                    quantifier.label()
+                    quantifier.keyword()
                 ),
             )),
             ast::QuantifiedOp::Like { negated } => {
@@ -39,10 +39,10 @@ impl Analyzer<'_> {
         rhs: &ast::PredicateRhs,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let op_type = quantifier.label();
+        let op_type = quantifier.keyword();
         match rhs {
             ast::PredicateRhs::List(list) => {
-                let operands = std::iter::once(left).chain(list);
+                let operands = std::iter::once(left).chain(list.iter());
                 let args = self.resolve_exprs(operands.clone(), scope)?;
                 let function = like_function(quantifier, negated, false);
                 self.resolve_operator(function, args, operands, like_loc)

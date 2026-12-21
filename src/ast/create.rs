@@ -1,44 +1,6 @@
-use super::dump::{Dump, Dumper};
 use super::node::node;
 use super::{Expr, Hint, Identifier, OptionsList, PathExpression};
-use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
-
-pub(super) fn create_statement_modifiers(
-    scope: CreateScope,
-    is_or_replace: bool,
-    is_if_not_exists: bool,
-) -> Vec<&'static str> {
-    let mut mods: Vec<&'static str> = Vec::new();
-    if let Some(scope) = scope.label() {
-        mods.push(scope);
-    }
-    if is_or_replace {
-        mods.push("is_or_replace");
-    }
-    if is_if_not_exists {
-        mods.push("is_if_not_exists");
-    }
-    mods
-}
-
-pub(super) fn labelled(node: &str, mods: &[&str]) -> String {
-    if mods.is_empty() {
-        node.to_string()
-    } else {
-        format!("{node}({})", mods.join(", "))
-    }
-}
-
-pub(super) fn create_statement_label(
-    node: &str,
-    scope: CreateScope,
-    is_or_replace: bool,
-    is_if_not_exists: bool,
-) -> String {
-    let mods = create_statement_modifiers(scope, is_or_replace, is_if_not_exists);
-    labelled(node, &mods)
-}
 
 labelled_enum! {
     /// The scope keyword after `CREATE [OR REPLACE]`.
@@ -53,7 +15,7 @@ labelled_enum! {
         /// `PRIVATE`
         Private => Some("is_private"),
     }
-    fn label(self) -> Option<&'static str>;
+    pub(super) fn label(self) -> Option<&'static str>;
 }
 
 labelled_enum! {
@@ -82,24 +44,18 @@ impl SqlSecurity {
 
 node! {
     /// `PARTITION BY expression, ...`, of a table or window.
-    PartitionBy { ?hint: Hint, ..exprs: Expr },
+    PartitionBy { hint: Option<Hint>, exprs: Vec<Expr> },
     /// `CLUSTER BY expression, ...`.
-    ClusterBy { ..exprs: Expr },
-}
-
-node!(
+    ClusterBy { exprs: Vec<Expr> },
     /// `CREATE CONNECTION name [OPTIONS (...)]`.
-    create(Default) CreateConnectionStatement {
-        !name: PathExpression, ?options: OptionsList, -is_or_replace: bool,
-        -is_if_not_exists: bool,
-    }
-);
-
-node! {
+    CreateConnectionStatement {
+        name: PathExpression, options: Option<OptionsList>, +is_or_replace: bool,
+        +is_if_not_exists: bool,
+    },
     /// `WITH CONNECTION connection`.
-    WithConnectionClause { !connection: ConnectionClause },
+    WithConnectionClause { connection: ConnectionClause },
     /// `CONNECTION name`, `CONNECTION DEFAULT` or `CONNECTION (key = value, ...)`.
-    ConnectionClause { !value: ConnectionClauseValue },
+    ConnectionClause { value: ConnectionClauseValue },
 }
 
 impl ConnectionClause {
@@ -111,30 +67,15 @@ impl ConnectionClause {
     }
 }
 
-node!(
+node! {
     /// What a [`ConnectionClause`] names: a connection path or `DEFAULT`, or inline
     /// properties.
     enum ConnectionClauseValue {
         Name(Expr),
         Properties(ConnectionKeyValuePairList),
-    }
-);
-
-/// The `(key = value, ...)` of an inline connection.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
-pub struct ConnectionKeyValuePairList {
-    pub pairs: Vec<ConnectionKeyValuePair>,
-    pub span: Span,
-}
-
-impl Dump for ConnectionKeyValuePairList {
-    fn dump(&self, d: &mut Dumper) {
-        d.each(&self.pairs);
-    }
-}
-
-node!(
+    },
+    /// The `(key = value, ...)` of an inline connection.
+    list ConnectionKeyValuePairList { ConnectionKeyValuePair } as "",
     /// One `key = value` of an inline connection.
-    ConnectionKeyValuePair { !key: Identifier, !value: Expr }
-);
+    ConnectionKeyValuePair { key: Identifier, value: Expr },
+}

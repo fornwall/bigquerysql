@@ -119,8 +119,8 @@ fn every_field_of_a_join_in_a_chain_is_compared_and_hashed() {
         |j| j.natural = !j.natural,
         |j| j.join_hint = Some(JoinHint::Lookup),
         |j| j.hint = None,
-        |j| j.right = TableExpr::PipeJoinLhsPlaceholder(j.span),
-        |j| j.op_loc = Span::new(0, 0),
+        |j| j.right = TableExpr::PipeJoinLhsPlaceholder { span: j.span },
+        |j| j.op_loc.span = Span::new(0, 0),
         |j| j.condition = None,
         |j| j.span = Span::new(0, 0),
     ];

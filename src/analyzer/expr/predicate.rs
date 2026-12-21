@@ -49,7 +49,7 @@ impl Analyzer<'_> {
                 return self.resolve_in_unnest(operand, unnest, negated, in_loc, scope);
             }
         };
-        let operands = std::iter::once(operand).chain(list);
+        let operands = std::iter::once(operand).chain(list.iter());
         let args = self.resolve_exprs(operands.clone(), scope)?;
         let inner = self.resolve_operator(BuiltinFunction::InternalIn, args, operands, in_loc)?;
         self.negate_if(negated, inner, in_loc)

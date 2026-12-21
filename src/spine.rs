@@ -13,9 +13,16 @@ use std::ops::{Deref, DerefMut};
 use std::ptr;
 
 /// A node that can continue a chain through a [`Spine`].
-pub(crate) trait SpineNode {
+#[expect(unnameable_types, reason = "only the nodes of the trees implement it")]
+pub trait SpineNode: Sized {
     /// The next node along the chain; `None` for the node that ends it.
     fn spine_child(&self) -> Option<&Self>;
+
+    /// Moves that node out for its chain to be dropped in a loop, leaving a node without children;
+    /// `None` also for a node that drops its chain itself.
+    fn take_spine_child(&mut self) -> Option<Self> {
+        None
+    }
 }
 
 thread_local! {
@@ -39,11 +46,11 @@ fn skipping<T, R>(child: &T, visit: impl FnOnce() -> R) -> R {
 
 /// A boxed child on a chain of nested nodes, such as the left operand of a long `a + b + c ...`.
 ///
-/// It dereferences to the node. Its `Clone`, `PartialEq`, `Hash` and `Debug` walk the chain
-/// iteratively, so they do not overflow the stack however long the chain grows.
-pub struct Spine<T>(Box<T>);
+/// It dereferences to the node. Its `Clone`, `PartialEq`, `Hash`, `Debug` and `Drop` walk the
+/// chain iteratively, so they do not overflow the stack however long the chain grows.
+pub struct Spine<T: SpineNode>(Box<T>);
 
-impl<T> Spine<T> {
+impl<T: SpineNode> Spine<T> {
     /// Boxes `node` as a chain link.
     pub fn new(node: T) -> Self {
         Spine(Box::new(node))
@@ -54,7 +61,16 @@ impl<T> Spine<T> {
     }
 }
 
-impl<T> Deref for Spine<T> {
+impl<T: SpineNode> Drop for Spine<T> {
+    fn drop(&mut self) {
+        let mut next = self.take_spine_child();
+        while let Some(mut node) = next {
+            next = node.take_spine_child();
+        }
+    }
+}
+
+impl<T: SpineNode> Deref for Spine<T> {
     type Target = T;
 
     fn deref(&self) -> &T {
@@ -62,7 +78,7 @@ impl<T> Deref for Spine<T> {
     }
 }
 
-impl<T> DerefMut for Spine<T> {
+impl<T: SpineNode> DerefMut for Spine<T> {
     fn deref_mut(&mut self) -> &mut T {
         &mut self.0
     }

@@ -3,7 +3,9 @@ use super::{Expr, Identifier, PathExpression};
 
 node! {
     /// `DESCRIBE [object_kind] name [FROM path]`.
-    DescribeStatement { ?kind: Identifier, !name: PathExpression, ?from: PathExpression },
+    DescribeStatement {
+        kind: Option<Identifier>, name: PathExpression, from: Option<PathExpression>,
+    },
     /// `SHOW target [FROM path] [LIKE pattern]`.
-    ShowStatement { !target: Identifier, ?from: PathExpression, ?like: Expr },
+    ShowStatement { target: Identifier, from: Option<PathExpression>, like: Option<Expr> },
 }

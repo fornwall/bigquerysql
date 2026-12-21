@@ -1,6 +1,5 @@
 use super::Parser;
 use super::create::CreateHead;
-use super::list::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -62,11 +61,9 @@ impl Parser<'_> {
 
     fn parse_transform_clause(&mut self) -> Result<TransformClause> {
         let start = self.bump();
-        let ((select_list, select_list_span), parens) =
-            self.parenthesized(Self::parse_select_list)?;
+        let (select_list, parens) = self.parenthesized(Self::parse_select_list)?;
         Ok(TransformClause {
             select_list,
-            select_list_span,
             span: start.to(parens),
         })
     }
@@ -79,9 +76,6 @@ impl Parser<'_> {
 
     fn parse_aliased_query_list(&mut self) -> Result<AliasedQueryList> {
         let (queries, _) = self.comma_list_in_parens(Self::parse_aliased_query)?;
-        Ok(AliasedQueryList {
-            span: list_span(&queries),
-            queries,
-        })
+        Ok(queries.into())
     }
 }

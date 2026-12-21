@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::ast::{Hint, Join, JoinCondition, JoinHint, JoinType, Spine, TableExpr};
+use crate::ast::{Hint, Join, JoinCondition, JoinHint, JoinType, Location, Spine, TableExpr};
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 
@@ -67,7 +67,7 @@ impl JoinOp {
             left: Spine::new(left),
             hint: self.hint,
             right,
-            op_loc: self.op_loc,
+            op_loc: Location { span: self.op_loc },
             condition,
             span: Span::new(start, end),
         }
@@ -327,7 +327,9 @@ impl Parser<'_> {
         } else {
             pipe.end
         };
-        let lhs = TableExpr::PipeJoinLhsPlaceholder(Span::new(first_token.start, end));
+        let lhs = TableExpr::PipeJoinLhsPlaceholder {
+            span: Span::new(first_token.start, end),
+        };
         Ok(op.build_node(start, lhs, right, condition, end))
     }
 

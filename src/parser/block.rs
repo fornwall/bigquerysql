@@ -1,6 +1,6 @@
 use super::Parser;
-use super::list::list_span;
 use super::lookahead::ParenLookback;
+use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
@@ -79,7 +79,7 @@ impl Parser<'_> {
         }
         let elseif_clauses = (!clauses.is_empty()).then(|| ElseifClauseList {
             span: list_span(&clauses),
-            clauses,
+            items: clauses,
         });
         let else_list = self.parse_else_clause()?;
         self.expect_all(&[kw::END, kw::IF])?;
@@ -116,7 +116,7 @@ impl Parser<'_> {
             expr,
             when_then: WhenThenClauseList {
                 span: list_span(&clauses),
-                clauses,
+                items: clauses,
             },
             else_list,
             span: start.to(self.prev_span()),

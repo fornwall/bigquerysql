@@ -1,12 +1,6 @@
 use super::Parser;
-use crate::ast::visit::NodeSpan;
 use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::token::TokenKind;
-
-/// The span from the first of `items`, of which there is at least one, to the last.
-pub(super) fn list_span<T: NodeSpan>(items: &[T]) -> Span {
-    items[0].node_span().to(items[items.len() - 1].node_span())
-}
 
 impl Parser<'_> {
     pub(super) fn comma_separated<T>(

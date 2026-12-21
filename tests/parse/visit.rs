@@ -230,7 +230,7 @@ fn a_call_reports_its_written_arguments_and_nothing_else() {
 }
 
 #[test]
-fn a_variant_names_itself_without_naming_the_dump() {
+fn a_statement_kind_is_named_by_its_keywords() {
     use bigquerysql::ast::StatementKind;
 
     for (sql, name) in [
@@ -247,43 +247,9 @@ fn a_variant_names_itself_without_naming_the_dump() {
     ] {
         let stmt = parse(sql);
         assert_eq!(stmt.kind.name(), name, "{sql}");
-        assert_ne!(stmt.debug_string(sql).lines().next().unwrap(), name);
     }
 
     let hinted = parse("@{a = 1} SELECT 1");
     assert!(matches!(hinted.kind, StatementKind::Hinted(_)));
     assert_eq!(hinted.kind.name(), "SELECT");
-
-    let stmt = parse("SELECT LOWER(a) + 1, (b) FROM t");
-    let kinds: Vec<&str> = stmt
-        .descendants()
-        .filter_map(Node::as_expr_raw)
-        .map(Expr::kind_name)
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "Binary",
-            "FunctionCall",
-            "Path",
-            "IntLiteral",
-            "Parenthesized",
-            "Path",
-        ],
-    );
-
-    let stmt = parse("SELECT 1 FROM t");
-    for node in stmt.descendants() {
-        match node {
-            Node::Statement(statement) => {
-                assert_eq!(node.kind(), "Statement");
-                assert_ne!(statement.kind.name(), node.kind());
-            }
-            Node::Expr(expr) => {
-                assert_eq!(node.kind(), "Expr");
-                assert_ne!(expr.kind_name(), node.kind());
-            }
-            _ => assert!(!matches!(node.kind(), "Statement" | "Expr")),
-        }
-    }
 }

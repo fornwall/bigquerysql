@@ -601,11 +601,11 @@ impl Analyzer<'_> {
         // here, would expand one entry into several options and break the pairing.
         assert_eq!(
             options.len(),
-            list.entries.len(),
+            list.len(),
             "each MATCH_RECOGNIZE option resolves to exactly one option",
         );
         let mut seen = false;
-        for (entry, option) in list.entries.iter().zip(&options) {
+        for (entry, option) in list.iter().zip(&options) {
             let at = Some(entry.name.span);
             if !option.name.eq_ignore_case("use_longest_match") {
                 return Err(Error::invalid_clause_argument(
@@ -962,7 +962,7 @@ impl Analyzer<'_> {
     ) -> Result<r::MatchRecognizePatternExpr> {
         Ok(match &pattern.kind {
             ast::RowPatternKind::Empty => r::MatchRecognizePatternExpr::Empty,
-            ast::RowPatternKind::Anchor(anchor) => {
+            ast::RowPatternKind::Anchor { anchor } => {
                 r::MatchRecognizePatternExpr::Anchor(match anchor {
                     ast::RowPatternAnchor::Start => r::MatchRecognizePatternAnchor::Start,
                     ast::RowPatternAnchor::End => r::MatchRecognizePatternAnchor::End,
@@ -1023,7 +1023,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Expr, Option<r::Expr>)> {
         let literal = |n| super::types::lit(r::Value::Int64(n), Type::Int64);
         match &quantifier.kind {
-            ast::QuantifierKind::Symbol(symbol) => Ok(match symbol {
+            ast::QuantifierKind::Symbol { symbol } => Ok(match symbol {
                 ast::QuantifierSymbol::QuestionMark => (literal(0), Some(literal(1))),
                 ast::QuantifierSymbol::Plus => (literal(1), None),
                 ast::QuantifierSymbol::Star => (literal(0), None),

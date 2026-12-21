@@ -6,7 +6,6 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::list_span;
 use crate::parser::path::path_of;
 use crate::parser::select::aliased_select_column;
 
@@ -217,12 +216,10 @@ impl Parser<'_> {
             select_list.push(aliased_select_column(value, as_span, name));
             self.expect(TokenKind::Comma)?;
         }
-        let select_list_span = list_span(&select_list);
         let expr = self.parse_expr(0)?;
         let rparen = self.expect(TokenKind::RParen)?;
         Ok(Expr::WithExpression {
-            select_list,
-            select_list_span,
+            select_list: select_list.into(),
             expr: Box::new(expr),
             span: start.to(rparen),
         })

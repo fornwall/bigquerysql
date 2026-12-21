@@ -19,7 +19,7 @@ impl Parser<'_> {
             let at_end = self.span();
             return Ok(Script {
                 statements: StatementList {
-                    statements: Vec::new(),
+                    items: Vec::new(),
                     span: at_end,
                 },
                 span: at_end,
@@ -43,7 +43,10 @@ impl Parser<'_> {
         }
         let span = statements[0].span.to(end);
         Ok(Script {
-            statements: StatementList { statements, span },
+            statements: StatementList {
+                items: statements,
+                span,
+            },
             span,
         })
     }
@@ -77,7 +80,10 @@ impl Parser<'_> {
                 Some(first) => first.span.to(end),
                 None => empty_at,
             };
-            Ok(StatementList { statements, span })
+            Ok(StatementList {
+                items: statements,
+                span,
+            })
         })
     }
 

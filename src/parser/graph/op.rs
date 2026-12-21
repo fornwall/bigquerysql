@@ -3,7 +3,6 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::list::list_span;
 use crate::parser::query::OrderingItemKind;
 use crate::parser::tvf::TvfSuffix;
 
@@ -42,7 +41,7 @@ impl Parser<'_> {
         let (names, span) = self.parenthesized(|p| {
             p.comma_separated_until(TokenKind::RParen, Self::parse_identifier)
         })?;
-        Ok(IdentifierList { names, span })
+        Ok(IdentifierList { items: names, span })
     }
 
     fn parse_graph_yield_clause(&mut self) -> Result<GqlYieldItemList> {
@@ -62,10 +61,10 @@ impl Parser<'_> {
 
     pub(super) fn parse_graph_let_operator(&mut self) -> Result<GqlLet> {
         let start = self.bump();
-        let defs = self.comma_separated(Self::parse_graph_let_variable_definition)?;
         Ok(GqlLet {
-            defs_span: list_span(&defs),
-            defs,
+            defs: self
+                .comma_separated(Self::parse_graph_let_variable_definition)?
+                .into(),
             span: start.to(self.prev_span()),
         })
     }
@@ -124,7 +123,13 @@ impl Parser<'_> {
     pub(super) fn parse_graph_with_operator(&mut self) -> Result<Box<GqlWith>> {
         let start = self.bump();
         let mut with = Box::new(GqlWith {
-            select: Select::over_list(Vec::new(), start, start),
+            select: Select::over_list(
+                SelectList {
+                    items: Vec::new(),
+                    span: start,
+                },
+                start,
+            ),
             span: start,
         });
         let select_start = self.span();
@@ -138,7 +143,13 @@ impl Parser<'_> {
     pub(super) fn parse_graph_return_operator(&mut self) -> Result<GqlOperator> {
         let start = self.bump();
         let mut ret = Box::new(GqlReturn {
-            select: Select::over_list(Vec::new(), start, start),
+            select: Select::over_list(
+                SelectList {
+                    items: Vec::new(),
+                    span: start,
+                },
+                start,
+            ),
             order_by_and_page: None,
             span: start,
         });
@@ -159,8 +170,7 @@ impl Parser<'_> {
     /// Parses the items and the `GROUP BY` of a `RETURN` or `WITH` into `select`, which starts
     /// at `start`.
     fn parse_graph_select_items(&mut self, select: &mut Select, start: Span) -> Result<()> {
-        select.select_list = self.comma_separated(Self::parse_graph_return_item)?;
-        select.select_list_span = list_span(&select.select_list);
+        select.select_list = self.comma_separated(Self::parse_graph_return_item)?.into();
         select.group_by = self.parse_at(kw::GROUP, Self::parse_group_by_or_all_clause)?;
         select.span = start.to(self.prev_span());
         Ok(())
@@ -168,7 +178,7 @@ impl Parser<'_> {
 
     fn parse_graph_return_item(&mut self) -> Result<SelectColumn> {
         if self.at(TokenKind::Star) {
-            return Ok(SelectColumn::Star { span: self.bump() });
+            return Ok(SelectColumn::Star(Star { span: self.bump() }));
         }
         let (expr, alias, span) = self.parse_aliased_expr(true)?;
         Ok(SelectColumn::Expr {
