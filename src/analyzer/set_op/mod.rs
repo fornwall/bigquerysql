@@ -2,6 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 mod by_name;
 mod recursive;
 
+use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::types::{
     add_cast_or_convert_literal, is_untyped_null, lit, set_operation_column_supertype,
 };
@@ -583,8 +584,9 @@ fn validate_operators(syntax: &SetOperationSyntax<'_>, recursive: bool) -> Resul
         }
     }
     let first = syntax.first();
+    let first_list = listed_identifiers(first)?;
     for metadata in &syntax.metadata[1..] {
-        validate_same_operator(metadata, first)?;
+        validate_same_operator(metadata, first, &first_list)?;
     }
     Ok(())
 }
@@ -620,6 +622,7 @@ fn propagation_mode_name(metadata: &ast::SetOperationMetadata) -> &'static str {
 fn validate_same_operator(
     metadata: &ast::SetOperationMetadata,
     first: &ast::SetOperationMetadata,
+    first_list: &[&ast::Identifier],
 ) -> Result<()> {
     let (at, message) =
         if metadata.op != first.op || metadata.all_or_distinct != first.all_or_distinct {
@@ -648,7 +651,7 @@ fn validate_same_operator(
                 at.or(first.column_propagation.as_ref()).map(|p| p.span),
                 message,
             )
-        } else if !same_by_list(metadata, first) {
+        } else if !same_names(&listed_identifiers(metadata)?, first_list) {
             let message = format!(
                 "Different {} lists cannot be used in the same query without using parentheses for \
              grouping",
@@ -661,18 +664,17 @@ fn validate_same_operator(
     Err(Error::invalid_clause(at, message))
 }
 
-fn same_by_list(a: &ast::SetOperationMetadata, b: &ast::SetOperationMetadata) -> bool {
-    fn names(metadata: &ast::SetOperationMetadata) -> &[ast::IdentifierOrUnpack] {
-        metadata.column_list.as_ref().map_or(&[], |l| &l.columns)
-    }
-    let (a, b) = (names(a), names(b));
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(a, b)| match (a, b) {
-            (ast::IdentifierOrUnpack::Identifier(a), ast::IdentifierOrUnpack::Identifier(b)) => {
-                a.name.eq_ignore_case(&b.name)
-            }
-            _ => false,
-        })
+/// The columns a BY NAME ON or CORRESPONDING BY list names; empty without a list.
+fn listed_identifiers(metadata: &ast::SetOperationMetadata) -> Result<Vec<&ast::Identifier>> {
+    let lists = metadata.column_list.iter();
+    lists
+        .flat_map(|list| &list.columns)
+        .map(listed_identifier)
+        .collect()
+}
+
+fn same_names(a: &[&ast::Identifier], b: &[&ast::Identifier]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.name.eq_ignore_case(&b.name))
 }
 
 pub(super) fn operation_type(metadata: &ast::SetOperationMetadata) -> r::SetOperationType {

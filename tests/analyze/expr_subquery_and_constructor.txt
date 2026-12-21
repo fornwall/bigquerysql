@@ -46,21 +46,20 @@ SELECT ?
   Positional parameters are not supported at [1:8]
 
 # A nested unpack is refused at the unpack
-# BigQuery appends a dump of the unpack's parse tree to the sentence; this analyzer does not.
 SELECT ABS(**COLUMNS(['a'])) FROM (SELECT 1 AS a)
-  Unhandled expression for node kind UnpackExpression at [1:12]
+  Unpack expression (**) is not supported at [1:12]
 SELECT 1 + **COLUMNS(['a']) FROM (SELECT 1 AS a)
-  Unhandled expression for node kind UnpackExpression at [1:12]
+  Unpack expression (**) is not supported at [1:12]
 SELECT a FROM (SELECT 1 AS a) WHERE **COLUMNS(['a'])
-  Unhandled expression for node kind UnpackExpression at [1:37]
+  Unpack expression (**) is not supported at [1:37]
 SELECT a FROM (SELECT 1 AS a) ORDER BY **COLUMNS(['a'])
-  Unhandled expression for node kind UnpackExpression at [1:40]
+  Unpack expression (**) is not supported at [1:40]
 SELECT a FROM (SELECT 1 AS a) GROUP BY ABS(**COLUMNS(['a']))
-  Unhandled expression for node kind UnpackExpression at [1:44]
+  Unpack expression (**) is not supported at [1:44]
 SELECT * FROM UNNEST(**COLUMNS(['a']))
-  Unhandled expression for node kind UnpackExpression at [1:22]
+  Unpack expression (**) is not supported at [1:22]
 FROM (SELECT 1 AS a) |> SET a = **COLUMNS(['a'])
-  Unhandled expression for node kind UnpackExpression at [1:33]
+  Unpack expression (**) is not supported at [1:33]
 SELECT nosuch + **COLUMNS(['a']) FROM (SELECT 1 AS a)
   Unrecognized name: nosuch at [1:8]
 

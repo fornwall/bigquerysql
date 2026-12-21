@@ -93,7 +93,9 @@ sql: create table *copy*
 [ignored keyword]
 input uses ALIGN, which `EnableAllReservableKeywords()` reserves for the whole corpus (run_analyzer_test.cc:658) and BigQuery does not reserve at all; nothing was substituted for the recording, so this case is judged against nothing
 file: align_operator.test
+file: array_sort.test
 file: pipe_align_operator.test
+file: pipe_order_preservation.test
 sql: *align*
 
 [failing]
@@ -351,9 +353,11 @@ BigQuery allows no templated argument in an aggregate function.
 + ANY TYPE arguments are not supported for aggregate functions
 
 [configuration]
-BigQuery samples a base table by SYSTEM percentages alone (dry runs and execution, 2026-10-24).
+BigQuery samples a base table by SYSTEM percentages alone (dry runs and execution, 2026-10-24;
+after a pipe ORDER BY, 2026-12-22).
 + Unsupported sampling method * for TABLESAMPLE.
 + Units for SYSTEM sampling must be PERCENT.
++ TABLESAMPLE SYSTEM can only be applied directly to base tables.
 - tree
 
 [configuration]

@@ -106,7 +106,6 @@ QueryStmt
     |   +-input_scan=
     |   | +-LimitOffsetScan
     |   |   +-column_list=[KeyValue.Key#1]
-    |   |   +-is_ordered=TRUE
     |   |   +-input_scan=
     |   |   | +-OrderByScan
     |   |   |   +-column_list=[KeyValue.Key#1]
@@ -360,7 +359,7 @@ QueryStmt
 }
 
 #[test]
-fn outer_sort_key_projection_preserves_the_inner_ordering_metadata() {
+fn outer_sort_key_projection_leaves_the_inner_order_unread() {
     assert_eq!(
         upstream(
             "SELECT ARRAY(((SELECT 1 AS x) ORDER BY x LIMIT 1) ORDER BY x + outer_x LIMIT 1) FROM UNNEST([3]) outer_x"
@@ -390,7 +389,6 @@ QueryStmt
     |         |   +-input_scan=
     |         |   | +-ProjectScan
     |         |   |   +-column_list=[$expr_subquery.x#2, $orderby.$orderbycol1#3]
-    |         |   |   +-is_ordered=TRUE
     |         |   |   +-expr_list=
     |         |   |   | +-$orderbycol1#3 :=
     |         |   |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
@@ -399,7 +397,6 @@ QueryStmt
     |         |   |   +-input_scan=
     |         |   |     +-LimitOffsetScan
     |         |   |       +-column_list=[$expr_subquery.x#2]
-    |         |   |       +-is_ordered=TRUE
     |         |   |       +-input_scan=
     |         |   |       | +-OrderByScan
     |         |   |       |   +-column_list=[$expr_subquery.x#2]

@@ -181,10 +181,12 @@ pub fn find(case: &Case, ours: &str, recorded: &str, options: &[&str]) -> Option
             reason => (reason, format!("{ours}\n\n({evidence})")),
         });
     }
+    // Both take effect only past a feature's gate: pruning once the statement is resolved, the
+    // evaluator on an operand (resolver_query.cc:21241, resolver_expr.cc:1461).
     let feature = feature_explaining(case, ours, recorded).filter(|_| {
         options
             .iter()
-            .all(|option| *option == "prune_unused_columns")
+            .all(|option| ["prune_unused_columns", "use_constant_evaluator"].contains(option))
     })?;
     let name = feature.name;
     Some(if case.config.mode == Mode::Type && feature.enabled {

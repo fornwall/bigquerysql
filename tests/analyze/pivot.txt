@@ -107,10 +107,12 @@ SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (ROW_NUMBER() OVER ()))
   Syntax error: Expected ")" or "," but got "(" at [1:69]
 SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (a + 0))
   Syntax error: Expected ")" or "," but got "+" at [1:61]
-# the parser admits a `**` unpacking, which is refused before it is resolved
-SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (**a))
-  UNPIVOT IN clause cannot have expressions, only column names are allowed at [1:59]
-  BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
+SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (**a, nosuch))
+  Unpack expression (**) is not supported at [1:59]
+SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (nosuch, **a))
+  Unrecognized name: nosuch at [1:59]
+SELECT * FROM (SELECT 1 AS a, 2 AS b) PIVOT(SUM(a) FOR b IN (**nosuch AS z))
+  Unpack expression (**) is not supported at [1:62]
 
 # A coercible non literal pivot in list item still resolves
 SELECT * FROM measured PIVOT(COUNT(v) FOR v IN (LENGTH('ab') AS a))

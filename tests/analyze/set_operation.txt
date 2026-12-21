@@ -179,9 +179,15 @@ SELECT 1 EXCEPT ALL SELECT 2, 3
 SELECT 1 EXCEPT ALL SELECT 2 ORDER BY nonesuch
   Unrecognized name: nonesuch at [1:39]
 
-# Corresponding unpack lists remain unported
+# An unpack in a list of names is refused before any query or other name is checked
 SELECT 1 AS a UNION ALL CORRESPONDING BY (**a) SELECT 2 AS a
-  unsupported: a `**` unpack in a CORRESPONDING BY / BY NAME ON list (an internal error in both GoogleSQL and BigQuery)
+  Unpack expression (**) is not supported at [1:43]
+SELECT nosuch AS a FROM (SELECT 1 AS a) UNION ALL BY NAME ON (**a) SELECT 2 AS a
+  Unpack expression (**) is not supported at [1:63]
+SELECT 1 AS a, 2 AS a UNION ALL BY NAME ON (a, **a) SELECT 2 AS a
+  Unpack expression (**) is not supported at [1:48]
+SELECT 1 AS a UNION ALL BY NAME ON (a, **a) SELECT 2 AS a UNION ALL BY NAME ON (b) SELECT 3 AS a
+  Unpack expression (**) is not supported at [1:40]
 
 # Select as a type name is refused where the type is not a struct
 SELECT AS MyProto x FROM t

@@ -8,7 +8,26 @@ pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: C
     referenced_column_ids(root.as_node(), &mut referenced);
     let mut shared_columns = r::ColumnPruner::default();
     root.for_each_node_mut(|node| match node {
-        NodeMut::Scan(scan) => prune_scan(scan, &referenced, &mut shared_columns),
+        NodeMut::Scan(scan) => {
+            scan.clear_unused_input_order();
+            prune_scan(scan, &referenced, &mut shared_columns);
+        }
+        NodeMut::SetOperationItem(item) => match &mut *item.scan {
+            r::Scan::GraphLinear(graph) => {
+                if let Some(result) = graph.scan_list.last_mut() {
+                    result.clear_is_ordered();
+                }
+            }
+            scan => scan.clear_is_ordered(),
+        },
+        NodeMut::TvfArgument(r::TvfArgument::Relation(relation)) => {
+            relation.scan.clear_is_ordered();
+        }
+        NodeMut::Expr(r::Expr::SubqueryExpr(expr))
+            if expr.subquery_type != r::SubqueryType::Array =>
+        {
+            expr.subquery.clear_is_ordered();
+        }
         NodeMut::TableScan(t) => {
             prune_indexed(&mut t.column_list, &mut t.column_index_list, &referenced);
         }

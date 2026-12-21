@@ -120,6 +120,11 @@ off: Arrays of arrays are not supported
 ARRAY_ORDERING off maximum
 `SELECT * FROM (SELECT [1,2] AS a) ORDER BY a` answers `ORDER BY does not support expressions of type ARRAY<INT64>`, and MIN `MIN is not defined for arguments of type ARRAY<INT64>` (array_type.cc:186-211).
 
+ARRAY_SORT off
+`SELECT ARRAY_SORT([3, 1, 2])` answers `Function not found: ARRAY_SORT; Did you mean array_first? at [1:8]`, before its arguments resolve; the suggestion varies between array_first and array_last (2026-12-21).
+off: Function not found: ARRAY_SORT; Did you mean array_first?
+off: Function not found: ARRAY_SORT; Did you mean SAFE.array_first?
+
 ARRAY_ZIP off maximum
 `SELECT ARRAY_ZIP([1,2], ['a','b'])` answers `Function not found: ARRAY_ZIP at [1:8]` (2026-08-10; builtin_function_array.cc:1768).
 off: Function not found: ARRAY_ZIP
@@ -188,10 +193,8 @@ syntax: Column DEFAULT value is not supported.
 off: Column default value is not supported
 
 COLUMN_LIST_SPEC off
-`SELECT CAST(NULL AS COLUMN_LIST_SPEC)` answers `Type not found: COLUMN_LIST_SPEC at [1:21]`. `SELECT **COLUMNS(['a', nosuch]) FROM (SELECT 1 AS a)` answers `COLUMN_LIST_SPEC feature is not enabled at [1:8]`, as do pipe SELECT, EXTEND, AGGREGATE and WINDOW; EXCEPT, DROP and GROUP BY answer `Unpack expression is not supported`, and a grouping set `Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE` (2026-11-08).
-off: COLUMN_LIST_SPEC feature is not enabled
-off: Unpack expression is not supported
-off: Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE
+`SELECT CAST(NULL AS COLUMN_LIST_SPEC)` answers `Type not found: COLUMN_LIST_SPEC at [1:21]`. `SELECT **COLUMNS(['a', nosuch]) FROM (SELECT 1 AS a)` answers `Unpack expression (**) is not supported at [1:8]`, as does `**` everywhere else an expression or a listed name may stand; an alias on a pipe GROUP BY item is refused first (over 60 dry runs, 2026-12-21; in November there were three other sentences).
+off: Unpack expression (**) is not supported
 
 CONCAT_MIXED_TYPES on maximum
 Accepts `SELECT CONCAT('a', 1)` and `SELECT 'abc' || 2` (2026-11-08; builtin_function_internal_3.cc:147-157).
@@ -1000,6 +1003,10 @@ off: UNPIVOT is not supported
 
 UUID_TYPE off maximum
 `SELECT CAST(NULL AS UUID)` answers `Type not found: UUID at [1:21]` (simple_type.cc:221-222).
+
+VARIANT_TYPE off
+`SELECT CAST(1 AS VARIANT)` answers `Type not found: VARIANT at [1:18]`, and a function parameter of the type likewise (2026-12-21).
+off: Type not found: VARIANT
 
 VECTOR_SEARCH_TVF on maximum
 Accepts VECTOR_SEARCH with a query table or a single value; its signature and top_k check differ from upstream's (dry runs of 2026-09-16).

@@ -1,5 +1,6 @@
 use super::{Branch, SetOperationSyntax, is_by_name, propagation_mode, propagation_mode_name};
 use crate::analyzer::index::NameIndex;
+use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::{NamedColumn, is_internal_alias};
 use crate::ascii::NameSet;
 use crate::ast;
@@ -222,12 +223,7 @@ fn names_from_list(
     let mut listed = NameSet::default();
     let mut names: Vec<(Arc<str>, crate::Span)> = Vec::with_capacity(list.columns.len());
     for element in &list.columns {
-        let ast::IdentifierOrUnpack::Identifier(identifier) = element else {
-            return Err(Error::unsupported(
-                "a `**` unpack in a CORRESPONDING BY / BY NAME ON list (an internal error in \
-                 both GoogleSQL and BigQuery)",
-            ));
-        };
+        let identifier = listed_identifier(element)?;
         if !listed.insert(&identifier.name) {
             return Err(Error::duplicate_name(
                 Some(identifier.span),

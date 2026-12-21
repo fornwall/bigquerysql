@@ -127,17 +127,17 @@ impl<'a> StarNames<'a> {
     }
 }
 
-pub(in crate::analyzer) fn unpack_is_not_supported(unpack: &ast::Expr) -> Error {
-    Error::feature_not_enabled(Some(unpack.span()), "Unpack expression is not supported")
+pub(in crate::analyzer) fn unpack_is_not_supported(unpack: Span) -> Error {
+    Error::feature_not_enabled(Some(unpack), "Unpack expression (**) is not supported")
 }
 
-/// The identifier of an EXCEPT or DROP item.
+/// The identifier an EXCEPT, DROP or BY NAME ON list names.
 pub(in crate::analyzer) fn listed_identifier(
     item: &ast::IdentifierOrUnpack,
 ) -> Result<&ast::Identifier> {
     match item {
         ast::IdentifierOrUnpack::Identifier(identifier) => Ok(identifier),
-        ast::IdentifierOrUnpack::Unpack(unpack) => Err(unpack_is_not_supported(unpack)),
+        ast::IdentifierOrUnpack::Unpack(unpack) => Err(unpack_is_not_supported(unpack.span())),
     }
 }
 

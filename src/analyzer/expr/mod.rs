@@ -20,6 +20,7 @@ pub(in crate::analyzer) use call::{
     WrittenArguments, argument_modifier_on_scalar_call, call_error_span,
 };
 
+use crate::analyzer::select::star::unpack_is_not_supported;
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{Error, Result};
@@ -262,10 +263,7 @@ impl Analyzer<'_> {
             ast::Expr::NamedArgument { .. } => Err(Error::unsupported(
                 "named function argument (signature binding not ported)",
             )),
-            ast::Expr::Unpack { span, .. } => Err(Error::feature_not_enabled(
-                Some(*span),
-                "Unhandled expression for node kind UnpackExpression",
-            )),
+            ast::Expr::Unpack { span, .. } => Err(unpack_is_not_supported(*span)),
             ast::Expr::ColumnListSpec { .. } => {
                 Err(Error::unsupported("`COLUMNS(...)` resolution"))
             }

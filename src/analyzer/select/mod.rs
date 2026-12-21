@@ -653,10 +653,7 @@ impl Analyzer<'_> {
             unreachable!("only an expression column reaches this resolver");
         };
         if let ast::Expr::Unpack { span, .. } = expr.unparenthesized() {
-            return Err(Error::feature_not_enabled(
-                Some(*span),
-                "COLUMN_LIST_SPEC feature is not enabled",
-            ));
+            return Err(star::unpack_is_not_supported(*span));
         }
         if kind.is_graph() && alias.is_none() && !names_itself(expr) {
             return Err(unnamed_column(column.span()));

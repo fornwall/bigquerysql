@@ -8,6 +8,9 @@ experimental: any release may change its API.
 
 ### Changed
 
+- `Scan::is_ordered()` is true only while something reads the scan's order, as
+  in GoogleSQL 2026.12.3. In `SELECT * FROM (SELECT x FROM t ORDER BY x LIMIT 1)`
+  the sort is still ordered, since the limit reads it, but the limit is not.
 - In `encoding::decimal`, `numeric_coefficient_to_string` and
   `bignumeric_coefficient_to_string` are now `numeric_coefficient_to_string` and
   `bignumeric_coefficient_to_string`; `parse_numeric_coefficient` and

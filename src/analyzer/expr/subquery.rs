@@ -139,10 +139,6 @@ impl Analyzer<'_> {
         mut subquery: r::Scan,
         namelist: Vec<NamedColumn>,
     ) -> Result<r::Expr> {
-        if subquery_type != r::SubqueryType::Array {
-            subquery.clear_is_ordered();
-        }
-
         let ty = if subquery_type == r::SubqueryType::Exists {
             Type::Bool
         } else {
@@ -193,7 +189,6 @@ impl Analyzer<'_> {
         let hint_list = self.resolve_hint(hint)?;
         let resolved_lhs = self.resolve_expr(lhs, scope)?;
         let (mut subquery, namelist) = self.resolve_subquery(query, scope)?;
-        subquery.clear_is_ordered();
 
         let [only] = &namelist[..] else {
             return Err(Error::invalid_clause(

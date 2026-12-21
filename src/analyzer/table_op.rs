@@ -1,5 +1,6 @@
 use super::aggregate::GROUP_BY_PRODUCER;
 use super::scope::NamedColumn;
+use super::select::star::unpack_is_not_supported;
 use super::{Analyzer, ExprContext, Scope, functions, join, types};
 use crate::ast;
 use crate::encoding::civil::civil_from_days;
@@ -233,7 +234,8 @@ impl Analyzer<'_> {
             let mut column_names = Vec::with_capacity(item.columns.columns.len());
             for expr in &item.columns.columns {
                 let ast::Expr::Path(path) = expr else {
-                    return Err(unpivot_in_expression_error(expr.span()));
+                    // The grammar takes only a path or a `**` here.
+                    return Err(unpack_is_not_supported(expr.span()));
                 };
                 column_names.extend(path.names.last().map(|name| name.name.as_str()));
                 let context = ExprContext::clause("IN clause");
@@ -243,7 +245,10 @@ impl Analyzer<'_> {
                     is_correlated,
                 } = resolved
                 else {
-                    return Err(unpivot_in_expression_error(expr.span()));
+                    return Err(Error::invalid_clause_argument(
+                        Some(expr.span()),
+                        "UNPIVOT IN clause cannot have expressions, only column names are allowed",
+                    ));
                 };
                 if !input_ids.contains(&column.id) || is_correlated {
                     return Err(Error::invalid_clause_argument(
@@ -414,13 +419,6 @@ fn unpivot_label_name(path: &ast::PathExpression) -> Result<Arc<str>> {
         ));
     }
     Ok(Arc::from(path.names[0].name.as_str()))
-}
-
-fn unpivot_in_expression_error(span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        "UNPIVOT IN clause cannot have expressions, only column names are allowed",
-    )
 }
 
 fn resolve_unpivot_label(expr: &ast::Expr) -> Result<r::Expr> {

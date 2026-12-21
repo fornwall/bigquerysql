@@ -1589,7 +1589,6 @@ QueryStmt
         +-query=
           +-OrderByScan
             +-column_list=[q.a#2]
-            +-is_ordered=TRUE
             +-input_scan=
             | +-WithRefScan(column_list=[q.a#2], with_query_name=\"q\")
             +-order_by_item_list=

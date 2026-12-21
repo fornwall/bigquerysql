@@ -91,14 +91,13 @@ impl Analyzer<'_> {
         for item in items {
             match &item.kind {
                 ast::GroupingItemKind::Expr(expr) => {
-                    if let unpack @ ast::Expr::Unpack { .. } = expr.unparenthesized() {
-                        return Err(match &item.alias {
-                            Some(alias) => Error::invalid_clause(
-                                Some(alias.span),
-                                "AS alias is not allowed on unpack expressions",
-                            ),
-                            None => crate::analyzer::select::star::unpack_is_not_supported(unpack),
-                        });
+                    if let (Some(alias), ast::Expr::Unpack { .. }) =
+                        (&item.alias, expr.unparenthesized())
+                    {
+                        return Err(Error::invalid_clause(
+                            Some(alias.span),
+                            "AS alias is not allowed on unpack expressions",
+                        ));
                     }
                     let column = self.resolve_grouping_item(
                         expr,
@@ -236,12 +235,6 @@ impl Analyzer<'_> {
         // A key written twice in one set groups once, as upstream lists it.
         let mut columns: Vec<r::ResolvedColumn> = Vec::with_capacity(expressions.len());
         for expr in expressions {
-            if let ast::Expr::Unpack { span, .. } = expr.unparenthesized() {
-                return Err(Error::feature_not_enabled(
-                    Some(*span),
-                    "Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE",
-                ));
-            }
             let column = self.resolve_grouping_item(expr, scope, names, true, None)?;
             if !columns.iter().any(|seen| seen.id == column.id) {
                 columns.push(column);

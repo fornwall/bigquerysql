@@ -1,4 +1,31 @@
+use super::tree_types::{Fields as _, VisitorMut};
+use super::visit::NodeMut;
 use super::{AggregateBase, ColumnLists, NodeSource, ResolvedColumn, ResolvedOption, Scan};
+
+impl Scan {
+    /// Marks this scan's input scans unordered unless their order shows in its own output or,
+    /// under `LIMIT`, decides which rows it keeps.
+    pub(crate) fn clear_unused_input_order(&mut self) {
+        struct ClearIsOrdered;
+
+        impl<'a> VisitorMut<'a> for ClearIsOrdered {
+            fn node(&mut self, node: NodeMut<'a>) {
+                if let NodeMut::Scan(scan) = node {
+                    scan.clear_is_ordered();
+                }
+            }
+        }
+
+        let uses_input_order = match self {
+            Scan::LimitOffset(_) | Scan::GraphLinear(_) => true,
+            Scan::OrderBy(_) => false,
+            _ => self.is_ordered(),
+        };
+        if !uses_input_order {
+            self.visit_fields_mut(&mut ClearIsOrdered);
+        }
+    }
+}
 
 macro_rules! scan_base_fields {
     ( $( $variant:ident {

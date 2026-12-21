@@ -19750,37 +19750,37 @@ QueryStmt
     TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 == analyze::expr_subquery_and_constructor::a_select_list_unpack_is_refused_before_its_operand_resolves :: SELECT **COLUMNS(['a', nosuch]) FROM (SELECT 1 AS a)
-ERROR: COLUMN_LIST_SPEC feature is not enabled [at 1:8]
+ERROR: Unpack expression (**) is not supported [at 1:8]
 
 == analyze::expr_subquery_and_constructor::a_parenthesized_select_list_unpack_is_refused_at_the_unpack :: SELECT ((**COLUMNS(['a']))) AS x FROM (SELECT 1 AS a)
-ERROR: COLUMN_LIST_SPEC feature is not enabled [at 1:10]
+ERROR: Unpack expression (**) is not supported [at 1:10]
 
 == analyze::expr_subquery_and_constructor::a_select_list_unpack_is_refused_in_select_list_order :: SELECT nosuch, **COLUMNS(['a']) FROM (SELECT 1 AS a)
 ERROR: Unrecognized name: nosuch [at 1:8]
 
 == analyze::expr_subquery_and_constructor::a_select_list_unpack_is_refused_before_its_from_clause_is_checked :: SELECT 1 AS b, **COLUMNS(['b'])
-ERROR: COLUMN_LIST_SPEC feature is not enabled [at 1:16]
+ERROR: Unpack expression (**) is not supported [at 1:16]
 
 == analyze::expr_subquery_and_constructor::a_pipe_extend_unpack_is_refused_in_item_order :: FROM (SELECT 1 AS a) |> EXTEND **COLUMNS(['a']), nosuch
-ERROR: COLUMN_LIST_SPEC feature is not enabled [at 1:32]
+ERROR: Unpack expression (**) is not supported [at 1:32]
 
 == analyze::expr_subquery_and_constructor::a_pipe_aggregate_unpack_is_refused_at_the_unpack :: FROM (SELECT 1 AS a) |> AGGREGATE **COLUMNS(['a']) GROUP BY a
-ERROR: COLUMN_LIST_SPEC feature is not enabled [at 1:35]
+ERROR: Unpack expression (**) is not supported [at 1:35]
 
 == analyze::expr_subquery_and_constructor::a_star_except_unpack_is_refused_before_the_listed_names :: SELECT * EXCEPT (a, a, **COLUMNS(['b'])) FROM (SELECT 1 AS a, 2 AS b, 3 AS c)
-ERROR: Unpack expression is not supported [at 1:24]
+ERROR: Unpack expression (**) is not supported [at 1:24]
 
 == analyze::expr_subquery_and_constructor::a_dot_star_except_unpack_is_refused_at_the_unpack :: SELECT t.* EXCEPT (**COLUMNS(['a'])) FROM (SELECT 1 AS a, 2 AS b) AS t
-ERROR: Unpack expression is not supported [at 1:20]
+ERROR: Unpack expression (**) is not supported [at 1:20]
 
 == analyze::expr_subquery_and_constructor::a_pipe_drop_unpack_is_refused_before_a_later_duplicate :: FROM (SELECT 1 AS a, 2 AS b) |> DROP **COLUMNS(['a']), a, a
-ERROR: Unpack expression is not supported [at 1:38]
+ERROR: Unpack expression (**) is not supported [at 1:38]
 
 == analyze::expr_subquery_and_constructor::a_pipe_drop_duplicate_before_an_unpack_is_refused_first :: FROM (SELECT 1 AS a, 2 AS b) |> DROP a, a, **COLUMNS(['b'])
 ERROR: Duplicate column name in pipe DROP: a [at 1:41]
 
 == analyze::expr_subquery_and_constructor::a_pipe_drop_unpack_is_refused_before_an_earlier_missing_name :: FROM (SELECT 1 AS a, 2 AS b) |> DROP nosuch, **COLUMNS(['b'])
-ERROR: Unpack expression is not supported [at 1:46]
+ERROR: Unpack expression (**) is not supported [at 1:46]
 
 == analyze::expr_subquery_and_constructor::a_pipe_aggregate_refuses_a_non_aggregate_item_before_a_later_unpack :: FROM (SELECT 1 AS a) |> AGGREGATE a, **COLUMNS(['a']) GROUP BY a
 ERROR: Pipe AGGREGATE cannot include non-aggregate expressions [at 1:35]
@@ -19795,28 +19795,28 @@ ERROR: Pipe WINDOW expression must include a window function call (with an OVER 
 ERROR: Pipe WINDOW expression must include a window function call (with an OVER clause) [at 1:32]
 
 == analyze::expr_subquery_and_constructor::a_group_by_unpack_is_refused_in_item_order :: SELECT a FROM (SELECT 1 AS a) GROUP BY **COLUMNS(['a']), nosuch
-ERROR: Unpack expression is not supported [at 1:40]
+ERROR: Unpack expression (**) is not supported [at 1:40]
 
 == analyze::expr_subquery_and_constructor::an_earlier_group_by_item_is_resolved_before_the_unpack :: SELECT a FROM (SELECT 1 AS a) GROUP BY nosuch, **COLUMNS(['a'])
 ERROR: Unrecognized name: nosuch [at 1:40]
 
 == analyze::expr_subquery_and_constructor::a_parenthesized_group_by_unpack_is_refused_at_the_unpack :: SELECT a FROM (SELECT 1 AS a) GROUP BY (**COLUMNS(['a']))
-ERROR: Unpack expression is not supported [at 1:41]
+ERROR: Unpack expression (**) is not supported [at 1:41]
 
 == analyze::expr_subquery_and_constructor::a_pipe_aggregate_group_by_unpack_is_refused_in_item_order :: FROM (SELECT 1 AS a) |> AGGREGATE COUNT(*) GROUP BY **COLUMNS(['a']), nosuch
-ERROR: Unpack expression is not supported [at 1:53]
+ERROR: Unpack expression (**) is not supported [at 1:53]
 
 == analyze::expr_subquery_and_constructor::a_pipe_aggregate_group_by_unpack_refuses_its_alias_first :: FROM (SELECT 1 AS a) |> AGGREGATE COUNT(*) GROUP BY **COLUMNS(['a']) AS x
 ERROR: AS alias is not allowed on unpack expressions [at 1:70]
 
 == analyze::expr_subquery_and_constructor::a_rollup_unpack_is_refused_in_item_order :: SELECT a FROM (SELECT 1 AS a) GROUP BY ROLLUP(**COLUMNS(['a']), nosuch)
-ERROR: Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE [at 1:47]
+ERROR: Unpack expression (**) is not supported [at 1:47]
 
 == analyze::expr_subquery_and_constructor::an_earlier_rollup_item_is_resolved_before_the_unpack :: SELECT a FROM (SELECT 1 AS a) GROUP BY ROLLUP(nosuch, **COLUMNS(['a']))
 ERROR: Unrecognized name: nosuch [at 1:47]
 
 == analyze::expr_subquery_and_constructor::a_grouping_set_tuple_unpack_is_refused_at_the_unpack :: SELECT a FROM (SELECT 1 AS a) GROUP BY GROUPING SETS((a, **COLUMNS(['a'])))
-ERROR: Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE [at 1:58]
+ERROR: Unpack expression (**) is not supported [at 1:58]
 
 == analyze::extract_and_quantified::extract_lowers_to_the_builtin_its_date_part_selects :: SELECT EXTRACT(YEAR FROM d) FROM dated
 QueryStmt

@@ -440,8 +440,7 @@ impl Analyzer<'_> {
                          only after EXISTS",
                     );
                     let alias = self.new_subquery_producer();
-                    let (mut scan, names) = self.resolve_query(query, &alias)?;
-                    scan.clear_is_ordered();
+                    let (scan, names) = self.resolve_query(query, &alias)?;
                     Ok(relation_argument(scan, names, true))
                 }
                 ArgumentSlot::Model
