@@ -255,7 +255,7 @@ const PICOS_PER_DAY: i128 = 86_400 * PICOS_PER_SECOND;
 
 /// The `TIMESTAMP` domain in picoseconds since the Unix epoch, from
 /// 0001-01-01 00:00:00 to 9999-12-31 23:59:59.999999999999 UTC.
-pub const TIMESTAMP_PICOS: std::ops::RangeInclusive<i128> =
+pub(crate) const TIMESTAMP_PICOS: std::ops::RangeInclusive<i128> =
     MIN_EPOCH_DAY as i128 * PICOS_PER_DAY..=(MAX_EPOCH_DAY as i128 + 1) * PICOS_PER_DAY - 1;
 
 /// Whole seconds since midnight; a leap second counts as the next minute's
@@ -313,7 +313,7 @@ pub(crate) fn civil_nanos_parts(nanos: i128) -> (i32, u64) {
 }
 
 /// Nanoseconds since midnight of a civil nanosecond count.
-pub fn nanos_of_day(nanos: i128) -> u64 {
+pub(crate) fn nanos_of_day(nanos: i128) -> u64 {
     u64::try_from(nanos.rem_euclid(NANOS_PER_DAY))
         .expect("a remainder modulo one day is non-negative and below 2^47")
 }
