@@ -24,27 +24,26 @@ fn stack_address() -> usize {
 
 #[derive(Clone)]
 pub(crate) struct StackRoom {
-    base: usize,
-    budget: usize,
-    // The base address is meaningless on any other thread.
+    lowest_address: usize,
+    // The address is meaningless on any other thread.
     not_send: PhantomData<*const ()>,
 }
 
 impl StackRoom {
     pub(crate) fn of_this_thread() -> Self {
-        Self::of_this_thread_within(RECURSION_BUDGET)
+        Self::within(RECURSION_BUDGET)
     }
 
-    fn of_this_thread_within(budget: usize) -> Self {
+    fn within(budget: usize) -> Self {
         StackRoom {
-            base: stack_address(),
-            budget,
+            // A WebAssembly stack can lie below the budget, and is then never out of room.
+            lowest_address: stack_address().saturating_sub(budget),
             not_send: PhantomData,
         }
     }
 
     pub(crate) fn has_room(&self) -> bool {
-        self.base.abs_diff(stack_address()) < self.budget
+        stack_address() > self.lowest_address
     }
 }
 
@@ -73,27 +72,27 @@ mod tests {
         if !room.has_room() {
             return level;
         }
-        let rejected_at = spend(room, level + 1);
+        let last = spend(room, level + 1);
         std::hint::black_box(padding);
-        rejected_at
+        last
     }
 
-    fn depth_rejected_at(budget: usize, thread_stack: usize) -> usize {
+    fn deepest_level(budget: usize, thread_stack: usize) -> usize {
         std::thread::Builder::new()
             .stack_size(thread_stack)
-            .spawn(move || spend(&StackRoom::of_this_thread_within(budget), 0))
+            .spawn(move || spend(&StackRoom::within(budget), 0))
             .expect("a probe thread spawns")
             .join()
-            .expect("the probe overran its thread stack instead of rejecting")
+            .expect("the probe overran its thread stack")
     }
 
     #[test]
-    fn a_deeper_budget_admits_a_deeper_recursion() {
-        let shallow = depth_rejected_at(64 * 1024, 8 * 1024 * 1024);
-        let deep = depth_rejected_at(1024 * 1024, 8 * 1024 * 1024);
+    fn a_bigger_budget_allows_a_deeper_recursion() {
+        let shallow = deepest_level(64 * 1024, 8 * 1024 * 1024);
+        let deep = deepest_level(1024 * 1024, 8 * 1024 * 1024);
         assert!(
             deep > shallow && shallow > 0,
-            "a sixteen-fold budget admitted {deep} levels against {shallow}, so \
+            "a sixteen-fold budget allowed {deep} levels against {shallow}, so \
              `stack_address` is not observing the stack pointer",
         );
     }
@@ -102,20 +101,17 @@ mod tests {
     fn the_budget_and_not_the_threads_size_decides_the_depth() {
         const BUDGET: usize = 256 * 1024;
         assert_eq!(
-            depth_rejected_at(BUDGET, 4 * 1024 * 1024),
-            depth_rejected_at(BUDGET, 64 * 1024 * 1024),
-            "the same budget rejected at different depths on a 4 MiB and a 64 MiB thread; a \
-             query bigquerysql accepts must not become one it rejects because a caller sized \
-             its thread differently",
+            deepest_level(BUDGET, 4 * 1024 * 1024),
+            deepest_level(BUDGET, 64 * 1024 * 1024),
+            "whether a query parses must not depend on how its caller sized the thread",
         );
     }
 
     #[test]
-    fn a_recursion_past_the_budget_rejects_instead_of_overrunning_the_thread() {
+    fn a_recursion_past_the_budget_stops_before_overrunning_the_thread() {
         assert!(
-            depth_rejected_at(128 * 1024, 512 * 1024) > 0,
-            "the guard rejected at the very first charge, so the run below the budget it was \
-             given proves nothing about a recursion reaching it",
+            deepest_level(128 * 1024, 512 * 1024) > 0,
+            "the recursion never reached the budget",
         );
     }
 }
