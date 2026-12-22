@@ -302,6 +302,12 @@ SELECT '2020-01-01 00:00:00' + 1
   Could not cast literal "2020-01-01 00:00:00" to type DATE at [1:8]
 SELECT 'abc' = DATE '2020-01-01'
   Could not cast literal "abc" to type DATE at [1:8]
+SELECT 'a"b' = DATE '2020-01-01'
+  Could not cast literal 'a"b' to type DATE at [1:8]
+SELECT 'a\'"b' = DATE '2020-01-01'
+  Could not cast literal "a'\"b" to type DATE at [1:8]
+SELECT 'a\x01b' = DATE '2020-01-01'
+  Could not cast literal "a\x01\x62" to type DATE at [1:8]
 SELECT ' 2020-01-01 ' = DATE '2020-01-01'
   Could not cast literal " 2020-01-01 " to type DATE at [1:8]
 SELECT '10000-01-01' = DATE '2020-01-01'

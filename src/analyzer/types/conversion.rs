@@ -69,7 +69,11 @@ pub(crate) fn add_cast_or_convert_literal(
         let converted = match (value, target) {
             (r::Value::String(name), Type::Enum(enum_type)) => {
                 folded_cast_value(&e, target, env, || {
-                    enum_literal_coercion_failure(at, name, enum_type, target)
+                    enum_literal_coercion_failure(
+                        name,
+                        enum_type,
+                        cast_failure(at, value, e.ty(), target),
+                    )
                 })?
             }
             (r::Value::Int64(v), Type::Int64) => r::Value::Int64(*v),
@@ -96,7 +100,7 @@ pub(crate) fn add_cast_or_convert_literal(
                                 if error.is_unsupported() {
                                     error
                                 } else {
-                                    cast_failure(at, &literal_debug_string(value, e.ty()), target)
+                                    cast_failure(at, value, e.ty(), target)
                                 }
                             },
                         )?;
@@ -118,14 +122,14 @@ pub(crate) fn add_cast_or_convert_literal(
                 r::Value::Json("[]".to_owned())
             }
             (r::Value::Array(elements), _) if elements.is_empty() && !has_explicit_type => {
-                return Err(cast_failure(at, "[]", target));
+                return Err(cast_failure(at, value, e.ty(), target));
             }
-            (r::Value::String(text), _)
-                if !has_explicit_type && is_literal_only_coercion(e.ty(), target) =>
+            // Of all that takes an INT64, the value of an INTERVAL argument alone takes a STRING.
+            (r::Value::String(_), _)
+                if *target == Type::Int64
+                    || !has_explicit_type && is_literal_only_coercion(e.ty(), target) =>
             {
-                folded_cast_value(&e, target, env, || {
-                    cast_failure(at, &format!("{text:?}"), target)
-                })?
+                folded_cast_value(&e, target, env, || cast_failure(at, value, e.ty(), target))?
             }
             (r::Value::Float64(v), Type::Numeric | Type::BigNumeric)
                 if !has_explicit_type && *e.ty() == Type::Float64 =>
@@ -209,19 +213,15 @@ fn unsupported_coercion(from: &Type, to: &Type) -> Error {
     Error::unsupported(format!("implicit coercion from {from} to {to}"))
 }
 
-pub(crate) fn cast_failure(at: Option<Span>, literal: &str, target: &Type) -> Error {
+fn cast_failure(at: Option<Span>, value: &r::Value, ty: &Type, target: &Type) -> Error {
+    let literal = literal_debug_string(value, ty);
     let target = target.short_type_name();
     let message = format!("Could not cast literal {literal} to type {target}");
     Error::type_mismatch(at, message)
 }
 
-fn enum_literal_coercion_failure(
-    at: Option<Span>,
-    name: &str,
-    enum_type: &EnumType,
-    target: &Type,
-) -> Error {
-    let mut error = cast_failure(at, &format!("{name:?}"), target);
+/// `error` with the value of `enum_type` that `name` was perhaps meant to be.
+fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, mut error: Error) -> Error {
     // Every value is in upper case.
     if let Some(suggestion) = crate::analyzer::expr::suggestion::closest_name(
         &name.to_upper(),

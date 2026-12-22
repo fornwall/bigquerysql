@@ -55,6 +55,8 @@ SELECT ROUND(BIGNUMERIC '1.5', 0, 'ROUND_HALF_AWAY_FROM_ZERO')
 # An unknown mode is rejected at the argument, suggesting only valid modes.
 SELECT ROUND(NUMERIC '1.5', 0, 'NOT_A_MODE')
   Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE at [1:32]
+SELECT ROUND(NUMERIC '1.5', 0, 'round"')
+  Could not cast literal 'round"' to type ROUNDING_MODE at [1:32]
 SELECT ROUND(NUMERIC '1.5', 0, 'ROUNDING_MODE_UNSPECIFIED')
   Could not cast literal "ROUNDING_MODE_UNSPECIFIED" to type ROUNDING_MODE at [1:32]
 SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVE')

@@ -1,6 +1,7 @@
 use crate::analyzer::expr::CallArguments;
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::functions::{self, ArgumentSpans, SpecialArgument, argument_value};
+use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -129,50 +130,16 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    fn coerce_interval_value(&self, value: r::Expr, at: crate::error::Span) -> Result<r::Expr> {
-        use crate::analyzer::types;
-        if *value.ty() == Type::Int64 {
-            return Ok(value);
+    fn coerce_interval_value(&self, value: r::Expr, at: Span) -> Result<r::Expr> {
+        let is_text = *value.ty() == Type::String
+            && matches!(value, r::Expr::Literal { .. } | r::Expr::Parameter { .. });
+        if !is_text && !implicitly_coerces_to(&value, &Type::Int64) {
+            return Err(Error::type_mismatch(
+                at,
+                "Interval value must be coercible to INT64 type",
+            ));
         }
-        if *value.ty() == Type::String
-            && matches!(value, r::Expr::Literal { .. } | r::Expr::Parameter { .. })
-        {
-            return match value {
-                r::Expr::Literal {
-                    value,
-                    has_explicit_type,
-                    ..
-                } => {
-                    let value = match value {
-                        r::Value::Null => r::Value::Null,
-                        r::Value::String(text) => {
-                            r::Value::Int64(crate::encoding::int64::parse(&text).map_err(|_| {
-                                types::cast_failure(
-                                    Some(at),
-                                    &crate::encoding::literal::to_string_literal(&text),
-                                    &Type::Int64,
-                                )
-                            })?)
-                        }
-                        _ => unreachable!("a STRING literal contains text or NULL"),
-                    };
-                    Ok(r::Expr::literal_with(value, Type::Int64, has_explicit_type))
-                }
-                parameter => Ok(r::Expr::cast(parameter, Type::Int64)),
-            };
-        }
-        if types::implicitly_coerces_to(&value, &Type::Int64) {
-            return types::add_cast_or_convert_literal(
-                value,
-                &Type::Int64,
-                self.fold_env(),
-                Some(at),
-            );
-        }
-        Err(Error::type_mismatch(
-            at,
-            "Interval value must be coercible to INT64 type",
-        ))
+        add_cast_or_convert_literal(value, &Type::Int64, self.fold_env(), Some(at))
     }
 }
 
