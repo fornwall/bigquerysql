@@ -7,16 +7,6 @@ ALTER TABLE t REBUILD
   REBUILD not supported in ALTER TABLE at [1:15]
 ALTER TABLE t SET AS JSON '{}'
   ALTER TABLE SET AS is not supported at [1:15]
-ALTER TABLE t ADD REPLICA r
-  unsupported: adding, altering or dropping a nested object in ALTER TABLE (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
-ALTER TABLE t DROP REPLICA r
-  unsupported: adding, altering or dropping a nested object in ALTER TABLE (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
-ALTER TABLE t ALTER REPLICA r SET OPTIONS(a = 1)
-  unsupported: adding, altering or dropping a nested object in ALTER TABLE (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
-ALTER VIEW v ADD REPLICA r
-  unsupported: adding, altering or dropping a nested object in ALTER VIEW (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
-ALTER SCHEMA s DROP REPLICA r
-  unsupported: adding, altering or dropping a nested object in ALTER SCHEMA (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
 SET x = 1
   unsupported: resolving SET
 SET (a, b) = (1, 2)

@@ -20,6 +20,10 @@ pub(crate) enum OptionTarget {
     AlterModel,
     CreateModel,
     Schema,
+    /// A replica of a schema.
+    Replica,
+    /// A replica of any other object, which BigQuery refuses after its options.
+    UnsupportedReplica,
     Function,
     TableFunction,
     Procedure,
@@ -104,6 +108,8 @@ impl OptionTarget {
                 &[RESOURCE, SCHEMA],
                 "default_kms_key_name location",
             ),
+            O::Replica => ("replica OPTIONS", &[RESOURCE, SCHEMA], ""),
+            O::UnsupportedReplica => ("replica OPTIONS", &[], ""),
             O::ExternalSchema => ("schema OPTIONS", &[RESOURCE, EXTERNAL_SCHEMA], "location"),
             O::AlterExternalSchema => ("external schema OPTIONS", &[RESOURCE], ""),
             O::UndropSchema => ("UNDROP OPTIONS", &[UNDROP_SCHEMA], "location"),

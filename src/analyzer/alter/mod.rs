@@ -126,7 +126,17 @@ impl Analyzer<'_> {
         for (index, action) in actions.iter().enumerate() {
             alter.earlier_actions = &actions[..index];
             alter.reject_rename_column_beside_other_action(action)?;
-            alter_action_list.push(self.resolve_alter_action(action, &mut alter)?);
+            let resolved = match action {
+                ast::AlterAction::AddSubEntity(_)
+                | ast::AlterAction::AlterSubEntity(_)
+                | ast::AlterAction::DropSubEntity { .. }
+                    if object != ast::AlterObject::Model =>
+                {
+                    self.resolve_replica_action(action, object)?
+                }
+                _ => Some(self.resolve_alter_action(action, &mut alter)?),
+            };
+            alter_action_list.extend(resolved);
         }
         alter.reject_drop_with_unknown_result()?;
 
@@ -269,12 +279,9 @@ impl Analyzer<'_> {
             ast::AlterAction::AlterColumn(column) => self.resolve_alter_column(column, alter),
             ast::AlterAction::AddSubEntity(_)
             | ast::AlterAction::AlterSubEntity(_)
-            | ast::AlterAction::DropSubEntity { .. } => Err(Error::unsupported(format!(
-                "adding, altering or dropping a nested object in ALTER {} (BigQuery reports \
-                 `<type> is not a supported nested object type` for every type tried so far, and \
-                 which types it supports is not known)",
-                alter.object.sql(),
-            ))),
+            | ast::AlterAction::DropSubEntity { .. } => {
+                unreachable!("`resolve_replica_action` resolves it")
+            }
             ast::AlterAction::Rebuild { .. }
             | ast::AlterAction::AddStoredColumn { .. }
             | ast::AlterAction::DropStoredColumn { .. }
@@ -286,6 +293,71 @@ impl Analyzer<'_> {
                 unreachable!("only ALTER DATA_POLICY parses this action")
             }
         }
+    }
+
+    /// Resolves an action on a replica, unless BigQuery refuses it once it has analyzed the
+    /// other actions: it alters no replica, and only a schema has one.
+    fn resolve_replica_action(
+        &mut self,
+        action: &ast::AlterAction,
+        object: ast::AlterObject,
+    ) -> Result<Option<r::AlterAction>> {
+        let target = match object {
+            ast::AlterObject::Schema => OptionTarget::Replica,
+            _ => OptionTarget::UnsupportedReplica,
+        };
+        let mut refusal_for_a_schema = None;
+        let (resolved, name) = match action {
+            ast::AlterAction::AddSubEntity(add) => {
+                let added = r::AlterAction::AddReplica {
+                    is_if_not_exists: add.is_if_not_exists,
+                    name: add.name.name.clone(),
+                    option_list: self.resolve_options_list(add.options.as_ref(), Some(target))?,
+                };
+                (Some(added), "AddSubEntityAction")
+            }
+            ast::AlterAction::DropSubEntity {
+                is_if_exists, name, ..
+            } => {
+                let dropped = r::AlterAction::DropReplica {
+                    is_if_exists: *is_if_exists,
+                    name: name.name.clone(),
+                };
+                (Some(dropped), "DropSubEntityAction")
+            }
+            ast::AlterAction::AlterSubEntity(alter) => {
+                let ast::AlterAction::SetOptions { options, .. } = &*alter.action else {
+                    let (span, name) = (alter.action.span(), action_name(&alter.action));
+                    reject!(span, "ALTER REPLICA does not support {name}");
+                };
+                let options = self.resolve_altered_options(options, target)?;
+                let mut names = options.iter().map(|option| &option.name);
+                refusal_for_a_schema = Some(if names.any(|name| name.eq_ignore_case("location")) {
+                    "REPLICA OPTION 'location' cannot be set for ALTER REPLICA."
+                } else {
+                    "ALTER REPLICA is not valid syntax"
+                });
+                (None, "AlterSubEntityAction")
+            }
+            _ => unreachable!("the caller passes an action on a replica"),
+        };
+        let refusal = match object {
+            ast::AlterObject::Schema => refusal_for_a_schema.map(Cow::Borrowed),
+            // `mixed_actions` refuses it.
+            ast::AlterObject::Connection => None,
+            // BigQuery reports an internal error for a statement with no other action.
+            ast::AlterObject::ExternalSchema => {
+                Some("ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action".into())
+            }
+            _ => Some(format!("ALTER {} does not support {name}", object.sql()).into()),
+        };
+        let before = match object {
+            ast::AlterObject::Schema => Before::Names,
+            _ => Before::Rules,
+        };
+        self.deferred_errors
+            .defer(before, refusal.map(|refusal| invalid!("{refusal}")));
+        Ok(resolved)
     }
 
     fn resolve_added_constraint(

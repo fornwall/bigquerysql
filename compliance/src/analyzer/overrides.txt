@@ -557,3 +557,17 @@ despite: enable_sample_annotation
 + Dynamic label is not supported [at *]
 - If a dynamically labeled * table exists, any defined * table must also be dynamically labeled *
 - Cannot define more than one * table when using dynamic labels *
+
+[configuration]
+BigQuery checks the IDs in a name, which the corpus makes up (dry runs of CREATE SCHEMA
+myProject.mySchema, of a read of TestTable.KitchenSink.nested_value.nested_repeated_int64 and of
+CREATE TABLE a.b.`c.d`.`e f g`.kk, 2026-12-22).
+despite: disallow_duplicate_options
++ Invalid project ID '*
++ Invalid dataset ID "*
+
+[configuration]
+BigQuery adds a replica only in a location that its options name (dry run of ALTER SCHEMA with a
+schema that exists, 2026-12-22).
++ Invalid REPLICA location ''
+- AlterSchemaStmt*

@@ -82,10 +82,34 @@ pub(super) fn altered_schema(
         }
     }
     // `alter::action_after_set_options` allows one SET OPTIONS action at most.
-    let options = actions.iter().find_map(set_options_list);
-    options.map_or(Ok(()), |options| {
-        expiration_labels_then_time_travel(options, values)
-    })
+    if let Some(options) = actions.iter().find_map(set_options_list) {
+        expiration_labels_then_time_travel(options, values)?;
+    }
+    for action in actions {
+        if let r::AlterAction::AddReplica { option_list, .. } = action {
+            added_replica(option_list, values)?;
+        }
+    }
+    Ok(())
+}
+
+fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<'_>) -> Result<()> {
+    if options.is_empty() {
+        reject!("Invalid REPLICA location ''");
+    }
+    let list = OptionTarget::Replica.into();
+    check_options(options, &list, |_| Ok(()))?;
+    let is_empty = match named_option(options, "location") {
+        Some(location) => values.value(location, &list)?.is_some_and(|location| {
+            matches!(&*location, r::Value::Null)
+                || matches!(&*location, r::Value::String(location) if location.is_empty())
+        }),
+        None => true,
+    };
+    if is_empty {
+        reject!("REPLICA OPTION 'location' cannot be set to NULL or empty.");
+    }
+    Ok(())
 }
 
 pub(super) fn expiration_labels_then_time_travel(

@@ -508,6 +508,17 @@ tree_types! {
         AlterColumnSetDefault(Box<AlterColumnSetDefaultAction>),
         /// `REBUILD` of an index.
         Rebuild,
+        /// `ADD REPLICA` of a schema.
+        AddReplica {
+            is_if_not_exists: bool,
+            name: String,
+            option_list: Vec<ResolvedOption>,
+        },
+        /// `DROP REPLICA` of a schema.
+        DropReplica {
+            is_if_exists: bool,
+            name: String,
+        },
     }
 
     /// `ADD COLUMN`.
@@ -684,6 +695,8 @@ impl AlterAction {
             AlterAction::AlterColumnSetDataType(_) => "ALTER COLUMN SET DATA TYPE",
             AlterAction::AlterColumnSetDefault(_) => "ALTER COLUMN SET DEFAULT",
             AlterAction::Rebuild => "REBUILD",
+            AlterAction::AddReplica { .. } => "ADD REPLICA",
+            AlterAction::DropReplica { .. } => "DROP REPLICA",
         }
     }
 }

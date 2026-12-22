@@ -803,6 +803,23 @@ impl Tree for r::AlterAction {
             } => node!("RenameColumnAction"; is_if_exists?, name, new_name),
             A::RenameTo { new_path } => node!("RenameToAction"; new_path),
             A::Rebuild => Node::new("RebuildAction"),
+            A::AddReplica {
+                is_if_not_exists,
+                name,
+                option_list,
+            } => node!(
+                "AddSubEntityAction";
+                entity_type = "REPLICA",
+                name,
+                options_list = option_list,
+                is_if_not_exists?
+            ),
+            A::DropReplica { is_if_exists, name } => node!(
+                "DropSubEntityAction";
+                entity_type = "REPLICA",
+                name,
+                is_if_exists?
+            ),
             A::SetCollate { collation_name } => node!("SetCollateClause"; collation_name),
             A::AlterColumnOptions {
                 is_if_exists,

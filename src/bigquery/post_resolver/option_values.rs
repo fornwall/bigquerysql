@@ -381,6 +381,7 @@ impl OptionsClause<'_> {
                 matches!(name, "asynchronous" | "use_longest_match")
                     || lookup(OptionTarget::Table, name).is_none()
             }
+            OptionTarget::Replica => !matches!(name, "location" | "replica_kms_key"),
             OptionTarget::SearchIndex => name == "index_granularity",
             OptionTarget::SearchIndexColumn => !matches!(name, "data_types" | "index_granularity"),
             _ => name == "use_longest_match",

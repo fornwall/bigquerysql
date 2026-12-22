@@ -433,3 +433,48 @@ CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')
   tree: CreateExternalSchemaStmt
 UNDROP SCHEMA ds
   tree: UndropStmt
+
+# Only a schema has replicas, and no statement alters one
+ALTER SCHEMA sq_scratch ADD REPLICA IF NOT EXISTS r OPTIONS(LOCATION='us-east1'), SET OPTIONS(description='x')
+ALTER SCHEMA sq_scratch DROP REPLICA IF EXISTS r, DROP REPLICA IF EXISTS s
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location=UPPER('eu'))
+ALTER SCHEMA sq_scratch ADD REPLICA r
+  Invalid REPLICA location ''
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location='')
+  REPLICA OPTION 'location' cannot be set to NULL or empty.
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location=NULL)
+  REPLICA OPTION 'location' cannot be set to NULL or empty.
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(replica_kms_key='k')
+  REPLICA OPTION 'location' cannot be set to NULL or empty.
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location=1)
+  Option location value has type INT64 which cannot be coerced to expected type STRING at [1:56]
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location='EU', location='EU')
+  'location' is specified more than once in replica OPTIONS
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(description='k')
+  Unsupported option 'description' in replica OPTIONS
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(kms_key_name='k')
+  Unknown option: kms_key_name at [1:47]
+ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location=(SELECT 'EU'))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'location' in replica OPTIONS
+ALTER SCHEMA sq_scratch ALTER REPLICA r SET OPTIONS()
+  ALTER REPLICA is not valid syntax
+ALTER SCHEMA sq_scratch ALTER REPLICA r SET OPTIONS(location='EU')
+  REPLICA OPTION 'location' cannot be set for ALTER REPLICA.
+ALTER SCHEMA sq_scratch ALTER REPLICA r SET DEFAULT COLLATE 'und:ci'
+  ALTER REPLICA does not support SET DEFAULT COLLATE at [1:41]
+ALTER SCHEMA sq_scratch SET OPTIONS(description='x'), DROP REPLICA IF EXISTS r
+  ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action
+ALTER SCHEMA sq_scratch ALTER REPLICA s SET OPTIONS(), SET DEFAULT COLLATE 'zzz'
+  Collation 'zzz' is unsupported.
+ALTER TABLE KeyValue ADD REPLICA r OPTIONS(location='EU')
+  Unknown option: location at [1:44]
+ALTER TABLE KeyValue DROP REPLICA r, RENAME TO x
+  ALTER TABLE does not support DropSubEntityAction
+ALTER VIEW v ALTER REPLICA r SET OPTIONS()
+  ALTER VIEW does not support AlterSubEntityAction
+ALTER VIEW v SET OPTIONS(description='a'), ADD REPLICA r
+  ALTER VIEW does not support AddSubEntityAction
+ALTER CONNECTION `us.v` DROP REPLICA r
+  ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple option assignments
+ALTER EXTERNAL SCHEMA sq_scratch SET OPTIONS(description='x'), DROP REPLICA r
+  ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action
