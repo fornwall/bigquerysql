@@ -851,42 +851,42 @@ CREATE TEMP FUNCTION f(s STRING) RETURNS STRING IMMUTABLE AS (s)
 # connection after them all. An empty body is none. BigQuery writes each as
 # `Invalid value: <sentence> at [1:1]`, which the caller adds as for every invalid option value.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = SPARK) LANGUAGE `Python` AS ' '
-  InvalidOptionValue: Connection is required to create a spark procedure
+  InvalidValue: Connection is required to create a spark procedure
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', main_class = NULL, main_file_uri = NULL, jar_uris = NULL) LANGUAGE python AS 'x'
-  InvalidOptionValue: Connection is required to create a spark procedure
+  InvalidValue: Connection is required to create a spark procedure
 CREATE PROCEDURE IF NOT EXISTS sq_scratch.zz_p(OUT x INT64) EXTERNAL SECURITY INVOKER OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
-  InvalidOptionValue: Connection is required to create a spark procedure
+  InvalidValue: Connection is required to create a spark procedure
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
-  InvalidOptionValue: Connection is required to create a spark procedure
+  InvalidValue: Connection is required to create a spark procedure
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE Scala AS ' '
-  InvalidOptionValue: Definition body is not supported for language SCALA.
+  InvalidValue: Definition body is not supported for language SCALA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE java AS 'x'
-  InvalidOptionValue: Definition body is not supported for language JAVA.
+  InvalidValue: Definition body is not supported for language JAVA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE scala AS 'x'
-  InvalidOptionValue: Definition body is not supported for language SCALA.
+  InvalidValue: Definition body is not supported for language SCALA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', archive_uris = ['w']) LANGUAGE scala AS 'x'
-  InvalidOptionValue: Definition body is not supported for language SCALA.
+  InvalidValue: Definition body is not supported for language SCALA.
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE scala AS 'x'
-  InvalidOptionValue: Definition body is not supported for language SCALA.
+  InvalidValue: Definition body is not supported for language SCALA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'Spark') LANGUAGE java
-  InvalidOptionValue: Exactly one of the main class or the main file URI must exist for language JAVA.
+  InvalidValue: Exactly one of the main class or the main file URI must exist for language JAVA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE scala AS ''
-  InvalidOptionValue: Exactly one of the main class or the main file URI must exist for language SCALA.
+  InvalidValue: Exactly one of the main class or the main file URI must exist for language SCALA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope', main_class = NULL, main_file_uri = NULL) LANGUAGE scala
-  InvalidOptionValue: Exactly one of the main class or the main file URI must exist for language SCALA.
+  InvalidValue: Exactly one of the main class or the main file URI must exist for language SCALA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w', jar_uris = ['w']) LANGUAGE scala AS ''
-  InvalidOptionValue: Exactly one of the main class or the main file URI must exist for language SCALA.
+  InvalidValue: Exactly one of the main class or the main file URI must exist for language SCALA.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE python AS ''
-  InvalidOptionValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE python
-  InvalidOptionValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python
-  InvalidOptionValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = '') LANGUAGE python AS 'x'
-  InvalidOptionValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w') LANGUAGE python AS 'x'
-  InvalidOptionValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = '') LANGUAGE python AS 'x'
-  InvalidOptionValue: Main class cannot be set for language PYTHON.
+  InvalidValue: Main class cannot be set for language PYTHON.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', runtime_version = 'nope', container_image = '', jar_uris = ['w']) LANGUAGE python AS 'x'
-  InvalidOptionValue: Main class cannot be set for language PYTHON.
+  InvalidValue: Main class cannot be set for language PYTHON.

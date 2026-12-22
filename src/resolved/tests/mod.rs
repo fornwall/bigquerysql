@@ -81,10 +81,9 @@ fn catalog() -> crate::SimpleCatalog {
         )
     };
     crate::SimpleCatalog::new()
-        .with_table(table(
-            "t",
-            vec![("x", Type::Int64), ("label", Type::String)],
-        ))
+        .with_table(
+            table("t", vec![("x", Type::Int64), ("label", Type::String)]).with_primary_key(vec![0]),
+        )
         .with_table(table("u", vec![("k", Type::Int64)]))
         .with_table(table(
             "structured",

@@ -252,7 +252,7 @@ pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> R
         return Ok(());
     }
     if sets_type {
-        return reject(format!(
+        return reject_value(format!(
             "Cannot set column `{column}` data type multiple times."
         ));
     }
@@ -281,13 +281,13 @@ pub(super) fn conflicting_column_actions(stmt: &r::Statement) -> Result<()> {
             }
             let repeated = match (earlier, action) {
                 (A::AlterColumnSetGenerated { .. }, A::AlterColumnSetDefault(_)) => {
-                    return reject(format!(
+                    return reject_value(format!(
                         "Cannot set default value for column {column}, which is an identity \
                          column."
                     ));
                 }
                 (A::AlterColumnSetDefault(_), A::AlterColumnSetGenerated { .. }) => {
-                    return reject(format!(
+                    return reject_value(format!(
                         "Cannot set identity column for column {column}, which has a default \
                          value."
                     ));
@@ -300,7 +300,7 @@ pub(super) fn conflicting_column_actions(stmt: &r::Statement) -> Result<()> {
                 }
                 _ => continue,
             };
-            return reject(format!(
+            return reject_value(format!(
                 "Column {column} specified multiple times in ALTER COLUMN SET/DROP {repeated}"
             ));
         }

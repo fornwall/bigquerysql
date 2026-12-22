@@ -32,9 +32,8 @@ pub(super) fn cluster_by_entries(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn cluster_by_field_count(stmt: &r::Statement) -> Result<()> {
-    reject_if(crate::bigquery::table_schema::too_many_clustering_columns(
-        cluster_by_columns(stmt).count(),
-    ))
+    crate::bigquery::table_schema::too_many_clustering_columns(cluster_by_columns(stmt).count())
+        .map_or(Ok(()), reject_value)
 }
 
 /// A column clustered twice by a query-defined table, which its query job rejects
@@ -70,9 +69,7 @@ pub(super) fn repeated_column_of_a_schema(stmt: &r::Statement) -> Result<()> {
     let names: Vec<String> = cluster_by_columns(stmt)
         .map(|column| column.name.to_string())
         .collect();
-    reject_if(crate::bigquery::table_schema::repeated_clustering_field(
-        &names,
-    ))
+    crate::bigquery::table_schema::repeated_clustering_field(&names).map_or(Ok(()), reject_value)
 }
 
 /// The first column that a table cannot cluster by.
@@ -82,12 +79,12 @@ pub(super) fn unsupported_clustering_column(stmt: &r::Statement) -> Result<()> {
         let name = &column.name;
         if let Some(definition) = definition_of(stmt, column) {
             if definition.identity.is_some() {
-                return reject(format!(
+                return reject_value(format!(
                     "Clustering on identity columns is not supported. Column: {name}."
                 ));
             }
             if definition_has_collation(definition, table_default) {
-                return reject(format!(
+                return reject_value(format!(
                     "Fields specified for clustering cannot have collation. Invalid field: {name}."
                 ));
             }
@@ -95,7 +92,7 @@ pub(super) fn unsupported_clustering_column(stmt: &r::Statement) -> Result<()> {
         if !matches!(stmt, r::Statement::LoadData(_))
             && let Some(ty) = unclusterable(&column.ty)
         {
-            return reject(format!(
+            return reject_value(format!(
                 "Field {name} has type {ty}, which is not supported for clustering."
             ));
         }

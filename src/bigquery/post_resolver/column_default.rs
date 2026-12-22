@@ -12,7 +12,7 @@ pub(super) fn declared_column_default(column: &r::ColumnDefinition) -> Result<()
         return Ok(());
     };
     match first_overlong_value(&column.name, &column.ty, annotations, value) {
-        Some(message) => Err(Error::invalid_column_default(None, message)),
+        Some(message) => reject_value(message),
         None => Ok(()),
     }
 }
@@ -128,11 +128,8 @@ fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
 
 fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()> {
     if let Some(name) = user_defined_call(default) {
-        return Err(Error::invalid_column_default(
-            None,
-            format!(
-                "Invalid default value expression for column {column}; Function not found: {name}"
-            ),
+        return reject_value(format!(
+            "Invalid default value expression for column {column}; Function not found: {name}"
         ));
     }
     let reason = match check_default(&default.expression) {
@@ -144,9 +141,8 @@ fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()>
         }
         DefaultCheck::Constant | DefaultCheck::Unchecked => return Ok(()),
     };
-    Err(Error::invalid_column_default(
-        None,
-        format!("Invalid default value expression for column {column}; {reason}"),
+    reject_value(format!(
+        "Invalid default value expression for column {column}; {reason}"
     ))
 }
 

@@ -1167,7 +1167,7 @@ alter_table_add_foreign_key.test :: ALTER TABLE IF EXISTS nonexistent_table ADD 
 alter_table_add_foreign_key.test :: ALTER TABLE IF EXISTS nonexistent_table ADD FOREIGN KEY(key, value) REFERENCES FourIntegers(key1, key2);\n	passing(override)	
 alter_table_add_foreign_key.test :: ALTER TABLE IF EXISTS nonexistent_table ADD FOREIGN KEY(key, value) REFERENCES FourIntegers(key1, nonexistent_column);\n	passing(override)	
 alter_table_add_foreign_key.test :: ALTER TABLE TwoIntegers ADD CONSTRAINT foo FOREIGN KEY(key) REFERENCES FourIntegers(key1) MATCH FULL ON UPDATE CASCADE ON DELETE CASCADE ENFORCED;\n	passing(override)	
-alter_table_add_foreign_key.test :: ALTER TABLE TwoIntegers ADD CONSTRAINT foo FOREIGN KEY(key) REFERENCES FourIntegers(key1) NOT ENFORCED;\n	passing	
+alter_table_add_foreign_key.test :: ALTER TABLE TwoIntegers ADD CONSTRAINT foo FOREIGN KEY(key) REFERENCES FourIntegers(key1) NOT ENFORCED;\n	failing	divergence: BigQuery refuses a foreign key to a table without a primary key, which the sample table does not have || measured: tree expected, we errored: got ERROR: Table FourIntegers does not have Primary Key constraints (want AlterTableStmt ⏎ +-name_path=TwoIntegers ⏎ +-alter_action_list= ⏎   +-AddConstraintAction ⏎     +-i…
 alter_table_add_foreign_key.test :: ALTER TABLE TwoIntegers ADD CONSTRAINT foo FOREIGN KEY(key, value) REFERENCES FourIntegers(key1, key2);\n	passing(override)	
 alter_table_add_foreign_key.test :: ALTER TABLE TwoIntegers ADD FOREIGN KEY (key) REFERENCES DuplicateColumns(DuplicateColumn);\n	passing	
 alter_table_add_foreign_key.test :: ALTER TABLE TwoIntegers ADD FOREIGN KEY(kEy, vALue) REFERENCES FourIntegers(key1, key2);\n	passing(override)	

@@ -195,7 +195,7 @@ impl Analyzer<'_> {
         debug_assert!(stmt.connection.is_none());
         let has_body = !code.is_empty();
         match routine_language::missing_spark_connection_error(&language.name, has_body, is_set) {
-            Some(message) => Err(Error::invalid_option_value(None, message)),
+            Some(message) => Err(Error::invalid_value(None, message)),
             None => Err(Error::unsupported(
                 "a Spark procedure whose option values BigQuery checks in ways this analyzer \
                  does not model",

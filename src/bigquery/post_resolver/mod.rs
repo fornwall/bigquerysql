@@ -59,7 +59,6 @@ use crate::types::{Type, TypeParameterTree, TypeParameters};
 
 use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
 use crate::bigquery::statement_type::StatementCategory;
-use constraints::references_no_primary_key;
 use walk::{
     Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
 };
@@ -92,19 +91,15 @@ pub(crate) struct Context<'a> {
 }
 
 /// The labels, then the clustering rules of a table schema; a materialized view's definition
-/// rules and field names come first. A table with a foreign key that does not reference the
-/// referenced table's primary key reaches neither before that key's error.
+/// rules and field names come first.
 fn labels_then_clustering(
     stmt: &r::Statement,
-    checking: Checking,
     values: &mut option_values::OptionValueChecker<'_>,
 ) -> Result<()> {
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        labels::labels(stmt, values)?;
-        cluster_by::cluster_by_field_count(stmt)?;
-        cluster_by::repeated_column_of_a_schema(stmt)?;
-        partition_by::partition_by_identity_column(stmt)?;
-    }
+    labels::labels(stmt, values)?;
+    cluster_by::cluster_by_field_count(stmt)?;
+    cluster_by::repeated_column_of_a_schema(stmt)?;
+    partition_by::partition_by_identity_column(stmt)?;
     cluster_by::unsupported_clustering_column(stmt)
 }
 
@@ -175,19 +170,15 @@ fn rules_from_table_option_values(
     deferred: &mut DeferredErrors,
     values: &mut option_values::OptionValueChecker<'_>,
 ) -> Result<()> {
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        option_values::table_option_values(stmt, values)?;
-        partition_by::partition_only_table_options(stmt)?;
-    }
+    option_values::table_option_values(stmt, values)?;
+    partition_by::partition_only_table_options(stmt)?;
     deferred.report(ErrorPriority::RoutineOptionName)?;
     routine_language::temporary_function_language(stmt)?;
     routine_language::aggregate_or_table_function_language(stmt)?;
     table_function::duplicate_output_column(stmt)?;
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        external_table::default_collation(stmt)?;
-        option_values::other_option_values(stmt, values)?;
-        external_table::required_options(stmt, values)?;
-    }
+    external_table::default_collation(stmt)?;
+    option_values::other_option_values(stmt, values)?;
+    external_table::required_options(stmt, values)?;
     table_function::declared_table_columns(stmt)?;
     schema_options::schema_expirations_are_positive(stmt, values)?;
     alter::action_after_set_options(stmt)?;
@@ -199,10 +190,8 @@ fn rules_from_table_option_values(
     iceberg_options::file_format_and_table_format(stmt)?;
     deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
     option_values::snapshot_table_option_values(stmt)?;
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        column_walk::column_annotations(stmt, values, deferred)?;
-        external_table::declared_schema(stmt, values)?;
-    }
+    column_walk::column_annotations(stmt, values, deferred)?;
+    external_table::declared_schema(stmt, values)?;
     if let r::Statement::CreateTableAsSelect(_) | r::Statement::LoadData(_) = stmt {
         column_walk::written_identity_column(created_table(stmt))?;
     }
@@ -218,9 +207,7 @@ fn rules_from_table_option_values(
     if contents.user_defined_call && !checking.defers_body() {
         composite_grouping::called_body_struct_grouping_key(stmt)?;
     }
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        fields::ddl_field_names(stmt)?;
-    }
+    fields::ddl_field_names(stmt)?;
     graph_measure::definitions(stmt)?;
     if contents.pivot {
         pivot::pivot_expression_restrictions(stmt)?;
@@ -232,17 +219,10 @@ fn rules_from_table_option_values(
         match_recognize::nested(stmt)?;
     }
     let later = query_rules::first_query_violation(stmt, checking, context)?;
-    if contents.option_or_hint
-        && matches!(
-            checking,
-            Checking::Ordinary | Checking::ForeignKeyWithoutPrimaryKey
-        )
-    {
+    if contents.option_or_hint && checking == Checking::Ordinary {
         hints::query_plan_hint(stmt)?;
     }
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        cluster_by::repeated_column_of_a_query(stmt)?;
-    }
+    cluster_by::repeated_column_of_a_query(stmt)?;
     if contents.join_condition
         && (contents.subquery || contents.user_defined_call)
         && !checking.defers_body()
@@ -253,11 +233,7 @@ fn rules_from_table_option_values(
         tablesample::sampled_table_read_again(stmt)?;
     }
     let simplified_query = || {
-        if later.constant_argument
-            || contents.full_join
-                && !checking.defers_body()
-                && checking != Checking::ForeignKeyWithoutPrimaryKey
-        {
+        if later.constant_argument || contents.full_join && !checking.defers_body() {
             simplified::validate(stmt)?;
         }
         (later.unsupported_aggregate.as_deref()).map_or(Ok(()), |first| {
@@ -270,12 +246,10 @@ fn rules_from_table_option_values(
     if later.encryption {
         encryption::validate(stmt, context.options)?;
     }
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        fields::field_repeated_in_another_case(stmt)?;
-        rounding_mode::rounding_mode_outside_numeric(stmt, values)?;
-        if !creates_a_materialized_view {
-            fields::reserved_field_name_then_column_default(stmt)?;
-        }
+    fields::field_repeated_in_another_case(stmt)?;
+    rounding_mode::rounding_mode_outside_numeric(stmt, values)?;
+    if !creates_a_materialized_view {
+        fields::reserved_field_name_then_column_default(stmt)?;
     }
     deferred.report(ErrorPriority::AlteredFieldName)?;
     option_values::export_data_option_values(stmt)?;
@@ -283,19 +257,18 @@ fn rules_from_table_option_values(
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
     if !creates_a_materialized_view {
-        labels_then_clustering(stmt, checking, values)?;
+        labels_then_clustering(stmt, values)?;
     }
-    if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        constraints::primary_key(stmt, deferred)?;
-    }
-    constraints::alter_foreign_key_references_self(stmt)?;
+    deferred.report(ErrorPriority::PrimaryKeyName)?;
+    constraints::foreign_key_columns(stmt)?;
+    constraints::empty_primary_key(stmt)?;
     materialized_view::materialized_view_operations(stmt, Some(context.catalog))?;
     if creates_a_materialized_view {
         simplified_query()?;
     }
     if creates_a_materialized_view {
         fields::reserved_field_name_then_column_default(stmt)?;
-        labels_then_clustering(stmt, checking, values)?;
+        labels_then_clustering(stmt, values)?;
     }
     if context.request_catalog.is_none() {
         materialized_view::non_incremental_definition_without_max_staleness(stmt)?;
@@ -310,16 +283,10 @@ enum Checking {
     FunctionBodyOnCall,
     Dml,
     Dcl,
-    ForeignKeyWithoutPrimaryKey,
 }
 
 impl Checking {
     fn of(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> Checking {
-        if created_table(stmt)
-            .is_some_and(|table| table.foreign_key_list.iter().any(references_no_primary_key))
-        {
-            return Checking::ForeignKeyWithoutPrimaryKey;
-        }
         let as_created = stored_bodies == crate::StoredBodies::AsCreated;
         match stmt {
             r::Statement::CreateView(_) if as_created => Checking::ViewBodyOnRead,
@@ -421,6 +388,11 @@ fn bare_called_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
 
 fn reject<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::bigquery_restriction(None, message))
+}
+
+/// As [`reject`], for what BigQuery reports as an invalid value.
+fn reject_value<T>(message: impl Into<String>) -> Result<T> {
+    Err(Error::invalid_value(None, message))
 }
 
 fn reject_if(message: Option<impl Into<String>>) -> Result<()> {

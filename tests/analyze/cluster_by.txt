@@ -9,9 +9,9 @@ CREATE TABLE sq_scratch.b_cl_probe (x STRUCT<a INT64, b INT64, c INT64, d INT64>
 CREATE TABLE sq_scratch.b_cl_probe (x STRUCT<`a b` INT64>) CLUSTER BY x
   CLUSTER BY columns may only have simple types, but column x has type STRUCT<`a b` INT64>
 CREATE TABLE sq_scratch.b_cl_probe (x BYTES) CLUSTER BY x
-  Field x has type BYTES, which is not supported for clustering.
+  InvalidValue: Field x has type BYTES, which is not supported for clustering.
 CREATE TABLE sq_scratch.b_cl_probe (x TIME) CLUSTER BY x
-  Field x has type TIME, which is not supported for clustering.
+  InvalidValue: Field x has type TIME, which is not supported for clustering.
 CREATE TABLE sq_scratch.b_cl_probe (x INTERVAL) CLUSTER BY x
   Use of INTERVAL type as a CLUSTER BY column is not supported
 CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>, y INTERVAL) CLUSTER BY x, y
@@ -21,7 +21,7 @@ CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>, y INTERVAL) CLUSTER BY y, x
 CREATE TABLE sq_scratch.b_cl_probe (x BYTES, y ARRAY<INT64>) CLUSTER BY x, y
   CLUSTER BY columns may only have simple types, but column y has type ARRAY<INT64>
 CREATE TABLE sq_scratch.b_cl_probe (x INT64, y BYTES) CLUSTER BY x, y
-  Field y has type BYTES, which is not supported for clustering.
+  InvalidValue: Field y has type BYTES, which is not supported for clustering.
 CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>) CLUSTER BY x AS SELECT [1] AS x
   CLUSTER BY columns may only have simple types, but column x has type ARRAY<INT64>
 CREATE TABLE sq_scratch.b_cl_probe (x INT64) CLUSTER BY x
@@ -42,20 +42,20 @@ CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<JSON>) CLUSTER BY x
 
 # A collated cluster by column is rejected
 CREATE TABLE sq_scratch.zz_clc (x STRING) DEFAULT COLLATE 'und:ci' CLUSTER BY x
-  Fields specified for clustering cannot have collation. Invalid field: x.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y BYTES) CLUSTER BY x, y
-  Fields specified for clustering cannot have collation. Invalid field: x.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y BYTES) CLUSTER BY y, x
-  Field y has type BYTES, which is not supported for clustering.
+  InvalidValue: Field y has type BYTES, which is not supported for clustering.
 CREATE TABLE sq_scratch.zz_clc (x ARRAY<STRING COLLATE 'und:ci'>) CLUSTER BY x
   CLUSTER BY columns may only have simple types, but column x has type ARRAY<STRING>
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y STRING) CLUSTER BY x, UPPER(y)
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci') CLUSTER BY x, x
-  Field can only appear once in clustering fields. Invalid field: x.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: x.
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', a INT64, b INT64, c INT64, d INT64) CLUSTER BY x, a, b, c, d
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci') CLUSTER BY x OPTIONS(use_longest_match=true)
   Unsupported option 'use_longest_match' in table OPTIONS
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y STRING(MAX)) CLUSTER BY x
@@ -63,16 +63,15 @@ CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y STRING(MAX)) CLUSTE
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', `bad!name` INT64) CLUSTER BY x
   Illegal field name: bad!name
 CREATE TABLE sq_scratch.zz_clc CLUSTER BY x AS SELECT COLLATE('a', 'und:ci') AS x
-  Fields specified for clustering cannot have collation. Invalid field: x.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE MATERIALIZED VIEW sq_scratch.zz_clc CLUSTER BY x AS SELECT COLLATE(name, 'und:ci') AS x FROM sq_scratch.gt_person
-  Fields specified for clustering cannot have collation. Invalid field: x.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', FOREIGN KEY (x) REFERENCES sq_scratch.gt_person(name) NOT ENFORCED) CLUSTER BY x
-  Fields specified for clustering cannot have collation. Invalid field: x.
-  BigQuery: Table sq_scratch.gt_person does not have Primary Key constraints
+  Table sq_scratch.gt_person does not have Primary Key constraints
 
 # Shape rules are checked before the type rule
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e BYTES) CLUSTER BY a, b, c, d, e
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INTERVAL) CLUSTER BY a, b, c, d, e
   Use of INTERVAL type as a CLUSTER BY column is not supported
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e, a AS SELECT b'x' AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e
@@ -80,8 +79,7 @@ CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e, a AS SELECT b'x' AS
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a, b, c, d, e AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, b'x' AS e
   Same column cannot be used multiple times as clustering column: 'a'
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (b) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, b, c, d, e
-  Field a has type BYTES, which is not supported for clustering.
-  BigQuery: Table KeyValue does not have Primary Key constraints
+  Table KeyValue does not have Primary Key constraints
 
 # A cluster by entry must be a column
 CREATE TABLE sq_scratch.b_cl_probe (a STRING, b INT64) CLUSTER BY LOWER(a)
@@ -113,7 +111,7 @@ CREATE TABLE sq_scratch.b_cl_probe (a INTERVAL, b INT64) CLUSTER BY CAST(a AS IN
 CREATE TABLE sq_scratch.b_cl_probe (a ARRAY<INT64>, b INT64) CLUSTER BY CAST(a AS ARRAY<INT64>)
   CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64) CLUSTER BY CAST(a AS BYTES)
-  Field a has type BYTES, which is not supported for clustering.
+  InvalidValue: Field a has type BYTES, which is not supported for clustering.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY CAST(a AS NUMERIC)
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a STRING, b INT64) CLUSTER BY CAST(a AS INT64)
@@ -166,37 +164,37 @@ CREATE VIEW sq_scratch.zz_x22_v OPTIONS(description='x', description='y') AS SEL
 
 # A materialized views definition rules precede its clustering rules
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY name
-  Field can only appear once in clustering fields. Invalid field: name.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: name.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, NAME AS SELECT name, COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY name
-  Field can only appear once in clustering fields. Invalid field: name.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: name.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY name ORDER BY name
   Incremental materialized views do not support the Sort operation.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, id FROM sq_scratch.gt_person LIMIT 5
   Incremental materialized views do not support the Limit operation.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, COUNT(*) AS `_file_n` FROM sq_scratch.gt_person GROUP BY name
-  Invalid field name "_file_n". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_file_n". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, id, a, b, c AS SELECT name, id, id + 1 AS a, id + 2 AS b, id + 3 AS c FROM sq_scratch.gt_person ORDER BY 1
   Incremental materialized views do not support the Sort operation.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, id, a, b, name AS SELECT name, id, id + 1 AS a, id + 2 AS b FROM sq_scratch.gt_person
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY b AS SELECT CAST(name AS BYTES) AS b, COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY 1 ORDER BY 1
   Incremental materialized views do not support the Sort operation.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY b AS SELECT CAST(name AS BYTES) AS b, COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY 1
-  Field b has type BYTES, which is not supported for clustering.
+  InvalidValue: Field b has type BYTES, which is not supported for clustering.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, RAND() AS r FROM sq_scratch.gt_person
   Non-deterministic functions are not supported in incremental materialized views.
 
 # Cluster by takes at most four entries
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64, f INT64) CLUSTER BY a, b, c, d, e, f
-  6 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 6 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, `e`
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e, f AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e, 1 AS f
-  6 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 6 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, b'x' AS e
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e OPTIONS(description='x', description='y')
   'description' is specified more than once in table OPTIONS
@@ -221,6 +219,7 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, s STRUCT
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, a AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e
   Same column cannot be used multiple times as clustering column: 'a'
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, b, c, d, e
+  Table KeyValue does not have Primary Key constraints
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e FLOAT64) CLUSTER BY a, b, c, d, e
   CLUSTER BY expression may not be a floating point type at [1:107]
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e JSON) CLUSTER BY a, b, c, d, e
@@ -280,27 +279,27 @@ CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a AS SELECT 1 AS a, BIT_AND(DIS
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e, a AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e
   Same column cannot be used multiple times as clustering column: 'a'
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64) CLUSTER BY a, b, c, b
-  Field can only appear once in clustering fields. Invalid field: b.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: b.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY `A`, `a`
-  Field can only appear once in clustering fields. Invalid field: a.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (A INT64, b INT64) CLUSTER BY a, a
-  Field can only appear once in clustering fields. Invalid field: A.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: A.
 CREATE TABLE sq_scratch.b_cl_probe (`a b` INT64, c INT64) CLUSTER BY `a b`, `a b`
-  Field can only appear once in clustering fields. Invalid field: a b.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a b.
 CREATE TABLE sq_scratch.b_cl_probe (`Ô` INT64, b INT64) CLUSTER BY `Ô`, `Ô`
-  Field can only appear once in clustering fields. Invalid field: Ô.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: Ô.
 CREATE OR REPLACE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a
-  Field can only appear once in clustering fields. Invalid field: a.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64) CLUSTER BY a, a
-  Field can only appear once in clustering fields. Invalid field: a.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64) CLUSTER BY b, b, a
-  Field can only appear once in clustering fields. Invalid field: b.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: b.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a OPTIONS(description='x')
-  Field can only appear once in clustering fields. Invalid field: a.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, PRIMARY KEY (b) NOT ENFORCED) CLUSTER BY a, a
-  Field can only appear once in clustering fields. Invalid field: a.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, a, b, c, d
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b AS SELECT 1 AS a, 1 AS b
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q, a, a
   Entries in the CLUSTER BY clause must be column names
@@ -309,6 +308,7 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a, b + 1
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a, s.q AS SELECT 1 AS a, STRUCT(1 AS q) AS s
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, FOREIGN KEY (b) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, a
+  Table KeyValue does not have Primary Key constraints
 CREATE TABLE sq_scratch.b_cl_probe (a FLOAT64, b INT64) CLUSTER BY a, a
   CLUSTER BY expression may not be a floating point type at [1:68]
 CREATE TABLE sq_scratch.b_cl_probe (a JSON, b INT64) CLUSTER BY a, a

@@ -188,7 +188,7 @@ impl Analyzer<'_> {
                 .clone(),
         };
 
-        let key_list = match (&ast_table.key, input_scan.table.graph_key()) {
+        let key_list = match (&ast_table.key, input_scan.table.primary_key()) {
             (Some(key), _) => named_column_refs(key, &input_scan)?,
             (None, Some(offsets)) => offsets
                 .iter()

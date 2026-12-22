@@ -1,15 +1,4 @@
 use crate::schema::table;
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
-
-pub(crate) fn catalog() -> SimpleCatalog {
-    super::catalog()
-        .with_table(table("self_ref", "x INT64").with_primary_key(vec![0]))
-        .with_table(table("no_stated_key", "x INT64"))
-        .with_table(SimpleTable::new(
-            "narrow",
-            vec![Column::new("u64", Type::Uint64)],
-        ))
-}
 
 #[test]
 #[should_panic(expected = "a stated primary key has at least one column")]

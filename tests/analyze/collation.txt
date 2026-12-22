@@ -33,17 +33,19 @@ SELECT COLLATE('a', 'zzz_not_a_collation')
   Collation 'zzz_not_a_collation' in collate function is not supported.
 CREATE TABLE tt (x STRING COLLATE 'en:ci')
   Collation 'en:ci' is unsupported.
-# BigQuery answers the referenced table's missing primary key first, which needs a catalog.
+# The referenced table's missing primary key comes first.
 CREATE TABLE tt (x STRING COLLATE 'binary', FOREIGN KEY (x) REFERENCES gt_person(name) NOT ENFORCED)
+  Table gt_person does not have Primary Key constraints
 CREATE TABLE tt (x STRING, FOREIGN KEY (x) REFERENCES gt_person(name) NOT ENFORCED) AS SELECT COLLATE('a','binary') AS x
+  Table gt_person does not have Primary Key constraints
 
 # An empty column collation overrides the table default
 CREATE TABLE tt (x STRING COLLATE 'und:ci') CLUSTER BY x
-  Fields specified for clustering cannot have collation. Invalid field: x.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE tt (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x
 CREATE TABLE tt (x STRING COLLATE '') CLUSTER BY x
 CREATE TABLE tt (x STRING COLLATE 'und:ci') DEFAULT COLLATE '' CLUSTER BY x
-  Fields specified for clustering cannot have collation. Invalid field: x.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: x.
 
 # Collation conflicts name the argument by name or position
 SELECT ARRAY_INCLUDES([COLLATE('a','en:ci')], COLLATE('b','fr:ci'))
@@ -252,7 +254,7 @@ WITH RECURSIVE r AS (SELECT CAST(COLLATE('a','und:ci') AS STRING) AS x UNION ALL
 # A nested clustering column is rejected for its type whatever its collation
 # dry runs of 2026-08-08
 CREATE TABLE t (x STRING COLLATE 'und:ci') CLUSTER BY x
-  Fields specified for clustering cannot have collation. Invalid field: x.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE t (x ARRAY<STRING>) CLUSTER BY x
   CLUSTER BY columns may only have simple types, but column x has type ARRAY<STRING>
 CREATE TABLE t (x ARRAY<STRING COLLATE ''>) CLUSTER BY x
@@ -343,9 +345,9 @@ CREATE VIEW sq_scratch.zz_x22_v (`bad!name`) AS SELECT 1 AS x FROM (SELECT COLLA
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT 1 AS uid, COLLATE('a','binary') AS z)
   SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS _partition_zz FROM (SELECT COLLATE('a','binary') AS c)
-  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW sq_scratch.zz_x22_v (_partition_zz) AS SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
-  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 
 # Resolver collation errors are reported before an unsupported collation name
 SELECT 1 FROM (SELECT COLLATE('a','und:ci') AS k) a JOIN (SELECT COLLATE('b','binary') AS k) b USING (k)

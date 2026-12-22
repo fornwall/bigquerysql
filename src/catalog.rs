@@ -544,11 +544,6 @@ pub trait Table: Any + fmt::Debug + Send + Sync {
     /// The indexes of the primary key's columns, or `None` when the table has none.
     fn primary_key(&self) -> Option<&[usize]>;
 
-    /// The key a graph element table without a written KEY takes.
-    fn graph_key(&self) -> Option<&[usize]> {
-        self.primary_key()
-    }
-
     /// The path to the privacy unit (user-id) column, starting with a top-level column and
     /// continuing through `STRUCT` fields, for differential privacy and aggregation threshold
     /// queries; `None` when the table has no privacy policy.

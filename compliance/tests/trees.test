@@ -1897,7 +1897,7 @@ CreateTableStmt
     |     +-rounding_mode := Literal(type=STRING, value="ROUND_HALF_EVEN")
     +-column=t1.x#1
 ==
-CREATE TABLE t1 (a INT64, b STRING, d DATE, PRIMARY KEY (A) NOT ENFORCED, FOREIGN KEY (a, b) REFERENCES KeyValue (Key, Value) NOT ENFORCED) PARTITION BY d
+CREATE TABLE t1 (a INT64, b STRING, d DATE, PRIMARY KEY (A) NOT ENFORCED, FOREIGN KEY (a, b) REFERENCES keyed (k, v) NOT ENFORCED) PARTITION BY d
 --
 CreateTableStmt
 +-name_path=t1
@@ -1909,7 +1909,7 @@ CreateTableStmt
 +-primary_key=
 | +-PrimaryKey(column_offset_list=[0], unenforced=TRUE, column_name_list=[A])
 +-foreign_key_list=
-| +-ForeignKey(constraint_name="", referencing_column_offset_list=[0, 1], referenced_table=KeyValue, referenced_column_offset_list=[0, 1], match_mode=SIMPLE, update_action=NO_ACTION, delete_action=NO_ACTION, enforced=FALSE, referencing_column_list=a.b)
+| +-ForeignKey(constraint_name="", referencing_column_offset_list=[0, 1], referenced_table=keyed, referenced_column_offset_list=[0, 1], match_mode=SIMPLE, update_action=NO_ACTION, delete_action=NO_ACTION, enforced=FALSE, referencing_column_list=a.b)
 +-partition_by_list=
   +-ColumnRef(type=DATE, column=t1.d#3)
 ==
@@ -2219,7 +2219,7 @@ AlterTableStmt
     | +-PrimaryKey(column_offset_list=[0], unenforced=TRUE, column_name_list=[Key])
     +-table=KeyValue
 ==
-ALTER TABLE KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(Key) NOT ENFORCED
+ALTER TABLE KeyValue ADD FOREIGN KEY (Key, Value) REFERENCES keyed(k, v) NOT ENFORCED
 --
 AlterTableStmt
 +-name_path=KeyValue
@@ -2227,7 +2227,7 @@ AlterTableStmt
   +-AddConstraintAction
     +-is_if_not_exists=FALSE
     +-constraint=
-    | +-ForeignKey(constraint_name="", referencing_column_offset_list=[0], referenced_table=KeyValue, referenced_column_offset_list=[0], match_mode=SIMPLE, update_action=NO_ACTION, delete_action=NO_ACTION, enforced=FALSE, referencing_column_list=Key)
+    | +-ForeignKey(constraint_name="", referencing_column_offset_list=[0, 1], referenced_table=keyed, referenced_column_offset_list=[0, 1], match_mode=SIMPLE, update_action=NO_ACTION, delete_action=NO_ACTION, enforced=FALSE, referencing_column_list=Key.Value)
     +-table=KeyValue
 ==
 # Aggregate WHERE after DISTINCT and null handling

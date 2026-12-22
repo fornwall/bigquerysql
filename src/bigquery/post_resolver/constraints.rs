@@ -1,7 +1,10 @@
 use super::*;
+use crate::bigquery::resource::validate_constraint_name;
 use crate::bigquery::table_schema::{
-    foreign_key_column_count_mismatch, foreign_key_references_a_non_key_column,
+    foreign_key_column_count_mismatch, foreign_key_references_a_non_key_column, lacks_a_primary_key,
 };
+use crate::types::TypeParameterTree;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 pub(super) fn key_constraints(stmt: &r::Statement, deferred: &DeferredErrors) -> Result<()> {
@@ -16,16 +19,11 @@ pub(super) fn key_constraints(stmt: &r::Statement, deferred: &DeferredErrors) ->
     Ok(())
 }
 
-pub(super) fn primary_key(stmt: &r::Statement, deferred: &mut DeferredErrors) -> Result<()> {
-    let keys = keys(stmt);
-    if keys.iter().any(|key| key.references_no_primary_key()) {
-        return Ok(());
-    }
-    deferred.report(ErrorPriority::PrimaryKeyName)?;
+pub(super) fn empty_primary_key(stmt: &r::Statement) -> Result<()> {
     let is_empty =
         |key: &Key<'_>| matches!(key, Key::Primary(key) if key.column_offset_list.is_empty());
-    if keys.iter().any(is_empty) {
-        return reject("Primary key constraints must at least have one column.");
+    if keys(stmt).iter().any(is_empty) {
+        return reject_value("Primary key constraints must at least have one column.");
     }
     Ok(())
 }
@@ -37,7 +35,7 @@ enum Key<'a> {
 }
 
 fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
-    let mut keys: Vec<Key<'_>> = match (created_table(stmt), stmt) {
+    match (created_table(stmt), stmt) {
         (Some(table), _) => table
             .primary_key
             .iter()
@@ -46,16 +44,6 @@ fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
             .collect(),
         (None, r::Statement::AlterObject(alter)) => added_constraints(alter).collect(),
         (None, _) => Vec::new(),
-    };
-    if let Some(at) = keys.iter().position(|key| key.references_no_primary_key()) {
-        keys.truncate(at + 1);
-    }
-    keys
-}
-
-impl Key<'_> {
-    fn references_no_primary_key(self) -> bool {
-        matches!(self, Key::Foreign(key) if references_no_primary_key(key))
     }
 }
 
@@ -73,12 +61,12 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>
 }
 
 fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
-    let Some(primary) = stated_primary_key(key) else {
-        return Ok(());
+    let table = &key.referenced_path;
+    let Some(primary) = key.referenced_table.primary_key() else {
+        return reject(lacks_a_primary_key(table));
     };
     let referenced = &key.referenced_column_offset_list;
     let declared_name = Some(key.constraint_name.as_str()).filter(|name| !name.is_empty());
-    let table = &key.referenced_path;
     if referenced.len() != primary.len() {
         return reject(foreign_key_column_count_mismatch(
             declared_name,
@@ -87,58 +75,67 @@ fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
             primary.len(),
         ));
     }
-    let Some(&offset) = referenced.iter().find(|o| !primary.contains(o)) else {
-        return Ok(());
-    };
-    let Some(column) = key.referenced_table.columns().get(offset) else {
-        return Ok(());
-    };
-    reject(foreign_key_references_a_non_key_column(
-        declared_name,
-        column.name(),
-        table,
-    ))
+    match referenced.iter().find(|offset| !primary.contains(offset)) {
+        Some(&offset) => reject(foreign_key_references_a_non_key_column(
+            declared_name,
+            key.referenced_table.columns()[offset].name(),
+            table,
+        )),
+        None => Ok(()),
+    }
 }
 
-fn stated_primary_key(key: &r::ForeignKey) -> Option<&[usize]> {
-    let table = &key.referenced_table;
-    let primary = table.primary_key()?;
-    let readable = !primary.is_empty()
-        && primary
-            .iter()
-            .enumerate()
-            .all(|(i, at)| *at < table.columns().len() && !primary[..i].contains(at));
-    readable.then_some(primary)
-}
-
-pub(super) fn references_no_primary_key(key: &r::ForeignKey) -> bool {
-    !references_the_primary_key(key)
-}
-
-fn references_the_primary_key(key: &r::ForeignKey) -> bool {
-    let Some(primary) = stated_primary_key(key) else {
-        return false;
-    };
-    let referenced = &key.referenced_column_offset_list;
-    referenced.len() == primary.len() && referenced.iter().all(|o| primary.contains(o))
-}
-
-pub(super) fn alter_foreign_key_references_self(stmt: &r::Statement) -> Result<()> {
+/// The rules on a foreign key's own columns, which BigQuery checks after those on the table's
+/// columns: each has the type of the column it references, in a table other than its own.
+pub(super) fn foreign_key_columns(stmt: &r::Statement) -> Result<()> {
+    if let Some(table) = created_table(stmt) {
+        for key in &table.foreign_key_list {
+            foreign_key_types(key, |at| {
+                let column = &table.column_definition_list[at];
+                (&column.ty, Cow::Owned(column.type_parameter_tree()))
+            })?;
+        }
+    }
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
-    if added_constraints(alter).any(Key::references_no_primary_key) {
-        return Ok(());
-    }
     for action in &alter.alter_action_list {
-        let r::AlterAction::AddConstraint(add) = action else {
-            continue;
-        };
-        let (Some(target), r::Constraint::ForeignKey(key)) = (&add.table, &add.constraint) else {
-            continue;
-        };
-        if references_the_primary_key(key) && Arc::ptr_eq(target, &key.referenced_table) {
-            return reject("Foreign key constraints cannot reference the table itself.");
+        if let r::AlterAction::AddConstraint(add) = action
+            && let (Some(target), r::Constraint::ForeignKey(key)) = (&add.table, &add.constraint)
+        {
+            if Arc::ptr_eq(target, &key.referenced_table) {
+                if !key.constraint_name.is_empty() {
+                    validate_constraint_name(&key.constraint_name).or_else(reject_value)?;
+                }
+                return reject_value("Foreign key constraints cannot reference the table itself.");
+            }
+            foreign_key_types(key, |at| {
+                let column = &target.columns()[at];
+                (column.ty(), Cow::Borrowed(column.type_parameter_tree()))
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn foreign_key_types<'a>(
+    key: &r::ForeignKey,
+    referencing: impl Fn(usize) -> (&'a Type, Cow<'a, TypeParameterTree>),
+) -> Result<()> {
+    let offsets = &key.referencing_column_offset_list;
+    let names = &key.referencing_column_list;
+    for ((at, name), referenced) in
+        (offsets.iter().zip(names)).zip(&key.referenced_column_offset_list)
+    {
+        let referenced = &key.referenced_table.columns()[*referenced];
+        let (ty, parameters) = referencing(*at);
+        if !ty.equals(referenced.ty()) || *parameters != *referenced.type_parameter_tree() {
+            return reject_value(format!(
+                "Referenced column {} from {} does not have the same type as the referencing \
+                 column {name}",
+                referenced.name(),
+                key.referenced_path
+            ));
         }
     }
     Ok(())

@@ -40,6 +40,16 @@ fn catalog() -> SimpleCatalog {
                 Column::new("label", Type::String),
             ],
         ))
+        .with_table(
+            SimpleTable::new(
+                "keyed",
+                vec![
+                    Column::new("k", Type::Int64),
+                    Column::new("v", Type::String),
+                ],
+            )
+            .with_primary_key(vec![0, 1]),
+        )
         .with_table(SimpleTable::new(
             "ParameterizedValue",
             vec![

@@ -19,6 +19,11 @@ experimental: any release may change its API.
 - `types::TypeParameters` has `validate()`, which says why parameters do not fit
   a type, and `to_sql()`; `types::TypeParameterTree` has `child()` and
   `is_unparameterized()`.
+- `GENERATED ... AS IDENTITY` in `CREATE TABLE` and `ALTER COLUMN ... SET GENERATED`:
+  `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
+  `AlterAction` has the variant `AlterColumnSetGenerated`.
+- A foreign key to a table without a primary key, or to a column of another
+  type, is an error, as in BigQuery.
 - `LOAD DATA` rejects the `FROM FILES` options that BigQuery does: a value an
   option does not have, options that exclude each other or that the file format
   does not take, and a missing `format`.
@@ -128,9 +133,15 @@ experimental: any release may change its API.
   `Type` by default, and converts it with `try_map()`.
 - `service::system_variable` checks an assignment with
   `SystemVariable::check_writable()` and `SystemVariable::assigned_text()`.
+- `AnalysisKind::InvalidValue` replaces `InvalidOptionValue`,
+  `InvalidColumnDefault` and `ExternalQueryConnection`, and is also the kind of
+  the errors in field names, clustering and keys that BigQuery reports as an
+  invalid value.
 - In `service::script`, `procedure_statement_analysis` is `statement_check` and
   `ProcedureStatementAnalysis` is `StatementCheck`: BigQuery's dry run of a
   script ends its check at the same statements.
+- `service::resource::validate_foreign_key_target` takes the name and the
+  primary key of the referenced table, and is for tables of the REST API alone.
 - `types::EnumType` is one of a few builtin types, such as `ROUNDING_MODE`:
   `Type::Enum` holds a `&'static EnumType`, `descriptor_name()` is `name()`, and
   `values()` lists names with their numbers in place of `EnumValue`.
@@ -142,6 +153,8 @@ experimental: any release may change its API.
   `EnumType::from_proto` and `opaque`, and `MakeProto`, `MakeProtoField` and
   `GetProtoField` in `resolved`. The syntax for it still parses, and is an error
   in analysis as in BigQuery.
+- `catalog::Table::graph_key`; `primary_key` must give the table's real key.
+- `service::resource::ConstraintOrigin` and `ForeignKeyTarget`.
 - `Type::Uuid`. BigQuery has no UUID type, and analysis never accepted its name.
 - `Catalog::find_type` and `SimpleCatalog::with_type`. A BigQuery catalog has no
   types, so the name of a type is one of BigQuery's own.

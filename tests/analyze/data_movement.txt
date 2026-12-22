@@ -265,16 +265,16 @@ LOAD DATA INTO ds.t (a INT64) PARTITION BY a FROM FILES(uris = ['gs://b/x.csv'],
 LOAD DATA INTO ds.t (a DATE, b DATE) PARTITION BY a, b FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Only a single PARTITION BY expression is supported but found 2
 LOAD DATA INTO ds.t (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 LOAD DATA INTO ds.t (a STRING COLLATE 'und:ci') CLUSTER BY a FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
-  Fields specified for clustering cannot have collation. Invalid field: a.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: a.
 LOAD DATA INTO ds.t (a ARRAY<INT64>) CLUSTER BY a FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
 LOAD DATA INTO ds.t (a INTERVAL) CLUSTER BY a FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Use of INTERVAL type as a CLUSTER BY column is not supported
 LOAD DATA INTO ds.t (a TIME) CLUSTER BY a FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 CREATE TABLE ds.u (a TIME) CLUSTER BY a
-  Field a has type TIME, which is not supported for clustering.
+  InvalidValue: Field a has type TIME, which is not supported for clustering.
 CREATE TABLE ds.u (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE)
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 
@@ -285,9 +285,9 @@ LOAD DATA INTO ds.t (a INT64) CLUSTER BY a, a, a, a, a FROM FILES(uris = ['gs://
   Same column cannot be used multiple times as clustering column: 'a'
 # A schema creation words the repeat its own way and checks the field count first.
 CREATE TABLE ds.u (a INT64, b INT64) CLUSTER BY a, b, a
-  Field can only appear once in clustering fields. Invalid field: a.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE ds.u (a INT64) CLUSTER BY a, a, a, a, a
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 
 # Load data checks column annotations but not a table collation
 LOAD DATA INTO ds.t (a STRING COLLATE 'xx') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
@@ -446,11 +446,11 @@ LOAD DATA INTO ds.t (a DATE, b DATE) PARTITION BY a, b FROM FILES(uris=['gs://b/
 LOAD DATA INTO ds.t (a INT64) CLUSTER BY a, a, a, a, a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
   Same column cannot be used multiple times as clustering column: 'a'
 LOAD DATA INTO ds.t (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-  5 clustering fields specified, exceeding the limit of 4.
+  InvalidValue: 5 clustering fields specified, exceeding the limit of 4.
 
 # Load data reads a clustering columns collation and its composite type
 LOAD DATA INTO ds.t (a STRING COLLATE 'und:ci') CLUSTER BY a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-  Fields specified for clustering cannot have collation. Invalid field: a.
+  InvalidValue: Fields specified for clustering cannot have collation. Invalid field: a.
 
 # Load data reads a columns annotations where it does not read a table level collate
 LOAD DATA INTO ds.t (a STRING COLLATE 'xx') FROM FILES(uris=['gs://b/x.csv'], format='CSV')

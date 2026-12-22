@@ -3,41 +3,41 @@
 
 # Every resource that keeps labels checks them
 CREATE TABLE zz_lp OPTIONS(labels=[('A','b')]) AS SELECT 1 AS a
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp LIKE t OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE OR REPLACE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')]) AS SELECT 1 AS a
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE MATERIALIZED VIEW zz_lpmv OPTIONS(labels=[('A','b')]) AS SELECT x FROM t
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE SCHEMA IF NOT EXISTS sq_scratch OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER TABLE t SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER TABLE IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER VIEW t SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER VIEW t SET OPTIONS(labels=[('A','b')], use_longest_match=true)
   Unsupported option 'use_longest_match' in table OPTIONS
 ALTER MATERIALIZED VIEW IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER MODEL IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER EXTERNAL SCHEMA zz_no_such_ext SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE EXTERNAL SCHEMA zz_lpes OPTIONS(external_source='google-cloudspanner:/projects/p/instances/i/databases/d', location='US', labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 LOAD DATA INTO zz_lpl (a INT64) OPTIONS(labels=[('A','b')]) FROM FILES(format='CSV', uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 LOAD DATA INTO zz_lpl OPTIONS(labels=[('A','b')]) FROM FILES(format='CSV', uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 # A clone or copy keeps its source's labels and leaves the written ones unchecked.
 CREATE TABLE zz_lp COPY t OPTIONS(labels=[('A','b')])
 CREATE SNAPSHOT TABLE zz_lpsn CLONE t OPTIONS(labels=[('A','b')])
@@ -50,25 +50,25 @@ CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','1')])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','-')])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk','vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv')])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv')])
-  InvalidOptionValue: Label value "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv" has invalid characters.
+  InvalidValue: Label value "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk','b')])
-  InvalidOptionValue: Label key "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk" has invalid characters.
+  InvalidValue: Label key "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','b c')])
-  InvalidOptionValue: Label value "b c" has invalid characters.
+  InvalidValue: Label value "b c" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a.b','c')])
-  InvalidOptionValue: Label key "a.b" has invalid characters.
+  InvalidValue: Label key "a.b" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','b'),('a','b')])
-  InvalidOptionValue: Label key "a" is not unique within this resource.
+  InvalidValue: Label key "a" is not unique within this resource.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','b'),('A','c')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[STRUCT('A' AS k, 'b' AS v)])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=ARRAY<STRUCT<STRING, STRING>>[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 # A NULL element sets no label.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[CAST(NULL AS STRUCT<STRING, STRING>)])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[CAST(NULL AS STRUCT<STRING, STRING>), ('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 # A repeated option answers first.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], labels=[('a','b')])
   'labels' is specified more than once in table OPTIONS
@@ -108,21 +108,21 @@ ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')], storage_billing_model='i
   'invalid' is not a valid value; failed to set 'storage_billing_model' in schema OPTIONS
 # Later rules.
 CREATE TABLE zz_lp (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a BYTES) CLUSTER BY a OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a INT64, PRIMARY KEY () NOT ENFORCED) OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a INT64) PARTITION BY RANGE_BUCKET(a, GENERATE_ARRAY(0, 100000000, 1)) OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], expiration_timestamp=TIMESTAMP '2000-01-01')
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE MATERIALIZED VIEW zz_lpmv OPTIONS(labels=[('A','b')], max_staleness=INTERVAL 1 MINUTE) AS SELECT x FROM t
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], max_time_travel_hours=1)
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')], max_time_travel_hours=1)
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 
 # A schemas short table expiration is reported before created labels and after altered ones
 CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)
@@ -130,14 +130,14 @@ CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], default_table_expiration_days=0
 CREATE SCHEMA zz_lps OPTIONS(default_table_expiration_days=0.001, labels=[('A','b')])
   Table expiration is less than 3600000ms
 ALTER SCHEMA sq_scratch SET OPTIONS(default_table_expiration_days=0.001, labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
 
 # Some rules BigQuery orders before labels are not modelled
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')], privacy_policy='x') AS SELECT 1 AS a
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
   BigQuery: Privacy Policy JSON is malformed.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], storage_uri='gs://x/y')
-  InvalidOptionValue: Label key "A" has invalid characters.
+  InvalidValue: Label key "A" has invalid characters.
   BigQuery: BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.

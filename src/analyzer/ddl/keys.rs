@@ -94,9 +94,10 @@ impl Analyzer<'_> {
             self.resolve_options_list(pk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
         self.defer_primary_key_error(pk.enforced, !options.is_empty());
         if pk.constraint_name.is_some() {
-            self.deferred_errors.defer(
+            let message = "Named primary key constraint is not supported.";
+            self.deferred_errors.defer_error(
                 ErrorPriority::PrimaryKeyName,
-                "Named primary key constraint is not supported.",
+                Error::invalid_value(None, message),
             );
         }
         Ok(r::PrimaryKey {

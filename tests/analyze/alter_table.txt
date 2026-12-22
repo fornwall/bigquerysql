@@ -379,23 +379,23 @@ ALTER TABLE KeyValue RENAME COLUMN Key TO a, SET AS JSON '{}'
 # from the reserved prefixes, a DROP COLUMN beside it notwithstanding; a RENAME COLUMN IF
 # EXISTS naming a missing column is not.
 ALTER TABLE KeyValue ADD COLUMN t STRUCT<a INT64, `_change_type` INT64>
-  Invalid field name "_change_type". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_change_type". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING COLLATE 'und:ci'
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue ADD COLUMN `__DREMEL_PK_MERGED_STRUCT_1` STRING
-  Invalid field name "__DREMEL_PK_MERGED_STRUCT_1". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "__DREMEL_PK_MERGED_STRUCT_1". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 ALTER TABLE KeyValue ADD COLUMN t STRUCT<`_FILE_x` INT64>
-  Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN `_FILE_x` INT64
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue ADD COLUMN `_FILE_x` INT64, ADD COLUMN `_CHANGE_TYPE` STRING
-  Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 ALTER TABLE KeyValue DROP COLUMN Key, ADD COLUMN `_CHANGE_TYPE` STRING
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ALTER COLUMN Key SET DATA TYPE NUMERIC
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS Key STRUCT<`_CHANGE_TYPE` INT64>, ADD COLUMN `_CHANGE_TYPE` STRING
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN b INT64 NOT NULL
   Cannot add required fields to an existing schema. (field: b)
 ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING NOT NULL
@@ -411,31 +411,31 @@ ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN Key STRING
 ALTER TABLE KeyValue ADD COLUMN `_CHANGE_TYPE` STRING, ADD COLUMN `_CHANGE_TYPE` INT64
   Duplicate column name _CHANGE_TYPE in ALTER TABLE ADD COLUMN at [1:67]
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_change_TYPEs`
-  Invalid field name "_change_TYPEs". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_change_TYPEs". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_PARTITIONTIME`
-  Invalid field name "_PARTITIONTIME". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_PARTITIONTIME". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 ALTER TABLE KeyValue RENAME COLUMN IF EXISTS nope TO `_CHANGE_TYPE`
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue RENAME COLUMN Key TO j, RENAME COLUMN j TO `_CHANGE_TYPE`
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_FILE_x`, RENAME COLUMN Value TO `_CHANGE_TYPE`
-  Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 ALTER TABLE KeyValue RENAME COLUMN Key TO `a.b`, RENAME COLUMN Value TO `_CHANGE_TYPE`
-  Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN Value TO `_CHANGE_TYPE`, RENAME COLUMN Key TO `a.b`
-  Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPE". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 ALTER TABLE KeyValue RENAME COLUMN Key TO `a😀b`
-  Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN IF EXISTS nope TO `a.b`
-  Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPE.x`
-  Invalid field name "_CHANGE_TYPE.x". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "_CHANGE_TYPE.x". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN Key TO `a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
-  Invalid field name "a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+  InvalidValue: Invalid field name "a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 ALTER TABLE KeyValue RENAME COLUMN Key TO `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
-  Invalid field name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
+  InvalidValue: Invalid field name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
-  Invalid field name "_CHANGE_TYPEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
+  InvalidValue: Invalid field name "_CHANGE_TYPEaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
 ALTER TABLE KeyValue RENAME COLUMN nope TO `_CHANGE_TYPE`
   ALTER TABLE RENAME COLUMN not found: nope at [1:36]
 ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE_TYPE`, RENAME COLUMN nope TO j
@@ -596,12 +596,12 @@ ALTER TABLE KeyValue ALTER COLUMN Key DROP DEFAULT, ALTER COLUMN Key DROP DEFAUL
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='a'), ALTER COLUMN Key SET OPTIONS(rounding_mode='x')
   ALTER TABLE supports only one ALTER COLUMN SET OPTIONS statement for each column.
 ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC, ALTER COLUMN KEY SET DATA TYPE NUMERIC
-  Cannot set column `KEY` data type multiple times.
+  InvalidValue: Cannot set column `KEY` data type multiple times.
 ALTER TABLE KeyValue ALTER COLUMN Key SET DEFAULT 1, ALTER COLUMN Key DROP DEFAULT
-  Column Key specified multiple times in ALTER COLUMN SET/DROP DEFAULT
+  InvalidValue: Column Key specified multiple times in ALTER COLUMN SET/DROP DEFAULT
 ALTER TABLE KeyValue ALTER COLUMN Key DROP GENERATED, ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
-  Column Key specified multiple times in ALTER COLUMN SET/DROP GENERATED
+  InvalidValue: Column Key specified multiple times in ALTER COLUMN SET/DROP GENERATED
 ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY (), ALTER COLUMN Key SET DEFAULT 1
-  Cannot set default value for column Key, which is an identity column.
+  InvalidValue: Cannot set default value for column Key, which is an identity column.
 ALTER TABLE KeyValue ALTER COLUMN Key SET DEFAULT 1, ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
-  Cannot set identity column for column Key, which has a default value.
+  InvalidValue: Cannot set identity column for column Key, which has a default value.

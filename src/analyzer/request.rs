@@ -328,7 +328,7 @@ fn validate_kms_keys(values: &[r::Value]) -> Result<()> {
         _ => return Ok(()),
     };
     validate_kms_key_name(name, KmsKeyNameScope::Table)
-        .map_err(|message| Error::invalid_option_value(None, message))?;
+        .map_err(|message| Error::invalid_value(None, message))?;
     Err(Error::unsupported(
         "a well-formed Cloud KMS key name on CREATE TABLE AS SELECT: BigQuery next checks the \
          key's location against the dataset's and then looks the key up in Cloud KMS",

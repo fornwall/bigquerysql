@@ -202,16 +202,6 @@ pub fn validate_query_clustering(
     Ok(fields.to_vec())
 }
 
-/// Where table constraints are being declared, which changes what BigQuery checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstraintOrigin {
-    /// A DDL statement, which also rejects a column named twice in a key and a foreign
-    /// key whose column count differs from the referenced primary key's.
-    Ddl,
-    /// A table created through the REST API's `tables.insert`.
-    TablesInsert,
-}
-
 pub(crate) type ResolvedKeyColumns = (Option<Vec<String>>, Vec<Vec<String>>);
 
 /// An error in a table's primary or foreign keys, with BigQuery's error message.
@@ -244,7 +234,6 @@ pub fn validate_constraints<'k, C: SchemaColumn>(
     columns: &[C],
     primary_key: Option<&[String]>,
     foreign_keys: impl ExactSizeIterator<Item = (&'k [String], &'k [String])>,
-    origin: ConstraintOrigin,
 ) -> Result<ResolvedKeyColumns, ConstraintError> {
     let primary_key = match primary_key {
         None => None,
@@ -260,7 +249,7 @@ pub fn validate_constraints<'k, C: SchemaColumn>(
                     key.len()
                 )));
             }
-            Some(key_columns(columns, key, Key::Primary, origin)?)
+            Some(key_columns(columns, key, Key::Primary)?)
         }
     };
 
@@ -284,7 +273,7 @@ pub fn validate_constraints<'k, C: SchemaColumn>(
                 referencing.len()
             )));
         }
-        resolved_keys.push(key_columns(columns, referencing, Key::Foreign, origin)?);
+        resolved_keys.push(key_columns(columns, referencing, Key::Foreign)?);
     }
     Ok((primary_key, resolved_keys))
 }
@@ -355,74 +344,36 @@ fn key_columns<C: SchemaColumn>(
     columns: &[C],
     names: &[String],
     key: Key,
-    origin: ConstraintOrigin,
 ) -> Result<Vec<String>, ConstraintError> {
-    let mut resolved: Vec<String> = Vec::with_capacity(names.len());
-    for name in names {
-        let column = key_column(columns, name, key)?;
-        if origin == ConstraintOrigin::Ddl
-            && resolved
-                .iter()
-                .any(|f| f.eq_ignore_case(column.column_name()))
-        {
-            return Err(ConstraintError::Other(format!(
-                "duplicate {} column {name}",
-                key.clause()
-            )));
-        }
-        resolved.push(column.column_name().to_owned());
-    }
-    Ok(resolved)
+    names
+        .iter()
+        .map(|name| Ok(key_column(columns, name, key)?.column_name().to_owned()))
+        .collect()
 }
 
-/// The table a foreign key references, as [`validate_foreign_key_target`] reads it.
-#[derive(Debug, Clone, Copy)]
-pub struct ForeignKeyTarget<'a> {
-    /// The referenced table as the errors name it.
-    pub name: &'a str,
-    /// The referenced table's primary key columns; `None` if it has no primary key.
-    pub primary_key: Option<&'a [String]>,
-}
-
-/// Checks a foreign key's referenced columns against the referenced table's primary
-/// key, returning them spelled as that key declares them; `target` is `None` when the
-/// table was not found, which passes the columns through unchecked. `Err` holds
-/// BigQuery's error message, naming the constraint by `declared_name` when given.
+/// Checks the columns that a foreign key references in `table` against that table's primary key,
+/// returning them spelled as the key declares them. `Err` holds BigQuery's error message, naming
+/// the constraint by `declared_name` when given.
 pub fn validate_foreign_key_target(
     declared_name: Option<&str>,
     referenced_columns: &[String],
-    target: Option<ForeignKeyTarget<'_>>,
-    origin: ConstraintOrigin,
+    table: &str,
+    primary_key: Option<&[String]>,
 ) -> Result<Vec<String>, String> {
-    let Some(target) = target else {
-        return Ok(referenced_columns.to_vec());
-    };
-    let Some(primary_key) = target.primary_key else {
-        return Err(format!(
-            "Table {} does not have Primary Key constraints",
-            target.name
-        ));
-    };
-    if origin == ConstraintOrigin::Ddl && referenced_columns.len() != primary_key.len() {
-        return Err(foreign_key_column_count_mismatch(
-            declared_name,
-            referenced_columns.len(),
-            target.name,
-            primary_key.len(),
-        ));
-    }
-    let mut resolved = Vec::with_capacity(referenced_columns.len());
-    for column in referenced_columns {
-        let Some(declared) = primary_key.iter().find(|c| c.eq_ignore_case(column)) else {
-            return Err(foreign_key_references_a_non_key_column(
-                declared_name,
-                column,
-                target.name,
-            ));
-        };
-        resolved.push(declared.clone());
-    }
-    Ok(resolved)
+    let primary_key = primary_key.ok_or_else(|| lacks_a_primary_key(table))?;
+    referenced_columns
+        .iter()
+        .map(|column| {
+            let declared = primary_key.iter().find(|c| c.eq_ignore_case(column));
+            declared.cloned().ok_or_else(|| {
+                foreign_key_references_a_non_key_column(declared_name, column, table)
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn lacks_a_primary_key(table: &str) -> String {
+    format!("Table {table} does not have Primary Key constraints")
 }
 
 fn foreign_key_constraint(declared_name: Option<&str>) -> String {

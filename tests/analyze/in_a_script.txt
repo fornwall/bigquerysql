@@ -1,6 +1,6 @@
 # A temporary table meets the rules of a table in a script, except for OPTIONS
 CREATE TEMP TABLE t1 (a INT64, b INT64) CLUSTER BY a, a
-  Field can only appear once in clustering fields. Invalid field: a.
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: a.
 CREATE TEMP TABLE t1 (a ARRAY<INT64>) CLUSTER BY a
   CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
 CREATE TEMP TABLE t1 (a INT64, PRIMARY KEY (a))

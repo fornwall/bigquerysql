@@ -255,7 +255,7 @@ pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<St
 /// How our answer compares with GoogleSQL's, by the names that the `KNOWN` lines of
 /// `tests/upstream_analyze/cases.txt` have.
 pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str {
-    use AnalysisKind::{BigQueryRestriction, InvalidColumnDefault, ScriptStepRestriction};
+    use AnalysisKind::{BigQueryRestriction, InvalidValue, ScriptStepRestriction};
     match (ours, theirs) {
         (Ok(ours), Expected::Tree(theirs)) => {
             let ours = ours.trim_end();
@@ -272,9 +272,7 @@ pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str 
             (ErrorKind::Unsupported, Expected::Tree(_)) => "UNSUPPORTED",
             (ErrorKind::Unsupported, Expected::Error(_)) => "UNSUPPORTED-REJECTED",
             (
-                ErrorKind::Analysis(
-                    BigQueryRestriction | ScriptStepRestriction | InvalidColumnDefault,
-                ),
+                ErrorKind::Analysis(BigQueryRestriction | ScriptStepRestriction | InvalidValue),
                 Expected::Tree(_),
             ) => "BIGQUERY-RESTRICTION",
             (_, Expected::Tree(_)) => "SPURIOUS-REJECT",

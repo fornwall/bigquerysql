@@ -133,8 +133,10 @@ impl Analyzer<'_> {
 
     pub(super) fn defer_field_name_error(&mut self, error: Option<String>) {
         if let Some(message) = error {
-            self.deferred_errors
-                .defer(ErrorPriority::AlteredFieldName, message);
+            self.deferred_errors.defer_error(
+                ErrorPriority::AlteredFieldName,
+                Error::invalid_value(None, message),
+            );
         }
     }
 

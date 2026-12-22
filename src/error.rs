@@ -196,8 +196,6 @@ analysis_kinds! {
         ModelNotFound => model_not_found,
         /// The catalog has no connection at the referenced path.
         ConnectionNotFound => connection_not_found,
-        /// An `EXTERNAL_QUERY` connection argument is missing or invalid.
-        ExternalQueryConnection => external_query_connection,
         /// The catalog has no property graph at the referenced path.
         PropertyGraphNotFound => property_graph_not_found,
         /// A constraint statement names a table the catalog does not have.
@@ -240,11 +238,9 @@ analysis_kinds! {
         ParameterNotAllowed => parameter_not_allowed,
         /// A restriction of BigQuery on otherwise resolvable SQL.
         BigQueryRestriction => bigquery_restriction,
-        /// A column default value that does not fit its column.
-        InvalidColumnDefault => invalid_column_default,
-        /// An `OPTIONS` value that is invalid for its option, or for the statement it configures,
+        /// An invalid option value, column default, field name, clustering, key or connection,
         /// which BigQuery reports as an invalid value rather than an invalid query.
-        InvalidOptionValue => invalid_option_value,
+        InvalidValue => invalid_value,
         /// An error BigQuery reports when it runs the statement as a step of a script, rather
         /// than when it analyzes the statement.
         ScriptStepRestriction => script_step_restriction,
@@ -1094,10 +1090,6 @@ mod end_to_end {
                 "SELECT out FROM takes_a_connection(CONNECTION no_such_connection)",
                 "Connection not found: no_such_connection",
             ),
-            AnalysisKind::ExternalQueryConnection => (
-                "SELECT * FROM EXTERNAL_QUERY('', 'SELECT 1')",
-                "Connection name cannot be missing or empty.",
-            ),
             AnalysisKind::PropertyGraphNotFound => (
                 "GRAPH no_such_graph RETURN 1 AS x",
                 "Not found: Property graph no_such_graph",
@@ -1167,11 +1159,7 @@ mod end_to_end {
                 format!("SELECT {}", ["1"; 200].join(" + ")).leak(),
                 "Out of stack space due to deeply nested query expression during query resolution",
             ),
-            AnalysisKind::InvalidOptionValue => (
-                "CREATE TABLE d.t OPTIONS(kms_key_name='bad') AS SELECT 1 x",
-                "KMS key should be in the following format: projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key], projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]/cryptoKeyVersions/[version]",
-            ),
-            AnalysisKind::InvalidColumnDefault => (
+            AnalysisKind::InvalidValue => (
                 "CREATE TABLE d.t (x STRING(2) DEFAULT 'abc')",
                 "Field x: STRING(2) has maximum length 2 but got a value with length 3",
             ),
@@ -1198,18 +1186,7 @@ mod end_to_end {
             );
 
             let (sql, message) = example(kind);
-            let result = if kind == AnalysisKind::InvalidOptionValue {
-                let statement = crate::parse(sql).unwrap();
-                crate::service::analyze_request(
-                    &statement,
-                    sql,
-                    &catalog,
-                    &crate::AnalyzeOptions::default(),
-                )
-            } else {
-                analyze(sql, &catalog)
-            };
-            let err = result.expect_err(&format!("{sql:?} should not analyze"));
+            let err = analyze(sql, &catalog).expect_err(&format!("{sql:?} should not analyze"));
             assert_eq!(
                 err.kind(),
                 crate::ErrorKind::Analysis(kind),

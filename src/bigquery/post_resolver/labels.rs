@@ -28,7 +28,7 @@ pub(super) fn label_values(
         }
         if let Some(value) = values.value(option, &target.into())? {
             crate::bigquery::resource::validate_labels(label_pairs(&value)?)
-                .map_err(|error| Error::invalid_option_value(None, error))?;
+                .map_err(|error| Error::invalid_value(None, error))?;
         }
     }
     Ok(())

@@ -56,7 +56,7 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TA
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE zzreservoir (1 ROWS)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT x FROM (SELECT name AS x FROM sq_scratch.gt_person) TABLESAMPLE BERNOULLI (10 PERCENT)
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
-  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
   Unsupported option 'use_longest_match' in table OPTIONS
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(name AS a) FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
@@ -125,7 +125,7 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS `bad!name` FROM sq_scratch.gt_
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
   SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
-  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS), (SELECT COLLATE('a','binary') AS c)
 
 # A sampling method is checked before ddl rules and its shape after

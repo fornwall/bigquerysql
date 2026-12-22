@@ -50,7 +50,7 @@ fn check_field(
                      query or LOAD DATA creates, which BigQuery answers with an internal error",
                 ));
             }
-            return reject(format!(
+            return reject_value(format!(
                 "Field {name} with type {} has rounding_mode, but rounding_mode is only allowed for \
                  types NUMERIC or BIGNUMERIC",
                 schema_type_name(element)

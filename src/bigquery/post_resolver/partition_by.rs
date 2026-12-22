@@ -49,7 +49,7 @@ pub(super) fn partition_by_identity_column(stmt: &r::Statement) -> Result<()> {
         && let Some(column) = args.first().and_then(column_entry)
         && definition_of(stmt, column).is_some_and(|definition| definition.identity.is_some())
     {
-        return reject(format!(
+        return reject_value(format!(
             "Partitioning on identity columns is not supported. Column: {}.",
             column.name
         ));

@@ -274,7 +274,7 @@ SELECT SAFE.ZSTD_COMPRESS(b'x')
 SELECT ZSTD_COMPRESS(DISTINCT b'x')
   Non-aggregate function ZSTD_COMPRESS cannot be called with DISTINCT at [1:8]
 CREATE TABLE sq_scratch.zz_zstd (a BYTES DEFAULT ZSTD_COMPRESS(b'x'))
-  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'ZSTD_COMPRESS'
+  InvalidValue: Invalid default value expression for column a; Found unsupported function call 'ZSTD_COMPRESS'
 CREATE TABLE sq_scratch.zz_zstd (a INT64) OPTIONS (description = ZSTD_DECOMPRESS_TO_STRING(b'x'))
   Found unsupported function call 'ZSTD_DECOMPRESS_TO_STRING'; failed to evaluate 'description' in table OPTIONS
 

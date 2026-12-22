@@ -48,7 +48,7 @@ pub(super) fn first_query_violation(
     }
     let mut walk = Walk {
         stmt,
-        rules: Rules::of(checking, context.root == AnalysisRoot::FoldedExpression),
+        folded_script: context.root == AnalysisRoot::FoldedExpression,
         options: context.options,
         functions: CalledFunctions::new(),
         stack: Vec::with_capacity(32),
@@ -79,28 +79,6 @@ pub(super) fn first_query_violation(
         encryption: walk.encryption,
         unsupported_aggregate: walk.unsupported_aggregate,
     })
-}
-
-/// Which rule families `Checking` applies.
-#[derive(Clone, Copy)]
-struct Rules {
-    folded_script: bool,
-    /// Aggregate, analytic, composite-type and collation rules, which a table with a foreign
-    /// key that does not reference a primary key never reaches.
-    query: bool,
-    /// Rejected builtin calls, which only queries, DML and DCL check outside a folded script.
-    function_calls: bool,
-}
-
-impl Rules {
-    fn of(checking: Checking, folded_script: bool) -> Rules {
-        Rules {
-            folded_script,
-            query: checking != Checking::ForeignKeyWithoutPrimaryKey,
-            function_calls: matches!(checking, Checking::Ordinary | Checking::Dml | Checking::Dcl)
-                && !folded_script,
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -140,7 +118,8 @@ impl<'a> Visit<'a> {
 
 struct Walk<'a, 'o> {
     stmt: &'a r::Statement,
-    rules: Rules,
+    /// Whether the statement is a script expression, whose calls the script checks.
+    folded_script: bool,
     options: &'o crate::AnalyzeOptions,
     functions: CalledFunctions,
     stack: Vec<Step<'a>>,
@@ -174,27 +153,25 @@ impl<'a> Walk<'a, '_> {
     fn enter(&mut self, visit: Visit<'a>) -> Result<()> {
         match visit.node {
             Node::Expr(expr) => {
-                if self.rules.function_calls && self.in_a_column_default == 0 {
+                if !self.folded_script && self.in_a_column_default == 0 {
                     unsupported_calls::safe_prefix(expr)?;
                 }
-                if self.rules.query {
-                    aggregate::safe_call(expr)?;
-                    collation::before_arguments(expr, self.rules.folded_script)?;
-                }
+                aggregate::safe_call(expr)?;
+                collation::before_arguments(expr, self.folded_script)?;
             }
             Node::AnalyticFunctionGroup(group) => {
-                if self.rules.query && visit.location != Location::GraphTable {
+                if visit.location != Location::GraphTable {
                     composite_grouping::partition_by_composite(group)?;
                 }
                 self.groups.push(group);
             }
-            Node::Scan(r::Scan::SetOperation(scan)) if self.rules.query => {
+            Node::Scan(r::Scan::SetOperation(scan)) => {
                 set_operation::all_quantifier(scan)?;
             }
-            Node::Scan(r::Scan::Sample(sample)) if self.rules.query => {
+            Node::Scan(r::Scan::Sample(sample)) => {
                 tablesample::sample_clause(sample)?;
             }
-            Node::Scan(r::Scan::DifferentialPrivacyAggregate(scan)) if self.rules.query => {
+            Node::Scan(r::Scan::DifferentialPrivacyAggregate(scan)) => {
                 differential_privacy::option_values(self.stmt, scan)?;
             }
             Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,
@@ -240,7 +217,6 @@ impl<'a> Walk<'a, '_> {
             node => {
                 push_children_except_options(node, &mut self.children);
                 if let Some(r::Scan::SetOperation(scan)) = node.as_scan()
-                    && self.rules.query
                     && visit.location != Location::GraphTable
                 {
                     debug_assert_eq!(self.children.len(), scan.input_item_list.len());
@@ -281,15 +257,13 @@ impl<'a> Walk<'a, '_> {
                 }
             }
             Node::Scan(scan) => {
-                if self.rules.query {
-                    match scan {
-                        r::Scan::Sample(sample) => tablesample::sample_of_a_base_table(sample)?,
-                        r::Scan::Pivot(pivot) => composite_grouping::pivot_by_composite(pivot)?,
-                        _ => {}
-                    }
-                    grouping_sets::aggregation_limits(scan)?;
-                    self.rewrites.observe_scan(scan);
+                match scan {
+                    r::Scan::Sample(sample) => tablesample::sample_of_a_base_table(sample)?,
+                    r::Scan::Pivot(pivot) => composite_grouping::pivot_by_composite(pivot)?,
+                    _ => {}
                 }
+                grouping_sets::aggregation_limits(scan)?;
+                self.rewrites.observe_scan(scan);
             }
             Node::AnalyticFunctionGroup(_) => {
                 self.groups.pop();
@@ -302,14 +276,13 @@ impl<'a> Walk<'a, '_> {
 
     fn after_arguments(&mut self, visit: Visit<'a>, expr: &'a r::Expr) -> Result<()> {
         let in_the_statement = visit.location != Location::CalledBody;
-        let rules = self.rules;
         match expr {
             r::Expr::FunctionCall {
                 function: Function::Builtin(builtin),
                 args,
                 ..
             } => {
-                if rules.function_calls {
+                if !self.folded_script {
                     // the encryption checks read only the statement's own calls
                     self.encryption |=
                         in_the_statement && encryption::has_checked_arguments(*builtin, args);
@@ -317,19 +290,15 @@ impl<'a> Walk<'a, '_> {
                         unsupported_calls::unsupported_call(expr)?;
                     }
                 }
-                if rules.query {
-                    collation::collated_array_is_distinct(expr)?;
-                }
-                if rules.query && !rules.folded_script && visit.location != Location::GraphTable {
+                collation::collated_array_is_distinct(expr)?;
+                if !self.folded_script && visit.location != Location::GraphTable {
                     composite_grouping::distinct_from_composite(expr)?;
                 }
             }
             r::Expr::AggregateFunctionCall(call) => {
-                if rules.query {
-                    aggregate::aggregate_call(call)?;
-                    self.rewrites.observe_call(call);
-                }
-                if rules.function_calls && self.unsupported_aggregate.is_none() {
+                aggregate::aggregate_call(call)?;
+                self.rewrites.observe_call(call);
+                if !self.folded_script && self.unsupported_aggregate.is_none() {
                     self.unsupported_aggregate =
                         unsupported_calls::unsupported_aggregate_form(call);
                 }
@@ -346,23 +315,19 @@ impl<'a> Walk<'a, '_> {
                     .groups
                     .last()
                     .expect("an analytic call is computed by its function group");
-                if rules.query {
-                    aggregate::analytic_call(call)?;
-                    analytic::distinct_modifier(call)?;
-                    analytic::null_handling_modifier(call)?;
-                }
-                if rules.function_calls {
+                aggregate::analytic_call(call)?;
+                analytic::distinct_modifier(call)?;
+                analytic::null_handling_modifier(call)?;
+                if !self.folded_script {
                     analytic::tf_idf_window(call, group)?;
                 }
-                if rules.query {
-                    analytic::range_null_order(call, group)?;
-                    // SHORTCUT: the count's liveness walk reads only the statement, so a called
-                    // body's IS_FIRST count, which BigQuery rejects at the call, goes unchecked;
-                    // replace with a liveness walk that follows called bodies.
-                    self.is_first_count |= in_the_statement
-                        && analytic::is_first_count_is_valid(call, self.options) != Some(true);
-                }
-                if rules.function_calls && in_the_statement {
+                analytic::range_null_order(call, group)?;
+                // SHORTCUT: the count's liveness walk reads only the statement, so a called
+                // body's IS_FIRST count, which BigQuery rejects at the call, goes unchecked;
+                // replace with a liveness walk that follows called bodies.
+                self.is_first_count |= in_the_statement
+                    && analytic::is_first_count_is_valid(call, self.options) != Some(true);
+                if !self.folded_script && in_the_statement {
                     self.constant_argument |= simplified::constant_arguments(call).next().is_some();
                 }
                 if let Some(where_expr) = &call.where_expr {
@@ -377,9 +342,7 @@ impl<'a> Walk<'a, '_> {
 
     fn release(&mut self, from: usize) {
         for (visit, call, grouping) in self.deferred.drain(from..).rev() {
-            if self.rules.query {
-                self.stack.push(Step::Form(call));
-            }
+            self.stack.push(Step::Form(call));
             let r::AggregateGrouping {
                 group_by_list,
                 hint_list: _,

@@ -494,10 +494,9 @@ CREATE MATERIALIZED VIEW sq_scratch.zz_aid_mv AS SELECT ARRAY_IS_DISTINCT(CAST(N
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 CREATE TEMP TABLE zz_aid_tt AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b
   Use of CREATE TEMPORARY TABLE requires a script or session
-# BigQuery checks the referenced table's primary key, which this catalog cannot answer,
-# before this rule.
+# The referenced table's primary key is checked before this rule.
 CREATE TABLE sq_scratch.zz_aid_fk2 (a INT64, b BOOL, FOREIGN KEY (a) REFERENCES sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT 1 AS a, ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b
-  BigQuery: Table sq_scratch.gt_person does not have Primary Key constraints
+  Table sq_scratch.gt_person does not have Primary Key constraints
 
 # An aliased argument is reported once the call matches a signature
 SELECT ABS(1 AS z) + 'a'

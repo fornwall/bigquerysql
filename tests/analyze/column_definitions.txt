@@ -182,15 +182,15 @@ CREATE TABLE t (`a.b` INT64)
 CREATE VIEW v AS SELECT 1 AS `a.b`
   Illegal field name: a.b
 CREATE TABLE t (`_file_x` INT64)
-  Invalid field name "_file_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_file_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (s STRUCT<`_row_timestamp_x` INT64>)
-  Invalid field name "_row_timestamp_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_row_timestamp_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW v AS SELECT 1 AS `_partitiontime`
-  Invalid field name "_partitiontime". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_partitiontime". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW v (`_table_x`) AS SELECT 1 AS a
-  Invalid field name "_table_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_table_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE VIEW v AS SELECT STRUCT(1 AS `_partitiontime`) AS s
-  Invalid field name "_partitiontime". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_partitiontime". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 SELECT 1 AS `a.b`
   Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 SELECT 1 AS `a😀b`
@@ -204,27 +204,27 @@ SELECT STRUCT(1 AS `a.b`) AS s
 
 # Reserved field name prefixes are rejected
 CREATE TABLE t (`_PARTITIONx` INT64)
-  Invalid field name "_PARTITIONx". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_PARTITIONx". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`_TABLE_x` INT64)
-  Invalid field name "_TABLE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_TABLE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`_FILE_x` INT64)
-  Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`_ROW_TIMESTAMPx` INT64)
-  Invalid field name "_ROW_TIMESTAMPx". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_ROW_TIMESTAMPx". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`__ROOT__x` INT64)
-  Invalid field name "__ROOT__x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "__ROOT__x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`_COLIDENTIFIERx` INT64)
-  Invalid field name "_COLIDENTIFIERx". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "_COLIDENTIFIERx". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`__DREMEL_PK_MERGED_STRUCT_x` INT64)
-  Invalid field name "__DREMEL_PK_MERGED_STRUCT_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+  InvalidValue: Invalid field name "__DREMEL_PK_MERGED_STRUCT_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`_CHANGE_TYPEx` INT64)
-  Invalid field name "_CHANGE_TYPEx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TYPEx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 CREATE TABLE t (`_CHANGE_TIMESTAMPx` INT64)
-  Invalid field name "_CHANGE_TIMESTAMPx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_TIMESTAMPx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 CREATE TABLE t (`_ADJUSTED_CHANGE_TIMESTAMPx` INT64)
-  Invalid field name "_ADJUSTED_CHANGE_TIMESTAMPx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_ADJUSTED_CHANGE_TIMESTAMPx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 CREATE TABLE t (`_CHANGE_SEQUENCE_NUMBERx` INT64)
-  Invalid field name "_CHANGE_SEQUENCE_NUMBERx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+  InvalidValue: Invalid field name "_CHANGE_SEQUENCE_NUMBERx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 
 # A HIDDEN column is reported after a table's DEFAULT COLLATE and before its fields
 # ALTER TABLE checks its actions in order.
@@ -275,13 +275,13 @@ CREATE TABLE sq_scratch.r8 (s STRING(MAX), n NUMERIC(0))
 
 # Rounding mode belongs to numeric and bignumeric fields
 CREATE TABLE sq_scratch.r9 (n NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
-  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
-  Field s with type RECORD has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field s with type RECORD has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), y STRING OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')>)
-  Field y with type STRING has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field y with type STRING has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (a ARRAY<NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<FLOAT64> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
-  Field b with type FLOAT has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field b with type FLOAT has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = NULL))
   tree: CreateTableStmt name_path=[sq_scratch, r9]
     column_definition_list: name=a ty=INT64 column=sq_scratch.r9.a#1 INT64
@@ -296,13 +296,13 @@ CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), 
 
 # Rounding mode on a field follows field names and precedes reserved names
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b STRUCT<x INT64, X INT64>)
-  Field b.X already exists in schema
+  InvalidValue: Field b.X already exists in schema
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), _PARTITIONTIME INT64)
-  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) CLUSTER BY a, a
-  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) OPTIONS(labels = [('A', 'b')])
-  Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 
 # Rounding mode on a field of a queried table is unsupported
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) AS SELECT 1 AS a

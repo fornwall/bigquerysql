@@ -88,7 +88,7 @@ pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> 
                 }
                 _ => None,
             })
-            .map_or(Ok(()), reject);
+            .map_or(Ok(()), reject_value);
     }
     let Some(columns) = declared_columns(stmt) else {
         return Ok(());
@@ -96,10 +96,10 @@ pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> 
     let mut earlier = HashSet::with_capacity(columns.len());
     for column in columns {
         if !earlier.insert(UpperCaseless(&column.name)) {
-            return reject(already_exists(&column.name));
+            return reject_value(already_exists(&column.name));
         }
         if let Some(message) = repeated_field_error(Some(&column.name), &column.ty) {
-            return reject(message);
+            return reject_value(message);
         }
     }
     Ok(())
@@ -282,7 +282,7 @@ pub(super) fn reserved_field_name_then_column_default(stmt: &r::Statement) -> Re
         return column_default::first_altered_column_default(stmt);
     };
     for column in columns {
-        reject_if(reserved_column_name_error(&column.name, &column.ty))?;
+        reserved_column_name_error(&column.name, &column.ty).map_or(Ok(()), reject_value)?;
         column_default::declared_column_default(column)?;
     }
     Ok(())

@@ -42,13 +42,13 @@ pub(in crate::analyzer::tvf) fn check_connection_argument(
     };
     if let Some(r::Value::String(connection)) = crate::analyzer::folded_constant(expr).as_deref() {
         if connection.is_empty() {
-            return Err(Error::external_query_connection(
+            return Err(Error::invalid_value(
                 None,
                 "Connection name cannot be missing or empty.",
             ));
         }
         if !connection_name_has_supported_form(connection) {
-            return Err(Error::external_query_connection(
+            return Err(Error::invalid_value(
                 None,
                 "Connection name should conform to the pattern: \
                  projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}",

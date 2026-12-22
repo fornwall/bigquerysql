@@ -530,10 +530,9 @@ ASSERT (SELECT COUNT(*) FROM (SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS 
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
 CREATE TEMP TABLE zz_anz_tt AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x
   Use of CREATE TEMPORARY TABLE requires a script or session
-# BigQuery checks the referenced table's primary key, which this catalog cannot answer,
-# before this rule.
+# The referenced table's primary key is checked before this rule.
 CREATE TABLE sq_scratch.zz_anz_ctas (a INT64, b INT64, FOREIGN KEY (b) REFERENCES sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, 1 AS b FROM UNNEST([3, NULL, 1]) x
-  BigQuery: Table sq_scratch.gt_person does not have Primary Key constraints
+  Table sq_scratch.gt_person does not have Primary Key constraints
 
 # A window null order is checked per call
 SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, SUM(x) OVER (ORDER BY x DESC NULLS FIRST) AS b FROM UNNEST([3, NULL, 1]) x

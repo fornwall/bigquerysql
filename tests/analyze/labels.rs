@@ -19,7 +19,7 @@ fn a_refused_label_is_an_invalid_value() {
     assert_eq!(
         (error.kind(), error.span(), error.message()),
         (
-            ErrorKind::Analysis(AnalysisKind::InvalidOptionValue),
+            ErrorKind::Analysis(AnalysisKind::InvalidValue),
             None,
             UPPER_KEY
         )
