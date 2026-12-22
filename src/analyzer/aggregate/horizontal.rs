@@ -30,8 +30,8 @@ impl Analyzer<'_> {
                 "Horizontal aggregations of horizontal aggregations are not allowed"
             );
         }
-        assert!(self.horizontal_aggregate_input.is_none());
-        let saved = self.aggregation.replace(Aggregation {
+        assert!(self.block.horizontal_input.is_none());
+        let saved = self.block.aggregation.replace(Aggregation {
             pre_scope: scope.clone(),
             ..Aggregation::default()
         });
@@ -41,8 +41,8 @@ impl Analyzer<'_> {
             ..self.expr_context.clone()
         };
         let result = self.in_context(context, resolve);
-        let local = std::mem::replace(&mut self.aggregation, saved);
-        let input = self.horizontal_aggregate_input.take();
+        let local = std::mem::replace(&mut self.block.aggregation, saved);
+        let input = self.block.horizontal_input.take();
         let call = result?;
         let Some(input) = input else {
             reject!(
@@ -78,7 +78,7 @@ impl Analyzer<'_> {
         let Type::Array(element_type) = &column.ty else {
             return Ok(expr);
         };
-        if let Some(input) = &self.horizontal_aggregate_input {
+        if let Some(input) = &self.block.horizontal_input {
             let r::Expr::ColumnRef { column: array, .. } = &input.array else {
                 unreachable!("horizontal aggregation binds an array column")
             };
@@ -103,7 +103,7 @@ impl Analyzer<'_> {
             (**element_type).clone(),
             expr.value_collation().child(0).clone(),
         );
-        self.horizontal_aggregate_input = Some(HorizontalAggregateInput {
+        self.block.horizontal_input = Some(HorizontalAggregateInput {
             array: expr,
             element_column: element_column.clone(),
         });

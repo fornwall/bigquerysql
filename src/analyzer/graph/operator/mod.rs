@@ -252,8 +252,7 @@ impl Analyzer<'_> {
             force_output_columns: true,
             privacy: None,
         };
-        let (scan, names) =
-            self.in_own_select_projects(|a| a.resolve_select_over(select, order_by, input))?;
+        let (scan, names) = self.resolve_select_over(select, order_by, input)?;
         self.reject_graph_output_capture_collisions(&names, span)?;
         let mut resolved = WorkingTable {
             scan,
@@ -384,12 +383,8 @@ impl Analyzer<'_> {
         resolve: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
         let position = context.clause;
-        let saved_analytic = std::mem::take(&mut self.analytic);
-        let resolved = self.in_context(context, resolve);
-        let has_analytic = self.has_analytic();
-        self.analytic = saved_analytic;
-        let resolved = resolved?;
-        if has_analytic {
+        let resolved = self.in_context(context, resolve)?;
+        if self.has_analytic() {
             return Err(Error::unsupported(format!(
                 "analytic expression resolution in {position}"
             )));

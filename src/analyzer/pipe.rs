@@ -4,7 +4,7 @@ use super::scope::{
     no_columns, shared_names,
 };
 use super::{
-    AnalyticContext, Analyzer, ExprContext, SelectInput, SelectKind, order_by_item, wrap_in_filter,
+    Analyzer, ExprContext, SelectInput, SelectKind, order_by_item, wrap_in_filter,
     wrap_in_order_by, wrap_in_project, wrap_in_with,
 };
 use crate::analysis::DeprecationKind;
@@ -18,9 +18,6 @@ use crate::resolved as r;
 use std::rc::Rc;
 use std::sync::Arc;
 
-const PIPE_WHERE_CLAUSE: &str = "pipe WHERE clause";
-const PIPE_ORDER_BY_CLAUSE: &str = "pipe ORDER BY clause";
-const PIPE_SET_CLAUSE: &str = "pipe SET clause";
 const PIPE_SET_PRODUCER: &str = "$pipe_set";
 const PIPE_DISTINCT_PRODUCER: &str = "$pipe_distinct";
 
@@ -137,23 +134,13 @@ impl Analyzer<'_> {
         }
     }
 
-    fn begin_analytic_in_pipe_clause(&mut self, clause: &'static str) -> ExprContext {
-        self.begin_analytic();
-        self.disable_named_windows(clause);
-        ExprContext {
-            clause,
-            analytic: AnalyticContext::Allowed,
-            ..ExprContext::default()
-        }
-    }
-
     fn resolve_pipe_where(
         &mut self,
         scan: r::Scan,
         scope: Scope,
         clause: &ast::WhereClause,
     ) -> Result<(r::Scan, Scope)> {
-        let context = self.begin_analytic_in_pipe_clause(PIPE_WHERE_CLAUSE);
+        let context = ExprContext::with_inline_windows("pipe WHERE clause");
         let resolved = self.resolve_expr_in(context, &clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", clause.expr.span())?;
         let scan = self.finish_analytic(scan)?;
@@ -166,7 +153,7 @@ impl Analyzer<'_> {
         scope: Scope,
         order_by: &ast::OrderBy,
     ) -> Result<(r::Scan, Scope)> {
-        let context = self.begin_analytic_in_pipe_clause(PIPE_ORDER_BY_CLAUSE);
+        let context = ExprContext::with_inline_windows("pipe ORDER BY clause");
         let names = Rc::clone(&scope.columns);
         let plan = self.in_context(context, |a| {
             a.resolve_order_by(order_by, &scope, &names, super::OrderByOrdinals::Allowed)
@@ -190,7 +177,7 @@ impl Analyzer<'_> {
         scope: Scope,
         items: &[ast::PipeSetItem],
     ) -> Result<(r::Scan, Scope)> {
-        let context = self.begin_analytic_in_pipe_clause(PIPE_SET_CLAUSE);
+        let context = ExprContext::with_inline_windows("pipe SET clause");
         let mut names: Vec<&str> = Vec::with_capacity(items.len());
         let mut position_of: FastMap<CaseInsensitiveName<'_>, usize> = FastMap::default();
         let mut computed: Vec<r::ComputedColumn> = Vec::with_capacity(items.len());
@@ -291,20 +278,10 @@ impl Analyzer<'_> {
             force_output_columns: false,
             privacy: None,
         };
-        let (scan, names) = self.in_own_select_projects(|a| {
-            let (scan, names) = a.resolve_select_over(select, None, input)?;
-            match &select.select_as {
-                Some(select_as) => a.resolve_select_as(select_as, scan, names),
-                None if kind == SelectKind::PipeAggregate => {
-                    let widths = &a.select_projects.column_widths;
-                    Ok((
-                        pipe_aggregate_ordering(select, scan, &names, widths)?,
-                        names,
-                    ))
-                }
-                None => Ok((scan, names)),
-            }
-        })?;
+        let (mut scan, mut names) = self.resolve_select_over(select, None, input)?;
+        if let Some(select_as) = &select.select_as {
+            (scan, names) = self.resolve_select_as(select_as, scan, names)?;
+        }
         let scope = if kind.keeps_input_columns() {
             Scope {
                 columns: names,
@@ -408,7 +385,7 @@ fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {
     ))
 }
 
-fn pipe_aggregate_ordering(
+pub(super) fn pipe_aggregate_ordering(
     select: &ast::Select,
     scan: r::Scan,
     output: &[NamedColumn],

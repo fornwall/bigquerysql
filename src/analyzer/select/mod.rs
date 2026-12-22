@@ -4,13 +4,15 @@ pub(super) mod star;
 
 use super::aggregate::{AggregationOutput, PrivacyMode};
 use super::expr::name::implicit_field_name;
+use super::expr::subquery::SelectSubqueries;
 use super::index::Named;
 use super::order_by::{OrderByOrdinals, OrderByPlan};
+use super::pipe::pipe_aggregate_ordering;
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
-    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NamedColumn, Scope, SharedNames,
-    columns_of, is_internal_alias, no_columns, project_scan, shared_names, types, wrap_in_filter,
-    wrap_in_order_by, wrap_in_project,
+    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NamedColumn, QueryBlock, Scope,
+    SharedNames, columns_of, is_internal_alias, no_columns, project_scan, shared_names, types,
+    wrap_in_filter, wrap_in_order_by, wrap_in_project,
 };
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -45,7 +47,7 @@ pub(super) struct SelectProjects {
     pub(super) pipe_aggregate_group_columns: Vec<NamedColumn>,
     /// The first pass's expressions, which an ORDER BY after DISTINCT may repeat.
     distinct_sources: Vec<r::Expr>,
-    pub(super) subqueries: super::expr::subquery::SelectSubqueries,
+    pub(super) subqueries: SelectSubqueries,
 }
 
 /// The kinds of call an expression makes, directly or through a column it reads.
@@ -389,71 +391,54 @@ impl Analyzer<'_> {
         query_alias: &str,
         force_output_columns: bool,
     ) -> Result<(r::Scan, Scope)> {
-        self.in_own_select_projects(|analyzer| {
-            analyzer.skip_clauses_in_prefetch(select);
-            let hints = analyzer.resolve_hint(select.hint.as_ref())?;
-            let privacy_mode = analyzer.privacy_mode_of(select)?;
-            let (kind, scan, scope) = match &select.from {
-                None => {
-                    reject_no_from_clauses(select, order_by)?;
-                    let scope = analyzer.scope_of(no_columns());
-                    (SelectKind::QueryWithoutFrom, r::Scan::SingleRow, scope)
-                }
-                Some(from) => {
-                    let (mut scan, scope) = analyzer.resolve_table_expr(&from.table)?;
-                    if let Some(clause) = &select.where_clause {
-                        scan = analyzer.filter_by_where_clause(scan, &clause.expr, &scope)?;
-                    }
-                    (SelectKind::Query, scan, scope)
-                }
-            };
-            let mut privacy_list_error = None;
-            let privacy = match privacy_mode {
-                Some(mode) => {
-                    let mut options = analyzer.resolve_privacy_options(
-                        select.with_modifier.as_ref(),
-                        mode,
-                        &scope,
-                    )?;
-                    analyzer.defer_privacy_clause_error(mode, select, &scan, &mut options);
-                    privacy_list_error = options.list_error;
-                    Some((mode, options.resolved))
-                }
-                None => None,
-            };
-            let input = SelectInput {
-                kind,
-                scan,
-                scope: &scope,
-                query_alias,
-                force_output_columns,
-                privacy,
-            };
-            let (mut scan, names) = analyzer.resolve_select_over(select, order_by, input)?;
-            if let Some(error) = privacy_list_error {
-                return Err(error);
+        self.skip_clauses_in_prefetch(select);
+        let hints = self.resolve_hint(select.hint.as_ref())?;
+        let privacy_mode = self.privacy_mode_of(select)?;
+        let (kind, scan, scope) = match &select.from {
+            None => {
+                reject_no_from_clauses(select, order_by)?;
+                let scope = self.scope_of(no_columns());
+                (SelectKind::QueryWithoutFrom, r::Scan::SingleRow, scope)
             }
-            if let Some(limit_offset) = limit_offset {
-                scan = analyzer.resolve_limit_offset_scan(scan, limit_offset)?;
+            Some(from) => {
+                let (mut scan, scope) = self.resolve_table_expr(&from.table)?;
+                if let Some(clause) = &select.where_clause {
+                    scan = self.filter_by_where_clause(scan, &clause.expr, &scope)?;
+                }
+                (SelectKind::Query, scan, scope)
             }
-            let (scan, names) = match &select.select_as {
-                None => (scan, names),
-                Some(select_as) => analyzer.resolve_select_as(select_as, scan, names)?,
-            };
-            Ok((hinted_scan(scan, hints), analyzer.scope_of(names)))
-        })
-    }
-
-    pub(super) fn in_own_select_projects<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<T> {
-        let mut projects = std::mem::take(&mut self.select_projects);
-        let result = f(self);
-        // Swapping back, unlike assigning, adds no temporary copy to this recursive
-        // frame in unoptimized builds.
-        std::mem::swap(&mut self.select_projects, &mut projects);
-        result
+        };
+        let mut privacy_list_error = None;
+        let privacy = match privacy_mode {
+            Some(mode) => {
+                let mut options =
+                    self.resolve_privacy_options(select.with_modifier.as_ref(), mode, &scope)?;
+                self.defer_privacy_clause_error(mode, select, &scan, &mut options);
+                privacy_list_error = options.list_error;
+                Some((mode, options.resolved))
+            }
+            None => None,
+        };
+        let input = SelectInput {
+            kind,
+            scan,
+            scope: &scope,
+            query_alias,
+            force_output_columns,
+            privacy,
+        };
+        let (mut scan, names) = self.resolve_select_over(select, order_by, input)?;
+        if let Some(error) = privacy_list_error {
+            return Err(error);
+        }
+        if let Some(limit_offset) = limit_offset {
+            scan = self.resolve_limit_offset_scan(scan, limit_offset)?;
+        }
+        let (scan, names) = match &select.select_as {
+            None => (scan, names),
+            Some(select_as) => self.resolve_select_as(select_as, scan, names)?,
+        };
+        Ok((hinted_scan(scan, hints), self.scope_of(names)))
     }
 
     #[inline(never)]
@@ -485,19 +470,20 @@ impl Analyzer<'_> {
             };
             self.begin_aggregation(input.scope, privacy_mode, options, output);
         }
-        self.begin_analytic();
         if let Some(window_clause) = &select.window_clause {
             self.set_window_clause(window_clause)?;
         }
         let items = self.resolve_select_list(select, order_by, &input)?;
         input.scan = wrap_in_project(
             input.scan,
-            std::mem::take(&mut self.select_projects.before_aggregation),
+            std::mem::take(&mut self.block.projects.before_aggregation),
         );
         if let Some(mode) = privacy_mode {
             reject_privacy_query_without_grouping(select, mode, self.aggregates())?;
         }
-        self.finish_select(select, order_by, input, items)
+        let selected = self.finish_select(select, order_by, input, items)?;
+        self.block = QueryBlock::default();
+        Ok(selected)
     }
 
     fn finalize_select_item(
@@ -568,20 +554,13 @@ impl Analyzer<'_> {
         order_by: Option<&ast::OrderBy>,
         input: &SelectInput<'_>,
     ) -> Result<Vec<SelectOutput>> {
-        let enclosing = std::mem::replace(
-            &mut self.select_projects.subqueries,
-            super::expr::subquery::SelectSubqueries::recording(select_may_resolve_twice(
-                select, input.kind,
-            )),
-        );
-        let result = self
-            .resolve_select_list_first_pass(select, input.scope, input.kind)
-            .and_then(|items| {
-                self.select_projects.subqueries.pause();
-                self.resolve_select_list_after_first_pass(select, order_by, input, items)
-            });
-        self.select_projects.subqueries = enclosing;
-        result
+        self.block.projects.subqueries =
+            SelectSubqueries::recording(select_may_resolve_twice(select, input.kind));
+        let items = self.resolve_select_list_first_pass(select, input.scope, input.kind)?;
+        self.block.projects.subqueries.pause();
+        let outputs = self.resolve_select_list_after_first_pass(select, order_by, input, items)?;
+        self.block.projects.subqueries = SelectSubqueries::default();
+        Ok(outputs)
     }
 
     fn resolve_select_list_first_pass<'a>(
@@ -596,9 +575,7 @@ impl Analyzer<'_> {
             self.resolve_select_column(select, col, i, scope, kind, &mut items)?;
             self.reject_items_missing_required_call(kind, &items[before..])?;
             if kind == SelectKind::PipeAggregate {
-                self.select_projects
-                    .column_widths
-                    .push(items.len() - before);
+                self.block.projects.column_widths.push(items.len() - before);
             }
         }
 
@@ -690,7 +667,7 @@ impl Analyzer<'_> {
         }
 
         if select.distinct && order_by.is_some() {
-            self.select_projects.distinct_sources =
+            self.block.projects.distinct_sources =
                 items.iter().map(|item| item.resolved.clone()).collect();
         }
 
@@ -740,18 +717,21 @@ impl Analyzer<'_> {
             self.reject_window_without_surviving_calls(kind)?;
             return Ok(outputs);
         }
-        self.select_projects.subqueries.replay(
-            self.aggregation
+        self.block.projects.subqueries.replay(
+            self.block
+                .aggregation
                 .iter()
                 .flat_map(super::aggregate::Aggregation::retained_expressions)
                 .chain(
-                    self.select_projects
+                    self.block
+                        .projects
                         .before_aggregation
                         .iter()
                         .map(|computed| &computed.expr),
                 )
                 .chain(
-                    self.select_projects
+                    self.block
+                        .projects
                         .after_aggregation
                         .iter()
                         .map(|computed| &computed.expr),
@@ -793,11 +773,12 @@ impl Analyzer<'_> {
     /// dot-star source resolves again before its output column is made, so the analytic scan
     /// computes the second pass's calls.
     fn begin_analytic_select_list_again(&mut self) {
-        self.select_projects.subqueries.replay(
-            self.select_projects
+        self.block.projects.subqueries.replay(
+            self.block
+                .projects
                 .before_aggregation
                 .iter()
-                .chain(&self.select_projects.after_analytic)
+                .chain(&self.block.projects.after_analytic)
                 .map(|computed| &computed.expr),
             true,
         );
@@ -885,9 +866,9 @@ impl Analyzer<'_> {
             post_group_by: false,
             ..ExprContext::default()
         };
-        let analytic = self.analytic.clone();
+        let analytic = self.block.analytic.clone();
         let resolved = self.resolve_expr_in(context, &qualify.expr, &qualify_scope);
-        self.analytic = analytic;
+        self.block.analytic = analytic;
         self.clear_after_qualify_pre_pass();
         resolved.map(|_| ())
     }
@@ -908,7 +889,7 @@ impl Analyzer<'_> {
         let mut columns = if kind.keeps_input_columns() {
             scope.columns.to_vec()
         } else {
-            std::mem::take(&mut self.select_projects.pipe_aggregate_group_columns)
+            std::mem::take(&mut self.block.projects.pipe_aggregate_group_columns)
         };
         columns.reserve_exact(items.len());
         let mut calls = Vec::new();
@@ -927,21 +908,19 @@ impl Analyzer<'_> {
             .extend(columns.iter().map(|named| named.column.id));
         let mut columns = shared_names(columns);
 
-        let enclosing = std::mem::replace(&mut self.select_column_calls, calls);
-        let clauses = self.resolve_clauses_over_select_list(
+        self.block.column_calls = calls;
+        let (having, qualify, mut order) = self.resolve_clauses_over_select_list(
             select,
             order_by.filter(|_| !select.distinct),
             kind,
             scope,
             &columns,
-        );
-        self.select_column_calls = enclosing;
-        let (having, qualify, mut order) = clauses?;
+        )?;
 
         let scan = self.finish_aggregation(scan)?;
         let mut scan = wrap_in_project(
             scan,
-            std::mem::take(&mut self.select_projects.after_aggregation),
+            std::mem::take(&mut self.block.projects.after_aggregation),
         );
         if let Some(predicate) = having {
             scan = self.project_select_columns_without_analytic(scan, &mut exprs);
@@ -953,7 +932,7 @@ impl Analyzer<'_> {
         scan = self.finish_analytic(scan)?;
         scan = wrap_in_project(
             scan,
-            std::mem::take(&mut self.select_projects.after_analytic),
+            std::mem::take(&mut self.block.projects.after_analytic),
         );
         if let Some(predicate) = qualify {
             scan = wrap_in_project(scan, std::mem::take(&mut exprs));
@@ -969,7 +948,7 @@ impl Analyzer<'_> {
             columns = distinct_columns;
             order = order_by
                 .map(|order_by| {
-                    let sources = std::mem::take(&mut self.select_projects.distinct_sources);
+                    let sources = std::mem::take(&mut self.block.projects.distinct_sources);
                     let ordinals = kind.ordinals();
                     self.resolve_order_by_after_distinct(
                         order_by, scope, &columns, sources, ordinals,
@@ -979,11 +958,15 @@ impl Analyzer<'_> {
         }
 
         let column_list = || columns_of(&columns);
-        let scan = match order {
+        let mut scan = match order {
             Some(plan) => wrap_in_order_by(wrap_in_project(scan, exprs), plan, column_list()),
             None if select.distinct || exprs.is_empty() && kind.keeps_input_scan() => scan,
             None => project_scan(scan, exprs, column_list()),
         };
+        if kind == SelectKind::PipeAggregate {
+            let widths = &self.block.projects.column_widths;
+            scan = pipe_aggregate_ordering(select, scan, &columns, widths)?;
+        }
         Ok((scan, columns))
     }
 
@@ -1011,13 +994,10 @@ impl Analyzer<'_> {
         };
         let aggregating = self.aggregates();
         let context = ExprContext {
-            clause: "ORDER BY clause",
             allows_aggregation: true,
-            analytic: AnalyticContext::Allowed,
             post_group_by: aggregating,
-            ..ExprContext::default()
+            ..ExprContext::with_inline_windows("ORDER BY clause")
         };
-        self.disable_named_windows("ORDER BY clause");
         let plan = self.in_context(context, |a| {
             a.resolve_order_by(order_by, scope, columns, kind.ordinals())
         })?;

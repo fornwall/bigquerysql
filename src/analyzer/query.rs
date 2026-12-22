@@ -1,7 +1,7 @@
 use super::index::Names;
 use super::{
-    AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, TableNames, set_op, shared_names,
-    wrap_in_order_by, wrap_in_with,
+    Analyzer, ExprContext, NamedColumn, Scope, TableNames, set_op, shared_names, wrap_in_order_by,
+    wrap_in_with,
 };
 use crate::ast;
 use crate::error::Result;
@@ -94,14 +94,7 @@ impl Analyzer<'_> {
         query: &ast::Query,
     ) -> Result<r::Scan> {
         if let Some(order_by) = &query.order_by {
-            let clause = "ORDER BY clause after set operation";
-            self.begin_analytic();
-            self.disable_named_windows(clause);
-            let context = ExprContext {
-                clause,
-                analytic: AnalyticContext::Allowed,
-                ..ExprContext::default()
-            };
+            let context = ExprContext::with_inline_windows("ORDER BY clause after set operation");
             let keys = self.in_context(context, |analyzer| {
                 analyzer.resolve_order_by_keys(
                     order_by,

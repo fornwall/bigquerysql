@@ -148,6 +148,7 @@ impl Analyzer<'_> {
                     reject!(call.span, "GROUPING function is not allowed in RETURN");
                 }
                 if self
+                    .block
                     .aggregation
                     .as_ref()
                     .is_some_and(|agg| agg.has_group_by)
@@ -346,6 +347,7 @@ impl Analyzer<'_> {
     fn resolved_call_counts(&self) -> ResolvedCallCounts {
         ResolvedCallCounts {
             aggregates: self
+                .block
                 .aggregation
                 .as_ref()
                 .map_or(0, |agg| agg.aggregate_list.len()),
@@ -358,7 +360,7 @@ impl Analyzer<'_> {
         {
             return Ok(call);
         }
-        let Some(agg) = &self.aggregation else {
+        let Some(agg) = &self.block.aggregation else {
             return Err(Error::unsupported(
                 "aggregate function call outside a SELECT (no aggregation context)",
             ));
@@ -388,7 +390,7 @@ impl Analyzer<'_> {
         function: &Function,
         span: Span,
     ) -> Option<r::Expr> {
-        let agg = self.aggregation.as_mut()?;
+        let agg = self.block.aggregation.as_mut()?;
         if *function != Function::Builtin(BuiltinFunction::Grouping) || !agg.has_group_by {
             return None;
         }
@@ -426,7 +428,7 @@ impl Analyzer<'_> {
 
     /// The scope for the arguments of an aggregate call in `scope`.
     pub(super) fn aggregate_arguments_scope(&self, scope: &Scope) -> Scope {
-        let ungrouped = self.aggregation.as_ref().map(|agg| &agg.pre_scope);
+        let ungrouped = self.block.aggregation.as_ref().map(|agg| &agg.pre_scope);
         scope.arguments_scope(ungrouped.unwrap_or(scope).clone())
     }
 

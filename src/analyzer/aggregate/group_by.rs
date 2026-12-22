@@ -79,7 +79,8 @@ impl Analyzer<'_> {
                             || column.name.clone(),
                             |alias| alias.name.name.clone().into(),
                         );
-                        self.select_projects
+                        self.block
+                            .projects
                             .pipe_aggregate_group_columns
                             .push(NamedColumn::explicit(name, column));
                     }
@@ -130,12 +131,14 @@ impl Analyzer<'_> {
 
     fn append_pipe_group_columns_since(&mut self, before: usize) {
         let keys = &self
+            .block
             .aggregation
             .as_ref()
             .expect("an open aggregation")
             .group_by_list;
         let columns = keys[before..].iter().map(|key| key.column.clone());
-        self.select_projects
+        self.block
+            .projects
             .pipe_aggregate_group_columns
             .extend(columns.map(NamedColumn::explicit_of));
     }

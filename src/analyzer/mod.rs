@@ -64,7 +64,7 @@ pub(crate) use functions::{FPE_KEY_TYPE, collation_debug};
 pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
 pub(crate) use tvf::check_planned_builtin_tvf;
 
-use aggregate::{Aggregation, EnclosingQuery, PrivacyMode};
+use aggregate::{Aggregation, PrivacyMode};
 use analytic::{AnalyticState, WindowClauses};
 use limit::LimitOperandClause;
 use match_recognize::MatchRecognizeContext;
@@ -129,6 +129,35 @@ fn catalog_hit<T>(
     }
 }
 
+/// What the select list being resolved, and the clauses after it, have computed so far. Empty
+/// outside of them, so also while FROM and WHERE resolve.
+#[derive(Default)]
+struct QueryBlock<'a> {
+    aggregation: Option<Aggregation>,
+    horizontal_input: Option<aggregate::HorizontalAggregateInput>,
+    analytic: AnalyticState<'a>,
+    projects: SelectProjects,
+    /// What each select-list column calls, by column id, while the clauses that read the list's
+    /// output resolve.
+    column_calls: Vec<(usize, CallKinds)>,
+}
+
+/// A query that an expression subquery sits in.
+struct EnclosingQuery<'a> {
+    /// What the subquery can read.
+    scope: Rc<CorrelationScope>,
+    block: QueryBlock<'a>,
+    post_group_by: bool,
+}
+
+impl EnclosingQuery<'_> {
+    /// The query's aggregation, for a subquery after its GROUP BY.
+    fn grouping(&self) -> Option<&Aggregation> {
+        let aggregation = self.block.aggregation.as_ref();
+        aggregation.filter(|_| self.post_group_by)
+    }
+}
+
 struct Analyzer<'a> {
     catalog: &'a dyn Catalog,
     src: &'a str,
@@ -140,9 +169,8 @@ struct Analyzer<'a> {
     with_clauses: WithClauses,
     recursion: Recursion,
     expr_context: ExprContext,
-    aggregation: Option<Aggregation>,
-    horizontal_aggregate_input: Option<aggregate::HorizontalAggregateInput>,
-    enclosing_queries: Vec<EnclosingQuery>,
+    block: QueryBlock<'a>,
+    enclosing_queries: Vec<EnclosingQuery<'a>>,
     match_recognize: MatchRecognizeContext,
     deferred_errors: deferred_errors::DeferredErrors,
     correlation: Option<Rc<CorrelationScope>>,
@@ -156,12 +184,7 @@ struct Analyzer<'a> {
     uses: StatementUses,
     defers_body: bool,
     privacy_policy: privacy::PrivacyPolicyReads,
-    analytic: AnalyticState<'a>,
     window_clauses: WindowClauses<'a>,
-    /// What each select-list column calls, by column id, while the clauses that read the list's
-    /// output resolve.
-    select_column_calls: Vec<(usize, CallKinds)>,
-    select_projects: SelectProjects,
     function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_functions: templated_function::TemplatedFunctions<'a>,
     warnings: Vec<DeprecationWarning>,
@@ -194,8 +217,7 @@ impl<'a> Analyzer<'a> {
                 stack: crate::stack::StackRoom::of_this_thread(),
             },
             expr_context: ExprContext::default(),
-            aggregation: None,
-            horizontal_aggregate_input: None,
+            block: QueryBlock::default(),
             enclosing_queries: Vec::new(),
             match_recognize: MatchRecognizeContext::default(),
             deferred_errors: deferred_errors::DeferredErrors::default(),
@@ -209,10 +231,7 @@ impl<'a> Analyzer<'a> {
             uses: StatementUses::default(),
             defers_body: false,
             privacy_policy: privacy::PrivacyPolicyReads::default(),
-            analytic: AnalyticState::default(),
             window_clauses: WindowClauses::of(tree),
-            select_column_calls: Vec::new(),
-            select_projects: SelectProjects::default(),
             function_arguments: Vec::new(),
             templated_functions: templated_function::TemplatedFunctions::default(),
             warnings: Vec::new(),
@@ -246,6 +265,8 @@ struct ExprContext {
     analytic: AnalyticContext,
     post_group_by: bool,
     is_post_distinct: bool,
+    /// Whether its OVER clauses may not name a window.
+    refuses_named_windows: bool,
     top_level_alias: Option<Arc<str>>,
     top_level_expr: Option<crate::Span>,
 }
@@ -261,6 +282,16 @@ impl From<&'static str> for ExprContext {
 }
 
 impl ExprContext {
+    /// The context of a clause whose windows are all written in its own OVER clauses.
+    fn with_inline_windows(clause: &'static str) -> Self {
+        ExprContext {
+            clause,
+            analytic: AnalyticContext::Allowed,
+            refuses_named_windows: true,
+            ..ExprContext::default()
+        }
+    }
+
     fn column_alias_for_top_level(
         &self,
         span: Span,

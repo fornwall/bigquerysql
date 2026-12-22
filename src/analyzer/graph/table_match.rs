@@ -64,7 +64,6 @@ impl Analyzer<'_> {
             analytic: AnalyticContext::Allowed,
             ..ExprContext::default()
         };
-        self.begin_analytic();
 
         let mut exprs = Vec::with_capacity(shape.select_list.len());
         let mut names = Vec::with_capacity(shape.select_list.len());

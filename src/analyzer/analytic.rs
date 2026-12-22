@@ -22,7 +22,6 @@ pub(super) const PARTITION_BY_PRODUCER: &str = "$partitionby";
 pub(super) struct AnalyticState<'a> {
     groups: Vec<Group>,
     named_windows: Vec<NamedWindow<'a>>,
-    named_windows_disabled_in: Option<&'static str>,
     clauses: Vec<WindowClause>,
     num_analytic: usize,
     aggregate_dependent_columns: Vec<usize>,
@@ -161,38 +160,32 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        for computed in &self.select_projects.after_analytic {
+        for computed in &self.block.projects.after_analytic {
             super::prune::referenced_column_ids(
                 r::visit::Node::Expr(&computed.expr),
                 &mut referenced,
             );
         }
-        for group in &mut self.analytic.groups {
+        for group in &mut self.block.analytic.groups {
             group
                 .calls
                 .retain(|call| referenced.contains(call.column.id));
         }
-        self.analytic.groups.retain(|group| !group.calls.is_empty());
-    }
-
-    pub(super) fn begin_analytic(&mut self) {
-        self.analytic = AnalyticState::default();
-    }
-
-    pub(super) fn disable_named_windows(&mut self, clause: &'static str) {
-        self.analytic.named_windows_disabled_in = Some(clause);
+        self.block
+            .analytic
+            .groups
+            .retain(|group| !group.calls.is_empty());
     }
 
     pub(super) fn reset_analytic(&mut self) {
-        self.analytic = AnalyticState {
-            named_windows: std::mem::take(&mut self.analytic.named_windows),
-            named_windows_disabled_in: self.analytic.named_windows_disabled_in,
+        self.block.analytic = AnalyticState {
+            named_windows: std::mem::take(&mut self.block.analytic.named_windows),
             ..AnalyticState::default()
         };
     }
 
     pub(super) fn has_analytic(&self) -> bool {
-        self.analytic.has_analytic()
+        self.block.analytic.has_analytic()
     }
 
     pub(super) fn resolve_match_recognize_window(
@@ -202,7 +195,6 @@ impl<'a> Analyzer<'a> {
         order_by: &ast::OrderBy,
         scope: &Scope,
     ) -> Result<(r::Scan, r::AnalyticFunctionGroup)> {
-        self.begin_analytic();
         let clause = "MATCH_RECOGNIZE PARTITION BY clause";
         let partition_by = partition_by
             .map(|partition_by| {
@@ -211,7 +203,7 @@ impl<'a> Analyzer<'a> {
             .transpose()?;
         let clause = "MATCH_RECOGNIZE ORDER BY clause";
         let order_by = self.resolve_window_order_by(order_by, clause, false, scope)?;
-        self.analytic.groups.push(Group {
+        self.block.analytic.groups.push(Group {
             grouping: None,
             partition_by,
             order_by: Some(order_by),
@@ -222,7 +214,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn num_analytic_functions(&self) -> usize {
-        self.analytic.num_analytic
+        self.block.analytic.num_analytic
     }
 
     pub(super) fn set_window_clause(&mut self, clause: &ast::WindowClause) -> Result<()> {
@@ -230,14 +222,21 @@ impl<'a> Analyzer<'a> {
         for definition in &clause.definitions {
             let window = self.flatten_window(&definition.window)?;
             let name = definition.name.name.to_lower();
-            if self.analytic.named_windows.iter().any(|w| w.name == name) {
+            if self
+                .block
+                .analytic
+                .named_windows
+                .iter()
+                .any(|w| w.name == name)
+            {
                 reject!(
                     definition.name.span,
                     "Duplicate window alias {}",
                     definition.name.name
                 );
             }
-            self.analytic
+            self.block
+                .analytic
                 .named_windows
                 .push(NamedWindow { name, window });
         }
@@ -257,10 +256,15 @@ impl<'a> Analyzer<'a> {
         let Some(base) = &spec.name else {
             return Ok(out);
         };
-        if let Some(clause) = self.analytic.named_windows_disabled_in {
-            reject!(base.span, "Cannot reference a named window in {clause}");
+        if self.expr_context.refuses_named_windows {
+            reject!(
+                base.span,
+                "Cannot reference a named window in {}",
+                self.expr_context.clause
+            );
         }
         let referenced = self
+            .block
             .analytic
             .named_windows
             .iter()
@@ -388,8 +392,8 @@ impl<'a> Analyzer<'a> {
         }
         resolved.null_handling = null_handling;
 
-        self.analytic.num_analytic += 1;
-        let ordinal = self.analytic.num_analytic;
+        self.block.analytic.num_analytic += 1;
+        let ordinal = self.block.analytic.num_analytic;
         let expr = r::Expr::AnalyticFunctionCall(Box::new(resolved));
         let alias = self
             .expr_context
@@ -397,16 +401,19 @@ impl<'a> Analyzer<'a> {
         let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &expr);
         let mut keys = [partition_by, order_by]
             .into_iter()
-            .flat_map(|clause| self.analytic.keys(clause));
+            .flat_map(|clause| self.block.analytic.keys(clause));
         if self.expr_calls(&expr).aggregate || keys.any(|key| self.expr_calls(&key.expr).aggregate)
         {
-            self.analytic.aggregate_dependent_columns.push(column.id);
+            self.block
+                .analytic
+                .aggregate_dependent_columns
+                .push(column.id);
         }
         let call = r::ComputedColumn {
             column: column.clone(),
             expr,
         };
-        let groups = &mut self.analytic.groups;
+        let groups = &mut self.block.analytic.groups;
         match (groups.iter_mut()).find(|group| group.grouping == window.grouping) {
             Some(group) => group.calls.push(call),
             None => groups.push(Group {
@@ -620,7 +627,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn resolved_window_clause(&self, span: Span) -> Option<usize> {
-        (self.analytic.clauses.iter()).position(|clause| clause.span == span)
+        (self.block.analytic.clauses.iter()).position(|clause| clause.span == span)
     }
 
     fn add_window_clause(
@@ -629,13 +636,13 @@ impl<'a> Analyzer<'a> {
         hints: Vec<r::ResolvedOption>,
         keys: Vec<WindowKey>,
     ) -> usize {
-        self.analytic.clauses.push(WindowClause {
+        self.block.analytic.clauses.push(WindowClause {
             span,
             hints,
             keys,
             columns: Vec::new(),
         });
-        self.analytic.clauses.len() - 1
+        self.block.analytic.clauses.len() - 1
     }
 
     fn window_operand_context(&self, clause: &'static str) -> ExprContext {
@@ -692,7 +699,7 @@ impl<'a> Analyzer<'a> {
         let mut target = Type::Int64;
         if frame.unit == ast::FrameUnit::Range {
             self.validate_range_window(frame, order_by)?;
-            if let Some(key) = self.analytic.keys(order_by).last() {
+            if let Some(key) = self.block.analytic.keys(order_by).last() {
                 target = key.expr.ty().clone();
             }
         }
@@ -745,7 +752,7 @@ impl<'a> Analyzer<'a> {
         if !has_offset {
             return Ok(());
         }
-        let order_by = &self.analytic.clauses[order_by];
+        let order_by = &self.block.analytic.clauses[order_by];
         let [key] = &order_by.keys[..] else {
             reject!(
                 order_by.span,
@@ -842,7 +849,7 @@ impl<'a> Analyzer<'a> {
         };
         let resolved = self.resolve_expr_in(context, &qualify.expr, scope)?;
         let predicate = self.coerce_to_bool(resolved, "QUALIFY clause", qualify.expr.span())?;
-        if !self.analytic.has_analytic() {
+        if !self.block.analytic.has_analytic() {
             reject!(
                 qualify.expr.span(),
                 "The QUALIFY clause requires analytic function to be present"
@@ -852,8 +859,8 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn finish_analytic(&mut self, input: r::Scan) -> Result<r::Scan> {
-        if !self.analytic.has_analytic() {
-            self.analytic = AnalyticState::default();
+        if !self.block.analytic.has_analytic() {
+            self.block.analytic = AnalyticState::default();
             return Ok(input);
         }
         let mut column_list = input.column_list().to_vec();
@@ -875,7 +882,7 @@ impl<'a> Analyzer<'a> {
             groups,
             mut clauses,
             ..
-        } = std::mem::take(&mut self.analytic);
+        } = std::mem::take(&mut self.block.analytic);
         let mut computed = Vec::new();
         let (mut num_partitioning, mut num_ordering) = (0, 0);
         let partition_by_name = |n: usize| format!("$partitionbycol{n}");

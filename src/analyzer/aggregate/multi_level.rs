@@ -94,7 +94,7 @@ impl Analyzer<'_> {
     #[inline(never)]
     pub(super) fn enter_multi_level_aggregation(&mut self, scope: &Scope) -> Option<Aggregation> {
         self.match_recognize.enter_aggregate_arguments();
-        let outer = self.aggregation.as_ref();
+        let outer = self.block.aggregation.as_ref();
         let inherited: Vec<r::Expr> = outer
             .filter(|agg| agg.grouping_set_list.is_empty())
             .map_or_default(|agg| {
@@ -114,7 +114,7 @@ impl Analyzer<'_> {
             },
             ..Aggregation::default()
         };
-        let enclosing = self.aggregation.replace(local);
+        let enclosing = self.block.aggregation.replace(local);
         for expr in inherited {
             if field_path_root(&expr).is_some() && !reads_correlated_column(&expr) {
                 self.add_aggregate_group_key(expr);
@@ -148,7 +148,7 @@ impl Analyzer<'_> {
         grouping.group_by_list = local.group_by_list;
         grouping.hint_list = local.hints;
         grouping.aggregate_list = local.aggregate_list;
-        if let Some(parent) = self.aggregation.as_mut() {
+        if let Some(parent) = self.block.aggregation.as_mut() {
             parent.pre_aggregate_list.extend(local.pre_aggregate_list);
         }
         Ok(call)
@@ -161,7 +161,7 @@ impl Analyzer<'_> {
         enclosing: Option<Aggregation>,
     ) -> Option<Aggregation> {
         self.match_recognize.leave_aggregate_arguments();
-        std::mem::replace(&mut self.aggregation, enclosing)
+        std::mem::replace(&mut self.block.aggregation, enclosing)
     }
 
     /// Resolves a multi-level aggregate's GROUP BY modifier into the keys of
@@ -274,6 +274,7 @@ impl Analyzer<'_> {
     /// The multi-level aggregations past their GROUP BY, innermost first.
     fn multi_level_groupings(&self) -> impl Iterator<Item = &Aggregation> {
         let local = self
+            .block
             .aggregation
             .as_ref()
             .filter(|agg| self.expr_context.post_group_by && agg.is_multi_level);

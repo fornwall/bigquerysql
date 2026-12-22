@@ -88,7 +88,7 @@ impl Analyzer<'_> {
             && let Some(computed) = computed.take()
         {
             self.recorded_column_access.insert(computed.column.id);
-            self.select_projects.before_aggregation.push(computed);
+            self.block.projects.before_aggregation.push(computed);
         }
         let source = Rc::new(DeferredDotStar {
             ast: expr,
@@ -132,7 +132,7 @@ impl Analyzer<'_> {
         } = &item.kind
             && let Some(computed) = source.first_pass_computed.take()
         {
-            self.select_projects.after_analytic.push(computed);
+            self.block.projects.after_analytic.push(computed);
         }
     }
 
@@ -171,18 +171,19 @@ impl Analyzer<'_> {
                         expr,
                     };
                     if source.calls.analytic {
-                        self.select_projects.after_analytic.push(computed);
+                        self.block.projects.after_analytic.push(computed);
                     } else if source.calls.aggregate {
-                        self.select_projects.after_aggregation.push(computed);
+                        self.block.projects.after_aggregation.push(computed);
                     } else if let Some(previous) = self
-                        .select_projects
+                        .block
+                        .projects
                         .before_aggregation
                         .iter_mut()
                         .find(|cc| cc.column.id == source.column.id)
                     {
                         *previous = computed;
                     } else {
-                        self.select_projects.before_aggregation.push(computed);
+                        self.block.projects.before_aggregation.push(computed);
                     }
                     source.column.clone()
                 }

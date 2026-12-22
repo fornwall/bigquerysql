@@ -1,11 +1,11 @@
 use super::expr::name::implicit_field_name;
 use super::index::{HashIndex, Names};
 use super::prune::ColumnIdSet;
-use super::scope::CorrelationScope;
 use super::types;
 use super::{
-    AnalyticContext, Analyzer, CallKinds, ExprContext, HorizontalAggregationContext,
-    LimitOperandClause, Scope, SelectItem, SelectItemKind, functions, is_internal_alias,
+    AnalyticContext, Analyzer, CallKinds, EnclosingQuery, ExprContext,
+    HorizontalAggregationContext, LimitOperandClause, Scope, SelectItem, SelectItemKind, functions,
+    is_internal_alias,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;
@@ -80,19 +80,6 @@ impl PrivacyMode {
         ]
         .into_iter()
         .find(|mode| keyword.eq_ignore_case(mode.keyword()))
-    }
-}
-
-pub(super) struct EnclosingQuery {
-    pub(super) scope: Rc<CorrelationScope>,
-    pub(super) aggregation: Option<Aggregation>,
-    pub(super) post_group_by: bool,
-}
-
-impl EnclosingQuery {
-    /// The query's aggregation, for a subquery after its GROUP BY.
-    pub(super) fn grouping(&self) -> Option<&Aggregation> {
-        self.aggregation.as_ref().filter(|_| self.post_group_by)
     }
 }
 
@@ -342,21 +329,28 @@ impl Aggregation {
 impl Analyzer<'_> {
     /// The state of the aggregation being resolved, for callers that only run within one.
     fn aggregation(&self) -> &Aggregation {
-        self.aggregation.as_ref().expect("an open aggregation")
+        self.block
+            .aggregation
+            .as_ref()
+            .expect("an open aggregation")
     }
 
     fn aggregation_mut(&mut self) -> &mut Aggregation {
-        self.aggregation.as_mut().expect("an open aggregation")
+        self.block
+            .aggregation
+            .as_mut()
+            .expect("an open aggregation")
     }
 
     pub(super) fn privacy_mode(&self) -> Option<PrivacyMode> {
-        self.aggregation
+        self.block
+            .aggregation
             .as_ref()
             .and_then(|aggregation| aggregation.privacy_mode)
     }
 
     fn aggregates_into(&self, output: AggregationOutput) -> bool {
-        let aggregation = self.aggregation.as_ref();
+        let aggregation = self.block.aggregation.as_ref();
         aggregation.is_some_and(|aggregation| aggregation.output == output)
     }
 
@@ -367,7 +361,7 @@ impl Analyzer<'_> {
         privacy_options: Vec<r::ResolvedOption>,
         output: AggregationOutput,
     ) {
-        self.aggregation = Some(Aggregation {
+        self.block.aggregation = Some(Aggregation {
             output,
             privacy_mode,
             privacy_options,
@@ -419,30 +413,32 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn aggregates(&self) -> bool {
-        self.aggregation
+        self.block
+            .aggregation
             .as_ref()
             .is_some_and(Aggregation::aggregates)
     }
 
     fn has_grouping_call(&self) -> bool {
-        self.aggregation
+        self.block
+            .aggregation
             .as_ref()
             .is_some_and(|agg| !agg.grouping_call_list.is_empty())
     }
 
     fn already_hoisted_call(&self, span: Span) -> Option<r::Expr> {
-        let column = self.aggregation.as_ref()?.resolved_calls.get(&span)?;
+        let column = self.block.aggregation.as_ref()?.resolved_calls.get(&span)?;
         Some(r::Expr::local_column_ref(column.clone()))
     }
 
     pub(super) fn mark_deferred_aggregation(&mut self) {
-        if let Some(agg) = self.aggregation.as_mut() {
+        if let Some(agg) = self.block.aggregation.as_mut() {
             agg.has_aggregation = true;
         }
     }
 
     pub(super) fn finish_aggregation(&mut self, input: r::Scan) -> Result<r::Scan> {
-        match self.aggregation.take() {
+        match self.block.aggregation.take() {
             Some(agg) if agg.aggregates() => agg.into_scan(input),
             Some(agg) => {
                 debug_assert!(
@@ -462,7 +458,7 @@ impl Analyzer<'_> {
         ast_expr: &ast::Expr,
         scope: &Scope,
     ) -> (Result<r::Expr>, Aggregation) {
-        let saved = self.aggregation.replace(Aggregation {
+        let saved = self.block.aggregation.replace(Aggregation {
             output,
             pre_scope: scope.clone(),
             ..Aggregation::default()
@@ -472,7 +468,7 @@ impl Analyzer<'_> {
             ..ExprContext::from(clause)
         };
         let resolved = self.resolve_expr_in(context, ast_expr, scope);
-        let state = std::mem::replace(&mut self.aggregation, saved);
+        let state = std::mem::replace(&mut self.block.aggregation, saved);
         (resolved, state.expect("the fresh aggregation"))
     }
 

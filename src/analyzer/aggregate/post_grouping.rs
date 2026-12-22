@@ -20,10 +20,11 @@ impl Analyzer<'_> {
 
     pub(crate) fn expr_calls(&self, expr: &r::Expr) -> CallKinds {
         let aggregate = self
+            .block
             .aggregation
             .as_ref()
             .is_some_and(|agg| agg.reads_aggregate(expr))
-            || reads_column(expr, &|id| self.analytic.computes_from_aggregate(id));
+            || reads_column(expr, &|id| self.block.analytic.computes_from_aggregate(id));
         CallKinds {
             aggregate,
             analytic: self.reads_analytic(expr),
@@ -37,7 +38,8 @@ impl Analyzer<'_> {
         at: Span,
     ) -> Result<()> {
         let Some(&(_, calls)) = self
-            .select_column_calls
+            .block
+            .column_calls
             .iter()
             .find(|(id, _)| *id == column.id)
         else {
@@ -56,9 +58,10 @@ impl Analyzer<'_> {
 
     pub(crate) fn reads_analytic(&self, expr: &r::Expr) -> bool {
         reads_column(expr, &|id| {
-            self.analytic.computes(id)
+            self.block.analytic.computes(id)
                 || self
-                    .select_projects
+                    .block
+                    .projects
                     .after_analytic
                     .iter()
                     .any(|cc| cc.column.id == id)
@@ -71,7 +74,7 @@ impl Analyzer<'_> {
         item: &SelectItem<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if let Some(agg) = &self.aggregation
+        if let Some(agg) = &self.block.aggregation
             && let Some(column) = agg.select_item_keys.get(&index)
         {
             return Ok(r::Expr::local_column_ref(column.clone()));
@@ -93,6 +96,7 @@ impl Analyzer<'_> {
             };
         };
         let Some(key) = self
+            .block
             .aggregation
             .as_ref()
             .and_then(|agg| agg.expression_key(&item.resolved))
@@ -120,13 +124,14 @@ impl Analyzer<'_> {
         if self.expr_context.is_post_distinct {
             return Err(post_group_by_error);
         }
-        let Some(pre_scope) = self.aggregation.as_ref().map(|a| a.pre_scope.clone()) else {
+        let Some(pre_scope) = self.block.aggregation.as_ref().map(|a| a.pre_scope.clone()) else {
             return Err(post_group_by_error);
         };
         let Ok(pre) = self.resolve_expr_in("ORDER BY", expr, &pre_scope) else {
             return Err(post_group_by_error);
         };
-        self.aggregation
+        self.block
+            .aggregation
             .as_ref()
             .and_then(|agg| agg.definition_key(&pre))
             .cloned()
@@ -150,7 +155,7 @@ impl Analyzer<'_> {
         for (source, named) in sources.into_iter().zip(columns.iter()) {
             distinct.push_group_key(named.column.clone(), source, None);
         }
-        let saved = self.aggregation.replace(distinct);
+        let saved = self.block.aggregation.replace(distinct);
         let context = ExprContext {
             clause: "ORDER BY clause",
             post_group_by: true,
@@ -160,13 +165,13 @@ impl Analyzer<'_> {
         let result = self.in_context(context, |analyzer| {
             analyzer.resolve_order_by(order_by, scope, columns, ordinals)
         });
-        self.aggregation = saved;
+        self.block.aggregation = saved;
         result
     }
 
     pub(crate) fn precompute_before_aggregation(&mut self, items: &mut [SelectItem<'_>]) {
         for item in items {
-            if self.aggregation.is_none() {
+            if self.block.aggregation.is_none() {
                 return;
             }
             if self.select_item_calls(item).any() || is_internal_alias(&item.name) {
@@ -199,7 +204,7 @@ impl Analyzer<'_> {
         items: &[SelectItem<'_>],
         outputs: &[SelectOutput],
     ) {
-        if self.aggregation.is_none() {
+        if self.block.aggregation.is_none() {
             return;
         }
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
@@ -265,7 +270,7 @@ impl Analyzer<'_> {
         if !self.expr_context.post_group_by {
             return None;
         }
-        self.aggregation.as_ref()
+        self.block.aggregation.as_ref()
     }
 
     /// Whether `range_var` is a table alias whose columns a grouping replaced.

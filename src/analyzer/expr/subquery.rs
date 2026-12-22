@@ -1,10 +1,10 @@
-use crate::analyzer::aggregate::{Aggregation, EnclosingQuery};
+use crate::analyzer::aggregate::Aggregation;
 use crate::analyzer::ddl::AssignedColumn;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
-    AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, SharedNames, functions,
-    project_scan,
+    AnalyticContext, Analyzer, EnclosingQuery, ExprContext, NamedColumn, Scope, SharedNames,
+    functions, project_scan,
 };
 use crate::ast;
 use crate::error::{Error, Result};
@@ -220,38 +220,28 @@ impl Analyzer<'_> {
         query: &ast::Query,
         scope: &Scope,
     ) -> Result<(r::Scan, SharedNames)> {
-        if let Some(resolved) = self.select_projects.subqueries.take(query) {
+        if let Some(resolved) = self.block.projects.subqueries.take(query) {
             return Ok(resolved);
         }
-        let outer_correlation = self.enter_subquery_scope(scope);
-        self.match_recognize.enter_subquery();
-        let mut outer_analytic = std::mem::take(&mut self.analytic);
-        let mut outer_horizontal_input = self.horizontal_aggregate_input.take();
+        let outer_correlation = self.enter_subquery(scope);
         let resolved = self.in_context(ExprContext::default(), |analyzer| {
             analyzer.resolve_query(query, EXPR_SUBQUERY_PRODUCER)
         });
         let resolved = resolved.map(|(scan, scope)| (scan, scope.columns));
-        self.restore_subquery_aggregation();
-        self.match_recognize.leave_subquery();
-        // Swapping back, unlike assigning, adds no temporary copy to this recursive
-        // frame in unoptimized builds.
-        std::mem::swap(&mut self.analytic, &mut outer_analytic);
-        std::mem::swap(
-            &mut self.horizontal_aggregate_input,
-            &mut outer_horizontal_input,
-        );
-        self.correlation = outer_correlation;
+        self.leave_subquery(outer_correlation);
         if let Ok((scan, names)) = &resolved {
-            self.select_projects.subqueries.record(query, scan, names);
+            self.block.projects.subqueries.record(query, scan, names);
         }
         resolved
     }
 
-    fn enter_subquery_scope(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {
+    // Out of line, as is leave_subquery, to keep the query blocks they move off the recursion.
+    #[inline(never)]
+    fn enter_subquery(&mut self, scope: &Scope) -> Option<Rc<CorrelationScope>> {
         let mut scope = scope.clone();
         if self.expr_context.analytic != AnalyticContext::Allowed {
             // BigQuery fails with an internal error.
-            let calls = self.select_column_calls.iter();
+            let calls = self.block.column_calls.iter();
             for (id, _) in calls.filter(|(_, calls)| calls.analytic) {
                 let mut aliases = scope.select_aliases.iter();
                 let Some(alias) = aliases.find(|alias| alias.column.id == *id) else {
@@ -267,21 +257,21 @@ impl Analyzer<'_> {
             }
         }
         let entered_from = Rc::new(CorrelationScope::new(scope));
-        let outer_correlation = self.correlation.replace(Rc::clone(&entered_from));
         self.enclosing_queries.push(EnclosingQuery {
-            scope: entered_from,
-            aggregation: self.aggregation.take(),
+            scope: Rc::clone(&entered_from),
+            block: std::mem::take(&mut self.block),
             post_group_by: self.expr_context.post_group_by,
         });
-        outer_correlation
+        self.match_recognize.enter_subquery();
+        self.correlation.replace(entered_from)
     }
 
-    fn restore_subquery_aggregation(&mut self) {
-        let entered = self
-            .enclosing_queries
-            .pop()
-            .expect("the level this subquery pushed is popped by the same call");
-        self.aggregation = entered.aggregation;
+    #[inline(never)]
+    fn leave_subquery(&mut self, outer_correlation: Option<Rc<CorrelationScope>>) {
+        self.correlation = outer_correlation;
+        self.match_recognize.leave_subquery();
+        let enclosing = self.enclosing_queries.pop();
+        self.block = enclosing.expect("the query enter_subquery pushed").block;
     }
 
     fn correlation_parameters(&self, subquery: &r::Scan) -> Vec<r::KeyColumnRef> {
