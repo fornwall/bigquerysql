@@ -120,7 +120,7 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_graph_set_operation(
         &mut self,
-        property_graph: &dyn PropertyGraph,
+        property_graph: &PropertyGraph,
         set_op: &ast::GqlSetOperation,
         input: WorkingTable,
     ) -> Result<WorkingTable> {

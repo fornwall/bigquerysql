@@ -18,7 +18,7 @@ impl Analyzer<'_> {
                 format!("Procedure is not found: {}", ast.name.to_sql()),
             ));
         };
-        let signature = procedure.signature().clone();
+        let signature = procedure.signature;
         let expected = signature.arguments.len();
         if ast.args.len() != expected {
             return Err(argument_count_error(ast, &expected));
@@ -40,7 +40,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::Call(r::CallStmt {
             hint_list: Vec::new(),
             system_procedure: None,
-            procedure_name_path: procedure.name_path().to_vec(),
+            procedure_name_path: procedure.name_path,
             signature,
             argument_list,
         }))

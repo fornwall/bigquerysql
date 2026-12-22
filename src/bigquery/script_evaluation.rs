@@ -41,7 +41,7 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                 | r::Expr::MakeStruct { .. }
                 | r::Expr::GetStructField { .. }
                 | r::Expr::GetJsonField { .. } => true,
-                r::Expr::Constant { constant, .. } => type_only || constant.value().is_some(),
+                r::Expr::Constant { constant, .. } => type_only || constant.value.is_some(),
                 r::Expr::Parameter { declaration, .. } => {
                     *declaration == r::ParameterDeclaration::Declared
                 }

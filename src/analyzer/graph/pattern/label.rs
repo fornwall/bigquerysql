@@ -12,13 +12,13 @@ pub(super) struct NamedLabels<'a>(BTreeMap<CaseInsensitiveName<'a>, r::GraphLabe
 
 impl<'a> NamedLabels<'a> {
     pub(super) fn for_pattern(
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         pattern: &'a ast::GraphPattern,
     ) -> Result<Self> {
         Self::merge(pattern.paths.iter().map(|path| Self::for_path(graph, path)))
     }
 
-    fn for_path(graph: &dyn PropertyGraph, path: &'a ast::GraphPathPattern) -> Result<Self> {
+    fn for_path(graph: &PropertyGraph, path: &'a ast::GraphPathPattern) -> Result<Self> {
         Self::merge(path.factors.iter().map(|factor| match factor {
             ast::GraphPathBase::Node(node) => {
                 Self::for_element(graph, Some(&node.filler), GraphElementKind::Node)
@@ -31,7 +31,7 @@ impl<'a> NamedLabels<'a> {
     }
 
     fn for_element(
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         filler: Option<&'a ast::GraphElementPatternFiller>,
         kind: GraphElementKind,
     ) -> Result<Self> {
@@ -74,7 +74,7 @@ impl<'a> NamedLabels<'a> {
 
     pub(super) fn resolve(
         &self,
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         filler: Option<&ast::GraphElementPatternFiller>,
         kind: GraphElementKind,
     ) -> Result<r::GraphLabelExpr> {

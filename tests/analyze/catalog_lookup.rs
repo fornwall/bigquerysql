@@ -187,10 +187,7 @@ fn a_missing_table_carries_the_path_the_catalog_was_asked_for() {
 fn a_constant_lookup_that_fails_is_not_a_missing_name() {
     struct Outage;
     impl Catalog for Outage {
-        fn find_constant(
-            &self,
-            _path: &[&str],
-        ) -> Result<(Arc<dyn Constant>, usize), CatalogError> {
+        fn find_constant(&self, _name: &str) -> Result<Arc<Constant>, CatalogError> {
             Err(CatalogError::Failed("Deadline exceeded".into()))
         }
     }

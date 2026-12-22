@@ -2,7 +2,7 @@
 
 use bigquerysql::{
     Analysis, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
-    analyze, analyze_statements, analyze_with, catalog::SimplePropertyGraph, types::StructField,
+    analyze, analyze_statements, analyze_with, catalog::PropertyGraph, types::StructField,
 };
 use libfuzzer_sys::fuzz_target;
 use std::sync::{Arc, OnceLock};
@@ -11,7 +11,7 @@ fn catalog() -> &'static SimpleCatalog {
     static CATALOG: OnceLock<SimpleCatalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
         SimpleCatalog::new()
-            .with_property_graph(SimplePropertyGraph::new(["g"]))
+            .with_property_graph(PropertyGraph::new(["g"]))
             .with_table(SimpleTable::new(
                 "t",
                 vec![

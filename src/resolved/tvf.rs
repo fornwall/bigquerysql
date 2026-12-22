@@ -1,8 +1,8 @@
 use super::tree_types::tree_types;
 use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, ScanSpine, Value};
 use crate::catalog::{
-    Column, Connection, GraphEdgeTable, GraphNodeTable, GraphPropertyValue, Model,
-    TableValuedFunction, TableValuedFunctionSignature,
+    Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, TableValuedFunction,
+    TableValuedFunctionSignature,
 };
 use crate::types::Type;
 use std::sync::Arc;
@@ -24,15 +24,15 @@ tree_types! {
     }
 
     /// One argument of a table-valued function call.
-    ///
-    /// Equality compares models and connections by identity (`Arc::ptr_eq`).
     pub enum TvfArgument {
         /// An optional argument the call left out.
         Omitted,
         Expr(Expr),
         Relation(Box<RelationArgument>),
-        Model(Arc<dyn Model>),
-        Connection(Arc<dyn Connection>),
+        /// The full name of a model.
+        Model(String),
+        /// The full name of a connection.
+        Connection(String),
         Descriptor(Box<DescriptorArgument>),
     }
 
@@ -52,8 +52,6 @@ tree_types! {
     }
 
     /// The table-valued function a [`TvfScan`] calls.
-    ///
-    /// Equality compares a catalog function by identity (`Arc::ptr_eq`).
     pub enum TableValuedFunctionIdentity {
         Builtin(super::BuiltinTableValuedFunction),
         /// `GRAPH_EXPAND`, with the expansion it resolved to.
@@ -65,21 +63,18 @@ tree_types! {
     /// node table, optionally joined over one edge table to a second node table.
     ///
     /// The result columns are `values`, then the `edge_values` and `values` of `joined`.
-    /// Equality compares element tables by identity (`Arc::ptr_eq`).
     pub struct GraphExpandCall {
-        pub node_table: Arc<GraphNodeTable>,
+        pub node_table: Arc<GraphElementTable>,
         pub values: Vec<GraphPropertyValue>,
         pub joined: Option<GraphExpandJoin>,
     }
 
     /// The edge a [`GraphExpandCall`] follows from its node table to a second one.
-    ///
-    /// Equality compares element tables by identity (`Arc::ptr_eq`).
     pub struct GraphExpandJoin {
         pub edge_table: Arc<GraphEdgeTable>,
         pub edge_values: Vec<GraphPropertyValue>,
         /// The node table the edge leads to.
-        pub node_table: Arc<GraphNodeTable>,
+        pub node_table: Arc<GraphElementTable>,
         pub values: Vec<GraphPropertyValue>,
         /// The equalities that join the edge to the node table the expansion starts from.
         pub from_keys: Vec<GraphExpandJoinKey>,

@@ -11,13 +11,9 @@ pub(super) fn stored_body_variable(stmt: &r::Statement) -> Result<()> {
             Some(r::Expr::SystemVariable { name_path, .. }) => {
                 (format!("system variable @@{}", name_path.join(".")), false)
             }
-            Some(r::Expr::Constant { constant, .. }) if constant.is_script_variable() => (
-                format!(
-                    "script variable {}",
-                    constant.name_path().last().map_or("", String::as_str)
-                ),
-                true,
-            ),
+            Some(r::Expr::Constant { constant, .. }) => {
+                (format!("script variable {}", constant.name), true)
+            }
             _ => continue,
         };
         let message = format!(

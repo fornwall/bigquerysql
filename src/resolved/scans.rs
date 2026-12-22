@@ -94,8 +94,6 @@ tree_types! {
     }
 
     /// A read of a catalog table.
-    ///
-    /// Equality compares the table by identity (`Arc::ptr_eq`).
     pub struct TableScan {
         pub hint_list: Vec<ResolvedOption>,
         pub table: Arc<dyn Table>,

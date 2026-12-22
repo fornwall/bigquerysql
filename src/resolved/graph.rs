@@ -2,7 +2,7 @@ use super::tree_types::tree_types;
 use super::{ComputedColumn, Expr, KeyColumnRef, ResolvedColumn, ResolvedOption, Scan};
 use crate::ast::{EdgeOrientation, GraphLabelOp, GraphPathModeKind};
 use crate::catalog::{
-    GraphEdgeTable, GraphElementLabel, GraphNodeTable, GraphPropertyDeclaration, PropertyGraph,
+    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphPropertyDeclaration, PropertyGraph,
 };
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
@@ -11,8 +11,6 @@ use std::sync::Arc;
 
 tree_types! {
     /// A graph element pattern's label expression, such as `IS Person|Company`.
-    ///
-    /// Equality compares labels by identity (`Arc::ptr_eq`).
     pub enum GraphLabelExpr {
         /// A label of the property graph.
         Label {
@@ -33,19 +31,15 @@ tree_types! {
 
     /// A node pattern of a graph path, such as `(p:Person)`, matching rows of the
     /// node tables its label expression selects.
-    ///
-    /// Equality compares the element tables by identity (`Arc::ptr_eq`).
     pub struct GraphNodeScan {
         pub filter_expr: Option<Expr>,
         pub hint_list: Vec<ResolvedOption>,
         pub label_expr: GraphLabelExpr,
-        pub target_element_table_list: Vec<Arc<GraphNodeTable>>,
+        pub target_element_table_list: Vec<Arc<GraphElementTable>>,
         pub column_list: Vec<ResolvedColumn>,
     }
 
     /// An edge pattern of a graph path, such as `-[e:Knows]->`.
-    ///
-    /// Equality compares the element tables by identity (`Arc::ptr_eq`).
     pub struct GraphEdgeScan {
         pub filter_expr: Option<Expr>,
         pub hint_list: Vec<ResolvedOption>,
@@ -105,8 +99,6 @@ tree_types! {
     }
 
     /// A property read of a graph element, such as `p.name`.
-    ///
-    /// Equality compares the property declaration by identity (`Arc::ptr_eq`).
     pub struct GraphGetElementProperty {
         pub expr: Box<Expr>,
         pub property: Arc<GraphPropertyDeclaration>,
@@ -127,10 +119,8 @@ tree_types! {
 
     /// `GRAPH_TABLE(graph ...)`: a graph query over a catalog property graph,
     /// used as a table.
-    ///
-    /// Equality compares the property graph by identity (`Arc::ptr_eq`).
     pub struct GraphTableScan {
-        pub property_graph: Arc<dyn PropertyGraph>,
+        pub property_graph: Arc<PropertyGraph>,
         pub input_scan: Box<Scan>,
         pub shape_expr_list: Vec<ComputedColumn>,
         pub column_list: Vec<ResolvedColumn>,

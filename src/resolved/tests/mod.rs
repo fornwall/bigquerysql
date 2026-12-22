@@ -1,9 +1,9 @@
 use super::visit::{Node, NodeMut, Visitable, VisitableMut};
 use super::*;
 use crate::catalog::{
-    self, Column, GraphEdgeTable, GraphNodeTable, SimpleConstant, SimplePropertyGraph, SimpleTable,
-    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
+    self, Column, Constant, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
+    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+    TableValuedFunctionSignature,
 };
 use crate::types::StructField;
 
@@ -30,40 +30,52 @@ fn struct_of(name: &str, ty: Type) -> Type {
     Type::Struct(Arc::new(vec![StructField::named(name, ty)]))
 }
 
-/// A model or connection.
-#[derive(Debug)]
-struct NamedObject([String; 1]);
-
-impl catalog::Model for NamedObject {
-    fn name_path(&self) -> &[String] {
-        &self.0
-    }
-}
-
-impl catalog::Connection for NamedObject {
-    fn name_path(&self) -> &[String] {
-        &self.0
-    }
-}
-
 /// A graph of `Person` nodes and, if it `is_connected`, `Knows` edges between them, both with
 /// an `id`.
-fn property_graph(graph: &str, is_connected: bool) -> SimplePropertyGraph {
-    let id = Arc::new(catalog::GraphPropertyDeclaration::new("id", Type::Int64));
-    let label = |name| Arc::new(catalog::GraphElementLabel::new(name, vec![Arc::clone(&id)]));
-    let (person, knows) = (label("Person"), label("Knows"));
-    let element = |name: &str, label: &Arc<catalog::GraphElementLabel>| {
-        let table = SimpleTable::new(name, vec![Column::new("id", Type::Int64)]);
-        let id = catalog::GraphPropertyDefinition::from_input_column(Arc::clone(&id), 0);
-        let labels = vec![Arc::clone(label)];
-        catalog::GraphElementTable::new(name, [graph], Arc::new(table), vec![0], labels, vec![id])
+fn property_graph(graph: &str, is_connected: bool) -> PropertyGraph {
+    let id = Arc::new(catalog::GraphPropertyDeclaration {
+        name: "id".to_owned(),
+        ty: Type::Int64,
+        is_measure: false,
+    });
+    let label = |name: &str| {
+        Arc::new(catalog::GraphElementLabel {
+            name: name.to_owned(),
+            property_declarations: vec![Arc::clone(&id)],
+        })
     };
-    let node = Arc::new(GraphNodeTable::new(element("person", &person)));
-    let end = || catalog::GraphNodeTableReference::new(Arc::clone(&node), vec![0], vec![0]);
-    let edge = || Arc::new(GraphEdgeTable::new(element("knows", &knows), end(), end()));
-    let edges = is_connected.then(edge).into_iter().collect();
-    let labels = vec![person, Arc::clone(&knows)];
-    SimplePropertyGraph::with_schema([graph], vec![id], labels, vec![node.clone()], edges)
+    let (person, knows) = (label("Person"), label("Knows"));
+    let element = |name: &str, label| catalog::GraphElementTable {
+        name: name.to_owned(),
+        property_graph_name_path: vec![graph.to_owned()],
+        input_table: Arc::new(SimpleTable::new(name, vec![Column::new("id", Type::Int64)])),
+        key_columns: vec![0],
+        labels: vec![Arc::clone(label)],
+        property_definitions: vec![catalog::GraphPropertyDefinition {
+            declaration: Arc::clone(&id),
+            value: catalog::GraphPropertyValue::InputColumn(0),
+        }],
+    };
+    let node_table = Arc::new(element("person", &person));
+    let end = || catalog::GraphNodeTableReference {
+        node_table: Arc::clone(&node_table),
+        edge_columns: vec![0],
+        node_columns: vec![0],
+    };
+    let edge = || {
+        Arc::new(catalog::GraphEdgeTable {
+            element: element("knows", &knows),
+            source: end(),
+            destination: end(),
+        })
+    };
+    PropertyGraph {
+        edge_tables: is_connected.then(edge).into_iter().collect(),
+        node_tables: vec![Arc::clone(&node_table)],
+        labels: vec![person, Arc::clone(&knows)],
+        property_declarations: vec![Arc::clone(&id)],
+        ..PropertyGraph::new([graph])
+    }
 }
 
 fn catalog() -> crate::SimpleCatalog {
@@ -96,7 +108,11 @@ fn catalog() -> crate::SimpleCatalog {
             "series",
             vec![("ts", Type::Timestamp), ("v", Type::Int64)],
         ))
-        .with_constant(SimpleConstant::new(["c"], Type::Int64, Value::Int64(1)))
+        .with_constant(Constant {
+            name: "c".to_owned(),
+            ty: Type::Int64,
+            value: Some(Value::Int64(1)),
+        })
         .with_table_valued_function(table_function("one_row", vec![], "v"))
         .with_table_valued_function(table_function(
             "emit",
@@ -110,8 +126,8 @@ fn catalog() -> crate::SimpleCatalog {
         ))
         .with_property_graph(property_graph("g", true))
         .with_property_graph(property_graph("people", false))
-        .with_model(NamedObject(["m".to_owned()]))
-        .with_connection(NamedObject(["conn".to_owned()]))
+        .with_model("m")
+        .with_connection("conn")
 }
 
 fn analyzed(sql: &str) -> Statement {

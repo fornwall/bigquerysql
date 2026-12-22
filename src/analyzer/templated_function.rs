@@ -120,14 +120,12 @@ impl Analyzer<'_> {
             })?;
         for node in r::visit::Node::Expr(&body).descendants() {
             match node {
-                r::visit::Node::Expr(r::Expr::Constant { constant, .. })
-                    if constant.is_script_variable() =>
-                {
+                r::visit::Node::Expr(r::Expr::Constant { constant, .. }) => {
                     return Err(Error::bigquery_restriction(
                         None,
                         format!(
                             "Invalid reference to script variable {}; in templated function {name}",
-                            constant.name_path().last().expect("a constant has a name")
+                            constant.name
                         ),
                     ));
                 }

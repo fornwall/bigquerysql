@@ -116,7 +116,7 @@ fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_operator_block(
         &mut self,
-        property_graph: Arc<dyn PropertyGraph>,
+        property_graph: Arc<PropertyGraph>,
         ops: &ast::GqlOperatorList,
     ) -> Result<(r::Scan, SharedNames)> {
         let input = WorkingTable::single_row(ops.span);
@@ -133,7 +133,7 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_graph_operator_list(
         &mut self,
-        property_graph: &dyn PropertyGraph,
+        property_graph: &PropertyGraph,
         ops: &ast::GqlOperatorList,
         mut input: WorkingTable,
     ) -> Result<WorkingTable> {
@@ -169,7 +169,7 @@ impl Analyzer<'_> {
 
     fn resolve_graph_operator(
         &mut self,
-        property_graph: &dyn PropertyGraph,
+        property_graph: &PropertyGraph,
         op: &ast::GqlOperator,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
@@ -269,7 +269,7 @@ impl Analyzer<'_> {
 
     fn resolve_graph_match(
         &mut self,
-        property_graph: &dyn PropertyGraph,
+        property_graph: &PropertyGraph,
         match_op: &ast::GqlMatch,
         input: WorkingTable,
     ) -> Result<WorkingTable> {

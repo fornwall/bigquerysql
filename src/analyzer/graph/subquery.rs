@@ -17,7 +17,7 @@ use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 impl Analyzer<'_> {
     pub(super) fn with_active_property_graph<T>(
         &mut self,
-        graph: Arc<dyn PropertyGraph>,
+        graph: Arc<PropertyGraph>,
         resolve: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
         let mut outer = std::mem::replace(
@@ -35,7 +35,7 @@ impl Analyzer<'_> {
     fn graph_for_subquery(
         &self,
         explicit: Option<&ast::PathExpression>,
-    ) -> Result<Arc<dyn PropertyGraph>> {
+    ) -> Result<Arc<PropertyGraph>> {
         match (explicit, &self.graph.property_graph) {
             (Some(path), _) => self.find_property_graph(path),
             (None, Some(graph)) => Ok(graph.clone()),
@@ -74,7 +74,7 @@ impl Analyzer<'_> {
 
     fn finish_exists_graph_scan(
         &mut self,
-        graph: Arc<dyn PropertyGraph>,
+        graph: Arc<PropertyGraph>,
         input: r::Scan,
     ) -> (r::Scan, Scope) {
         let name: Arc<str> = "literal_true".into();

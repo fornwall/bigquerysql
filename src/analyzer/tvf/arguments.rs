@@ -67,15 +67,13 @@ impl Analyzer<'_> {
             (ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. }, _) => {
                 Ok(None)
             }
-            (ast::Expr::Path(path), _) => {
-                let names = path.name_strs();
-                let variable = match self.catalog.find_constant(&names) {
-                    Ok((variable, consumed)) if consumed == names.len() => variable,
-                    _ => return unexpected_type(),
+            (ast::Expr::Path(path), _) if let [name] = &path.names[..] => {
+                let name = &name.name;
+                let Ok(variable) = self.catalog.find_constant(name) else {
+                    return unexpected_type();
                 };
-                let name = names.join(".");
-                match variable.value() {
-                    _ if *variable.ty() != Type::String => {
+                match &variable.value {
+                    _ if variable.ty != Type::String => {
                         unexpected(format_args!("variable `{name}` should be of type STRING"))
                     }
                     Some(r::Value::Null) => {

@@ -15,7 +15,7 @@ use std::process::{Command, exit};
 
 use bigquerysql::{
     AnalyzeOptions, Column, SimpleCatalog, SimpleTable, Type, analyze, analyze_parsed,
-    catalog::SimplePropertyGraph, parse, resolved,
+    catalog::PropertyGraph, parse, resolved,
 };
 
 #[path = "../tests/support/nestings.rs"]
@@ -73,7 +73,7 @@ fn prepare_resolved(phase: &str, nesting: Nesting) -> Option<Phase> {
         return None;
     }
     let catalog = SimpleCatalog::new()
-        .with_property_graph(SimplePropertyGraph::new(["g"]))
+        .with_property_graph(PropertyGraph::new(["g"]))
         .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
     let resolved = (1..=nesting.depth).rev().find_map(|levels| {
         let sql = nesting.sql(levels);

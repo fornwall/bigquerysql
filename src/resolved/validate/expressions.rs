@@ -15,9 +15,9 @@ impl Validator<'_> {
                 if !value.has_type(ty) => "value does not match type {ty}";
             },
             Expr::Constant { constant, ty } => report! { self,
-                if constant.ty() != ty =>
+                if constant.ty != *ty =>
                     "node type is {ty}, but constant {} has type {}",
-                    constant.full_name(), constant.ty();
+                    constant.name, constant.ty;
             },
             Expr::CatalogColumnRef { name, .. } => report! { self,
                 if name.is_empty() || !self.measure_properties.contains(&ptr::from_ref(expr)) =>

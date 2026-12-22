@@ -52,8 +52,6 @@ tree_types! {
     }
 
     /// A `FOREIGN KEY` constraint, which is `NOT ENFORCED`.
-    ///
-    /// Equality compares the referenced table by identity (`Arc::ptr_eq`).
     pub struct ForeignKey {
         pub constraint_name: String,
         /// The referencing columns, as indexes into the constrained table's columns.
@@ -85,8 +83,6 @@ tree_types! {
     }
 
     /// The source table of `CREATE TABLE ... LIKE`.
-    ///
-    /// Equality compares the table by identity (`Arc::ptr_eq`).
     pub struct LikeTable {
         pub table: Arc<dyn crate::catalog::Table>,
         /// The table's path in the statement, unquoted.
@@ -94,10 +90,9 @@ tree_types! {
     }
 
     /// A catalog connection a statement names with `WITH CONNECTION` or `REMOTE WITH CONNECTION`.
-    ///
-    /// Equality compares the connection by identity (`Arc::ptr_eq`).
     pub struct Connection {
-        pub connection: Arc<dyn crate::catalog::Connection>,
+        /// The full name the catalog gives it.
+        pub connection: String,
     }
 
     /// The `WITH PARTITION COLUMNS` clause of `CREATE EXTERNAL TABLE`.

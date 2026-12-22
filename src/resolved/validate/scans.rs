@@ -1,6 +1,6 @@
 use super::{ColumnName, IdSet, Scope, Validator};
 use crate::bigquery::time_travel::unsupported_snapshot_expression;
-use crate::catalog::{GraphNodeTableReference, GraphPropertyValue};
+use crate::catalog::GraphPropertyValue;
 use crate::resolved::*;
 use crate::types::{GraphElementKind, Type};
 use std::iter;
@@ -123,7 +123,7 @@ impl Validator<'_> {
                 self.check_graph_element_scan(
                     &s.column_list,
                     &s.label_expr,
-                    tables.map(|table| table.element()),
+                    tables.map(|table| &**table),
                     GraphElementKind::Node,
                 );
             }
@@ -182,28 +182,28 @@ impl Validator<'_> {
     }
 
     fn check_graph_expansion(&mut self, call: &GraphExpandCall, result_width: usize) {
-        let mut parts = vec![(call.node_table.element(), &call.values)];
+        let mut parts = vec![(&*call.node_table, &call.values)];
         if let Some(joined) = &call.joined {
-            parts.push((joined.edge_table.element(), &joined.edge_values));
-            parts.push((joined.node_table.element(), &joined.values));
+            parts.push((&joined.edge_table.element, &joined.edge_values));
+            parts.push((&*joined.node_table, &joined.values));
             let edge = &joined.edge_table;
-            let ends = [edge.source(), edge.destination()].map(GraphNodeTableReference::node_table);
+            let ends = [&edge.source.node_table, &edge.destination.node_table];
             let is_between = |from, to| Arc::ptr_eq(ends[0], from) && Arc::ptr_eq(ends[1], to);
             let (from, to) = (&call.node_table, &joined.node_table);
             report! { self,
                 if !is_between(from, to) && !is_between(to, from) =>
                     "GRAPH_EXPAND joins {} to {} over the edge table {}, which joins other tables",
-                    from.name(), to.name(), edge.name();
+                    from.name, to.name, edge.element.name;
             }
         }
         let mut width = 0;
         for (element, values) in parts {
             width += values.len();
-            let columns = element.input_table().columns().len();
+            let columns = element.input_table.columns().len();
             for value in values {
                 report! { self,
                     if matches!(value, GraphPropertyValue::InputColumn(index) if *index >= columns) =>
-                        "GRAPH_EXPAND reads {value:?} of {}, which has {columns}", element.name();
+                        "GRAPH_EXPAND reads {value:?} of {}, which has {columns}", element.name;
                 }
             }
         }

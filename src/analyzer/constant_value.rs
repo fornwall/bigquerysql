@@ -22,7 +22,7 @@ pub(crate) fn folded_constant_with_parameters<'a>(
 fn fold<'a>(expr: &'a r::Expr, options: Option<&'a AnalyzeOptions>) -> Option<Cow<'a, r::Value>> {
     match expr {
         r::Expr::Literal { value, .. } => Some(Cow::Borrowed(value)),
-        r::Expr::Constant { constant, .. } => constant.value().map(Cow::Borrowed),
+        r::Expr::Constant { constant, .. } => constant.value.as_ref().map(Cow::Borrowed),
         r::Expr::Parameter { binding, .. } => {
             options?.query_parameter_value(binding).map(Cow::Borrowed)
         }

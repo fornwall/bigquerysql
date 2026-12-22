@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use bigquerysql::{
     Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ErrorKind, SimpleCatalog, SimpleTable,
     Type, analyze, analyze_expression, analyze_parsed, analyze_statements, analyze_type,
-    catalog::SimplePropertyGraph, parse, parse_expression, parse_type, resolved,
+    catalog::PropertyGraph, parse, parse_expression, parse_type, resolved,
 };
 
 #[path = "support/nestings.rs"]
@@ -171,7 +171,7 @@ fn types_resolve_on_the_required_stack() {
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
-        .with_property_graph(SimplePropertyGraph::new(["g"]))
+        .with_property_graph(PropertyGraph::new(["g"]))
         .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
 }
 

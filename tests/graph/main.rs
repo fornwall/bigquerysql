@@ -1,10 +1,5 @@
-use std::sync::Arc;
-
-use bigquerysql::catalog::{
-    CatalogError, GraphEdgeTable, GraphElementLabel, GraphNodeTable, GraphPropertyDeclaration,
-    PropertyGraph,
-};
-use bigquerysql::{AnalyzeOptions, Catalog, QueryParameters, Type, analyze};
+use bigquerysql::catalog::PropertyGraph;
+use bigquerysql::{AnalyzeOptions, Catalog, QueryParameters, SimpleCatalog, Type, analyze};
 
 #[path = "../support/well_formed.rs"]
 mod well_formed;
@@ -39,38 +34,12 @@ fn case_files_have_their_recorded_outcomes() {
     });
 }
 
-/// The graph of [`catalogs::elements`] without its property declarations.
-#[derive(Debug)]
-struct Undeclared(Arc<dyn PropertyGraph>);
-
-impl PropertyGraph for Undeclared {
-    fn name_path(&self) -> &[String] {
-        self.0.name_path()
-    }
-    fn node_tables(&self) -> &[Arc<GraphNodeTable>] {
-        self.0.node_tables()
-    }
-    fn edge_tables(&self) -> &[Arc<GraphEdgeTable>] {
-        self.0.edge_tables()
-    }
-    fn labels(&self) -> &[Arc<GraphElementLabel>] {
-        self.0.labels()
-    }
-    fn property_declarations(&self) -> &[Arc<GraphPropertyDeclaration>] {
-        &[]
-    }
-}
-
-impl Catalog for Undeclared {
-    fn find_property_graph(&self, _: &[&str]) -> Result<Arc<dyn PropertyGraph>, CatalogError> {
-        Ok(Arc::new(Self(Arc::clone(&self.0))))
-    }
-}
-
 #[test]
 fn a_property_the_graph_does_not_declare_is_a_catalog_failure() {
     let graph = catalogs::elements().find_property_graph(&["g"]);
-    let catalog = Undeclared(graph.expect("the graph exists"));
+    let mut graph = PropertyGraph::clone(&graph.expect("the graph exists"));
+    graph.property_declarations.clear();
+    let catalog = SimpleCatalog::new().with_property_graph(graph);
     for (sql, column) in [
         ("GRAPH g MATCH (n) RETURN n.id AS id", 28),
         ("GRAPH g MATCH (n {id: 1}) RETURN 1 AS one", 19),

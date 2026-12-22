@@ -13,7 +13,7 @@ use super::super::GRAPH_TABLE_PRODUCER;
 impl Analyzer<'_> {
     pub(super) fn bind_named_graph_path(
         &mut self,
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         name: &ast::Identifier,
         element_columns: &[r::ResolvedColumn],
     ) -> NamedColumn {
@@ -22,7 +22,7 @@ impl Analyzer<'_> {
         let edge_type = common_element_type(graph, element_columns, GraphElementKind::Edge)
             .unwrap_or_else(|| {
                 Arc::new(GraphElementType::new(
-                    graph.name_path().iter().cloned(),
+                    graph.name_path.iter().cloned(),
                     GraphElementKind::Edge,
                     Vec::new(),
                 ))
@@ -83,7 +83,7 @@ impl Analyzer<'_> {
 }
 
 fn common_element_type(
-    graph: &dyn PropertyGraph,
+    graph: &PropertyGraph,
     columns: &[r::ResolvedColumn],
     kind: GraphElementKind,
 ) -> Option<Arc<GraphElementType>> {
@@ -117,7 +117,7 @@ fn common_element_type(
     }
     found.then(|| {
         Arc::new(GraphElementType::new_with_element_tables(
-            graph.name_path().iter().cloned(),
+            graph.name_path.iter().cloned(),
             kind,
             element_table_names,
             properties,

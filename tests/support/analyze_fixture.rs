@@ -1,9 +1,9 @@
 use crate::schema::{columns, table};
 use bigquerysql::catalog::{
-    GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
-    GraphPropertyDefinition, SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph,
-    SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument, TableValuedFunctionOutput,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
+    Constant, GraphElementLabel, GraphElementTable, GraphPropertyDeclaration,
+    GraphPropertyDefinition, GraphPropertyValue, PropertyGraph, SimpleTableValuedFunction,
+    TableKind, TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+    TableValuedFunctionSignature,
 };
 use bigquerysql::resolved::Value;
 use bigquerysql::types::StructField;
@@ -19,11 +19,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
     };
     let strings = Type::Array(Type::String.into());
     let mut catalog = SimpleCatalog::new()
-        .with_property_graph(SimplePropertyGraph::new(["g"]))
+        .with_property_graph(PropertyGraph::new(["g"]))
         .with_property_graph(graph_properties())
-        .with_model(SimpleModel::new(["ds", "m"]))
-        .with_connection(SimpleConnection::new(["sq_scratch", "conn"]))
-        .with_connection(SimpleConnection::new(["$connection_default"]))
+        .with_model("ds.m")
+        .with_connection("sq_scratch.conn")
+        .with_connection("$connection_default")
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["pipe_relation"],
             TableValuedFunctionSignature {
@@ -35,25 +35,23 @@ pub(crate) fn catalog() -> SimpleCatalog {
             },
             TableValuedFunctionOutput::Fixed(columns("found BOOL")),
         ));
-    for (name, value) in [
-        (&["TestConstantInt64"][..], 1),
-        (&["ns", "answer"], 42),
-        (&["label"], -1),
-    ] {
-        let name = name.iter().copied();
-        let constant = SimpleConstant::new(name, Type::Int64, Value::Int64(value));
-        catalog = catalog.with_constant(constant);
-    }
     let fields = vec![
         StructField::named("a", Type::Int64),
         StructField::named("b", Type::String),
     ];
     let value = Value::Struct(vec![Value::Int64(7), Value::String("s".to_string())]);
-    catalog = catalog.with_constant(SimpleConstant::new(
-        ["cs"],
-        Type::Struct(fields.into()),
-        value,
-    ));
+    for (name, ty, value) in [
+        ("TestConstantInt64", Type::Int64, Value::Int64(1)),
+        ("answer", Type::Int64, Value::Int64(42)),
+        ("label", Type::Int64, Value::Int64(-1)),
+        ("cs", Type::Struct(fields.into()), value),
+    ] {
+        catalog = catalog.with_constant(Constant {
+            name: name.to_owned(),
+            ty,
+            value: Some(value),
+        });
+    }
     for table in [
         table("t", "x INT64, label STRING"),
         table("PartitionedTable", "d DATE").partitioned(),
@@ -118,7 +116,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
     catalog
 }
 
-fn graph_properties() -> SimplePropertyGraph {
+fn graph_properties() -> PropertyGraph {
     let properties: Vec<_> = [
         ("id", Type::Int64),
         ("name", Type::String),
@@ -127,38 +125,45 @@ fn graph_properties() -> SimplePropertyGraph {
         ("balance", Type::Int64),
     ]
     .into_iter()
-    .map(|(name, ty)| Arc::new(GraphPropertyDeclaration::new(name, ty)))
+    .map(|(name, ty)| {
+        Arc::new(GraphPropertyDeclaration {
+            name: name.to_owned(),
+            ty,
+            is_measure: false,
+        })
+    })
     .collect();
-    let mut labels = Vec::new();
-    let mut nodes = Vec::new();
+    let mut graph = PropertyGraph::new(["graph_properties"]);
     for (name, indices) in [("Person", [0, 1, 2]), ("Account", [0, 3, 4])] {
         let exposed: Vec<_> = indices
             .into_iter()
             .map(|index| Arc::clone(&properties[index]))
             .collect();
-        let label = Arc::new(GraphElementLabel::new(name, exposed.clone()));
-        let input = Arc::new(SimpleTable::new(
-            name,
-            exposed
-                .iter()
-                .map(|property| Column::new(property.name(), property.ty().clone()))
-                .collect(),
-        ));
-        nodes.push(Arc::new(GraphNodeTable::new(GraphElementTable::new(
-            name,
-            ["graph_properties"],
-            input,
-            vec![0],
-            vec![Arc::clone(&label)],
-            exposed
+        let columns = exposed
+            .iter()
+            .map(|property| Column::new(property.name.as_str(), property.ty.clone()))
+            .collect();
+        let label = Arc::new(GraphElementLabel {
+            name: name.to_owned(),
+            property_declarations: exposed.clone(),
+        });
+        graph.node_tables.push(Arc::new(GraphElementTable {
+            name: name.to_owned(),
+            property_graph_name_path: graph.name_path.clone(),
+            input_table: Arc::new(SimpleTable::new(name, columns)),
+            key_columns: vec![0],
+            labels: vec![Arc::clone(&label)],
+            property_definitions: exposed
                 .into_iter()
                 .enumerate()
-                .map(|(index, property)| {
-                    GraphPropertyDefinition::from_input_column(property, index)
+                .map(|(index, declaration)| GraphPropertyDefinition {
+                    declaration,
+                    value: GraphPropertyValue::InputColumn(index),
                 })
                 .collect(),
-        ))));
-        labels.push(label);
+        }));
+        graph.labels.push(label);
     }
-    SimplePropertyGraph::with_schema(["graph_properties"], properties, labels, nodes, Vec::new())
+    graph.property_declarations = properties;
+    graph
 }

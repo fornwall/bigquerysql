@@ -41,7 +41,7 @@ fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
             ty,
         } => FieldPathStep::Field(expr, Field::Json(field_name), ty),
         r::Expr::GraphGetElementProperty(property) => {
-            let field = Field::GraphProperty(property.property.name());
+            let field = Field::GraphProperty(&property.property.name);
             FieldPathStep::Field(&property.expr, field, &property.ty)
         }
         r::Expr::CatalogColumnRef { .. }

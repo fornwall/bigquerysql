@@ -1,8 +1,8 @@
 use crate::schema::{columns, table};
 use bigquerysql::catalog::{
-    SimpleConnection, SimpleModel, SimpleTableValuedFunction, TableValuedFunction,
-    TableValuedFunctionArgument as Argument, TableValuedFunctionOutput as Output,
-    TableValuedFunctionResult as TableResult, TableValuedFunctionSignature as Signature,
+    SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument as Argument,
+    TableValuedFunctionOutput as Output, TableValuedFunctionResult as TableResult,
+    TableValuedFunctionSignature as Signature,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::types::StructField;
@@ -23,11 +23,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
 
     let mut catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new("KeyValue", schema(&key_value)))
-        .with_model(SimpleModel::new(["nested_catalog", "OneDoubleModel"]))
-        .with_connection(SimpleConnection::new([
-            "nested_catalog",
-            "NestedConnection",
-        ]))
+        .with_model("nested_catalog.OneDoubleModel")
+        .with_connection("nested_catalog.NestedConnection")
         .with_table(
             SimpleTable::new(
                 "documents",

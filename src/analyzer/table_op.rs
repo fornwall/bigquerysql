@@ -444,7 +444,7 @@ fn append_pivot_value_name(expr: &r::Expr, at: Span, out: &mut String) -> Result
             Ok(())
         }
         r::Expr::Constant { constant, ty } => {
-            let Some(value) = constant.value() else {
+            let Some(value) = &constant.value else {
                 return implicit_alias_error(at);
             };
             append_value_name(value, ty, at, out)

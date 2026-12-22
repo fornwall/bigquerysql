@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use crate::ast;
 use crate::catalog::{
-    Column, GraphEdgeTable, GraphNodeTable, GraphPropertyDefinition, GraphPropertyKind,
-    GraphPropertyValue, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
+    Column, GraphEdgeTable, GraphPropertyDefinition, GraphPropertyValue,
+    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionResult,
+    TableValuedFunctionSignature,
 };
 use crate::error::plural;
 use crate::error::{Error, Result, Span};
@@ -368,10 +368,7 @@ impl Analyzer<'_> {
         Ok(plain(argument, span))
     }
 
-    pub(super) fn find_model(
-        &self,
-        path: &ast::PathExpression,
-    ) -> Result<Arc<dyn crate::catalog::Model>> {
+    pub(super) fn find_model(&self, path: &ast::PathExpression) -> Result<String> {
         let names = path.name_strs();
         super::catalog_hit(self.catalog.find_model(&names), Some(path.span))?.ok_or_else(|| {
             Error::model_not_found(

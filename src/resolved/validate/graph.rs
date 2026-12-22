@@ -133,7 +133,7 @@ impl Validator<'_> {
         self.check_graph_element_scan(
             &s.column_list,
             &s.label_expr,
-            tables.map(|table| table.element()),
+            tables.map(|table| &table.element),
             GraphElementKind::Edge,
         );
     }
@@ -155,10 +155,7 @@ impl Validator<'_> {
             report! { self, "output has type {}, not GRAPH_ELEMENT", column.ty }
             return;
         };
-        let mut names: Vec<_> = tables
-            .clone()
-            .map(catalog::GraphElementTable::name)
-            .collect();
+        let mut names: Vec<_> = tables.clone().map(|table| table.name.as_str()).collect();
         stable_sort::sort_by_key(&mut names, |name| CaseInsensitiveName(name));
         report! { self,
             if element.element_kind() != kind =>
@@ -167,7 +164,7 @@ impl Validator<'_> {
                 "element type tables do not match target_element_table_list";
         }
         for table in tables {
-            let graph = table.property_graph_name_path();
+            let graph = &table.property_graph_name_path;
             report! { self,
                 if !same_names(element.graph_reference(), graph) =>
                     "target table {} belongs to a different property graph", table.full_name();
@@ -198,7 +195,7 @@ impl Validator<'_> {
     pub(super) fn check_graph_table_scan(&mut self, s: &GraphTableScan, input: &IdSet) {
         let is_graph_query = matches!(*s.input_scan, Scan::GraphLinear(_) | Scan::GraphPattern(_));
         report! { self,
-            if s.property_graph.name_path().is_empty() => "property_graph has an empty name path";
+            if s.property_graph.name_path.is_empty() => "property_graph has an empty name path";
             if !is_graph_query => "input_scan is neither a GraphLinearScan nor a GraphPatternScan";
         }
         let exposed = input.with(s.shape_expr_list.iter().map(|computed| &computed.column));
@@ -248,7 +245,7 @@ impl Validator<'_> {
             report! { self, "input type is {}, not GRAPH_ELEMENT", access.expr.ty() }
             return;
         };
-        let (name, ty) = (access.property.name(), access.property.ty());
+        let (name, ty) = (&access.property.name, &access.property.ty);
         let declared = element.find_property_type(name);
         report! { self,
             if *ty != access.ty =>

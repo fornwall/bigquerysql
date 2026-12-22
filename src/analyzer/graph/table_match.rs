@@ -16,7 +16,7 @@ use super::operator::check_unambiguous;
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_table_match(
         &mut self,
-        property_graph: Arc<dyn PropertyGraph>,
+        property_graph: Arc<PropertyGraph>,
         match_op: &ast::GqlMatch,
         shape: Option<&ast::Select>,
     ) -> Result<(r::Scan, SharedNames)> {

@@ -48,7 +48,7 @@ struct PathInfo {
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_pattern(
         &mut self,
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         pattern: &ast::GraphPattern,
         working_names: &[NamedColumn],
     ) -> Result<(Box<r::GraphPatternScan>, SharedNames)> {
@@ -99,7 +99,7 @@ impl Analyzer<'_> {
 
     fn resolve_top_level_graph_path(
         &mut self,
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         path: &ast::GraphPathPattern,
         labels: &label::NamedLabels<'_>,
         working_names: &[NamedColumn],
@@ -115,7 +115,7 @@ impl Analyzer<'_> {
 
     fn resolve_graph_path(
         &mut self,
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         path: &ast::GraphPathPattern,
         labels: &label::NamedLabels<'_>,
         working_names: &[NamedColumn],
@@ -165,7 +165,7 @@ impl Analyzer<'_> {
 
     fn finish_graph_path(
         &mut self,
-        graph: &dyn PropertyGraph,
+        graph: &PropertyGraph,
         path: &ast::GraphPathPattern,
         working_names: &[NamedColumn],
         input: PathInput,

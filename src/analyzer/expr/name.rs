@@ -155,7 +155,7 @@ impl Analyzer<'_> {
                 match self.resolve_function_argument_ref(first, path.names[0].span) {
                     Some(argument) => (argument, 1),
                     None => match self.resolve_constant(path)? {
-                        Some(resolved) => resolved,
+                        Some(constant) => (constant, 1),
                         None => {
                             let mut message =
                                 format!("Unrecognized name: {}", to_identifier_literal(first));
@@ -232,7 +232,7 @@ impl Analyzer<'_> {
             }
         }
         let expr = match self.resolve_constant(path)? {
-            Some((resolved, _)) => resolved,
+            Some(constant) => constant,
             None => match property {
                 Some(property) => r::Expr::CatalogColumnRef {
                     name: first.name.as_str().into(),
@@ -284,25 +284,14 @@ impl Analyzer<'_> {
         })
     }
 
-    fn resolve_constant(&self, path: &ast::PathExpression) -> Result<Option<(r::Expr, usize)>> {
-        let names = path.name_strs();
-        let Some((constant, consumed)) =
-            crate::analyzer::catalog_hit(self.catalog.find_constant(&names), Some(path.span))?
-        else {
-            return Ok(None);
-        };
-        if consumed == 0 || consumed > names.len() {
-            return Err(Error::catalog_failure(
-                Some(path.span),
-                format!(
-                    "catalog resolved constant {} consuming {consumed} of {} name(s)",
-                    constant.full_name(),
-                    names.len(),
-                ),
-            ));
-        }
-        let ty = constant.ty().clone();
-        Ok(Some((r::Expr::Constant { constant, ty }, consumed)))
+    /// The constant that the first name of `path` finds.
+    fn resolve_constant(&self, path: &ast::PathExpression) -> Result<Option<r::Expr>> {
+        let found = self.catalog.find_constant(&path.names[0].name);
+        let constant = crate::analyzer::catalog_hit(found, Some(path.span))?;
+        Ok(constant.map(|constant| r::Expr::Constant {
+            ty: constant.ty.clone(),
+            constant,
+        }))
     }
 }
 

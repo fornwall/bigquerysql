@@ -42,7 +42,7 @@ impl Analyzer<'_> {
         };
         let flatten_results = literal_argument(tvf, flatten_results, "flatten_results", "BOOL")?
             != &r::Value::Bool(false);
-        let (result_schema, expansion) = expand_graph(tvf, &*graph, start_node, flatten_results)?;
+        let (result_schema, expansion) = expand_graph(tvf, &graph, start_node, flatten_results)?;
         bound.signature.result =
             TableValuedFunctionResult::RelationWithSchema(result_schema.clone());
         Ok(ResolvedTvfCall {
@@ -52,7 +52,7 @@ impl Analyzer<'_> {
         })
     }
 
-    fn graph_named_by(&self, name: &str, span: Span) -> Result<Arc<dyn PropertyGraph>> {
+    fn graph_named_by(&self, name: &str, span: Span) -> Result<Arc<PropertyGraph>> {
         let path: Vec<&str> = name.split('.').filter(|part| !part.is_empty()).collect();
         if path.is_empty() {
             return Err(Error::invalid_clause(
@@ -97,20 +97,20 @@ fn literal_argument<'a>(
 
 fn expand_graph(
     tvf: &ast::Tvf,
-    graph: &dyn PropertyGraph,
+    graph: &PropertyGraph,
     start_node: Option<&str>,
     flatten_results: bool,
 ) -> Result<(Vec<Column>, r::GraphExpandCall)> {
-    let node_tables = graph.node_tables();
+    let node_tables = &graph.node_tables;
     let valid_edges: Vec<DirectedEdge<'_>> = graph
-        .edge_tables()
+        .edge_tables
         .iter()
         .filter_map(DirectedEdge::of)
         .collect();
     if node_tables.len() > 1 && valid_edges.is_empty() {
         return Err(graph_expand_invalid_graph(
             tvf,
-            &needs_valid_edge(!graph.edge_tables().is_empty()),
+            &needs_valid_edge(!graph.edge_tables.is_empty()),
         ));
     }
     let root = expansion_root(tvf, node_tables, &valid_edges, start_node)?;
@@ -121,8 +121,7 @@ fn expand_graph(
             &format!(
                 "The subgraph reachable from start node '{}' contains a cycle involving node \
                  '{}'. This structure is not supported.",
-                root.name(),
-                repeated.name(),
+                root.name, repeated.name,
             ),
         ));
     }
@@ -136,7 +135,7 @@ fn expand_graph(
     let has_result_column = walk
         .reached
         .iter()
-        .any(|node| !node.element().property_definitions().is_empty())
+        .any(|node| !node.property_definitions.is_empty())
         || walk
             .followed
             .iter()
@@ -164,9 +163,9 @@ fn expand_graph(
     // SHORTCUT: a measure property expands to a MEASURE-typed column. Replace this rejection with
     // a resolved column bound to the measure's definition and its source keys.
     if graph
-        .property_declarations()
+        .property_declarations
         .iter()
-        .any(|property| property.kind() == GraphPropertyKind::Measure)
+        .any(|property| property.is_measure)
     {
         return Err(graph_expand_static_schema_gap(
             "the catalog graph declares a measure property whose definition and source keys \
@@ -187,22 +186,22 @@ fn expand_graph(
         flatten_results,
         schema: Vec::new(),
     };
-    let values = columns.add_element(root.element())?;
+    let values = columns.add_element(root)?;
     let joined = match joining_edge {
         None => None,
         Some(followed) => {
             let edge = followed.edge;
             let edge_values = if edge_has_result_columns(edge) {
-                columns.add_element(edge.element())?
+                columns.add_element(&edge.element)?
             } else {
                 Vec::new()
             };
-            let node_table = followed.to.node_table();
+            let node_table = &followed.to.node_table;
             Some(r::GraphExpandJoin {
                 edge_table: Arc::clone(edge),
                 edge_values,
                 node_table: Arc::clone(node_table),
-                values: columns.add_element(node_table.element())?,
+                values: columns.add_element(node_table)?,
                 from_keys: join_keys(edge, followed.from)?,
                 to_keys: join_keys(edge, followed.to)?,
             })
@@ -218,16 +217,16 @@ fn expand_graph(
 
 fn expansion_root<'g>(
     tvf: &ast::Tvf,
-    node_tables: &'g [Arc<GraphNodeTable>],
+    node_tables: &'g [Arc<GraphElementTable>],
     valid_edges: &[DirectedEdge<'_>],
     start_node: Option<&str>,
-) -> Result<&'g Arc<GraphNodeTable>> {
-    let roots: Vec<&Arc<GraphNodeTable>> = node_tables
+) -> Result<&'g Arc<GraphElementTable>> {
+    let roots: Vec<&Arc<GraphElementTable>> = node_tables
         .iter()
         .filter(|node| {
             !valid_edges
                 .iter()
-                .any(|edge| Arc::ptr_eq(edge.to.node_table(), node))
+                .any(|edge| Arc::ptr_eq(&edge.to.node_table, node))
         })
         .collect();
     if roots.is_empty() && !node_tables.is_empty() {
@@ -240,7 +239,7 @@ fn expansion_root<'g>(
     if let Some(start_node) = start_node {
         return node_tables
             .iter()
-            .find(|node| folded(node.name()) == folded(start_node))
+            .find(|node| folded(&node.name) == folded(start_node))
             .ok_or_else(|| {
                 graph_expand_invalid_graph(
                     tvf,
@@ -257,7 +256,7 @@ fn expansion_root<'g>(
         )),
         [only] => Ok(only),
         _ => {
-            let mut names: Vec<&str> = roots.iter().map(|root| root.name()).collect();
+            let mut names: Vec<&str> = roots.iter().map(|root| root.name.as_str()).collect();
             names.sort_unstable();
             let count = names.len();
             let mut found = names[..count.min(ROOT_NAMES_LISTED)].join(", ");
@@ -285,15 +284,15 @@ struct DirectedEdge<'g> {
 
 impl<'g> DirectedEdge<'g> {
     fn of(edge: &'g Arc<GraphEdgeTable>) -> Option<Self> {
-        let (source, destination) = (edge.source(), edge.destination());
+        let (source, destination) = (&edge.source, &edge.destination);
         if !references_node_key(source) || !references_node_key(destination) {
             return None;
         }
-        let key = edge.element().key_columns();
-        let (from, to) = if same_columns(key, source.edge_columns()) {
+        let key = &edge.element.key_columns;
+        let (from, to) = if same_columns(key, &source.edge_columns) {
             (source, destination)
-        } else if same_columns(key, destination.edge_columns())
-            && !Arc::ptr_eq(source.node_table(), destination.node_table())
+        } else if same_columns(key, &destination.edge_columns)
+            && !Arc::ptr_eq(&source.node_table, &destination.node_table)
         {
             (destination, source)
         } else {
@@ -305,17 +304,17 @@ impl<'g> DirectedEdge<'g> {
 
 #[derive(Default)]
 struct Walk<'g> {
-    path: Vec<&'g Arc<GraphNodeTable>>,
-    reached: Vec<&'g Arc<GraphNodeTable>>,
+    path: Vec<&'g Arc<GraphElementTable>>,
+    reached: Vec<&'g Arc<GraphElementTable>>,
     followed: Vec<DirectedEdge<'g>>,
 }
 
 impl<'g> Walk<'g> {
     fn follow(
         &mut self,
-        node: &'g Arc<GraphNodeTable>,
+        node: &'g Arc<GraphElementTable>,
         valid_edges: &[DirectedEdge<'g>],
-    ) -> Option<&'g Arc<GraphNodeTable>> {
+    ) -> Option<&'g Arc<GraphElementTable>> {
         if self.path.iter().any(|seen| Arc::ptr_eq(seen, node)) {
             return Some(node);
         }
@@ -325,9 +324,9 @@ impl<'g> Walk<'g> {
         self.reached.push(node);
         self.path.push(node);
         for edge in valid_edges {
-            if Arc::ptr_eq(edge.from.node_table(), node) {
+            if Arc::ptr_eq(&edge.from.node_table, node) {
                 self.followed.push(*edge);
-                if let Some(repeated) = self.follow(edge.to.node_table(), valid_edges) {
+                if let Some(repeated) = self.follow(&edge.to.node_table, valid_edges) {
                     return Some(repeated);
                 }
             }
@@ -347,33 +346,28 @@ struct ResultColumns<'c> {
 impl ResultColumns<'_> {
     fn add_element(&mut self, element: &GraphElementTable) -> Result<Vec<GraphPropertyValue>> {
         let mut definitions: Vec<&GraphPropertyDefinition> =
-            element.property_definitions().iter().collect();
+            element.property_definitions.iter().collect();
         stable_sort::sort_by(&mut definitions, |left, right| {
-            left.declaration()
-                .name()
-                .as_bytes()
-                .cmp(right.declaration().name().as_bytes())
+            left.declaration.name.cmp(&right.declaration.name)
         });
         let mut values = Vec::with_capacity(definitions.len());
         for definition in &definitions {
-            values.push(definition.value().clone());
+            values.push(definition.value.clone());
             self.add_column(
                 element,
-                definition.declaration().name(),
-                definition.declaration().ty(),
+                &definition.declaration.name,
+                &definition.declaration.ty,
             )?;
         }
-        let columns = element.input_table().columns();
-        for key in element.key_columns() {
+        let columns = element.input_table.columns();
+        for key in &element.key_columns {
             let column = columns
                 .get(*key)
                 .ok_or_else(|| graph_expand_static_schema_gap("a key names no input column"))?;
-            if !definitions.iter().any(|definition| {
-                definition
-                    .declaration()
-                    .name()
-                    .eq_ignore_case(column.name())
-            }) {
+            if !definitions
+                .iter()
+                .any(|definition| definition.declaration.name.eq_ignore_case(column.name()))
+            {
                 values.push(GraphPropertyValue::InputColumn(*key));
                 self.add_column(element, column.name(), column.ty())?;
             }
@@ -383,7 +377,7 @@ impl ResultColumns<'_> {
 
     fn add_column(&mut self, element: &GraphElementTable, name: &str, ty: &Type) -> Result<()> {
         let name = if self.flatten_results {
-            format!("{}_{name}", element.name())
+            format!("{}_{name}", element.name)
         } else {
             name.to_owned()
         };
@@ -412,10 +406,7 @@ fn folded(name: &str) -> String {
 }
 
 fn references_node_key(reference: &GraphNodeTableReference) -> bool {
-    same_columns(
-        reference.node_columns(),
-        reference.node_table().element().key_columns(),
-    )
+    same_columns(&reference.node_columns, &reference.node_table.key_columns)
 }
 
 fn same_columns(left: &[usize], right: &[usize]) -> bool {
@@ -424,22 +415,20 @@ fn same_columns(left: &[usize], right: &[usize]) -> bool {
 }
 
 fn edge_has_result_columns(edge: &GraphEdgeTable) -> bool {
-    let columns = edge.element().input_table().columns();
+    let columns = edge.element.input_table.columns();
     let is_an_endpoint_column = |definition: &GraphPropertyDefinition| {
-        let GraphPropertyValue::InputColumn(input_column) = definition.value() else {
+        let GraphPropertyValue::InputColumn(input_column) = &definition.value else {
             return false;
         };
-        (edge.source().edge_columns().contains(input_column)
-            || edge.destination().edge_columns().contains(input_column))
-            && columns.get(*input_column).is_some_and(|column| {
-                column
-                    .name()
-                    .eq_ignore_case(definition.declaration().name())
-            })
+        (edge.source.edge_columns.contains(input_column)
+            || edge.destination.edge_columns.contains(input_column))
+            && columns
+                .get(*input_column)
+                .is_some_and(|column| column.name().eq_ignore_case(&definition.declaration.name))
     };
     !edge
-        .element()
-        .property_definitions()
+        .element
+        .property_definitions
         .iter()
         .all(is_an_endpoint_column)
 }
@@ -448,14 +437,14 @@ fn join_keys(
     edge: &GraphEdgeTable,
     reference: &GraphNodeTableReference,
 ) -> Result<Vec<r::GraphExpandJoinKey>> {
-    let node = reference.node_table().element();
+    let node = &reference.node_table;
     reference
-        .node_columns()
+        .node_columns
         .iter()
-        .zip(reference.edge_columns())
+        .zip(&reference.edge_columns)
         .map(|(node_column, edge_column)| {
             let node_side = read_by_name(node, *node_column)?;
-            let edge_side = read_by_name(edge.element(), *edge_column)?;
+            let edge_side = read_by_name(&edge.element, *edge_column)?;
             // SHORTCUT: a property that renames a join column to another type answers an
             // internal error in BigQuery, which settles nothing. Replace this rejection once the
             // service answers such a join.
@@ -481,15 +470,19 @@ struct JoinSide {
 
 fn read_by_name(element: &GraphElementTable, column: usize) -> Result<JoinSide> {
     let input = element
-        .input_table()
+        .input_table
         .columns()
         .get(column)
         .ok_or_else(|| graph_expand_static_schema_gap("a join names no input column"))?;
-    Ok(match element.find_property_definition(input.name()) {
+    let defined = element
+        .property_definitions
+        .iter()
+        .find(|definition| definition.declaration.name.eq_ignore_case(input.name()));
+    Ok(match defined {
         Some(definition) => JoinSide {
-            value: definition.value().clone(),
-            ty: definition.declaration().ty().clone(),
-            renamed: *definition.value() != GraphPropertyValue::InputColumn(column),
+            value: definition.value.clone(),
+            ty: definition.declaration.ty.clone(),
+            renamed: definition.value != GraphPropertyValue::InputColumn(column),
         },
         None => JoinSide {
             value: GraphPropertyValue::InputColumn(column),

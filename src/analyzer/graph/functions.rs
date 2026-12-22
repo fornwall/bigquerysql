@@ -81,7 +81,7 @@ impl Analyzer<'_> {
             .collect();
         let graph = self.property_graph_named(&reference, None)?;
         let name = property_name.name.as_str();
-        if graph.find_property_declaration(name).is_none() {
+        if graph.property_declaration(name).is_none() {
             return Err(Error::invalid_clause_argument(
                 Some(property.span()),
                 format!(

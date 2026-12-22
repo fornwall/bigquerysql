@@ -2,7 +2,6 @@ use super::Analyzer;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
-use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum DefaultConnection {
@@ -38,7 +37,7 @@ impl Analyzer<'_> {
         &self,
         name: &ast::Expr,
         default: DefaultConnection,
-    ) -> Result<Arc<dyn crate::catalog::Connection>> {
+    ) -> Result<String> {
         let (path, span) = match name {
             ast::Expr::Path(path) => (path.name_strs(), path.span),
             _ => {

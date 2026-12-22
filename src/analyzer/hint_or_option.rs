@@ -183,7 +183,7 @@ impl Analyzer<'_> {
         match value {
             ast::Expr::Path(path) if path.names.len() == 1 && identifiers_are_strings => {
                 let name = &path.names[0].name;
-                if self.catalog.find_constant(&[name]).is_ok() {
+                if self.catalog.find_constant(name).is_ok() {
                     return Err(Error::invalid_clause_argument(
                         Some(value.span()),
                         format!(

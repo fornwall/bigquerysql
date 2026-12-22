@@ -659,7 +659,7 @@ trees! {
     CreateModelAliasedQuery("CreateModelAliasedQuery") |query| { alias, query, output_column_list }
     WithPartitionColumns("WithPartitionColumns") |with| { column_definition_list }
     Connection("ConnectionList") |connection| {
-        connection = connection_node(&*connection.connection)
+        connection = connection_node(&connection.connection)
     }
     ColumnDefinition("ColumnDefinition") |definition| {
         name, type = &definition.ty, annotations, column, default_value,
@@ -830,8 +830,13 @@ fn identity_node(identity: &r::IdentityColumn) -> Node {
     )
 }
 
-fn connection_node(connection: &dyn c::Connection) -> Node {
-    node!("Connection"; connection = text(connection.name()))
+/// The last name of the path `full_name`.
+fn object_name(full_name: &str) -> Text {
+    text(full_name.rsplit('.').next().unwrap_or_default())
+}
+
+fn connection_node(full_name: &str) -> Node {
+    node!("Connection"; connection = object_name(full_name))
 }
 
 impl Tree for r::ResolvedOption {
@@ -1057,14 +1062,14 @@ impl Tree for r::Scan {
                 filter_expr,
                 label_expr = graph_label_node(&s.label_expr, &s.column_list[0].ty),
                 target_element_table_list =
-                    names_of(s.target_element_table_list.iter().map(|table| table.element())),
+                    names_of(s.target_element_table_list.iter().map(|table| &**table)),
             ),
             r::Scan::GraphEdge(s) => fields!(
                 node("GraphEdgeScan"), s;
                 filter_expr,
                 label_expr = graph_label_node(&s.label_expr, &s.column_list[0].ty),
                 target_element_table_list =
-                    names_of(s.target_element_table_list.iter().map(|table| table.element())),
+                    names_of(s.target_element_table_list.iter().map(|table| &table.element)),
                 orientation,
                 lhs_hint_list,
                 rhs_hint_list,
@@ -1312,8 +1317,11 @@ impl Tree for r::Expr {
                 fields!(node; is_untyped? = &declaration.is_untyped())
             }
             r::Expr::Constant { constant, ty } => {
-                let value = constant.value().map(|value| Text(value_string(value, ty)));
-                let node = Node::new("Constant").field("", text(constant.full_name()));
+                let value = constant
+                    .value
+                    .as_ref()
+                    .map(|value| Text(value_string(value, ty)));
+                let node = Node::new("Constant").field("", text(&constant.name));
                 fields!(node; type = ty, value = value)
             }
             r::Expr::SystemVariable { name_path, ty } => {
@@ -1357,7 +1365,7 @@ impl Tree for r::Expr {
             } => node!("GetJsonField"; type = ty, expr, field_name),
             r::Expr::GraphGetElementProperty(get) => {
                 let property = &get.property;
-                let property = format!("{}({})", property.name(), property.ty().debug_string());
+                let property = format!("{}({})", property.name, property.ty.debug_string());
                 node!("GraphGetElementProperty", get; type = &get.ty, expr, property = Text(property))
             }
             r::Expr::WithExpr(with) => {
@@ -1427,7 +1435,7 @@ fn graph_label_node(expr: &r::GraphLabelExpr, element_type: &Type) -> Node {
                 panic!("a graph label belongs to a graph element type");
             };
             let graph = element.graph_reference().join(".");
-            fields!(node("GraphLabel"); label = Text(format!("{graph}.{}", label.name())))
+            fields!(node("GraphLabel"); label = Text(format!("{graph}.{}", label.name)))
         }
         r::GraphLabelExpr::Nary {
             op, operand_list, ..
@@ -1450,10 +1458,10 @@ impl Tree for r::TvfArgument {
                 fields!(node, relation; scan, argument_column_list)
             }
             r::TvfArgument::Model(model) => {
-                fields!(node; model = node!("Model"; model = text(model.name())))
+                fields!(node; model = node!("Model"; model = object_name(model)))
             }
             r::TvfArgument::Connection(connection) => {
-                let connection = connection_node(&**connection);
+                let connection = connection_node(connection);
                 fields!(node; connection_list = node!("ConnectionList"; connection = connection))
             }
             r::TvfArgument::Descriptor(descriptor) => {

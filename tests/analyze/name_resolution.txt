@@ -333,7 +333,7 @@ SELECT answer AS n
   tree: QueryStmt
     output_columns: name=n column=$query.n#1 INT64
     query: ProjectScan column_list=[$query.n#1]
-      exprs: column=$query.n#1 INT64 expr=Constant(ns.answer, INT64)
+      exprs: column=$query.n#1 INT64 expr=Constant(answer, INT64)
       input: SingleRowScan
 
 # A path suffix past a constant becomes field access

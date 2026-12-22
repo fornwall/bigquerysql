@@ -30,32 +30,6 @@ fn name_path(path: impl IntoIterator<Item = impl Into<String>>, object: &str) ->
     path
 }
 
-macro_rules! catalog_object_naming {
-    ($noun:literal) => {
-        /// The last segment of the name path.
-        fn name(&self) -> &str {
-            self.name_path()
-                .last()
-                .expect(concat!("a ", $noun, "'s name path is never empty"))
-        }
-
-        /// The name path joined with dots.
-        fn full_name(&self) -> String {
-            self.name_path().join(".")
-        }
-    };
-}
-
-macro_rules! catalog_object_identity {
-    ($object:ty) => {
-        impl PartialEq for $object {
-            fn eq(&self, other: &Self) -> bool {
-                std::ptr::addr_eq(self, other)
-            }
-        }
-    };
-}
-
 macro_rules! downcast_catalog_objects {
     ($($object:ident),*) => {$(
         impl dyn $object {
@@ -65,80 +39,24 @@ macro_rules! downcast_catalog_objects {
                 (self as &dyn Any).downcast_ref()
             }
         }
+
+        /// Handles are equal when they are the same object.
+        impl PartialEq for dyn $object {
+            fn eq(&self, other: &Self) -> bool {
+                std::ptr::addr_eq(self, other)
+            }
+        }
     )*};
 }
 
-downcast_catalog_objects!(
-    Table,
-    Constant,
-    Procedure,
-    Model,
-    Connection,
-    PropertyGraph,
-    TableValuedFunction,
-    UserDefinedFunction
-);
-
-macro_rules! named_catalog_object {
-    ($(#[$doc:meta])* $object:ident, $simple:ident, $noun:literal) => {
-        $(#[$doc])*
-        pub trait $object: Any + fmt::Debug + Send + Sync {
-            #[doc = concat!("The ", $noun, "'s full identifier path; never empty.")]
-            fn name_path(&self) -> &[String];
-
-            catalog_object_naming!($noun);
-        }
-
-        catalog_object_identity!(dyn $object);
-
-        #[doc = concat!("A ", $noun, " known only by its name path.")]
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub struct $simple {
-            name_path: Vec<String>,
-        }
-
-        impl $simple {
-            #[doc = concat!("Creates a ", $noun, " with the given name path.")]
-            ///
-            /// # Panics
-            ///
-            /// Panics if the path is empty.
-            pub fn new(name_path: impl IntoIterator<Item = impl Into<String>>) -> Self {
-                Self {
-                    name_path: crate::catalog::name_path(name_path, concat!("a ", $noun, "'s")),
-                }
-            }
-        }
-
-        impl $object for $simple {
-            fn name_path(&self) -> &[String] {
-                &self.name_path
-            }
-        }
-    };
-}
-
-named_catalog_object!(
-    /// A BigQuery ML model, referenced by a `MODEL` argument or an `EXPORT MODEL` statement.
-    Model,
-    SimpleModel,
-    "model"
-);
-named_catalog_object!(
-    /// A connection resource, referenced by a `WITH CONNECTION` clause or a `CONNECTION`
-    /// argument.
-    Connection,
-    SimpleConnection,
-    "connection"
-);
+downcast_catalog_objects!(Table, TableValuedFunction, UserDefinedFunction);
 
 mod graph;
 mod tvf;
 
 pub use graph::{
-    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTable, GraphNodeTableReference,
-    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyKind, GraphPropertyValue,
-    PropertyGraph, SimplePropertyGraph,
+    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
+    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
 };
 pub use tvf::{
     SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
@@ -267,13 +185,15 @@ pub trait Catalog {
         Err(CatalogError::NotFound)
     }
 
-    /// Looks up a model by its identifier path.
-    fn find_model(&self, _path: &[&str]) -> Result<Arc<dyn Model>, CatalogError> {
+    /// The full name of the BigQuery ML model at an identifier path, which a `MODEL` argument
+    /// or an `EXPORT MODEL` statement names.
+    fn find_model(&self, _path: &[&str]) -> Result<String, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
-    /// Looks up a connection by its identifier path.
-    fn find_connection(&self, _path: &[&str]) -> Result<Arc<dyn Connection>, CatalogError> {
+    /// The full name of the connection at an identifier path, which a `WITH CONNECTION` clause
+    /// or a `CONNECTION` argument names; `$connection_default` stands for the default one.
+    fn find_connection(&self, _path: &[&str]) -> Result<String, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
@@ -283,7 +203,7 @@ pub trait Catalog {
     }
 
     /// Looks up a stored procedure by its identifier path.
-    fn find_procedure(&self, _path: &[&str]) -> Result<Arc<dyn Procedure>, CatalogError> {
+    fn find_procedure(&self, _path: &[&str]) -> Result<Procedure, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
@@ -310,15 +230,12 @@ pub trait Catalog {
     }
 
     /// Looks up a property graph by its identifier path.
-    fn find_property_graph(&self, _path: &[&str]) -> Result<Arc<dyn PropertyGraph>, CatalogError> {
+    fn find_property_graph(&self, _path: &[&str]) -> Result<Arc<PropertyGraph>, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
-    /// Finds the constant or script variable named by a prefix of `path`, returning it with
-    /// the number of segments that prefix spans, between one and the path's length.
-    ///
-    /// Analysis reads any remaining segments as field accesses on the constant's value.
-    fn find_constant(&self, _path: &[&str]) -> Result<(Arc<dyn Constant>, usize), CatalogError> {
+    /// Looks up a script variable, which the first name of a path that names no column may be.
+    fn find_constant(&self, _name: &str) -> Result<Arc<Constant>, CatalogError> {
         Err(CatalogError::NotFound)
     }
 
@@ -594,8 +511,6 @@ pub trait Table: Any + fmt::Debug + Send + Sync {
     }
 }
 
-catalog_object_identity!(dyn Table);
-
 /// The kind of object a [`Table`] handle stands for, which BigQuery-specific checks consult.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableKind {
@@ -621,35 +536,25 @@ pub struct VectorSearchEmbedding {
     pub embedding_column: String,
 }
 
-/// A typed named constant or script variable supplied by the catalog.
-///
-/// Its name path must be nonempty. A value may be unavailable during analysis.
-pub trait Constant: Any + fmt::Debug + Send + Sync {
-    /// The constant's full identifier path.
-    fn name_path(&self) -> &[String];
-
-    /// The constant's SQL type.
-    fn ty(&self) -> &Type;
-
+/// A script variable, which a statement reads as a constant.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Constant {
+    /// The variable's name.
+    pub name: String,
+    /// The variable's SQL type.
+    pub ty: Type,
     /// The value, or `None` when it is unknown during analysis.
-    fn value(&self) -> Option<&Value>;
-
-    /// Whether this is a script variable declared with `DECLARE`, which stored bodies may
-    /// not reference.
-    fn is_script_variable(&self) -> bool;
-
-    catalog_object_naming!("constant");
+    pub value: Option<Value>,
 }
 
 /// A stored procedure that a `CALL` statement invokes.
-pub trait Procedure: Any + fmt::Debug + Send + Sync {
+#[derive(Debug, Clone, PartialEq)]
+pub struct Procedure {
     /// The procedure's full identifier path.
-    fn name_path(&self) -> &[String];
+    pub name_path: Vec<String>,
     /// The parameters a `CALL` must supply, with their modes and types.
-    fn signature(&self) -> &ProcedureSignature;
+    pub signature: ProcedureSignature,
 }
-
-catalog_object_identity!(dyn Constant);
 
 /// A catalog column with its SQL type, annotations, and write permissions.
 #[derive(Debug, Clone, PartialEq)]
@@ -793,9 +698,8 @@ impl Column {
 ///
 /// A table is found by the last segment of the path written in the SQL, ignoring ASCII case,
 /// so `orders`, `shop.orders` and `` `project.shop.orders` `` all find the table `orders`;
-/// of tables whose names differ only in case, the first one added is found. A constant is
-/// found by the last segment of its name path, matched against the first segment written.
-/// Other objects are found by their whole name path, ignoring ASCII case, with `` `a.b` ``
+/// of tables whose names differ only in case, the first one added is found. Constants are found
+/// by their name, and other objects by their whole name path, ignoring ASCII case, with `` `a.b` ``
 /// matching `a.b`. Procedures are never found, and the hooks keep [`Catalog`]'s defaults.
 ///
 /// ```
@@ -813,13 +717,12 @@ pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
     table_indices: HashMap<String, usize>,
     table_aliases: Vec<(Vec<String>, usize)>,
-    // Coerced on registration, so binaries that register no graph link no graph Debug code.
-    property_graphs: Vec<Arc<dyn PropertyGraph>>,
-    constants: Vec<Arc<SimpleConstant>>,
+    property_graphs: Vec<Arc<PropertyGraph>>,
+    constants: Vec<Arc<Constant>>,
     functions: Vec<Arc<dyn UserDefinedFunction>>,
     table_valued_functions: Vec<Arc<dyn TableValuedFunction>>,
-    models: Vec<Arc<dyn Model>>,
-    connections: Vec<Arc<dyn Connection>>,
+    models: Vec<String>,
+    connections: Vec<String>,
 }
 
 impl SimpleCatalog {
@@ -883,17 +786,17 @@ impl SimpleCatalog {
         self
     }
 
-    /// Adds a model.
+    /// Adds a model by its full name, such as `dataset.model`.
     #[must_use]
-    pub fn with_model<M: Model + 'static>(mut self, model: M) -> Self {
-        self.models.push(Arc::new(model));
+    pub fn with_model(mut self, full_name: impl Into<String>) -> Self {
+        self.models.push(full_name.into());
         self
     }
 
-    /// Adds a connection.
+    /// Adds a connection by its full name.
     #[must_use]
-    pub fn with_connection<C: Connection + 'static>(mut self, connection: C) -> Self {
-        self.connections.push(Arc::new(connection));
+    pub fn with_connection(mut self, full_name: impl Into<String>) -> Self {
+        self.connections.push(full_name.into());
         self
     }
 
@@ -904,15 +807,14 @@ impl SimpleCatalog {
 
     /// Adds a property graph.
     #[must_use]
-    pub fn with_property_graph(mut self, graph: SimplePropertyGraph) -> Self {
+    pub fn with_property_graph(mut self, graph: PropertyGraph) -> Self {
         self.property_graphs.push(Arc::new(graph));
         self
     }
 
-    /// Adds a constant, found by the last segment of its name path matched against the first
-    /// segment written in the SQL, ignoring ASCII case.
+    /// Adds a constant.
     #[must_use]
-    pub fn with_constant(mut self, constant: SimpleConstant) -> Self {
+    pub fn with_constant(mut self, constant: Constant) -> Self {
         self.constants.push(Arc::new(constant));
         self
     }
@@ -938,12 +840,12 @@ impl Catalog for SimpleCatalog {
         find_by_name_path(&self.table_valued_functions, path, |f| f.name_path())
     }
 
-    fn find_model(&self, path: &[&str]) -> Result<Arc<dyn Model>, CatalogError> {
-        find_by_name_path(&self.models, path, |model| model.name_path())
+    fn find_model(&self, path: &[&str]) -> Result<String, CatalogError> {
+        find_by_name_path(&self.models, path, std::slice::from_ref)
     }
 
-    fn find_connection(&self, path: &[&str]) -> Result<Arc<dyn Connection>, CatalogError> {
-        find_by_name_path(&self.connections, path, |c| c.name_path())
+    fn find_connection(&self, path: &[&str]) -> Result<String, CatalogError> {
+        find_by_name_path(&self.connections, path, std::slice::from_ref)
     }
 
     fn find_function(&self, path: &[&str]) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
@@ -965,27 +867,24 @@ impl Catalog for SimpleCatalog {
             .ok_or(CatalogError::NotFound)
     }
 
-    fn find_property_graph(&self, path: &[&str]) -> Result<Arc<dyn PropertyGraph>, CatalogError> {
-        find_by_name_path(&self.property_graphs, path, |graph| graph.name_path())
+    fn find_property_graph(&self, path: &[&str]) -> Result<Arc<PropertyGraph>, CatalogError> {
+        find_by_name_path(&self.property_graphs, path, |graph| &graph.name_path)
     }
 
-    fn find_constant(&self, path: &[&str]) -> Result<(Arc<dyn Constant>, usize), CatalogError> {
-        path.first()
-            .and_then(|first| {
-                self.constants
-                    .iter()
-                    .find(|c| c.name().eq_ignore_case(first))
-            })
-            .map(|c| (Arc::clone(c) as Arc<dyn Constant>, 1))
+    fn find_constant(&self, name: &str) -> Result<Arc<Constant>, CatalogError> {
+        let mut constants = self.constants.iter();
+        constants
+            .find(|constant| constant.name.eq_ignore_case(name))
+            .cloned()
             .ok_or(CatalogError::NotFound)
     }
 }
 
-fn find_by_name_path<T: ?Sized>(
-    registered: &[Arc<T>],
+fn find_by_name_path<T: Clone>(
+    registered: &[T],
     path: &[&str],
     name_path: impl Fn(&T) -> &[String],
-) -> Result<Arc<T>, CatalogError> {
+) -> Result<T, CatalogError> {
     registered
         .iter()
         .find(|object| path_matches(name_path(object), path))
@@ -1226,51 +1125,6 @@ impl Table for SimpleTable {
 
     fn kind(&self) -> Option<TableKind> {
         Some(self.kind)
-    }
-}
-
-/// An owned named constant with a known value; it is not a script variable.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SimpleConstant {
-    name_path: Vec<String>,
-    ty: Type,
-    value: Value,
-}
-
-impl SimpleConstant {
-    /// Creates a constant with a known value.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the name path is empty.
-    pub fn new(
-        name_path: impl IntoIterator<Item = impl Into<String>>,
-        ty: Type,
-        value: Value,
-    ) -> Self {
-        SimpleConstant {
-            name_path: self::name_path(name_path, "a constant's"),
-            ty,
-            value,
-        }
-    }
-}
-
-impl Constant for SimpleConstant {
-    fn name_path(&self) -> &[String] {
-        &self.name_path
-    }
-
-    fn ty(&self) -> &Type {
-        &self.ty
-    }
-
-    fn value(&self) -> Option<&Value> {
-        Some(&self.value)
-    }
-
-    fn is_script_variable(&self) -> bool {
-        false
     }
 }
 

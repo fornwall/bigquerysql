@@ -1,9 +1,7 @@
 use crate::schema::table;
 use crate::stub_function::{StubFunction, function};
 use bigquerysql::SimpleCatalog;
-use bigquerysql::catalog::{
-    CatalogFunctionOptions, SimplePropertyGraph, WindowOrdering, WindowSupport,
-};
+use bigquerysql::catalog::{CatalogFunctionOptions, PropertyGraph, WindowOrdering, WindowSupport};
 use bigquerysql::resolved::FunctionKind;
 
 const WINDOWED: CatalogFunctionOptions = CatalogFunctionOptions {
@@ -31,7 +29,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
     };
     let mut catalog = SimpleCatalog::new()
         .with_table(table("t", "x INT64"))
-        .with_property_graph(SimplePropertyGraph::new(["graph"]));
+        .with_property_graph(PropertyGraph::new(["graph"]));
     for function in [
         aggregate("f(x INT64) INT64"),
         function("scalar(x INT64) INT64"),

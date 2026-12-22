@@ -38,7 +38,7 @@ fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
             Some(at),
             format!(
                 "Constant {} cannot be used as a column to update",
-                constant.name()
+                constant.name
             ),
         )),
         // GoogleSQL fails an internal check on any other target; no target path is known to

@@ -57,7 +57,7 @@ tree_types! {
         },
         /// A named constant from the catalog.
         Constant {
-            constant: Arc<dyn crate::catalog::Constant>,
+            constant: Arc<crate::catalog::Constant>,
             ty: Type,
         },
         /// A read of a system variable such as `@@time_zone`.

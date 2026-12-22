@@ -1,6 +1,6 @@
 use super::{assert_cases, tree};
 use crate::schema::table;
-use bigquerysql::catalog::{CatalogError, SimpleConstant, Table, TableSnapshot};
+use bigquerysql::catalog::{CatalogError, Constant, Table, TableSnapshot};
 use bigquerysql::{Catalog, SimpleCatalog, Type, resolved as r};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -11,11 +11,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table(table("lcc_plain", "x INT64"))
         .with_table(table("p.arr", "x INT64"))
         .with_table(table("tab", "x INT64"))
-        .with_constant(SimpleConstant::new(
-            ["snapshot_time"],
-            Type::Timestamp,
-            time,
-        ))
+        .with_constant(Constant {
+            name: "snapshot_time".to_owned(),
+            ty: Type::Timestamp,
+            value: Some(time),
+        })
 }
 
 struct SnapshotReadingCatalog {

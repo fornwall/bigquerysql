@@ -11,7 +11,7 @@ pub(super) const GRAPH_TABLE_PRODUCER: &str = "$graph_table";
 /// The graph query being resolved.
 #[derive(Default)]
 pub(super) struct GraphQuery {
-    property_graph: Option<Arc<dyn PropertyGraph>>,
+    property_graph: Option<Arc<PropertyGraph>>,
     /// How many anonymous pattern elements have been named `$element<n>`.
     anonymous_element_count: usize,
     /// The input columns an inline CALL subquery captures.
@@ -93,7 +93,7 @@ impl Analyzer<'_> {
         Ok((resolved.scan, self.scope_of(resolved.names)))
     }
 
-    fn graph_of_table_query(&self, query: &ast::GraphTableQuery) -> Result<Arc<dyn PropertyGraph>> {
+    fn graph_of_table_query(&self, query: &ast::GraphTableQuery) -> Result<Arc<PropertyGraph>> {
         let graph = match &query.graph {
             Some(path) => Some(self.find_property_graph(path)?),
             None => self.graph.property_graph.clone(),
@@ -118,7 +118,7 @@ impl Analyzer<'_> {
         }
     }
 
-    fn find_property_graph(&self, path: &ast::PathExpression) -> Result<Arc<dyn PropertyGraph>> {
+    fn find_property_graph(&self, path: &ast::PathExpression) -> Result<Arc<PropertyGraph>> {
         let names = path.name_strs();
         self.property_graph_named(&names, Some(path.span))
     }
@@ -127,7 +127,7 @@ impl Analyzer<'_> {
         &self,
         names: &[&str],
         span: Option<Span>,
-    ) -> Result<Arc<dyn PropertyGraph>> {
+    ) -> Result<Arc<PropertyGraph>> {
         let found = super::catalog_hit(self.catalog.find_property_graph(names), span)
             .map_err(|error| error.with_object_path(names.iter().copied()))?;
         found.ok_or_else(|| {

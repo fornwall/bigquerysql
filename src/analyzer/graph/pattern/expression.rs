@@ -3,6 +3,7 @@ use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{GraphElementType, Type};
+use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_graph_element_property_access(
@@ -23,12 +24,12 @@ impl Analyzer<'_> {
                 ),
             ));
         };
-        property_access(graph.as_ref(), element, name, span)
+        property_access(&graph, element, name, span)
     }
 }
 
 pub(super) fn property_access(
-    graph: &dyn PropertyGraph,
+    graph: &PropertyGraph,
     element: r::Expr,
     name: &str,
     span: Span,
@@ -44,7 +45,7 @@ pub(super) fn property_access(
         ));
     };
     let ty = property_type.ty().clone();
-    let property = graph.find_property_declaration(name).ok_or_else(|| {
+    let property = graph.property_declaration(name).ok_or_else(|| {
         Error::catalog_failure(
             Some(span),
             format!("No declaration found for property '{name}'."),
@@ -53,7 +54,7 @@ pub(super) fn property_access(
     Ok(r::Expr::GraphGetElementProperty(Box::new(
         r::GraphGetElementProperty {
             expr: Box::new(element),
-            property,
+            property: Arc::clone(property),
             ty,
         },
     )))

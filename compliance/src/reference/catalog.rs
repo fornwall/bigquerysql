@@ -4,11 +4,11 @@ use crate::corpus::format::Expected;
 use crate::harness::outcome::Reason;
 use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
-    CatalogFunctionOptions, GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTable,
-    GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, SimpleConnection,
-    SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table, TableKind,
-    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature, UserDefinedFunction, WindowOrdering, WindowSupport,
+    CatalogFunctionOptions, GraphEdgeTable, GraphElementLabel, GraphElementTable,
+    GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue,
+    PropertyGraph, SimpleTableValuedFunction, Table, TableKind, TableValuedFunctionArgument,
+    TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
+    UserDefinedFunction, WindowOrdering, WindowSupport,
 };
 use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument, Value};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
@@ -105,8 +105,8 @@ fn catalog(entries: &[Entry]) -> SimpleCatalog {
     for entries in entries.chunk_by(belongs_together) {
         let Entry { kind, name, .. } = entries[0];
         catalog = match kind {
-            "model" => catalog.with_model(SimpleModel::new([name])),
-            "connection" => catalog.with_connection(SimpleConnection::new(name.split('.'))),
+            "model" => catalog.with_model(name),
+            "connection" => catalog.with_connection(name),
             "table" | "value table" | "view" => catalog.with_table(table(&entries[0])),
             "table-valued function" => {
                 catalog.with_table_valued_function(table_valued_function(&entries[0]))
@@ -536,28 +536,30 @@ impl UserDefinedFunction for SampleFunction {
 }
 
 /// The property graph of a `graph` line and the `label`, `node` and `edge` lines after it.
-fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> SimplePropertyGraph {
+fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> PropertyGraph {
     fn named<T>(objects: &[Arc<T>], name: &str, name_of: fn(&T) -> &str) -> Arc<T> {
         let mut objects = objects.iter();
         let object = objects.find(|object| name_of(object) == name);
         Arc::clone(object.unwrap_or_else(|| panic!("no {name}")))
     }
-    let graph: Vec<_> = entries[0].name.split('.').collect();
+    let mut graph = PropertyGraph::new(entries[0].name.split('.'));
     let properties: Vec<_> = columns(entries[0].list())
         .iter()
         .map(|column| {
-            let declaration = GraphPropertyDeclaration::new(column.name(), column.ty().clone());
-            Arc::new(declaration)
+            Arc::new(GraphPropertyDeclaration {
+                name: column.name().to_owned(),
+                ty: column.ty().clone(),
+                is_measure: false,
+            })
         })
         .collect();
-    let property = |name: &str| named(&properties, name, GraphPropertyDeclaration::name);
-    let mut labels = Vec::new();
-    let mut nodes: Vec<Arc<GraphNodeTable>> = Vec::new();
-    let mut edges = Vec::new();
+    let property = |name: &str| named(&properties, name, |property| &property.name);
     for entry in &entries[1..] {
         if entry.kind == "label" {
-            let properties = split_list(entry.list()).map(property).collect();
-            labels.push(Arc::new(GraphElementLabel::new(entry.name, properties)));
+            graph.labels.push(Arc::new(GraphElementLabel {
+                name: entry.name.to_owned(),
+                property_declarations: split_list(entry.list()).map(property).collect(),
+            }));
             continue;
         }
         let list = |word| split_list(entry.clause(word).map_or("", |(_, list)| list));
@@ -566,45 +568,48 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> SimplePropertyG
         let definition = |text: &str| {
             let (name, column) = text.split_once(" = ").unwrap_or((text, text));
             let column = column_indexes(&*table, std::iter::once(column))[0];
-            GraphPropertyDefinition::from_input_column(property(name), column)
+            GraphPropertyDefinition {
+                declaration: property(name),
+                value: GraphPropertyValue::InputColumn(column),
+            }
         };
-        let element = GraphElementTable::new(
-            entry.name,
-            graph.iter().copied(),
-            Arc::clone(&table),
-            column_indexes(&*table, split_list(entry.list())),
-            list("labels")
-                .map(|name| named(&labels, name, GraphElementLabel::name))
+        let element = GraphElementTable {
+            name: entry.name.to_owned(),
+            property_graph_name_path: graph.name_path.clone(),
+            input_table: Arc::clone(&table),
+            key_columns: column_indexes(&*table, split_list(entry.list())),
+            labels: list("labels")
+                .map(|name| named(&graph.labels, name, |label| &label.name))
                 .collect(),
-            list("has").map(definition).collect(),
-        );
+            property_definitions: list("has").map(definition).collect(),
+        };
         if entry.kind == "node" {
-            nodes.push(Arc::new(GraphNodeTable::new(element)));
+            graph.node_tables.push(Arc::new(element));
             continue;
         }
         let endpoint = |word| {
             let (name, list) = entry.clause(word).expect(entry.line);
-            let node = nodes
-                .iter()
-                .find(|node| [node.name(), node.element().input_table().name()].contains(&name));
+            let mut nodes = graph.node_tables.iter();
+            let node = nodes.find(|node| [&node.name, node.input_table.name()].contains(&name));
             let node = node.expect(entry.line);
             let columns = |side: fn((&'static str, &'static str)) -> &'static str, table| {
                 let columns = split_list(list).filter_map(|pair| pair.split_once(" = "));
                 column_indexes(table, columns.map(side))
             };
-            GraphNodeTableReference::new(
-                Arc::clone(node),
-                columns(|(edge, _)| edge, &*table),
-                columns(|(_, node)| node, &**node.element().input_table()),
-            )
+            GraphNodeTableReference {
+                node_table: Arc::clone(node),
+                edge_columns: columns(|(edge, _)| edge, &*table),
+                node_columns: columns(|(_, node)| node, &*node.input_table),
+            }
         };
-        edges.push(Arc::new(GraphEdgeTable::new(
+        graph.edge_tables.push(Arc::new(GraphEdgeTable {
+            source: endpoint("from"),
+            destination: endpoint("to"),
             element,
-            endpoint("from"),
-            endpoint("to"),
-        )));
+        }));
     }
-    SimplePropertyGraph::with_schema(graph, properties, labels, nodes, edges)
+    graph.property_declarations = properties;
+    graph
 }
 
 #[test]
@@ -623,7 +628,7 @@ fn no_missing_object_is_in_the_catalog_or_built_in() {
             "type" => {
                 bigquerysql::analyze_type(&bigquerysql::parse_type(name).unwrap(), name).is_ok()
             }
-            "name" => catalog.find_constant(&path).is_ok(),
+            "name" => catalog.find_constant(name).is_ok(),
             _ => panic!("{kind} {name}"),
         };
         assert!(!is_found, "{kind} {name}");

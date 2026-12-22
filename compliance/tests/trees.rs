@@ -5,8 +5,8 @@
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
-        SimpleConnection, SimpleTableValuedFunction, TableValuedFunctionArgument,
-        TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        TableValuedFunctionResult, TableValuedFunctionSignature,
     },
     encoding::interval::Interval,
     resolved::{Expr, Value, validate::validate},
@@ -31,7 +31,7 @@ use std::sync::Arc;
 fn catalog() -> SimpleCatalog {
     let out = || vec![Column::new("out", Type::Int64)];
     sample_catalog()
-        .with_connection(SimpleConnection::new(["$connection_default"]))
+        .with_connection("$connection_default")
         .with_table(SimpleTable::new(
             "t",
             vec![
