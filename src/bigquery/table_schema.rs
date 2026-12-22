@@ -1,16 +1,8 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::resource::derived_name_index;
+use crate::catalog::Column;
 use crate::column_schema::{ColumnType, ScalarType, StoredColumn, StoredField, StoredForeignKey};
-use crate::error::plural;
 use crate::types::Type;
-
-/// A table column as [`validate_constraints`] reads it.
-pub trait SchemaColumn {
-    /// The column's name.
-    fn column_name(&self) -> &str;
-    /// The column's type.
-    fn column_type(&self) -> Type;
-}
 
 /// The error for a clustering specification that lists no fields.
 pub const CLUSTERING_WITHOUT_FIELDS: &str = "Clustering is enabled but no fields were specified.";
@@ -202,113 +194,69 @@ pub fn validate_query_clustering(
     Ok(fields.to_vec())
 }
 
-pub(crate) type ResolvedKeyColumns = (Option<Vec<String>>, Vec<Vec<String>>);
+/// A column of a foreign key: the name of the referenced table, the column and the column it
+/// references.
+pub type ForeignKeyColumn<'a> = (&'a str, &'a Column, &'a Column);
 
-/// An error in a table's primary or foreign keys, with BigQuery's error message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConstraintError {
-    /// A primary key column of a type keys cannot have, which BigQuery reports with
-    /// the `invalid` error reason.
-    PrimaryKeyColumnType(String),
-    /// Any other error, which BigQuery reports with the `invalidQuery` error reason.
-    Other(String),
-}
-
-impl std::fmt::Display for ConstraintError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::PrimaryKeyColumnType(message) | Self::Other(message) => message.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for ConstraintError {}
-
-/// Checks a table's primary key and its foreign keys' referencing columns, given as
-/// (referencing, referenced) column name pairs, against its columns.
-///
-/// Returns the primary key and each foreign key's referencing columns spelled as the
-/// table declares them. Referenced columns are checked by
-/// [`validate_foreign_key_target`].
-pub fn validate_constraints<'k, C: SchemaColumn>(
-    columns: &[C],
-    primary_key: Option<&[String]>,
-    foreign_keys: impl ExactSizeIterator<Item = (&'k [String], &'k [String])>,
-) -> Result<ResolvedKeyColumns, ConstraintError> {
-    let primary_key = match primary_key {
-        None => None,
-        Some(key) => {
-            if key.is_empty() {
-                return Err(ConstraintError::Other(
-                    "a PRIMARY KEY needs at least one column".to_owned(),
-                ));
-            }
-            if key.len() > 16 {
-                return Err(ConstraintError::Other(format!(
-                    "too many PRIMARY KEY columns: {}; BigQuery allows at most 16",
-                    key.len()
-                )));
-            }
-            Some(key_columns(columns, key, Key::Primary)?)
-        }
+/// Checks that each foreign key column has the type of the column it references, which BigQuery
+/// checks before [`key_columns`]. `Err` holds BigQuery's error message.
+pub fn foreign_key_types(columns: &[ForeignKeyColumn<'_>]) -> Result<(), String> {
+    let has_another_type = |(_, column, referenced): &&ForeignKeyColumn<'_>| {
+        !column.ty.equals(&referenced.ty) || column.type_parameters != referenced.type_parameters
     };
-
-    if foreign_keys.len() > 64 {
-        return Err(ConstraintError::Other(format!(
-            "too many FOREIGN KEY constraints: {}; BigQuery allows at most 64",
-            foreign_keys.len()
-        )));
+    match columns.iter().find(has_another_type) {
+        None => Ok(()),
+        Some((table, column, referenced)) => Err(format!(
+            "Referenced column {} from {table} does not have the same type as the referencing \
+             column {}",
+            referenced.name, column.name
+        )),
     }
-    let mut resolved_keys = Vec::with_capacity(foreign_keys.len());
-    for (referencing, referenced) in foreign_keys {
-        if referencing.is_empty() {
-            return Err(ConstraintError::Other(
-                "a FOREIGN KEY needs at least one column".to_owned(),
+}
+
+/// Checks the columns of a table's primary key, if it has one, then the collation of the
+/// `referencing` columns of its foreign keys. `Err` holds BigQuery's error message.
+pub fn key_columns<'a>(
+    primary_key: Option<&[&Column]>,
+    referencing: impl IntoIterator<Item = &'a Column>,
+) -> Result<(), String> {
+    match primary_key.map(<[_]>::len) {
+        Some(0) => return Err("Primary key constraints must at least have one column.".to_owned()),
+        Some(count) if count > MOST_PRIMARY_KEY_COLUMNS => {
+            return Err(format!(
+                "The primary key has {count} columns. The maximum allowed number of columns is \
+                 {MOST_PRIMARY_KEY_COLUMNS}."
             ));
         }
-        if referencing.len() != referenced.len() {
-            return Err(ConstraintError::Other(format!(
-                "FOREIGN KEY references {} column(s) with {} referencing column(s)",
-                referenced.len(),
-                referencing.len()
-            )));
-        }
-        resolved_keys.push(key_columns(columns, referencing, Key::Foreign)?);
+        _ => {}
     }
-    Ok((primary_key, resolved_keys))
-}
-
-#[derive(Clone, Copy)]
-enum Key {
-    Primary,
-    Foreign,
-}
-
-impl Key {
-    fn clause(self) -> &'static str {
-        match self {
-            Key::Primary => "PRIMARY KEY",
-            Key::Foreign => "FOREIGN KEY",
-        }
+    for column in primary_key.unwrap_or_default() {
+        let refused = if !identifies_a_row(&column.ty) {
+            format!("be of type {}", schema_type_name(&column.ty))
+        } else if column.collation.is_specified() {
+            "have collation".to_owned()
+        } else {
+            continue;
+        };
+        return Err(format!(
+            "Primary key column cannot {refused}. Invalid column: {}.",
+            column.name
+        ));
+    }
+    let mut referencing = referencing.into_iter();
+    match referencing.find(|column| column.collation.is_specified()) {
+        None => Ok(()),
+        Some(column) => Err(format!(
+            "Foreign key referencing columns cannot have collation. Invalid column: {}.",
+            column.name
+        )),
     }
 }
 
-fn key_column<'a, C: SchemaColumn>(
-    columns: &'a [C],
-    name: &str,
-    key: Key,
-) -> Result<&'a C, ConstraintError> {
-    let Some(column) = columns
-        .iter()
-        .find(|c| c.column_name().eq_ignore_case(name))
-    else {
-        return Err(ConstraintError::Other(format!(
-            "{} column {name} is not a top-level column of the table",
-            key.clause()
-        )));
-    };
-    let ty = column.column_type();
-    let supported = matches!(
+const MOST_PRIMARY_KEY_COLUMNS: usize = 16;
+
+fn identifies_a_row(ty: &Type) -> bool {
+    matches!(
         ty,
         Type::Bool
             | Type::Bytes
@@ -320,93 +268,6 @@ fn key_column<'a, C: SchemaColumn>(
             | Type::String
             | Type::Time
             | Type::Timestamp
-    );
-    if supported {
-        return Ok(column);
-    }
-    Err(match key {
-        Key::Primary => ConstraintError::PrimaryKeyColumnType(format!(
-            "Primary key column cannot be of type {}. Invalid column: {}.",
-            schema_type_name(&ty),
-            column.column_name(),
-        )),
-        Key::Foreign => ConstraintError::Other(format!(
-            "column {} of type {} cannot be part of a FOREIGN KEY; BigQuery keys must be \
-             BIGNUMERIC, BOOLEAN, BYTES, DATE, DATETIME, INT64, NUMERIC, STRING, TIME or \
-             TIMESTAMP",
-            column.column_name(),
-            ty.type_name(),
-        )),
-    })
-}
-
-fn key_columns<C: SchemaColumn>(
-    columns: &[C],
-    names: &[String],
-    key: Key,
-) -> Result<Vec<String>, ConstraintError> {
-    names
-        .iter()
-        .map(|name| Ok(key_column(columns, name, key)?.column_name().to_owned()))
-        .collect()
-}
-
-/// Checks the columns that a foreign key references in `table` against that table's primary key,
-/// returning them spelled as the key declares them. `Err` holds BigQuery's error message, naming
-/// the constraint by `declared_name` when given.
-pub fn validate_foreign_key_target(
-    declared_name: Option<&str>,
-    referenced_columns: &[String],
-    table: &str,
-    primary_key: Option<&[String]>,
-) -> Result<Vec<String>, String> {
-    let primary_key = primary_key.ok_or_else(|| lacks_a_primary_key(table))?;
-    referenced_columns
-        .iter()
-        .map(|column| {
-            let declared = primary_key.iter().find(|c| c.eq_ignore_case(column));
-            declared.cloned().ok_or_else(|| {
-                foreign_key_references_a_non_key_column(declared_name, column, table)
-            })
-        })
-        .collect()
-}
-
-pub(crate) fn lacks_a_primary_key(table: &str) -> String {
-    format!("Table {table} does not have Primary Key constraints")
-}
-
-fn foreign_key_constraint(declared_name: Option<&str>) -> String {
-    match declared_name {
-        Some(name) => format!("Foreign Key constraint {name}"),
-        None => "Foreign Key constraint".to_owned(),
-    }
-}
-
-pub(crate) fn foreign_key_column_count_mismatch(
-    declared_name: Option<&str>,
-    referenced: usize,
-    table: &str,
-    primary_key: usize,
-) -> String {
-    format!(
-        "{} references {referenced} column{}, but the referenced table {table} has {primary_key} \
-         primary key{}",
-        foreign_key_constraint(declared_name),
-        plural(referenced),
-        plural(primary_key),
-    )
-}
-
-pub(crate) fn foreign_key_references_a_non_key_column(
-    declared_name: Option<&str>,
-    column: &str,
-    table: &str,
-) -> String {
-    format!(
-        "{} references the column {column} but it is not a Primary Key column in the table \
-         {table}",
-        foreign_key_constraint(declared_name),
     )
 }
 
@@ -441,25 +302,5 @@ pub(crate) fn schema_type_name(ty: &Type) -> &'static str {
         Type::Array(_) => "ARRAY",
         Type::Range(_) => "RANGE",
         other => ScalarType::from_type(other).map_or("UNKNOWN", ScalarType::legacy_type_name),
-    }
-}
-
-impl SchemaColumn for crate::resolved::ColumnDefinition {
-    fn column_name(&self) -> &str {
-        &self.name
-    }
-
-    fn column_type(&self) -> Type {
-        self.ty.clone()
-    }
-}
-
-impl SchemaColumn for StoredColumn {
-    fn column_name(&self) -> &str {
-        &self.name
-    }
-
-    fn column_type(&self) -> Type {
-        self.ty.to_type()
     }
 }

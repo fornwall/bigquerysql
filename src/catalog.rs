@@ -194,8 +194,8 @@ pub use crate::function::{
 ///     fn columns(&self) -> &[Column] {
 ///         &self.columns
 ///     }
-///     fn primary_key(&self) -> Option<&[usize]> {
-///         None
+///     fn primary_key(&self) -> &[usize] {
+///         &[]
 ///     }
 ///     fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {
 ///         None
@@ -544,8 +544,8 @@ pub trait Table: Any + fmt::Debug + Send + Sync {
     /// The columns in schema order; column indexes elsewhere refer to this slice.
     fn columns(&self) -> &[Column];
 
-    /// The indexes of the primary key's columns, or `None` when the table has none.
-    fn primary_key(&self) -> Option<&[usize]>;
+    /// The indexes of the primary key's columns, empty when the table has none.
+    fn primary_key(&self) -> &[usize];
 
     /// The path to the privacy unit (user-id) column, starting with a top-level column and
     /// continuing through `STRUCT` fields, for differential privacy and aggregation threshold
@@ -1007,7 +1007,7 @@ pub struct SimpleTable {
     name: String,
     columns: Vec<Column>,
     kind: TableKind,
-    primary_key: Option<Vec<usize>>,
+    primary_key: Vec<usize>,
     anonymization_user_id_column_name_path: Option<Vec<String>>,
     is_partitioned: bool,
     is_external_object_table: bool,
@@ -1022,7 +1022,7 @@ impl SimpleTable {
             name: name.into(),
             columns,
             kind: TableKind::BaseTable,
-            primary_key: None,
+            primary_key: Vec::new(),
             anonymization_user_id_column_name_path: None,
             is_partitioned: false,
             is_external_object_table: false,
@@ -1111,13 +1111,9 @@ impl SimpleTable {
     ///
     /// # Panics
     ///
-    /// Panics for an empty key, duplicate indexes, or indexes outside the schema.
+    /// Panics for duplicate indexes or indexes outside the schema.
     #[must_use]
     pub fn with_primary_key(mut self, offsets: Vec<usize>) -> Self {
-        assert!(
-            !offsets.is_empty(),
-            "a stated primary key has at least one column; leave it unstated instead"
-        );
         assert!(
             offsets.iter().all(|&i| i < self.columns.len()),
             "primary key offset out of range for `{}`",
@@ -1131,7 +1127,7 @@ impl SimpleTable {
             "primary key names a column twice for `{}`",
             self.name
         );
-        self.primary_key = Some(offsets);
+        self.primary_key = offsets;
         self
     }
 
@@ -1191,8 +1187,8 @@ impl Table for SimpleTable {
         &self.columns
     }
 
-    fn primary_key(&self) -> Option<&[usize]> {
-        self.primary_key.as_deref()
+    fn primary_key(&self) -> &[usize] {
+        &self.primary_key
     }
 
     fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {

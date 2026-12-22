@@ -227,8 +227,7 @@ fn rules(
     }
     deferred.report(ErrorPriority::PrimaryKeyName)?;
     deferred.report(ErrorPriority::AlteredPartitionOption)?;
-    constraints::foreign_key_columns(stmt)?;
-    constraints::empty_primary_key(stmt)?;
+    constraints::columns_of_keys(stmt)?;
     if let Some(view) = materialized_view
         && context.request_catalog.is_none()
     {

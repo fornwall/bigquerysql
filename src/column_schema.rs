@@ -7,6 +7,7 @@
 //! [`ColumnType::to_type`] produces the [`Type`] a catalog hands to analysis.
 
 use crate::ascii::EqIgnoreCase as _;
+use crate::catalog::Column;
 use std::sync::Arc;
 
 use crate::encoding::range::RangeElement;
@@ -215,6 +216,22 @@ pub struct StoredColumn {
     pub required: bool,
     /// The type parameters written for the column and its nested fields.
     pub type_params: TypeParameterTree,
+}
+
+impl StoredColumn {
+    /// The column a [`Table`](crate::catalog::Table) of this schema has, without a collation.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the type parameters are incompatible with the column's type.
+    pub fn to_column(&self) -> Column {
+        let column = Column::new(Arc::clone(&self.name), self.ty.to_type());
+        if self.type_params.is_unparameterized() {
+            // A copy of the empty tree of an ARRAY or a STRUCT would allocate for its fields.
+            return column;
+        }
+        column.with_type_parameter_tree(self.type_params.clone())
+    }
 }
 
 /// The properties of a stored field that its type does not carry, keyed by

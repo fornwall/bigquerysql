@@ -240,9 +240,9 @@ pub mod resource {
         validate_labels, validate_range_partitions,
     };
     pub use crate::bigquery::table_schema::{
-        ConstraintError, QueryClusteringError, SchemaColumn, allocate_derived_names,
-        repeated_clustering_field, too_many_clustering_fields, validate_clustering,
-        validate_constraints, validate_foreign_key_target, validate_query_clustering,
+        ForeignKeyColumn, QueryClusteringError, allocate_derived_names, foreign_key_types,
+        key_columns, repeated_clustering_field, too_many_clustering_fields, validate_clustering,
+        validate_query_clustering,
     };
 }
 

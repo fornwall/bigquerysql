@@ -83,7 +83,7 @@ pub(super) fn unsupported_clustering_column(created: Created<'_>) -> Result<()> 
     Ok(())
 }
 
-fn definition_has_collation(
+pub(super) fn definition_has_collation(
     definition: &r::ColumnDefinition,
     table_default: Option<&CollationName>,
 ) -> bool {

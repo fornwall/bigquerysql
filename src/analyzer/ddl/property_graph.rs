@@ -185,11 +185,11 @@ impl Analyzer<'_> {
 
         let key_list = match (&ast_table.key, input_scan.table.primary_key()) {
             (Some(key), _) => named_column_refs(key, &input_scan)?,
-            (None, Some(offsets)) => offsets
+            (None, offsets @ [_, ..]) => offsets
                 .iter()
                 .map(|offset| r::Expr::local_column_ref(input_scan.column_list[*offset].clone()))
                 .collect(),
-            (None, None) => {
+            (None, []) => {
                 return Err(Error::invalid_clause(
                     Some(ast_table.span),
                     format!(

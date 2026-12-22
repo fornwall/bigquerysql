@@ -19,8 +19,8 @@ impl Table for Broken {
     fn columns(&self) -> &[Column] {
         &self.columns
     }
-    fn primary_key(&self) -> Option<&[usize]> {
-        None
+    fn primary_key(&self) -> &[usize] {
+        &[]
     }
     fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {
         None

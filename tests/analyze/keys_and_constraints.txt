@@ -405,3 +405,37 @@ CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyVa
   Duplicate constraint name c at [1:92]
 CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyValue (Key), CONSTRAINT C FOREIGN KEY (y) REFERENCES KeyValue (Key))
   Duplicate constraint name C at [1:92]
+
+# The columns of keys are checked last, a primary key's before a foreign key's
+CREATE TABLE t1 (a INT64, B STRUCT<c INT64>, PRIMARY KEY (a, b) NOT ENFORCED)
+  InvalidValue: Primary key column cannot be of type RECORD. Invalid column: B.
+CREATE TABLE t1 (a STRING COLLATE 'und:ci', PRIMARY KEY (a) NOT ENFORCED)
+  InvalidValue: Primary key column cannot have collation. Invalid column: a.
+CREATE TABLE t1 (a STRING, PRIMARY KEY (a) NOT ENFORCED) DEFAULT COLLATE 'und:ci'
+  InvalidValue: Primary key column cannot have collation. Invalid column: a.
+CREATE TABLE t1 (a STRING COLLATE '', PRIMARY KEY (a) NOT ENFORCED) DEFAULT COLLATE 'und:ci'
+CREATE TABLE t1 (a INT64, b STRING COLLATE 'und:ci', FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED)
+  InvalidValue: Foreign key referencing columns cannot have collation. Invalid column: b.
+CREATE TABLE t1 (a INT64, b STRING COLLATE 'und:ci', PRIMARY KEY () NOT ENFORCED, FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED)
+  InvalidValue: Primary key constraints must at least have one column.
+CREATE TABLE t1 (a INT64, b STRING COLLATE 'und:ci', c FLOAT64, PRIMARY KEY (c) NOT ENFORCED, FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED)
+  InvalidValue: Primary key column cannot be of type FLOAT. Invalid column: c.
+CREATE TABLE t1 (a JSON, b INT64, PRIMARY KEY (a) NOT ENFORCED) CLUSTER BY b, b
+  InvalidValue: Field can only appear once in clustering fields. Invalid field: b.
+CREATE TABLE t1 (a FLOAT64, b INT64, c INT64, d INT64, e INT64, f INT64, g INT64, h INT64, i INT64, j INT64, k INT64, l INT64, m INT64, n INT64, o INT64, p INT64, PRIMARY KEY (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p) NOT ENFORCED)
+  InvalidValue: Primary key column cannot be of type FLOAT. Invalid column: a.
+CREATE TABLE t1 (a FLOAT64, b INT64, c INT64, d INT64, e INT64, f INT64, g INT64, h INT64, i INT64, j INT64, k INT64, l INT64, m INT64, n INT64, o INT64, p INT64, q INT64, PRIMARY KEY (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) NOT ENFORCED)
+  InvalidValue: The primary key has 17 columns. The maximum allowed number of columns is 16.
+
+# ALTER TABLE checks the names of its keys before their columns
+ALTER TABLE JSONTable ADD PRIMARY KEY (json_col) NOT ENFORCED
+  InvalidValue: Primary key column cannot be of type JSON. Invalid column: json_col.
+ALTER TABLE `sq_scratch.pk_one` ADD FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED, ADD CONSTRAINT `9bad` FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED
+  InvalidValue: Invalid field name "9bad". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.
+ALTER TABLE `sq_scratch.pk_one` DROP CONSTRAINT IF EXISTS c, ADD FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED
+  InvalidValue: Foreign key constraints cannot reference the table itself.
+# An earlier action may fail, which takes the table's constraints; a catalog does not name them.
+ALTER TABLE `sq_scratch.pk_one` DROP CONSTRAINT c, ADD FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED
+  BigQuery: Not found: Constraint c
+ALTER TABLE `sq_scratch.pk_one` ADD PRIMARY KEY () NOT ENFORCED
+  BigQuery: Already Exists: Constraint primary key

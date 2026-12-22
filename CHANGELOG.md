@@ -76,8 +76,11 @@ experimental: any release may change its API.
   `OptionList`. `options_for_field` gives that text for the options of a field.
 - `service::resource::validate_range_partitions` replaces `range_partition_count`
   and `MAX_RANGE_PARTITIONS`.
-- `service::resource::validate_foreign_key_target` takes the name and the
-  primary key of the referenced table, and is for tables of the REST API alone.
+- `service::resource::foreign_key_types` and `key_columns` check the columns of a
+  table's keys and replace `validate_constraints`, `validate_foreign_key_target`,
+  `ConstraintError` and `SchemaColumn`. Analysis applies both to `CREATE TABLE` and
+  `ALTER TABLE`; the REST API calls them itself.
+- `catalog::Table::primary_key` returns a slice, empty for a table without a key.
 - `UndeclaredParameters` takes the representation of a type as a parameter, `Type`
   by default, and converts it with `try_map()`.
 
@@ -165,6 +168,7 @@ experimental: any release may change its API.
   `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
   `AlterAction` has the variant `AlterColumnSetGenerated`.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
+- `column_schema::StoredColumn::to_column()`.
 - `resolved::Statement::node_name()`, `Type::is_simple_type()`,
   `ast::PathExpression::name_strs()`,
   `resolved::ColumnDefinition::type_parameter_tree()`, and `validate()` and
@@ -173,7 +177,8 @@ experimental: any release may change its API.
 ### Fixed
 
 - A foreign key to a table without a primary key, or to a column of another
-  type, is an error, as in BigQuery.
+  type, is an error, as in BigQuery. So are a primary key of more than 16 columns
+  or with a column of a type that keys do not take, and a collated key column.
 - `LOAD DATA` rejects the `FROM FILES` options that BigQuery does: a value an
   option does not have, options that exclude each other or that the file format
   does not take, and a missing `format`.
