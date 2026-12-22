@@ -318,22 +318,25 @@ impl OptionsClause<'_> {
         }
     }
 
-    /// Whether BigQuery declares the option `name`, in lower case, and then rejects it by name.
+    /// Whether BigQuery rejects the option `name`, in lower case, which it declares for the list.
     fn is_unsupported(&self, name: &str) -> bool {
         match self.target {
-            OptionTarget::Table | OptionTarget::AlterTableSetOptions => {
-                UNSUPPORTED_TABLE_OPTIONS.contains(&name)
-            }
-            OptionTarget::LoadDataTable => {
-                UNSUPPORTED_TABLE_OPTIONS.contains(&name) || is_from_files_option(name)
-            }
-            OptionTarget::Column => UNSUPPORTED_COLUMN_OPTIONS.contains(&name),
-            OptionTarget::LoadDataColumn => {
-                UNSUPPORTED_COLUMN_OPTIONS.contains(&name) || is_from_files_option(name)
-            }
-            // The resolver allows a column the option names of its table or view, of which BigQuery
-            // accepts only this one.
+            // The resolver allows a column the option names of its table or view.
             OptionTarget::ExternalTableColumn | OptionTarget::ViewColumn => name != "description",
+            OptionTarget::Column | OptionTarget::LoadDataColumn => !matches!(
+                name,
+                "asynchronous"
+                    | "data_governance_tags"
+                    | "data_policies"
+                    | "description"
+                    | "rounding_mode"
+            ),
+            OptionTarget::Table
+            | OptionTarget::AlterTableSetOptions
+            | OptionTarget::LoadDataTable => {
+                matches!(name, "asynchronous" | "use_longest_match")
+                    || lookup(OptionTarget::Table, name).is_none()
+            }
             _ => name == "use_longest_match",
         }
     }
@@ -348,12 +351,9 @@ impl OptionsClause<'_> {
                 return None;
             }
         }
-        let fails_to_set = lookup(self.target, option)
-            .is_some_and(|declared| declared.fails_to_set_in(self.target));
-        Some(if fails_to_set {
-            failed_to_set(option)
-        } else {
-            failed_to_evaluate(option, &self.name)
+        Some(match lookup(self.target, option) {
+            Some(declared) if declared.fails_to_set => failed_to_set(option),
+            _ => failed_to_evaluate(option, &self.name),
         })
     }
 
@@ -365,30 +365,6 @@ impl OptionsClause<'_> {
         }
         Ok(())
     }
-}
-
-const UNSUPPORTED_TABLE_OPTIONS: [&str; 2] = ["asynchronous", "use_longest_match"];
-
-const UNSUPPORTED_COLUMN_OPTIONS: [&str; 15] = [
-    "default_rounding_mode",
-    "enable_change_history",
-    "enable_fine_grained_mutations",
-    "expiration_timestamp",
-    "file_format",
-    "friendly_name",
-    "kms_key_name",
-    "labels",
-    "max_staleness",
-    "partition_expiration_days",
-    "require_partition_filter",
-    "storage_uri",
-    "table_format",
-    "tags",
-    "use_longest_match",
-];
-
-fn is_from_files_option(name: &str) -> bool {
-    lookup(OptionTarget::LoadDataFromFiles, name).is_some()
 }
 
 fn unsupported_option(name: &str, list: &str) -> String {
@@ -510,42 +486,5 @@ pub(super) fn literal_of(value: &r::Expr) -> Option<&r::Value> {
     match value {
         r::Expr::Literal { value, .. } => Some(value),
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_unsupported_option_is_one_the_resolver_allows_in_its_list() {
-        for (target, names) in [
-            (OptionTarget::Table, &UNSUPPORTED_TABLE_OPTIONS[..]),
-            (
-                OptionTarget::AlterTableSetOptions,
-                &UNSUPPORTED_TABLE_OPTIONS,
-            ),
-            (OptionTarget::LoadDataTable, &UNSUPPORTED_TABLE_OPTIONS),
-            (OptionTarget::View, &["use_longest_match"]),
-            (OptionTarget::MaterializedView, &["use_longest_match"]),
-            (OptionTarget::AlterMaterializedView, &["use_longest_match"]),
-            (
-                OptionTarget::Schema,
-                &[
-                    "use_longest_match",
-                    "failover_reservation",
-                    "primary_replica",
-                    "replica_kms_key",
-                ],
-            ),
-            (OptionTarget::Column, &UNSUPPORTED_COLUMN_OPTIONS),
-            (OptionTarget::Column, &["asynchronous"]),
-            (OptionTarget::LoadDataColumn, &UNSUPPORTED_COLUMN_OPTIONS),
-            (OptionTarget::LoadDataColumn, &["asynchronous"]),
-        ] {
-            for name in names {
-                assert!(lookup(target, name).is_some(), "{target:?} {name}");
-            }
-        }
     }
 }

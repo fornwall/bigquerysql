@@ -150,13 +150,7 @@ impl Analyzer<'_> {
                 continue;
             }
             option.value = self
-                .coerce_option_value(
-                    option.value.clone(),
-                    &entry.name,
-                    &entry.value,
-                    declared,
-                    OptionTarget::Procedure,
-                )
+                .coerce_option_value(option.value.clone(), &entry.name, &entry.value, &declared)
                 .map_err(as_script_step_restriction)?;
         }
         reject_unsupported_parameter(stmt)?;

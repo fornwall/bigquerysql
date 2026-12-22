@@ -90,9 +90,9 @@ impl Analyzer<'_> {
         if let Some(target) = target
             && let Some(option) = ddl_option::lookup(target, &name.name)
         {
-            value = self.coerce_option_value(value, name, &entry.value, option, target)?;
+            value = self.coerce_option_value(value, name, &entry.value, &option)?;
             if entry.op != ast::AssignmentOp::Assign
-                && !(target.allows_alter_array_operators() && option.allows_alter_array)
+                && !target.allows_alter_array_operators(&name.name)
             {
                 return Err(Error::invalid_clause_argument(
                     Some(name.span),
@@ -212,8 +212,7 @@ impl Analyzer<'_> {
         value: r::Expr,
         name: &ast::Identifier,
         ast_value: &ast::Expr,
-        option: &'static DdlOption,
-        target: OptionTarget,
+        option: &DdlOption,
     ) -> Result<r::Expr> {
         let Some(ty) = option.ty.coercion_target() else {
             return Ok(value);
@@ -226,7 +225,7 @@ impl Analyzer<'_> {
             Some(ast_value.span()),
             AnalysisKind::TypeMismatch,
             &|expected, found| {
-                if option.fails_to_set_in(target) {
+                if option.fails_to_set {
                     expected_type_failed_to_set(expected, found, option.name)
                 } else {
                     format!(
@@ -252,15 +251,14 @@ pub(super) fn reject_unpositioned_option_names(
     target: OptionTarget,
     entries: &[ast::OptionsEntry],
 ) -> Result<()> {
-    for entry in entries {
-        if ddl_option::lookup(target, &entry.name.name).is_some() {
-            continue;
-        }
-        if let Some(message) = target.unknown_name_error(&entry.name.name) {
-            return Err(Error::bigquery_restriction(None, message));
-        }
+    let mut names = entries.iter().map(|entry| &entry.name.name);
+    match names.find(|name| ddl_option::lookup(target, name).is_none()) {
+        Some(name) if target.is_set_before_analysis() => Err(Error::bigquery_restriction(
+            None,
+            format!("unsupported option {name}"),
+        )),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 pub(super) fn unknown_option_message(name: &ast::Identifier) -> String {
