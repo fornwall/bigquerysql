@@ -1,6 +1,6 @@
 use super::{Analyzer, Scope, no_columns, value};
 use crate::ast;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -23,6 +23,7 @@ impl Analyzer<'_> {
         Ok(limit_offset_scan(input, limit, offset))
     }
 
+    /// Resolves the operand of a clause that takes an integer literal or parameter.
     pub(super) fn resolve_limit_operand(
         &mut self,
         expr: &ast::Expr,
@@ -45,7 +46,20 @@ impl Analyzer<'_> {
                 "{clause} expects an integer literal or parameter"
             );
         }
-        non_negative_operand(clause, expr.span(), resolved)
+        match &resolved {
+            r::Expr::Literal {
+                value: r::Value::Null,
+                ..
+            } => reject!(expr.span(), "{clause} must not be null"),
+            r::Expr::Literal {
+                value: r::Value::Int64(n),
+                ..
+            } if *n < 0 => reject!(
+                expr.span(),
+                "{clause} expects a non-negative integer literal or parameter"
+            ),
+            _ => Ok(resolved),
+        }
     }
 }
 
@@ -65,21 +79,4 @@ pub(super) fn limit_offset_scan(
 
 pub(super) fn is_int64_literal_or_parameter(expr: &r::Expr) -> bool {
     matches!(expr, r::Expr::Literal { .. } | r::Expr::Parameter { .. }) && *expr.ty() == Type::Int64
-}
-
-pub(super) fn non_negative_operand(clause: &str, span: Span, resolved: r::Expr) -> Result<r::Expr> {
-    match &resolved {
-        r::Expr::Literal {
-            value: r::Value::Null,
-            ..
-        } => Err(invalid!(span, "{clause} must not be null")),
-        r::Expr::Literal {
-            value: r::Value::Int64(n),
-            ..
-        } if *n < 0 => Err(invalid!(
-            span,
-            "{clause} expects a non-negative integer literal or parameter"
-        )),
-        _ => Ok(resolved),
-    }
 }
