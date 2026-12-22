@@ -3,7 +3,7 @@ use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, prune, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
@@ -64,8 +64,8 @@ impl Analyzer<'_> {
 
         if stmt.insert_mode != ast::InsertMode::Default {
             self.deferred_errors.defer(
-                ErrorPriority::DmlFeature,
-                "Unsupported INSERT statement mode.",
+                Before::Rules,
+                invalid!("Unsupported INSERT statement mode."),
             );
         }
 
@@ -317,10 +317,8 @@ impl Analyzer<'_> {
             let set = match &item.value {
                 ast::UpdateItemValue::SetValue(set) => set,
                 ast::UpdateItemValue::Nested(_) if allows_nested => {
-                    self.deferred_errors.defer(
-                        ErrorPriority::DmlFeature,
-                        "Nested UPDATE not yet supported.",
-                    );
+                    self.deferred_errors
+                        .defer(Before::Rules, invalid!("Nested UPDATE not yet supported."));
                     continue;
                 }
                 ast::UpdateItemValue::Nested(_) => {
@@ -352,8 +350,8 @@ impl Analyzer<'_> {
                 && !matches!(target, r::Expr::ColumnRef { .. })
             {
                 self.deferred_errors.defer(
-                    ErrorPriority::DmlFeature,
-                    "SET a struct field to DEFAULT is not supported in UPDATE.",
+                    Before::Rules,
+                    invalid!("SET a struct field to DEFAULT is not supported in UPDATE."),
                 );
             }
             targets.push(&set.target);
@@ -619,8 +617,8 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         if let Some(clause) = assert {
             self.deferred_errors.defer(
-                ErrorPriority::DmlFeature,
-                format!("Unsupported {statement} statement."),
+                Before::Rules,
+                invalid!("Unsupported {statement} statement."),
             );
             self.resolve_limit_operand(&clause.value, &Scope::default(), "ASSERT_ROWS_MODIFIED")?;
         }

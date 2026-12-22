@@ -410,7 +410,7 @@ impl Analyzer<'_> {
             Some(mode) => {
                 let mut options =
                     self.resolve_privacy_options(select.with_modifier.as_ref(), mode, &scope)?;
-                self.defer_privacy_clause_error(mode, select, &scan, &mut options);
+                self.defer_privacy_clause_error(mode, &scan, &mut options);
                 privacy_list_error = options.list_error;
                 Some((mode, options.resolved))
             }

@@ -3,7 +3,7 @@ use crate::analyzer::Analyzer;
 use crate::analyzer::with::{SubqueryName, references_table_path};
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::Result;
 use crate::resolved as r;
 
@@ -28,8 +28,8 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         if stmt.columns.is_some() {
             self.deferred_errors.defer(
-                ErrorPriority::MaterializedViewExplicitColumns,
-                "Explicit column lists not supported for MATERIALIZED VIEW",
+                Before::Declaration,
+                invalid!("Explicit column lists not supported for MATERIALIZED VIEW"),
             );
         }
         let base = self.resolve_create_view_base(
@@ -117,8 +117,21 @@ impl Analyzer<'_> {
         base.query = Some(scan);
         base.sql = self.src[query.span.start..query.span.end].to_string();
         base.is_value_table = is_value_table;
-        self.defer_value_table_error(object_type, is_value_table);
         base.column_definition_list = column_definition_list;
+        self.defer_value_table_error(object_type, is_value_table);
+        self.deferred_errors.defer(
+            Before::Declaration,
+            if stmt.recursive {
+                invalid!(
+                    "CREATE {} is not supported.",
+                    object_type.replace("VIEW", "RECURSIVE VIEW")
+                )
+            } else if is_temp {
+                invalid!("CREATE TEMP VIEW is unsupported")
+            } else {
+                return Ok(base);
+            },
+        );
         Ok(base)
     }
 }

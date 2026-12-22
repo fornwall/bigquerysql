@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::ast;
+use crate::bigquery::deferred_errors::Before;
 use crate::catalog::PropertyGraph;
 use crate::error::Result;
 use crate::resolved as r;
@@ -32,10 +33,8 @@ impl Analyzer<'_> {
     ) -> Option<ast::GraphPathModeKind> {
         let mode = mode?.mode;
         if mode == ast::GraphPathModeKind::Simple {
-            self.deferred_errors.defer(
-                crate::bigquery::deferred_errors::ErrorPriority::GraphPathModeSimple,
-                "SIMPLE path mode not supported",
-            );
+            self.deferred_errors
+                .defer(Before::Rules, invalid!("SIMPLE path mode not supported"));
         }
         Some(mode)
     }

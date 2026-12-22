@@ -2,7 +2,7 @@ use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::{self, DdlOption, OptionTarget};
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::option_setting::failed_to_set;
 use crate::bigquery::routine_language::library_type_error;
 use crate::error::Result;
@@ -60,8 +60,8 @@ impl Analyzer<'_> {
             .iter()
             .map(|entry| {
                 if ddl_option::lookup(target, &entry.name.name).is_none() {
-                    self.deferred_errors.defer_error(
-                        ErrorPriority::RoutineOptionName,
+                    self.deferred_errors.defer(
+                        Before::Declaration,
                         invalid!(entry.name.span, "{}", unknown_option_message(&entry.name)),
                     );
                 }

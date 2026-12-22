@@ -3,36 +3,20 @@ use super::*;
 use crate::bigquery::resource::validate_constraint_name;
 use crate::bigquery::table_schema;
 use crate::catalog::Column;
-use crate::error::plural;
 use crate::types::Collation;
 use std::sync::Arc;
 
-pub(super) fn key_constraints<'a>(
-    keys: impl Iterator<Item = Key<'a>>,
-    deferred: &DeferredErrors,
-) -> Result<()> {
-    for (key, error) in keys.zip(deferred.key_constraints()) {
-        if let Some(error) = error {
-            reject!("{}", *error);
-        }
-        if let Key::Foreign(key) = key {
-            foreign_key_matches_the_primary_key(key)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) enum Key<'a> {
+enum Key<'a> {
     Primary(&'a r::PrimaryKey),
     Foreign(&'a r::ForeignKey),
 }
 
-pub(super) fn declared_keys(table: &r::CreateTableBase) -> impl Iterator<Item = Key<'_>> {
+fn declared_keys(table: &r::CreateTableBase) -> impl Iterator<Item = Key<'_>> {
     let foreign = table.foreign_key_list.iter().map(Key::Foreign);
     table.primary_key.iter().map(Key::Primary).chain(foreign)
 }
 
-pub(super) fn added_keys(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>> {
+fn added_keys(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>> {
     added_constraints(alter).map(|add| match &add.constraint {
         r::Constraint::PrimaryKey(key) => Key::Primary(key),
         r::Constraint::ForeignKey(key) => Key::Foreign(key),
@@ -45,36 +29,6 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = &r::Add
         r::AlterAction::AddConstraint(add) => Some(add),
         _ => None,
     })
-}
-
-fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
-    let (columns, table) = (&key.referenced_table.columns, &key.referenced_path);
-    let primary = &key.referenced_table.primary_key;
-    let referenced = &key.referenced_column_offset_list;
-    let name = match &*key.constraint_name {
-        "" => "Foreign Key constraint".to_owned(),
-        name => format!("Foreign Key constraint {name}"),
-    };
-    if primary.is_empty() {
-        reject!("Table {table} does not have Primary Key constraints");
-    }
-    if referenced.len() != primary.len() {
-        reject!(
-            "{name} references {} column{}, but the referenced table {table} has {} primary key{}",
-            referenced.len(),
-            plural(referenced.len()),
-            primary.len(),
-            plural(primary.len())
-        );
-    }
-    let other = referenced.iter().find(|offset| !primary.contains(offset));
-    reject_if(other.map(|&offset| {
-        format!(
-            "{name} references the column {} but it is not a Primary Key column in the table \
-             {table}",
-            columns[offset].name
-        )
-    }))
 }
 
 /// The rules on the columns of a table's keys, which BigQuery checks last.

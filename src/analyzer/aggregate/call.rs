@@ -147,9 +147,8 @@ impl Analyzer<'_> {
             if self.privacy_mode() == Some(PrivacyMode::DifferentialPrivacy)
                 && !is_differential_privacy_form
             {
-                self.deferred_errors.defer_error_at(
-                    ErrorPriority::DifferentialPrivacy,
-                    call.span.start,
+                self.deferred_errors.defer(
+                    Before::Rules,
                     unsupported_in_differential_privacy(&aggregate),
                 );
             }
@@ -323,10 +322,8 @@ impl Analyzer<'_> {
             } else {
                 "WHERE filter"
             };
-            self.deferred_errors.defer_error(
-                ErrorPriority::AggregateWhereInlining,
-                cannot_inline(modifier),
-            );
+            self.deferred_errors
+                .defer(Before::Rules, cannot_inline(modifier));
         }
         Ok(where_expr)
     }

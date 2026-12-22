@@ -6,7 +6,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::field_name::renamed_column_error;
 use crate::bigquery::option_setting::option_of_unpartitioned_table;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -137,11 +137,12 @@ impl Analyzer<'_> {
             }
             if let Ok(table) = &alter.table
                 && !table.is_partitioned
-                && let Some(error) =
-                    option_of_unpartitioned_table(option_list.iter().rev(), &table.name)
             {
-                self.deferred_errors
-                    .defer_error(ErrorPriority::AlteredPartitionOption, error);
+                let options = option_list.iter().rev();
+                self.deferred_errors.defer(
+                    Before::Names,
+                    option_of_unpartitioned_table(options, &table.name),
+                );
             }
             return Ok(r::Statement::AlterTableSetOptions(
                 r::AlterTableSetOptionsStmt {

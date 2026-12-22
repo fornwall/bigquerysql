@@ -6,7 +6,7 @@ use crate::analyzer::{
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
@@ -21,8 +21,8 @@ impl Analyzer<'_> {
     pub(crate) fn defer_value_table_error(&mut self, object: &str, is_value_table: bool) {
         if is_value_table {
             self.deferred_errors.defer(
-                ErrorPriority::DdlValueTable,
-                format!("CREATE {object} AS SELECT AS [VALUE|STRUCT] is unsupported"),
+                Before::Declaration,
+                invalid!("CREATE {object} AS SELECT AS [VALUE|STRUCT] is unsupported"),
             );
         }
     }

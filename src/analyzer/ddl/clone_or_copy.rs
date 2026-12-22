@@ -1,6 +1,6 @@
 use crate::analyzer::{Analyzer, wrap_in_filter};
 use crate::ast;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::Result;
 use crate::resolved as r;
 
@@ -76,8 +76,8 @@ impl Analyzer<'_> {
     ) -> Result<r::Scan> {
         if source.where_clause.is_some() {
             self.deferred_errors.defer(
-                ErrorPriority::CloneOrCopyFromPartition,
-                format!(
+                Before::Names,
+                invalid!(
                     "CREATE TABLE {} from partition not supported",
                     source.keyword
                 ),

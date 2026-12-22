@@ -7,7 +7,7 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::Visitable;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::routine_language::{
     JAVASCRIPT, SQL, UNDECLARED, checks_library_while_resolving, is_spark_language,
 };
@@ -270,7 +270,7 @@ impl Analyzer<'_> {
             self.reject_mistyped_library(stmt.options.as_ref())?;
             if code_literal.is_none() && language_string == JAVASCRIPT {
                 self.deferred_errors
-                    .defer(ErrorPriority::RoutineBody, "Empty definition body");
+                    .defer(Before::Names, invalid!("Empty definition body"));
             }
         }
         let option_list =

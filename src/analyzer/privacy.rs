@@ -1,6 +1,6 @@
 use super::{Analyzer, PrivacyMode, Scope, types};
 use crate::ast;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::privacy_option;
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -190,37 +190,28 @@ impl Analyzer<'_> {
     pub(super) fn defer_privacy_clause_error(
         &mut self,
         mode: PrivacyMode,
-        select: &ast::Select,
         input: &r::Scan,
         options: &mut PrivacyOptions,
     ) {
         let reads_a_policy = self.privacy_policy.read_by(input);
         let resolved = &options.resolved;
-        let (priority, error) = match mode {
-            PrivacyMode::AggregationThreshold => (
-                ErrorPriority::PrivacyPolicy,
-                privacy_option::aggregation_threshold_error(resolved, reads_a_policy),
-            ),
-            PrivacyMode::DifferentialPrivacy if reads_a_policy => (
-                ErrorPriority::PrivacyPolicy,
-                resolved
+        self.deferred_errors.defer(
+            Before::Rules,
+            match mode {
+                PrivacyMode::AggregationThreshold => {
+                    privacy_option::aggregation_threshold_error(resolved, reads_a_policy)
+                }
+                PrivacyMode::DifferentialPrivacy if reads_a_policy => resolved
                     .iter()
                     .find_map(privacy_option::differential_privacy_option_error),
-            ),
-            PrivacyMode::DifferentialPrivacy => (
-                ErrorPriority::DifferentialPrivacy,
-                options.value_error.take().or_else(|| {
+                PrivacyMode::DifferentialPrivacy => options.value_error.take().or_else(|| {
                     privacy_option::missing_privacy_unit_column(
                         resolved,
                         self.enclosing.projecting_query,
                     )
                 }),
-            ),
-        };
-        if let Some(error) = error {
-            self.deferred_errors
-                .defer_error_at(priority, select.span.start, error);
-        }
+            },
+        );
     }
 
     /// Resolves an option value as a `ty`, which may be the name of an enum value.

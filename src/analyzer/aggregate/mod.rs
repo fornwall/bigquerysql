@@ -9,7 +9,7 @@ use super::{
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;
 use crate::ast;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::hash::FastMap;

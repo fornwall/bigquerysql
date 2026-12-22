@@ -57,7 +57,7 @@ use crate::resolved::{self as r, Statement as S};
 use crate::types::{Type, TypeParameterTree, TypeParameters};
 
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
+use crate::bigquery::deferred_errors::{Before, DeferredErrors};
 use crate::bigquery::statement_type::StatementCategory;
 use column_walk::ColumnWalk;
 use declared_field::{DeclaredField, declared_fields};
@@ -119,7 +119,7 @@ fn rules(
     if contents.sample {
         tablesample::reservoir_method(stmt)?;
     }
-    deferred.report(ErrorPriority::DifferentialPrivacy)?;
+    deferred.report(Before::Rules)?;
     if contents.grouping_sets {
         grouping_sets::expansion_limits(stmt)?;
     }
@@ -135,10 +135,8 @@ fn rules(
     if context.uses.measure_aggregate {
         measure_rewriter::unsupported_measure_use(stmt)?;
     }
-    deferred.report(ErrorPriority::DmlFeature)?;
     dml_subquery::merge_clause_subqueries(stmt)?;
     dml::column_writes(stmt)?;
-    deferred.report(ErrorPriority::GraphPathModeSimple)?;
     declaration(stmt, context, deferred, values)?;
     if (contents.builtin_table_function || contents.user_defined_call) && checks_body {
         unsupported_calls::planned_builtin_table_functions(stmt, context.options)?;
@@ -166,7 +164,6 @@ fn rules(
     if let S::CreateFunction(function) = stmt {
         routine::templated_aggregate_argument(function)?;
     }
-    deferred.report(ErrorPriority::AggregateWhereInlining)?;
     if let S::CreateView(view) = stmt {
         option_values::unsupported_view_options(view)?;
     }
@@ -220,7 +217,6 @@ fn rules(
             embedding_column::added_embedding_columns(stmt, values)?;
         }
     }
-    deferred.report(ErrorPriority::AlteredFieldName)?;
     option_values::export_data_option_values(stmt, values)?;
     value_table::value_table_of_a_non_struct(stmt)?;
     fields::query_output_names(stmt)?;
@@ -232,8 +228,7 @@ fn rules(
         partition_by::partition_by_identity_column(created)?;
         cluster_by::unsupported_clustering_column(created)?;
     }
-    deferred.report(ErrorPriority::PrimaryKeyName)?;
-    deferred.report(ErrorPriority::AlteredPartitionOption)?;
+    deferred.report(Before::Names)?;
     constraints::columns_of_keys(stmt)?;
     if let Some(view) = materialized_view
         && context.request_catalog.is_none()
@@ -269,46 +264,37 @@ fn declaration(
             schema_options::expiration_labels_then_time_travel(&schema.option_list, true, values)
         }
         S::CreateFunction(function) => {
-            deferred.report(ErrorPriority::RoutineOptionName)?;
+            deferred.report(Before::Declaration)?;
             routine::temporary_or_aggregate_language(function)?;
             option_values::function_option_values(function)?;
             routine::stored_scalar_language(function)?;
-            deferred.report(ErrorPriority::RoutineBody)?;
             routine::stored_function_determinism(function)
         }
         S::CreateTableFunction(function) => {
-            deferred.report(ErrorPriority::RoutineOptionName)?;
+            deferred.report(Before::Declaration)?;
             routine::table_function_query(function)?;
             option_values::constant_options(&function.option_list, OptionTarget::TableFunction)?;
             routine::declared_table_columns(function)
         }
         S::CreateExternalTable(create) => {
             external_table::unsupported_clause(create)?;
+            deferred.report(Before::Declaration)?;
             let time_zones = context.options.time_zone_offsets.as_deref();
             let files = external_table::options(create, values, time_zones)?;
             let columns = &create.base.column_definition_list;
-            let mut walk = ColumnWalk::new(OptionTarget::ExternalTableColumn, values, deferred);
-            walk.visible_columns(columns)?;
+            let mut walk = ColumnWalk::new(OptionTarget::ExternalTableColumn, values);
+            walk.annotated_columns(columns)?;
             external_table::declared_schema(create, &files)
         }
         S::CreateSnapshotTable(snapshot) => {
-            deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
             option_values::constant_options(&snapshot.option_list, OptionTarget::SnapshotTable)
         }
         S::CreateView(view) => {
-            if view.base.recursive {
-                reject!("CREATE RECURSIVE VIEW is not supported.");
-            }
-            if view.base.is_temp {
-                reject!("CREATE TEMP VIEW is unsupported");
-            }
-            ColumnWalk::new(OptionTarget::ViewColumn, values, deferred)
+            deferred.report(Before::Declaration)?;
+            ColumnWalk::new(OptionTarget::ViewColumn, values)
                 .annotated_columns(&view.base.column_definition_list)?;
             option_values::view_option_values(view)
         }
-        S::CreateMaterializedView(view) if view.base.recursive => Err(invalid!(
-            "CREATE MATERIALIZED RECURSIVE VIEW is not supported."
-        )),
         S::AlterTableSetOptions(alter) => {
             let options = &mut alter.option_list;
             option_values::altered_options(options, OptionTarget::AlterTableSetOptions, values)?;
@@ -322,18 +308,17 @@ fn declaration(
             };
             partition_by::partition_by_expression(created)?;
             cluster_by::cluster_by_entries(created)?;
+            deferred.report(Before::Declaration)?;
             let Some(table) = created.table else {
                 return Ok(());
             };
-            constraints::key_constraints(constraints::declared_keys(table), deferred)?;
             option_values::table_option_values(created, table, values)?;
             partition_by::partition_only_table_options(created, table)?;
             if table.connection.is_none() {
                 unsupported_format_option(&table.option_list)?;
             }
-            deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
             let (_, target) = created.option_targets();
-            ColumnWalk::new(target, values, deferred).created_columns(stmt, table)?;
+            ColumnWalk::new(target, values).created_columns(stmt, table)?;
             if matches!(stmt, S::CreateTableAsSelect(_) | S::LoadData(_)) {
                 column_walk::written_identity_column(table)?;
             }
@@ -351,15 +336,14 @@ fn altered_object(
     if alter.object == r::AlterObject::Connection {
         connection_and_schema::connection_name(&alter.name_path)?;
     }
-    constraints::key_constraints(constraints::added_keys(alter), deferred)?;
+    deferred.report(Before::Declaration)?;
     option_values::altered_option_values(alter, values)?;
     alter::action_after_set_options(alter)?;
     if alter.object == r::AlterObject::Schema {
         return schema_options::altered_schema(&alter.alter_action_list, values);
     }
-    deferred.report(ErrorPriority::AlteredIdentity)?;
     alter::conflicting_column_actions(alter)?;
-    ColumnWalk::new(OptionTarget::Column, values, deferred).altered_columns(alter)?;
+    ColumnWalk::new(OptionTarget::Column, values).altered_columns(alter)?;
     alter::data_type_compatibility(alter)
 }
 

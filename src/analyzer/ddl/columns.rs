@@ -2,6 +2,7 @@ use crate::analyzer::{Analyzer, Scope, column_default, types};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
@@ -105,7 +106,10 @@ impl Analyzer<'_> {
         if column_attributes(schema)
             .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. }))
         {
-            self.deferred_errors.defer_hidden_column(resolved.id);
+            self.deferred_errors.defer(
+                Before::Declaration,
+                invalid!("HIDDEN columns are not supported"),
+            );
         }
         let mut identity = None;
         if let Some(generated) = generated {
@@ -119,10 +123,8 @@ impl Analyzer<'_> {
                     .then_some((&ty, annotations.as_ref()));
                 Some(self.generated_column_error(generated, declared, scope)?)
             };
-            if let Some(error) = error {
-                self.deferred_errors
-                    .defer_generated_column(resolved.id, error);
-            }
+            self.deferred_errors
+                .defer(Before::Declaration, error.map(|error| invalid!("{error}")));
         }
         Ok(r::ColumnDefinition {
             name: column.name.name.clone(),

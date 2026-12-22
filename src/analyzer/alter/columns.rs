@@ -3,7 +3,7 @@ use crate::analyzer::{Analyzer, NamedColumn, Scope, column_default, range_variab
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::field_name::reserved_column_name_error;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
@@ -123,12 +123,10 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn defer_field_name_error(&mut self, error: Option<String>) {
-        if let Some(message) = error {
-            self.deferred_errors.defer_error(
-                ErrorPriority::AlteredFieldName,
-                Error::analysis(AnalysisKind::InvalidValue, message),
-            );
-        }
+        self.deferred_errors.defer(
+            Before::Names,
+            error.map(|message| Error::analysis(AnalysisKind::InvalidValue, message)),
+        );
     }
 
     pub(super) fn resolve_alter_column(
@@ -232,10 +230,8 @@ impl Analyzer<'_> {
                     .map(|column| &column.ty);
                 let mode = generated.generated_mode;
                 let (identity, error) = self.resolve_identity(mode, identity, ty, is_if_exists)?;
-                if let Some(error) = error {
-                    self.deferred_errors
-                        .defer(ErrorPriority::AlteredIdentity, error);
-                }
+                self.deferred_errors
+                    .defer(Before::Declaration, error.map(|error| invalid!("{error}")));
                 Ok(r::AlterAction::AlterColumnSetGenerated {
                     is_if_exists,
                     column,

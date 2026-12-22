@@ -4,8 +4,8 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::deferred_errors::ErrorPriority;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::bigquery::deferred_errors::Before;
+use crate::error::{AnalysisKind, Error, Result, Span, plural};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -93,8 +93,8 @@ impl Analyzer<'_> {
         self.defer_primary_key_error(pk.enforced, !options.is_empty());
         if pk.constraint_name.is_some() {
             let message = "Named primary key constraint is not supported.";
-            self.deferred_errors.defer_error(
-                ErrorPriority::PrimaryKeyName,
+            self.deferred_errors.defer(
+                Before::Names,
                 Error::analysis(AnalysisKind::InvalidValue, message),
             );
         }
@@ -105,29 +105,38 @@ impl Analyzer<'_> {
     }
 
     fn defer_primary_key_error(&mut self, enforced: bool, has_options: bool) {
-        self.deferred_errors.defer_key_constraint(if enforced {
-            Some("Enforcement of primary keys is not supported")
-        } else if has_options {
-            Some("Primary key options are not supported")
-        } else {
-            None
-        });
+        self.deferred_errors.defer(
+            Before::Declaration,
+            if enforced {
+                invalid!("Enforcement of primary keys is not supported")
+            } else if has_options {
+                invalid!("Primary key options are not supported")
+            } else {
+                return;
+            },
+        );
     }
 
-    fn defer_foreign_key_error(&mut self, key: &ast::ForeignKeyReference, has_options: bool) {
-        self.deferred_errors.defer_key_constraint(if key.enforced {
-            Some("Enforcement of foreign keys is not supported yet")
-        } else if key.match_mode != ast::ForeignKeyMatch::Simple {
-            Some("MATCH is not supported for FOREIGN KEY")
-        } else if key.actions.update != ast::ForeignKeyAction::NoAction {
-            Some("ON UPDATE is not supported for FOREIGN KEY")
-        } else if key.actions.delete != ast::ForeignKeyAction::NoAction {
-            Some("ON DELETE is not supported for FOREIGN KEY")
+    fn defer_foreign_key_error(
+        &mut self,
+        key: &r::ForeignKey,
+        written: &ast::ForeignKeyReference,
+        has_options: bool,
+    ) {
+        let error = if written.enforced {
+            Some(invalid!("Enforcement of foreign keys is not supported yet"))
+        } else if written.match_mode != ast::ForeignKeyMatch::Simple {
+            Some(invalid!("MATCH is not supported for FOREIGN KEY"))
+        } else if written.actions.update != ast::ForeignKeyAction::NoAction {
+            Some(invalid!("ON UPDATE is not supported for FOREIGN KEY"))
+        } else if written.actions.delete != ast::ForeignKeyAction::NoAction {
+            Some(invalid!("ON DELETE is not supported for FOREIGN KEY"))
         } else if has_options {
-            Some("Options are not supported for FOREIGN KEY")
+            Some(invalid!("Options are not supported for FOREIGN KEY"))
         } else {
-            None
-        });
+            unreferenced_primary_key(key)
+        };
+        self.deferred_errors.defer(Before::Declaration, error);
     }
 
     pub(super) fn resolve_foreign_keys(
@@ -169,7 +178,7 @@ impl Analyzer<'_> {
                             reference,
                             index,
                         )?;
-                        self.defer_foreign_key_error(reference, false);
+                        self.defer_foreign_key_error(&key, reference, false);
                         resolved.push((key, constraint_name.as_ref(), *span));
                     }
                 }
@@ -199,7 +208,7 @@ impl Analyzer<'_> {
         )?;
         let options =
             self.resolve_options_list(fk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
-        self.defer_foreign_key_error(&fk.reference, !options.is_empty());
+        self.defer_foreign_key_error(&key, &fk.reference, !options.is_empty());
         Ok(key)
     }
 
@@ -299,6 +308,39 @@ impl Analyzer<'_> {
         }
         Ok(key)
     }
+}
+
+/// Refuses a foreign key that references anything but the primary key of the other table.
+fn unreferenced_primary_key(key: &r::ForeignKey) -> Option<Error> {
+    let (columns, table) = (&key.referenced_table.columns, &key.referenced_path);
+    let primary = &key.referenced_table.primary_key;
+    let referenced = &key.referenced_column_offset_list;
+    let name = match &*key.constraint_name {
+        "" => "Foreign Key constraint".to_owned(),
+        name => format!("Foreign Key constraint {name}"),
+    };
+    if primary.is_empty() {
+        return Some(invalid!(
+            "Table {table} does not have Primary Key constraints"
+        ));
+    }
+    if referenced.len() != primary.len() {
+        return Some(invalid!(
+            "{name} references {} column{}, but the referenced table {table} has {} primary key{}",
+            referenced.len(),
+            plural(referenced.len()),
+            primary.len(),
+            plural(primary.len())
+        ));
+    }
+    let other = referenced.iter().find(|offset| !primary.contains(offset));
+    other.map(|&offset| {
+        invalid!(
+            "{name} references the column {} but it is not a Primary Key column in the table \
+             {table}",
+            columns[offset].name
+        )
+    })
 }
 
 pub(crate) struct ColumnIndex<'a> {

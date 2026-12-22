@@ -260,7 +260,8 @@ CREATE TABLE d.t2 COPY t
 CREATE TABLE d.t2 COPY t OPTIONS(partition_expiration_days=NULL)
   InvalidValue: Cannot set the partition_expiration_days option for table t, which is not partitioned
 CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(require_partition_filter=true)
-  CREATE TABLE CLONE from partition not supported
+  InvalidValue: Cannot set the require_partition_filter option for table t, which is not partitioned
+  BigQuery: CREATE TABLE CLONE from partition not supported
 
 # For system time as of resolves onto the clone sources scan
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'
@@ -295,7 +296,8 @@ CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(use_longest_match = TRUE, d
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(description = 'a', DESCRIPTION = 'b')
   'description' is specified more than once in snapshot table OPTIONS
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue WHERE TRUE OPTIONS(use_longest_match = TRUE)
-  CREATE TABLE CLONE from partition not supported
+  Unsupported option 'use_longest_match' in snapshot table OPTIONS
+  BigQuery: CREATE TABLE CLONE from partition not supported
 
 # Expiration timestamp is set rather than evaluated
 CREATE SNAPSHOT TABLE ds.snap CLONE KeyValue OPTIONS(expiration_timestamp = (SELECT CURRENT_TIMESTAMP()))

@@ -26,21 +26,12 @@ pub(super) fn written_identity_column(table: &r::CreateTableBase) -> Result<()> 
 /// The rules on the columns that a statement declares or alters, and on their fields.
 pub(super) struct ColumnWalk<'w, 'c> {
     values: &'w mut OptionValueChecker<'c>,
-    deferred: &'w DeferredErrors,
     target: OptionTarget,
 }
 
 impl<'w, 'c> ColumnWalk<'w, 'c> {
-    pub(super) fn new(
-        target: OptionTarget,
-        values: &'w mut OptionValueChecker<'c>,
-        deferred: &'w DeferredErrors,
-    ) -> Self {
-        ColumnWalk {
-            values,
-            deferred,
-            target,
-        }
+    pub(super) fn new(target: OptionTarget, values: &'w mut OptionValueChecker<'c>) -> Self {
+        ColumnWalk { values, target }
     }
 
     pub(super) fn created_columns(
@@ -51,7 +42,6 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         if self.target != OptionTarget::LoadDataColumn {
             collation::supported(&base.collation_name)?;
         }
-        self.reject_hidden(&base.column_definition_list)?;
         let written = unsupported_collate_specs(stmt);
         for column in base.column_definition_list.iter().rev() {
             self.column(column)?;
@@ -63,19 +53,6 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         Ok(())
     }
 
-    fn reject_hidden(&self, columns: &[r::ColumnDefinition]) -> Result<()> {
-        let is_hidden = |column: &r::ColumnDefinition| self.deferred.is_hidden(column.column.id);
-        if columns.iter().any(is_hidden) {
-            reject!("HIDDEN columns are not supported");
-        }
-        Ok(())
-    }
-
-    pub(super) fn visible_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
-        self.reject_hidden(columns)?;
-        self.annotated_columns(columns)
-    }
-
     pub(super) fn annotated_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
         columns
             .iter()
@@ -84,11 +61,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     }
 
     fn column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
-        let generated = self.deferred.generated_column(column.column.id);
-        match DeclaredField::of(column) {
-            Some(field) => self.field(&field, generated),
-            None => generated.map_or(Ok(()), Err),
-        }
+        DeclaredField::of(column).map_or(Ok(()), |field| self.field(&field))
     }
 
     pub(super) fn altered_columns(&mut self, alter: &r::AlterObjectStmt) -> Result<()> {
@@ -98,7 +71,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                 r::AlterAction::AlterColumnSetDataType(set) => {
                     if let Some(annotations) = &set.updated_annotations {
                         let (column, ty) = (&set.column, &set.updated_type);
-                        self.field(&DeclaredField::new(column, ty, annotations), None)?;
+                        self.field(&DeclaredField::new(column, ty, annotations))?;
                     }
                 }
                 _ => {}
@@ -108,7 +81,6 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
     }
 
     fn added_column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
-        self.reject_hidden(std::slice::from_ref(column))?;
         self.column(column)?;
         reject_if(declared_field_error(&column.name, &column.ty))?;
         if column
@@ -124,7 +96,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         reject_if(added_column_default(column))
     }
 
-    fn field(&mut self, field: &DeclaredField<'_>, generated: Option<Error>) -> Result<()> {
+    fn field(&mut self, field: &DeclaredField<'_>) -> Result<()> {
         let (path, annotations) = (&*field.path, field.annotations);
         let is_array = matches!(field.ty, Type::Array(_));
         if is_array && annotations.not_null {
@@ -145,11 +117,9 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         }
         let asynchronous = self.field_options(path, &annotations.option_list)?;
         collation::supported(&annotations.collation_name)?;
-        if let Some(error) = generated.or(asynchronous) {
-            return Err(error);
-        }
+        asynchronous.map_or(Ok(()), Err)?;
         let mut last_to_first = field.children().rev();
-        last_to_first.try_for_each(|field| self.field(&field, None))
+        last_to_first.try_for_each(|field| self.field(&field))
     }
 
     fn field_options(
