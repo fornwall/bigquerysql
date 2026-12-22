@@ -431,13 +431,7 @@ impl Analyzer<'_> {
 }
 
 fn literal_values(exprs: &[r::Expr]) -> Option<Vec<r::Value>> {
-    exprs
-        .iter()
-        .map(|e| match e {
-            r::Expr::Literal { value, .. } => Some(value.clone()),
-            _ => None,
-        })
-        .collect()
+    exprs.iter().map(|e| e.as_literal().cloned()).collect()
 }
 
 fn literal_is_explicit(e: &r::Expr) -> bool {

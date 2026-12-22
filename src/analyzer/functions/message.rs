@@ -33,6 +33,10 @@ pub(crate) fn argument_user_facing_name(e: &r::Expr) -> String {
     named_or(e, Type::short_type_name)
 }
 
+fn argument_names(args: &[r::Expr]) -> Vec<String> {
+    args.iter().map(argument_user_facing_name).collect()
+}
+
 fn named_or(e: &r::Expr, name_of: fn(&Type) -> String) -> String {
     match untyped_argument_name(e) {
         Some(name) => name.to_string(),
@@ -119,51 +123,36 @@ pub(super) fn no_matching_signature(
     let sql = b.sql();
     let sql_name = sql.sql_name(source_name);
     let qualifier = sql.qualifier(b.kind());
+    let types = argument_types_text(args, input);
     let mut message = match sql.no_match {
         NoMatch::DifferentialPrivacy => {
-            let suffix = if args.is_empty() {
-                " with no arguments".to_string()
-            } else {
-                format!(
-                    " for argument types: {}",
-                    argument_types_text(
-                        args,
-                        &CallInput {
-                            names: Vec::new(),
-                            ..*input
-                        }
-                    )
-                )
+            let unnamed = CallInput {
+                names: Vec::new(),
+                ..*input
             };
-            let mut message = format!(
-                "No matching signature for {qualifier} {sql_name} in DIFFERENTIAL_PRIVACY \
-                 context{suffix}"
-            );
+            let types = argument_types_text(args, &unnamed);
+            let name = format!("{sql_name} in DIFFERENTIAL_PRIVACY context");
+            let mut message = no_matching_call(qualifier, &name, ON_THE_LINE, &types);
             append_signatures(&mut message, b, reasons, |signature| {
                 signature.differential_privacy_text(&sql_name)
             });
             return invalid!(span, "{message}");
         }
-        NoMatch::NewLine => match sql.render {
-            _ if let Some((at, SpecialArgument::Interval)) = b.special_argument() => {
-                interval_call(qualifier, &sql_name, args, at)
-            }
-            Render::Extract(explicit) if !args.is_empty() => {
-                let names: Vec<String> = args.iter().map(argument_user_facing_name).collect();
-                format!(
-                    "No matching signature for {qualifier} {sql_name} for argument types: {}",
-                    extract_argument_text(explicit, &names, false)
-                )
-            }
-            _ => no_matching_call(qualifier, &sql_name, args, "\n  Argument types: ", || {
-                argument_types_text(args, input)
-            }),
-        },
+        NoMatch::NewLine => {
+            let (separator, types) = match sql.render {
+                _ if let Some((at, SpecialArgument::Interval)) = b.special_argument() => {
+                    (ON_THE_LINE, interval_types_text(argument_names(args), at))
+                }
+                Render::Extract(explicit) if !args.is_empty() => (
+                    ON_THE_LINE,
+                    extract_argument_text(explicit, &argument_names(args), false),
+                ),
+                _ => (ON_THE_NEXT_LINE, types),
+            };
+            no_matching_call(qualifier, &sql_name, separator, &types)
+        }
         NoMatch::Inline => {
-            let mut message =
-                no_matching_call(qualifier, &sql_name, args, " for argument types: ", || {
-                    argument_types_text(args, input)
-                });
+            let mut message = no_matching_call(qualifier, &sql_name, ON_THE_LINE, &types);
             if args.len() > 1 && string_literal_vs_bytes(&args[0], &args[1]) {
                 message.push_str(STRING_LITERAL_TO_BYTES_HINT);
             }
@@ -178,10 +167,7 @@ pub(super) fn no_matching_signature(
         }
         NoMatch::InlineOverAnArray(headline) => {
             let name = headline.unwrap_or(&sql_name);
-            let mut message =
-                no_matching_call(qualifier, name, args, " for argument types: ", || {
-                    argument_types_text(args, input)
-                });
+            let mut message = no_matching_call(qualifier, name, ON_THE_LINE, &types);
             if let [lhs, rhs] = args
                 && string_literal_vs_bytes_elements(lhs, rhs)
             {
@@ -212,9 +198,8 @@ pub(crate) fn no_matching_user_defined_signature(
     span: Span,
 ) -> Error {
     let qualifier = CALL.qualifier(function.kind());
-    let mut message = no_matching_call(qualifier, name, args, "\n  Argument types: ", || {
-        argument_types_text(args, input)
-    });
+    let types = argument_types_text(args, input);
+    let mut message = no_matching_call(qualifier, name, ON_THE_NEXT_LINE, &types);
     let by_name = input.names.iter().any(Option::is_some);
     let arguments = function.signature().arguments.iter().map(|argument| {
         let ty = (argument.ty.as_ref()).map_or_else(|| "ANY".to_owned(), Type::short_type_name);
@@ -230,32 +215,24 @@ pub(crate) fn no_matching_user_defined_signature(
     invalid!(span, "{message}")
 }
 
-fn no_matching_call(
-    qualifier: &str,
-    sql_name: &str,
-    args: &[r::Expr],
-    separator: &str,
-    argument_types: impl FnOnce() -> String,
-) -> String {
-    let mut message = format!("No matching signature for {qualifier} {sql_name}");
-    if args.is_empty() {
-        message.push_str(" with no arguments");
-    } else {
-        message.push_str(separator);
-        message.push_str(&argument_types());
-    }
-    message
+const ON_THE_LINE: &str = " for argument types: ";
+const ON_THE_NEXT_LINE: &str = "\n  Argument types: ";
+
+/// `types` is empty for a call without arguments.
+fn no_matching_call(qualifier: &str, name: &str, separator: &str, types: &str) -> String {
+    let (separator, types) = match types {
+        "" => (" with no arguments", ""),
+        _ => (separator, types),
+    };
+    format!("No matching signature for {qualifier} {name}{separator}{types}")
 }
 
-fn interval_call(qualifier: &str, sql_name: &str, args: &[r::Expr], interval_at: usize) -> String {
-    let mut names: Vec<String> = args.iter().map(argument_user_facing_name).collect();
+fn interval_types_text(mut names: Vec<String>, interval_at: usize) -> String {
     if names.len() >= interval_at + 2 {
         let part = names.remove(interval_at + 1);
         names[interval_at] = format!("INTERVAL {} {part}", names[interval_at]);
     }
-    no_matching_call(qualifier, sql_name, args, " for argument types: ", || {
-        names.join(", ")
-    })
+    names.join(", ")
 }
 
 fn unsupported_subscript(args: &[r::Expr]) -> String {
@@ -273,7 +250,7 @@ fn unsupported_subscript(args: &[r::Expr]) -> String {
 
 fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
     let Some((lhs, rest)) = args.split_first() else {
-        return no_matching_call(qualifier, name, args, "", String::new);
+        return no_matching_call(qualifier, name, "", "");
     };
     let mut message = format!(
         "No matching signature for {qualifier} {name} for argument types {} and {}",
@@ -303,7 +280,6 @@ fn string_literal_vs_bytes_elements(lhs: &r::Expr, array: &r::Expr) -> bool {
         || (*lhs.ty() == Type::Bytes && is_literal(array) && **element == Type::String)
 }
 
-#[inline(never)]
 /// The error for a `CASE` whose `args`, its operand, if it has one, each `WHEN` and `THEN` in turn
 /// and its `ELSE`, have no common types.
 pub(crate) fn no_matching_signature_for_case(
@@ -312,10 +288,9 @@ pub(crate) fn no_matching_signature_for_case(
     span: Span,
 ) -> Error {
     let message = if has_operand {
-        let types: Vec<String> = args.iter().map(argument_user_facing_name).collect();
         format!(
             "No matching signature for operator CASE\n  Argument types: {}",
-            types.join(", ")
+            argument_names(args).join(", ")
         )
     } else {
         case_without_operand(args)
