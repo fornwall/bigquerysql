@@ -45,7 +45,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn resolve_graph_pattern_exists_subquery(
+    pub(crate) fn resolve_graph_pattern_exists_subquery(
         &mut self,
         query: &ast::GqlGraphPatternQuery,
     ) -> Result<(r::Scan, Scope)> {
@@ -59,7 +59,7 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(in crate::analyzer) fn resolve_graph_linear_exists_subquery(
+    pub(crate) fn resolve_graph_linear_exists_subquery(
         &mut self,
         query: &ast::GqlLinearOpsQuery,
     ) -> Result<(r::Scan, Scope)> {

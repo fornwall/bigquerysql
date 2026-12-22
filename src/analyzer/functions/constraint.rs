@@ -189,7 +189,7 @@ impl ArgConstraint {
     }
 }
 
-pub(in crate::analyzer) fn remove_wrapping_casts(mut expr: &r::Expr) -> &r::Expr {
+pub(crate) fn remove_wrapping_casts(mut expr: &r::Expr) -> &r::Expr {
     while let r::Expr::Cast { expr: inner, .. } = expr {
         expr = inner;
     }

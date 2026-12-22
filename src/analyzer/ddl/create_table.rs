@@ -20,7 +20,7 @@ use crate::types::{Collation, CollationName};
 use std::sync::Arc;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_table(
+    pub(crate) fn resolve_create_table(
         &mut self,
         stmt: &ast::CreateTableStatement,
     ) -> Result<r::Statement> {
@@ -120,7 +120,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn resolve_create_external_table(
+    pub(crate) fn resolve_create_external_table(
         &mut self,
         stmt: &ast::CreateExternalTableStatement,
     ) -> Result<r::Statement> {
@@ -162,7 +162,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(in crate::analyzer) fn resolve_create_snapshot_table(
+    pub(crate) fn resolve_create_snapshot_table(
         &mut self,
         stmt: &ast::CreateSnapshotTableStatement,
     ) -> Result<r::Statement> {
@@ -195,7 +195,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(in crate::analyzer) fn resolve_create_table_base(
+    pub(crate) fn resolve_create_table_base(
         &mut self,
         ast: CreateTableClauses<'_>,
     ) -> Result<CreateTableParts> {
@@ -440,7 +440,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn reject_malformed_created_name(
+pub(crate) fn reject_malformed_created_name(
     object: &str,
     name: &ast::PathExpression,
     scope: ast::CreateScope,
@@ -464,32 +464,32 @@ fn annotations_of_copied_collation(collation: &Collation) -> Option<r::ColumnAnn
 }
 
 /// The clauses `CREATE TABLE`, `CREATE EXTERNAL TABLE` and `LOAD DATA` share.
-pub(in crate::analyzer) struct CreateTableClauses<'a> {
-    pub(in crate::analyzer) statement: &'static str,
-    pub(in crate::analyzer) option_target: OptionTarget,
-    pub(in crate::analyzer) column_option_target: OptionTarget,
-    pub(in crate::analyzer) span: Span,
-    pub(in crate::analyzer) name: &'a ast::PathExpression,
-    pub(in crate::analyzer) elements: Option<&'a ast::TableElementList>,
-    pub(in crate::analyzer) options: Option<&'a ast::OptionsList>,
-    pub(in crate::analyzer) collate: Option<&'a ast::Collate>,
-    pub(in crate::analyzer) partition_by: Option<&'a ast::PartitionBy>,
-    pub(in crate::analyzer) cluster_by: Option<&'a ast::ClusterBy>,
-    pub(in crate::analyzer) with_partition_columns: Option<&'a ast::WithPartitionColumnsClause>,
-    pub(in crate::analyzer) with_connection: Option<&'a ast::WithConnectionClause>,
-    pub(in crate::analyzer) scope: ast::CreateScope,
-    pub(in crate::analyzer) is_or_replace: bool,
-    pub(in crate::analyzer) is_if_not_exists: bool,
-    pub(in crate::analyzer) query: Option<&'a ast::Query>,
-    pub(in crate::analyzer) like_path: Option<&'a ast::PathExpression>,
+pub(crate) struct CreateTableClauses<'a> {
+    pub(crate) statement: &'static str,
+    pub(crate) option_target: OptionTarget,
+    pub(crate) column_option_target: OptionTarget,
+    pub(crate) span: Span,
+    pub(crate) name: &'a ast::PathExpression,
+    pub(crate) elements: Option<&'a ast::TableElementList>,
+    pub(crate) options: Option<&'a ast::OptionsList>,
+    pub(crate) collate: Option<&'a ast::Collate>,
+    pub(crate) partition_by: Option<&'a ast::PartitionBy>,
+    pub(crate) cluster_by: Option<&'a ast::ClusterBy>,
+    pub(crate) with_partition_columns: Option<&'a ast::WithPartitionColumnsClause>,
+    pub(crate) with_connection: Option<&'a ast::WithConnectionClause>,
+    pub(crate) scope: ast::CreateScope,
+    pub(crate) is_or_replace: bool,
+    pub(crate) is_if_not_exists: bool,
+    pub(crate) query: Option<&'a ast::Query>,
+    pub(crate) like_path: Option<&'a ast::PathExpression>,
 }
 
-pub(in crate::analyzer) struct CreateTableParts {
-    pub(in crate::analyzer) base: r::CreateTableBase,
-    pub(in crate::analyzer) partition_by_list: Vec<r::Expr>,
-    pub(in crate::analyzer) cluster_by_list: Vec<r::Expr>,
-    pub(in crate::analyzer) query: Option<QueryOutput>,
-    pub(in crate::analyzer) with_partition_columns: Option<r::WithPartitionColumns>,
+pub(crate) struct CreateTableParts {
+    pub(crate) base: r::CreateTableBase,
+    pub(crate) partition_by_list: Vec<r::Expr>,
+    pub(crate) cluster_by_list: Vec<r::Expr>,
+    pub(crate) query: Option<QueryOutput>,
+    pub(crate) with_partition_columns: Option<r::WithPartitionColumns>,
 }
 
 /// The kind of key among the constraints of a statement that defines no columns, a primary key

@@ -7,7 +7,7 @@ use crate::error::Result;
 use crate::resolved as r;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_schema(
+    pub(crate) fn resolve_create_schema(
         &mut self,
         stmt: &ast::CreateSchemaStatement,
     ) -> Result<r::Statement> {
@@ -30,7 +30,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_create_connection(
+    pub(crate) fn resolve_create_connection(
         &mut self,
         stmt: &ast::CreateConnectionStatement,
     ) -> Result<r::Statement> {
@@ -51,7 +51,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_create_external_schema(
+    pub(crate) fn resolve_create_external_schema(
         &mut self,
         stmt: &ast::CreateExternalSchemaStatement,
     ) -> Result<r::Statement> {
@@ -81,10 +81,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(in crate::analyzer) fn resolve_undrop(
-        &mut self,
-        stmt: &ast::UndropStatement,
-    ) -> Result<r::Statement> {
+    pub(crate) fn resolve_undrop(&mut self, stmt: &ast::UndropStatement) -> Result<r::Statement> {
         let name_path = identifier_vector(&stmt.name);
         check_dataset_name(&name_path)?;
         let for_system_time_expr = stmt
@@ -105,7 +102,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn check_dataset_name(name_path: &[String]) -> Result<()> {
+pub(crate) fn check_dataset_name(name_path: &[String]) -> Result<()> {
     match dataset_name_error(name_path) {
         Some(message) => Err(invalid!("{message}")),
         None => Ok(()),

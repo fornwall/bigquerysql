@@ -13,16 +13,12 @@ use crate::resolved as r;
 use crate::types::{Collation, Type};
 use std::sync::Arc;
 
-pub(in crate::analyzer) const CREATE_AS_PRODUCER: &str = "$create_as";
+pub(crate) const CREATE_AS_PRODUCER: &str = "$create_as";
 
 const CREATE_AS_CAST_PRODUCER: &str = "$create_as_cast";
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn defer_value_table_error(
-        &mut self,
-        object: &str,
-        is_value_table: bool,
-    ) {
+    pub(crate) fn defer_value_table_error(&mut self, object: &str, is_value_table: bool) {
         if is_value_table {
             self.deferred_errors.defer(
                 ErrorPriority::DdlValueTable,
@@ -33,7 +29,7 @@ impl Analyzer<'_> {
 
     /// Resolves the query a created `object_type` stores and names its output columns, by
     /// `explicit` where given. The column definitions of `table_name` follow, if there is one.
-    pub(in crate::analyzer) fn resolve_query_and_output_columns(
+    pub(crate) fn resolve_query_and_output_columns(
         &mut self,
         query: &ast::Query,
         object_type: &str,
@@ -247,7 +243,7 @@ impl Analyzer<'_> {
         self.cast_query_output_to_assigned_types(scan, CREATE_AS_CAST_PRODUCER, assignments)
     }
 
-    pub(in crate::analyzer) fn cast_query_output_to_assigned_types<'a>(
+    pub(crate) fn cast_query_output_to_assigned_types<'a>(
         &mut self,
         scan: r::Scan,
         producer: &'static str,
@@ -296,10 +292,10 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) struct AssignedColumn<'a> {
-    pub(in crate::analyzer) source: &'a r::ResolvedColumn,
-    pub(in crate::analyzer) ty: &'a Type,
-    pub(in crate::analyzer) collation: Collation,
+pub(crate) struct AssignedColumn<'a> {
+    pub(crate) source: &'a r::ResolvedColumn,
+    pub(crate) ty: &'a Type,
+    pub(crate) collation: Collation,
 }
 
 /// Where the columns that a query's output is assigned to are declared.
@@ -312,13 +308,13 @@ pub(super) enum DeclaredColumns<'a> {
     },
 }
 
-pub(in crate::analyzer) enum QueryProducer<'a> {
+pub(crate) enum QueryProducer<'a> {
     Named(&'a str),
     RecursiveView(SubqueryName),
 }
 
-pub(in crate::analyzer) struct QueryOutput {
-    pub(in crate::analyzer) scan: r::Scan,
-    pub(in crate::analyzer) output_column_list: Vec<r::OutputColumn>,
-    pub(in crate::analyzer) is_value_table: bool,
+pub(crate) struct QueryOutput {
+    pub(crate) scan: r::Scan,
+    pub(crate) output_column_list: Vec<r::OutputColumn>,
+    pub(crate) is_value_table: bool,
 }

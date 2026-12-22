@@ -15,7 +15,7 @@ const THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT: &str =
     "The AS SELECT clause cannot be used with INPUT and OUTPUT";
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_model(
+    pub(crate) fn resolve_create_model(
         &mut self,
         stmt: &ast::CreateModelStatement,
     ) -> Result<r::Statement> {

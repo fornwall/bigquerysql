@@ -64,11 +64,11 @@ pub(crate) struct Builtin {
     window: Option<WindowSupport>,
     /// Whether arguments may be coerced to a parameter's type.
     pub(super) coercible: bool,
-    pub(in crate::analyzer) distinct: bool,
+    pub(crate) distinct: bool,
     order_by_arguments: bool,
-    pub(in crate::analyzer) having_modifier: bool,
+    pub(crate) having_modifier: bool,
     /// Whether the aggregate's arguments may end with `WHERE` or `GROUP BY`.
-    pub(in crate::analyzer) clause_modifiers: bool,
+    pub(crate) clause_modifiers: bool,
     /// Checks the arguments before a signature is matched.
     pub(super) argument_check: Option<ArgumentCheck>,
     /// Checks the coerced arguments before their parameters' constraints.
@@ -82,7 +82,7 @@ pub(crate) struct Builtin {
     volatile: bool,
     /// Whether "Did you mean" may name the function; it never names an internal one.
     pub(super) suggestible: bool,
-    pub(in crate::analyzer) special_argument: Option<(u8, SpecialArgument)>,
+    pub(crate) special_argument: Option<(u8, SpecialArgument)>,
 }
 
 impl Builtin {
@@ -322,7 +322,7 @@ impl BuiltinFunction {
     }
 
     /// [`Self::sql_name`] for a call that names the function `source_name`, perhaps an alias.
-    pub(in crate::analyzer) fn sql_name_as(self, source_name: &str) -> String {
+    pub(crate) fn sql_name_as(self, source_name: &str) -> String {
         self.sql().sql_name(source_name)
     }
 
@@ -333,7 +333,7 @@ impl BuiltinFunction {
     }
 
     /// Whether the aggregate, inside `MATCH_RECOGNIZE`, orders its input by match row number.
-    pub(in crate::analyzer) fn orders_by_match_row_number(self) -> bool {
+    pub(crate) fn orders_by_match_row_number(self) -> bool {
         matches!(self, Self::First | Self::Last)
     }
 
@@ -349,7 +349,7 @@ impl BuiltinFunction {
     }
 
     /// Whether GoogleSQL accepts the function with a `SAFE.` prefix; BigQuery then rejects some.
-    pub(in crate::analyzer) const fn supports_safe_error_mode(self) -> bool {
+    pub(crate) const fn supports_safe_error_mode(self) -> bool {
         !matches!(self.definition().safe, RejectedByResolver)
     }
 
@@ -359,7 +359,7 @@ impl BuiltinFunction {
         self.definition().volatile
     }
 
-    pub(in crate::analyzer) const fn dispatch(self) -> Dispatch {
+    pub(crate) const fn dispatch(self) -> Dispatch {
         self.definition().dispatch
     }
 
@@ -445,7 +445,7 @@ impl BuiltinFunction {
         }
     }
 
-    pub(in crate::analyzer) fn null_handling_error_name(self, written: &str) -> String {
+    pub(crate) fn null_handling_error_name(self, written: &str) -> String {
         match self {
             Self::Agg => self.registered_name().to_owned(),
             _ => crate::function::bare_function_name(written).to_ascii_lowercase(),

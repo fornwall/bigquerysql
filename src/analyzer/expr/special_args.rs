@@ -31,7 +31,7 @@ pub(super) fn is_count_star(function: BuiltinFunction, call: &UnresolvedCall<'_>
 }
 
 /// Makes a call of `COUNT(*)` one of its own function, and returns the function `call` is of.
-pub(in crate::analyzer) fn rewrite_count_star(
+pub(crate) fn rewrite_count_star(
     function: BuiltinFunction,
     call: &mut UnresolvedCall<'_>,
 ) -> Result<BuiltinFunction> {
@@ -45,7 +45,7 @@ pub(in crate::analyzer) fn rewrite_count_star(
 
 /// Rejects `DISTINCT` in a call of an aggregate of two values, by its name and so before its
 /// arguments are resolved.
-pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
+pub(crate) fn reject_distinct_on_binary_stats(
     name: &ast::PathExpression,
     distinct: bool,
     span: Span,

@@ -42,7 +42,7 @@ fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Res
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_entity(
+    pub(crate) fn resolve_create_entity(
         &mut self,
         stmt: &ast::CreateEntityStatement,
     ) -> Result<r::Statement> {
@@ -92,7 +92,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn resolve_alter_entity(
+    pub(crate) fn resolve_alter_entity(
         &mut self,
         stmt: &ast::AlterEntityStatement,
     ) -> Result<r::Statement> {
@@ -143,7 +143,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_drop_entity(
+    pub(crate) fn resolve_drop_entity(
         &mut self,
         stmt: &ast::DropEntityStatement,
     ) -> Result<r::Statement> {

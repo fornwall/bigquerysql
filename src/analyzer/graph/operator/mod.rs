@@ -20,7 +20,7 @@ mod extended;
 
 use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
-pub(super) struct WorkingTable {
+pub(crate) struct WorkingTable {
     pub(super) scan: r::Scan,
     pub(super) names: SharedNames,
     pub(super) names_span: crate::Span,
@@ -378,7 +378,7 @@ impl Analyzer<'_> {
         self.in_graph_context(context, |analyzer| analyzer.resolve_expr(expr, scope))
     }
 
-    pub(in crate::analyzer::graph) fn in_graph_context<T>(
+    pub(crate) fn in_graph_context<T>(
         &mut self,
         context: ExprContext,
         resolve: impl FnOnce(&mut Self) -> Result<T>,

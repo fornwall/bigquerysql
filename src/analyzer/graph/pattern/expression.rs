@@ -6,7 +6,7 @@ use crate::types::{GraphElementType, Type};
 use std::sync::Arc;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_graph_element_property_access(
+    pub(crate) fn resolve_graph_element_property_access(
         &self,
         element: r::Expr,
         name: &str,

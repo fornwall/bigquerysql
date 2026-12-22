@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 /// The validated EXCEPT and REPLACE lists of a star.
 #[derive(Default)]
-pub(in crate::analyzer) struct StarReplacements<'a> {
+pub(crate) struct StarReplacements<'a> {
     excluded: NameSet<'a>,
     /// The REPLACE items by lowercased name.
     replaced: FastMap<String, SelectItem<'a>>,
@@ -47,7 +47,7 @@ impl<'a> StarReplacements<'a> {
         }));
     }
 
-    pub(in crate::analyzer) fn expand_struct_fields(
+    pub(crate) fn expand_struct_fields(
         &mut self,
         span: Span,
         fields: &[StructField],
@@ -78,7 +78,7 @@ impl<'a> StarReplacements<'a> {
 }
 
 /// The names of the columns or fields a star expands to, which its modifiers may list.
-pub(in crate::analyzer) type StarNames<'a> = Names<Vec<&'a str>>;
+pub(crate) type StarNames<'a> = Names<Vec<&'a str>>;
 
 impl Named for &str {
     fn name(&self) -> &str {
@@ -87,12 +87,12 @@ impl Named for &str {
 }
 
 impl<'a> StarNames<'a> {
-    pub(in crate::analyzer) fn of_fields(fields: &'a [StructField]) -> Self {
+    pub(crate) fn of_fields(fields: &'a [StructField]) -> Self {
         let names = fields.iter().filter_map(|field| field.name.as_deref());
         Self::new(names.collect())
     }
 
-    pub(in crate::analyzer) fn of_columns(columns: &'a NameList) -> Self {
+    pub(crate) fn of_columns(columns: &'a NameList) -> Self {
         let names = columns.iter().flat_map(|column| {
             let fields = match &column.column.ty {
                 Type::Struct(fields) if column.is_value_table_column => &fields[..],
@@ -110,26 +110,24 @@ impl<'a> StarNames<'a> {
     }
 
     /// How many of the names are `name`, counting no further than two.
-    pub(in crate::analyzer) fn count(&self, name: &str) -> usize {
+    pub(crate) fn count(&self, name: &str) -> usize {
         self.positions(name).take(2).count()
     }
 }
 
-pub(in crate::analyzer) fn unpack_is_not_supported(unpack: Span) -> Error {
+pub(crate) fn unpack_is_not_supported(unpack: Span) -> Error {
     invalid!(unpack, "Unpack expression (**) is not supported")
 }
 
 /// The identifier an EXCEPT, DROP or BY NAME ON list names.
-pub(in crate::analyzer) fn listed_identifier(
-    item: &ast::IdentifierOrUnpack,
-) -> Result<&ast::Identifier> {
+pub(crate) fn listed_identifier(item: &ast::IdentifierOrUnpack) -> Result<&ast::Identifier> {
     match item {
         ast::IdentifierOrUnpack::Identifier(identifier) => Ok(identifier),
         ast::IdentifierOrUnpack::Unpack(unpack) => Err(unpack_is_not_supported(unpack.span())),
     }
 }
 
-pub(in crate::analyzer) fn reject_star_without_columns(
+pub(crate) fn reject_star_without_columns(
     kind: SelectKind,
     scope: &Scope,
     span: Span,
@@ -144,7 +142,7 @@ pub(in crate::analyzer) fn reject_star_without_columns(
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn expand_star<'a>(
+    pub(crate) fn expand_star<'a>(
         &mut self,
         span: Span,
         star: &str,
@@ -182,7 +180,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(in crate::analyzer) fn resolve_star_modifiers<'a>(
+    pub(crate) fn resolve_star_modifiers<'a>(
         &mut self,
         modifiers: &'a ast::StarModifiers,
         scope: &Scope,

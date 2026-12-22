@@ -7,7 +7,7 @@ use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, Typ
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(in crate::analyzer) fn common_supertype(a: &Type, b: &Type) -> Option<Type> {
+pub(crate) fn common_supertype(a: &Type, b: &Type) -> Option<Type> {
     common_supertype_impl(a, b, &mut Unification::default())
 }
 
@@ -23,7 +23,7 @@ fn common_supertype_impl(a: &Type, b: &Type, memo: &mut Unification) -> Option<T
 
 /// Where a typed argument's value comes from, which decides the coercions it takes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(in crate::analyzer) enum ValueSource {
+pub(crate) enum ValueSource {
     Expression,
     Parameter,
     Literal,
@@ -32,21 +32,21 @@ pub(in crate::analyzer) enum ValueSource {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::analyzer) struct Operand<'a> {
-    pub(in crate::analyzer) ty: &'a Type,
-    pub(in crate::analyzer) source: ValueSource,
-    pub(in crate::analyzer) fields: Fields<'a>,
+pub(crate) struct Operand<'a> {
+    pub(crate) ty: &'a Type,
+    pub(crate) source: ValueSource,
+    pub(crate) fields: Fields<'a>,
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::analyzer) enum Fields<'a> {
+pub(crate) enum Fields<'a> {
     FromType,
     Exprs(&'a [r::Expr]),
     Values(&'a [r::Value]),
 }
 
 impl<'a> Operand<'a> {
-    pub(in crate::analyzer) fn of(e: &'a r::Expr) -> Self {
+    pub(crate) fn of(e: &'a r::Expr) -> Self {
         let (source, fields) = match e {
             r::Expr::Parameter { .. } => (ValueSource::Parameter, Fields::FromType),
             r::Expr::MakeStruct { fields, .. } => (ValueSource::Expression, Fields::Exprs(fields)),
@@ -70,7 +70,7 @@ impl<'a> Operand<'a> {
         }
     }
 
-    pub(in crate::analyzer) fn plain(ty: &'a Type) -> Self {
+    pub(crate) fn plain(ty: &'a Type) -> Self {
         Operand {
             ty,
             source: ValueSource::Expression,
@@ -79,7 +79,7 @@ impl<'a> Operand<'a> {
     }
 
     /// An element, of type `ty`, of `array`; or the value a range or measure `array` holds.
-    pub(in crate::analyzer) fn element_of(ty: &'a Type, array: &r::Expr) -> Self {
+    pub(crate) fn element_of(ty: &'a Type, array: &r::Expr) -> Self {
         Operand {
             ty,
             source: match Operand::of(array).source {
@@ -117,7 +117,7 @@ impl<'a> Operand<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(in crate::analyzer) enum Untyped {
+pub(crate) enum Untyped {
     /// A `NULL` literal or an `ERROR` call.
     Null,
     Parameter,
@@ -125,13 +125,13 @@ pub(in crate::analyzer) enum Untyped {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::analyzer) enum Arg<'a> {
+pub(crate) enum Arg<'a> {
     Untyped(Untyped),
     Typed(Operand<'a>),
 }
 
 impl<'a> Arg<'a> {
-    pub(in crate::analyzer) fn of(e: &'a r::Expr) -> Self {
+    pub(crate) fn of(e: &'a r::Expr) -> Self {
         if is_untyped_null_argument(e) {
             Arg::Untyped(Untyped::Null)
         } else if is_untyped_parameter(e) {
@@ -147,7 +147,7 @@ impl<'a> Arg<'a> {
         matches!(self, Arg::Untyped(_))
     }
 
-    pub(in crate::analyzer) fn typed(self) -> Option<Operand<'a>> {
+    pub(crate) fn typed(self) -> Option<Operand<'a>> {
         match self {
             Arg::Typed(operand) => Some(operand),
             Arg::Untyped(_) => None,
@@ -161,7 +161,7 @@ impl<'a> Arg<'a> {
         }
     }
 
-    pub(in crate::analyzer) fn type_of(self) -> Type {
+    pub(crate) fn type_of(self) -> Type {
         match self {
             Arg::Untyped(Untyped::EmptyArray) => Type::Array(Arc::new(Type::Int64)),
             Arg::Untyped(_) => Type::Int64,
@@ -171,7 +171,7 @@ impl<'a> Arg<'a> {
 }
 
 #[derive(Default)]
-pub(in crate::analyzer) struct ArgSet<'a> {
+pub(crate) struct ArgSet<'a> {
     args: Vec<Arg<'a>>,
     dominant: Option<Arg<'a>>,
 }
@@ -469,7 +469,7 @@ fn array_supertype(a: &Type, b: &Type, memo: &mut Unification) -> Option<Type> {
     }
 }
 
-pub(in crate::analyzer) fn set_operation_column_supertype(
+pub(crate) fn set_operation_column_supertype(
     args: &[&r::Expr],
     column: &str,
     op_type: r::SetOperationType,
@@ -511,9 +511,7 @@ fn reject_set_operation_column_without_grouping(
 }
 
 /// The type `args` have in common; `INT64` when there are none.
-pub(in crate::analyzer) fn unify_args<'a>(
-    args: impl Iterator<Item = Arg<'a>> + Clone,
-) -> Option<Type> {
+pub(crate) fn unify_args<'a>(args: impl Iterator<Item = Arg<'a>> + Clone) -> Option<Type> {
     let mut typed = args.clone().filter_map(Arg::typed);
     if let Some(first) = typed.next()
         && first.ty.is_simple_type()

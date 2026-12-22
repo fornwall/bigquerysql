@@ -50,7 +50,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn resolve_tablesample(
+    pub(crate) fn resolve_tablesample(
         &mut self,
         sample: &ast::SampleClause,
         input: r::Scan,

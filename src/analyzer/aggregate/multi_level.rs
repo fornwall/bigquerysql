@@ -267,7 +267,7 @@ impl Analyzer<'_> {
         resolved
     }
 
-    pub(in crate::analyzer) fn multi_level_argument_grouping(&self) -> Option<&Aggregation> {
+    pub(crate) fn multi_level_argument_grouping(&self) -> Option<&Aggregation> {
         self.multi_level_groupings().next()
     }
 
@@ -286,7 +286,7 @@ impl Analyzer<'_> {
         local.into_iter().chain(enclosing)
     }
 
-    pub(in crate::analyzer) fn post_grouping_argument(
+    pub(crate) fn post_grouping_argument(
         &self,
         mut expr: r::Expr,
         path: &ast::PathExpression,

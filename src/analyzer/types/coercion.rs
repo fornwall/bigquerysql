@@ -5,7 +5,7 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{Type, TypeComparisons, TypePairs};
 
-pub(in crate::analyzer) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
+pub(crate) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
     from.equals(to)
         || match (from, to) {
             (Type::GraphElement(from), Type::GraphElement(to)) => from.coerces_to(to),
@@ -16,7 +16,7 @@ pub(in crate::analyzer) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
         }
 }
 
-pub(in crate::analyzer) fn coercion_cost(a: &Type, b: &Type) -> u32 {
+pub(crate) fn coercion_cost(a: &Type, b: &Type) -> u32 {
     kind_cost(a).abs_diff(kind_cost(b))
 }
 
@@ -46,17 +46,12 @@ pub(super) fn kind_cost(ty: &Type) -> i32 {
     }
 }
 
-pub(in crate::analyzer) fn expected_type_found(target: &str, actual: &str) -> String {
+pub(crate) fn expected_type_found(target: &str, actual: &str) -> String {
     format!("Expected type {target}; found {actual}")
 }
 
 impl crate::analyzer::Analyzer<'_> {
-    pub(in crate::analyzer) fn coerce_to_bool(
-        &self,
-        expr: r::Expr,
-        clause: &str,
-        at: Span,
-    ) -> Result<r::Expr> {
+    pub(crate) fn coerce_to_bool(&self, expr: r::Expr, clause: &str, at: Span) -> Result<r::Expr> {
         let expr = coerce_null(expr, &Type::Bool, self.fold_env());
         if *expr.ty() != Type::Bool {
             return Err(Error::type_mismatch(
@@ -70,7 +65,7 @@ impl crate::analyzer::Analyzer<'_> {
         Ok(expr)
     }
 
-    pub(in crate::analyzer) fn coerce_expr_to_type(
+    pub(crate) fn coerce_expr_to_type(
         &self,
         expr: r::Expr,
         target: &Type,
@@ -90,7 +85,7 @@ impl crate::analyzer::Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn implicitly_coerces_to(e: &r::Expr, target: &Type) -> bool {
+pub(crate) fn implicitly_coerces_to(e: &r::Expr, target: &Type) -> bool {
     if is_untyped_argument(e) || is_untyped_empty_array(e) {
         return true;
     }
@@ -164,7 +159,7 @@ pub fn type_is_assignable(from: &Type, to: &Type) -> bool {
 /// Whether `operand` coerces to `to` because its value is written into the query rather than
 /// computed: a literal or a query parameter takes the literal-only coercions, and an untyped
 /// FLOAT64 literal also becomes a NUMERIC or BIGNUMERIC.
-pub(in crate::analyzer) fn coerces_by_value(operand: Operand<'_>, to: &Type) -> bool {
+pub(crate) fn coerces_by_value(operand: Operand<'_>, to: &Type) -> bool {
     let from = operand.ty;
     (operand.source != ValueSource::Expression && is_literal_only_coercion(from, to))
         || operand.is_literal()

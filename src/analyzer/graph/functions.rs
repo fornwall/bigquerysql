@@ -11,7 +11,7 @@ use crate::types::{GraphElementKind, GraphElementType, GraphPathType, Type};
 /// The result type of a graph function whose signature computes it from its arguments: the
 /// path functions read their path's node and edge types, and `PATH` builds its path type from
 /// the node and edge arguments, which matching has already cast to their common supertypes.
-pub(in crate::analyzer) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
+pub(crate) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
     let element = |arg: &r::Expr| match arg.ty() {
         Type::GraphElement(element) => Arc::clone(element),
         other => unreachable!("a graph element slot matched a {other} argument"),
@@ -55,7 +55,7 @@ impl Analyzer<'_> {
     /// `PROPERTY_EXISTS(element, property)`, whose second argument names a property the graph
     /// declares rather than an expression: BigQuery resolves the element, then reads the name
     /// as written, as a STRING literal.
-    pub(in crate::analyzer) fn resolve_property_exists(
+    pub(crate) fn resolve_property_exists(
         &mut self,
         args: crate::analyzer::expr::CallArguments<'_>,
         span: Span,
@@ -104,7 +104,7 @@ impl Analyzer<'_> {
 
 /// Rejects a PROPERTY_EXISTS call without exactly two arguments, which BigQuery checks
 /// before reading any of them or the call's modifiers.
-pub(in crate::analyzer) fn property_exists_arity(
+pub(crate) fn property_exists_arity(
     args: crate::analyzer::expr::CallArguments<'_>,
     span: Span,
 ) -> Result<()> {

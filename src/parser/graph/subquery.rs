@@ -22,7 +22,7 @@ pub(super) fn graph_query_body(
 }
 
 impl Parser<'_> {
-    pub(in crate::parser) fn parse_braced_graph_subquery(&mut self) -> Result<Box<Query>> {
+    pub(crate) fn parse_braced_graph_subquery(&mut self) -> Result<Box<Query>> {
         let open = self.expect(TokenKind::LBrace)?;
         let graph = self.parse_optional_graph_name()?;
         self.require_graph_operation_block()?;
@@ -36,7 +36,7 @@ impl Parser<'_> {
 
     /// Parses the `{ ... }` of an `EXISTS` at `start`: a graph pattern, linear operators
     /// without a `RETURN`, or a graph query.
-    pub(in crate::parser) fn parse_exists_graph_subquery(
+    pub(crate) fn parse_exists_graph_subquery(
         &mut self,
         start: Span,
         hint: Option<Box<Hint>>,

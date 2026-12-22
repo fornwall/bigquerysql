@@ -7,14 +7,11 @@ use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
-    pub(in crate::parser) fn parse_type(&mut self) -> Result<Type> {
+    pub(crate) fn parse_type(&mut self) -> Result<Type> {
         self.parse_type_accepting_collate(true)
     }
 
-    pub(in crate::parser) fn parse_type_accepting_collate(
-        &mut self,
-        accepts_collate: bool,
-    ) -> Result<Type> {
+    pub(crate) fn parse_type_accepting_collate(&mut self, accepts_collate: bool) -> Result<Type> {
         self.recurse(|p| {
             let start = p.span();
             let kind = p.parse_raw_type()?;
@@ -72,12 +69,12 @@ impl Parser<'_> {
 
     /// A type written without parameters or `COLLATE`, as the `STRUCT<x INT64>` of the
     /// constructor `STRUCT<x INT64>(1)` or the `RANGE<DATE>` of a range literal.
-    pub(in crate::parser) fn parse_type_without_suffixes(&mut self) -> Result<Type> {
+    pub(crate) fn parse_type_without_suffixes(&mut self) -> Result<Type> {
         self.parse_suffixless_type(Self::parse_raw_type)
     }
 
     /// The type name that `NEW` constructs, such as `my.package.Message`.
-    pub(in crate::parser) fn parse_type_name(&mut self) -> Result<Type> {
+    pub(crate) fn parse_type_name(&mut self) -> Result<Type> {
         self.parse_suffixless_type(|p| p.parse_simple_type_name().map(TypeKind::Simple))
     }
 
@@ -106,7 +103,7 @@ impl Parser<'_> {
         Ok(StructField { name, ty, span })
     }
 
-    pub(in crate::parser) fn at_type_start(&self, offset: usize) -> bool {
+    pub(crate) fn at_type_start(&self, offset: usize) -> bool {
         matches!(
             self.peek_kind(offset),
             TokenKind::Identifier { .. }
@@ -136,7 +133,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn parse_type_parameters(&mut self) -> Result<Option<TypeParameterList>> {
+    pub(crate) fn parse_type_parameters(&mut self) -> Result<Option<TypeParameterList>> {
         let Some(start) = self.eat_span(TokenKind::LParen) else {
             return Ok(None);
         };
@@ -171,14 +168,14 @@ impl Parser<'_> {
         }
     }
 
-    pub(in crate::parser) fn parse_default_collate_clause(&mut self) -> Result<Option<Collate>> {
+    pub(crate) fn parse_default_collate_clause(&mut self) -> Result<Option<Collate>> {
         self.parse_after(kw::DEFAULT, |p| {
             p.parse_collate_clause()?
                 .ok_or_else(|| p.expected(kw::COLLATE))
         })
     }
 
-    pub(in crate::parser) fn parse_collate_clause(&mut self) -> Result<Option<Collate>> {
+    pub(crate) fn parse_collate_clause(&mut self) -> Result<Option<Collate>> {
         self.parse_at(kw::COLLATE, |p| {
             let start = p.bump();
             Ok(Collate {

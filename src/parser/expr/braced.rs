@@ -7,7 +7,7 @@ use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
-    pub(in crate::parser) fn parse_braced_constructor(&mut self) -> Result<BracedConstructor> {
+    pub(crate) fn parse_braced_constructor(&mut self) -> Result<BracedConstructor> {
         let open = self.expect(TokenKind::LBrace)?;
         let mut fields = Vec::new();
         let mut after_comma = false;

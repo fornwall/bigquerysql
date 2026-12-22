@@ -11,7 +11,7 @@ use crate::resolved as r;
 use crate::types::{EnumType, Type};
 use std::fmt::Write as _;
 
-pub(in crate::analyzer) fn coerce_null(e: r::Expr, target: &Type, env: FoldEnv<'_>) -> r::Expr {
+pub(crate) fn coerce_null(e: r::Expr, target: &Type, env: FoldEnv<'_>) -> r::Expr {
     if is_untyped_null(&e) {
         r::Expr::literal(r::Value::Null, target.clone())
     } else if is_error_call(&e) && e.ty() != target {
@@ -23,7 +23,7 @@ pub(in crate::analyzer) fn coerce_null(e: r::Expr, target: &Type, env: FoldEnv<'
     }
 }
 
-pub(in crate::analyzer) fn add_cast_or_convert_literal(
+pub(crate) fn add_cast_or_convert_literal(
     e: r::Expr,
     target: &Type,
     env: FoldEnv<'_>,
@@ -154,7 +154,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
     Ok(r::Expr::collated_cast(e, target.clone(), collation))
 }
 
-pub(in crate::analyzer) fn add_cast_or_convert_literal_with_collation(
+pub(crate) fn add_cast_or_convert_literal_with_collation(
     expr: r::Expr,
     target: &Type,
     collation: crate::types::Collation,
@@ -191,7 +191,7 @@ fn decimal_of_float_literal(
     })
 }
 
-pub(in crate::analyzer) fn folded_cast_value(
+pub(crate) fn folded_cast_value(
     e: &r::Expr,
     target: &Type,
     env: FoldEnv<'_>,
@@ -209,7 +209,7 @@ fn unsupported_coercion(from: &Type, to: &Type) -> Error {
     Error::unsupported(format!("implicit coercion from {from} to {to}"))
 }
 
-pub(in crate::analyzer) fn cast_failure(at: Option<Span>, literal: &str, target: &Type) -> Error {
+pub(crate) fn cast_failure(at: Option<Span>, literal: &str, target: &Type) -> Error {
     let target = target.short_type_name();
     let message = format!("Could not cast literal {literal} to type {target}");
     Error::type_mismatch(at, message)

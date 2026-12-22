@@ -381,7 +381,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn parse_unnest_expression(&mut self) -> Result<UnnestExpression> {
+    pub(crate) fn parse_unnest_expression(&mut self) -> Result<UnnestExpression> {
         let start = self.expect(kw::UNNEST)?;
         self.expect(TokenKind::LParen)?;
         self.reject_unparenthesized_query("The argument to UNNEST")?;

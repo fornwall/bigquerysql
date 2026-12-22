@@ -40,7 +40,7 @@ pub(crate) use signature::signature_text;
 use signature::{Call, arity_mismatch, check_arguments, tvf_signature_error};
 
 #[derive(Clone)]
-struct TvfArgumentResolution {
+pub(crate) struct TvfArgumentResolution {
     argument: r::TvfArgument,
     /// The columns of a relation argument, none for another kind.
     relation_columns: SharedNames,
@@ -49,7 +49,7 @@ struct TvfArgumentResolution {
 }
 
 /// A TVF call resolved up to its output schema, before its columns are allocated.
-struct ResolvedTvfCall {
+pub(crate) struct ResolvedTvfCall {
     identity: r::TableValuedFunctionIdentity,
     bound: BoundArguments,
     result_schema: Vec<Column>,

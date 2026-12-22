@@ -39,7 +39,7 @@ impl<'a> CloneOrCopySource<'a> {
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_ddl_snapshot_expression(
+    pub(crate) fn resolve_ddl_snapshot_expression(
         &mut self,
         for_system_time: &ast::ForVersionClause,
     ) -> Result<r::Expr> {

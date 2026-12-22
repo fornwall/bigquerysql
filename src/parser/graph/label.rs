@@ -14,7 +14,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn parse_graph_label_expr(
+    pub(crate) fn parse_graph_label_expr(
         &mut self,
         min_binding_power: u8,
     ) -> Result<GraphLabelExpr> {

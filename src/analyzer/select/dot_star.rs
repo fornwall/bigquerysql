@@ -1,16 +1,16 @@
 use crate::analyzer::*;
 use std::cell::{OnceCell, RefCell};
 
-pub(in crate::analyzer) struct DeferredDotStar<'a> {
+pub(crate) struct DeferredDotStar<'a> {
     ast: &'a ast::Expr,
     column: r::ResolvedColumn,
-    pub(in crate::analyzer) calls: CallKinds,
+    pub(crate) calls: CallKinds,
     first_pass_computed: RefCell<Option<r::ComputedColumn>>,
     resolved_column: OnceCell<r::ResolvedColumn>,
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_dot_star<'a>(
+    pub(crate) fn resolve_dot_star<'a>(
         &mut self,
         expr: &'a ast::Expr,
         modifiers: Option<&'a ast::StarModifiers>,
@@ -125,7 +125,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(in crate::analyzer) fn retain_dot_star_first_pass(&mut self, item: &SelectItem<'_>) {
+    pub(crate) fn retain_dot_star_first_pass(&mut self, item: &SelectItem<'_>) {
         if let SelectItemKind::Star {
             dot_star_source: Some(source),
             ..
@@ -136,7 +136,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn resolve_dot_star_second_pass(
+    pub(crate) fn resolve_dot_star_second_pass(
         &mut self,
         item: &SelectItem<'_>,
         scope: &Scope,

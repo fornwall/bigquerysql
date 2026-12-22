@@ -6,7 +6,7 @@ use crate::analyzer::functions::argument_value;
 use crate::ascii::AsciiCase as _;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_aggregate_call(
+    pub(crate) fn resolve_aggregate_call(
         &mut self,
         function: Function,
         call: UnresolvedCall<'_>,
@@ -549,7 +549,7 @@ impl AggregateModifiers {
 
 /// The function that `SELECT WITH DIFFERENTIAL_PRIVACY` queries look `function` up as, or its
 /// name when BigQuery has no such function; `None` when they look up `function` itself.
-pub(in crate::analyzer) fn differential_privacy_form(
+pub(crate) fn differential_privacy_form(
     function: BuiltinFunction,
 ) -> Option<std::result::Result<BuiltinFunction, String>> {
     use BuiltinFunction as B;
@@ -566,7 +566,7 @@ pub(in crate::analyzer) fn differential_privacy_form(
     }))
 }
 
-pub(in crate::analyzer) fn differential_privacy_function(
+pub(crate) fn differential_privacy_function(
     function: BuiltinFunction,
     at: Span,
 ) -> Result<Option<BuiltinFunction>> {
@@ -576,7 +576,7 @@ pub(in crate::analyzer) fn differential_privacy_function(
 
 /// The aggregate a call to `function` counts by: COUNT whose first argument is `*` is COUNT(*),
 /// even with the named arguments a differential-privacy COUNT(*) takes after it.
-pub(in crate::analyzer) fn counted_aggregate(
+pub(crate) fn counted_aggregate(
     function: BuiltinFunction,
     args: CallArguments<'_>,
 ) -> BuiltinFunction {

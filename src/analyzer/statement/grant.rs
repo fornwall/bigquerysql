@@ -49,10 +49,7 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(in crate::analyzer) fn resolve_grantees(
-        &mut self,
-        list: &ast::GranteeList,
-    ) -> Result<Vec<r::Expr>> {
+    pub(crate) fn resolve_grantees(&mut self, list: &ast::GranteeList) -> Result<Vec<r::Expr>> {
         list.iter()
             .map(|grantee| {
                 let resolved = self.resolve_expr_in("GRANTEE LIST", grantee, &Scope::default())?;

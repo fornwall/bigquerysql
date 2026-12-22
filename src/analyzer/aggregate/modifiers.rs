@@ -6,7 +6,7 @@ use crate::analyzer::{
 };
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_aggregate_where_modifier(
+    pub(crate) fn resolve_aggregate_where_modifier(
         &mut self,
         where_clause: &ast::WhereClause,
         scope: &Scope,

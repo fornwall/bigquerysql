@@ -9,7 +9,7 @@ const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND
 type SelectList<'a> = Names<&'a [SelectItem<'a>]>;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_group_by(
+    pub(crate) fn resolve_group_by(
         &mut self,
         group_by: &ast::GroupBy,
         scope: &Scope,

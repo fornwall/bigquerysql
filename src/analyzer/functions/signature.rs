@@ -38,19 +38,19 @@ impl Explain {
 
 /// How the SQL gives a call its arguments.
 #[derive(Default)]
-pub(in crate::analyzer) struct CallInput<'a> {
+pub(crate) struct CallInput<'a> {
     /// Whether errors tell that the first argument is the expression a chained call follows.
-    pub(in crate::analyzer) chained: bool,
+    pub(crate) chained: bool,
     /// The name of each argument that has one; empty when none does.
-    pub(in crate::analyzer) names: Vec<Option<ArgumentName<'a>>>,
+    pub(crate) names: Vec<Option<ArgumentName<'a>>>,
 }
 
 impl<'a> CallInput<'a> {
-    pub(in crate::analyzer) fn name(&self, argument: usize) -> Option<ArgumentName<'a>> {
+    pub(crate) fn name(&self, argument: usize) -> Option<ArgumentName<'a>> {
         *self.names.get(argument)?
     }
 
-    pub(in crate::analyzer) fn argument_count_note(&self) -> &'static str {
+    pub(crate) fn argument_count_note(&self) -> &'static str {
         if self.chained {
             " (including chained function call input)"
         } else {
@@ -474,11 +474,7 @@ impl ArgumentLayout {
     }
 }
 
-pub(in crate::analyzer) fn requires_at_least(
-    required: usize,
-    found: usize,
-    counted: &str,
-) -> String {
+pub(crate) fn requires_at_least(required: usize, found: usize, counted: &str) -> String {
     format!(
         "Signature requires at least {required} argument{}, found {found} argument{}{counted}",
         plural(required),
@@ -486,7 +482,7 @@ pub(in crate::analyzer) fn requires_at_least(
     )
 }
 
-pub(in crate::analyzer) fn accepts_at_most(accepted: usize, found: usize, counted: &str) -> String {
+pub(crate) fn accepts_at_most(accepted: usize, found: usize, counted: &str) -> String {
     format!(
         "Signature accepts at most {accepted} argument{}, found {found} argument{}{counted}",
         plural(accepted),

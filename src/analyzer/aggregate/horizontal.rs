@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in crate::analyzer) struct HorizontalAggregateInput {
+pub(crate) struct HorizontalAggregateInput {
     array: r::Expr,
     element_column: r::ResolvedColumn,
 }
@@ -64,7 +64,7 @@ impl Analyzer<'_> {
         })))
     }
 
-    pub(in crate::analyzer) fn horizontal_aggregate_column(
+    pub(crate) fn horizontal_aggregate_column(
         &mut self,
         expr: r::Expr,
         at: Span,
@@ -110,10 +110,7 @@ impl Analyzer<'_> {
         Ok(r::Expr::local_column_ref(element_column))
     }
 
-    pub(in crate::analyzer) fn reject_horizontal_aggregate_subquery(
-        &self,
-        span: Span,
-    ) -> Result<()> {
+    pub(crate) fn reject_horizontal_aggregate_subquery(&self, span: Span) -> Result<()> {
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate {
             Err(invalid!(
                 span,

@@ -40,7 +40,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn parse_unpack_expression(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_unpack_expression(&mut self) -> Result<Expr> {
         let start = self.bump();
         let unpack = |operand: Expr| Expr::Unpack {
             span: start.to(operand.span_with_parentheses()),
@@ -63,7 +63,7 @@ impl Parser<'_> {
         Ok(unpack(operand))
     }
 
-    pub(in crate::parser) fn at_column_list_spec(&self) -> bool {
+    pub(crate) fn at_column_list_spec(&self) -> bool {
         self.column_list_spec_starts_at(0)
     }
 
@@ -71,7 +71,7 @@ impl Parser<'_> {
         self.at_nth(offset, kw::COLUMNS) && self.at_nth(offset + 1, TokenKind::LParen)
     }
 
-    pub(in crate::parser) fn parse_column_list_spec(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_column_list_spec(&mut self) -> Result<Expr> {
         let start = self.bump();
         let (expr, close) = self.parse_expr_in_parens()?;
         Ok(Expr::ColumnListSpec {
@@ -167,7 +167,7 @@ impl Parser<'_> {
         Ok(true)
     }
 
-    pub(in crate::parser) fn at_expression_start(&self) -> bool {
+    pub(crate) fn at_expression_start(&self) -> bool {
         matches!(
             self.peek_kind(0),
             TokenKind::Minus
@@ -201,7 +201,7 @@ impl Parser<'_> {
             || self.at(TokenKind::DoubleStar)
     }
 
-    pub(in crate::parser) fn at_with_outside_expression(&self) -> bool {
+    pub(crate) fn at_with_outside_expression(&self) -> bool {
         self.at(kw::WITH) && !self.peek_with_expression(0)
     }
 
@@ -225,7 +225,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn typed_literal_at_cursor(&self) -> Option<TypedLiteralKind> {
+    pub(crate) fn typed_literal_at_cursor(&self) -> Option<TypedLiteralKind> {
         if !matches!(self.kind(), TokenKind::Identifier { quoted: false, .. })
             || !self.at_nth(1, TokenKind::StringLiteral)
         {
@@ -234,7 +234,7 @@ impl Parser<'_> {
         typed_literal_kind(self.text(self.span()))
     }
 
-    pub(in crate::parser) fn parse_atom(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_atom(&mut self) -> Result<Expr> {
         self.parse_atom_in(ExprContext::Plain)
     }
 
@@ -381,13 +381,13 @@ impl Parser<'_> {
         Ok((start, self.identifier_from(name)))
     }
 
-    pub(in crate::parser) fn parse_named_parameter(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_named_parameter(&mut self) -> Result<Expr> {
         let (start, name) = self.parse_name_after_at_signs(1)?;
         let span = start.to(name.span);
         Ok(Expr::NamedParameter { name, span })
     }
 
-    pub(in crate::parser) fn parse_system_variable(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_system_variable(&mut self) -> Result<Expr> {
         let (start, first) = self.parse_name_after_at_signs(2)?;
         let path = self.continue_path_expression(first)?;
         let span = start.to(path.span);

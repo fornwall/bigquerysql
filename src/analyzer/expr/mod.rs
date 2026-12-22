@@ -1,9 +1,9 @@
 use crate::ascii::EqIgnoreCase as _;
-pub(in crate::analyzer) mod call;
+pub(crate) mod call;
 mod cast;
 mod composite;
 mod extract;
-pub(in crate::analyzer) mod literal;
+pub(crate) mod literal;
 pub(super) mod name;
 mod operator;
 pub(super) use operator::{binary_operator_function, unary_operator_function};
@@ -11,13 +11,11 @@ mod parameter;
 mod predicate;
 mod quantified;
 pub(super) mod special_args;
-pub(in crate::analyzer) mod subquery;
+pub(crate) mod subquery;
 pub(super) mod suggestion;
-pub(in crate::analyzer) mod with_expression;
+pub(crate) mod with_expression;
 
-pub(in crate::analyzer) use call::{
-    CallArguments, argument_modifier_on_scalar_call, call_error_span,
-};
+pub(crate) use call::{CallArguments, argument_modifier_on_scalar_call, call_error_span};
 
 use crate::analyzer::select::star::unpack_is_not_supported;
 use crate::analyzer::types::resolve_constructor_type;

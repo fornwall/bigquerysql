@@ -23,11 +23,11 @@ fn untyped_argument_name(e: &r::Expr) -> Option<&'static str> {
     }
 }
 
-pub(in crate::analyzer) fn unable_to_coerce(found: &str, expected: &str) -> String {
+pub(crate) fn unable_to_coerce(found: &str, expected: &str) -> String {
     format!("Unable to coerce type {found} to expected type {expected}")
 }
 
-pub(in crate::analyzer) fn argument_user_facing_name(e: &r::Expr) -> String {
+pub(crate) fn argument_user_facing_name(e: &r::Expr) -> String {
     named_or(e, Type::short_type_name)
 }
 
@@ -38,7 +38,7 @@ fn named_or(e: &r::Expr, name_of: fn(&Type) -> String) -> String {
     }
 }
 
-pub(in crate::analyzer) fn argument_debug_string(e: &r::Expr) -> String {
+pub(crate) fn argument_debug_string(e: &r::Expr) -> String {
     if is_untyped_null_argument(e) {
         return argument_user_facing_name(e);
     }
@@ -62,7 +62,7 @@ pub(in crate::analyzer) fn argument_debug_string(e: &r::Expr) -> String {
     }
 }
 
-pub(in crate::analyzer) fn set_member_name(e: &r::Expr) -> String {
+pub(crate) fn set_member_name(e: &r::Expr) -> String {
     named_or(e, Type::internal_short_type_name)
 }
 
@@ -200,7 +200,7 @@ pub(super) fn no_matching_signature(
 
 /// The error for a call of a user-defined function whose arguments do not match its signature,
 /// which `arguments` lists the names and types of.
-pub(in crate::analyzer) fn no_matching_user_defined_signature(
+pub(crate) fn no_matching_user_defined_signature(
     function: &dyn UserDefinedFunction,
     name: &str,
     args: &[r::Expr],
@@ -313,7 +313,7 @@ fn string_literal_vs_bytes_elements(lhs: &r::Expr, array: &r::Expr) -> bool {
 #[inline(never)]
 /// The error for a `CASE` whose `args`, its operand, if it has one, each `WHEN` and `THEN` in turn
 /// and its `ELSE`, have no common types.
-pub(in crate::analyzer) fn no_matching_signature_for_case(
+pub(crate) fn no_matching_signature_for_case(
     has_operand: bool,
     args: &[r::Expr],
     span: Span,
@@ -372,7 +372,7 @@ fn case_without_operand(args: &[r::Expr]) -> String {
     message
 }
 
-pub(in crate::analyzer) fn check_bitwise_same_type(
+pub(crate) fn check_bitwise_same_type(
     op: &str,
     lhs: &r::Expr,
     rhs: &r::Expr,
@@ -393,11 +393,7 @@ pub(in crate::analyzer) fn check_bitwise_same_type(
     Ok(())
 }
 
-pub(in crate::analyzer) fn check_shift_first_argument(
-    op: &str,
-    lhs: &r::Expr,
-    span: Span,
-) -> Result<()> {
+pub(crate) fn check_shift_first_argument(op: &str, lhs: &r::Expr, span: Span) -> Result<()> {
     let lt = lhs.ty();
     if matches!(lt, Type::Int64 | Type::Bytes) {
         return Ok(());
@@ -411,7 +407,7 @@ pub(in crate::analyzer) fn check_shift_first_argument(
     ))
 }
 
-pub(in crate::analyzer) fn safe_error_mode_not_supported(name: &str, span: Span) -> Error {
+pub(crate) fn safe_error_mode_not_supported(name: &str, span: Span) -> Error {
     invalid!(
         span,
         "Function {} does not support SAFE error mode",

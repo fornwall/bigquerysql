@@ -30,7 +30,7 @@ const DML_OPERATORS: &[Keyword] = &[
 ];
 
 impl Parser<'_> {
-    pub(in crate::parser) fn graph_operation_block_starts_at(&self, offset: usize) -> bool {
+    pub(crate) fn graph_operation_block_starts_at(&self, offset: usize) -> bool {
         self.at_nth(offset, LINEAR_OPERATORS)
             || self.at_nth(offset, DML_OPERATORS)
             || self.at_nth(offset, kw::RETURN)

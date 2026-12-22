@@ -5,7 +5,7 @@ use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
-    pub(in crate::parser) fn parse_graph_pattern(&mut self) -> Result<GraphPattern> {
+    pub(crate) fn parse_graph_pattern(&mut self) -> Result<GraphPattern> {
         let start = self.span();
         let mut paths = vec![self.parse_graph_path_pattern()?];
         while self.eat(TokenKind::Comma) {

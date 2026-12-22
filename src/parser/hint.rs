@@ -18,7 +18,7 @@ impl Parser<'_> {
         self.at_hint_at(0)
     }
 
-    pub(in crate::parser) fn at_hint_at(&self, offset: usize) -> bool {
+    pub(crate) fn at_hint_at(&self, offset: usize) -> bool {
         self.at_nth(offset, TokenKind::AtSign)
             && match self.peek_kind(offset + 1) {
                 TokenKind::LBrace | TokenKind::IntLiteral => true,

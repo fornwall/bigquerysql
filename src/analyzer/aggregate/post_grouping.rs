@@ -4,7 +4,7 @@ use crate::analyzer::scope::{RangeVariable, shared_names};
 use crate::analyzer::select::SelectOutput;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn select_item_calls(&self, item: &SelectItem<'_>) -> CallKinds {
+    pub(crate) fn select_item_calls(&self, item: &SelectItem<'_>) -> CallKinds {
         match &item.kind {
             SelectItemKind::Expr {
                 group_by_modifier_calls: Some(calls),
@@ -18,7 +18,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn expr_calls(&self, expr: &r::Expr) -> CallKinds {
+    pub(crate) fn expr_calls(&self, expr: &r::Expr) -> CallKinds {
         let aggregate = self
             .aggregation
             .as_ref()
@@ -30,7 +30,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn validate_column_for_aggregate_or_analytic_support(
+    pub(crate) fn validate_column_for_aggregate_or_analytic_support(
         &self,
         column: &r::ResolvedColumn,
         name: &str,
@@ -54,7 +54,7 @@ impl Analyzer<'_> {
         validate_aggregate_and_analytic_support(calls, false, name, &self.expr_context, at)
     }
 
-    pub(in crate::analyzer) fn reads_analytic(&self, expr: &r::Expr) -> bool {
+    pub(crate) fn reads_analytic(&self, expr: &r::Expr) -> bool {
         reads_column(expr, &|id| {
             self.analytic.computes(id)
                 || self
@@ -65,7 +65,7 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(in crate::analyzer) fn second_pass_item(
+    pub(crate) fn second_pass_item(
         &mut self,
         index: usize,
         item: &SelectItem<'_>,
@@ -108,7 +108,7 @@ impl Analyzer<'_> {
         Ok(item.unwrap_or_else(|_| r::Expr::local_column_ref(key)))
     }
 
-    pub(in crate::analyzer) fn resolve_ordering_expr(
+    pub(crate) fn resolve_ordering_expr(
         &mut self,
         expr: &ast::Expr,
         scope: &Scope,
@@ -134,7 +134,7 @@ impl Analyzer<'_> {
             .ok_or(post_group_by_error)
     }
 
-    pub(in crate::analyzer) fn resolve_order_by_after_distinct(
+    pub(crate) fn resolve_order_by_after_distinct(
         &mut self,
         order_by: &ast::OrderBy,
         scope: &Scope,
@@ -164,10 +164,7 @@ impl Analyzer<'_> {
         result
     }
 
-    pub(in crate::analyzer) fn precompute_before_aggregation(
-        &mut self,
-        items: &mut [SelectItem<'_>],
-    ) {
+    pub(crate) fn precompute_before_aggregation(&mut self, items: &mut [SelectItem<'_>]) {
         for item in items {
             if self.aggregation.is_none() {
                 return;
@@ -197,7 +194,7 @@ impl Analyzer<'_> {
     /// Builds the scope aggregate arguments resolve in. `outputs` are the items' second-pass
     /// results: the first pass's analytic columns are gone by then, so only they tell which
     /// items compute a window function, over an aggregate or not.
-    pub(in crate::analyzer) fn aggregate_argument_scope(
+    pub(crate) fn aggregate_argument_scope(
         &mut self,
         items: &[SelectItem<'_>],
         outputs: &[SelectOutput],
@@ -229,7 +226,7 @@ impl Analyzer<'_> {
         scope.name_errors = Rc::new(name_errors);
     }
 
-    pub(in crate::analyzer) fn resolve_having(
+    pub(crate) fn resolve_having(
         &mut self,
         having: &ast::Having,
         scope: &Scope,
@@ -261,10 +258,7 @@ impl Analyzer<'_> {
         Ok(predicate)
     }
 
-    pub(in crate::analyzer) fn grouping_rewrite_of(
-        &self,
-        column: &r::ResolvedColumn,
-    ) -> Option<&Aggregation> {
+    pub(crate) fn grouping_rewrite_of(&self, column: &r::ResolvedColumn) -> Option<&Aggregation> {
         if self.is_correlated_column(column) {
             return self.enclosing_grouping_rewrite_of(column);
         }
@@ -275,14 +269,14 @@ impl Analyzer<'_> {
     }
 
     /// Whether `range_var` is a table alias whose columns a grouping replaced.
-    pub(in crate::analyzer) fn is_grouped_table_alias(&self, range_var: &RangeVariable) -> bool {
+    pub(crate) fn is_grouped_table_alias(&self, range_var: &RangeVariable) -> bool {
         !range_var.value_table
             && range_var
                 .all_columns()
                 .any(|named| self.grouping_rewrite_of(&named.column).is_some())
     }
 
-    pub(in crate::analyzer) fn post_grouping(
+    pub(crate) fn post_grouping(
         &self,
         column: &r::ResolvedColumn,
         rest: &[ast::Identifier],

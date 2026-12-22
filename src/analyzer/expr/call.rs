@@ -17,13 +17,13 @@ use std::sync::Arc;
 
 /// A call's arguments as the SQL gives them, a chained call's input first.
 #[derive(Clone, Copy, Default)]
-pub(in crate::analyzer) struct CallArguments<'a> {
+pub(crate) struct CallArguments<'a> {
     chained_base: Option<&'a ast::Expr>,
     in_parentheses: &'a [ast::Expr],
 }
 
 impl<'a> CallArguments<'a> {
-    pub(in crate::analyzer) fn new(
+    pub(crate) fn new(
         chained_base: Option<&'a ast::Expr>,
         in_parentheses: &'a [ast::Expr],
     ) -> Self {
@@ -33,11 +33,11 @@ impl<'a> CallArguments<'a> {
         }
     }
 
-    pub(in crate::analyzer) fn len(self) -> usize {
+    pub(crate) fn len(self) -> usize {
         usize::from(self.chained_base.is_some()) + self.in_parentheses.len()
     }
 
-    pub(in crate::analyzer) fn get(self, index: usize) -> Option<&'a ast::Expr> {
+    pub(crate) fn get(self, index: usize) -> Option<&'a ast::Expr> {
         match (self.chained_base, index) {
             (Some(base), 0) => Some(base),
             (Some(_), index) => self.in_parentheses.get(index - 1),
@@ -45,16 +45,16 @@ impl<'a> CallArguments<'a> {
         }
     }
 
-    pub(in crate::analyzer) fn chained_base(self) -> Option<&'a ast::Expr> {
+    pub(crate) fn chained_base(self) -> Option<&'a ast::Expr> {
         self.chained_base
     }
 
-    pub(in crate::analyzer) fn iter(self) -> impl Iterator<Item = &'a ast::Expr> + Clone {
+    pub(crate) fn iter(self) -> impl Iterator<Item = &'a ast::Expr> + Clone {
         self.chained_base.into_iter().chain(self.in_parentheses)
     }
 
     /// How the SQL gives the arguments.
-    pub(in crate::analyzer) fn input(self) -> CallInput<'a> {
+    pub(crate) fn input(self) -> CallInput<'a> {
         let name = |arg: &'a ast::Expr| match arg {
             ast::Expr::NamedArgument { name, .. } => Some(ArgumentName {
                 name: name.as_str(),
@@ -74,7 +74,7 @@ impl<'a> CallArguments<'a> {
 
     /// Rejects an argument's alias, which no function takes, in a call to `name`. BigQuery reports
     /// it once the arguments match a signature.
-    pub(in crate::analyzer) fn reject_alias(self, name: &ast::PathExpression) -> Result<()> {
+    pub(crate) fn reject_alias(self, name: &ast::PathExpression) -> Result<()> {
         let alias = self.iter().find_map(|arg| match arg {
             ast::Expr::ExpressionWithAlias { alias, .. } => Some(alias),
             _ => None,
@@ -89,11 +89,11 @@ impl<'a> CallArguments<'a> {
         }
     }
 
-    pub(in crate::analyzer) fn starts_with_star(self) -> bool {
+    pub(crate) fn starts_with_star(self) -> bool {
         matches!(self.get(0), Some(ast::Expr::Star { .. }))
     }
 
-    pub(in crate::analyzer) fn without_first(self) -> Self {
+    pub(crate) fn without_first(self) -> Self {
         let in_parentheses = match self.chained_base {
             Some(_) => self.in_parentheses,
             None => &self.in_parentheses[1..],
@@ -102,7 +102,7 @@ impl<'a> CallArguments<'a> {
     }
 }
 
-pub(in crate::analyzer) fn call_error_span(
+pub(crate) fn call_error_span(
     chained_base: Option<&ast::Expr>,
     name: &ast::PathExpression,
     whole: Span,
@@ -155,10 +155,10 @@ fn misplaced_user_defined_argument(
 }
 
 /// The functions a call's name, stripped of `SAFE.`, finds.
-pub(in crate::analyzer) struct CalledName<'a> {
+pub(crate) struct CalledName<'a> {
     /// The name, when written as one part.
-    pub(in crate::analyzer) single: Option<&'a str>,
-    pub(in crate::analyzer) function: Function,
+    pub(crate) single: Option<&'a str>,
+    pub(crate) function: Function,
 }
 
 fn reject_scalar_call_modifiers(function: &Function, call: &UnresolvedCall<'_>) -> Result<()> {
@@ -226,16 +226,16 @@ fn reject_unsupported_modifiers(
 }
 
 /// A function call whose arguments are not resolved.
-pub(in crate::analyzer) struct UnresolvedCall<'a> {
-    pub(in crate::analyzer) path: &'a ast::PathExpression,
+pub(crate) struct UnresolvedCall<'a> {
+    pub(crate) path: &'a ast::PathExpression,
     /// The name errors give the function, which a builtin has yet to put in its own spelling.
-    pub(in crate::analyzer) name: Cow<'a, str>,
-    pub(in crate::analyzer) args: CallArguments<'a>,
-    pub(in crate::analyzer) distinct: bool,
-    pub(in crate::analyzer) span: Span,
-    pub(in crate::analyzer) error_mode: r::ErrorMode,
-    pub(in crate::analyzer) modifiers: Option<&'a ast::CallModifiers>,
-    pub(in crate::analyzer) hint_list: Vec<r::ResolvedOption>,
+    pub(crate) name: Cow<'a, str>,
+    pub(crate) args: CallArguments<'a>,
+    pub(crate) distinct: bool,
+    pub(crate) span: Span,
+    pub(crate) error_mode: r::ErrorMode,
+    pub(crate) modifiers: Option<&'a ast::CallModifiers>,
+    pub(crate) hint_list: Vec<r::ResolvedOption>,
 }
 
 impl Analyzer<'_> {
@@ -337,7 +337,7 @@ impl Analyzer<'_> {
     }
 
     /// Looks up the function that `call` names.
-    pub(in crate::analyzer) fn look_up_call<'a>(
+    pub(crate) fn look_up_call<'a>(
         &mut self,
         call: &'a ast::Expr,
         scope: &Scope,
@@ -450,7 +450,7 @@ impl Analyzer<'_> {
     }
 
     /// Rejects a builtin rejected by name, and a chained `GROUPING`.
-    pub(in crate::analyzer) fn reject_unusable_name(
+    pub(crate) fn reject_unusable_name(
         &mut self,
         found: &CalledName<'_>,
         call: &UnresolvedCall<'_>,
@@ -476,7 +476,7 @@ impl Analyzer<'_> {
     }
 
     /// The error for a builtin that BigQuery does not have.
-    pub(in crate::analyzer) fn unresolvable_builtin_not_found(
+    pub(crate) fn unresolvable_builtin_not_found(
         &mut self,
         function: BuiltinFunction,
         call: &UnresolvedCall<'_>,
@@ -491,7 +491,7 @@ impl Analyzer<'_> {
     }
 
     /// The error for a call to a name that no function an expression can call has.
-    pub(in crate::analyzer) fn function_not_found(
+    pub(crate) fn function_not_found(
         &mut self,
         name: &ast::PathExpression,
         base: Option<&ast::Expr>,
@@ -563,7 +563,7 @@ impl Analyzer<'_> {
     }
 
     /// Matches a call of a user-defined function, whose arguments are resolved as `args`.
-    pub(in crate::analyzer) fn match_user_defined_call(
+    pub(crate) fn match_user_defined_call(
         &mut self,
         function: &Arc<dyn UserDefinedFunction>,
         call: &UnresolvedCall<'_>,
@@ -578,7 +578,7 @@ impl Analyzer<'_> {
 
     /// Coerces the arguments of a call to the parameters of a user-defined function, in whose
     /// order it returns them.
-    pub(in crate::analyzer) fn bind_user_defined_arguments(
+    pub(crate) fn bind_user_defined_arguments(
         &self,
         function: &dyn UserDefinedFunction,
         call: &UnresolvedCall<'_>,
@@ -678,7 +678,7 @@ impl Analyzer<'_> {
     }
 
     /// The error for the name of a call chained to `base`, where the call or `base` is at fault.
-    pub(in crate::analyzer) fn chained_name_error(
+    pub(crate) fn chained_name_error(
         &mut self,
         base: Option<&ast::Expr>,
         name: &str,
@@ -699,11 +699,7 @@ impl Analyzer<'_> {
         self.resolve_expr(base, scope).err().unwrap_or(error)
     }
 
-    pub(in crate::analyzer) fn suggest_parentheses_on_input_path(
-        &self,
-        path: &[&str],
-        error: Error,
-    ) -> Error {
+    pub(crate) fn suggest_parentheses_on_input_path(&self, path: &[&str], error: Error) -> Error {
         let suggestion = (1..path.len()).rev().find_map(|split| {
             self.parenthesized_function_suggestion(&path[..split], &path[split..])
         });
@@ -774,12 +770,12 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(in crate::analyzer) fn safe_qualifier(name: &ast::PathExpression) -> Option<&str> {
+    pub(crate) fn safe_qualifier(name: &ast::PathExpression) -> Option<&str> {
         (name.names.len() > 1 && name.names[0].name.eq_ignore_case(functions::SAFE_PREFIX))
             .then(|| name.names[0].name.as_str())
     }
 
-    pub(in crate::analyzer) fn strip_safe_prefix(
+    pub(crate) fn strip_safe_prefix(
         name: &ast::PathExpression,
     ) -> (Cow<'_, ast::PathExpression>, r::ErrorMode) {
         if Self::safe_qualifier(name).is_none() {
@@ -791,9 +787,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn argument_modifier_on_scalar_call(
-    modifiers: &ast::CallModifiers,
-) -> Option<Error> {
+pub(crate) fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Error> {
     let ast::CallModifiers {
         null_handling: _,
         where_clause,
@@ -852,7 +846,7 @@ fn with_suggestion(mut error: Error, suggestion: &str) -> Error {
 
 /// The call of a user-defined function without `ANY TYPE` in its signature, with an argument for
 /// each parameter.
-pub(in crate::analyzer) fn user_defined_call(
+pub(crate) fn user_defined_call(
     function: Arc<dyn UserDefinedFunction>,
     args: Vec<r::Expr>,
 ) -> Result<functions::ResolvedCall> {

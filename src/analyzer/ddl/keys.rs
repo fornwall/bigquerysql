@@ -56,7 +56,7 @@ impl Analyzer<'_> {
         Ok(key)
     }
 
-    pub(in crate::analyzer) fn resolve_primary_key_spec(
+    pub(crate) fn resolve_primary_key_spec(
         &mut self,
         pk: &ast::PrimaryKey,
         index: &ColumnIndex,
@@ -186,7 +186,7 @@ impl Analyzer<'_> {
         Ok(out)
     }
 
-    pub(in crate::analyzer) fn resolve_foreign_key_table_constraint(
+    pub(crate) fn resolve_foreign_key_table_constraint(
         &mut self,
         fk: &ast::ForeignKey,
         index: &ColumnIndex,
@@ -301,7 +301,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) struct ColumnIndex<'a> {
+pub(crate) struct ColumnIndex<'a> {
     entries: Vec<(&'a str, &'a Type)>,
 }
 
@@ -315,7 +315,7 @@ impl<'a> ColumnIndex<'a> {
         }
     }
 
-    pub(in crate::analyzer) fn of_table(table: &'a dyn crate::catalog::Table) -> ColumnIndex<'a> {
+    pub(crate) fn of_table(table: &'a dyn crate::catalog::Table) -> ColumnIndex<'a> {
         ColumnIndex {
             entries: table
                 .columns

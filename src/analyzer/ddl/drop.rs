@@ -7,7 +7,7 @@ use crate::resolved as r;
 use crate::types::Type;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_undrop_for_system_time(
+    pub(crate) fn resolve_undrop_for_system_time(
         &mut self,
         for_system_time: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
@@ -24,10 +24,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(in crate::analyzer) fn resolve_drop(
-        &mut self,
-        stmt: &ast::DropStatement,
-    ) -> Result<r::Statement> {
+    pub(crate) fn resolve_drop(&mut self, stmt: &ast::DropStatement) -> Result<r::Statement> {
         if drop_statement_type(stmt.object_kind).is_none() {
             reject!(
                 stmt.span,
@@ -47,7 +44,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_drop_relation(
+    pub(crate) fn resolve_drop_relation(
         &mut self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {

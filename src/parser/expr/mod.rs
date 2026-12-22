@@ -15,19 +15,19 @@ use predicate::Predicate;
 /// How tightly each operator holds its operands: an operand extends over every operator
 /// of higher binding power. `IS`, `BETWEEN`, `IN`, `LIKE` and their `NOT` forms bind like
 /// the comparisons.
-pub(in crate::parser) mod binding_power {
-    pub(in crate::parser) const OR: u8 = 10;
-    pub(in crate::parser) const AND: u8 = 20;
-    pub(in crate::parser) const NOT: u8 = 30;
-    pub(in crate::parser) const COMPARISON: u8 = 40;
-    pub(in crate::parser) const BIT_OR: u8 = 42;
-    pub(in crate::parser) const BIT_XOR: u8 = 44;
-    pub(in crate::parser) const BIT_AND: u8 = 46;
-    pub(in crate::parser) const SHIFT: u8 = 48;
-    pub(in crate::parser) const ADDITIVE: u8 = 50;
-    pub(in crate::parser) const CONCAT: u8 = 54;
-    pub(in crate::parser) const MULTIPLICATIVE: u8 = 60;
-    pub(in crate::parser) const UNARY: u8 = 70;
+pub(crate) mod binding_power {
+    pub(crate) const OR: u8 = 10;
+    pub(crate) const AND: u8 = 20;
+    pub(crate) const NOT: u8 = 30;
+    pub(crate) const COMPARISON: u8 = 40;
+    pub(crate) const BIT_OR: u8 = 42;
+    pub(crate) const BIT_XOR: u8 = 44;
+    pub(crate) const BIT_AND: u8 = 46;
+    pub(crate) const SHIFT: u8 = 48;
+    pub(crate) const ADDITIVE: u8 = 50;
+    pub(crate) const CONCAT: u8 = 54;
+    pub(crate) const MULTIPLICATIVE: u8 = 60;
+    pub(crate) const UNARY: u8 = 70;
 }
 
 /// Where an expression is, for the few places that change what it may contain.
@@ -138,7 +138,7 @@ fn variadic(op: VariadicOp, mut left: Expr, right: Expr, left_is_op: bool) -> Ex
 
 impl Parser<'_> {
     /// Parses an expression in parentheses, and returns the span with them.
-    pub(in crate::parser) fn parse_expr_in_parens(&mut self) -> Result<(Expr, Span)> {
+    pub(crate) fn parse_expr_in_parens(&mut self) -> Result<(Expr, Span)> {
         self.parenthesized(|p| p.parse_expr(0))
     }
 

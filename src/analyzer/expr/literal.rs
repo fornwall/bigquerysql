@@ -20,7 +20,7 @@ fn prefixed_literal_type_name(src: &str, span: crate::Span) -> String {
 }
 
 /// The value of an integer literal written as `text`, or of one after a minus sign.
-pub(in crate::analyzer) fn int_literal(
+pub(crate) fn int_literal(
     value: Option<u64>,
     text: &str,
     negated: bool,

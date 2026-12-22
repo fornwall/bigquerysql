@@ -2,7 +2,7 @@ use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
 
-pub(in crate::analyzer) fn is_untyped_null(e: &r::Expr) -> bool {
+pub(crate) fn is_untyped_null(e: &r::Expr) -> bool {
     matches!(
         e,
         r::Expr::Literal {
@@ -13,7 +13,7 @@ pub(in crate::analyzer) fn is_untyped_null(e: &r::Expr) -> bool {
     )
 }
 
-pub(in crate::analyzer) fn is_untyped_empty_array(e: &r::Expr) -> bool {
+pub(crate) fn is_untyped_empty_array(e: &r::Expr) -> bool {
     matches!(
         e,
         r::Expr::Literal {
@@ -24,7 +24,7 @@ pub(in crate::analyzer) fn is_untyped_empty_array(e: &r::Expr) -> bool {
     )
 }
 
-pub(in crate::analyzer) fn is_error_call(e: &r::Expr) -> bool {
+pub(crate) fn is_error_call(e: &r::Expr) -> bool {
     matches!(
         e,
         r::Expr::FunctionCall {
@@ -34,7 +34,7 @@ pub(in crate::analyzer) fn is_error_call(e: &r::Expr) -> bool {
     )
 }
 
-pub(in crate::analyzer) fn is_untyped_parameter(e: &r::Expr) -> bool {
+pub(crate) fn is_untyped_parameter(e: &r::Expr) -> bool {
     matches!(
         e,
         r::Expr::Parameter {
@@ -44,15 +44,15 @@ pub(in crate::analyzer) fn is_untyped_parameter(e: &r::Expr) -> bool {
     )
 }
 
-pub(in crate::analyzer) fn is_untyped_null_argument(e: &r::Expr) -> bool {
+pub(crate) fn is_untyped_null_argument(e: &r::Expr) -> bool {
     is_untyped_null(e) || is_error_call(e)
 }
 
-pub(in crate::analyzer) fn is_untyped_argument(e: &r::Expr) -> bool {
+pub(crate) fn is_untyped_argument(e: &r::Expr) -> bool {
     is_untyped_null_argument(e) || is_untyped_parameter(e)
 }
 
-pub(in crate::analyzer) fn retype_error_call(
+pub(crate) fn retype_error_call(
     mut e: r::Expr,
     target: &Type,
     return_null_on_error: bool,
@@ -70,10 +70,7 @@ pub(in crate::analyzer) fn retype_error_call(
     }
 }
 
-pub(in crate::analyzer) fn collapse_explicit_literal_struct(
-    fields: Vec<r::Expr>,
-    ty: Type,
-) -> r::Expr {
+pub(crate) fn collapse_explicit_literal_struct(fields: Vec<r::Expr>, ty: Type) -> r::Expr {
     let values: Option<Vec<r::Value>> = fields
         .iter()
         .map(|e| match e {

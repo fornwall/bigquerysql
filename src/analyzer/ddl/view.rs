@@ -8,7 +8,7 @@ use crate::error::Result;
 use crate::resolved as r;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_view(
+    pub(crate) fn resolve_create_view(
         &mut self,
         stmt: &ast::CreateViewStatement,
     ) -> Result<r::Statement> {

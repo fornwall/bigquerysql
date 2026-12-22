@@ -5,14 +5,14 @@ use crate::error::{Error, Result, Span};
 use crate::types::{AnalyzedType, Collation, StructField, Type, TypeParameterTree, TypeParameters};
 use std::sync::Arc;
 
-pub(in crate::analyzer) fn array_of(element: Type, at: Span) -> Result<Type> {
+pub(crate) fn array_of(element: Type, at: Span) -> Result<Type> {
     if matches!(element, Type::Array(_)) {
         reject!(at, "Arrays of arrays are not supported");
     }
     Ok(Type::Array(Arc::new(element)))
 }
 
-pub(in crate::analyzer) fn resolve_type_path(
+pub(crate) fn resolve_type_path(
     path: &ast::PathExpression,
     at: Span,
     names: TypeNames,
@@ -110,7 +110,7 @@ pub(crate) fn resolve_variable_type(t: &ast::Type, src: &str) -> Result<Analyzed
     Ok(resolved)
 }
 
-pub(in crate::analyzer) fn resolve_constructor_type(t: &ast::Type, src: &str) -> Result<Type> {
+pub(crate) fn resolve_constructor_type(t: &ast::Type, src: &str) -> Result<Type> {
     resolve_signature_type(
         t,
         src,
@@ -119,7 +119,7 @@ pub(in crate::analyzer) fn resolve_constructor_type(t: &ast::Type, src: &str) ->
     )
 }
 
-pub(in crate::analyzer) fn resolve_signature_type(
+pub(crate) fn resolve_signature_type(
     t: &ast::Type,
     src: &str,
     context: &str,
@@ -128,7 +128,7 @@ pub(in crate::analyzer) fn resolve_signature_type(
     Ok(resolve_type(t, src, &mut TypeContext::Other(context, names))?.ty)
 }
 
-pub(in crate::analyzer) fn resolve_cast_type(
+pub(crate) fn resolve_cast_type(
     t: &ast::Type,
     src: &str,
     parameters_error: &mut Option<Error>,
@@ -215,17 +215,14 @@ fn resolve_type(t: &ast::Type, src: &str, context: &mut TypeContext<'_>) -> Resu
     })
 }
 
-pub(in crate::analyzer) fn resolve_constructor_array_type(
-    t: &ast::Type,
-    src: &str,
-) -> Result<Type> {
+pub(crate) fn resolve_constructor_array_type(t: &ast::Type, src: &str) -> Result<Type> {
     match resolve_constructor_type(t, src)? {
         Type::Array(element) => Ok(Arc::unwrap_or_clone(element)),
         _ => unreachable!("the parser reads an array constructor's type as an ARRAY"),
     }
 }
 
-pub(in crate::analyzer) fn resolve_constructor_struct_type(
+pub(crate) fn resolve_constructor_struct_type(
     t: &ast::Type,
     src: &str,
 ) -> Result<Vec<StructField>> {

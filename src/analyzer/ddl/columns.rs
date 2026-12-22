@@ -8,7 +8,7 @@ use crate::types::{Collation, CollationName, Type};
 use std::mem::discriminant;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_column_definitions(
+    pub(crate) fn resolve_column_definitions(
         &mut self,
         columns: &[&ast::ColumnDefinition],
         table_name: &str,
@@ -76,7 +76,7 @@ impl Analyzer<'_> {
     }
 
     /// Resolves a column whose default or generated expression reads `scope`.
-    pub(in crate::analyzer) fn resolve_column_definition(
+    pub(crate) fn resolve_column_definition(
         &mut self,
         column: &ast::ColumnDefinition,
         table_name: &str,
@@ -136,7 +136,7 @@ impl Analyzer<'_> {
 
     /// The type and annotations of a column or, in recursion, of one of its elements or fields,
     /// which take attributes and options unless `annotations_allowed` is false.
-    pub(in crate::analyzer) fn resolve_column_schema(
+    pub(crate) fn resolve_column_schema(
         &mut self,
         schema: &ast::ColumnSchema,
         annotations_allowed: bool,
@@ -254,9 +254,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn resolve_default_collation(
-    collate: &ast::Collate,
-) -> Result<CollationName> {
+pub(crate) fn resolve_default_collation(collate: &ast::Collate) -> Result<CollationName> {
     let ast::Expr::StringLiteral { value, .. } = &collate.value else {
         reject!(
             collate.value.span(),
@@ -266,10 +264,7 @@ pub(in crate::analyzer) fn resolve_default_collation(
     Ok(CollationName::new(value))
 }
 
-pub(in crate::analyzer) fn resolve_column_collation(
-    collate: &ast::Collate,
-    ty: &Type,
-) -> Result<CollationName> {
+pub(crate) fn resolve_column_collation(collate: &ast::Collate, ty: &Type) -> Result<CollationName> {
     if ty != &Type::String {
         return Err(Error::type_mismatch(
             collate.span,
@@ -282,7 +277,7 @@ pub(in crate::analyzer) fn resolve_column_collation(
     resolve_default_collation(collate)
 }
 
-pub(in crate::analyzer) fn column_annotations_collation(
+pub(crate) fn column_annotations_collation(
     annotations: Option<&r::ColumnAnnotations>,
     ty: &Type,
 ) -> Collation {
@@ -361,7 +356,7 @@ fn reject_repeated_attributes(schema: &ast::ColumnSchema) -> Result<()> {
     Ok(())
 }
 
-pub(in crate::analyzer) fn column_attributes(
+pub(crate) fn column_attributes(
     schema: &ast::ColumnSchema,
 ) -> impl Iterator<Item = &ast::ColumnAttribute> {
     schema.attributes.iter().flat_map(|list| list.iter())

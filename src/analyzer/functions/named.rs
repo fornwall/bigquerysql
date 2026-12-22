@@ -10,9 +10,9 @@ use super::signature::{BIGQUERY_GROUP, Param};
 
 /// The name in `name => value`.
 #[derive(Clone, Copy)]
-pub(in crate::analyzer) struct ArgumentName<'a> {
-    pub(in crate::analyzer) name: &'a str,
-    pub(in crate::analyzer) span: Span,
+pub(crate) struct ArgumentName<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) span: Span,
 }
 
 /// Rejects a repeated name, an argument by position after a named one and an incomplete run of
@@ -49,14 +49,14 @@ pub(super) fn check_named_arguments(
 }
 
 /// Where each argument of a call is in the SQL.
-pub(in crate::analyzer) enum ArgumentSpans<'a> {
+pub(crate) enum ArgumentSpans<'a> {
     Source(CallArguments<'a>),
     Each(Vec<Option<Span>>),
     With(&'a dyn Fn(usize) -> Option<Span>),
 }
 
 impl ArgumentSpans<'_> {
-    pub(in crate::analyzer) fn at(&self, index: usize) -> Option<Span> {
+    pub(crate) fn at(&self, index: usize) -> Option<Span> {
         match self {
             ArgumentSpans::Source(args) => args.get(index).map(ast::Expr::span),
             ArgumentSpans::Each(spans) => *spans.get(index)?,
@@ -65,7 +65,7 @@ impl ArgumentSpans<'_> {
     }
 }
 
-pub(in crate::analyzer) fn argument_value(arg: &ast::Expr) -> &ast::Expr {
+pub(crate) fn argument_value(arg: &ast::Expr) -> &ast::Expr {
     match arg {
         ast::Expr::NamedArgument { value, .. } => value,
         ast::Expr::ExpressionWithAlias { expr, .. } => expr,
@@ -74,7 +74,7 @@ pub(in crate::analyzer) fn argument_value(arg: &ast::Expr) -> &ast::Expr {
 }
 
 /// The position of `name` among the names a signature declares.
-pub(in crate::analyzer) fn position_of_name<'n>(
+pub(crate) fn position_of_name<'n>(
     declared: impl IntoIterator<Item = Option<&'n str>>,
     name: &str,
 ) -> Option<usize> {
@@ -96,13 +96,13 @@ pub(super) fn undeclared_name<'a>(
         .find(|name| position_of_name(declared(), name).is_none())
 }
 
-pub(in crate::analyzer) enum Misplaced<'a> {
+pub(crate) enum Misplaced<'a> {
     RepeatedName(ArgumentName<'a>),
     PositionalAfterNamed { last_named: ArgumentName<'a> },
 }
 
 impl Misplaced<'_> {
-    pub(in crate::analyzer) fn error(&self, function_name: &str) -> Error {
+    pub(crate) fn error(&self, function_name: &str) -> Error {
         match self {
             Misplaced::RepeatedName(entry) => invalid!(
                 entry.span,
@@ -118,9 +118,7 @@ impl Misplaced<'_> {
     }
 }
 
-pub(in crate::analyzer) fn misplaced_argument<'a>(
-    names: &[Option<ArgumentName<'a>>],
-) -> Option<Misplaced<'a>> {
+pub(crate) fn misplaced_argument<'a>(names: &[Option<ArgumentName<'a>>]) -> Option<Misplaced<'a>> {
     let mut seen = ascii::NameSet::default();
     let mut last_named = None;
     let mut positional_after_named = false;
@@ -140,10 +138,7 @@ pub(in crate::analyzer) fn misplaced_argument<'a>(
         .map(|last_named| Misplaced::PositionalAfterNamed { last_named })
 }
 
-pub(in crate::analyzer) fn not_found_in_signature(
-    function_name: &str,
-    name: ArgumentName<'_>,
-) -> Error {
+pub(crate) fn not_found_in_signature(function_name: &str, name: ArgumentName<'_>) -> Error {
     invalid!(
         name.span,
         "Named argument {} not found in signature for call to function {function_name}",
@@ -151,22 +146,18 @@ pub(in crate::analyzer) fn not_found_in_signature(
     )
 }
 
-pub(in crate::analyzer) fn does_not_exist_in_signature(name: &str) -> String {
+pub(crate) fn does_not_exist_in_signature(name: &str) -> String {
     format!("Named argument `{name}` does not exist in signature")
 }
 
-pub(in crate::analyzer) fn at_argument(
-    declared: Option<&str>,
-    slot: usize,
-    reason: &str,
-) -> String {
+pub(crate) fn at_argument(declared: Option<&str>, slot: usize, reason: &str) -> String {
     match declared {
         Some(name) => format!("Named argument `{name}`: {reason}"),
         None => format!("Argument {}: {reason}", slot + 1),
     }
 }
 
-pub(in crate::analyzer) fn requires_argument_name(name: &str, slot: usize) -> String {
+pub(crate) fn requires_argument_name(name: &str, slot: usize) -> String {
     format!(
         "Positional argument at {} is invalid because argument `{name}` can only be referred to \
          by name",
@@ -174,10 +165,7 @@ pub(in crate::analyzer) fn requires_argument_name(name: &str, slot: usize) -> St
     )
 }
 
-pub(in crate::analyzer) fn required_argument_is_not_provided(
-    declared: Option<&str>,
-    slot: usize,
-) -> String {
+pub(crate) fn required_argument_is_not_provided(declared: Option<&str>, slot: usize) -> String {
     match declared {
         Some(name) => format!("Required named argument `{name}` is not provided"),
         None => format!(
@@ -187,7 +175,7 @@ pub(in crate::analyzer) fn required_argument_is_not_provided(
     }
 }
 
-pub(in crate::analyzer) fn duplicates_positional_argument(declared: &str, slot: usize) -> String {
+pub(crate) fn duplicates_positional_argument(declared: &str, slot: usize) -> String {
     format!(
         "Named argument `{declared}` duplicates positional argument {}, which also provides \
          `{declared}`",
@@ -203,16 +191,14 @@ fn full_name(builtin: BuiltinFunction) -> String {
     format!("{group}:{}", builtin.name())
 }
 
-pub(in crate::analyzer) fn named_argument_value(expr: &ast::Expr) -> &ast::Expr {
+pub(crate) fn named_argument_value(expr: &ast::Expr) -> &ast::Expr {
     match expr.unparenthesized() {
         ast::Expr::NamedArgument { value, .. } => value,
         _ => expr,
     }
 }
 
-pub(in crate::analyzer) fn tvf_argument_name(
-    argument: &ast::TvfArgument,
-) -> Option<ArgumentName<'_>> {
+pub(crate) fn tvf_argument_name(argument: &ast::TvfArgument) -> Option<ArgumentName<'_>> {
     let ast::TvfArgumentValue::Expr(expr) = &argument.value else {
         return None;
     };
@@ -225,7 +211,7 @@ pub(in crate::analyzer) fn tvf_argument_name(
     }
 }
 
-pub(in crate::analyzer) fn declared_tvf_slot(
+pub(crate) fn declared_tvf_slot(
     arguments: &[TableValuedFunctionArgument],
     name: &str,
 ) -> Option<usize> {
@@ -235,7 +221,7 @@ pub(in crate::analyzer) fn declared_tvf_slot(
     )
 }
 
-pub(in crate::analyzer) fn tvf_argument_slots(
+pub(crate) fn tvf_argument_slots(
     arguments: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
     implicit_index: Option<usize>,
@@ -251,7 +237,7 @@ pub(in crate::analyzer) fn tvf_argument_slots(
         .collect()
 }
 
-pub(in crate::analyzer) fn bind_tvf_arguments(
+pub(crate) fn bind_tvf_arguments(
     arguments: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
     implicit_index: Option<usize>,

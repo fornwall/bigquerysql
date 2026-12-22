@@ -11,7 +11,7 @@ const STRUCT_COLUMN: &str = "$struct";
 const VALUE_COLUMN: &str = "$value_column";
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_select_as(
+    pub(crate) fn resolve_select_as(
         &mut self,
         select_as: &ast::SelectAs,
         scan: r::Scan,
@@ -54,7 +54,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn make_struct_from_namelist(
+    pub(crate) fn make_struct_from_namelist(
         &mut self,
         namelist: &[NamedColumn],
     ) -> (r::Expr, r::ResolvedColumn) {

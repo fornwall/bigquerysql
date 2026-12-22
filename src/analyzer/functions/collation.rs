@@ -21,7 +21,7 @@ pub(crate) enum CollationPropagation {
     CaseWithValueResults,
 }
 
-pub(in crate::analyzer) fn merge_collation(
+pub(crate) fn merge_collation(
     accumulated: &mut Collation,
     incoming: &Collation,
 ) -> std::result::Result<(), (Collation, Collation)> {
@@ -56,7 +56,7 @@ pub(in crate::analyzer) fn merge_collation(
     }
 }
 
-pub(in crate::analyzer) fn scalar_collation_name(collation: &Collation) -> &str {
+pub(crate) fn scalar_collation_name(collation: &Collation) -> &str {
     match collation {
         Collation::Named(spec) => spec,
         Collation::UndCi => "und:ci",
@@ -93,7 +93,7 @@ pub(crate) fn collation_debug(collation: &Collation) -> String {
     collation_text(collation, false)
 }
 
-pub(in crate::analyzer) fn annotation_map_debug(collation: &Collation) -> String {
+pub(crate) fn annotation_map_debug(collation: &Collation) -> String {
     if collation.is_specified() {
         collation_text(collation, true)
     } else {
@@ -101,7 +101,7 @@ pub(in crate::analyzer) fn annotation_map_debug(collation: &Collation) -> String
     }
 }
 
-pub(in crate::analyzer) fn reject_sql_argument_annotations(
+pub(crate) fn reject_sql_argument_annotations(
     argument: &r::Expr,
     parameter_name: &str,
     span: Span,

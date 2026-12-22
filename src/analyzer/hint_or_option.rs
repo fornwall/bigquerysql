@@ -129,7 +129,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(in crate::analyzer) fn resolve_hint(
+    pub(crate) fn resolve_hint(
         &mut self,
         hint: Option<&ast::Hint>,
     ) -> Result<Vec<r::ResolvedOption>> {

@@ -24,11 +24,11 @@ use crate::types::Type;
 const ANY_STRING_ARGUMENT: &str = "Templated arguments with ANY STRING are not supported";
 
 #[derive(Clone)]
-pub(in crate::analyzer) struct FunctionArgument {
-    pub(in crate::analyzer) name: String,
-    pub(in crate::analyzer) kind: TableValuedFunctionArgumentKind,
-    pub(in crate::analyzer) mode: ast::ProcedureParameterMode,
-    pub(in crate::analyzer) argument_kind: r::ArgumentKind,
+pub(crate) struct FunctionArgument {
+    pub(crate) name: String,
+    pub(crate) kind: TableValuedFunctionArgumentKind,
+    pub(crate) mode: ast::ProcedureParameterMode,
+    pub(crate) argument_kind: r::ArgumentKind,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -139,7 +139,7 @@ impl FunctionArgument {
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn coerce_to_declared_return_type(
+    pub(crate) fn coerce_to_declared_return_type(
         &mut self,
         body: r::Expr,
         declared: &Type,
@@ -153,7 +153,7 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(in crate::analyzer) fn resolve_create_function(
+    pub(crate) fn resolve_create_function(
         &mut self,
         stmt: &ast::CreateFunctionStatement,
     ) -> Result<r::Statement> {
@@ -305,7 +305,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_create_table_function(
+    pub(crate) fn resolve_create_table_function(
         &mut self,
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
@@ -474,7 +474,7 @@ impl Analyzer<'_> {
         Ok((scan, output_column_list, schema))
     }
 
-    pub(in crate::analyzer) fn resolve_create_procedure(
+    pub(crate) fn resolve_create_procedure(
         &mut self,
         stmt: &ast::CreateProcedureStatement,
     ) -> Result<r::Statement> {
@@ -723,7 +723,7 @@ impl Analyzer<'_> {
         Ok(arguments)
     }
 
-    pub(in crate::analyzer) fn resolve_drop_function(
+    pub(crate) fn resolve_drop_function(
         &mut self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {
@@ -745,7 +745,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_drop_table_function(
+    pub(crate) fn resolve_drop_table_function(
         &mut self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {
@@ -848,7 +848,7 @@ impl Analyzer<'_> {
         out
     }
 
-    pub(in crate::analyzer) fn resolve_function_body_expression(
+    pub(crate) fn resolve_function_body_expression(
         &mut self,
         arguments: &[FunctionArgument],
         expr: &ast::Expr,
@@ -1068,11 +1068,11 @@ fn reject_query_parameter_in_body(
     }
 }
 
-pub(in crate::analyzer) fn is_value_table_schema(columns: &[Column]) -> bool {
+pub(crate) fn is_value_table_schema(columns: &[Column]) -> bool {
     matches!(columns, [only] if only.name.is_empty())
 }
 
-pub(in crate::analyzer) fn relation_argument<'a>(
+pub(crate) fn relation_argument<'a>(
     arguments: &'a [FunctionArgument],
     name: &str,
 ) -> Option<&'a FunctionArgument> {
@@ -1085,7 +1085,7 @@ pub(in crate::analyzer) fn relation_argument<'a>(
     })
 }
 
-pub(in crate::analyzer) fn scalar_argument<'a>(
+pub(crate) fn scalar_argument<'a>(
     arguments: &'a [FunctionArgument],
     name: &str,
 ) -> Option<(&'a str, &'a Type, r::ArgumentKind)> {

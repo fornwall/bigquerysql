@@ -9,14 +9,14 @@ use crate::types::Type;
 use std::fmt::Write as _;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn column_ref(&self, column: &r::ResolvedColumn) -> r::Expr {
+    pub(crate) fn column_ref(&self, column: &r::ResolvedColumn) -> r::Expr {
         r::Expr::ColumnRef {
             column: column.clone(),
             is_correlated: self.is_correlated_column(column),
         }
     }
 
-    pub(in crate::analyzer) fn resolve_path(
+    pub(crate) fn resolve_path(
         &mut self,
         path: &ast::PathExpression,
         scope: &Scope,
@@ -310,10 +310,7 @@ fn grouping_path(path: &ast::PathExpression) -> String {
     }
 }
 
-pub(in crate::analyzer) fn get_struct_field(
-    base: r::Expr,
-    field: &ast::Identifier,
-) -> Result<r::Expr> {
+pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result<r::Expr> {
     if *base.ty() == Type::Json {
         return Ok(r::Expr::GetJsonField {
             expr: Box::new(base),
@@ -401,7 +398,7 @@ fn suggest_name(scope: &Scope, mistyped_name: &str) -> Option<String> {
     closest_name(mistyped_name, names)
 }
 
-pub(in crate::analyzer) fn implicit_field_name(expr: &ast::Expr) -> Option<&str> {
+pub(crate) fn implicit_field_name(expr: &ast::Expr) -> Option<&str> {
     match expr.unparenthesized() {
         ast::Expr::Path(p) => p.names.last().map(|n| n.name.as_str()),
         ast::Expr::DotIdentifier { name, .. } => Some(name.name.as_str()),

@@ -12,7 +12,7 @@ fn name_distance_threshold(mistyped_name: &str) -> Option<usize> {
     }
 }
 
-pub(in crate::analyzer) fn closest_name<'a>(
+pub(crate) fn closest_name<'a>(
     mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,
 ) -> Option<String> {
@@ -21,7 +21,7 @@ pub(in crate::analyzer) fn closest_name<'a>(
 }
 
 /// The closest of an enum's value names, which are compared in any case.
-pub(in crate::analyzer) fn closest_enum_value<'a>(
+pub(crate) fn closest_enum_value<'a>(
     mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,
 ) -> Option<String> {
@@ -29,7 +29,7 @@ pub(in crate::analyzer) fn closest_enum_value<'a>(
     closest(mistyped_name, possible_names, maximum_distance, true)
 }
 
-pub(in crate::analyzer) fn closest_function_name<'a>(
+pub(crate) fn closest_function_name<'a>(
     mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,
 ) -> Option<String> {

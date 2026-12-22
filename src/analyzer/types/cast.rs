@@ -1,7 +1,7 @@
 use crate::error::Error;
 use crate::types::{Type, TypeComparisons, TypePairs};
 
-pub(in crate::analyzer) fn cast_allowed(from: &Type, to: &Type) -> bool {
+pub(crate) fn cast_allowed(from: &Type, to: &Type) -> bool {
     use Type::*;
     if from.is_numeric() && to.is_numeric() {
         return true;
@@ -38,7 +38,7 @@ pub(in crate::analyzer) fn cast_allowed(from: &Type, to: &Type) -> bool {
     )
 }
 
-pub(in crate::analyzer) fn explicit_cast_allowed(from: &Type, to: &Type) -> bool {
+pub(crate) fn explicit_cast_allowed(from: &Type, to: &Type) -> bool {
     explicit_cast_allowed_impl(
         from,
         to,
@@ -70,11 +70,7 @@ fn explicit_cast_allowed_impl<'a>(
     }
 }
 
-pub(in crate::analyzer) fn cast_resolution_error(
-    span: crate::Span,
-    from: &Type,
-    to: &Type,
-) -> Error {
+pub(crate) fn cast_resolution_error(span: crate::Span, from: &Type, to: &Type) -> Error {
     let prefix = if matches!(from, Type::Array(_)) && matches!(to, Type::Array(_)) {
         "Casting between arrays with incompatible element types is not supported: "
     } else {

@@ -62,7 +62,7 @@ fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
 
 /// A hash that expressions equal by [`same_field_path`] or [`compare_for_group_by`] share;
 /// `None` for an expression equal to no other.
-pub(in crate::analyzer) fn group_key_hash(expr: &r::Expr) -> Option<u64> {
+pub(crate) fn group_key_hash(expr: &r::Expr) -> Option<u64> {
     let mut hasher = FastHasher::default();
     hash_group_key(expr, &mut hasher).then(|| hasher.finish())
 }
@@ -117,7 +117,7 @@ fn hash_group_key(expr: &r::Expr, hasher: &mut FastHasher) -> bool {
     }
 }
 
-pub(in crate::analyzer) fn same_field_path(a: &r::Expr, b: &r::Expr) -> bool {
+pub(crate) fn same_field_path(a: &r::Expr, b: &r::Expr) -> bool {
     use FieldPathStep::{Argument, Column, Field};
     match (field_path_step(a), field_path_step(b)) {
         (Column(x), Column(y)) => x.id == y.id,
@@ -159,7 +159,7 @@ pub(super) fn field_path(expr: &r::Expr) -> Option<(&r::ResolvedColumn, Vec<Stri
     Some((column, names))
 }
 
-pub(in crate::analyzer) fn same_expression_for_group_by(a: &r::Expr, b: &r::Expr) -> bool {
+pub(crate) fn same_expression_for_group_by(a: &r::Expr, b: &r::Expr) -> bool {
     compare_for_group_by(a, b) == GroupKeyMatch::Equal
 }
 

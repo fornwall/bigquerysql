@@ -40,7 +40,7 @@ impl Hash for TypeKey<'_> {
     }
 }
 
-pub(in crate::analyzer) fn argument_type_set(args: &[r::Expr]) -> String {
+pub(crate) fn argument_type_set(args: &[r::Expr]) -> String {
     type_set(distinct(args.iter().map(Arg::of)))
 }
 

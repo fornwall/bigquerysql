@@ -8,29 +8,29 @@ mod collation;
 mod constraint;
 mod format;
 mod matcher;
-pub(in crate::analyzer) mod message;
+pub(crate) mod message;
 pub(crate) mod named;
 mod signature;
 
 pub(super) use argument_set::argument_type_set;
 pub(crate) use builtins::FPE_KEY_TYPE;
 pub(crate) use collation::collation_debug;
-pub(in crate::analyzer) use collation::{
+pub(crate) use collation::{
     annotation_map_debug, merge_collation, reject_sql_argument_annotations, scalar_collation_name,
 };
-pub(in crate::analyzer) use constraint::remove_wrapping_casts;
+pub(crate) use constraint::remove_wrapping_casts;
 pub(super) use message::{
     argument_debug_string, argument_user_facing_name, check_bitwise_same_type,
     check_shift_first_argument, no_matching_signature_for_case, safe_error_mode_not_supported,
     set_member_name, unable_to_coerce,
 };
-pub(in crate::analyzer) use named::{
+pub(crate) use named::{
     ArgumentName, ArgumentSpans, Misplaced, argument_value, at_argument,
     does_not_exist_in_signature, duplicates_positional_argument, misplaced_argument,
     not_found_in_signature, position_of_name,
 };
-pub(in crate::analyzer) use signature::{CallInput, accepts_at_most, requires_at_least};
-pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
+pub(crate) use signature::{CallInput, accepts_at_most, requires_at_least};
+pub(crate) const SAFE_PREFIX: &str = "SAFE";
 
 use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::value::FoldEnv;
@@ -275,7 +275,7 @@ impl ResolvedCall {
 }
 
 /// Rejects a `MEASURE` among the arguments of a call, which only `AGG` takes.
-pub(in crate::analyzer) fn reject_measure_arguments(
+pub(crate) fn reject_measure_arguments(
     args: &[r::Expr],
     arg_spans: &ArgumentSpans<'_>,
     span: Span,

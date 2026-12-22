@@ -85,7 +85,7 @@ impl Analyzer<'_> {
         Ok(resolved)
     }
 
-    pub(in crate::analyzer::graph) fn resolve_graph_table_postfix(
+    pub(crate) fn resolve_graph_table_postfix(
         &mut self,
         postfix: &[ast::PostfixTableOperator],
         mut input: WorkingTable,

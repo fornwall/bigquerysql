@@ -195,7 +195,7 @@ fn check_no_null_operand<'e>(
 }
 
 /// The function `op` calls, or `None` for a unary plus.
-pub(in crate::analyzer) fn unary_operator_function(op: UnaryOp) -> Option<BuiltinFunction> {
+pub(crate) fn unary_operator_function(op: UnaryOp) -> Option<BuiltinFunction> {
     match op {
         UnaryOp::Plus => None,
         UnaryOp::Minus => Some(BuiltinFunction::InternalUnaryMinus),
@@ -206,10 +206,7 @@ pub(in crate::analyzer) fn unary_operator_function(op: UnaryOp) -> Option<Builti
 }
 
 /// The function `op` calls, or `None` for the graph operators.
-pub(in crate::analyzer) fn binary_operator_function(
-    op: BinaryOp,
-    right: &ast::Expr,
-) -> Option<BuiltinFunction> {
+pub(crate) fn binary_operator_function(op: BinaryOp, right: &ast::Expr) -> Option<BuiltinFunction> {
     Some(match op {
         BinaryOp::Is | BinaryOp::IsNot => match right {
             ast::Expr::BoolLiteral { value: true, .. } => BuiltinFunction::InternalIsTrue,

@@ -29,7 +29,7 @@ const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 /// subquery is known by its address: the analyzer neither builds nor copies parse nodes, so
 /// both passes resolve subqueries of the borrowed parse tree, where each keeps one address.
 #[derive(Default)]
-pub(in crate::analyzer) struct SelectSubqueries {
+pub(crate) struct SelectSubqueries {
     recording: bool,
     replaying: bool,
     queries: FastMap<usize, ResolvedSubquery>,
@@ -43,20 +43,20 @@ struct ResolvedSubquery {
 }
 
 impl SelectSubqueries {
-    pub(in crate::analyzer) fn recording(enabled: bool) -> Self {
+    pub(crate) fn recording(enabled: bool) -> Self {
         Self {
             recording: enabled,
             ..Self::default()
         }
     }
 
-    pub(in crate::analyzer) fn pause(&mut self) {
+    pub(crate) fn pause(&mut self) {
         self.recording = false;
     }
 
     /// Starts reusing the recorded subqueries, except those `retained` first-pass expressions
     /// still hold and, unless the second pass resolves in the first pass's scope, correlated ones.
-    pub(in crate::analyzer) fn replay<'a>(
+    pub(crate) fn replay<'a>(
         &mut self,
         retained: impl Iterator<Item = &'a r::Expr>,
         same_scope: bool,
@@ -108,7 +108,7 @@ impl SelectSubqueries {
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_expression_subquery(
+    pub(crate) fn resolve_expression_subquery(
         &mut self,
         modifier: ast::SubqueryModifier,
         hint: Option<&ast::Hint>,
@@ -161,7 +161,7 @@ impl Analyzer<'_> {
         })))
     }
 
-    pub(in crate::analyzer) fn resolve_in_subquery(
+    pub(crate) fn resolve_in_subquery(
         &mut self,
         lhs: &ast::Expr,
         query: &ast::Query,
@@ -295,7 +295,7 @@ impl Analyzer<'_> {
             .collect()
     }
 
-    pub(in crate::analyzer) fn is_correlated_column(&self, column: &r::ResolvedColumn) -> bool {
+    pub(crate) fn is_correlated_column(&self, column: &r::ResolvedColumn) -> bool {
         let mut scope = self.correlation.as_deref();
         while let Some(outer) = scope {
             if outer.holds(column) {
@@ -309,7 +309,7 @@ impl Analyzer<'_> {
             .any(|aggregation| aggregation.produces(column.id))
     }
 
-    pub(in crate::analyzer) fn enclosing_grouping_rewrite_of(
+    pub(crate) fn enclosing_grouping_rewrite_of(
         &self,
         column: &r::ResolvedColumn,
     ) -> Option<&Aggregation> {

@@ -8,16 +8,16 @@ use crate::resolved as r;
 use crate::resolved::visit::Visitable;
 use crate::types::GraphElementKind;
 
-pub(in crate::analyzer) struct GraphMeasureContext {
-    pub(in crate::analyzer) properties: Vec<MeasureScalarProperty>,
-    pub(in crate::analyzer) measure_names: Vec<String>,
-    pub(in crate::analyzer) aggregate_depth: usize,
+pub(crate) struct GraphMeasureContext {
+    pub(crate) properties: Vec<MeasureScalarProperty>,
+    pub(crate) measure_names: Vec<String>,
+    pub(crate) aggregate_depth: usize,
 }
 
-pub(in crate::analyzer) struct MeasureScalarProperty {
-    pub(in crate::analyzer) name: String,
-    pub(in crate::analyzer) ty: crate::Type,
-    pub(in crate::analyzer) same_name_column: bool,
+pub(crate) struct MeasureScalarProperty {
+    pub(crate) name: String,
+    pub(crate) ty: crate::Type,
+    pub(crate) same_name_column: bool,
 }
 
 const PROPERTIES_CLAUSE: &str = "PROPERTIES clause";
@@ -45,7 +45,7 @@ struct GraphDeclarations {
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_property_graph(
+    pub(crate) fn resolve_create_property_graph(
         &mut self,
         stmt: &ast::CreatePropertyGraphStatement,
     ) -> Result<r::Statement> {

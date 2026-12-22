@@ -6,7 +6,7 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_row_access_policy(
+    pub(crate) fn resolve_create_row_access_policy(
         &mut self,
         stmt: &ast::CreateRowAccessPolicyStatement,
     ) -> Result<r::Statement> {
@@ -46,7 +46,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(in crate::analyzer) fn resolve_drop_row_access_policy(
+    pub(crate) fn resolve_drop_row_access_policy(
         &self,
         stmt: &ast::DropRowAccessPolicyStatement,
     ) -> Result<r::Statement> {
@@ -61,7 +61,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(in crate::analyzer) fn resolve_drop_all_row_access_policies(
+    pub(crate) fn resolve_drop_all_row_access_policies(
         &self,
         stmt: &ast::DropAllRowAccessPoliciesStatement,
     ) -> Result<r::Statement> {

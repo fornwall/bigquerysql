@@ -254,11 +254,11 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn at_named_argument(&self) -> bool {
+    pub(crate) fn at_named_argument(&self) -> bool {
         self.at_identifier() && self.at_nth(1, TokenKind::FatArrow)
     }
 
-    pub(in crate::parser) fn parse_named_argument(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_named_argument(&mut self) -> Result<Expr> {
         let name = self.parse_identifier()?;
         self.expect(TokenKind::FatArrow)?;
         let value = if self.at_column_list_spec() {
@@ -278,7 +278,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn parse_argument_value(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_argument_value(&mut self) -> Result<Expr> {
         let expr = match self.eat_pair(TokenKind::LParen, TokenKind::RParen) {
             Some(span) => {
                 if !self.at(TokenKind::Arrow) {
@@ -314,7 +314,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn parse_keyword_path_argument(&mut self) -> Result<Option<Expr>> {
+    pub(crate) fn parse_keyword_path_argument(&mut self) -> Result<Option<Expr>> {
         let keyword = [kw::MODEL, kw::SEQUENCE, kw::FUNCTION]
             .into_iter()
             .find(|&keyword| self.at_keyword_path_arg(keyword));
@@ -331,7 +331,7 @@ impl Parser<'_> {
         }))
     }
 
-    pub(in crate::parser) fn at_keyword_path_arg(&self, kw: Keyword) -> bool {
+    pub(crate) fn at_keyword_path_arg(&self, kw: Keyword) -> bool {
         self.at_keyword_path(kw) && !self.at_nth(1, kw::CLAMPED)
     }
 

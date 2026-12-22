@@ -7,10 +7,7 @@ use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
-    pub(in crate::parser) fn parse_typed_literal(
-        &mut self,
-        kind: TypedLiteralKind,
-    ) -> Result<Expr> {
+    pub(crate) fn parse_typed_literal(&mut self, kind: TypedLiteralKind) -> Result<Expr> {
         let start = self.bump();
         let value = self.parse_string_literal()?;
         let span = start.to(value.span_with_parentheses());
@@ -32,9 +29,7 @@ impl Parser<'_> {
         })
     }
 
-    pub(in crate::parser) fn parse_possibly_cast_int_literal_or_parameter(
-        &mut self,
-    ) -> Result<Expr> {
+    pub(crate) fn parse_possibly_cast_int_literal_or_parameter(&mut self) -> Result<Expr> {
         let Some(start) = self.eat_span(kw::CAST) else {
             return self.parse_int_literal_or_parameter();
         };
@@ -46,14 +41,14 @@ impl Parser<'_> {
         self.finish_cast(start, operand, false, &[")"])
     }
 
-    pub(in crate::parser) fn parse_int_literal_or_parameter(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_int_literal_or_parameter(&mut self) -> Result<Expr> {
         if !self.int_literal_or_parameter_at(0) {
             return Err(self.unexpected());
         }
         self.parse_atom()
     }
 
-    pub(in crate::parser) fn at_parameter(&self, offset: usize) -> bool {
+    pub(crate) fn at_parameter(&self, offset: usize) -> bool {
         matches!(
             self.peek_kind(offset),
             TokenKind::NamedParameter
@@ -63,29 +58,29 @@ impl Parser<'_> {
         ) || (self.at_nth(offset, TokenKind::AtSign) && !self.at_hint_at(offset))
     }
 
-    pub(in crate::parser) fn int_literal_or_parameter_at(&self, offset: usize) -> bool {
+    pub(crate) fn int_literal_or_parameter_at(&self, offset: usize) -> bool {
         self.at_nth(offset, TokenKind::IntLiteral) || self.at_parameter(offset)
     }
 
-    pub(in crate::parser) fn at_string_literal_or_parameter(&self) -> bool {
+    pub(crate) fn at_string_literal_or_parameter(&self) -> bool {
         self.at(TokenKind::StringLiteral) || self.at_parameter(0)
     }
 
-    pub(in crate::parser) fn parse_string_literal_or_parameter(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_string_literal_or_parameter(&mut self) -> Result<Expr> {
         if !self.at_string_literal_or_parameter() {
             return Err(self.expected_one_of(&["string literal", "@", "@@", "?"]));
         }
         self.parse_atom()
     }
 
-    pub(in crate::parser) fn expect_string_literal(&mut self) -> Result<Expr> {
+    pub(crate) fn expect_string_literal(&mut self) -> Result<Expr> {
         if !self.at(TokenKind::StringLiteral) {
             return Err(self.expected(TokenKind::StringLiteral));
         }
         self.parse_string_literal()
     }
 
-    pub(in crate::parser) fn parse_string_literal(&mut self) -> Result<Expr> {
+    pub(crate) fn parse_string_literal(&mut self) -> Result<Expr> {
         let (components, value, span) =
             self.parse_concatenated_literal(TokenKind::StringLiteral, "string")?;
         Ok(Expr::StringLiteral {
@@ -144,7 +139,7 @@ impl Parser<'_> {
     }
 }
 
-pub(in crate::parser) fn typed_literal_kind(name: &str) -> Option<TypedLiteralKind> {
+pub(crate) fn typed_literal_kind(name: &str) -> Option<TypedLiteralKind> {
     const PREFIXES: &[(&str, TypedLiteralKind)] = &[
         ("date", TypedLiteralKind::Date),
         ("datetime", TypedLiteralKind::Datetime),

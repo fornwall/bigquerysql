@@ -14,7 +14,7 @@ use crate::resolved as r;
 use crate::types::Collation;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_recursive_query(
+    pub(crate) fn resolve_recursive_query(
         &mut self,
         name: SubqueryName,
         query: &ast::Query,

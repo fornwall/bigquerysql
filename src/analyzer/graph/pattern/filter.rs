@@ -162,6 +162,6 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer::graph) fn is_graph_group_variable(ty: &Type) -> bool {
+pub(crate) fn is_graph_group_variable(ty: &Type) -> bool {
     matches!(ty, Type::Array(element) if matches!(&**element, Type::GraphElement(_)))
 }

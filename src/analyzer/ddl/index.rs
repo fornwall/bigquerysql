@@ -54,7 +54,7 @@ fn option_of_another_vector_index(options: &[r::ResolvedOption]) -> Option<Strin
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_create_index(
+    pub(crate) fn resolve_create_index(
         &mut self,
         stmt: &ast::CreateIndexStatement,
     ) -> Result<r::Statement> {
@@ -238,7 +238,7 @@ impl Analyzer<'_> {
         Ok((all_columns, resolved))
     }
 
-    pub(in crate::analyzer) fn resolve_alter_index(
+    pub(crate) fn resolve_alter_index(
         &mut self,
         stmt: &ast::AlterIndexStatement,
     ) -> Result<r::Statement> {
@@ -297,7 +297,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_drop_index(
+    pub(crate) fn resolve_drop_index(
         &mut self,
         stmt: &ast::DropObjectStatement,
         index_type: ast::IndexType,

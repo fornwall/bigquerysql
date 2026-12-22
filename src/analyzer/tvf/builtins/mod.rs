@@ -59,7 +59,7 @@ fn signature(builtin: B) -> TableValuedFunctionSignature {
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer::tvf) fn resolve_builtin_tvf(
+    pub(crate) fn resolve_builtin_tvf(
         &mut self,
         builtin: B,
         tvf: &ast::Tvf,

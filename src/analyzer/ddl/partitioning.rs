@@ -8,7 +8,7 @@ use crate::types::Type;
 const CLUSTER_BY: &str = "CLUSTER BY";
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_partition_and_cluster(
+    pub(crate) fn resolve_partition_and_cluster(
         &mut self,
         partition_by: Option<&ast::PartitionBy>,
         cluster_by: Option<&ast::ClusterBy>,
@@ -40,7 +40,7 @@ impl Analyzer<'_> {
         Ok((partition_by_list, cluster_by_list))
     }
 
-    pub(in crate::analyzer) fn resolve_partitioning(
+    pub(crate) fn resolve_partitioning(
         &mut self,
         exprs: &[ast::Expr],
         clause: &'static str,

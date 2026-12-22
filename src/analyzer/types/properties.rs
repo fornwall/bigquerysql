@@ -38,11 +38,11 @@ fn comparison(ty: &Type) -> Comparison {
     }
 }
 
-pub(in crate::analyzer) fn supports_ordering(ty: &Type) -> bool {
+pub(crate) fn supports_ordering(ty: &Type) -> bool {
     comparison(ty) == Comparison::Ordering
 }
 
-pub(in crate::analyzer) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
+pub(crate) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
     if supports_ordering(ty) {
         return Ok(());
     }
@@ -55,7 +55,7 @@ pub(in crate::analyzer) fn reject_unorderable_order_by(ty: &Type, at: Span) -> R
     ))
 }
 
-pub(in crate::analyzer) fn supports_equality(ty: &Type) -> bool {
+pub(crate) fn supports_equality(ty: &Type) -> bool {
     ty.find_leaf(false, |ty| comparison(ty) < Comparison::Equality)
         .is_none()
 }
@@ -73,7 +73,7 @@ pub(super) fn no_key_type(ty: &Type, use_: KeyUse) -> Option<&Type> {
     })
 }
 
-pub(in crate::analyzer) fn supports_grouping(ty: &Type) -> bool {
+pub(crate) fn supports_grouping(ty: &Type) -> bool {
     no_key_type(ty, KeyUse::Grouping).is_none()
 }
 
@@ -90,17 +90,15 @@ fn unusable_key_description(ty: &Type, use_: KeyUse) -> Option<String> {
     })
 }
 
-pub(in crate::analyzer) fn ungroupable_description(ty: &Type) -> Option<String> {
+pub(crate) fn ungroupable_description(ty: &Type) -> Option<String> {
     unusable_key_description(ty, KeyUse::Grouping)
 }
 
-pub(in crate::analyzer) fn unpartitionable_description(ty: &Type) -> Option<String> {
+pub(crate) fn unpartitionable_description(ty: &Type) -> Option<String> {
     unusable_key_description(ty, KeyUse::Partitioning)
 }
 
-pub(in crate::analyzer) fn range_element(
-    ty: &Type,
-) -> Option<crate::encoding::range::RangeElement> {
+pub(crate) fn range_element(ty: &Type) -> Option<crate::encoding::range::RangeElement> {
     use crate::encoding::range::RangeElement;
     match ty {
         Type::Date => Some(RangeElement::Date),
@@ -110,7 +108,7 @@ pub(in crate::analyzer) fn range_element(
     }
 }
 
-pub(in crate::analyzer) fn range_of(element: Type, at: Span) -> Result<Type> {
+pub(crate) fn range_of(element: Type, at: Span) -> Result<Type> {
     let supported = range_element(&element).is_some();
     let range = Type::Range(Arc::new(element));
     if !supported {
