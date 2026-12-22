@@ -109,7 +109,7 @@ impl<'a> ResolvedFunctionBody<'a> {
 /// Only the last four methods are required. Analysis checks a call to the function as
 /// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
 /// [`catalog_function_options`](Self::catalog_function_options) says otherwise.
-pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
+pub trait UserDefinedFunction: std::any::Any + Send + Sync {
     /// The group that BigQuery writes before the function's name in an error about a repeated or
     /// misplaced named argument, as in `js:dataset.f` for a JavaScript function. Analysis knows
     /// that of a SQL function; for any other function without one, which is the default, it
@@ -178,6 +178,12 @@ pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
     /// SQL function uses. Only a function with a [`templated_body`](Self::templated_body) has
     /// `ANY TYPE` in it.
     fn signature(&self) -> &FunctionSignature;
+}
+
+impl fmt::Debug for dyn UserDefinedFunction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.name_path().fmt(f)
+    }
 }
 
 /// The resolved identity of a builtin or catalog-provided function.

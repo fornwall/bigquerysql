@@ -129,7 +129,7 @@ pub struct TableValuedFunctionSignature {
 /// as one created with `CREATE TABLE FUNCTION`. Analysis reads its
 /// [`definition`](Self::definition), whose fields a `dyn TableValuedFunction` dereferences to;
 /// anything else that the implementing type holds is the catalog's own.
-pub trait TableValuedFunction: std::any::Any + fmt::Debug + Send + Sync {
+pub trait TableValuedFunction: std::any::Any + Send + Sync {
     /// What analysis reads of the function.
     fn definition(&self) -> &SimpleTableValuedFunction;
 }
@@ -139,6 +139,12 @@ impl std::ops::Deref for dyn TableValuedFunction {
 
     fn deref(&self) -> &SimpleTableValuedFunction {
         self.definition()
+    }
+}
+
+impl fmt::Debug for dyn TableValuedFunction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.name_path.fmt(f)
     }
 }
 

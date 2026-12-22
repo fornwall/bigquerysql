@@ -426,7 +426,7 @@ impl std::error::Error for CatalogError {
 /// A table, view or other relation of a [`Catalog`]. Analysis reads its [`schema`](Self::schema),
 /// whose fields a `dyn Table` dereferences to; anything else that the implementing type holds
 /// is the catalog's own.
-pub trait Table: Any + fmt::Debug + Send + Sync {
+pub trait Table: Any + Send + Sync {
     /// What analysis reads of the table.
     fn schema(&self) -> &SimpleTable;
 }
@@ -436,6 +436,12 @@ impl std::ops::Deref for dyn Table {
 
     fn deref(&self) -> &SimpleTable {
         self.schema()
+    }
+}
+
+impl fmt::Debug for dyn Table {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.name.fmt(f)
     }
 }
 

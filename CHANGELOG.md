@@ -8,6 +8,8 @@ experimental: any release may change its API.
 
 ### Changed
 
+- `catalog::Table`, `UserDefinedFunction` and `TableValuedFunction` no longer require
+  `Debug`. A handle such as `dyn Table` prints as the name of its object.
 - In `ast`, a node that is only a list is a type of its own with the field
   `items`, such as `StatementList`, `SelectList`, `InList` or `OptionsList`. It
   dereferences to a slice, and `&list` can be iterated. The `*_span` fields that

@@ -6,7 +6,6 @@ use std::sync::OnceLock;
 
 use crate::schema::columns;
 
-#[derive(Debug)]
 pub(crate) struct StubFunction {
     pub(crate) name_path: Vec<String>,
     pub(crate) kind: FunctionKind,
