@@ -878,6 +878,12 @@ SELECT SUM(x) OVER () FROM t GROUP BY x
           group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef(t.x#1 INT64)
           input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
+# A script variable is as good as a literal where a function wants one, an expression over it is not
+SELECT LAG(x, CAST(TestConstantInt64 AS INT64), 0) OVER (ORDER BY x), NTILE(TestConstantInt64) OVER (ORDER BY x) FROM t
+SELECT APPROX_QUANTILES(x, TestConstantInt64) FROM t
+SELECT LAG(x, TestConstantInt64 + 1) OVER (ORDER BY x) FROM t
+  Argument 2 to LAG must be a literal or query parameter at [1:15]
+
 # Is first and is last resolve over a constant int64 and an optional window order by
 SELECT IS_FIRST(2) OVER (PARTITION BY label ORDER BY x) FROM t
   tree: QueryStmt

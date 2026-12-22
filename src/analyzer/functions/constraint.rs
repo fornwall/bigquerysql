@@ -22,8 +22,8 @@ pub(super) enum ArgForm {
     Of(Comparability),
     ConstantExpression,
     AnalysisTimeConstant,
+    /// A script variable is as good as a parameter.
     LiteralOrParameter,
-    LiteralParameterOrCatalogConstant,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -96,16 +96,6 @@ impl ArgConstraint {
         at: Span,
     ) -> Result<()> {
         let value = remove_wrapping_casts(arg);
-        let is_literal = matches!(value, r::Expr::Literal { .. });
-        let is_literal_or_parameter = is_literal
-            || matches!(
-                value,
-                r::Expr::Parameter { .. }
-                    | r::Expr::ArgumentRef {
-                        argument_kind: r::ArgumentKind::NotAggregate,
-                        ..
-                    }
-            );
         let (holds, requirement) = match self.form {
             ArgForm::Any => return Ok(()),
             ArgForm::Of(comparability) => (comparability.holds(arg.ty()), comparability.word()),
@@ -113,12 +103,21 @@ impl ArgConstraint {
                 crate::analyzer::is_constant_expression(arg),
                 "a constant expression",
             ),
-            ArgForm::AnalysisTimeConstant => (is_literal, "an analysis time constant"),
-            ArgForm::LiteralOrParameter => {
-                (is_literal_or_parameter, "a literal or query parameter")
-            }
-            ArgForm::LiteralParameterOrCatalogConstant => (
-                is_literal_or_parameter || matches!(value, r::Expr::Constant { .. }),
+            ArgForm::AnalysisTimeConstant => (
+                matches!(value, r::Expr::Literal { .. }),
+                "an analysis time constant",
+            ),
+            ArgForm::LiteralOrParameter => (
+                matches!(
+                    value,
+                    r::Expr::Literal { .. }
+                        | r::Expr::Parameter { .. }
+                        | r::Expr::Constant { .. }
+                        | r::Expr::ArgumentRef {
+                            argument_kind: r::ArgumentKind::NotAggregate,
+                            ..
+                        }
+                ),
                 "a literal or query parameter",
             ),
         };

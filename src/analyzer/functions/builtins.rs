@@ -466,8 +466,6 @@ const ANALYSIS_TIME_CONSTANT: ArgConstraint = ArgConstraint::new(ArgForm::Analys
 const CONSTANT_EXPRESSION: ArgConstraint = ArgConstraint::new(ArgForm::ConstantExpression);
 const NON_NULL_CONSTANT_EXPRESSION: ArgConstraint = CONSTANT_EXPRESSION.non_null();
 
-const JSON_STRIP_NULLS_FLAG: ArgConstraint =
-    ArgConstraint::new(ArgForm::LiteralParameterOrCatalogConstant);
 const LITERAL_OR_PARAMETER: ArgConstraint = ArgConstraint::new(ArgForm::LiteralOrParameter);
 const NON_NULL_LITERAL: ArgConstraint = LITERAL_OR_PARAMETER.non_null();
 const NON_NEGATIVE_LITERAL: ArgConstraint = NON_NULL_LITERAL.at_least(0);
@@ -1177,8 +1175,8 @@ builtin_functions! {
     JsonStripNulls => "json_strip_nulls" = SAFE_SCALAR([
         Json,
         opt(String).default(&DefaultArgument::String("$")).constrained(&CONSTANT_EXPRESSION),
-        named_opt(Bool, "include_arrays").default(&DefaultArgument::Bool(true)).constrained(&JSON_STRIP_NULLS_FLAG),
-        named_opt(Bool, "remove_empty").default(&DefaultArgument::Bool(false)).constrained(&JSON_STRIP_NULLS_FLAG),
+        named_opt(Bool, "include_arrays").default(&DefaultArgument::Bool(true)).constrained(&LITERAL_OR_PARAMETER),
+        named_opt(Bool, "remove_empty").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
     ] -> Json) { suggestible: false },
     JsonType => "json_type" = SCALAR([Json] -> String),
     JsonValue => "json_value" = SAFE_SCALAR(JSON_PATH_TO_STRING) { collation: Rejects },
