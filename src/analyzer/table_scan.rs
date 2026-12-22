@@ -81,11 +81,7 @@ impl Analyzer<'_> {
             (scan, self.operand_scope(Some(range_var), names))
         };
         scan.set_hint_list(hints);
-        let (scan, scope) = match tp.pivot.as_deref() {
-            Some(clause) => self.resolve_pivot_or_unpivot(scan, scope, clause),
-            None => Ok((scan, scope)),
-        }?;
-        self.resolve_postfix_table_operators(&tp.postfix, scan, scope)
+        self.resolve_postfix_table_operators(tp.pivot.as_deref(), &tp.postfix, scan, scope)
     }
 
     pub(super) fn find_table(

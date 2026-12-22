@@ -33,12 +33,21 @@ impl Analyzer<'_> {
         Ok(())
     }
 
+    /// Applies the operators written after a table, of which PIVOT and UNPIVOT come first.
     pub(super) fn resolve_postfix_table_operators(
         &mut self,
+        pivot: Option<&ast::PivotOrUnpivot>,
         postfix: &[ast::PostfixTableOperator],
         scan: r::Scan,
         scope: Scope,
     ) -> Result<(r::Scan, Scope)> {
+        let (scan, scope) = match pivot {
+            Some(ast::PivotOrUnpivot::Pivot(pivot)) => self.resolve_pivot(scan, scope, pivot)?,
+            Some(ast::PivotOrUnpivot::Unpivot(unpivot)) => {
+                self.resolve_unpivot(scan, scope, unpivot)?
+            }
+            None => (scan, scope),
+        };
         match postfix.first() {
             None => Ok((scan, scope)),
             Some(ast::PostfixTableOperator::Sample(sample)) => {

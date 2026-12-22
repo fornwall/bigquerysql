@@ -16,20 +16,6 @@ const PIVOT_PRODUCER: &str = "$pivot";
 const UNPIVOT_PRODUCER: &str = "$unpivot";
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_pivot_or_unpivot(
-        &mut self,
-        input: r::Scan,
-        input_scope: Scope,
-        clause: &ast::PivotOrUnpivot,
-    ) -> Result<(r::Scan, Scope)> {
-        match clause {
-            ast::PivotOrUnpivot::Pivot(pivot) => self.resolve_pivot(input, input_scope, pivot),
-            ast::PivotOrUnpivot::Unpivot(unpivot) => {
-                self.resolve_unpivot(input, input_scope, unpivot)
-            }
-        }
-    }
-
     pub(super) fn resolve_pivot(
         &mut self,
         mut input: r::Scan,

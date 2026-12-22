@@ -78,7 +78,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         self.check_postfix_table_operators(false, &join.postfix)?;
         let (scan, scope) = self.resolve_table_expr(&join.join)?;
-        self.resolve_postfix_table_operators(&join.postfix, scan, scope)
+        self.resolve_postfix_table_operators(None, &join.postfix, scan, scope)
     }
 
     #[inline(never)]
@@ -96,11 +96,7 @@ impl Analyzer<'_> {
         }
         let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
         let scope = self.operand_scope(alias, names);
-        let (scan, scope) = match tvf.pivot.as_deref() {
-            Some(pivot) => self.resolve_pivot_or_unpivot(scan, scope, pivot)?,
-            None => (scan, scope),
-        };
-        self.resolve_postfix_table_operators(&tvf.postfix, scan, scope)
+        self.resolve_postfix_table_operators(tvf.pivot.as_deref(), &tvf.postfix, scan, scope)
     }
 
     #[inline(never)]
@@ -132,11 +128,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         scan.clear_is_ordered();
         let scope = self.operand_scope(alias, columns);
-        let (scan, scope) = match ts.pivot.as_deref() {
-            Some(clause) => self.resolve_pivot_or_unpivot(scan, scope, clause),
-            None => Ok((scan, scope)),
-        }?;
-        self.resolve_postfix_table_operators(&ts.postfix, scan, scope)
+        self.resolve_postfix_table_operators(ts.pivot.as_deref(), &ts.postfix, scan, scope)
     }
 
     fn resolve_join(&mut self, join: &ast::Join) -> Result<(r::Scan, Scope)> {

@@ -225,7 +225,7 @@ impl Analyzer<'_> {
             is_outer,
             column_list,
         }));
-        self.resolve_postfix_table_operators(&tp.postfix, scan, scope)
+        self.resolve_postfix_table_operators(None, &tp.postfix, scan, scope)
     }
 
     fn validate_unnest_arity(&self, unnest: &ast::UnnestExpression) -> Result<()> {
