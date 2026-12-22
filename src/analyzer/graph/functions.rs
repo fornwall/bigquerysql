@@ -17,31 +17,35 @@ pub(in crate::analyzer) fn result_type(function: BuiltinFunction, args: &[r::Exp
         other => unreachable!("a graph element slot matched a {other} argument"),
     };
     if function == BuiltinFunction::Path {
-        let node = element(&args[0]);
-        let edge = args.get(1).map_or_else(
+        let node_type = element(&args[0]);
+        let edge_type = args.get(1).map_or_else(
             || {
                 Arc::new(GraphElementType::new(
-                    node.graph_reference().iter().cloned(),
+                    &node_type.graph_reference,
                     GraphElementKind::Edge,
+                    [""; 0],
                     Vec::new(),
                 ))
             },
             element,
         );
-        return Type::GraphPath(Arc::new(GraphPathType::new(node, edge)));
+        return Type::GraphPath(Arc::new(GraphPathType {
+            node_type,
+            edge_type,
+        }));
     }
     let Type::GraphPath(path) = args[0].ty() else {
         unreachable!("`{}` takes a graph path", function.name());
     };
     match function {
         BuiltinFunction::Nodes => {
-            Type::Array(Arc::new(Type::GraphElement(Arc::clone(path.node_type()))))
+            Type::Array(Arc::new(Type::GraphElement(Arc::clone(&path.node_type))))
         }
         BuiltinFunction::Edges => {
-            Type::Array(Arc::new(Type::GraphElement(Arc::clone(path.edge_type()))))
+            Type::Array(Arc::new(Type::GraphElement(Arc::clone(&path.edge_type))))
         }
         BuiltinFunction::PathFirst | BuiltinFunction::PathLast => {
-            Type::GraphElement(Arc::clone(path.node_type()))
+            Type::GraphElement(Arc::clone(&path.node_type))
         }
         _ => unreachable!("`{}` does not compute a graph result", function.name()),
     }
@@ -75,7 +79,7 @@ impl Analyzer<'_> {
             return Err(not_a_property_identifier(property.span()));
         };
         let reference: Vec<&str> = element_type
-            .graph_reference()
+            .graph_reference
             .iter()
             .map(String::as_str)
             .collect();

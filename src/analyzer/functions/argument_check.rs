@@ -1,5 +1,5 @@
 use crate::analyzer::types;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::same_names;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
@@ -338,22 +338,17 @@ fn path_concatenation(args: &[r::Expr]) -> Checked {
         let Type::GraphPath(path) = arg.ty() else {
             return Ok(());
         };
-        nodes.push(path.node_type());
+        nodes.push(&path.node_type);
     }
     for (previous, next) in nodes.iter().zip(&nodes[1..]) {
-        let same_graph = previous.graph_reference().len() == next.graph_reference().len()
-            && previous
-                .graph_reference()
-                .iter()
-                .zip(next.graph_reference())
-                .all(|(a, b)| a.eq_ignore_case(b));
+        let same_graph = same_names(&previous.graph_reference, &next.graph_reference);
         if !same_graph {
             return Err("Cannot concatenate paths from different graphs".to_owned());
         }
         if !next
-            .property_types()
+            .property_types
             .iter()
-            .any(|property| previous.property_types().contains(property))
+            .any(|property| previous.property_types.contains(property))
         {
             return Err(
                 "Cannot concatenate paths where the tail of the first path and the head of the \

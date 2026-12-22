@@ -125,7 +125,7 @@ impl Analyzer<'_> {
                     ),
                 ));
             };
-            if first_type.element_kind() != next_type.element_kind() {
+            if first_type.kind != next_type.kind {
                 return Err(Error::invalid_clause(
                     Some(span),
                     format!(

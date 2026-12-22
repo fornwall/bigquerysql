@@ -130,19 +130,18 @@ impl<'a> TypeComparisons<'a> {
                     })
             }
             (Type::GraphElement(a), Type::GraphElement(b)) => this.graph_elements(a, b, comparison),
-            (Type::GraphPath(a), Type::GraphPath(b)) => [
-                (a.node_type(), b.node_type()),
-                (a.edge_type(), b.edge_type()),
-            ]
-            .into_iter()
-            .all(|(a, b)| {
-                this.remember(
-                    Arc::as_ptr(a).cast(),
-                    Arc::as_ptr(b).cast(),
-                    comparison,
-                    |this| this.graph_elements(a, b, comparison),
-                )
-            }),
+            (Type::GraphPath(a), Type::GraphPath(b)) => {
+                [(&a.node_type, &b.node_type), (&a.edge_type, &b.edge_type)]
+                    .into_iter()
+                    .all(|(a, b)| {
+                        this.remember(
+                            Arc::as_ptr(a).cast(),
+                            Arc::as_ptr(b).cast(),
+                            comparison,
+                            |this| this.graph_elements(a, b, comparison),
+                        )
+                    })
+            }
             (Type::Enum(a), Type::Enum(b)) => a == b,
             (Type::Measure(a), Type::Measure(b)) => a == b,
             _ => unreachable!("the discriminants match, and the rest are compared above"),
@@ -178,17 +177,17 @@ impl<'a> TypeComparisons<'a> {
             Comparison::ArgumentKey => Comparison::Exact,
             other => other,
         };
-        same_names(left.graph_reference(), right.graph_reference())
-            && left.element_kind() == right.element_kind()
+        same_names(&left.graph_reference, &right.graph_reference)
+            && left.kind == right.kind
             && (comparison != Comparison::Exact
-                || same_names(left.element_table_names(), right.element_table_names()))
-            && left.property_types().len() == right.property_types().len()
+                || same_names(&left.element_table_names, &right.element_table_names))
+            && left.property_types.len() == right.property_types.len()
             && left
-                .property_types()
+                .property_types
                 .iter()
-                .zip(right.property_types())
+                .zip(&right.property_types)
                 .all(|(a, b)| {
-                    a.name().eq_ignore_case(b.name()) && self.types(a.ty(), b.ty(), comparison)
+                    a.name.eq_ignore_case(&b.name) && self.types(&a.ty, &b.ty, comparison)
                 })
     }
 }

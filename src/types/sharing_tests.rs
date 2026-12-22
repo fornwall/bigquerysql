@@ -56,7 +56,7 @@ fn comparing_hashing_and_searching_a_shared_type_finishes() {
 }
 
 fn graph(kind: GraphElementKind, table: &str, ty: Type) -> Arc<GraphElementType> {
-    Arc::new(GraphElementType::new_with_element_tables(
+    Arc::new(GraphElementType::new(
         ["graph"],
         kind,
         [table],
@@ -70,10 +70,10 @@ fn mixed_dag(depth: usize, mut ty: Type) -> Type {
             0 => Type::Array(Arc::new(ty)),
             1 => Type::Range(Arc::new(ty)),
             2 => Type::GraphElement(graph(GraphElementKind::Node, "nodes", ty)),
-            _ => Type::GraphPath(Arc::new(GraphPathType::new(
-                graph(GraphElementKind::Node, "nodes", ty.clone()),
-                graph(GraphElementKind::Edge, "edges", ty),
-            ))),
+            _ => Type::GraphPath(Arc::new(GraphPathType {
+                node_type: graph(GraphElementKind::Node, "nodes", ty.clone()),
+                edge_type: graph(GraphElementKind::Edge, "edges", ty),
+            })),
         };
         ty = dag(1, ty);
     }
@@ -113,7 +113,7 @@ fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
     let differently_named = node("second", named("different"));
     assert!(!first.equals(&differently_named));
     assert!(first.equivalent(&differently_named));
-    let respelled = Type::GraphElement(Arc::new(GraphElementType::new_with_element_tables(
+    let respelled = Type::GraphElement(Arc::new(GraphElementType::new(
         ["GRAPH"],
         GraphElementKind::Node,
         ["FIRST"],

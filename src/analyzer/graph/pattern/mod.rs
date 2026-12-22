@@ -6,7 +6,7 @@ use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result, Span};
 use crate::hash::FastMap;
 use crate::resolved as r;
-use crate::types::Type;
+use crate::types::{GraphElementKind, Type};
 
 use super::super::{
     Analyzer, HorizontalAggregationContext, NamedColumn, SharedNames, columns_of, shared_names,
@@ -175,7 +175,7 @@ impl Analyzer<'_> {
             mut names,
             element_columns,
         } = input;
-        let is_node = |column: &&r::ResolvedColumn| matches!(&column.ty, Type::GraphElement(element) if element.is_node());
+        let is_node = |column: &&r::ResolvedColumn| matches!(&column.ty, Type::GraphElement(element) if element.kind == GraphElementKind::Node);
         let mut head = element_columns
             .iter()
             .find(is_node)

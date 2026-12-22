@@ -158,15 +158,15 @@ impl Validator<'_> {
         let mut names: Vec<_> = tables.clone().map(|table| table.name.as_str()).collect();
         stable_sort::sort_by_key(&mut names, |name| CaseInsensitiveName(name));
         report! { self,
-            if element.element_kind() != kind =>
-                "output is {:?}, expected {kind:?}", element.element_kind();
-            if !same_names(element.element_table_names(), names) =>
+            if element.kind != kind =>
+                "output is {:?}, expected {kind:?}", element.kind;
+            if !same_names(&element.element_table_names, names) =>
                 "element type tables do not match target_element_table_list";
         }
         for table in tables {
             let graph = &table.property_graph_name_path;
             report! { self,
-                if !same_names(element.graph_reference(), graph) =>
+                if !same_names(&element.graph_reference, graph) =>
                     "target table {} belongs to a different property graph", table.full_name();
             }
         }
@@ -250,7 +250,7 @@ impl Validator<'_> {
         report! { self,
             if *ty != access.ty =>
                 "property `{name}` has type {ty}, but node reports {}", access.ty;
-            if declared.is_none_or(|declared| declared.ty() != ty) =>
+            if declared.is_none_or(|declared| declared.ty != *ty) =>
                 "property `{name}` is absent from the static element type";
         }
     }
@@ -345,7 +345,7 @@ impl Validator<'_> {
 
 fn element_kind(ty: &Type) -> Option<GraphElementKind> {
     match ty {
-        Type::GraphElement(element) => Some(element.element_kind()),
+        Type::GraphElement(element) => Some(element.kind),
         _ => None,
     }
 }

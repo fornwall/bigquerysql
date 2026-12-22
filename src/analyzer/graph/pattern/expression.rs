@@ -12,7 +12,7 @@ impl Analyzer<'_> {
         name: &str,
         span: Span,
     ) -> Result<r::Expr> {
-        let graph_name = element_type(&element).graph_reference();
+        let graph_name = &element_type(&element).graph_reference;
         let names: Vec<&str> = graph_name.iter().map(String::as_str).collect();
         let found = self.catalog.find_property_graph(&names);
         let Some(graph) = crate::analyzer::catalog_hit(found, Some(span))? else {
@@ -44,7 +44,7 @@ pub(super) fn property_access(
             ),
         ));
     };
-    let ty = property_type.ty().clone();
+    let ty = property_type.ty.clone();
     let property = graph.property_declaration(name).ok_or_else(|| {
         Error::catalog_failure(
             Some(span),

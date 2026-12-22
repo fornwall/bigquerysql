@@ -198,7 +198,7 @@ fn fits(b: BuiltinFunction, param: &Param, arg: &r::Expr, cost: &mut MatchCost) 
         ArgumentKind::Templated(kind) => {
             let is_element = |kind: Option<GraphElementKind>| {
                 matches!(actual, Type::GraphElement(element)
-                    if kind.is_none_or(|kind| element.element_kind() == kind))
+                    if kind.is_none_or(|kind| element.kind == kind))
             };
             return match kind {
                 Templated::GraphElement => is_element(None),
@@ -663,7 +663,7 @@ mod tests {
 
         let graph = |table: &str, property: &str, path| {
             let element = |kind| {
-                Arc::new(GraphElementType::new_with_element_tables(
+                Arc::new(GraphElementType::new(
                     ["g"],
                     kind,
                     [table],
@@ -672,7 +672,14 @@ mod tests {
             };
             let node = element(GraphElementKind::Node);
             if path {
-                Type::GraphPath(GraphPathType::new(node, element(GraphElementKind::Edge)).into())
+                let edge_type = element(GraphElementKind::Edge);
+                Type::GraphPath(
+                    GraphPathType {
+                        node_type: node,
+                        edge_type,
+                    }
+                    .into(),
+                )
             } else {
                 Type::GraphElement(node)
             }
@@ -702,13 +709,13 @@ mod tests {
                         other => other,
                     };
                     let tables = match inner {
-                        Type::GraphElement(element) => element.element_table_names(),
+                        Type::GraphElement(element) => &element.element_table_names,
                         Type::GraphPath(path) => {
                             assert_eq!(
-                                path.node_type().element_table_names(),
-                                path.edge_type().element_table_names(),
+                                &path.node_type.element_table_names,
+                                &path.edge_type.element_table_names,
                             );
-                            path.node_type().element_table_names()
+                            &path.node_type.element_table_names
                         }
                         other => panic!("unexpected inferred type {other:?}"),
                     };

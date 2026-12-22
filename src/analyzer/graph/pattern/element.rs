@@ -3,7 +3,9 @@ use crate::stable_sort;
 use std::sync::Arc;
 
 use crate::ast;
-use crate::catalog::{GraphElementLabel, GraphElementTable, PropertyGraph};
+use crate::catalog::{
+    GraphElementLabel, GraphElementTable, GraphPropertyDeclaration, PropertyGraph,
+};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
@@ -347,25 +349,17 @@ fn element_type<'a>(
     kind: GraphElementKind,
     element_tables: impl IntoIterator<Item = &'a GraphElementTable>,
 ) -> Type {
-    let mut properties: Vec<GraphPropertyType> = Vec::new();
     let mut element_table_names = Vec::new();
+    let mut properties = Vec::new();
     for table in element_tables {
-        element_table_names.push(table.name.clone());
-        for definition in &table.property_definitions {
-            let declaration = &definition.declaration;
-            if !properties
-                .iter()
-                .any(|property| property.name().eq_ignore_case(&declaration.name))
-            {
-                properties.push(GraphPropertyType::new(
-                    declaration.name.as_str(),
-                    declaration.ty.clone(),
-                ));
-            }
-        }
+        element_table_names.push(&table.name);
+        properties.extend(table.property_definitions.iter().map(|definition| {
+            let GraphPropertyDeclaration { name, ty, .. } = &*definition.declaration;
+            GraphPropertyType::new(name, ty.clone())
+        }));
     }
-    Type::GraphElement(Arc::new(GraphElementType::new_with_element_tables(
-        graph.name_path.iter().cloned(),
+    Type::GraphElement(Arc::new(GraphElementType::new(
+        &graph.name_path,
         kind,
         element_table_names,
         properties,

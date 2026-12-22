@@ -10,8 +10,7 @@ pub(in crate::analyzer) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
         || match (from, to) {
             (Type::GraphElement(from), Type::GraphElement(to)) => from.coerces_to(to),
             (Type::GraphPath(from), Type::GraphPath(to)) => {
-                from.node_type().coerces_to(to.node_type())
-                    && from.edge_type().coerces_to(to.edge_type())
+                from.node_type.coerces_to(&to.node_type) && from.edge_type.coerces_to(&to.edge_type)
             }
             _ => supertypes(from).contains(to),
         }

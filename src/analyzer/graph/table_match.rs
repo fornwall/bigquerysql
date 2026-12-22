@@ -99,8 +99,8 @@ impl Analyzer<'_> {
                             ),
                         ));
                     };
-                    for property_type in Arc::clone(element_type).property_types() {
-                        let name = property_type.name();
+                    for property_type in &Arc::clone(element_type).property_types {
+                        let name = property_type.name.as_str();
                         let property = self.resolve_graph_element_property_access(
                             element.clone(),
                             name,

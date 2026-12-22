@@ -1,11 +1,10 @@
-use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result};
 use crate::resolved as r;
-use crate::types::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType, Type};
+use crate::types::{GraphElementKind, GraphElementType, GraphPathType, Type};
 
 use super::super::super::{Analyzer, NamedColumn};
 use super::super::GRAPH_TABLE_PRODUCER;
@@ -17,17 +16,11 @@ impl Analyzer<'_> {
         name: &ast::Identifier,
         element_columns: &[r::ResolvedColumn],
     ) -> NamedColumn {
-        let node_type = common_element_type(graph, element_columns, GraphElementKind::Node)
-            .expect("a graph path has at least one node");
-        let edge_type = common_element_type(graph, element_columns, GraphElementKind::Edge)
-            .unwrap_or_else(|| {
-                Arc::new(GraphElementType::new(
-                    graph.name_path.iter().cloned(),
-                    GraphElementKind::Edge,
-                    Vec::new(),
-                ))
-            });
-        let ty = Type::GraphPath(Arc::new(GraphPathType::new(node_type, edge_type)));
+        let element = |kind| common_element_type(graph, element_columns, kind);
+        let ty = Type::GraphPath(Arc::new(GraphPathType {
+            node_type: element(GraphElementKind::Node),
+            edge_type: element(GraphElementKind::Edge),
+        }));
         let column = self.new_column(GRAPH_TABLE_PRODUCER, name.name.as_str(), ty);
         self.recorded_column_access.insert(column.id);
         NamedColumn::explicit_of(column)
@@ -82,45 +75,24 @@ impl Analyzer<'_> {
     }
 }
 
+/// The type that the nodes, or the edges, of a path share.
 fn common_element_type(
     graph: &PropertyGraph,
     columns: &[r::ResolvedColumn],
     kind: GraphElementKind,
-) -> Option<Arc<GraphElementType>> {
-    let mut properties = Vec::<GraphPropertyType>::new();
-    let mut element_table_names = Vec::<String>::new();
-    let mut found = false;
-    for column in columns {
-        let Type::GraphElement(element) = &column.ty else {
-            continue;
-        };
-        if element.element_kind() != kind {
-            continue;
-        }
-        found = true;
-        for table_name in element.element_table_names() {
-            if !element_table_names
-                .iter()
-                .any(|existing| existing.eq_ignore_case(table_name))
-            {
-                element_table_names.push(table_name.clone());
-            }
-        }
-        for property in element.property_types() {
-            if !properties
-                .iter()
-                .any(|existing| existing.name().eq_ignore_case(property.name()))
-            {
-                properties.push(property.clone());
-            }
-        }
-    }
-    found.then(|| {
-        Arc::new(GraphElementType::new_with_element_tables(
-            graph.name_path.iter().cloned(),
-            kind,
-            element_table_names,
-            properties,
-        ))
-    })
+) -> Arc<GraphElementType> {
+    let elements = columns.iter().filter_map(|column| match &column.ty {
+        Type::GraphElement(element) if element.kind == kind => Some(element),
+        _ => None,
+    });
+    let tables = elements
+        .clone()
+        .flat_map(|element| &element.element_table_names);
+    let properties = elements.flat_map(|element| &element.property_types);
+    Arc::new(GraphElementType::new(
+        &graph.name_path,
+        kind,
+        tables,
+        properties.cloned().collect(),
+    ))
 }

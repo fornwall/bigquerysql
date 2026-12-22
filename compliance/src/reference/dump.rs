@@ -1434,7 +1434,7 @@ fn graph_label_node(expr: &r::GraphLabelExpr, element_type: &Type) -> Node {
             let Type::GraphElement(element) = element_type else {
                 panic!("a graph label belongs to a graph element type");
             };
-            let graph = element.graph_reference().join(".");
+            let graph = element.graph_reference.join(".");
             fields!(node("GraphLabel"); label = Text(format!("{graph}.{}", label.name)))
         }
         r::GraphLabelExpr::Nary {

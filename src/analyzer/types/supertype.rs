@@ -1,7 +1,6 @@
 use super::coercion::{coerces_by_value, coerces_implicitly};
 use super::literal::{is_untyped_empty_array, is_untyped_null_argument, is_untyped_parameter};
 use super::properties::ungroupable_description;
-use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, TypeIdentity};
@@ -383,10 +382,12 @@ fn common_graph_supertype(set: &ArgSet<'_>) -> Option<Type> {
                         Type::GraphElement(common_graph_element_supertype(a, b)?.into())
                     }
                     (Type::GraphPath(a), Type::GraphPath(b)) => Type::GraphPath(
-                        GraphPathType::new(
-                            common_graph_element_supertype(a.node_type(), b.node_type())?.into(),
-                            common_graph_element_supertype(a.edge_type(), b.edge_type())?.into(),
-                        )
+                        GraphPathType {
+                            node_type: common_graph_element_supertype(&a.node_type, &b.node_type)?
+                                .into(),
+                            edge_type: common_graph_element_supertype(&a.edge_type, &b.edge_type)?
+                                .into(),
+                        }
                         .into(),
                     ),
                     _ => return None,
@@ -401,35 +402,21 @@ fn common_graph_element_supertype(
     a: &GraphElementType,
     b: &GraphElementType,
 ) -> Option<GraphElementType> {
-    if !crate::ascii::same_names(a.graph_reference(), b.graph_reference())
-        || a.element_kind() != b.element_kind()
+    let agree = |property: &GraphPropertyType| {
+        let other = a.find_property_type(&property.name);
+        other.is_none_or(|other| other.ty.equals(&property.ty))
+    };
+    if !crate::ascii::same_names(&a.graph_reference, &b.graph_reference)
+        || a.kind != b.kind
+        || !b.property_types.iter().all(agree)
     {
         return None;
     }
-    let mut properties = a.property_types().to_vec();
-    for property in b.property_types() {
-        if let Some(existing) = a.find_property_type(property.name()) {
-            if !existing.ty().equals(property.ty()) {
-                return None;
-            }
-        } else {
-            properties.push(GraphPropertyType::new(
-                property.name(),
-                property.ty().clone(),
-            ));
-        }
-    }
-    let mut tables = a.element_table_names().to_vec();
-    for table in b.element_table_names() {
-        if !tables.iter().any(|existing| existing.eq_ignore_case(table)) {
-            tables.push(table.clone());
-        }
-    }
-    Some(GraphElementType::new_with_element_tables(
-        a.graph_reference().iter().cloned(),
-        a.element_kind(),
-        tables,
-        properties,
+    Some(GraphElementType::new(
+        &a.graph_reference,
+        a.kind,
+        a.element_table_names.iter().chain(&b.element_table_names),
+        [&a.property_types[..], &b.property_types].concat(),
     ))
 }
 

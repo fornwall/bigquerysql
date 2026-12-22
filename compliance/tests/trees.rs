@@ -109,16 +109,17 @@ fn graph_types_print_every_property_type() {
         Arc::new(GraphElementType::new(
             ["catalog-name", "social"],
             kind,
+            [""; 0],
             properties,
         ))
     };
     let fields = [("a", Type::Float64), ("b", Type::Int64)];
     let fields = fields.map(|(name, ty)| StructField::named(name, ty));
     let property = GraphPropertyType::new("a b", Type::Struct(fields.to_vec().into()));
-    let path = GraphPathType::new(
-        element(GraphElementKind::Node, vec![property]),
-        element(GraphElementKind::Edge, Vec::new()),
-    );
+    let path = GraphPathType {
+        node_type: element(GraphElementKind::Node, vec![property]),
+        edge_type: element(GraphElementKind::Edge, Vec::new()),
+    };
     let null = Expr::Literal {
         value: Value::Null,
         ty: Type::GraphPath(path.into()),

@@ -203,7 +203,7 @@ fn range(element: Type) -> Type {
 
 fn graph_element(graph: &str, table: &str, properties: &[(&str, Type)]) -> Type {
     Type::GraphElement(
-        crate::types::GraphElementType::new_with_element_tables(
+        crate::types::GraphElementType::new(
             [graph],
             crate::types::GraphElementKind::Node,
             [table],
@@ -227,7 +227,7 @@ fn graph_supertypes_preserve_provenance_for_semantically_equal_elements_and_cont
     let Type::GraphElement(element) = &union else {
         panic!()
     };
-    assert_eq!(element.element_table_names(), ["Account", "Person"]);
+    assert_eq!(element.element_table_names, ["Account", "Person"]);
     assert_eq!(
         common_supertype(&array(person.clone()), &array(account.clone())),
         Some(array(union.clone()))
@@ -245,6 +245,7 @@ fn graph_supertypes_reject_other_graphs_kinds_and_inconsistent_property_types() 
         crate::types::GraphElementType::new(
             ["g"],
             crate::types::GraphElementKind::Edge,
+            [""; 0],
             vec![crate::types::GraphPropertyType::new("id", Type::Int64)],
         )
         .into(),
@@ -283,9 +284,9 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
             panic!()
         };
         Type::GraphPath(
-            crate::types::GraphPathType::new(
-                node,
-                crate::types::GraphElementType::new_with_element_tables(
+            crate::types::GraphPathType {
+                node_type: node,
+                edge_type: crate::types::GraphElementType::new(
                     ["g"],
                     crate::types::GraphElementKind::Edge,
                     [edge_table],
@@ -295,7 +296,7 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
                     )],
                 )
                 .into(),
-            )
+            }
             .into(),
         )
     };
@@ -314,10 +315,10 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
         panic!()
     };
     assert_eq!(
-        union_path.edge_type().element_table_names(),
+        union_path.edge_type.element_table_names,
         ["Owns", "Transfers"]
     );
-    assert_eq!(union_path.edge_type().property_types().len(), 2);
+    assert_eq!(union_path.edge_type.property_types.len(), 2);
     assert!(coerces_implicitly(&left, &union));
     assert!(coerces_implicitly(&right, &union));
     assert!(!coerces_implicitly(&union, &left));
