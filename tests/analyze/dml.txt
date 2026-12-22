@@ -635,6 +635,10 @@ DELETE FROM KeyValue WITH TIMESTAMP AS t WHERE nosuch
   Version-aware DML is not supported at [1:1]
 DELETE FROM KeyValue AT (version => 1) WHERE nosuch
   DELETE statement does not support AT clause at [1:22]
+MERGE KeyValue AT (version => 1) USING KeyValue S ON nosuch WHEN MATCHED THEN DELETE
+  MERGE statement does not support AT clause at [1:16]
+MERGE KeyValue AT (version => 1) USING nosuch S ON TRUE WHEN MATCHED THEN DELETE
+  Table not found: nosuch at [1:40]
 
 # ASSERT_ROWS_MODIFIED shares the operand check of LIMIT but not its constant expressions
 INSERT INTO t (x) VALUES (1) ASSERT_ROWS_MODIFIED CAST(1 AS STRING)

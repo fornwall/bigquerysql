@@ -1,12 +1,16 @@
 use super::node::{Kind as _, node};
-use super::{Alias, ColumnList, Expr, InsertValuesRow, PathExpression, TableExpr, UpdateItemList};
+use super::{
+    Alias, AtVersionClause, ColumnList, Expr, InsertValuesRow, PathExpression, TableExpr,
+    UpdateItemList,
+};
 use crate::labelled_enum::labelled_enum;
 
 node! {
-    /// `MERGE [INTO] target [AS alias] USING source ON condition WHEN ...`.
+    /// `MERGE [INTO] target [AT (...)] [AS alias] USING source ON condition WHEN ...`, of which
+    /// BigQuery does not support `AT`.
     MergeStatement {
-        target: PathExpression, alias: Option<Alias>, source: TableExpr, on: Expr,
-        when_clauses: MergeWhenClauseList,
+        target: PathExpression, at_version: Option<AtVersionClause>, alias: Option<Alias>,
+        source: TableExpr, on: Expr, when_clauses: MergeWhenClauseList,
     },
     /// The `WHEN` clauses of a `MERGE` statement, in source order.
     list MergeWhenClauseList { MergeWhenClause },

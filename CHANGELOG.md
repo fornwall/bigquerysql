@@ -29,9 +29,10 @@ experimental: any release may change its API.
   `AlterObject`, is in `ast` alone.
 - Every line of a syntax tree's `debug_string` has a node, such as `Location` for
   `Join::op_loc`.
-- `ast` has the versions that BigQuery parses after a table and refuses, `AtVersionClause` and
-  `ForVersionClause::version_type`, and what may stand in the parentheses of `TABLE (...)`.
-  `TableClause::where_clause` is gone, and `PipeOperatorKind::Call` has named fields.
+- `ast` has the versions that BigQuery parses after a table or the target of DML and refuses,
+  `AtVersionClause` and `ForVersionClause::version_type`, and what may stand in the parentheses
+  of `TABLE (...)`. `TableClause::where_clause` is gone, and `PipeOperatorKind::Call` has named
+  fields.
 - A resolved node has one field where it always has one value: `ArrayScan::array_expr` and
   `element_column`, and `MatchRecognizeScan::analytic_function_group`. `Expr::Constant` and
   `GraphGetElementProperty` have the type of their constant or property, and

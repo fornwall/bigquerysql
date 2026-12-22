@@ -395,6 +395,10 @@ impl Analyzer<'_> {
     pub(super) fn resolve_merge(&mut self, stmt: &ast::MergeStatement) -> Result<r::Statement> {
         let (table_scan, target_scope) =
             self.scan_table_operand(&stmt.target, stmt.alias.as_ref())?;
+        if let Some(at) = &stmt.at_version {
+            let error = invalid!(at.span, "MERGE statement does not support AT clause");
+            return Err(self.missing_table_error().unwrap_or(error));
+        }
         let (from_scan, source_scope) = self.resolve_table_expr(&stmt.source)?;
 
         let all_scope = scope_with_target(

@@ -9,6 +9,7 @@ impl Parser<'_> {
         let start = self.bump();
         self.eat(kw::INTO);
         let target = self.parse_maybe_dashed_path_expression()?;
+        let at_version = self.parse_at_version_clause()?;
         let alias = self.parse_optional_alias()?;
 
         if alias.is_none() && !self.at(kw::USING) {
@@ -19,6 +20,7 @@ impl Parser<'_> {
         self.expect(kw::ON)?;
         Ok(MergeStatement {
             target,
+            at_version,
             alias,
             source,
             on: self.parse_expr(0)?,

@@ -19,7 +19,11 @@ INSERT INTO T(a, b) TABLE S ON CONFLICT DO NOTHING
 INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(a) ON UNIQUE CONSTRAINT i DO UPDATE SET a = 1
   Syntax error: Expected keyword DO but got keyword ON at [1:49]
 MERGE T AT (5) USING S ON true WHEN MATCHED THEN DELETE
-  Syntax error: Unexpected keyword AT at [1:9]
+  Syntax error: Unexpected integer literal "5" at [1:13]
+MERGE T AT USING S ON true WHEN MATCHED THEN DELETE
+  Syntax error: Expected "(" but got keyword USING at [1:12]
+MERGE T s AT (a => 5) USING S ON true WHEN MATCHED THEN DELETE
+  Syntax error: Expected keyword USING but got keyword AT at [1:11]
 insert into t @{k=1} (TABLE pivot(1))
   Syntax error: Expected ")" but got keyword PIVOT at [1:29]
 
