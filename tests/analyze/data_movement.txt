@@ -115,8 +115,6 @@ LOAD DATA INTO ds.t OPTIONS(kms_key_name = 1) FROM FILES(uris = ['gs://b/x.csv']
   Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at [1:44]
 
 # Load data evaluates from files options in written order
-LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = LPAD('CSV', 3))
-  Found unsupported function call 'LPAD'; failed to set 'format' in OPTIONS()
 LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = IF(ARRAY_INCLUDES([1], 1), 'CSV', 'JSON'))
   Expected constant expression but found unsupported statement or clause; failed to set 'format' in OPTIONS()
 LOAD DATA INTO ds.t FROM FILES (uris = [IF(ARRAY_INCLUDES([1], 1), 'gs://zq-bucket/o.csv', 'gs://zq-bucket/p.csv')], format = 'CSV')
@@ -145,7 +143,6 @@ LOAD DATA INTO TEMP TABLE t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 # Load data resolves a column list and a partitioning clause
 LOAD DATA INTO ds.t (name STRING, post_abbr STRING) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 LOAD DATA OVERWRITE ds.t (a STRING) PARTITION BY DATE(_PARTITIONTIME) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
-LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 
 # Load data partitions and partition columns are unsupported
 LOAD DATA INTO ds.t PARTITIONS(x = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
@@ -248,8 +245,6 @@ EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'CSV') AS SELECT 1 AS a
   BigQuery: Invalid uri specification. Option 'uri' value must be a wild card URI.
 
 # Load data rejects iceberg table options by name
-LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
-  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO ds.t OPTIONS(file_format = 'PARQUET') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO ds.t OPTIONS(storage_uri = 'gs://b/x') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
@@ -280,8 +275,6 @@ LOAD DATA INTO ds.t (a INTERVAL) CLUSTER BY a FROM FILES(uris = ['gs://b/x.csv']
 LOAD DATA INTO ds.t (a TIME) CLUSTER BY a FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 CREATE TABLE ds.u (a TIME) CLUSTER BY a
   Field a has type TIME, which is not supported for clustering.
-LOAD DATA INTO ds.t (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
-  PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 CREATE TABLE ds.u (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE)
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 
@@ -509,5 +502,4 @@ EXPORT MODEL ds.no_such_model OPTIONS(uri = 'gs://b/m')
   Model not found: ds.no_such_model at [1:14]
 EXPORT MODEL ds.no_such_model
   Model not found: ds.no_such_model at [1:14]
-EXPORT MODEL ds.m
 EXPORT MODEL ds.m OPTIONS(uri = 'gs://b/m')

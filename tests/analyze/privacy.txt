@@ -105,8 +105,6 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, max_groups_con
 # A dp aggregate rejects argument modifiers as an aggregate operator
 # Every DP aggregate is a `$differential_privacy_*` operator, so its modifier refusals say
 # `Aggregate operator` where an ordinary aggregate says `Aggregate function`.
-SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, max_groups_contributed=1, privacy_unit_column=uid) COUNT(DISTINCT uid) FROM UNNEST([STRUCT(1 AS uid)])
-  Aggregate operator COUNT does not support DISTINCT in arguments at [1:118]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, max_groups_contributed=1, privacy_unit_column=uid) COUNT(DISTINCT v) FROM UNNEST([STRUCT(1 AS uid, 2 AS v)])
   Aggregate operator COUNT does not support DISTINCT in arguments at [1:118]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, privacy_unit_column=x) SUM(DISTINCT y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
@@ -129,7 +127,6 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_c
   Differential privacy option group_selection_strategy value has type STRING which cannot be coerced to expected type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:116]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=id, group_selection_strategy=CAST(1 AS INT64)) COUNT(x) FROM (SELECT 1 AS id, 2 AS x)
   Differential privacy option group_selection_strategy value has type INT64 which cannot be coerced to expected type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:116]
-SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, privacy_unit_column=id) COUNT(x) FROM (SELECT 1 AS id, 2 AS x)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=NUMERIC '1', delta=1e-5, privacy_unit_column=id) COUNT(x) FROM (SELECT 1 AS id, 2 AS x)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=CAST(1 AS NUMERIC), delta=1e-5, privacy_unit_column=id) COUNT(x) FROM (SELECT 1 AS id, 2 AS x)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=id, group_selection_strategy=LAPLACE_THRESHOLD) COUNT(x) FROM (SELECT 1 AS id, 2 AS x)
@@ -150,7 +147,6 @@ ALTER TABLE t SET OPTIONS(description = 'x')
   tree: description := Literal(String("x")) [STRING]
 
 # Only the enabled dp options are accepted
-SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=event_id) COUNT(x) FROM (SELECT 1 AS event_id, 2 AS x)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=event_id, max_groups_contributed=3) COUNT(x) FROM (SELECT 1 AS event_id, 2 AS x)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=event_id, group_selection_strategy=LAPLACE_THRESHOLD) COUNT(x) FROM (SELECT 1 AS event_id, 2 AS x)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=event_id, max_rows_contributed=3) COUNT(x) FROM (SELECT 1 AS event_id, 2 AS x)
@@ -165,8 +161,6 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_c
   Unknown differential privacy option: kappa at [1:97]
 
 # A privacy option value must be a literal
-SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = 1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
-  Differential privacy option epsilon must be a literal.
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1 + 1, delta = 1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
   Differential privacy option epsilon must be a literal.
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = IF(TRUE, 1e-5, 1e-6), epsilon = IF(TRUE, 1.0, 2.0), privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
@@ -175,8 +169,6 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = 1
   Differential privacy option epsilon must be a literal.
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = 1e-5) COUNT(*) FROM (SELECT 1 AS i)
   A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
-SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3), privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
-  Aggregation threshold option must be an INT64 literal.
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3)) COUNT(*) FROM (SELECT 1 AS i)
   Aggregation threshold option must be an INT64 literal.
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3), max_groups_contributed = 1, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)

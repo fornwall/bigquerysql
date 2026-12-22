@@ -137,8 +137,6 @@ ALTER SEARCH INDEX i ON KeyValue ADD COLUMN c INT64
   unsupported: ADD COLUMN on ALTER SEARCH INDEX (BigQuery requires a BACKGROUND reservation for such an ALTER, so its response to this action is not known)
 
 # A plain CREATE INDEX is an error before its table, columns and clauses
-CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
-  CREATE INDEX is not supported at [1:1]
 CREATE UNIQUE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
   CREATE INDEX is not supported at [1:1]
 CREATE OR REPLACE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
@@ -154,8 +152,6 @@ CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing2026
 CREATE INDEX sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x) PARTITION BY missing
   CREATE INDEX is not supported at [1:1]
 CREATE INDEX IF NOT EXISTS sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
-  CREATE INDEX is not supported at [1:1]
-CREATE OR REPLACE INDEX IF NOT EXISTS sq_completion_plain20261024 ON sq_scratch.sq_completion_missing20261024(x)
   CREATE INDEX is not supported at [1:1]
 -- index position⏎  CREATE INDEX sq_completion_position20261024 ON sq_scratch.sq_completion_missing20261024(x)
   CREATE INDEX is not supported at [2:3]

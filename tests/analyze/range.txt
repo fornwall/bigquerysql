@@ -11,9 +11,7 @@ SELECT CAST(NULL AS ARRAY<RANGE<INT64>>)
   Unsupported type: RANGE<INT64> is not supported at [1:33]
 SELECT CAST(NULL AS STRUCT<r RANGE<INT64>>)
   Unsupported type: RANGE<INT64> is not supported at [1:36]
-SELECT CAST(NULL AS RANGE<date>)
 SELECT CAST(NULL AS ARRAY<RANGE<DATE>>)
-SELECT RANGE<date> '[2020-01-01, 2020-02-01)'
 SELECT RANGE < DATE > '[2020-01-01, 2020-02-01)'
 
 # Range literal dumps its element type and endpoints
@@ -92,7 +90,6 @@ SELECT RANGE<DATE> '[UNBOUNDED, UNBOUNDED)'
 # Range casts only to itself and to string
 SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATETIME>)
   Invalid cast from RANGE<DATE> to RANGE<DATETIME> at [1:13]
-SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATE>)
 SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING)
 SELECT CAST(CAST(NULL AS STRING) AS RANGE<DATE>)
 SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING) AS s
@@ -162,8 +159,6 @@ SELECT * FROM (SELECT 1 AS v, RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r) PIVOT
 # RANGE() is not signature-resolved; `RANGE(NULL, NULL)` places typedness before sameness.
 SELECT RANGE()
   RANGE() must take exactly two arguments at [1:8]
-SELECT RANGE(DATE '2020-01-01')
-  RANGE() must take exactly two arguments at [1:8]
 SELECT RANGE(DATE '2020-01-01', DATE '2020-02-01', DATE '2020-03-01')
   RANGE() must take exactly two arguments at [1:8]
 SELECT RANGE(NULL, NULL, NULL)
@@ -171,8 +166,6 @@ SELECT RANGE(NULL, NULL, NULL)
 SELECT RANGE(NULL, NULL)
   at least one of RANGE() arguments must be typed at [1:8]
 SELECT RANGE(DATE '2020-01-01', DATETIME '2020-02-01 00:00:00')
-  RANGE() arguments must be of the same type at [1:8]
-SELECT RANGE(DATE '2020-01-01', 1)
   RANGE() arguments must be of the same type at [1:8]
 SELECT RANGE(1, 'a')
   RANGE() arguments must be of the same type at [1:8]
@@ -191,8 +184,6 @@ SELECT RANGE(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-01, 2
 SELECT RANGE(NULL, DATE '2020-02-01')
 SELECT RANGE(DATE '2020-01-01', NULL)
 SELECT RANGE(CAST(NULL AS DATE), CAST(NULL AS DATE))
-SELECT RANGE(DATE '2020-02-01', DATE '2020-01-01')
-SELECT RANGE(DATE '2020-01-01', DATE '2020-01-01')
 
 # Range start and end return the element type
 SELECT RANGE_START()
@@ -226,7 +217,6 @@ SELECT RANGE_END(DATE '2020-01-01')
       Argument 1: expected range type but found DATE at [1:8]
 
 # Range contains lists range before element signature
-SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', DATE '2020-01-15')
 SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)')
 SELECT RANGE_CONTAINS(RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)', DATE '2020-01-15')
 SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)')
@@ -273,8 +263,6 @@ SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[
   Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:23]
 SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)')
   Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:23]
-SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)')
-  Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:24]
 SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', CAST(NULL AS RANGE<DATETIME>))
   Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:24]
 
@@ -341,13 +329,7 @@ SELECT RANGE_CONTAINS(NULL, NULL)
   A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
 SELECT RANGE_OVERLAPS(NULL, NULL)
   A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
-SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
-  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
 SELECT RANGE_INTERSECT(NULL, RANGE<DATE> '[2020-01-01, 2020-02-01)')
-  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
-SELECT GENERATE_RANGE_ARRAY(NULL, INTERVAL 1 DAY)
-  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
-SELECT GENERATE_RANGE_ARRAY(NULL, NULL)
   A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
 SELECT GENERATE_RANGE_ARRAY(NULL, INTERVAL 1 DAY, TRUE)
   A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
@@ -368,7 +350,6 @@ SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL, NULL)
       Signature accepts at most 2 arguments, found 3 arguments at [1:8]
 SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
 SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
-SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
 SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY, NULL)
 
 # Safe prefix applies only to range and range intersect

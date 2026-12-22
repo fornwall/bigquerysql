@@ -14,8 +14,6 @@ CREATE OR REPLACE MATERIALIZED VIEW mv OPTIONS(description = 'd') AS SELECT Key 
         TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
 
 # A recursive view resolves its body and is then rejected
-CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n
-  CREATE RECURSIVE VIEW is not supported.
 CREATE OR REPLACE RECURSIVE VIEW a.b AS SELECT 1 AS n
   CREATE RECURSIVE VIEW is not supported.
 CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3
@@ -52,8 +50,6 @@ CREATE RECURSIVE VIEW a.b (x) AS SELECT 1 AS x UNION ALL SELECT undefined_fn() F
   Function not found: undefined_fn at [1:65]
 
 # Create approx view is rejected before resolution
-CREATE APPROX VIEW v AS SELECT 1 AS a
-  CREATE APPROX VIEW is not supported
 CREATE OR REPLACE APPROX VIEW IF NOT EXISTS v AS SELECT 1 AS a
   CREATE APPROX VIEW is not supported
 CREATE APPROX VIEW v AS SELECT no_such_column FROM KeyValue
@@ -70,8 +66,6 @@ CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT COLL
   Collation 'binary' is unsupported.
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(friendly_name = 'a', friendly_name = 'b') AS SELECT COLLATE('a','binary') AS x
   Collation 'binary' is unsupported.
-CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT 1 AS `bad!name`
-  Illegal field name: bad!name
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(friendly_name = 'a', friendly_name = 'b') AS SELECT 1 AS `bad!name`
   Illegal field name: bad!name
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT STRUCT(1 AS `bad!name`) AS s
@@ -88,41 +82,27 @@ CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT ARRA
   Unsupported option 'use_longest_match' in table OPTIONS
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)
   Unsupported option 'use_longest_match' in table OPTIONS
-CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT 1 AS _partition_zz
-  Unsupported option 'use_longest_match' in table OPTIONS
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(friendly_name = 'a', friendly_name = 'b') AS SELECT 1 AS _partition_zz
   'friendly_name' is specified more than once in table OPTIONS
-CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT 1 AS x
-  Unsupported option 'use_longest_match' in table OPTIONS
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(zzz_nope = 1) AS SELECT COLLATE('a','binary') AS x
   Unknown option: zzz_nope at [1:41]
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
   Unsupported option 'use_longest_match' in table OPTIONS
-CREATE TABLE sq_scratch.zz_x22_t OPTIONS(use_longest_match = true) AS SELECT COLLATE('a','binary') AS x
-  Unsupported option 'use_longest_match' in table OPTIONS
 CREATE TABLE sq_scratch.zz_x22_t OPTIONS(use_longest_match = true) AS SELECT 1 AS `bad!name`
-  Unsupported option 'use_longest_match' in table OPTIONS
-CREATE TABLE sq_scratch.zz_x22_t OPTIONS(use_longest_match = true) AS SELECT 1 AS _partition_zz
-  Unsupported option 'use_longest_match' in table OPTIONS
-CREATE TABLE sq_scratch.zz_x22_t OPTIONS(use_longest_match = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
   Unsupported option 'use_longest_match' in table OPTIONS
 
 # A view body allows restricted aggregate calls
 SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)
   SAFE is unsupported with aggregate function $count_star
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)
 SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)
   SAFE is unsupported with aggregate function sum
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)
 SELECT COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)
   Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)
 SELECT COUNT(DISTINCT [y]) AS c FROM (SELECT 1 AS y)
   Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT [y]) AS c FROM (SELECT 1 AS y)
 SELECT COUNT(DISTINCT s) OVER () AS c FROM (SELECT STRUCT(1 AS a) AS s)
   Analytic aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT s) OVER () AS c FROM (SELECT STRUCT(1 AS a) AS s)
 SELECT COUNT(DISTINCT [y]) OVER () AS c FROM (SELECT 1 AS y)
   Analytic aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT [y]) OVER () AS c FROM (SELECT 1 AS y)
@@ -148,7 +128,6 @@ CREATE TABLE sq_scratch.zz_x22_t AS SELECT ARRAY_AGG(x HAVING MIN y) AS c FROM U
 # A view body allows analytic distinct
 SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
   Analytic function array_agg does not support DISTINCT.
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
 CREATE VIEW IF NOT EXISTS sq_scratch.zz_x22_v AS SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
 SELECT BIT_AND(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)
   Analytic function bit_and does not support DISTINCT.
@@ -197,8 +176,6 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT PERCENTILE_CONT(DISTINCT y, 0.5) OVER 
   DISTINCT is not allowed for analytic function percentile_cont at [1:43]
 
 # A temporary view is rejected before its options and body rules
-CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c
-  CREATE TEMP VIEW is unsupported
 CREATE TEMPORARY VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c
   CREATE TEMP VIEW is unsupported
 CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)

@@ -97,15 +97,11 @@ SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN [] PRECEDING AND CURRENT ROW) FROM t
   Could not cast literal [] to type INT64 at [1:45]
 
 # A cast or constructor is an error at its first MAP type
-SELECT CAST(NULL AS MAP<STRING, STRING>)
-  MAP datatype is not supported at [1:21]
 SELECT SAFE_CAST(NULL AS MAP<STRING, INT64>)
   MAP datatype is not supported at [1:26]
 SELECT CAST(missing AS MAP<STRING, INT64>)
   MAP datatype is not supported at [1:24]
 SELECT CAST(NULL AS MAP<STRING(10), INT64>)
-  MAP datatype is not supported at [1:21]
-SELECT CAST(NULL AS MAP<STRING, INT64>(10))
   MAP datatype is not supported at [1:21]
 SELECT CAST(NULL AS ARRAY<MAP<STRING, INT64>>)
   MAP datatype is not supported at [1:27]

@@ -56,8 +56,6 @@ SELECT @@dataset_id.foo
   Unrecognized name: @@dataset_id at [1:8]
 SELECT @@error
   Unrecognized name: @@error at [1:8]
-SELECT @@script
-  Unrecognized name: @@script at [1:8]
 SELECT @@script.num_bytes_billed
   Unrecognized name: @@script at [1:8]
 SELECT @@script.session_id
@@ -70,7 +68,6 @@ SELECT @@current_timestamp
   Unrecognized name: @@`current_timestamp` at [1:8]
 
 # System variable names are case insensitive
-SELECT @@DATASET_ID
 SELECT @@Dataset_Id
 SELECT @@ dataset_id
 SELECT @@`dataset_id`

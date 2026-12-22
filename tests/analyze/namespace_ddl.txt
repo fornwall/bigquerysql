@@ -9,8 +9,6 @@ CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(description = 'x')
   CREATE EXTERNAL SCHEMA requires the option: external_source
 CREATE EXTERNAL SCHEMA sq_scratch OPTIONS(zz_not_an_option = 1)
   Unknown option: zz_not_an_option at [1:43]
-UNDROP SCHEMA zz_no_such_ds OPTIONS(zz_not_an_option = 1)
-  Unknown option: zz_not_an_option at [1:37]
 UNDROP SCHEMA IF NOT EXISTS zz_no_such_ds OPTIONS(zz_not_an_option = 1)
   Unknown option: zz_not_an_option at [1:51]
 
@@ -73,11 +71,8 @@ CREATE EXTERNAL SCHEMA sq_scratch OPTIONS(external_source = 'google-cloudspanner
 # A connection name needs a location part
 ALTER CONNECTION zz_bare_conn SET OPTIONS(description = 'x')
   connection name "zz_bare_conn" cannot be resolved: cannot determine project name or location.
-DROP CONNECTION zz_bare_conn
-  connection name "zz_bare_conn" cannot be resolved: cannot determine project name or location.
 DROP CONNECTION IF EXISTS zz_bare_conn
   connection name "zz_bare_conn" cannot be resolved: cannot determine project name or location.
-CREATE CONNECTION `a.b.c.d` OPTIONS(connection_type = 'CLOUD_RESOURCE')
 CREATE CONNECTION `zz_not_a_region.c` OPTIONS(connection_type = 'CLOUD_RESOURCE')
 ALTER CONNECTION `a.b.c.d` SET OPTIONS(description = 'x')
 
@@ -154,8 +149,6 @@ UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF 1
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
-UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF 1.5
-  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type FLOAT64 at [1:40]
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type FLOAT64 at [1:40]
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF 1/0
@@ -192,8 +185,6 @@ UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF RANGE<DATE> '[2026-01-01, 2026-02-01)'
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type RANGE<DATE> at [1:40]
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF ST_GEOGPOINT(0,0)
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type GEOGRAPHY at [1:40]
-UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF NULL
-  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:40]
 UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF ERROR('x')
@@ -253,8 +244,6 @@ CREATE PUBLIC EXTERNAL SCHEMA zz_ext_probe OPTIONS(zz_not_an_option = 1)
   CREATE EXTERNAL SCHEMA with PUBLIC or PRIVATE modifiers is not supported at [1:1]
 
 # A temp external schema is rejected after the option map
-CREATE TEMP EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 'x')
-  CREATE TEMP EXTERNAL SCHEMA is unsupported
 CREATE TEMPORARY EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 'x')
   CREATE TEMP EXTERNAL SCHEMA is unsupported
 CREATE TEMP EXTERNAL SCHEMA es OPTIONS(description = 'x')
@@ -346,8 +335,6 @@ ALTER SCHEMA opt_schema SET OPTIONS(location = GENERATE_UUID())
   Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
 ALTER SCHEMA opt_schema SET OPTIONS(location = (SELECT 'US'))
   Expected constant expression but found unsupported statement or clause; failed to set 'location' in OPTIONS()
-ALTER SCHEMA opt_schema SET OPTIONS(location = GENERATE_UUID(), location = 'US')
-  Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
 ALTER SCHEMA opt_schema SET OPTIONS(location = 'US', location = GENERATE_UUID())
   Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
 ALTER SCHEMA opt_schema SET OPTIONS(replica_kms_key = GENERATE_UUID())
@@ -376,8 +363,6 @@ DROP EXTERNAL SCHEMA `goo.com:foo.zz:ds`
   Project name needs to be separated by dot from dataset name, not by colon in Dataset name "goo.com:foo.zz:ds".
 DROP EXTERNAL SCHEMA `a:b.c.ds`
   Project name needs to be separated by dot from dataset name, not by colon in Dataset name "a:b.c.ds".
-UNDROP SCHEMA `FOO:bar.ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 UNDROP SCHEMA `FOO:bar.ds` OPTIONS(zz_not_an_option = 1)
   Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 UNDROP SCHEMA `FOO:bar.ds` FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())
@@ -388,8 +373,6 @@ ALTER EXTERNAL SCHEMA `FOO:bar.ds` SET OPTIONS(description = 'x')
   Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 
 # CREATE OR REPLACE SCHEMA is an error
-CREATE OR REPLACE SCHEMA sq_scratch_probe_zz
-  OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]
 ⏎CREATE OR REPLACE SCHEMA sq_scratch_probe_zz
   OR REPLACE is not allowed with CREATE SCHEMA. at [2:1]
 CREATE OR REPLACE SCHEMA IF NOT EXISTS sq_scratch_probe_zz

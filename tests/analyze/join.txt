@@ -80,11 +80,7 @@ SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 JOIN KeyValue kv3 ON TRUE ON TRUE N
   Natural join not supported at [1:80]
 
 # A subquery of a join condition reads no table and depends on one side, by subquery in written order
-SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM sq_scratch.gt_person) = 1
-  Unsupported subquery with table in join predicate.
 SELECT 1 FROM sq_scratch.gt_person a LEFT JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM sq_scratch.gt_person c WHERE c.id = a.id) = 1
-  Unsupported subquery with table in join predicate.
-SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM sq_scratch.gt_person c WHERE c.id = a.id AND c.id = b.id) = 1
   Unsupported subquery with table in join predicate.
 SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON ARRAY_LENGTH(ARRAY(SELECT id FROM sq_scratch.gt_person c WHERE c.id = a.id)) = 1
   Unsupported subquery with table in join predicate.

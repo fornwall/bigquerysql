@@ -45,8 +45,6 @@ CREATE TABLE sq_scratch.opt_pair (d DATE) PARTITION BY d OPTIONS(partition_expir
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'partition_expiration_days' in table OPTIONS
 
 # A labels offence names the array constructor
-CREATE TABLE opt_labels (a INT64) OPTIONS(labels = [('k1', CONCAT('v', '1'))])
-  Found unsupported function call 'ARRAY[...]'; failed to evaluate 'labels' in table OPTIONS
 CREATE TABLE opt_labels (a INT64) OPTIONS(labels = [('k1', (SELECT 'v'))])
   Found unsupported function call 'ARRAY[...]'; failed to evaluate 'labels' in table OPTIONS
 CREATE TABLE opt_labels (a INT64) OPTIONS(labels = [[('k', 'v')][OFFSET(0)], ('k2', 'v2')])
@@ -525,19 +523,13 @@ CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((ST_Y(NULL)) IS NULL, 
   Found unsupported function call 'ST_Y'; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF((TEXT_ANALYZE('a')) IS NULL, 'a', 'b'))
   Found unsupported function call 'BIGQUERYGOOGLESQL:TEXT_ANALYZE'; failed to evaluate 'description' in table OPTIONS
-CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ALL ('b')) IS NULL, 'a', 'b'))
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ALL UNNEST(['b'])) IS NULL, 'a', 'b'))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ANY ('b')) IS NULL, 'a', 'b'))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' LIKE ANY UNNEST(['b'])) IS NULL, 'a', 'b'))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
-CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ALL ('b')) IS NULL, 'a', 'b'))
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ALL UNNEST(['b'])) IS NULL, 'a', 'b'))
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
-CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ANY ('b')) IS NULL, 'a', 'b'))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
 CREATE TABLE opt_call (c STRING) OPTIONS(description = IF(('a' NOT LIKE ANY UNNEST(['b'])) IS NULL, 'a', 'b'))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS

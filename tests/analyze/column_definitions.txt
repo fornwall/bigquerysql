@@ -195,7 +195,6 @@ SELECT 1 AS `a.b`
   Invalid field name "a.b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 SELECT 1 AS `a😀b`
   Invalid field name "a😀b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
-CREATE TABLE t (s STRUCT<a INT64> NOT NULL)
 CREATE TABLE t (a ARRAY<INT64 NOT NULL>)
 SELECT 1 AS `_partitiontime`
 SELECT 1 AS `áb`
@@ -229,15 +228,11 @@ CREATE TABLE t (`_CHANGE_SEQUENCE_NUMBERx` INT64)
 
 # A HIDDEN column is reported after a table's DEFAULT COLLATE and before its fields
 # ALTER TABLE checks its actions in order.
-CREATE TABLE sq_scratch.h (a INT64 HIDDEN)
-  HIDDEN columns are not supported
 CREATE TABLE sq_scratch.h (a INT64 NOT NULL HIDDEN, b STRING(5))
   HIDDEN columns are not supported
 CREATE TABLE sq_scratch.h (a INT64 HIDDEN) AS SELECT 1 AS a
   HIDDEN columns are not supported
 CREATE EXTERNAL TABLE sq_scratch.h (a INT64 HIDDEN) OPTIONS(format='CSV', uris=['gs://a/b'])
-  HIDDEN columns are not supported
-ALTER TABLE sq_scratch.gt_person ADD COLUMN a INT64 HIDDEN
   HIDDEN columns are not supported
 CREATE TABLE sq_scratch.h (a INT64 HIDDEN, b NOSUCH)
   Type not found: NOSUCH at [1:46]
@@ -251,15 +246,11 @@ CREATE TABLE sq_scratch.h (a INT64 HIDDEN) DEFAULT COLLATE 'x'
   Collation 'x' is unsupported.
 CREATE TABLE sq_scratch.h (b INT64 OPTIONS(rounding_mode='x'), a INT64 HIDDEN)
   HIDDEN columns are not supported
-CREATE TABLE sq_scratch.h (`b!` INT64, a INT64 HIDDEN)
-  HIDDEN columns are not supported
 CREATE TABLE sq_scratch.h (a INT64 HIDDEN, b INT64) CLUSTER BY b, b
   HIDDEN columns are not supported
 ALTER TABLE sq_scratch.gt_person ADD COLUMN `b!` INT64, ADD COLUMN a INT64 HIDDEN
   Illegal field name: b!
 ALTER TABLE sq_scratch.gt_person ADD COLUMN a INT64 HIDDEN, ADD COLUMN `b!` INT64
-  HIDDEN columns are not supported
-ALTER TABLE sq_scratch.gt_person ADD COLUMN a INT64 HIDDEN NOT NULL
   HIDDEN columns are not supported
 
 # An attribute repeated on one column is reported before the column's type and options

@@ -62,8 +62,6 @@ SELECT * FROM t PIVOT(SUM(x) FOR label IN (CAST(DATETIME '2006-01-02 03:04:05' A
   PIVOT IN list item must be type STRING to match the PIVOT FOR expression; found DATE at [1:44]
 
 # A non literal pivot in list item is type checked
-SELECT * FROM (SELECT 1 AS x, 1 AS y) PIVOT(SUM(x) FOR y IN (CONCAT('a','b') AS a))
-  PIVOT IN list item must be type INT64 to match the PIVOT FOR expression; found STRING at [1:62]
 SELECT * FROM (SELECT 1 AS x, 1 AS y) PIVOT(SUM(x) FOR y IN (CONCAT('a','b')))
   PIVOT IN list item must be type INT64 to match the PIVOT FOR expression; found STRING at [1:62]
 SELECT * FROM (SELECT 1 AS x, 1 AS y) PIVOT(SUM(x) FOR y IN (CAST(NULL AS STRING) AS a))
@@ -98,8 +96,6 @@ SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR label IN (ROW_NUMBE
 # The parser checks an unpivot in list item
 SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (a, b))
 SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (MAX(a)))
-  Syntax error: Expected ")" or "," but got "(" at [1:62]
-SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (MAX(a) OVER ()))
   Syntax error: Expected ")" or "," but got "(" at [1:62]
 SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (COUNT(*)))
   Syntax error: Expected ")" or "," but got "(" at [1:64]

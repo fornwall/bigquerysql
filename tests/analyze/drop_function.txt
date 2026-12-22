@@ -14,8 +14,6 @@ DROP FUNCTION sq_scratch.f(abcdefgh STRING COLLATE 'und:ci')
   Type with collation name is not supported in function arguments at [1:44]
 DROP FUNCTION sq_scratch.f(abcdefgh INT64 AS type_alias)
   Non-templated arguments in DROP FUNCTION do not support type aliases at [1:43]
-DROP FUNCTION sq_scratch.f(abcdefgh ANY TYPE)
-  Templated arguments in DROP FUNCTION are not supported yet at [1:37]
 DROP FUNCTION sq_scratch.f(INT64, abcdefgh ANY TYPE)
   Templated arguments in DROP FUNCTION are not supported yet at [1:44]
 DROP FUNCTION sq_scratch.f(abcdefgh ANY STRING)

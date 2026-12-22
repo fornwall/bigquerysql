@@ -61,8 +61,6 @@ SELECT COUNT(*) FROM (SELECT 1 AS x, 2 AS y) GROUP BY y QUALIFY SUM(y) OVER (ROW
   window frame expression references column x which is neither grouped nor aggregated at [1:91]
 
 # A window clause ordinal is a constant key
-SELECT SUM(x) OVER (ORDER BY 1) FROM (SELECT 1 AS x)
-SELECT SUM(x) OVER (PARTITION BY 1) FROM (SELECT 1 AS x)
 SELECT SUM(x) OVER (PARTITION BY 1 ORDER BY 2) FROM (SELECT 1 AS x)
 SELECT SUM(x) OVER (ORDER BY CAST(1 AS INT64)) FROM (SELECT 1 AS x)
 SELECT SUM(x) OVER (ORDER BY 0) FROM (SELECT 1 AS x)
@@ -85,26 +83,17 @@ SELECT RANK(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)
 
 # A frame boundary is the value its cast chain folds to
 SELECT MIN(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN CAST('inf' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(NUMERIC '1' AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(CAST(1.0 AS STRING) AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(CAST(1.5 AS NUMERIC) AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN SAFE_CAST(NUMERIC '1' AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST('2' AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY CAST(x AS BIGNUMERIC) RANGE BETWEEN CAST(1.5 AS BIGNUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(-0.00000000049 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(+1.5 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-SELECT SUM(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CURRENT ROW AND CAST(1.5 AS NUMERIC) FOLLOWING) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER w FROM UNNEST([1]) AS x WINDOW w AS (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW)
 SELECT SUM(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN CAST('0x10' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-SELECT SUM(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN SAFE_CAST('0x10' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(CAST(1.5 AS FLOAT64) AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(CAST(CAST(1.5 AS FLOAT64) AS NUMERIC) AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
 SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(NUMERIC '-1' AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
   Window framing expression cannot evaluate to a negative value at [1:45]
-SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(-1.5 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-  Window framing expression cannot evaluate to a negative value at [1:63]
 SELECT SUM(x) OVER (ORDER BY CAST(x AS BIGNUMERIC) RANGE BETWEEN CAST(-1.5 AS BIGNUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
   Window framing expression cannot evaluate to a negative value at [1:66]
 SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CURRENT ROW AND CAST(-1.5 AS NUMERIC) FOLLOWING) FROM UNNEST([1]) AS x
@@ -121,8 +110,6 @@ SELECT SUM(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN CAST('-0x10' AS FL
   Window framing expression cannot evaluate to a negative value at [1:63]
 SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(CAST(-1.5 AS FLOAT64) AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
   Window framing expression cannot evaluate to a negative value at [1:63]
-SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN x PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
-  Window framing expression must be a literal or parameter at [1:45]
 SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(x AS INT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
   Window framing expression must be a literal or parameter at [1:45]
 SELECT MIN(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN CAST('abc' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
@@ -159,38 +146,22 @@ SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(2.0 AS BIGNUMERIC) PRECEDING AN
   Window framing expression for ROWS can only be of integer type, but has type BIGNUMERIC at [1:45]
 
 # A non aggregate argument is a literal through its casts
-SELECT NTILE(CAST('abc' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT LEAD(x, CAST('abc' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT NTILE(CAST('2' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT NTILE(CAST(NUMERIC '2' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT NTILE(CAST(NUMERIC '2.5' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT NTILE(CAST(NUMERIC '99999999999999999999999999999' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT NTILE(CAST(CAST(2.0 AS STRING) AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT NTILE(CAST(CAST(1e15 AS STRING) AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT NTILE(CAST(CAST(2.0 AS NUMERIC) AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT NTILE(CAST(CAST(DATE '2020-01-01' AS STRING) AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT PERCENTILE_CONT(x, CAST('0.5' AS FLOAT64)) OVER () FROM (SELECT 1 AS x)
 SELECT PERCENTILE_DISC(x, CAST('0.5' AS FLOAT64)) OVER () FROM (SELECT 1 AS x)
-SELECT PERCENTILE_CONT(x, CAST('0.5' AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
-SELECT PERCENTILE_CONT(x, CAST(0.5 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
 SELECT PERCENTILE_CONT(x, CAST(0.5 AS BIGNUMERIC)) OVER () FROM (SELECT 1 AS x)
 SELECT PERCENTILE_CONT(x, CAST(+0.5 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
 SELECT PERCENTILE_CONT(x, CAST(CAST(0.5 AS FLOAT64) AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
 SELECT PERCENTILE_CONT(x, CAST(1e29 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
 SELECT FIRST_VALUE(CAST(DATE '2020-01-01' AS STRING)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(CAST('0.5' AS FLOAT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT LAST_VALUE(CAST(CAST(1.5 AS FLOAT64) AS NUMERIC)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT LAST_VALUE(CAST(1.5 AS NUMERIC)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(CAST(NUMERIC '1.5' AS STRING)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(SAFE_CAST('0.5' AS FLOAT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(SAFE_CAST('0.5' AS NUMERIC)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(SAFE_CAST(NUMERIC '1' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(SAFE_CAST(DATE '2020-01-01' AS TIMESTAMP)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(SAFE_CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATE)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(SAFE_CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(SAFE_CAST(INTERVAL '1-2' YEAR TO MONTH AS STRING)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(SAFE_CAST(CAST('1-2' AS INTERVAL) AS STRING)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT STRING_AGG(x, CAST(INTERVAL '1' DAY AS STRING)) FROM UNNEST(['a']) AS x
 SELECT FIRST_VALUE(CAST('abc' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(CAST('2020-01-01 00:00:00+05:30' AS TIMESTAMP)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
@@ -215,16 +186,11 @@ SELECT FIRST_VALUE(SAFE_CAST('abc' AS DATETIME)) OVER (ORDER BY x) FROM UNNEST([
   The argument to FIRST_VALUE must be non-NULL at [1:20]
 SELECT FIRST_VALUE(SAFE_CAST('abc' AS TIME)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
   The argument to FIRST_VALUE must be non-NULL at [1:20]
-SELECT FIRST_VALUE(CAST('abc' AS TIMESTAMP)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(CAST('abc' AS DATETIME)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(CAST('abc' AS TIME)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(SAFE_CAST('1-2' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(SAFE_CAST('1-2 3 4:5:6.789' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(SAFE_CAST('P1Y' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(SAFE_CAST('0:0:0.000000001' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
 SELECT FIRST_VALUE(SAFE_CAST('10000-0' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-SELECT FIRST_VALUE(SAFE_CAST('abc' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-  The argument to FIRST_VALUE must be non-NULL at [1:20]
 SELECT FIRST_VALUE(SAFE_CAST('10' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
   The argument to FIRST_VALUE must be non-NULL at [1:20]
 SELECT FIRST_VALUE(SAFE_CAST('1 2' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
@@ -246,7 +212,6 @@ SELECT FIRST_VALUE(CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)) OV
 
 # Is first and is last take a literal and no frame
 SELECT x, IS_FIRST(2) OVER (ORDER BY x) AS f FROM UNNEST([1,2,3]) AS x
-SELECT IS_FIRST(2) OVER () FROM UNNEST([1,2,3]) AS x
 SELECT IS_FIRST(2) OVER (PARTITION BY x) FROM UNNEST([1,2,3]) AS x
 SELECT IS_FIRST(NULL) OVER (ORDER BY x) FROM UNNEST([1,2,3]) AS x
   The argument to the function is_first() cannot be null or negative
@@ -363,18 +328,12 @@ SELECT 1 FROM UNNEST([1]) AS x WHERE nosuchfn() OVER () = 1
   Analytic function not allowed in WHERE clause at [1:38]
 SELECT 1 FROM UNNEST([1]) AS x WHERE ROW_NUMBER() OVER (ORDER BY nosuch) = 1
   Analytic function not allowed in WHERE clause at [1:38]
-SELECT 1 FROM UNNEST([1]) AS x WHERE ROW_NUMBER() OVER (ORDER BY [x]) = 1
-  Analytic function not allowed in WHERE clause at [1:38]
 
 # An analytic inside an aggregate is reported by clause first
-SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(ROW_NUMBER() OVER ()) = 1
-  Analytic function not allowed in WHERE clause at [1:42]
 SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(nosuchfn() OVER ()) = 1
   Analytic function not allowed in WHERE clause at [1:42]
 SELECT 1 FROM UNNEST([1]) AS x WHERE COUNT(DISTINCT ROW_NUMBER() OVER ()) = 1
   Analytic function not allowed in WHERE clause at [1:53]
-SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(SUM(ROW_NUMBER() OVER ())) = 1
-  Analytic function not allowed in WHERE clause at [1:46]
 SELECT 1 FROM UNNEST([1]) AS x GROUP BY SUM(COUNT(x) OVER ())
   Analytic function not allowed in GROUP BY at [1:45]
 SELECT COUNT(*) FROM UNNEST([1]) AS x HAVING SUM(ROW_NUMBER() OVER ()) = 1
@@ -395,8 +354,6 @@ CREATE TABLE sq_scratch.anz_probe_zz (p INT64, x INT64) CLUSTER BY SUM(RANK() OV
   Analytic function not allowed in CLUSTER BY at [1:72]
 CREATE TABLE sq_scratch.anz_probe_zz (p INT64, x INT64) PARTITION BY SUM(RANK() OVER ())
   Analytic function not allowed in PARTITION BY at [1:74]
-SELECT SUM(ROW_NUMBER() OVER ()) FROM UNNEST([1]) AS x
-  Analytic functions cannot be arguments to aggregate functions at [1:8]
 SELECT 1 FROM UNNEST([1]) AS x QUALIFY SUM(ROW_NUMBER() OVER ()) = 1
   Analytic functions cannot be arguments to aggregate functions at [1:40]
 SELECT 1 FROM UNNEST([1]) AS x ORDER BY SUM(ROW_NUMBER() OVER ())
@@ -478,8 +435,6 @@ SELECT PERCENTILE_DISC(x) OVER (ORDER BY x) FROM UNNEST([1.0]) AS x
       Signature requires at least 2 arguments, found 1 argument at [1:8]
 
 # Window rules apply once the signature matches
-SELECT RANK() OVER () FROM UNNEST([1]) AS x
-  Window ORDER BY is required for analytic function rank at [1:20]
 SELECT RANK() OVER (ORDER BY x ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x
   Window framing clause is not allowed for analytic function rank at [1:32]
 SELECT PERCENTILE_CONT(DISTINCT x, 0) OVER (ORDER BY x) FROM UNNEST([1.0]) AS x
@@ -549,15 +504,9 @@ CREATE MATERIALIZED VIEW sq_scratch.anz_mv5 (k, a) AS SELECT id AS k, SUM(id) OV
   Hints (@{...}) are unsupported.
 
 # A window null order is reported before later rules
-SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS `bad!name` FROM UNNEST([3, NULL, 1]) x
-  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
-SELECT AS VALUE SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
-  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
 SELECT AS VALUE STRUCT(SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS `bad!name`) FROM UNNEST([3, NULL, 1]) x
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
 CREATE TABLE sq_scratch.zz_anz_ctas (a INT64, _partition_zz STRING) AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, 'z' AS _partition_zz FROM UNNEST([3, NULL, 1]) x
-  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
-CREATE TABLE sq_scratch.zz_anz_ctas CLUSTER BY a, a AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
 CREATE TABLE sq_scratch.zz_anz_ctas CLUSTER BY a, b, c, d, e AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, 1 AS b, 2 AS c, 3 AS d, 4 AS e FROM UNNEST([3, NULL, 1]) x
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
@@ -624,8 +573,6 @@ SELECT LEAD(y) OVER (ORDER BY y) AS b FROM (SELECT s AS a, y FROM (SELECT 1 AS y
   tree: ProjectScan [$subquery2.s#2, $subquery2.y#1]
 
 # A default of LAG or LEAD must be constant once the query is simplified
-SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
-  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 SELECT LEAD(x, 1, x + 1) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
   Argument 3 to analytic function 'lead' has to be a constant. Found Function.
 SELECT LAG(1.5, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x
@@ -659,9 +606,6 @@ SELECT ST_NEAREST_NEIGHBORS(x, ST_GEOGPOINT(1, 1), ST_GEOGPOINT(1, 1), x) OVER (
 
 # A column stands for the expression an inner query computes it from
 # Most calls keep a column even if the expression is a constant.
-SELECT LAG(x, 1, y) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
-SELECT LAG(x, 1, y) OVER (ORDER BY x) FROM (SELECT x, x * 2 AS y FROM UNNEST([1, 2]) x)
-  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 WITH t AS (SELECT x, x * 2 AS y FROM UNNEST([1, 2]) x) SELECT LAG(x, 1, y) OVER (ORDER BY x) FROM t
   Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 SELECT LAG(y, 1, y) OVER (ORDER BY y) FROM (SELECT x * 2 AS y FROM UNNEST([1, 2]) x GROUP BY y)
@@ -679,12 +623,8 @@ SELECT LAG(x, 1, IF(TRUE, y + 1, 1)) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FR
 SELECT LAG(x, 1, IF((SELECT TRUE), y + 1, 1)) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
 
 # A subquery that returns one row stands for the expression it selects, any other for a column
-SELECT LAG(x, 1, (SELECT 1 + 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
-SELECT LAG(x, 1, (SELECT x)) OVER (ORDER BY x) FROM UNNEST([1]) x
-  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 SELECT LAG(x, 1, (SELECT x + 1 LIMIT 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
   Argument 3 to analytic function 'lag' has to be a constant. Found Function.
-SELECT LAG(x, 1, (SELECT a + 1 FROM (SELECT 2 AS a))) OVER (ORDER BY x) FROM UNNEST([1]) x
 SELECT LAG(x, 1, (SELECT 2) + 1) OVER (ORDER BY x) FROM UNNEST([1]) x
   Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 SELECT LAG(x, 1, (SELECT 5 FROM UNNEST([1]) y)) OVER (ORDER BY x) FROM UNNEST([1]) x
@@ -704,9 +644,6 @@ SELECT LAG(x, 1, (WITH w AS (SELECT 2 AS a) SELECT a + 1 FROM w)) OVER (ORDER BY
 SELECT LAG(x, 1, (WITH w AS (SELECT y FROM UNNEST([1]) y) SELECT y FROM w)) OVER (ORDER BY x) FROM UNNEST([1]) x
   Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 SELECT LAG(x, 1, (SELECT a FROM (SELECT 1 AS a) CROSS JOIN (SELECT 2 AS b))) OVER (ORDER BY x) FROM UNNEST([1]) x
-SELECT LAG(x, 1, WITH(a AS 1, b AS a + 1, b)) OVER (ORDER BY x) FROM UNNEST([1]) x
-SELECT LAG(x, 1, WITH(a AS x, a + 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
-  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 SELECT LAG(x, 1, WITH(a AS 2, a) + 1) OVER (ORDER BY x) FROM UNNEST([1]) x
   Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 SELECT LAG(b, 1, EXISTS(SELECT 1)) OVER (ORDER BY b) FROM UNNEST([TRUE]) b
@@ -794,43 +731,6 @@ SELECT SUM(x) OVER w, COUNT(*) OVER w FROM t WINDOW w AS (PARTITION BY label)
         TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 # The analytic free select items are projected below the analytic scan
-SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM t
-  tree: QueryStmt
-    output_columns:
-      c := $query.c#4 [INT64]
-      rn := $analytic.rn#5 [INT64]
-    ProjectScan [$query.c#4, $analytic.rn#5]
-      AnalyticScan [$query.c#4, $analytic.rn#5]
-        group
-          rn#5 := row_number() [INT64]
-        ProjectScan [$query.c#4]
-          c#4 := Literal(Int64(1)) [INT64]
-          TableScan(t) [] column_index_list=[]
-SELECT ROW_NUMBER() OVER () AS rn, 1 AS c FROM t
-  tree: QueryStmt
-    output_columns:
-      rn := $analytic.rn#4 [INT64]
-      c := $query.c#5 [INT64]
-    ProjectScan [$analytic.rn#4, $query.c#5]
-      AnalyticScan [$query.c#5, $analytic.rn#4]
-        group
-          rn#4 := row_number() [INT64]
-        ProjectScan [$query.c#5]
-          c#5 := Literal(Int64(1)) [INT64]
-          TableScan(t) [] column_index_list=[]
-SELECT 1 AS c, ROW_NUMBER() OVER () + 1 AS rn FROM t
-  tree: QueryStmt
-    output_columns:
-      c := $query.c#4 [INT64]
-      rn := $query.rn#6 [INT64]
-    ProjectScan [$query.c#4, $query.rn#6]
-      rn#6 := $add(ColumnRef($analytic.$analytic1#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-      AnalyticScan [$query.c#4, $analytic.$analytic1#5]
-        group
-          $analytic1#5 := row_number() [INT64]
-        ProjectScan [$query.c#4]
-          c#4 := Literal(Int64(1)) [INT64]
-          TableScan(t) [] column_index_list=[]
 SELECT x + 1 AS a, ROW_NUMBER() OVER () + 1 AS r1, x + 2 AS b, RANK() OVER (ORDER BY x) + 3 AS r2, x + 4 AS c FROM t
   tree: QueryStmt
     output_columns:

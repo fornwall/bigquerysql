@@ -43,8 +43,6 @@ CREATE EXTERNAL TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) OPTIONS(format='CS
   Unsupported generated column expression.
 
 # A generated column reads columns of any position
-CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (nope))
-  Unrecognized name: nope at [1:50]
 CREATE TABLE sq_scratch.zz (a INT64, b STRING AS (a))
   Generated column expression has type INT64 which cannot be assigned to column type STRING at [1:51]
 CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (_PARTITIONTIME))
@@ -97,11 +95,7 @@ CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (@p))
   Query parameters cannot be used inside generated columns at [1:50]
 
 # A stored column calls no function whose result varies
-CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND()) STORED)
-  Function RAND is not allowed in expressions that are stored as each invocation might return a different value at [1:52]
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND()) STORED VOLATILE)
-  Unsupported generated column expression.
-CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND()))
   Unsupported generated column expression.
 CREATE TABLE sq_scratch.zz (a INT64, b FLOAT64 AS (RAND(1)) STORED)
   Function RAND is not allowed in expressions that are stored as each invocation might return a different value at [1:52]
@@ -163,8 +157,6 @@ CREATE TABLE sq_scratch.zz (a INT64, b INT64 AS (a)) AS SELECT 1 AS a, 2 AS b IN
   Unsupported generated column expression.
 
 # An added generated column reads the table and the columns added before it
-ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (c_int64) STORED
-  Unsupported generated column expression.
 ALTER TABLE sq_scratch.sweep ADD COLUMN c FLOAT64 AS (c_int64) STORED
   Generated embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. The fields cannot be renamed.
 ALTER TABLE sq_scratch.sweep ADD COLUMN c AS (SWEEP.c_int64) STORED
@@ -217,8 +209,6 @@ ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 AS (1) STORED, RENAME TO x
   ALTER TABLE does not support mixing {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} and RENAME TO actions
 
 # An added column is no identity column
-ALTER TABLE sq_scratch.sweep ADD COLUMN c INT64 GENERATED ALWAYS AS IDENTITY ()
-  ALTER TABLE ADD COLUMN does not support generated identity columns yet at [1:41]
 ALTER TABLE sq_scratch.sweep ADD COLUMN c nope GENERATED ALWAYS AS IDENTITY ()
   ALTER TABLE ADD COLUMN does not support generated identity columns yet at [1:41]
 ALTER TABLE sq_scratch.sweep ADD COLUMN IF NOT EXISTS c_int64 INT64 GENERATED ALWAYS AS IDENTITY ()

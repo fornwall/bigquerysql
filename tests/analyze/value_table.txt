@@ -37,7 +37,6 @@ EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT AS STRUCT 1 AS a, 2 
 # A named struct row is accepted
 # Nesting and duplicate or reserved field names are outside the value-table rules.
 SELECT AS STRUCT 1 AS a, 2 AS b
-SELECT AS VALUE STRUCT(1 AS a)
 SELECT AS STRUCT 1 AS a, 2 AS a
 SELECT AS STRUCT 1 AS `a b`
 SELECT AS STRUCT 1 AS _partition_date

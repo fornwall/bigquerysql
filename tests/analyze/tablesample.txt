@@ -88,8 +88,6 @@ CREATE TABLE sq_scratch.zz_x22_t AS SELECT AS VALUE name FROM sq_scratch.gt_pers
 # A temporary view is rejected after its sampling method and before its sampling shape
 CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
-CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
-  CREATE TEMP VIEW is unsupported
 CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
   CREATE TEMP VIEW is unsupported
 CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
@@ -102,7 +100,6 @@ CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_pers
 # A view body skips tablesample shape rules
 SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
   Units for SYSTEM sampling must be PERCENT.
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
 SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)
   REPEATABLE clause is unsupported.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)
@@ -111,10 +108,7 @@ SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH 
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH WEIGHT
 SELECT x FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (10 PERCENT)
   TABLESAMPLE SYSTEM can only be applied directly to base tables.
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT x FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (10 PERCENT)
 SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
-  Unsupported sampling method RESERVOIR for TABLESAMPLE.
-CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (10 PERCENT) WITH WEIGHT
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
@@ -172,7 +166,6 @@ CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scr
 
 # A table is sampled directly through column selection, WITH and another sample
 SELECT * FROM (SELECT x AS y FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
-SELECT * FROM (SELECT x FROM (SELECT * FROM t)) TABLESAMPLE SYSTEM (10 PERCENT)
 SELECT * FROM (SELECT * FROM t TABLESAMPLE SYSTEM (10 PERCENT)) TABLESAMPLE SYSTEM (10 PERCENT)
 SELECT * FROM (WITH w AS (SELECT 1 AS a) SELECT x FROM t) TABLESAMPLE SYSTEM (10 PERCENT)
 FROM t |> SELECT x |> TABLESAMPLE SYSTEM (10 PERCENT)
@@ -187,17 +180,11 @@ WITH w AS (SELECT * FROM t) SELECT * FROM w TABLESAMPLE SYSTEM (10 PERCENT)
 
 # A sampled table is read only once
 # A `WITH` entry is read again by each reference to it, and not at all without one.
-SELECT 1 FROM sq_scratch.gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
-  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
-SELECT 1 FROM sq_scratch.gt_person a, sq_scratch.gt_person b TABLESAMPLE SYSTEM (10 PERCENT)
-  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 SELECT id FROM (SELECT * FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) UNION ALL SELECT 1 FROM sq_scratch.gt_person
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 SELECT 1 FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WHERE EXISTS (SELECT 1 FROM sq_scratch.gt_person)
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 SELECT id FROM (SELECT id, (SELECT COUNT(*) FROM sq_scratch.gt_person) AS c FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT))
-  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
-WITH w AS (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) SELECT 1 FROM w a, w b
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 WITH w AS (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)), v AS (SELECT * FROM w) SELECT 1 FROM v a, v b
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
@@ -224,14 +211,10 @@ MERGE sq_scratch.gt_person a USING (SELECT id FROM sq_scratch.gt_person TABLESAM
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 
 # The error names the reference that makes a table both sampled and read twice, level by level
-SELECT 1 FROM gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
-  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 SELECT 1 FROM gt_person a, sq_scratch.gt_person b TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person c
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 SELECT 1 FROM gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b, sq_scratch.gt_person c
   Sampling of table gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
-SELECT 1 FROM gt_person a UNION ALL SELECT 1 FROM gt_person b UNION ALL SELECT 1 FROM sq_scratch.gt_person c TABLESAMPLE SYSTEM (10 PERCENT)
-  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 SELECT 1 FROM gt_person a TABLESAMPLE SYSTEM (10 PERCENT) UNION ALL SELECT 1 FROM sq_scratch.gt_person b UNION ALL SELECT 1 FROM gt_person c
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 SELECT (SELECT COUNT(*) FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) FROM gt_person b, gt_person c

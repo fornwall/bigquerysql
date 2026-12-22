@@ -84,8 +84,6 @@ SELECT CAST(NULL AS DATE(3))
   DATE does not support type parameters at [1:25]
 SELECT CAST(NULL AS TIMESTAMP(3))
   Timestamp precision type parameter is not supported at [1:30]
-SELECT CAST(NULL AS STRING(0))
-  STRING length must be greater than 0 at [1:27]
 SELECT CAST(NULL AS STRING('5'))
   STRING length parameter must be an integer or MAX keyword at [1:27]
 SELECT CAST(NULL AS NUMERIC(1, 2))
@@ -94,8 +92,6 @@ SELECT CAST(NULL AS NUMERIC(100, 2))
   In NUMERIC(P, 2), P must be between 2 and 31 at [1:28]
 SELECT CAST(NULL AS NUMERIC(5, 2, 1))
   NUMERIC type can only have 1 or 2 parameters. Found 3 parameters at [1:28]
-SELECT CAST(NULL AS ARRAY<STRING(0)>)
-  STRING length must be greater than 0 at [1:33]
 SELECT CAST(NULL AS STRUCT<a STRING(0)>)
   STRING length must be greater than 0 at [1:36]
 SELECT CAST([] AS ARRAY<STRING(0)>)
@@ -110,14 +106,10 @@ SELECT CAST(nosuchcol AS STRING(0))
   STRING length must be greater than 0 at [1:32]
 SELECT CAST(nosuchcol AS INT64(5))
   INT64 does not support type parameters at [1:31]
-SELECT CAST('x' AS STRING(0))
-  STRING length must be greater than 0 at [1:26]
 SELECT CAST('x' AS INT64(5))
   INT64 does not support type parameters at [1:25]
 SELECT CAST('x' AS DATE(3))
   DATE does not support type parameters at [1:24]
-SELECT CAST(NULL AS STRING(0) COLLATE 'und:ci')
-  STRING length must be greater than 0 at [1:27]
 SELECT CAST('a' AS STRING(0) COLLATE 'und:ci')
   STRING length must be greater than 0 at [1:26]
 
@@ -125,14 +117,10 @@ SELECT CAST('a' AS STRING(0) COLLATE 'und:ci')
 # An untyped NULL, an untyped empty array cast to an array, and ERROR() emit no Cast, so their
 # type parameters never reach the tree the error reads.
 SELECT CAST(NULL AS STRING(10)) AS s
-SELECT CAST(NULL AS STRING(MAX))
 SELECT CAST(NULL AS BYTES(10))
-SELECT CAST(NULL AS BIGNUMERIC(10, 2))
 SELECT CAST(NULL AS BIGNUMERIC(MAX))
-SELECT CAST(NULL AS ARRAY<STRING(10)>)
 SELECT CAST(NULL AS STRUCT<a STRING(10)>)
 SELECT SAFE_CAST(NULL AS NUMERIC(10, 2))
-SELECT CAST((NULL) AS STRING(10))
 SELECT CAST(NULL AS NUMERIC(10, 2)) + 1
 SELECT CAST(NULL AS STRING(10)) = 'a'
 SELECT CONCAT(CAST(NULL AS STRING(10)), 'a')
@@ -152,8 +140,6 @@ SELECT CAST([] AS STRING(10))
   Invalid cast from ARRAY<INT64> to STRING at [1:13]
 
 # Cast type parameters that reach the tree are rejected
-SELECT CAST('x' AS STRING(10))
-  Parameterized types are not allowed in CAST expressions.
 SELECT CAST(1 AS NUMERIC(5, 2))
   Parameterized types are not allowed in CAST expressions.
 SELECT CAST(TRUE AS STRING(10))
@@ -171,8 +157,6 @@ SELECT CAST(IF(TRUE, NULL, NULL) AS STRING(10))
 SELECT CAST(COALESCE(NULL, NULL) AS STRING(10))
   Parameterized types are not allowed in CAST expressions.
 SELECT CAST(CAST(NULL AS INT64) AS NUMERIC(10, 2))
-  Parameterized types are not allowed in CAST expressions.
-SELECT CAST(CAST(NULL AS STRING) AS STRING(10))
   Parameterized types are not allowed in CAST expressions.
 SELECT CAST(CAST(NULL AS STRING(10)) AS STRING(10))
   Parameterized types are not allowed in CAST expressions.

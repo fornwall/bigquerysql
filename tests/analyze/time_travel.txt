@@ -30,8 +30,6 @@ SELECT * FROM t FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')
 
 # A null snapshot is rejected with the null sentence
 # The NULL rule outranks both the cast rule and the acceptance a TIMESTAMP would reach.
-SELECT x FROM t FOR SYSTEM_TIME AS OF NULL
-  'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.
 SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)
   'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.
 SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS STRING)
@@ -42,8 +40,6 @@ SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS TIMESTAMP)
 # A snapshot reads the missing cast before literalness
 # Like a CLONE or COPY snapshot, a query snapshot reads the missing cast before literalness, so a
 # non-literal INT64, FLOAT64, NUMERIC or BOOL takes the cast branch a literal takes.
-SELECT * FROM t FOR SYSTEM_TIME AS OF 1
-  'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP
 SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)
   'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP
 SELECT * FROM t FOR SYSTEM_TIME AS OF 1+1

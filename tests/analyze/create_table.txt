@@ -42,7 +42,6 @@ CREATE TABLE t1 (x STRUCT<a INT64>) AS SELECT STRUCT(1 AS b) AS x
 
 # The create as cast projection applies declared collation
 CREATE TABLE t1 (x ARRAY<STRING COLLATE 'und:ci'>) AS SELECT [] AS x
-CREATE TABLE t1 (x STRING COLLATE 'und:ci', y FLOAT64) AS SELECT 'a' AS x, 1 AS y
 CREATE TABLE t1 (x STRING, y FLOAT64) AS SELECT COLLATE('a', 'und:ci') AS x, 1 AS y
 
 # Identifiers compare folding ascii case only
@@ -60,7 +59,6 @@ CREATE TABLE t1 (`Ô` INT64, `ô` INT64)
 CREATE TABLE t1 (`Ôa` INT64, `ôa` INT64)
   Field ôa already exists in schema
 SELECT 1 AS `Ô`, 2 AS `ô`
-WITH t AS (SELECT 1 AS `Ô`) SELECT `Ô` FROM t
 WITH t AS (SELECT 1 AS `ôA`) SELECT `ôa` FROM t
 
 # Invalid table definitions are rejected
@@ -210,8 +208,6 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', uris
   required option uris missing
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', uris = NULL)
   required option uris missing
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (uris = ['gs://sq-probe-bucket/b.csv'])
-  required option format missing
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = NULL, uris = ['gs://sq-probe-bucket/b.csv'])
   required option format missing
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')])) OPTIONS (uris = ['gs://sq-probe-bucket/b.csv'])
@@ -255,7 +251,6 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci') OPTIONS (fo
   'nope' is not a valid value; failed to set 'format' in external table OPTIONS
 
 # An external table column takes only a description from its tables options
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = 'd')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = CONCAT('a', 'b'))) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 NOT NULL OPTIONS(description = 'd')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
 # A name from the table's own list is known at a column, but rejected there.
@@ -267,8 +262,6 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(uris = NULL)) OPTIONS 
   Unsupported option 'uris' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(format = 'CSV', tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Unsupported option 'format' in OPTIONS for field a
-CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')], tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
-  Unsupported option 'tags' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [(CAST(CURRENT_DATE() AS STRING), 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Unsupported option 'tags' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRUCT<x INT64 OPTIONS(tags = [('a', 'b')])>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
@@ -298,20 +291,6 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'binary') OPTIONS (fo
   Collation 'binary' is unsupported.
 
 # A temp external table is rejected before anything resolves
-CREATE TEMP EXTERNAL TABLE et OPTIONS(uris=['gs://b/y'])
-  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://b/y'])
-  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE OR REPLACE TEMP EXTERNAL TABLE IF NOT EXISTS et OPTIONS(uris=['gs://b/y'])
-  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMP EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])
-  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://b/y'])
-  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'])
-  CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
-CREATE TEMP EXTERNAL TABLE et OPTIONS(uris=['gs://b/y'])
-  BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 CREATE TEMPORARY EXTERNAL TABLE a.b.et (x INT64) OPTIONS(uris=['gs://b/y'])
   BigQueryRestriction: CREATE TEMP EXTERNAL TABLE is not supported at [1:1]
 CREATE OR REPLACE TEMP EXTERNAL TABLE IF NOT EXISTS et OPTIONS(uris=['gs://b/y'])

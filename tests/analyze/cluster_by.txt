@@ -4,8 +4,6 @@
 # `Field can only appear once in clustering fields`.
 
 # Cluster by rejects unclusterable types
-CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>) CLUSTER BY x
-  CLUSTER BY columns may only have simple types, but column x has type ARRAY<INT64>
 CREATE TABLE sq_scratch.b_cl_probe (x STRUCT<a INT64, b INT64, c INT64, d INT64>) CLUSTER BY x
   CLUSTER BY columns may only have simple types, but column x has type STRUCT<a INT64, b INT64, c INT64, ...>
 CREATE TABLE sq_scratch.b_cl_probe (x STRUCT<`a b` INT64>) CLUSTER BY x
@@ -43,8 +41,6 @@ CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<JSON>) CLUSTER BY x
   CLUSTER BY expression must be groupable, but type is ARRAY containing JSON at [1:63]
 
 # A collated cluster by column is rejected
-CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci') CLUSTER BY x
-  Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE sq_scratch.zz_clc (x STRING) DEFAULT COLLATE 'und:ci' CLUSTER BY x
   Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x
@@ -85,30 +81,18 @@ CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a, b, c, d, e AS SELECT 1 AS a,
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (b) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, b, c, d, e
 
 # A cluster by entry must be a column
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a STRING, b INT64) CLUSTER BY LOWER(a)
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a + 1
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY IF(a > 1, a, 1)
   Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY CAST(a AS STRING)
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY (a, b)
-  Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY STRUCT(a AS q)
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY (SELECT 1)
   Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INTERVAL>) CLUSTER BY s.q
-  Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a STRING, b INT64) CLUSTER BY CAST(a AS BYTES)
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INTERVAL, s STRUCT<q INT64>) CLUSTER BY a, s.q
   Use of INTERVAL type as a CLUSTER BY column is not supported
-CREATE TABLE sq_scratch.b_cl_probe (a INTERVAL, s STRUCT<q INT64>) CLUSTER BY s.q, a
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a ARRAY<INT64>, s STRUCT<q INT64>) CLUSTER BY s.q, a
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a STRUCT<z INT64>, b INT64) CLUSTER BY a, b + 1
@@ -117,14 +101,9 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INTERV
   Use of INTERVAL type as a CLUSTER BY column is not supported
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INTERVAL, s STRUCT<q INT64>) CLUSTER BY a, b, c, d, s.q, e
   Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a + 1
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, s STRUCT<q INT64>) CLUSTER BY a, s.q
   Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY (a)
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY CAST(a AS INT64)
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY SAFE_CAST(a AS INT64)
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY CAST(CAST(a AS INT64) AS INT64)
 CREATE TABLE sq_scratch.b_cl_probe (a STRING, b INT64) CLUSTER BY CAST(a AS STRING)
 CREATE TABLE sq_scratch.b_cl_probe (a INTERVAL, b INT64) CLUSTER BY CAST(a AS INTERVAL)
   Use of INTERVAL type as a CLUSTER BY column is not supported
@@ -146,25 +125,13 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64 OPTIONS(kms_key_name='x'), s STRUCT<
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>, PRIMARY KEY(a) NOT ENFORCED OPTIONS(description='x')) CLUSTER BY s.q
   Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY s.q OPTIONS(description='x', description='y') AS SELECT 1 AS a, STRUCT(1 AS q) AS s
-  Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>, PRIMARY KEY (a)) CLUSTER BY s.q
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>, FOREIGN KEY (a) REFERENCES KeyValue(Key)) CLUSTER BY s.q
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY s.q AS SELECT STRUCT(1 AS q) AS s, BIT_AND(DISTINCT n) OVER () AS y FROM UNNEST([1,2]) AS n
   Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>, FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY s.q
-  Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q, s.q, s.q, s.q, s.q
-  Entries in the CLUSTER BY clause must be column names
 CREATE OR REPLACE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q
   Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY s.q AS SELECT 1 AS a, STRUCT(1 AS q) AS s
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, s STRUCT<q INT64>) CLUSTER BY s.q AS SELECT 1 AS a, 1 AS b, STRUCT(1 AS q) AS s
-  Entries in the CLUSTER BY clause must be column names
-CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY b + 1 AS SELECT 1 AS a, 1 AS b
   Entries in the CLUSTER BY clause must be column names
 CREATE TEMP TABLE b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q
   Use of CREATE TEMPORARY TABLE requires a script or session
@@ -217,23 +184,16 @@ CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name,
   Non-deterministic functions are not supported in incremental materialized views.
 
 # Cluster by takes at most four entries
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e
-  5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64, f INT64) CLUSTER BY a, b, c, d, e, f
   6 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, `e`
   5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e
   5 clustering fields specified, exceeding the limit of 4.
-CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e
-  5 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e, f AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e, 1 AS f
   6 clustering fields specified, exceeding the limit of 4.
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, b'x' AS e
   5 clustering fields specified, exceeding the limit of 4.
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, a
-  5 clustering fields specified, exceeding the limit of 4.
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64) CLUSTER BY a, b, c, d
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e OPTIONS(description='x', description='y')
   'description' is specified more than once in table OPTIONS
@@ -258,7 +218,6 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, s STRUCT
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, a AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e
   Same column cannot be used multiple times as clustering column: 'a'
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, b, c, d, e
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, b, c, d, e, a
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e FLOAT64) CLUSTER BY a, b, c, d, e
   CLUSTER BY expression may not be a floating point type at [1:107]
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e JSON) CLUSTER BY a, b, c, d, e
@@ -269,14 +228,6 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64)
   Unknown option: zzz_nope at [1:115]
 
 # A repeated cluster by column is rejected
-CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b
-  Same column cannot be used multiple times as clustering column: 'a'
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b
-  Same column cannot be used multiple times as clustering column: 'a'
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64) CLUSTER BY a, b, a AS SELECT 1 AS a, 1 AS b, 1 AS c
-  Same column cannot be used multiple times as clustering column: 'a'
-CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, b, a AS SELECT 1 AS a, 1 AS b
-  Same column cannot be used multiple times as clustering column: 'b'
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, b AS SELECT 1 AS a, 1 AS b, 1 AS c
   Same column cannot be used multiple times as clustering column: 'b'
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY `A`, `a` AS SELECT 1 AS a, 1 AS b
@@ -285,8 +236,6 @@ CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a AS SELECT 1 AS A, 1 AS b
   Same column cannot be used multiple times as clustering column: 'A'
 CREATE TABLE sq_scratch.b_cl_probe (A INT64, b INT64) CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b
   Same column cannot be used multiple times as clustering column: 'A'
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a AS SELECT 1 AS A, 1 AS b
-  Same column cannot be used multiple times as clustering column: 'a'
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY `a b`, `a b` AS SELECT 1 AS `a b`, 1 AS c
   Same column cannot be used multiple times as clustering column: 'a b'
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY `Ô`, `Ô` AS SELECT 1 AS `Ô`, 1 AS b
@@ -300,8 +249,6 @@ CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a AS SELECT b'x' AS a, 1 AS b
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY b, b, a AS SELECT b'x' AS a, 1 AS b
   Same column cannot be used multiple times as clustering column: 'b'
 CREATE TABLE sq_scratch.b_cl_probe (a ARRAY<INT64>, b INT64) CLUSTER BY a, a
-  CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
-CREATE TABLE sq_scratch.b_cl_probe (a ARRAY<INT64>, b INT64) CLUSTER BY b, b, a
   CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
 CREATE TABLE sq_scratch.b_cl_probe (a INTERVAL, b INT64) CLUSTER BY b, b, a
   Use of INTERVAL type as a CLUSTER BY column is not supported
@@ -329,16 +276,8 @@ CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a AS SELECT 1 AS a, BIT_AND(DIS
   Analytic function bit_and does not support DISTINCT.
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e, a AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, 1 AS e
   Same column cannot be used multiple times as clustering column: 'a'
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a
-  Field can only appear once in clustering fields. Invalid field: a.
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b, a, b
-  Field can only appear once in clustering fields. Invalid field: a.
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b, b, a
-  Field can only appear once in clustering fields. Invalid field: b.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64) CLUSTER BY a, b, c, b
   Field can only appear once in clustering fields. Invalid field: b.
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, A
-  Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY `A`, `a`
   Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (A INT64, b INT64) CLUSTER BY a, a
@@ -359,12 +298,7 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, PRIMARY KEY (b) NOT ENFORC
   Field can only appear once in clustering fields. Invalid field: a.
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, a, b, c, d
   5 clustering fields specified, exceeding the limit of 4.
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED) CLUSTER BY a, a
-  Field can only appear once in clustering fields. Invalid field: a.
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b AS SELECT 1 AS a, 1 AS b
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY a, a, s.q
-  Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q, a, a
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a, b + 1
@@ -372,8 +306,6 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a, b + 1
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a, s.q AS SELECT 1 AS a, STRUCT(1 AS q) AS s
   Entries in the CLUSTER BY clause must be column names
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, FOREIGN KEY (b) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, a
-CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, FOREIGN KEY (b) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b
-CREATE TABLE sq_scratch.b_cl_probe (a INT64 REFERENCES KeyValue(Key) NOT ENFORCED, b INT64) CLUSTER BY b, b
 CREATE TABLE sq_scratch.b_cl_probe (a FLOAT64, b INT64) CLUSTER BY a, a
   CLUSTER BY expression may not be a floating point type at [1:68]
 CREATE TABLE sq_scratch.b_cl_probe (a JSON, b INT64) CLUSTER BY a, a

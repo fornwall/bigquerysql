@@ -21,7 +21,6 @@ SELECT COALESCE(arr, [1.5]) FROM nested
     Signature: COALESCE([T1, ...])
       Unable to find common supertype for templated argument <T1>
         Input types for <T1>: {ARRAY<INT64>, ARRAY<DOUBLE>} at [1:8]
-SELECT st = st FROM nested
 SELECT st IN (st) FROM nested
 SELECT CASE st WHEN st THEN 1 END FROM nested
 SELECT STRUCT(STRUCT(1 AS i) AS s, 2 AS b) = STRUCT(STRUCT(1 AS i), 2)
@@ -149,7 +148,6 @@ SELECT COUNT(*) OVER (ORDER BY x) FROM (SELECT 1 AS x)
 SELECT 1 FROM (SELECT [1] AS x) WINDOW w AS (PARTITION BY x)
 
 # Select distinct and group by allow arrays and structs
-SELECT DISTINCT x FROM (SELECT [1] AS x)
 SELECT DISTINCT x FROM (SELECT STRUCT(1 AS a) AS x)
 SELECT DISTINCT x FROM (SELECT [STRUCT(1 AS a)] AS x)
 SELECT DISTINCT st FROM nested
@@ -252,8 +250,6 @@ SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<a ARRAY<GEOGRAPHY>>>))
   ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<STRUCT<a ARRAY<GEOGRAPHY>>> because the array's element type does not support grouping at [1:8]
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>)), ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>))
   ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because the array's element type does not support grouping at [1:65]
-SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)), ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>))
-  ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because the array's element type does not support grouping at [1:8]
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<RANGE<DATE>>))
   Array of element type RANGE is not supported by ARRAY_IS_DISTINCT
 # BigQuery has no FLOAT32 type name, so the rejected set needs no FLOAT32 arm

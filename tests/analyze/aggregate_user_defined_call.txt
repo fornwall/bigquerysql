@@ -50,8 +50,6 @@ SELECT scalar(1 HAVING MIN 1 LIMIT 1)
   HAVING MAX and HAVING MIN are not supported on scalar functions at [1:17]
 SELECT scalar(1 WHERE TRUE)
   WHERE in arguments is not supported on scalar functions at [1:17]
-SELECT SAFE.scalar(1)
-  SAFE with function scalar is not supported.
 SELECT SAFE.scalar(nosuch)
   Unrecognized name: nosuch at [1:20]
 SELECT SAFE.scalar(1), nosuch

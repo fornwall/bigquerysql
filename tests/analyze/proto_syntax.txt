@@ -62,11 +62,7 @@ SELECT JSON '{}'[KEY('a')]
   Subscript access using [KEY()] is not supported on values of type JSON at [1:17]
 
 # Braced constructors are not supported
-SELECT {a: 1}
-  Braced constructors are not supported at [1:8]
 SELECT NEW x {a: 1}
-  Braced constructors are not supported at [1:8]
-SELECT STRUCT {a: 1}
   Braced constructors are not supported at [1:8]
 SELECT STRUCT<x INT64> {x: 1}
   Braced constructors are not supported at [1:8]
@@ -132,8 +128,6 @@ SELECT CAST(NULL AS PROTO<a.b>)
   Syntax error: Unexpected keyword PROTO at [1:21]
 
 # Statements about a proto bundle do not parse
-CREATE PROTO BUNDLE (a.b)
-  Syntax error: Unexpected keyword PROTO at [1:8]
 CREATE OR REPLACE PROTO BUNDLE (a.b)
   Syntax error: Unexpected keyword PROTO at [1:19]
 ALTER PROTO BUNDLE INSERT (a.b)

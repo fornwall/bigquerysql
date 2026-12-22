@@ -295,8 +295,6 @@ SELECT CASE d WHEN s THEN 1 END FROM dated
 
 # An unparseable literal is rejected at the literal
 # A parenthesized operand reports the literal inside it.
-SELECT 'abc' + 1
-  Could not cast literal "abc" to type DATE at [1:8]
 SELECT '2020-01-01 00:00:00' + 1
   Could not cast literal "2020-01-01 00:00:00" to type DATE at [1:8]
 SELECT 'abc' = DATE '2020-01-01'

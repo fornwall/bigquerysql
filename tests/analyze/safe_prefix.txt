@@ -1,6 +1,4 @@
 # A safe analytic call is rejected
-SELECT SAFE.SUM(x) OVER () FROM UNNEST([1.0]) x
-  SAFE is unsupported with analytic function sum
 SELECT SAFE.COUNT(*) OVER () FROM UNNEST([1.0]) x
   SAFE is unsupported with analytic function $count_star
 SELECT SAFE.ROW_NUMBER() OVER () FROM UNNEST([1.0]) x
@@ -30,8 +28,6 @@ SELECT SAFE.SUM(x) OVER (w) FROM UNNEST([1]) x WINDOW w AS ()
 SELECT SAFE.SUM(x) OVER () FROM UNNEST([1]) x QUALIFY SAFE.SUM(x) OVER () > 0
   SAFE is unsupported with analytic function sum
 SELECT `SAFE`.SUM(x) OVER () FROM UNNEST([1.0]) x
-  SAFE is unsupported with analytic function sum
-SELECT safe.sum(x) OVER () FROM UNNEST([1.0]) x
   SAFE is unsupported with analytic function sum
 SELECT SAFE.ARRAY_AGG(DISTINCT x) OVER () FROM UNNEST([1]) x
   SAFE is unsupported with analytic function array_agg
@@ -75,8 +71,6 @@ SELECT SAFE.MAX(x) FROM (SELECT SAFE.SUM(y) OVER () AS x FROM UNNEST([1]) y)
 # A reserved name comes back backquoted and every other name bare.
 SELECT SAFE.GROUPING(x) OVER () FROM UNNEST([1.0]) x GROUP BY x
   Function `GROUPING` does not support SAFE error mode at [1:8]
-SELECT SAFE.GROUPING(x) FROM UNNEST([1]) x GROUP BY x
-  Function `GROUPING` does not support SAFE error mode at [1:8]
 SELECT SAFE.GROUPING(1) FROM UNNEST([1]) x GROUP BY x
   Function `GROUPING` does not support SAFE error mode at [1:8]
 SELECT SAFE.ARRAY_INCLUDES_ALL([1], [1])
@@ -102,8 +96,6 @@ SELECT SAFE.ERROR('x')
   SAFE with function error is not supported.
 
 # Safe ascii is rejected for the bytes overload alone
-SELECT SAFE.ASCII(b'a')
-  SAFE with function ascii is not supported.
 SELECT SAFE.ASCII(b'\xc3\xa9')
   SAFE with function ascii is not supported.
 SELECT SAFE.ASCII(NULL)

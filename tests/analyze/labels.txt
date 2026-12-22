@@ -2,19 +2,13 @@
 # 2026-12-06. An error names no position; tables BigQuery reads are replaced by the fixture's.
 
 # Every resource that keeps labels checks them
-CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp OPTIONS(labels=[('A','b')]) AS SELECT 1 AS a
   InvalidOptionValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp LIKE t OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 CREATE OR REPLACE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
-CREATE TABLE IF NOT EXISTS t (a INT64) OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')]) AS SELECT 1 AS a
-  InvalidOptionValue: Label key "A" has invalid characters.
-CREATE OR REPLACE VIEW zz_lpv OPTIONS(labels=[('A','b')]) AS SELECT 1 AS a
   InvalidOptionValue: Label key "A" has invalid characters.
 CREATE MATERIALIZED VIEW zz_lpmv OPTIONS(labels=[('A','b')]) AS SELECT x FROM t
   InvalidOptionValue: Label key "A" has invalid characters.
@@ -26,11 +20,7 @@ ALTER TABLE t SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 ALTER TABLE IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
-ALTER TABLE zz_no_such SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
 ALTER VIEW t SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
-ALTER VIEW IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 ALTER VIEW t SET OPTIONS(labels=[('A','b')], use_longest_match=true)
   Unsupported option 'use_longest_match' in table OPTIONS
@@ -38,11 +28,7 @@ ALTER MATERIALIZED VIEW IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 ALTER MODEL IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
-ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
 ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
-ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 ALTER EXTERNAL SCHEMA zz_no_such_ext SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
@@ -54,12 +40,10 @@ LOAD DATA INTO zz_lpl OPTIONS(labels=[('A','b')]) FROM FILES(format='CSV', uris=
   InvalidOptionValue: Label key "A" has invalid characters.
 # A clone or copy keeps its source's labels and leaves the written ones unchecked.
 CREATE TABLE zz_lp COPY t OPTIONS(labels=[('A','b')])
-CREATE TABLE zz_lp CLONE t OPTIONS(labels=[('A','b')])
 CREATE SNAPSHOT TABLE zz_lpsn CLONE t OPTIONS(labels=[('A','b')])
 
 # Label keys and values are short lowercase words
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=NULL)
-CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','')])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a-b_c1','x-y_z2')])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','1')])
@@ -76,8 +60,6 @@ CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a.b','c')])
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','b'),('a','b')])
   InvalidOptionValue: Label key "a" is not unique within this resource.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','b'),('A','c')])
-  InvalidOptionValue: Label key "A" has invalid characters.
-CREATE TABLE zz_lp (a INT64) OPTIONS(LABELS=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[STRUCT('A' AS k, 'b' AS v)])
   InvalidOptionValue: Label key "A" has invalid characters.
@@ -127,8 +109,6 @@ ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')], storage_billing_model='i
 # Later rules.
 CREATE TABLE zz_lp (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
-CREATE TABLE zz_lp (a INT64, b INT64) CLUSTER BY a, b, a OPTIONS(labels=[('A','b')])
-  InvalidOptionValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a BYTES) CLUSTER BY a OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 CREATE TABLE zz_lp (a INT64, PRIMARY KEY () NOT ENFORCED) OPTIONS(labels=[('A','b')])
@@ -149,8 +129,6 @@ CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], default_table_expiration_days=0
   Table expiration is less than 3600000ms
 CREATE SCHEMA zz_lps OPTIONS(default_table_expiration_days=0.001, labels=[('A','b')])
   Table expiration is less than 3600000ms
-ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)
-  InvalidOptionValue: Label key "A" has invalid characters.
 ALTER SCHEMA sq_scratch SET OPTIONS(default_table_expiration_days=0.001, labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)

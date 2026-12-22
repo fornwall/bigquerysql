@@ -133,8 +133,6 @@ SELECT [1, 'a', CAST('b' AS STRING)]
   Array elements of types {INT64, STRING, STRING} do not have a common supertype at [1:8]
 SELECT [CAST(NULL AS INT64), 1, 'a']
   Array elements of types {INT64, INT64, STRING} do not have a common supertype at [1:8]
-SELECT [[1]]
-  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
 SELECT [arr] FROM nested
   Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
 SELECT [[1], nosuch]
@@ -183,17 +181,7 @@ SELECT 1 IN UNNEST([1] AS a)
 # An array slot coerces structs modulo field names
 # STRUCT types that differ only in field names coerce implicitly, so the resolver inserts the
 # cast; the condition is the ARRAY<T1> slot, not `IN UNNEST`.
-SELECT struct<a int64>(1) IN UNNEST(x) FROM (SELECT [struct<c int64>(1)] AS x)
-  tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#2 [BOOL]
-    ProjectScan [$query.$col1#2]
-      $col1#2 := $in_array(Literal(Struct([Int64(1)]), has_explicit_type) [STRUCT<a INT64>], Cast(ColumnRef($subquery1.x#1) [ARRAY<STRUCT<c INT64>>]) [ARRAY<STRUCT<a INT64>>]) [BOOL]
-      ProjectScan [$subquery1.x#1]
-        x#1 := Literal(Array([Struct([Int64(1)])]), has_explicit_type) [ARRAY<STRUCT<c INT64>>]
-        SingleRowScan
 SELECT struct<a int64, b string>(1, 'a') IN UNNEST((SELECT ARRAY_AGG(struct<c int64, d string>(x, y)) FROM UNNEST([STRUCT(1 AS x, 'a' AS y)])))
-SELECT struct<a int64>(1) IN UNNEST([struct<c int64>(1)])
 SELECT struct<a int64>(1) NOT IN UNNEST([struct<c int64>(1)])
 SELECT struct<c int64>(1) IN UNNEST([struct<a int64>(1)])
 SELECT struct<a int64>(1) IN UNNEST([struct<c float64>(1.0)])

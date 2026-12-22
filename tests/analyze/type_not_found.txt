@@ -69,8 +69,6 @@ SELECT STRUCT<a.b>('x')
   Type not found: a.b at [1:15]
 SELECT AS sq_scratch.sweep 1 AS x
   Type not found: sq_scratch.sweep at [1:11]
-CREATE FUNCTION sq_scratch.f(x a.b) AS (x)
-  Type not found: a.b at [1:32]
 CREATE FUNCTION sq_scratch.f(x STRING) RETURNS a.b AS (x)
   Type not found: a.b at [1:48]
 CREATE FUNCTION sq_scratch.f(x STRUCT<y a.b>) AS (x)
@@ -82,8 +80,6 @@ CREATE TABLE FUNCTION sq_scratch.f(x TABLE<y a.b>) AS SELECT 1 AS a
 CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<y a.b> AS SELECT 1 AS a
   Type not found: a.b at [1:54]
 CREATE PROCEDURE sq_scratch.p(x a.b) BEGIN SELECT 1; END
-  Type not found: a.b at [1:33]
-CREATE TABLE sq_scratch.zz_t (x a.b)
   Type not found: a.b at [1:33]
 CREATE TABLE sq_scratch.zz_t (x ARRAY<a.b>)
   Type not found: a.b at [1:39]

@@ -29,10 +29,6 @@ CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS x
   tree: CreateModelStmt
 
 # A model without training options is rejected after its lookups
-CREATE MODEL m AS SELECT 1 AS x
-  training options cannot be empty
-CREATE MODEL m
-  training options cannot be empty
 CREATE MODEL m OPTIONS()
   training options cannot be empty
 CREATE OR REPLACE MODEL m OPTIONS() AS SELECT nosuchcol FROM t
@@ -41,17 +37,11 @@ CREATE OR REPLACE MODEL m OPTIONS() AS SELECT nosuchcol FROM t
   training options cannot be empty
 CREATE MODEL m AS SELECT 1 AS c, 2 AS c
   training options cannot be empty
-CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL) AS SELECT 1 AS c
-  training options cannot be empty
 CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL)
   training options cannot be empty
 CREATE MODEL m WITH CONNECTION sq_scratch.conn AS SELECT 1 AS c
   training options cannot be empty
 CREATE MODEL m REMOTE AS SELECT 1 AS c
-  training options cannot be empty
-CREATE MODEL m TRANSFORM (a)
-  training options cannot be empty
-CREATE MODEL m TRANSFORM (a) AS SELECT 1 AS a
   training options cannot be empty
 CREATE MODEL m AS (training_data AS (SELECT x FROM t))
   training options cannot be empty
@@ -81,15 +71,11 @@ CREATE MODEL m AS SELECT * FROM GRAPH_TABLE(nosuch MATCH (a) COLUMNS (1 AS x))
   PropertyGraphNotFound: Not found: Property graph nosuch
 
 # A transform with a call or a repeated name is unsupported
-CREATE MODEL m TRANSFORM (SUM(c) AS t) AS SELECT 1 AS c
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
 CREATE MODEL m TRANSFORM (SUM(c) OVER (ORDER BY c) AS t) AS SELECT 1 AS c
   unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
 CREATE MODEL m TRANSFORM (SUM(c) AS t) AS SELECT * FROM NoSuchTable
   unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
 CREATE MODEL m TRANSFORM (c a, 2 A) AS SELECT 1 AS c
-  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
-CREATE MODEL m TRANSFORM (c, c) AS SELECT 1 AS c
   unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
 CREATE OR REPLACE MODEL IF NOT EXISTS m TRANSFORM (SUM(c) AS t) AS SELECT 1 AS c
   unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)

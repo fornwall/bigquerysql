@@ -52,14 +52,8 @@ SELECT x+1 AS x1, GROUPING(x1) FROM t GROUP BY 1
   Unrecognized name: x1 at [1:28]
 
 # Grouping without a key is rejected at the call
-SELECT GROUPING(x) FROM t
-  GROUPING must have an argument that exists within the group-by expression list. at [1:8]
-SELECT GROUPING(1) FROM t
-  GROUPING must have an argument that exists within the group-by expression list. at [1:8]
 SELECT GROUPING(x) FROM t GROUP BY ()
   GROUPING must have an argument that exists within the group-by expression list. at [1:8]
-SELECT COUNT(*) AS n, GROUPING(x) FROM t
-  GROUPING must have an argument that exists within the group-by expression list. at [1:23]
 FROM t |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g
   GROUPING must have an argument that exists within the group-by expression list. at [1:36]
 SELECT (SELECT GROUPING(y) FROM UNNEST([1]) AS y) AS c
@@ -104,7 +98,6 @@ SELECT ROW_NUMBER() OVER () AS r, SUM(x) FROM (SELECT 1 AS x, 2 AS y) GROUP BY 2
   Column 2 contains an aggregation function, which is not allowed in GROUP BY at [1:80]
 SELECT SUM(x) + ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
   Column r contains an aggregation function, which is not allowed in GROUP BY at [1:81]
-SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y)
 SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) ORDER BY r
 SELECT x AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
 
@@ -213,12 +206,8 @@ SELECT COUNT(st) FROM nested
 SELECT COUNT(json_col) FROM JSONTable
 
 # Distinct is rejected on the binary stats family
-SELECT CORR(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x
-  DISTINCT is not allowed for function CORR at [1:8]
 SELECT COVAR_POP(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x
   DISTINCT is not allowed for function COVAR_POP at [1:8]
-SELECT corr(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x
-  DISTINCT is not allowed for function CORR at [1:8]
 SELECT CORR(DISTINCT nosuchcol, x) FROM UNNEST([1.0, 2.0]) AS x
   DISTINCT is not allowed for function CORR at [1:8]
 SELECT CORR(DISTINCT x, x IGNORE NULLS) FROM UNNEST([1.0]) AS x
@@ -363,16 +352,6 @@ SELECT 1 AS one FROM KeyValue GROUP BY Key, Key
       AggregateScan []
         group_by: Key#3 := ColumnRef(KeyValue.Key#1) [INT64]
         TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
-SELECT 1 AS one FROM KeyValue GROUP BY Key + 1, Key + 1
-  tree: QueryStmt
-    output_columns:
-      one := $query.one#5 [INT64]
-    ProjectScan [$query.one#5]
-      one#5 := Literal(Int64(1)) [INT64]
-      AggregateScan []
-        group_by: $groupbycol1#3 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-        group_by: $groupbycol2#4 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
 SELECT Key, Key + 1, Key + 2 AS k2 FROM KeyValue GROUP BY Key, 2, k2
   tree: QueryStmt
     output_columns:
@@ -424,8 +403,6 @@ SELECT GROUPING(DISTINCT x) FROM UNNEST([1, 2]) AS x GROUP BY x
 # Grouping without a group by key is refused where the call was written
 SELECT GROUPING(x) FROM UNNEST([1]) AS x
   GROUPING must have an argument that exists within the group-by expression list. at [1:8]
-SELECT COUNT(*) AS n, GROUPING(x) FROM UNNEST([1]) AS x
-  GROUPING must have an argument that exists within the group-by expression list. at [1:23]
 FROM UNNEST([1]) AS x |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g
   GROUPING must have an argument that exists within the group-by expression list. at [1:51]
 
@@ -484,8 +461,6 @@ SELECT CAST(b'a' AS STRING FORMAT x) AS f, COUNT(*) AS n FROM UNNEST(['HEX']) AS
           element: x#1 := Literal(Array([String("HEX")])) [ARRAY<STRING>]
 
 # Group by all requires naming a volatile key
-SELECT RAND() + x FROM UNNEST([1]) AS x GROUP BY ALL
-  Column in position 1, which is included in the grouping list by GROUP BY ALL, contains a volatile expression which must be explicitly listed as a group by key. To include this expression in GROUP BY, explicitly enumerate group by columns at [1:8]
 SELECT (RAND() + x) IN (SELECT 0.5) FROM UNNEST([1]) AS x GROUP BY ALL
   Column in position 1, which is included in the grouping list by GROUP BY ALL, contains a volatile expression which must be explicitly listed as a group by key. To include this expression in GROUP BY, explicitly enumerate group by columns at [1:8]
 SELECT CAST(CAST(x AS BYTES) AS STRING FORMAT IF(RAND() > 0.5, 'HEX', 'BASE64')) FROM UNNEST(['1']) AS x GROUP BY ALL

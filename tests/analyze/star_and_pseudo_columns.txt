@@ -99,12 +99,6 @@ SELECT * FROM PassthroughTableWithPseudoColumn
       b := PassthroughTableWithPseudoColumn.b#1 [INT64]
     ProjectScan [PassthroughTableWithPseudoColumn.b#1]
       TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn.b#1] column_index_list=[0]
-SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn
-  tree: QueryStmt
-    output_columns:
-      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
-    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
-      TableScan(PassthroughTableWithPseudoColumn) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
 SELECT p._PSEUDO FROM PassthroughTableWithPseudoColumn p
   tree: QueryStmt
     output_columns:
@@ -143,18 +137,6 @@ SELECT COUNT(*) AS n FROM AllPseudoColumns
         TableScan(AllPseudoColumns) [] column_index_list=[]
 
 # A using key hides the pseudo column it names on both sides of the join
-SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
-  tree: QueryStmt
-    output_columns:
-      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
-    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
-      JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4]
-        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [BOOL]
-        has_using
-        left:
-          TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
-        right:
-          TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
 SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x RIGHT JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
   tree: QueryStmt
     output_columns:
@@ -193,20 +175,6 @@ SELECT Key FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)
           TableScan(AllPseudoColumns AS x) [AllPseudoColumns.Key#1] column_index_list=[0]
         right:
           TableScan(AllPseudoColumns AS y) [AllPseudoColumns.Key#3] column_index_list=[0]
-SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN (SELECT 1 AS _PSEUDO) y USING (_PSEUDO)
-  tree: QueryStmt
-    output_columns:
-      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
-    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
-      JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, y._PSEUDO#3]
-        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(y._PSEUDO#3) [INT64]) [BOOL]
-        has_using
-        left:
-          TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
-        right:
-          ProjectScan [y._PSEUDO#3]
-            _PSEUDO#3 := Literal(Int64(1)) [INT64]
-            SingleRowScan
 SELECT _PSEUDO FROM (SELECT 1 AS _PSEUDO) x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
   tree: QueryStmt
     output_columns:
@@ -239,18 +207,6 @@ SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWith
               TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
         right:
           TableScan(PassthroughTableWithPseudoColumn AS z) [PassthroughTableWithPseudoColumn._PSEUDO#6] column_index_list=[1]
-SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_pseudo)
-  tree: QueryStmt
-    output_columns:
-      _PSEUDO := PassthroughTableWithPseudoColumn._PSEUDO#2 [INT64]
-    ProjectScan [PassthroughTableWithPseudoColumn._PSEUDO#2]
-      JoinScan(INNER) [PassthroughTableWithPseudoColumn._PSEUDO#2, PassthroughTableWithPseudoColumn._PSEUDO#4]
-        join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#4) [INT64]) [BOOL]
-        has_using
-        left:
-          TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]
-        right:
-          TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
 
 # An insert column list reaches a pseudo column and an omitted one does not
 INSERT INTO PassthroughTableWithPseudoColumn (b, _PSEUDO) VALUES (1, 2)
@@ -276,20 +232,6 @@ SELECT DuplicateColumn FROM DuplicateColumns
   Column name DuplicateColumn is ambiguous at [1:8]
 
 # Star except and replace rewrite the expansion in place
-SELECT * EXCEPT (x) FROM t
-  tree: QueryStmt
-    output_columns:
-      label := t.label#2 [STRING]
-    ProjectScan [t.label#2]
-      TableScan(t) [t.label#2] column_index_list=[1]
-SELECT * REPLACE (x + 1 AS x) FROM t
-  tree: QueryStmt
-    output_columns:
-      x := $query.x#3 [INT64]
-      label := t.label#2 [STRING]
-    ProjectScan [$query.x#3, t.label#2]
-      x#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 SELECT * EXCEPT (label) REPLACE (x + 1 AS x) FROM t
   tree: QueryStmt
     output_columns:

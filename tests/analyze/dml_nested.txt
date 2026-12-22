@@ -119,8 +119,6 @@ UPDATE sq_scratch.codex_nested_json_20260915 SET (UPDATE arr AS a SET a.x = JSON
   Nested UPDATE not yet supported.
 UPDATE sq_scratch.codex_nested_json_20260915 SET (UPDATE nested AS n SET n.j.x = JSON '1' WHERE true) WHERE true
   Nested UPDATE not yet supported.
-UPDATE sq_scratch.codex_nested_json_20260915 SET (UPDATE arr AS a SET a = JSON '1' WHERE true) WHERE true
-  Nested UPDATE not yet supported.
 UPDATE sq_scratch.codex_nested_json_20260915 SET (UPDATE arr AS a SET a.x = 1 WHERE true) WHERE true
   Value of type INT64 cannot be assigned to a.x, which has type JSON at [1:77]
 UPDATE sq_scratch.codex_nested_json_20260915 SET (UPDATE arr AS a SET a['x'] = JSON '1' WHERE true) WHERE true

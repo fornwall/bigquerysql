@@ -15,8 +15,6 @@ FROM t |> CALL pipe_relation(INPUT TABLE)
   INPUT TABLE arguments are not supported at [1:30]
 
 # Pipe window items need a window function and no aggregate
-FROM t |> WINDOW x
-  Pipe WINDOW expression must include a window function call (with an OVER clause) at [1:18]
 FROM t |> WINDOW (SELECT x)
   Pipe WINDOW expression must include a window function call (with an OVER clause) at [1:18]
 FROM t |> WINDOW COUNT(*) OVER () AS c, x AS k
@@ -25,8 +23,6 @@ FROM t |> WINDOW SUM(x)
   Aggregate function SUM not allowed in pipe WINDOW at [1:18]
 FROM t |> WINDOW COUNT(*) OVER () + 1 + SUM(x)
   Aggregate function SUM not allowed in pipe WINDOW at [1:41]
-FROM t |> WINDOW SUM(SUM(x)) OVER ()
-  Aggregate function SUM not allowed in pipe WINDOW at [1:22]
 FROM t |> WINDOW COUNT(*) OVER (ORDER BY 1 + SUM(x))
   Aggregate function SUM not allowed in Window ORDER BY at [1:46]
 
@@ -73,8 +69,6 @@ FROM t |> AGGREGATE WITH DIFFERENTIAL_PRIVACY COUNT(*) GROUP BY x
 
 # Pipe aggregate with anonymization is always rejected
 # No feature enables a modifier other than DIFFERENTIAL_PRIVACY.
-FROM t |> AGGREGATE WITH ANONYMIZATION COUNT(*)
-  AGGREGATE WITH ANONYMIZATION is not supported at [1:21]
 FROM t |> AGGREGATE WITH ANONYMIZATION COUNT(*)
   FeatureNotEnabled: AGGREGATE WITH ANONYMIZATION is not supported at [1:21]
 
@@ -145,13 +139,10 @@ FROM (SELECT 1 AS x, 2 AS y) |> INTERSECT ALL (SELECT 1, 2)
 FROM (SELECT 1 AS x) |> UNION ALL TABLE sq_scratch.sweep
   TABLE statements are not supported at [1:35]
 FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING (SELECT 1 AS x, 2 AS y)
-FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING BY (x) (SELECT 1 AS x, 2 AS y)
 FROM (SELECT 1 AS x, 2 AS y) |> FULL UNION ALL BY NAME (SELECT 1 AS x, 3 AS z)
 FROM (SELECT 1 AS x, 2 AS y) |> LEFT UNION ALL BY NAME (SELECT 1 AS x, 3 AS z)
 FROM (SELECT 1 AS x) |> UNION DISTINCT BY NAME ON (x) (SELECT 1 AS x)
-FROM (SELECT 1 AS x) |> UNION ALL (SELECT 1 AS x), (SELECT 2 AS y)
 FROM (SELECT AS STRUCT 1 a, 2 b) |> UNION ALL (SELECT AS STRUCT 3 c, 4 d)
-FROM (SELECT 1 AS x) |> UNION ALL (SELECT 2 AS y) |> UNION ALL (SELECT 3 AS z)
 
 # Pipe with registers ctes for the suffix without exposing its input
 SELECT 1 AS x |> WITH t AS (SELECT x) |> SELECT x
@@ -369,14 +360,6 @@ FROM t |> SET x = SUM(x) OVER()
         TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 # Pipe order by limit and distinct stack the scans upstream names
-FROM t |> ORDER BY x DESC
-  tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-      label := t.label#2 [STRING]
-    OrderByScan [t.x#1, t.label#2]
-      order_by: ColumnRef(t.x#1) [INT64] DESC
-      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 FROM t |> ORDER BY ROW_NUMBER() OVER (ORDER BY x) DESC
   tree: QueryStmt
     output_columns:

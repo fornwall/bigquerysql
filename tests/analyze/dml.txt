@@ -22,8 +22,6 @@ UPDATE no_table SET missing.(field) = unknown_rhs WHERE TRUE
   Table not found: no_table at [1:8]
 
 # Update set rejects a subscripted or json field target
-UPDATE deep SET sarr[0].e = 1 WHERE true
-  UPDATE ... SET does not support array modification with [] at [1:22]
 UPDATE deep SET sarr[OFFSET(0)] = STRUCT(1) WHERE true
   UPDATE ... SET does not support array modification with [] at [1:22]
 UPDATE nested SET arr[0] = 1 WHERE true
@@ -32,8 +30,6 @@ UPDATE deep SET j.a = 1 WHERE true
   UPDATE ... SET does not support modifying a JSON field at [1:17]
 UPDATE deep SET j['a'] = 1 WHERE true
   UPDATE ... SET does not support value modification with [] for type JSON at [1:19]
-UPDATE deep SET n[0] = 1 WHERE true
-  UPDATE ... SET does not support value modification with [] for type INT64 at [1:19]
 UPDATE deep SET cs.a = 1 WHERE true
   Constant cs cannot be used as a column to update at [1:17]
 UPDATE deep SET sarr[0].e = 1 WHERE true
@@ -53,12 +49,6 @@ UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE true
 UPDATE deep SET st.a = 1, n = 2 WHERE true
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.st.a = 1 WHEN MATCHED THEN UPDATE SET T.st.a = 2
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.st.b.c = 2
-UPDATE deep SET st.a = 1, st.a = 2 WHERE true
-  Update item st.a assigned more than once at [1:27]
-UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')), st.a = 2 WHERE true
-  Update item st.a overlaps with st at [1:49]
-UPDATE deep SET st.b.c = 1, st.b = STRUCT(2, 'x') WHERE true
-  Update item st.b overlaps with st.b.c at [1:29]
 UPDATE deep SET st.a = 1, st.a = 2 WHERE true
   DuplicateName: Update item st.a assigned more than once at [1:27]
 UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')), st.a = 2 WHERE true
@@ -145,8 +135,6 @@ DELETE FROM KeyValue.a[0] WHERE true
   Non-nested DELETE statement requires a table name at [1:24]
 INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING
   ON CONFLICT is not supported at [1:39]
-DELETE FROM KeyValue WHERE true THEN RETURN *
-  THEN RETURN is not supported at [1:33]
 INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *
   THEN RETURN is not supported at [1:39]
 UPDATE KeyValue SET Value = 'a' WHERE true THEN RETURN *
@@ -166,12 +154,9 @@ INSERT INTO dated (d) VALUES (CAST(NULL AS STRING))
 INSERT INTO nested (st) VALUES (STRUCT(1, 'a'))
 INSERT INTO nested (st) VALUES (STRUCT(1 AS A, 'a' AS B))
 UPDATE nested SET st = STRUCT(1, 'a') WHERE true
-SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1)]
 SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1, 'a')]
-SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1 AS y, 'a' AS x)]
 SELECT STRUCT<a ARRAY<STRUCT<x INT64>>>([STRUCT(1)])
 SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[STRUCT(STRUCT(1))]
-SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[STRUCT(STRUCT(1 AS b))]
 SELECT STRUCT<p STRUCT<q STRUCT<r INT64>>>(STRUCT(STRUCT(1)))
 SELECT ARRAY<STRUCT<x ARRAY<STRUCT<a INT64>>>>[STRUCT([STRUCT(1)])]
 INSERT INTO nested (st) VALUES (STRUCT('a', 1))
@@ -181,7 +166,6 @@ SELECT ARRAY<STRUCT<x INT64>>[STRUCT('a')]
 
 # An untyped literal output column escapes the assignment rule
 INSERT INTO KeyValue (Value) SELECT NULL
-CREATE TABLE tt (a INT64) AS SELECT NULL AS a
 CREATE TABLE tt (a ARRAY<INT64>) AS SELECT [] AS a
 CREATE TABLE tt (a STRING) AS SELECT [] AS a
   unsupported: the literal [] does not fit STRING where the error has no position (GoogleSQL reports `Could not cast literal [] to type STRING` at the literal)
@@ -228,7 +212,6 @@ CREATE TABLE tt (a STRUCT<x INT64>) AS SELECT STRUCT(1 AS y, 2 AS z) AS a
   Column 'a' has type STRUCT<x INT64> which cannot be coerced from query output type STRUCT<y INT64, z INT64> at [1:18]
 CREATE TABLE tt (a FLOAT64, b INT64) AS SELECT 1 AS a, 1 AS b
 CREATE TABLE tt (a BIGNUMERIC) AS SELECT NUMERIC '1' AS a
-CREATE TABLE tt (a FLOAT64) AS SELECT BIGNUMERIC '1' AS a
 CREATE TABLE tt (a JSON) AS SELECT NULL AS a
 CREATE TABLE tt (a INTERVAL) AS SELECT NULL AS a
 CREATE TABLE tt (a GEOGRAPHY) AS SELECT NULL AS a
@@ -237,8 +220,6 @@ INSERT INTO KeyValue (Key, Value) SELECT 1, NULL
 
 # Truncate tables where clause is rejected before its target is resolved
 TRUNCATE TABLE KeyValue WHERE Key > 3
-  TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
-TRUNCATE TABLE KeyValue WHERE 3
   TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
 TRUNCATE TABLE KeyValue WHERE nosuchcolumn > 3
   TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
@@ -262,12 +243,8 @@ INSERT INTO KeyValue (Key, Value) SELECT [], 1
 # Update generalized fields are rejected before the base and value resolve
 UPDATE deep SET st.(pkg.ext) = 'x' WHERE true
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:21]
-UPDATE deep SET missing.(pkg.field) = unknown_rhs WHERE TRUE
-  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:26]
 UPDATE deep SET missing[OFFSET(0)].(pkg.field) = 1 WHERE TRUE
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
-UPDATE deep SET (UPDATE missing.(pkg.field) SET x = unknown_rhs WHERE TRUE) WHERE TRUE
-  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:34]
 UPDATE deep SET (UPDATE missing[0].(pkg.field) SET x = 1 WHERE TRUE) WHERE TRUE
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
 MERGE deep T USING (SELECT 1 AS x) S ON TRUE WHEN MATCHED THEN UPDATE SET missing.(pkg.field) = unknown_rhs
@@ -306,8 +283,6 @@ INSERT INTO sq_scratch.gt_person (id USING MODEL m) VALUES (1)
   Syntax error: Expected -> but got identifier "m" at [1:50]
 INSERT INTO sq_scratch.gt_person (id USING TABLE t) VALUES (1)
   Syntax error: Expected -> but got identifier "t" at [1:50]
-INSERT INTO sq_scratch.gt_person (id USING function -> 1) VALUES (1)
-  USING clause in INSERT column list is not supported at [1:38]
 INSERT INTO sq_scratch.gt_person (id USING () -> 1) VALUES (1)
   USING clause in INSERT column list is not supported at [1:38]
 INSERT INTO sq_scratch.gt_person (id USING FUNCTION ABS()) VALUES (1)

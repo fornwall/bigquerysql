@@ -48,12 +48,6 @@ CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key IN (1, 
 
 # Alter row access policy is rejected at the statement
 ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
-  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
-ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
-  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
-ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2
-  BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
-ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
   BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
   BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]

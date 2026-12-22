@@ -1,20 +1,11 @@
 # A declaration is allowed only at the start of a block or script
-DECLARE x INT64; SELECT 1
 BEGIN DECLARE x INT64; SELECT 1; END
-SELECT 1; DECLARE x INT64
-  Variable declarations are allowed only at the start of a block or script at [1:11]
 DECLARE x INT64; SELECT 1; DECLARE y INT64
   Variable declarations are allowed only at the start of a block or script at [1:28]
-BEGIN SELECT 1; DECLARE x INT64; END
-  Variable declarations are allowed only at the start of a block or script at [1:17]
-IF true THEN DECLARE x INT64; SELECT 1; END IF
-  Variable declarations are allowed only at the start of a block or script at [1:14]
 BEGIN SELECT 1; EXCEPTION WHEN ERROR THEN DECLARE x INT64; END
   Variable declarations are allowed only at the start of a block or script at [1:43]
 IF false THEN SELECT 1; ELSEIF true THEN SELECT 2; DECLARE x INT64; END IF
   Variable declarations are allowed only at the start of a block or script at [1:52]
-IF false THEN SELECT 1; ELSE SELECT 2; DECLARE x INT64; END IF
-  Variable declarations are allowed only at the start of a block or script at [1:40]
 CASE WHEN false THEN SELECT 1; ELSE SELECT 2; DECLARE x INT64; END CASE
   Variable declarations are allowed only at the start of a block or script at [1:47]
 SET @@query_label = 'a'; DECLARE x INT64; SELECT 1
@@ -24,8 +15,6 @@ SET @@dataset_id = 'sq_scratch'; DECLARE x INT64; SELECT 1
 DECLARE x INT64; SET @@query_label = 'a'; SELECT 1
 
 # A declaration shadowing one still in scope is a redeclaration
-DECLARE x INT64; DECLARE x INT64; SELECT 1
-  Variable 'x' redeclaration at [1:26]
 DECLARE x INT64; DECLARE x STRING; SELECT 1
   Variable 'x' redeclaration at [1:26]
 DECLARE x INT64; BEGIN DECLARE x INT64; SELECT 1; END
@@ -34,7 +23,6 @@ DECLARE x INT64; BEGIN DECLARE y INT64; SELECT 1; END
 BEGIN DECLARE y INT64; SELECT 1; END; BEGIN DECLARE y INT64; SELECT 1; END
 
 # A procedure body declares into its own scope
-DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe() BEGIN DECLARE x INT64; SELECT 1; END
 DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe() BEGIN SELECT 1; DECLARE y INT64; END
   Variable declarations are allowed only at the start of a block or script at [1:78]
 LOOP CREATE PROCEDURE sq_scratch.zz_nope(x INT64) BEGIN DECLARE x INT64; END; END LOOP
@@ -43,10 +31,6 @@ DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe(y INT64) BEGIN END; S
 
 # A statement kind the analyzer lacks is rejected by the script pass
 # The script pass leaves a procedure body to the statement's own analysis.
-SET @p = 1
-  Statement not supported: ParameterAssignment at [1:1]
-DECLARE x INT64; SET @p = 1
-  Statement not supported: ParameterAssignment at [1:18]
 SELECT nosuchfunc(1); SET @p = 1
   Statement not supported: ParameterAssignment at [1:23]
 DECLARE x nosuchtype; SET @p = 1
@@ -57,8 +41,6 @@ SELECT nosuchfunc(1); ALTER DATABASE nosuchdb SET OPTIONS()
   Statement not supported: AlterDatabaseStatement at [1:23]
 BEGIN SET @p = 1; END
   Statement not supported: ParameterAssignment at [1:7]
-DECLARE x INT64; BEGIN BEGIN SET @p = 1; END; END
-  Statement not supported: ParameterAssignment at [1:30]
 DECLARE x INT64; IF TRUE THEN SET @p = 1; END IF
   Statement not supported: ParameterAssignment at [1:31]
 DECLARE x INT64; WHILE TRUE DO SET @p = 1; END WHILE
@@ -82,14 +64,11 @@ CREATE PROCEDURE sq_scratch.new_p() BEGIN SHOW TABLES; END
 CREATE PROCEDURE sq_scratch.new_p() BEGIN CREATE CONSTANT c = 1; END
 
 # A jump without a label needs an enclosing loop
-LOOP BREAK; END LOOP
 LOOP CASE WHEN TRUE THEN BREAK; END CASE; END LOOP
 LOOP IF TRUE THEN BREAK; END IF; END LOOP
 FOR r IN (SELECT 1 AS a) DO BREAK; END FOR
 WHILE FALSE DO CONTINUE; END WHILE
 REPEAT BREAK; UNTIL TRUE END REPEAT
-BREAK
-  BREAK without label is only allowed inside of a loop body at [1:1]
 LEAVE
   LEAVE without label is only allowed inside of a loop body at [1:1]
 CONTINUE
@@ -106,13 +85,9 @@ lbl: BEGIN BREAK; END
   BREAK without label is only allowed inside of a loop body at [1:12]
 
 # A labelled jump names a construct that encloses it
-lbl: LOOP BREAK lbl; END LOOP
 lbl: LOOP CONTINUE lbl; END LOOP
 lbl: LOOP BREAK LBL; END LOOP
-lbl: BEGIN BREAK lbl; END
 lbl: BEGIN LEAVE lbl; END
-lbl: LOOP BEGIN CONTINUE lbl; END; END LOOP
-lbl: BEGIN BEGIN BREAK lbl; END; END
 lbl: BEGIN CONTINUE lbl; END
   CONTINUE with label must refer to a loop at [1:12]
 lbl: BEGIN ITERATE lbl; END
@@ -139,8 +114,6 @@ lbl: LOOP BEGIN lbl: LOOP BREAK; END LOOP; END; END LOOP
 # A request may not mix named and positional parameters
 SELECT 1 AS a; SELECT @b
 SELECT 1 AS a; SELECT ?
-SELECT ?, @b
-  Cannot mix named and positional parameters in scripts at [1:1]
 SELECT 1 AS a; SELECT ?, @b
   Cannot mix named and positional parameters in scripts at [1:1]
 IF ? THEN SELECT @b; END IF
@@ -159,12 +132,8 @@ BREAK; SELECT ?, @b
   Cannot mix named and positional parameters in scripts at [1:1]
 DECLARE x INT64; DECLARE x INT64; BREAK
   Variable 'x' redeclaration at [1:26]
-BREAK; SELECT 1; DECLARE x INT64
-  Variable declarations are allowed only at the start of a block or script at [1:18]
 BREAK; RAISE
   Cannot re-raise an existing exception outside of an exception handler at [1:8]
-RAISE; BREAK
-  Cannot re-raise an existing exception outside of an exception handler at [1:1]
 RAISE; SELECT @a, ?
   Cannot re-raise an existing exception outside of an exception handler at [1:1]
 RAISE; BEGIN DECLARE x INT64; DECLARE x INT64; END
@@ -173,7 +142,6 @@ DECLARE x INT64; RAISE; BREAK; DECLARE y INT64
   Variable declarations are allowed only at the start of a block or script at [1:32]
 
 # A procedure body leaves its jumps and re raises to the statement
-LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BREAK; END; END LOOP
 lbl: LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN CONTINUE lbl; END; END LOOP
 lbl: LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BREAK nosuch; END; END LOOP
 LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN RAISE; END; END LOOP

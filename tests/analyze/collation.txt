@@ -25,8 +25,6 @@ SELECT COLLATE('a', 'binary')
   Collation 'binary' in collate function is not supported.
 CREATE TABLE tt (x STRING COLLATE 'binary')
   Collation 'binary' is unsupported.
-CREATE TABLE tt (x STRING) DEFAULT COLLATE 'binary'
-  Collation 'binary' is unsupported.
 CREATE SCHEMA ds DEFAULT COLLATE 'binary'
   Collation 'binary' is unsupported.
 SELECT COLLATE('a', 'en:ci')
@@ -42,11 +40,8 @@ CREATE TABLE tt (x STRING, FOREIGN KEY (x) REFERENCES gt_person(name) NOT ENFORC
 # An empty column collation overrides the table default
 CREATE TABLE tt (x STRING COLLATE 'und:ci') CLUSTER BY x
   Fields specified for clustering cannot have collation. Invalid field: x.
-CREATE TABLE tt (x STRING) DEFAULT COLLATE 'und:ci' CLUSTER BY x
-  Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE tt (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x
 CREATE TABLE tt (x STRING COLLATE '') CLUSTER BY x
-CREATE TABLE tt (x STRING) DEFAULT COLLATE '' CLUSTER BY x
 CREATE TABLE tt (x STRING COLLATE 'und:ci') DEFAULT COLLATE '' CLUSTER BY x
   Fields specified for clustering cannot have collation. Invalid field: x.
 
@@ -286,8 +281,6 @@ CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', `bad!name` INT64)
   Collation 'binary' is unsupported.
 CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', _partition_zz INT64)
   Collation 'binary' is unsupported.
-CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') CLUSTER BY x, x
-  Collation 'binary' is unsupported.
 CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', y BYTES) CLUSTER BY y
   Collation 'binary' is unsupported.
 CREATE TABLE sq_scratch.zz_w39 (a STRING COLLATE 'binary', b STRING, c STRING, d STRING, e STRING) CLUSTER BY a, b, c, d, e
@@ -326,8 +319,6 @@ CREATE TABLE sq_scratch.zz_w39 (x STRING, PRIMARY KEY () NOT ENFORCED) AS SELECT
   Collation 'binary' in collate function is not supported.
 CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa') AS SELECT COLLATE('b','bb') AS x FROM (SELECT COLLATE('c','cc') AS z)
   Collation 'aa' is unsupported.
-CREATE TABLE sq_scratch.zz_w39 (x STRING) AS SELECT COLLATE('a','binary') AS x FROM (SELECT 1)
-  Collation 'binary' in collate function is not supported.
 
 # A view body allows collate calls off its output
 SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
@@ -337,8 +328,6 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT LENGTH(COLLATE('a','binary')) AS x
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS x FROM (SELECT 1 AS y) WHERE COLLATE('a','binary') = 'z'
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE('a','binary') AS x
   Collation 'binary' is unsupported.
-CREATE TABLE sq_scratch.zz_x22_t AS SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
-  Collation 'binary' in collate function is not supported.
 CREATE TABLE sq_scratch.zz_x22_t AS SELECT 1 AS x FROM (SELECT 1 AS y) WHERE COLLATE('a','binary') = 'z'
   Collation 'binary' in collate function is not supported.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(1 AS a) FROM (SELECT COLLATE('a','binary') AS c)

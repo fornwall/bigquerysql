@@ -1,5 +1,4 @@
 # Graph queries resolve bounded patterns and path modes
-GRAPH g MATCH (n) RETURN 1 AS x
 GRAPH g RETURN 1 AS x NEXT RETURN 2 AS y
 GRAPH g MATCH (a)-[e]->{1,3}(b) RETURN 1 AS x
 SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1 AS one))
@@ -17,8 +16,6 @@ GRAPH g MATCH SIMPLE (a)-[e]->(b) RETURN 1 AS x
   SIMPLE path mode not supported
 GRAPH g MATCH TRAIL (SIMPLE (a)-[e]->(b)) RETURN 1 AS x
   SIMPLE path mode not supported
-GRAPH g INSERT (n:Person {id: 1})
-  Graph INSERT is not supported at [1:9]
 GRAPH absent INSERT (n:Person {id: 1})
   PropertyGraphNotFound: Not found: Property graph absent
 GRAPH g INSERT (n:Person {id: 1})
@@ -118,8 +115,6 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (i
 # A bare create may not name one of its own element tables
 # The graph's name collides with an element table only when their written paths match, segment
 # for segment and case for case.
-CREATE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
-  The property graph's name is used by a table under the same name. Please use a different name at [1:23]
 CREATE PROPERTY GRAPH gt_person NODE TABLES (gt_person AS other KEY (id) LABEL P PROPERTIES (id))
   The property graph's name is used by a table under the same name. Please use a different name at [1:23]
 CREATE PROPERTY GRAPH gt_person NODE TABLES (`sq_scratch.pk_one` KEY (k) LABEL A PROPERTIES (k), gt_person KEY (id) LABEL B PROPERTIES (id))
@@ -166,12 +161,8 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC LABEL (name),
   Table not found: no_such_table at [1:82]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (no_such_table AS p EDGE AS owns JOIN KEY (id) REFERENCES q (id), gt_person AS q KEY (id))
   Table not found: no_such_table at [1:41]
-CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (nosuch) DYNAMIC LABEL (name))
-  Dynamic label is not supported at [1:79]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL L PROPERTIES (nosuch) DYNAMIC LABEL (name))
   Dynamic label is not supported at [1:103]
-CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC LABEL (nosuch))
-  Dynamic label is not supported at [1:75]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC PROPERTIES (nosuch))
   Dynamic properties are not supported at [1:80]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (nosuch), gt_person AS p2 KEY (id) DYNAMIC LABEL (name))

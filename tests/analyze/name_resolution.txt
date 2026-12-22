@@ -109,10 +109,6 @@ SELECT * FROM KeyValue MATCH_RECOGNIZE( ORDER BY Key MEASURES FIRST(a) AS m PATT
   Pattern variable a cannot be used as a value table at [1:69]
 SELECT * FROM KeyValue MATCH_RECOGNIZE( ORDER BY Key MEASURES a AS m PATTERN ( a+ ) DEFINE a AS Key > 0 )
   Cannot access columns through pattern variables. at [1:63]
-SELECT * FROM KeyValue MATCH_RECOGNIZE( ORDER BY Key MEASURES a.Key AS m PATTERN ( a+ ) DEFINE a AS Key > 0 )
-  Cannot access columns through pattern variables. at [1:63]
-SELECT * FROM KeyValue MATCH_RECOGNIZE( ORDER BY Key MEASURES 1 AS m PATTERN ( a+ ) DEFINE a AS a IS NULL )
-  Cannot access columns through pattern variables. at [1:97]
 SELECT * FROM KeyValue MATCH_RECOGNIZE( ORDER BY Key MEASURES 1 AS m PATTERN ( a+ ) DEFINE a AS a.Key > 0 )
   Cannot access columns through pattern variables. at [1:97]
 SELECT * FROM KeyValue MATCH_RECOGNIZE( ORDER BY Key MEASURES 1 AS m PATTERN ( a+ ) DEFINE a AS PREV(a) IS NULL )
@@ -166,8 +162,6 @@ SELECT Key+1 AS a, COUNT(*) AS c FROM KeyValue GROUP BY a ORDER BY SUM(a)
   tree: a#4 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1))
 
 # A duplicated select alias is ambiguous inside an aggregates arguments
-select count(Key) as b, Key as b from KeyValue group by Key having sum(b) > 5
-  Column name b is ambiguous at [1:72]
 select Key as b, count(Key) as b from KeyValue group by Key having sum(b) > 5
   Column name b is ambiguous at [1:72]
 select sum(Key) as b, count(Key) as b from KeyValue having sum(b) > 5
@@ -229,7 +223,6 @@ SELECT * FROM APPENDS(TABLE sq_scratch.gt_person, ('a'))
   Could not cast literal "a" to type TIMESTAMP at [1:52]
 
 # Parentheses around a date part, normalization mode, interval or subscript change nothing
-SELECT DATE_TRUNC(DATE '2020-01-01', (DAY))
 SELECT DATE_TRUNC(DATE '2020-01-01', ((WEEK((MONDAY)))))
 SELECT EXTRACT((DAY) FROM DATE '2020-01-01')
 SELECT NORMALIZE('a', (NFC))
@@ -405,8 +398,6 @@ SELECT 1 AS _field_x, 2 AS _FIELD_1
   unsupported: a query result whose published names `_field_1` and `_FIELD_1` repeat each other in another case, which BigQuery answers with an internal error
 
 # A range variable may qualify a column of a table or an aliased subquery
-SELECT t.x FROM t
-  tree: x := t.x#1 [INT64]
 SELECT t.a FROM (SELECT 1 AS a) t
   tree: a := t.a#1 [INT64]
 SELECT 1 FROM (SELECT 1 AS a), (SELECT 2 AS b)

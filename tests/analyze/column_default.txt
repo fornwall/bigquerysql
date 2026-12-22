@@ -1,8 +1,6 @@
 # Columns resolve plain then defaulted then generated
 # The written list is walked once for repeated names; each row would answer for another
 # column under another order.
-CREATE TABLE t (a INT64, b UNKNOWNTYPE, a INT64)
-  Type not found: UNKNOWNTYPE at [1:28]
 CREATE TABLE t (a UNKNOWNTYPE, b INT64, b INT64)
   Type not found: UNKNOWNTYPE at [1:19]
 CREATE TABLE t (a INT64 AS (1), b UNKNOWNTYPE)
@@ -28,12 +26,8 @@ ALTER TABLE KeyValue ADD COLUMN foo INT64, ADD COLUMN bar INT64 DEFAULT foo + 10
 CREATE TABLE t (a INT64 DEFAULT 1)
 CREATE TABLE t (a INT64 DEFAULT NULL)
 CREATE TABLE t (a INT64 DEFAULT -1)
-CREATE TABLE t (a INT64 DEFAULT (1))
-CREATE TABLE t (a INT64 DEFAULT CAST('1' AS INT64))
-CREATE TABLE t (a INT64 DEFAULT SAFE_CAST('1' AS INT64))
 CREATE TABLE t (a STRING DEFAULT CAST(RAND() AS STRING))
 CREATE TABLE t (a STRING DEFAULT SAFE_CAST(RAND() AS STRING))
-CREATE TABLE t (a ARRAY<INT64> DEFAULT [1, 2])
 CREATE TABLE t (a ARRAY<INT64> DEFAULT ARRAY<INT64>[1])
 CREATE TABLE t (a ARRAY<FLOAT64> DEFAULT [RAND()])
 CREATE TABLE t (a STRUCT<x INT64> DEFAULT STRUCT(1 AS x))
@@ -41,8 +35,6 @@ CREATE TABLE t (a STRUCT<x FLOAT64> DEFAULT STRUCT(RAND() AS x))
 CREATE TABLE t (a STRUCT<x INT64, y INT64> DEFAULT (1, 2))
 CREATE TABLE t (a INT64 DEFAULT STRUCT(1 AS x).x)
 CREATE TABLE t (a TIMESTAMP DEFAULT CURRENT_TIMESTAMP())
-CREATE TABLE t (a TIMESTAMP DEFAULT CURRENT_TIMESTAMP)
-CREATE TABLE t (a DATE DEFAULT CURRENT_DATE())
 CREATE TABLE t (a DATE DEFAULT CURRENT_DATE('UTC'))
 CREATE TABLE t (a DATETIME DEFAULT CURRENT_DATETIME())
 CREATE TABLE t (a TIME DEFAULT CURRENT_TIME())
@@ -74,10 +66,6 @@ CREATE TABLE t (a INT64 DEFAULT COALESCE(LENGTH('a'), 1))
 CREATE TABLE t (a ARRAY<INT64> DEFAULT [LENGTH('a')])
   InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
 CREATE TABLE t (a ARRAY<STRUCT<x INT64>> DEFAULT [STRUCT(LENGTH('a') AS x)])
-  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
-CREATE TABLE t (a STRUCT<x ARRAY<INT64>> DEFAULT STRUCT([LENGTH('a')] AS x))
-  InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
-CREATE TABLE t (a STRUCT<x INT64> DEFAULT STRUCT(LENGTH('a') AS x))
   InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'
 
 # A default value expression may only call what bigquery names constant

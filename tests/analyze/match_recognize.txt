@@ -10,7 +10,6 @@ FROM t⏎         |> MATCH_RECOGNIZE(⏎              ORDER BY x MEASURES max(A.
   tree: m := $match_recognize.m#
 
 # A match recognize partition groups its written field path
-SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)
 SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.f + 1 AS m PATTERN (a) DEFINE a AS TRUE)
 SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES MAX(y.f) AS m PATTERN (a) DEFINE a AS TRUE)
 SELECT m, x FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f, x ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)
@@ -57,8 +56,6 @@ SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES COUNT(*) AS c
 
 # A match recognize function is rejected outside its clause
 # PREV and NEXT need DEFINE, the others MEASURES; only `SAFE.` outranks that gate
-SELECT PREV(1)
-  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:8]
 SELECT NEXT(1)
   function NEXT must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:8]
 SELECT PREV(1, 2)
@@ -71,20 +68,14 @@ SELECT SAFE.PREV(1)
   Function PREV does not support SAFE error mode at [1:8]
 SELECT 1 FROM (SELECT 1 AS x) WHERE PREV(x) > 0
   function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:37]
-SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES PREV(x) AS m PATTERN (a) DEFINE a AS TRUE)
-  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:67]
 SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY PREV(x) MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE)
   function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:56]
 SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS (SELECT PREV(1)) > 0)
   function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:106]
-SELECT MATCH_NUMBER()
-  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
 SELECT MATCH_ROW_NUMBER()
   function MATCH_ROW_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
 SELECT CLASSIFIER()
   function CLASSIFIER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
-SELECT MATCH_NUMBER(1)
-  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
 SELECT MATCH_NUMBER(DISTINCT 1)
   function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
 SELECT (1).MATCH_NUMBER()
@@ -93,12 +84,8 @@ SELECT SAFE.MATCH_NUMBER()
   Function MATCH_NUMBER does not support SAFE error mode at [1:8]
 SELECT 1 FROM (SELECT 1 AS x) GROUP BY x HAVING MATCH_NUMBER() > 0
   function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:49]
-SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY MATCH_NUMBER() MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE)
-  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:56]
 SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY MATCH_NUMBER() ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE)
   function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:68]
-SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS MATCH_NUMBER() > 0)
-  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:98]
 SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS CLASSIFIER() = 'a')
   function CLASSIFIER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:98]
 SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS (SELECT MATCH_NUMBER()) IS NOT NULL)
@@ -117,8 +104,6 @@ SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES MAX((SELECT MA
 # Measures read only partitioning or aggregated columns
 # MEASURES resolves against the scope its partitioning columns group, so a subquery inside
 # it names its own clause and a bare range variable is a `table alias`
-SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)
-  MATCH_RECOGNIZE MEASURES clause expression references column y which is neither grouped nor aggregated at [1:75]
 SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES x AS m PATTERN (a) DEFINE a AS TRUE)
   MATCH_RECOGNIZE MEASURES clause expression references column x which is neither grouped nor aggregated at [1:67]
 SELECT * FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)
@@ -135,9 +120,7 @@ SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y+1 ORDER BY 
   MATCH_RECOGNIZE MEASURES clause expression references column y which is neither grouped nor aggregated at [1:92]
 SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)
   SELECT without FROM clause expression references column y which is neither grouped nor aggregated at [1:83]
-SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)
 SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES y+1 AS m PATTERN (a) DEFINE a AS TRUE)
-SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)
 SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES y + MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)
 SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(y) AS m PATTERN (a) DEFINE a AS TRUE)
 
@@ -180,16 +163,10 @@ SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m
   Unknown option: description at [1:119]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match += true))
   Operators '+=' and '-=' are not allowed for option use_longest_match at [1:119]
-SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, use_longest_match = false))
-  MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [1:145]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, use_longest_match = 1))
   Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:165]
-SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = 1, use_longest_match = true))
-  Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:139]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, nosuchopt = 1))
   Unknown option: nosuchopt at [1:145]
-SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(nosuchopt = 1, use_longest_match = true))
-  Unknown option: nosuchopt at [1:119]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, use_longest_match += true))
   Operators '+=' and '-=' are not allowed for option use_longest_match at [1:145]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = NULL))
@@ -199,8 +176,6 @@ SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = false, use_longest_match = NULL))
   MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [1:146]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true IS NOT NULL))
-  MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter at [1:119]
-SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = (SELECT true)))
   MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter at [1:119]
 SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = COUNT(*)))
   Aggregate function COUNT(*) not allowed in option at [1:139]

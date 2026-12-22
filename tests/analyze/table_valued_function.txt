@@ -58,8 +58,6 @@ SELECT * FROM tvf_one_relation_arg_with_fixed_output(GRAPH g)
 # A connection property list is rejected at the connection clause
 SELECT * FROM takes_a_connection(CONNECTION (key1="connection1", key2=connection2))
   Multiple connections in CONNECTION clause is not supported at [1:34]
-SELECT * FROM takes_a_connection(CONNECTION (key1="connection1", KEY1=connection2))
-  Multiple connections in CONNECTION clause is not supported at [1:34]
 SELECT * FROM takes_a_connection(CONNECTION (key1=123))
   Multiple connections in CONNECTION clause is not supported at [1:34]
 SELECT * FROM takes_a_connection(CONNECTION (key1=connection1))

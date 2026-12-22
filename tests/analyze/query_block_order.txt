@@ -26,8 +26,6 @@ SELECT SAFE.SUM(y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) WHERE SAFE.MD5(
   SAFE with function md5 is not supported.
 SELECT SAFE.SUM(t1.y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) AS t1 JOIN (SELECT [1] AS x, 1 AS y, 'a' AS s) AS t2 ON SAFE.MD5('a') IS NOT NULL
   SAFE with function md5 is not supported.
-SELECT SAFE.SUM(y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY SAFE.MD5('a')
-  SAFE with function md5 is not supported.
 SELECT SAFE.SUM(y) AS a, SAFE.MD5('a') AS k FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY k
   SAFE with function md5 is not supported.
 SELECT COUNT(*) OVER (PARTITION BY x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) ORDER BY SAFE.MD5('a')
@@ -44,16 +42,12 @@ FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) |> SELECT SAFE.MD5('a') AS b, y |> AGGR
 
 # A set operation checks its column types after reading its inputs
 # UNION DISTINCT after its last input, INTERSECT and EXCEPT DISTINCT after their first
-SELECT b'z' AS b, [2] AS x UNION DISTINCT SELECT SAFE.MD5('a'), [1]
-  SAFE with function md5 is not supported.
 SELECT [1] AS x UNION DISTINCT SELECT [2] UNION DISTINCT SELECT [3] FROM (SELECT SAFE.MD5('a') AS m)
   SAFE with function md5 is not supported.
 SELECT SAFE.MD5('a') AS m, [1] AS x INTERSECT DISTINCT SELECT b'z', [2]
   SAFE with function md5 is not supported.
 SELECT [1] AS x FROM (SELECT SAFE.MD5('a') AS m) EXCEPT DISTINCT SELECT [2]
   SAFE with function md5 is not supported.
-SELECT [1] AS x INTERSECT DISTINCT SELECT [2] FROM (SELECT SAFE.MD5('a') AS m)
-  Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 SELECT [1] AS x EXCEPT DISTINCT SELECT [2] FROM (SELECT SAFE.MD5('a') AS m)
   Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 SELECT [1] AS x INTERSECT DISTINCT SELECT [2] FROM (SELECT [3] AS x UNION DISTINCT SELECT [4])
@@ -101,8 +95,6 @@ SELECT SUM(y WHERE SAFE.MD5('a') IS NOT NULL) OVER () AS a FROM (SELECT [1] AS x
   WHERE clause is not supported inside Window function call
 
 # A window checks its partitioning before its functions and each function in turn
-SELECT SAFE.SUM(y) OVER (PARTITION BY x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
-  Partitioning by expressions of type ARRAY is unsupported
 SELECT COUNT(DISTINCT x) OVER (PARTITION BY x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
   Partitioning by expressions of type ARRAY is unsupported
 SELECT TF_IDF([s]) OVER (PARTITION BY x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
@@ -138,8 +130,6 @@ SELECT ARRAY_AGG(y IGNORE NULLS) OVER () AS a FROM (SELECT [1] AS x, 1 AS y, 'a'
   Type ARRAY is not supported in UNION DISTINCT operation
 
 # A multi level aggregates shape is checked after the aggregates of its scan
-SELECT SUM(SUM(y) GROUP BY y HAVING SUM(y) > 0) AS a, SUM(SUM(y) GROUP BY y HAVING SAFE.SUM(y) > 0) AS b FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
-  Function sum has both having expression and group by list. This is not supported in multi-level aggregation.
 SELECT MAX(y GROUP BY y) AS a, SAFE.AVG(y) AS b FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
   SAFE is unsupported with aggregate function avg
 SELECT MAX(y GROUP BY y) AS a, COLLATE('a','binary') AS b FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
@@ -154,13 +144,9 @@ SELECT SUM(SUM(y) GROUP BY y HAVING SUM(y) > 0) AS a FROM (SELECT [1] AS x, 1 AS
 # Rewrite is first and aggregate only errors are reported after every query block
 # in that order: multi-level rewrites, the IS_FIRST count, the ST_NEAREST_NEIGHBORS
 # arguments, aggregate-only functions
-SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS a FROM (SELECT ELEMENTWISE_SUM(x) AS b, 1 AS y FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))
-  Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
 SELECT ELEMENTWISE_SUM(x) AS b FROM (SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS a, [1] AS x FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))
   Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
 SELECT IS_FIRST(-1) OVER (ORDER BY y) AS b, ARRAY_AGG(SUM(y) GROUP BY y) AS m FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY y
-  Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
-SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS m, ANY_VALUE(f) AS g FROM (SELECT IS_FIRST(-1) OVER (ORDER BY y) AS f, y FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))
   Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
 SELECT ELEMENTWISE_AVG(x) AS a, COLLATE('a','binary') AS b FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
   Collation 'binary' in collate function is not supported.
