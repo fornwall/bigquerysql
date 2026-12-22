@@ -1,7 +1,7 @@
 use super::{create_mode_of, identifier_vector};
-use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use crate::analyzer::scope::Scope;
+use crate::analyzer::{Analyzer, ColumnIdSet};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::DdlVerb;
@@ -61,11 +61,10 @@ impl Analyzer<'_> {
         let kind = stmt
             .index_type
             .check_statement(DdlVerb::Create, stmt.span)?;
-        if let Some(message) = kind.unsupported_create_clause(stmt) {
-            return Err(Error::bigquery_restriction(Some(stmt.span), message));
+        if let Some(error) = kind.unsupported_create_clause(stmt) {
+            return Err(error);
         }
         let create_mode = create_mode_of!(stmt, "CREATE INDEX")?;
-        reject_unsupported_index_clause(kind, stmt)?;
 
         let options_come_first = kind == r::IndexType::Vector;
         let mut option_list = if options_come_first {
@@ -92,23 +91,32 @@ impl Analyzer<'_> {
             return Err(Error::bigquery_restriction(None, message));
         }
 
-        let index_name = stmt
-            .name
-            .names
-            .last()
-            .map_or_default(|name| name.name.clone());
+        let mut columns = IndexColumns {
+            index_name: stmt.name.names.last().map_or("", |name| &name.name),
+            seen: ColumnIdSet::default(),
+        };
         let (index_all_columns, index_item_list) =
-            self.resolve_index_items(kind, &stmt.items, &index_name, &scope)?;
-
+            self.resolve_index_items(kind, &stmt.items, &mut columns, &scope)?;
         let mut storing_expression_list = Vec::new();
-        if let Some(storing) = &stmt.storing {
-            for expr in storing {
-                storing_expression_list.push(self.resolve_expr_in(
-                    "INDEX STORING Items",
-                    expr,
-                    &scope,
-                )?);
+        for expr in stmt.storing.iter().flatten() {
+            let stored = self.resolve_expr_in("INDEX STORING Items", expr, &scope)?;
+            columns.reject_repeated(&stored, expr.span())?;
+            storing_expression_list.push(stored);
+        }
+        let partition_by_list = match &stmt.partition_by {
+            None => Vec::new(),
+            Some(clause) if kind == r::IndexType::Search => {
+                let message = format!("PARTITION BY is not supported for CREATE {}.", kind.sql());
+                return Err(Error::bigquery_restriction(Some(clause.span), message));
             }
+            Some(clause) => self.resolve_partitioning(&clause.exprs, "PARTITION BY", &scope)?,
+        };
+        if let Some(clause) = &stmt.with_connection {
+            return Err(unsupported_in_create(
+                "WITH CONNECTION is not supported",
+                kind,
+                clause.span,
+            ));
         }
 
         if !options_come_first {
@@ -125,6 +133,7 @@ impl Analyzer<'_> {
             index_all_columns,
             index_item_list,
             storing_expression_list,
+            partition_by_list,
             option_list,
         }))
     }
@@ -160,74 +169,76 @@ impl Analyzer<'_> {
         &mut self,
         kind: r::IndexType,
         items: &ast::IndexItemList,
-        index_name: &str,
+        columns: &mut IndexColumns<'_>,
         scope: &Scope,
     ) -> Result<(bool, Vec<r::IndexItem>)> {
-        if kind == r::IndexType::Vector && items.len() != 1 {
+        let is_search = kind == r::IndexType::Search;
+        if !is_search && items.len() != 1 {
             return Err(Error::bigquery_restriction(
                 Some(items.span),
                 " One and only one column is required to be indexed when creating vector index",
             ));
         }
-        let mut resolved: Vec<r::IndexItem> = Vec::with_capacity(items.len());
-        for item in items {
-            let item = match item {
-                ast::IndexItem::Ordering(item) => item,
-                ast::IndexItem::AllColumns { columns, .. } => {
-                    if kind != r::IndexType::Search {
-                        return Err(Error::unsupported(format!(
-                            "ALL COLUMNS in CREATE {} (GoogleSQL rejects it as `'ALL COLUMNS' is not a \
-                             supported index key expression`; BigQuery's response is not known)",
-                            kind.sql()
-                        )));
-                    }
-                    if columns.column_options.is_some() {
-                        return Err(Error::unsupported(
-                            "ALL COLUMNS WITH COLUMN OPTIONS in CREATE SEARCH INDEX (GoogleSQL \
-                             resolves the per-column options; BigQuery's response is not known)",
-                        ));
-                    }
-                    return Ok((true, Vec::new()));
-                }
-                ast::IndexItem::AutoColumns { .. } => {
-                    return Err(Error::unsupported(format!(
-                        "AUTO COLUMNS in CREATE {} (GoogleSQL accepts it on an AI index only, and \
-                         CREATE AI INDEX is not supported)",
-                        kind.sql()
-                    )));
-                }
+        let unsupported = |key: &str| {
+            let problem = format!("'{key}' is not a supported index key expression");
+            Err(unsupported_in_create(&problem, kind, items.span))
+        };
+        let (all_columns, items) = match &items[..] {
+            [ast::IndexItem::AllColumns { columns, .. }] if is_search => {
+                (true, columns.column_options.as_deref())
+            }
+            [ast::IndexItem::AllColumns { .. }] => return unsupported("ALL COLUMNS"),
+            [ast::IndexItem::AutoColumns { .. }] => return unsupported("AUTO COLUMNS"),
+            _ => (false, Some(items)),
+        };
+        let mut resolved = Vec::new();
+        for item in items.into_iter().flatten() {
+            let ast::IndexItem::Ordering(item) = item else {
+                continue;
             };
+            let reject = |message: &str| {
+                let message = message.to_owned();
+                Err(Error::bigquery_restriction(Some(item.span), message))
+            };
+            if all_columns && option_entries(item.options.as_ref()).is_empty() {
+                return reject(
+                    "There must be at least one option specified in WITH COLUMN OPTIONS clause.",
+                );
+            }
             if !matches!(item.expr.unparenthesized(), ast::Expr::Path(_)) {
-                return Err(Error::bigquery_restriction(
-                    Some(item.span),
-                    "Non-path index key expression for CREATE INDEX is not supported yet",
-                ));
+                return reject(if all_columns {
+                    "Non-path index key expression for CREATE INDEX is notsupported yet"
+                } else {
+                    "Non-path index key expression for CREATE INDEX is not supported yet"
+                });
             }
-            reject_index_item_modifier(kind, item)?;
+            let target = Some(kind.item_option_target());
+            let option_list = self.resolve_options_list(item.options.as_ref(), target)?;
             let column_ref = self.resolve_expr(&item.expr, scope)?;
-            let r::Expr::ColumnRef { column, .. } = &column_ref else {
-                return Err(Error::unsupported(format!(
-                    "a CREATE {} key that names something other than a column of the indexed \
-                     table, such as a field of one (GoogleSQL indexes it as a computed column; \
-                     BigQuery's response is not known)",
-                    kind.sql()
-                )));
+            columns.reject_repeated(&column_ref, item.span)?;
+            let modifier = if item.direction != ast::OrderingDirection::Unspecified {
+                Some("ASC or DESC")
+            } else {
+                item.null_order.is_some().then_some("NULL order")
             };
-            if resolved.iter().any(|earlier| match &earlier.column_ref {
-                r::Expr::ColumnRef { column: seen, .. } => seen.id == column.id,
-                _ => false,
-            }) {
-                return Err(Error::duplicate_name(
-                    Some(item.span),
-                    format!(
-                        "Column {} found multiple times in {index_name}",
-                        column.name
-                    ),
+            if let Some(modifier) = modifier {
+                return reject(&format!(
+                    "Key expression with {modifier} option for CREATE {} is not allowed",
+                    kind.sql()
                 ));
             }
-            resolved.push(r::IndexItem { column_ref });
+            if !matches!(column_ref, r::Expr::ColumnRef { .. }) {
+                return reject(&format!(
+                    "CREATE {} does not yet support nested fields, only column name is supported",
+                    kind.sql()
+                ));
+            }
+            resolved.push(r::IndexItem {
+                column_ref,
+                option_list,
+            });
         }
-        Ok((false, resolved))
+        Ok((all_columns, resolved))
     }
 
     pub(in crate::analyzer) fn resolve_alter_index(
@@ -317,71 +328,28 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_unsupported_index_clause(
-    kind: r::IndexType,
-    stmt: &ast::CreateIndexStatement,
-) -> Result<()> {
-    if stmt.unnest.is_some() {
-        return Err(Error::unsupported(format!(
-            "the UNNEST clause of CREATE {} (BigQuery's response to it is not known)",
-            kind.sql()
-        )));
-    }
-    if stmt.with_connection.is_some() {
-        return Err(Error::unsupported(format!(
-            "the WITH CONNECTION clause of CREATE {} (GoogleSQL accepts it on an AI index \
-             only, and BigQuery's response to it on a search or vector index is not known)",
-            kind.sql()
-        )));
-    }
-    if let Some(partition_by) = &stmt.partition_by {
-        return Err(match kind {
-            r::IndexType::Search => Error::bigquery_restriction(
-                Some(partition_by.span),
-                format!("PARTITION BY is not supported for CREATE {}.", kind.sql()),
-            ),
-            r::IndexType::Vector => Error::unsupported(
-                "the PARTITION BY clause of CREATE VECTOR INDEX (BigQuery rejects it as \
-                 `Partition by clause is not supported for IVF index type.`, a sentence that \
-                 names the index type, and only IVF has been tested)",
-            ),
-        });
-    }
-    Ok(())
+/// The columns that a created index names.
+struct IndexColumns<'a> {
+    index_name: &'a str,
+    seen: ColumnIdSet,
 }
 
-fn reject_index_item_modifier(kind: r::IndexType, item: &ast::OrderingExpression) -> Result<()> {
-    for (modifier, is_present) in [
-        (
-            "ASC or DESC",
-            item.direction != ast::OrderingDirection::Unspecified,
-        ),
-        ("NULL order", item.null_order.is_some()),
-    ] {
-        if is_present {
-            return Err(Error::bigquery_restriction(
-                Some(item.expr.span()),
-                format!(
-                    "Key expression with {modifier} option for CREATE {} is not allowed",
-                    kind.sql()
-                ),
-            ));
+impl IndexColumns<'_> {
+    fn reject_repeated(&mut self, expr: &r::Expr, span: Span) -> Result<()> {
+        match expr {
+            r::Expr::ColumnRef { column, .. } if !self.seen.insert(column.id) => {
+                let (name, index) = (&column.name, self.index_name);
+                let message = format!("Column {name} found multiple times in {index}");
+                Err(Error::duplicate_name(Some(span), message))
+            }
+            _ => Ok(()),
         }
     }
-    for (clause, present) in [
-        ("COLLATE", item.collate.is_some()),
-        ("OPTIONS", item.options.is_some()),
-    ] {
-        if present {
-            return Err(Error::unsupported(format!(
-                "{clause} on a CREATE {} key expression (BigQuery checks a key \
-                 expression's own OPTIONS list against a separate set of option names, which \
-                 is not known)",
-                kind.sql()
-            )));
-        }
-    }
-    Ok(())
+}
+
+fn unsupported_in_create(problem: &str, kind: r::IndexType, span: Span) -> Error {
+    let message = format!("{problem} for CREATE {} statement", kind.sql());
+    Error::bigquery_restriction(Some(span), message)
 }
 
 fn reject_unsupported_alter_index_action(

@@ -24,7 +24,9 @@ pub(crate) enum OptionTarget {
     Procedure,
     MatchRecognize,
     SearchIndex,
+    SearchIndexColumn,
     VectorIndex,
+    VectorIndexColumn,
     ExportData,
     ExportModel,
     LoadDataFromFiles,
@@ -105,7 +107,9 @@ impl OptionTarget {
             O::Procedure => ("procedure OPTIONS", &[PROCEDURE], "strict_mode"),
             O::MatchRecognize => ("table OPTIONS", &[MATCH_RECOGNIZE], ""),
             O::SearchIndex => ("SEARCH INDEX OPTIONS", &[SEARCH_INDEX], ""),
+            O::SearchIndexColumn => ("SEARCH INDEX COLLUMN OPTIONS", &[SEARCH_INDEX], ""),
             O::VectorIndex => ("VECTOR INDEX OPTIONS", &[VECTOR_INDEX], ""),
+            O::VectorIndexColumn => ("VECTOR INDEX COLUMN OPTIONS", &[], ""),
             O::ExportData => ("EXPORT DATA OPTIONS", &[EXPORT_DATA], "uri"),
             O::ExportModel => ("table OPTIONS", &[EXPORT_MODEL], ""),
             O::LoadDataFromFiles => ("table OPTIONS", &[FILES], ""),
@@ -288,7 +292,10 @@ const PROCEDURE: Options = &[
 const MATCH_RECOGNIZE: Options = &[(T::Bool, "use_longest_match")];
 
 const SEARCH_INDEX: Options = &[
-    (T::String, "analyzer analyzer_options"),
+    (
+        T::String,
+        "analyzer analyzer_options default_index_column_granularity index_granularity",
+    ),
     (T::StringArray, "data_types"),
 ];
 

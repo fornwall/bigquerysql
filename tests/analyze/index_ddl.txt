@@ -157,17 +157,120 @@ CREATE VECTOR INDEX i ON sweep(c_int64) OPTIONS(index_type = 'IVF', index_type =
 CREATE VECTOR INDEX i ON sweep(c_arr_float64) OPTIONS(index_type = 'IVF', index_type = 'IVF')
   'index_type' is specified more than once in VECTOR INDEX OPTIONS
 
-# Index clauses with unknown BigQuery behavior are unsupported
-CREATE SEARCH INDEX i ON KeyValue UNNEST(Value) (Value)
-  unsupported: the UNNEST clause of CREATE SEARCH INDEX (BigQuery's response to it is not known)
-CREATE SEARCH INDEX i ON KeyValue(Value) WITH CONNECTION `sq_scratch.conn`
-  unsupported: the WITH CONNECTION clause of CREATE SEARCH INDEX (GoogleSQL accepts it on an AI index only, and BigQuery's response to it on a search or vector index is not known)
-CREATE VECTOR INDEX i ON nested(arr) PARTITION BY arr OPTIONS(index_type = 'IVF')
-  unsupported: the PARTITION BY clause of CREATE VECTOR INDEX (BigQuery rejects it as `Partition by clause is not supported for IVF index type.`, a sentence that names the index type, and only IVF has been tested)
-CREATE VECTOR INDEX i ON nested(ALL COLUMNS) OPTIONS(index_type = 'IVF')
-  unsupported: ALL COLUMNS in CREATE VECTOR INDEX (GoogleSQL rejects it as `'ALL COLUMNS' is not a supported index key expression`; BigQuery's response is not known)
-CREATE SEARCH INDEX i ON KeyValue(ALL COLUMNS WITH COLUMN OPTIONS(Value OPTIONS(k='v')))
-  unsupported: ALL COLUMNS WITH COLUMN OPTIONS in CREATE SEARCH INDEX (GoogleSQL resolves the per-column options; BigQuery's response is not known)
+# UNIQUE, UNNEST, OR REPLACE and STORING are refused in this order, before the table is looked up
+CREATE OR REPLACE UNIQUE SEARCH INDEX i ON sweep UNNEST(c_arr_string) (c_string)
+   UNIQUE is not supported when creating search index at [1:1]
+CREATE OR REPLACE SEARCH INDEX i ON no_such_table UNNEST(c_arr_string) (c_string) STORING(c_int64)
+   UNNEST clause is not supported when creating search index at [1:51]
+CREATE OR REPLACE VECTOR INDEX IF NOT EXISTS i ON sweep UNNEST(c_arr_string) (c_arr_float64)
+   UNNEST clause is not supported when creating vector index at [1:57]
+
+# PARTITION BY and WITH CONNECTION come after the items of the index
+CREATE SEARCH INDEX i ON no_such_table(c_string) PARTITION BY c_string
+  Table not found: no_such_table at [1:26]
+CREATE SEARCH INDEX i ON sweep(no_such_column) PARTITION BY c_string
+  Unrecognized name: no_such_column at [1:32]
+CREATE SEARCH INDEX i ON sweep(c_string) PARTITION BY c_string WITH CONNECTION `us.x`
+  PARTITION BY is not supported for CREATE SEARCH INDEX. at [1:42]
+CREATE SEARCH INDEX i ON sweep(c_string) WITH CONNECTION `us.x` OPTIONS(nope = 1)
+  WITH CONNECTION is not supported for CREATE SEARCH INDEX statement at [1:42]
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) WITH CONNECTION `us.x` OPTIONS(nope = 1)
+  unsupported option nope
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY c_string WITH CONNECTION `us.x` OPTIONS(index_type = 'IVF')
+  WITH CONNECTION is not supported for CREATE VECTOR INDEX statement at [1:69]
+
+# A partitioned vector index is a TREE_AH index of a table that is partitioned the same way
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY c_json OPTIONS(index_type = 'IVF')
+  PARTITION BY expression must be groupable, but type is JSON at [1:60]
+CREATE VECTOR INDEX i ON sweep(c_int64) PARTITION BY c_string OPTIONS(index_type = 'IVF')
+  The vector index field must be either the generated embedding column or the array of double when creating a vector index
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY c_string OPTIONS(index_type = 'IVF', index_type = 'IVF')
+  'index_type' is specified more than once in VECTOR INDEX OPTIONS
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_struct.x) PARTITION BY c_string, c_int64 OPTIONS(index_type = 'ivf')
+  Partition by clause is not supported for IVF index type.
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY c_string, c_int64 OPTIONS(index_type = 'TREE_AH')
+  Only one partition by expression is supported when creating vector index.
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY c_string OPTIONS(index_type = 'TREE_AH')
+  Invalid Partition By expression
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) PARTITION BY RANGE_BUCKET(c_int64, GENERATE_ARRAY(0, 10, 1)) OPTIONS(index_type = 'TREE_AH')
+  The base table and vector index must have the same partitioning configuration.
+
+# A vector index stores each column once, and not the one it indexes
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_int64, c_int64) OPTIONS(index_type = 'IVF')
+  Column c_int64 found multiple times in i at [1:64]
+CREATE VECTOR INDEX i ON sweep(c_int64) STORING(c_int64) OPTIONS(index_type = 'IVF')
+  Column c_int64 found multiple times in i at [1:49]
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_struct.x, no_such_column) OPTIONS(index_type = 'IVF')
+  Unrecognized name: no_such_column at [1:67]
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING(c_int64 + 1, c_int64 + 1) OPTIONS(index_type = 'IVF')
+  Storing expression supports top level column names only.
+CREATE VECTOR INDEX i ON sweep(c_arr_float64) STORING((c_int64)) OPTIONS(index_type = 'IVF')
+
+# An item of an index is a column, with its options, name, repetition and modifier checked in turn
+CREATE SEARCH INDEX i ON sweep(AUTO COLUMNS) PARTITION BY c_string
+  'AUTO COLUMNS' is not a supported index key expression for CREATE SEARCH INDEX statement at [1:31]
+CREATE VECTOR INDEX i ON sweep(ALL COLUMNS) OPTIONS(index_type = 'IVF')
+  'ALL COLUMNS' is not a supported index key expression for CREATE VECTOR INDEX statement at [1:31]
+CREATE SEARCH INDEX i ON sweep(UPPER(c_string) ASC OPTIONS(nope = 1))
+  Non-path index key expression for CREATE INDEX is not supported yet at [1:32]
+CREATE SEARCH INDEX i ON sweep(no_such_column ASC OPTIONS(nope = 1))
+  Unknown option: nope at [1:59]
+CREATE SEARCH INDEX i ON sweep(no_such_column ASC)
+  Unrecognized name: no_such_column at [1:32]
+CREATE SEARCH INDEX i ON sweep(c_string, c_string ASC)
+  Column c_string found multiple times in i at [1:42]
+CREATE SEARCH INDEX i ON sweep(c_struct.x ASC)
+  Key expression with ASC or DESC option for CREATE SEARCH INDEX is not allowed at [1:32]
+CREATE SEARCH INDEX i ON sweep(c_string NULLS FIRST)
+  Key expression with NULL order option for CREATE SEARCH INDEX is not allowed at [1:32]
+CREATE SEARCH INDEX i ON sweep(c_struct.x, no_such_column)
+  CREATE SEARCH INDEX does not yet support nested fields, only column name is supported at [1:32]
+CREATE VECTOR INDEX i ON sweep(c_struct.x) OPTIONS(index_type = 'IVF')
+  CREATE VECTOR INDEX does not yet support nested fields, only column name is supported at [1:32]
+CREATE VECTOR INDEX i ON sweep(c_arr_float64 OPTIONS(index_granularity = 'COLUMN')) OPTIONS(index_type = 'IVF')
+  Unknown option: index_granularity at [1:54]
+CREATE VECTOR INDEX i ON sweep(c_arr_float64 COLLATE 'nope' OPTIONS()) OPTIONS(index_type = 'IVF')
+
+# The options of the items are checked before those of the index, then the columns
+CREATE SEARCH INDEX i ON sweep(c_int64, c_string OPTIONS(index_granularity = 'nope')) OPTIONS(analyzer = 'BAD')
+  'nope' is not a valid value; failed to set 'index_granularity' in SEARCH INDEX COLLUMN OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(analyzer = 'LOG_ANALYZER', index_granularity = 'nope'))
+  Unsupported option 'analyzer' in SEARCH INDEX COLLUMN OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(index_granularity = 'COLUMN', INDEX_GRANULARITY = 'COLUMN'))
+  'index_granularity' is specified more than once in SEARCH INDEX COLLUMN OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(data_types = ['nope']))
+  'nope' is not a valid value; failed to set 'data_types' in SEARCH INDEX COLLUMN OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(data_types = ['STRING', 'STRING']))
+  'data_types' contains duplicates; failed to set 'data_types' in SEARCH INDEX OPTIONS.
+CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(index_granularity = 'COLUMN')
+  Unsupported option 'index_granularity' in SEARCH INDEX OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_int64) OPTIONS(default_index_column_granularity = 'nope')
+  'nope' is not a valid value; failed to set 'default_index_column_granularity' in SEARCH INDEX OPTIONS
+CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(default_index_column_granularity = 'global')
+
+# A column holds the types that it names itself, or those of the index
+CREATE SEARCH INDEX i ON sweep(c_int64 OPTIONS(data_types = ['STRING', 'TIMESTAMP']), c_struct)
+  The column c_int64 does not contain data types [STRING, TIMESTAMP] to index.
+CREATE SEARCH INDEX i ON sweep(c_struct OPTIONS(data_types = ['STRING'])) OPTIONS(data_types = ['INT64'])
+  The column c_struct does not contain data types [STRING] to index.
+CREATE SEARCH INDEX i ON sweep(c_struct OPTIONS(data_types = ['INT64']))
+CREATE SEARCH INDEX i ON sweep(c_int64 OPTIONS(data_types = [])) OPTIONS(data_types = ['INT64'])
+
+# The columns that ALL COLUMNS names have options
+CREATE SEARCH INDEX i ON sweep(ALL COLUMNS WITH COLUMN OPTIONS(UPPER(c_string), c_int64))
+  There must be at least one option specified in WITH COLUMN OPTIONS clause. at [1:64]
+CREATE SEARCH INDEX i ON sweep(ALL COLUMNS WITH COLUMN OPTIONS(UPPER(c_string) OPTIONS(nope = 1)))
+  Non-path index key expression for CREATE INDEX is notsupported yet at [1:64]
+CREATE SEARCH INDEX i ON sweep(ALL COLUMNS WITH COLUMN OPTIONS(c_string OPTIONS(index_granularity = 'COLUMN'), c_int64 OPTIONS(index_granularity = 'COLUMN')))
+  The data type of column 'c_int64' is INTEGER which is not in the list of data types to index [STRING].
+CREATE SEARCH INDEX i ON KeyValue(ALL COLUMNS WITH COLUMN OPTIONS(Key OPTIONS(data_types = ['INT64']))) OPTIONS(data_types = ['TIMESTAMP'])
+  tree: CreateIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Search index_all_columns
+    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
+    index_item_list: column_ref=ColumnRef(KeyValue.Key#1 INT64)
+      option_list: name=data_types value=Literal(Array([String("INT64")]), ARRAY<STRING>)
+    option_list: name=data_types value=Literal(Array([String("TIMESTAMP")]), ARRAY<STRING>)
+
+# BigQuery alters an index only in a project with a BACKGROUND reservation
 ALTER SEARCH INDEX i ON KeyValue ADD COLUMN c INT64
   unsupported: ADD COLUMN on ALTER SEARCH INDEX (BigQuery requires a BACKGROUND reservation for such an ALTER, so its response to this action is not known)
 

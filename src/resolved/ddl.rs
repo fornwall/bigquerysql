@@ -383,17 +383,19 @@ tree_types! {
         pub table_name_path: Vec<String>,
         pub table_scan: TableScan,
         pub index_type: IndexType,
-        /// Whether the index covers `ALL COLUMNS`.
+        /// Whether the index covers `ALL COLUMNS`, those of `index_item_list` with options.
         pub index_all_columns: bool,
         pub index_item_list: Vec<IndexItem>,
         /// The `STORING(...)` columns.
         pub storing_expression_list: Vec<Expr>,
+        pub partition_by_list: Vec<Expr>,
         pub option_list: Vec<ResolvedOption>,
     }
 
     /// One indexed column of a [`CreateIndexStmt`].
     pub struct IndexItem {
         pub column_ref: Expr,
+        pub option_list: Vec<ResolvedOption>,
     }
 
     /// An `ALTER SEARCH INDEX` or `ALTER VECTOR INDEX` statement.

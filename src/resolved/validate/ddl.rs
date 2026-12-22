@@ -151,8 +151,8 @@ impl Validator<'_> {
 
     pub(super) fn check_create_index(&mut self, c: &CreateIndexStmt) -> IdSet {
         report! { self,
-            if c.index_all_columns && !c.index_item_list.is_empty() =>
-                "indexes every column and yet names some";
+            if c.index_all_columns && c.index_item_list.iter().any(|i| i.option_list.is_empty()) =>
+                "indexes every column and yet names one without options";
             if c.index_all_columns && c.index_type != IndexType::Search =>
                 "indexes every column outside a search index";
             if !c.index_all_columns && c.index_item_list.is_empty() =>

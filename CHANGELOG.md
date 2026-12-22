@@ -175,6 +175,7 @@ experimental: any release may change its API.
   `AlterAction` has the variant `AlterColumnSetGenerated`.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
 - `column_schema::StoredColumn::to_column()`.
+- `resolved::IndexItem::option_list` and `resolved::CreateIndexStmt::partition_by_list`.
 - `resolved::Expr::as_literal()`, `resolved::Statement::node_name()`,
   `Type::is_simple_type()`, `ast::PathExpression::name_strs()`,
   `resolved::ColumnDefinition::type_parameter_tree()`, and `validate()` and
@@ -194,6 +195,8 @@ experimental: any release may change its API.
 - `CREATE SEARCH INDEX` and `CREATE VECTOR INDEX` check their options and the types
   of their columns, and `CREATE EXTERNAL TABLE` the names and defaults of its
   columns.
+- `CREATE SEARCH INDEX` and `CREATE VECTOR INDEX` answer as BigQuery to the options of a
+  column, `ALL COLUMNS WITH COLUMN OPTIONS`, `PARTITION BY`, `WITH CONNECTION` and `UNNEST`.
 - `ALTER TABLE` rejects a partition option for a table without partitions, and
   `ALTER VIEW` and `ALTER SCHEMA` take `+=` and `-=` for `tags`.
 - More SQL that BigQuery rejects is rejected with BigQuery's error, at its

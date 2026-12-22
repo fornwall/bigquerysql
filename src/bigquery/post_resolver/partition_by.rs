@@ -30,7 +30,12 @@ pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
             entries.len()
         ));
     }
-    if partition_expr_allowed(created, &entries[0]) {
+    let names = |column: &r::ResolvedColumn, pseudo_column: &str| {
+        created.pseudo_column(column).is_none_or(|pseudo| {
+            created.declares_schema() && pseudo.name.eq_ignore_case(pseudo_column)
+        })
+    };
+    if is_partition_expression(&entries[0], names) {
         return Ok(());
     }
     reject(if created.declares_schema() {
@@ -53,14 +58,14 @@ pub(super) fn partition_by_identity_column(created: Created<'_>) -> Result<()> {
     Ok(())
 }
 
-fn partition_expr_allowed(created: Created<'_>, expr: &r::Expr) -> bool {
+/// Whether BigQuery partitions by `expr`, where `names` tells whether a column may stand for the
+/// pseudo-column of the given name.
+pub(super) fn is_partition_expression(
+    expr: &r::Expr,
+    names: impl Fn(&r::ResolvedColumn, &str) -> bool,
+) -> bool {
     use BuiltinFunction as B;
     use DateTimestampPart as P;
-    let names = |column: &r::ResolvedColumn, pseudo_column: &str| {
-        created.pseudo_column(column).is_none_or(|pseudo| {
-            created.declares_schema() && pseudo.name.eq_ignore_case(pseudo_column)
-        })
-    };
     if let Some(column) = column_entry(expr) {
         return column.ty == Type::Date && names(column, "_partitiondate");
     }

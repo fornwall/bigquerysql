@@ -41,24 +41,33 @@ impl IndexType {
         }
     }
 
+    /// What an item of the index may set.
+    pub(crate) const fn item_option_target(self) -> OptionTarget {
+        match self {
+            IndexType::Search => OptionTarget::SearchIndexColumn,
+            IndexType::Vector => OptionTarget::VectorIndexColumn,
+        }
+    }
+
+    /// The error of the clauses that BigQuery refuses before it looks up the table.
     pub(crate) fn unsupported_create_clause(
         self,
         stmt: &ast::CreateIndexStatement,
-    ) -> Option<String> {
-        let is_search = self == IndexType::Search;
-        let clause = if is_search && stmt.is_or_replace {
-            "OR REPLACE clause"
-        } else if stmt.is_unique {
-            "UNIQUE"
-        } else if is_search && stmt.storing.is_some() {
-            "STORING clause"
-        } else {
-            return None;
-        };
-        Some(format!(
-            " {clause} is not supported when creating {}",
-            self.sql().to_lower()
-        ))
+    ) -> Option<Error> {
+        let of_search = |present: bool| (present && self == IndexType::Search).then_some(stmt.span);
+        let clauses = [
+            ("UNIQUE", stmt.is_unique.then_some(stmt.span)),
+            (
+                "UNNEST clause",
+                stmt.unnest.as_ref().map(|clause| clause.span),
+            ),
+            ("OR REPLACE clause", of_search(stmt.is_or_replace)),
+            ("STORING clause", of_search(stmt.storing.is_some())),
+        ];
+        let (clause, span) = clauses.into_iter().find(|(_, span)| span.is_some())?;
+        let index = self.sql().to_lower();
+        let message = format!(" {clause} is not supported when creating {index}");
+        Some(Error::bigquery_restriction(span, message))
     }
 
     pub(crate) fn unsupported_alter_action(self, action: &str) -> String {
