@@ -1,5 +1,7 @@
+use super::walk::{CalledFunctions, called_body};
 use super::*;
 use crate::resolved::visit::Node;
+use std::collections::HashMap;
 
 pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
     let mut walk = Walk::default();
@@ -27,6 +29,8 @@ struct JoinPredicate<'a> {
 #[derive(Default)]
 struct Walk<'a> {
     queries: Vec<Node<'a>>,
+    with_entries: HashMap<&'a str, Node<'a>>,
+    unread_entries: HashMap<&'a str, Node<'a>>,
     predicates: Vec<JoinPredicate<'a>>,
     stack: Vec<Node<'a>>,
 }
@@ -44,9 +48,20 @@ impl<'a> Walk<'a> {
                     }
                     continue;
                 }
+                // BigQuery checks an entry where a query reads it, and a recursive one anyway.
                 Node::WithEntry(entry) => {
-                    self.queries.push(Node::Scan(&entry.subquery));
+                    let query = Node::Scan(&entry.subquery);
+                    if matches!(entry.subquery, r::Scan::Recursive(_)) {
+                        self.queries.push(query);
+                    } else {
+                        self.unread_entries.insert(&entry.name, query);
+                    }
+                    self.with_entries.insert(&entry.name, query);
                     continue;
+                }
+                Node::Scan(r::Scan::WithRef(reference)) => {
+                    let name = reference.with_query_name.as_str();
+                    self.queries.extend(self.unread_entries.remove(name));
                 }
                 Node::Scan(r::Scan::Join(join)) => {
                     if let Some(expr) = &join.join_expr {
@@ -77,9 +92,9 @@ impl<'a> Walk<'a> {
             .iter()
             .find_map(|predicate| predicate.unsupported_kind(&mut stack))
             .or_else(|| {
-                self.predicates
-                    .iter()
-                    .find_map(|predicate| predicate.unmet_dependence(&mut stack))
+                self.predicates.iter().find_map(|predicate| {
+                    predicate.unsupported_subquery(&self.with_entries, &mut stack)
+                })
             });
         self.stack = stack;
         message
@@ -88,19 +103,43 @@ impl<'a> Walk<'a> {
 
 impl<'a> JoinPredicate<'a> {
     fn unsupported_kind(&self, stack: &mut Vec<Node<'a>>) -> Option<String> {
-        self.first_subquery(stack, |subquery| match subquery.subquery_type {
-            r::SubqueryType::Exists => Some(unsupported_kind_error("EXISTS")),
-            r::SubqueryType::In => Some(unsupported_kind_error("IN")),
-            r::SubqueryType::Scalar | r::SubqueryType::Array => None,
+        self.first_error(stack, |node| {
+            let kind = match node.as_expr() {
+                Some(r::Expr::SubqueryExpr(subquery)) => match subquery.subquery_type {
+                    r::SubqueryType::Exists => "EXISTS",
+                    r::SubqueryType::In => "IN",
+                    r::SubqueryType::Scalar | r::SubqueryType::Array => return None,
+                },
+                _ => return None,
+            };
+            Some(format!(
+                "{kind} subquery is not supported inside join predicate."
+            ))
         })
     }
 
-    fn unmet_dependence(&self, stack: &mut Vec<Node<'a>>) -> Option<String> {
-        self.first_subquery(stack, |subquery| {
-            let parameters = &subquery.parameter_list;
+    /// BigQuery reads a call to a SQL function as a subquery of the function's body.
+    fn unsupported_subquery(
+        &self,
+        with_entries: &HashMap<&'a str, Node<'a>>,
+        stack: &mut Vec<Node<'a>>,
+    ) -> Option<String> {
+        self.first_error(stack, |node| {
+            let expr = node.as_expr()?;
+            let parameters = match expr {
+                r::Expr::SubqueryExpr(subquery) => Some(&subquery.parameter_list),
+                _ => {
+                    expr.user_defined_function()?;
+                    None
+                }
+            };
+            if reads_a_table(node, with_entries) {
+                return Some("Unsupported subquery with table in join predicate.".to_owned());
+            }
+            let parameters = parameters?;
             if parameters.is_empty() {
                 return Some(
-                    "Subquery in join predicate should depend on one of join sides.".to_string(),
+                    "Subquery in join predicate should depend on one of join sides.".to_owned(),
                 );
             }
             let depends_only_on = |side: &[r::ResolvedColumn]| {
@@ -109,24 +148,24 @@ impl<'a> JoinPredicate<'a> {
                     .all(|parameter| side.iter().any(|column| column.id == parameter.column.id))
             };
             (!depends_only_on(self.left) && !depends_only_on(self.right)).then(|| {
-                "Subquery in join predicate should only depend on exactly one join side."
-                    .to_string()
+                "Subquery in join predicate should only depend on exactly one join side.".to_owned()
             })
         })
     }
 
-    fn first_subquery(
+    /// The first error of `error` on the predicate's nodes outside its subqueries.
+    fn first_error(
         &self,
         stack: &mut Vec<Node<'a>>,
-        mut error: impl FnMut(&'a r::SubqueryExpr) -> Option<String>,
+        mut error: impl FnMut(Node<'a>) -> Option<String>,
     ) -> Option<String> {
         stack.push(Node::Expr(self.expr));
         while let Some(node) = stack.pop() {
+            if let Some(message) = error(node) {
+                stack.clear();
+                return Some(message);
+            }
             if let Node::Expr(r::Expr::SubqueryExpr(subquery)) = node {
-                if let Some(message) = error(subquery) {
-                    stack.clear();
-                    return Some(message);
-                }
                 if let Some(in_expr) = &subquery.in_expr {
                     stack.push(Node::Expr(in_expr));
                 }
@@ -140,6 +179,30 @@ impl<'a> JoinPredicate<'a> {
     }
 }
 
-fn unsupported_kind_error(kind: &str) -> String {
-    format!("{kind} subquery is not supported inside join predicate.")
+/// Whether `node` reads a table, also through a `WITH` entry or the body of a function it calls.
+fn reads_a_table<'a>(node: Node<'a>, with_entries: &HashMap<&'a str, Node<'a>>) -> bool {
+    let mut with_entries = with_entries.clone();
+    let mut functions = CalledFunctions::new();
+    let mut stack = vec![node];
+    while let Some(node) = stack.pop() {
+        match node {
+            Node::Scan(r::Scan::Table(_)) => return true,
+            Node::Scan(r::Scan::With(with)) => {
+                for entry in &with.entries {
+                    with_entries.insert(&entry.name, Node::Scan(&entry.subquery));
+                }
+                stack.push(Node::Scan(&with.query));
+                continue;
+            }
+            Node::Scan(r::Scan::WithRef(reference)) => {
+                stack.extend(with_entries.remove(reference.with_query_name.as_str()));
+            }
+            Node::Expr(expr) => {
+                stack.extend(called_body(expr, &mut functions).into_iter().flatten());
+            }
+            _ => {}
+        }
+        push_children_except_options(node, &mut stack);
+    }
+    false
 }

@@ -233,7 +233,10 @@ fn rules_from_table_option_values(
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         cluster_by::repeated_column_of_a_query(stmt)?;
     }
-    if contents.join_condition && contents.subquery && !checking.defers_body() {
+    if contents.join_condition
+        && (contents.subquery || contents.user_defined_call)
+        && !checking.defers_body()
+    {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
     if contents.sample && !checking.defers_body() && !creates_a_materialized_view {
