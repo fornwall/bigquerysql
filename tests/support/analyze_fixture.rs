@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub(crate) fn catalog() -> SimpleCatalog {
     let int32_and_string = || {
         vec![
-            Column::pseudo("Key", Type::Int32),
+            Column::pseudo("Key", Type::Int64),
             Column::pseudo("Value", Type::String),
         ]
     };
@@ -102,7 +102,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         SimpleTable::new(
             "DuplicateColumns",
             vec![
-                Column::new("DuplicateColumn", Type::Int32),
+                Column::new("DuplicateColumn", Type::Int64),
                 Column::new("DuplicateColumn", Type::String),
             ],
         ),

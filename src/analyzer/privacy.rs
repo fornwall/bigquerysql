@@ -258,7 +258,6 @@ impl Analyzer<'_> {
         self.coerce_expr_to_type(
             resolved,
             ty,
-            types::CoercionMode::ImplicitCoercion,
             Some(expr.span()),
             AnalysisKind::InvalidClauseArgument,
             make_error,

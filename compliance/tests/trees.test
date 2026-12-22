@@ -3270,24 +3270,24 @@ GRAPH aml MATCH (n:Person|Account)-[e:Transfer]->(m) RETURN n.id AS id
 GRAPH aml MATCH p=(n:Person)-[e:Transfer]->(m:Account) RETURN ARRAY_LENGTH([STRUCT(p AS path)]) AS size
 --
 ...
-                |   +-FunctionCall(GoogleSQL:array_length(ARRAY<STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>>) -> INT64)
-                |     +-FunctionCall(GoogleSQL:$make_array(repeated(1) STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>) -> ARRAY<STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>>)
+                |   +-FunctionCall(GoogleSQL:array_length(ARRAY<STRUCT<path PATH<node: GRAPH_NODE(aml)<age INT64, balance INT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount INT64, targetAccountId INT64>>>>) -> INT64)
+                |     +-FunctionCall(GoogleSQL:$make_array(repeated(1) STRUCT<path PATH<node: GRAPH_NODE(aml)<age INT64, balance INT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount INT64, targetAccountId INT64>>>) -> ARRAY<STRUCT<path PATH<node: GRAPH_NODE(aml)<age INT64, balance INT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount INT64, targetAccountId INT64>>>>)
 ...
-                |         +-type=STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>
+                |         +-type=STRUCT<path PATH<node: GRAPH_NODE(aml)<age INT64, balance INT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount INT64, targetAccountId INT64>>>
 ...
-                |           +-ColumnRef(type=PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>, column=$graph_table.p#4)
+                |           +-ColumnRef(type=PATH<node: GRAPH_NODE(aml)<age INT64, balance INT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount INT64, targetAccountId INT64>>, column=$graph_table.p#4)
 ...
 ==
-# Graph properties of type UINT32
+# Graph properties
 GRAPH aml MATCH (n:Person) RETURN n.age AS age
 --
 ...
-| +-$graph_table.age#2 AS age [UINT32]
+| +-$graph_table.age#2 AS age [INT64]
 ...
                 |   +-GraphGetElementProperty
-                |     +-type=UINT32
+                |     +-type=INT64
 ...
-                |     +-property=age(UINT32)
+                |     +-property=age(INT64)
 ...
 ==
 # Graph elements: an edge table and the options of a property
@@ -5517,7 +5517,7 @@ SELECT key FROM AnonymousPseudoColumn
 --
 QueryStmt
 +-output_column_list=
-| +-AnonymousPseudoColumn.key#1 AS key [INT32]
+| +-AnonymousPseudoColumn.key#1 AS key [INT64]
 +-query=
   +-ProjectScan
     +-column_list=[AnonymousPseudoColumn.key#1]
@@ -5528,7 +5528,7 @@ SELECT * FROM AnonymousPseudoColumn
 --
 QueryStmt
 +-output_column_list=
-| +-AnonymousPseudoColumn.key#1 AS key [INT32]
+| +-AnonymousPseudoColumn.key#1 AS key [INT64]
 +-query=
   +-ProjectScan
     +-column_list=[AnonymousPseudoColumn.key#1]
@@ -5539,7 +5539,7 @@ SELECT p.* FROM AnonymousPseudoColumn AS p
 --
 QueryStmt
 +-output_column_list=
-| +-AnonymousPseudoColumn.key#1 AS key [INT32]
+| +-AnonymousPseudoColumn.key#1 AS key [INT64]
 +-query=
   +-ProjectScan
     +-column_list=[AnonymousPseudoColumn.key#1]

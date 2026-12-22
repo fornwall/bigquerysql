@@ -113,12 +113,7 @@ fn graph_types_print_every_property_type() {
             properties,
         ))
     };
-    let fields = [
-        ("a", Type::Float64),
-        ("b", Type::Float32),
-        ("c", Type::Uint32),
-        ("d", Type::Float64),
-    ];
+    let fields = [("a", Type::Float64), ("b", Type::Int64)];
     let fields = fields.map(|(name, ty)| StructField::named(name, ty));
     let property = GraphPropertyType::new("a b", Type::Struct(fields.to_vec().into()));
     let path = GraphPathType::new(
@@ -134,7 +129,7 @@ fn graph_types_print_every_property_type() {
     assert_eq!(
         upstream_expression_debug_string(&null),
         "Literal(type=PATH<node: GRAPH_NODE(`catalog-name`.social)<`a b` \
-         STRUCT<a DOUBLE, b FLOAT, c UINT32, d DOUBLE>>, \
+         STRUCT<a DOUBLE, b INT64>>, \
          edge: GRAPH_EDGE(`catalog-name`.social)<>>, value=NULL, has_explicit_type=TRUE)\n",
     );
 }

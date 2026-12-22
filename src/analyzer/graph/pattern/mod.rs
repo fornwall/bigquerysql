@@ -109,8 +109,7 @@ impl Analyzer<'_> {
             return Ok((scan, names));
         }
         // GoogleSQL resolves a path with edge costs again, which its column ids show.
-        let (mut scan, names) = self.resolve_graph_path(graph, path, labels, working_names)?;
-        self.widen_top_level_graph_path_costs(&mut scan)?;
+        let (scan, names) = self.resolve_graph_path(graph, path, labels, working_names)?;
         Ok((scan, names))
     }
 

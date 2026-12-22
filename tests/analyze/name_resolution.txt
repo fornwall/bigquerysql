@@ -79,7 +79,7 @@ SELECT AS VALUE t FROM NoColumns t
 SELECT t FROM PassthroughTableWithPseudoColumn t
   tree: column=$query.t#4 STRUCT<b INT64>
 SELECT t FROM DuplicateColumns t
-  tree: column=$query.t#4 STRUCT<DuplicateColumn INT32, DuplicateColumn STRING>
+  tree: column=$query.t#4 STRUCT<DuplicateColumn INT64, DuplicateColumn STRING>
 SELECT t FROM KeyValue t, t t2
   tree: column=$query.t#6 STRUCT<Key INT64, Value STRING>
 

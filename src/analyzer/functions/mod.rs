@@ -877,7 +877,7 @@ mod tests {
         check([
             (
                 "safe_add",
-                vec![column(Int32), column(Int64)],
+                vec![column(Int64), column(Int64)],
                 "safe_add(INT64, INT64) -> INT64",
             ),
             (
@@ -901,20 +901,6 @@ mod tests {
                 "safe_add(FLOAT64, FLOAT64) -> FLOAT64",
             ),
             (
-                "safe_add",
-                vec![column(Int32), column(Uint64)],
-                "No matching signature for function SAFE_ADD\n  \
-                 Argument types: INT32, UINT64\n  \
-                 Signature: SAFE_ADD(INT64, INT64)\n    \
-                 Argument 2: Unable to coerce type UINT64 to expected type INT64\n  \
-                 Signature: SAFE_ADD(FLOAT64, FLOAT64)\n    \
-                 At least one argument must have a floating point type\n  \
-                 Signature: SAFE_ADD(NUMERIC, NUMERIC)\n    \
-                 At least one argument must have NUMERIC type\n  \
-                 Signature: SAFE_ADD(BIGNUMERIC, BIGNUMERIC)\n    \
-                 At least one argument must have BigNumeric type",
-            ),
-            (
                 "safe_divide",
                 vec![column(Int64), column(Int64)],
                 "safe_divide(FLOAT64, FLOAT64) -> FLOAT64",
@@ -929,7 +915,7 @@ mod tests {
                 vec![column(Float64)],
                 "safe_negate(FLOAT64) -> FLOAT64",
             ),
-            ("abs", vec![column(Int32)], "abs(INT64) -> INT64"),
+            ("abs", vec![column(Int64)], "abs(INT64) -> INT64"),
             (
                 "mod",
                 vec![float(1.0), float(2.0)],
@@ -975,11 +961,6 @@ mod tests {
             ("SIN", vec![column(Float64)], "sin(FLOAT64) -> FLOAT64"),
             ("date", vec![null()], "date(TIMESTAMP) -> DATE"),
             ("datetime", vec![null()], "datetime(TIMESTAMP) -> DATETIME"),
-        ]);
-        check_no_match([
-            ("safe_add", vec![column(Uint64), column(Uint64)]),
-            ("safe_negate", vec![column(Int32)]),
-            ("safe_negate", vec![column(Uint64)]),
         ]);
     }
 
@@ -1061,11 +1042,6 @@ mod tests {
                 "ifnull",
                 vec![column(Int64), column(Float64)],
                 "ifnull(FLOAT64, FLOAT64) -> FLOAT64",
-            ),
-            (
-                "coalesce",
-                vec![column(Int32), column(Int64)],
-                "coalesce(INT64, INT64) -> INT64",
             ),
             (
                 "to_json_string",

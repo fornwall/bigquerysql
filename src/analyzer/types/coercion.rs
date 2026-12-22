@@ -1,7 +1,4 @@
-use super::cast::explicit_cast_allowed;
-use super::conversion::{
-    add_cast_or_convert_literal, coerce_null, unsupported_float32_literal_coercion,
-};
+use super::conversion::{add_cast_or_convert_literal, coerce_null};
 use super::literal::{is_untyped_argument, is_untyped_empty_array};
 use super::supertype::{Arg, Fields, Operand, ValueSource, supertypes};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -32,14 +29,10 @@ pub(super) fn kind_cost(ty: &Type) -> i32 {
         Type::Timestamp => 8,
         Type::Date => 9,
         Type::Bool => 10,
-        Type::Uint32 => 11,
-        Type::Int32 => 12,
-        Type::Uint64 => 13,
         Type::Int64 => 14,
         Type::Numeric => 15,
         Type::BigNumeric => 16,
         Type::Float64 => 17,
-        Type::Float32 => 18,
         Type::String => 19,
         Type::Struct(_) => 22,
         Type::Array(_) => 23,
@@ -51,30 +44,6 @@ pub(super) fn kind_cost(ty: &Type) -> i32 {
         Type::GraphPath(_) => 33,
         Type::Measure(_) => 34,
         Type::Bytes => 38,
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::analyzer) enum CoercionMode {
-    ImplicitAssignment,
-    ExplicitCoercion,
-    ImplicitCoercion,
-}
-
-impl CoercionMode {
-    fn allows(self, e: &r::Expr, target: &Type) -> Result<bool> {
-        match self {
-            CoercionMode::ImplicitAssignment => Ok(
-                implicitly_coerces_to(e, target)? || is_assignment_only_coercion(e.ty(), target)
-            ),
-            CoercionMode::ImplicitCoercion => implicitly_coerces_to(e, target),
-            CoercionMode::ExplicitCoercion => {
-                if is_untyped_argument(e) || is_untyped_empty_array(e) {
-                    return Ok(true);
-                }
-                Ok(explicit_cast_allowed(e.ty(), target))
-            }
-        }
     }
 }
 
@@ -106,12 +75,11 @@ impl crate::analyzer::Analyzer<'_> {
         &self,
         expr: r::Expr,
         target: &Type,
-        mode: CoercionMode,
         at: Option<Span>,
         kind: AnalysisKind,
         make_error: &dyn Fn(&str, &str) -> String,
     ) -> Result<r::Expr> {
-        if !mode.allows(&expr, target)? {
+        if !implicitly_coerces_to(&expr, target) {
             return Err(Error::analysis_of(
                 kind,
                 at,
@@ -125,9 +93,9 @@ impl crate::analyzer::Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn implicitly_coerces_to(e: &r::Expr, target: &Type) -> Result<bool> {
+pub(in crate::analyzer) fn implicitly_coerces_to(e: &r::Expr, target: &Type) -> bool {
     if is_untyped_argument(e) || is_untyped_empty_array(e) {
-        return Ok(true);
+        return true;
     }
     operand_implicitly_coerces_to(
         Operand::of(e),
@@ -142,27 +110,24 @@ fn operand_implicitly_coerces_to<'a>(
     target: &'a Type,
     seen: &mut TypePairs,
     comparisons: &mut TypeComparisons<'a>,
-) -> Result<bool> {
+) -> bool {
     let from = operand.ty;
     if operand.source == ValueSource::Expression
         && matches!(operand.fields, Fields::FromType)
         && !seen.first_visit(from, target)
     {
-        return Ok(true);
+        return true;
     }
     if comparisons.equals(from, target) {
-        return Ok(true);
-    }
-    if operand.is_literal() && *target == Type::Float32 && is_float_literal_coercion(from, target) {
-        return Err(unsupported_float32_literal_coercion());
+        return true;
     }
     if coerces_by_value(operand, target) {
-        return Ok(true);
+        return true;
     }
     if from.is_composite() || target.is_composite() {
         return composite_coerces_to(operand, target, seen, comparisons);
     }
-    Ok(coerces_implicitly(from, target))
+    coerces_implicitly(from, target)
 }
 
 fn composite_coerces_to<'a>(
@@ -170,63 +135,44 @@ fn composite_coerces_to<'a>(
     to: &'a Type,
     seen: &mut TypePairs,
     comparisons: &mut TypeComparisons<'a>,
-) -> Result<bool> {
+) -> bool {
     match (from.ty, to) {
-        (Type::Array(_) | Type::Struct(_), _) if comparisons.equivalent(from.ty, to) => Ok(true),
-        (Type::Array(_), Type::Array(_)) => Ok(false),
+        (Type::Array(_) | Type::Struct(_), _) if comparisons.equivalent(from.ty, to) => true,
+        (Type::Array(_), Type::Array(_)) => false,
         (Type::Struct(a), Type::Struct(b)) if a.len() == b.len() => {
-            for (index, target) in b.iter().enumerate() {
-                let coerces = match from.field(index) {
+            b.iter()
+                .enumerate()
+                .all(|(index, target)| match from.field(index) {
                     Arg::Untyped(_) => true,
                     Arg::Typed(field) => {
-                        operand_implicitly_coerces_to(field, &target.ty, seen, comparisons)?
+                        operand_implicitly_coerces_to(field, &target.ty, seen, comparisons)
                     }
-                };
-                if !coerces {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
+                })
         }
-        _ => Ok(false),
+        _ => false,
     }
 }
 
 /// Whether a value of type `from` can be assigned to a variable, column or parameter
-/// of type `to`: the types are equal, `from` coerces implicitly to `to`, or the
-/// coercion is one only assignment allows, such as `INT64` into `INT32`.
+/// of type `to`: the types are equal, or `from` coerces implicitly to `to`.
 pub fn type_is_assignable(from: &Type, to: &Type) -> bool {
-    let mut comparisons = TypeComparisons::default();
-    if comparisons.equals(from, to) {
-        return true;
-    }
-    if from.is_composite() || to.is_composite() {
-        return composite_coerces_to(
-            Operand::plain(from),
-            to,
-            &mut TypePairs::default(),
-            &mut comparisons,
-        )
-        .expect("only coercing a literal to FLOAT32 fails, and a plain operand is no literal");
-    }
-    coerces_implicitly(from, to) || is_assignment_only_coercion(from, to)
-}
-
-fn is_assignment_only_coercion(from: &Type, to: &Type) -> bool {
-    matches!(
-        (from, to),
-        (Type::Int64, Type::Int32) | (Type::Uint64, Type::Uint32)
+    operand_implicitly_coerces_to(
+        Operand::plain(from),
+        to,
+        &mut TypePairs::default(),
+        &mut TypeComparisons::default(),
     )
 }
 
 /// Whether `operand` coerces to `to` because its value is written into the query rather than
 /// computed: a literal or a query parameter takes the literal-only coercions, and an untyped
-/// literal also takes the narrowing ones, such as INT64 to INT32 or FLOAT64 to NUMERIC.
+/// FLOAT64 literal also becomes a NUMERIC or BIGNUMERIC.
 pub(in crate::analyzer) fn coerces_by_value(operand: Operand<'_>, to: &Type) -> bool {
     let from = operand.ty;
     (operand.source != ValueSource::Expression && is_literal_only_coercion(from, to))
-        || (operand.is_literal()
-            && (is_float_literal_coercion(from, to) || is_narrowing_literal_coercion(from, to)))
+        || operand.is_literal()
+            && *from == Type::Float64
+            && matches!(to, Type::Numeric | Type::BigNumeric)
 }
 
 pub(super) fn is_literal_only_coercion(from: &Type, to: &Type) -> bool {
@@ -235,19 +181,4 @@ pub(super) fn is_literal_only_coercion(from: &Type, to: &Type) -> bool {
             to,
             Type::Date | Type::Timestamp | Type::Time | Type::Datetime | Type::Enum(_)
         )
-}
-
-pub(super) fn is_float_literal_coercion(from: &Type, to: &Type) -> bool {
-    *from == Type::Float64 && matches!(to, Type::Float32 | Type::Numeric | Type::BigNumeric)
-}
-
-fn is_narrowing_literal_coercion(from: &Type, to: &Type) -> bool {
-    use Type::{Float32, Int32, Int64, Uint32, Uint64};
-    matches!(
-        (from, to),
-        (Int32, Uint32 | Uint64 | Float32)
-            | (Int64, Int32 | Uint32 | Uint64 | Float32)
-            | (Uint32, Int32 | Float32)
-            | (Uint64, Int32 | Int64 | Uint32 | Float32)
-    )
 }

@@ -314,7 +314,7 @@ impl Constraint {
             |ok: bool, reason: &'static str| (!ok).then(|| explain.say(|| reason.to_string()));
         match self {
             Constraint::FloatingPoint => unless(
-                any(|t| matches!(t, Type::Float32 | Type::Float64)),
+                any(|t| *t == Type::Float64),
                 "At least one argument must have a floating point type",
             ),
             Constraint::Numeric => unless(

@@ -351,11 +351,5 @@ impl<'a> ColumnIndex<'a> {
 }
 
 fn supports_equality(a: &Type, b: &Type) -> bool {
-    if a == b {
-        return types::supports_equality(a);
-    }
-    if a.is_numeric() && b.is_numeric() {
-        return types::supports_equality(a) && types::supports_equality(b);
-    }
     types::common_supertype(a, b).is_some_and(|supertype| types::supports_equality(&supertype))
 }

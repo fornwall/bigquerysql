@@ -14,12 +14,8 @@ enum Comparison {
 /// How values of `ty` compare, leaving aside the types it contains.
 fn comparison(ty: &Type) -> Comparison {
     match ty {
-        Type::Int32
-        | Type::Int64
-        | Type::Uint32
-        | Type::Uint64
+        Type::Int64
         | Type::Bool
-        | Type::Float32
         | Type::Float64
         | Type::String
         | Type::Bytes
@@ -72,7 +68,7 @@ pub(super) enum KeyUse {
 
 pub(super) fn no_key_type(ty: &Type, use_: KeyUse) -> Option<&Type> {
     ty.find_leaf(true, |ty| {
-        (use_ == KeyUse::Partitioning && matches!(ty, Type::Float32 | Type::Float64))
+        (use_ == KeyUse::Partitioning && *ty == Type::Float64)
             || comparison(ty) < Comparison::Grouping
     })
 }

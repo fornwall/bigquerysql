@@ -11,35 +11,8 @@
 #
 # Comparison is byte-for-byte after removing upstream's `float_literal_id`.
 # Normalization must leave this implementation's output unchanged.
-#
-# The FLOAT64-to-FLOAT32 literal conversion below remains unimplemented.
-SELECT int64 > uint64 FROM SimpleTypes
+
 SELECT ARRAY_CONCAT([1.5], [CAST(1 AS NUMERIC)])
-KNOWN UNSUPPORTED a FLOAT64 to FLOAT32 literal conversion bigquerysql lacks: SELECT float > 1.0 FROM SimpleTypes
-SELECT int32 > 3000000000 FROM SimpleTypes
-# The sample catalog's builtin signatures follow the requested BigQuery
-# language options, including unsupported unsigned arithmetic and comparisons.
-SELECT uint32 + 1 FROM SimpleTypes
-SELECT uint32 > int64 FROM SimpleTypes
-SELECT uint64 > 1 FROM SimpleTypes
-# Literal arguments coerce to the nonliteral column's type when possible,
-# rather than widening that column.
-SELECT uint32 > 1 FROM SimpleTypes
-SELECT int32 > 1 FROM SimpleTypes
-SELECT uint32 IN (1, 2) FROM SimpleTypes
-# `+` has no fixed-width rows on either side, so the *signed* face agrees.
-SELECT int32 + 1 FROM SimpleTypes
-# PRODUCT_EXTERNAL excludes UINT64 overloads before signature matching.
-# Equality therefore uses the templated common-supertype path for these mixed
-# pairs, like ordering comparisons (upstream measurement 2026-08-03).
-SELECT int32 = uint32 FROM SimpleTypes
-SELECT int64 = uint32 FROM SimpleTypes
-SELECT uint32 = int32 FROM SimpleTypes
-SELECT uint32 = int64 FROM SimpleTypes
-SELECT uint64 = 1 FROM SimpleTypes
-SELECT uint64 = 3000000000 FROM SimpleTypes
-SELECT int64 = uint64 FROM SimpleTypes
-SELECT uint64 != int64 FROM SimpleTypes
 
 # Dumper shapes normalization does not touch, kept measured rather than
 # filtered: a signature's *interleaving* of two repeated blocks, and a DOUBLE's
@@ -265,7 +238,6 @@ SELECT DATE '2020-01-01' + 1, 1 + DATE '2020-01-01', DATE '2020-01-01' - 1
 SELECT TIMESTAMP '2020-01-01 00:00:00+00' - TIMESTAMP '2020-01-02 00:00:00+00'
 SELECT date + 1, date - 1, date - date FROM SimpleTypes
 SELECT date + int64, int64 + date, date - int64 FROM SimpleTypes
-SELECT date + int32, int32 + date FROM SimpleTypes
 SELECT timestamp - timestamp FROM SimpleTypes
 SELECT date - DATETIME '2020-01-01 00:00:00' FROM SimpleTypes
 SELECT @test_param_timestamp - @test_param_timestamp
@@ -639,12 +611,7 @@ SELECT * FROM (SELECT Key, Value, Key + 1 AS g FROM KeyValue) PIVOT(STRING_AGG(V
 # Nonliteral widening creates a Cast; untyped NULL retypes in place.
 SELECT * FROM (SELECT Key, Value, Key * 1.5 AS d FROM KeyValue) PIVOT(COUNT(Value) FOR d IN (LENGTH('ab') AS a))
 SELECT * FROM KeyValue PIVOT(COUNT(Value) FOR Key IN (NULL AS a))
-# PIVOT literal and parameter coercions can narrow to catalog INT32 columns.
-# These are reference-catalog checks: BigQuery tables cannot expose INT32.
-SELECT * FROM (SELECT int32, int64 FROM SimpleTypes) PIVOT(COUNT(int64) FOR int32 IN (1 AS a))
 SELECT * FROM (SELECT date, int64 FROM SimpleTypes) PIVOT(COUNT(int64) FOR date IN (@test_param_string AS a))
-# A nonliteral INT64-to-INT32 PIVOT coercion is rejected; literal and parameter
-# narrowing use separate coercion rules.
 
 # --- UNPIVOT -----------------------------------------------------------------
 # Passthrough columns, labels, positional groups, null policy, and pruning.
@@ -885,9 +852,8 @@ SELECT ARRAY<STRUCT<x INT64>>[s] FROM (SELECT STRUCT(Key AS X) AS s FROM KeyValu
 
 # --- the wider type domain ---------------------------------------------------
 SELECT int64, string, bool, double, date, timestamp FROM SimpleTypes
-SELECT int32 + int64, uint32, uint64, numeric, bignumeric, json FROM SimpleTypes
 SELECT numeric + bignumeric FROM SimpleTypes
-SELECT float, double FROM SimpleTypes ORDER BY float
+SELECT double FROM SimpleTypes ORDER BY double
 SELECT * EXCEPT (uuid) FROM SimpleTypes WHERE bool AND double > 1.0
 SELECT int64 FROM SimpleTypes WHERE string IS NOT NULL AND date > DATE '2020-01-01'
 SELECT key, value FROM TwoIntegers WHERE value > key
@@ -1454,13 +1420,13 @@ CREATE TEMP EXTERNAL TABLE et (x INT64) OPTIONS(a = 1)
 UPDATE DoublyNestedStructTable SET doubly_nested_struct.e = 1 WHERE true
 UPDATE DoublyNestedStructTable SET doubly_nested_struct.f.d.b = 'x' WHERE key = 1
 UPDATE MoreComplexTypes SET StructOfArrayOfStruct.x = 1, StructOfArrayOfStruct.y.b = 'x' WHERE true
-MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = S.Key WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.f.c = 1
+MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = 1 WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.f.c = 1
 UPDATE DoublyNestedStructTable SET doubly_nested_struct.e = 1, doubly_nested_struct.f.c = 2 WHERE true
 
 # UPDATE path overlap is checked within each WHEN clause's item list.
 # The same path in a separate UPDATE clause is independent.
-MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = S.Key WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.doubly_nested_struct.e = 1 WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.e = 2
-MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = S.Key WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.e = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.doubly_nested_struct.f.c = 2
+MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = 1 WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.doubly_nested_struct.e = 1 WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.e = 2
+MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = 1 WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.e = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.doubly_nested_struct.f.c = 2
 
 # --- a bare range variable is the FROM row -----------------------------------
 # Row references preserve table/subquery fields, value-table identity, join-side
@@ -1640,9 +1606,6 @@ SELECT CAST(1 AS STRING FORMAT CONCAT('9', '9'))
 SELECT CAST('a' AS BYTES FORMAT NULL)
 SELECT CAST('a' AS BYTES FORMAT CAST(NULL AS STRING))
 SELECT CAST(NULL AS STRING FORMAT '9')
-SELECT CAST(int32 AS STRING FORMAT '9') FROM SimpleTypes
-SELECT CAST(uint32 AS STRING FORMAT '9') FROM SimpleTypes
-SELECT CAST(float AS STRING FORMAT '9') FROM SimpleTypes
 SELECT CAST('a' AS BOOL FORMAT 'hex')
 SELECT CAST('a' AS BYTES FORMAT 123)
 SELECT CAST('a' AS BYTES FORMAT 'hex' AT TIME ZONE 'UTC')

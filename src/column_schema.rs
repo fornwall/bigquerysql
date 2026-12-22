@@ -14,9 +14,7 @@ use crate::types::{CollationName, StructField, Type, TypeParameterTree};
 
 macro_rules! scalar_types {
     ($(#[doc = $doc:literal] $scalar:ident => $rest_name:literal,)+) => {
-        /// A column's scalar type. `Int32`, `Uint32`, `Uint64` and `Float32` are
-        /// carriers a backend may hold a value in; the REST schema names each as its
-        /// 64-bit counterpart.
+        /// A column's scalar type.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum ScalarType {
             $(#[doc = $doc] $scalar,)+
@@ -25,8 +23,8 @@ macro_rules! scalar_types {
         }
 
         impl ScalarType {
-            /// The REST `TableFieldSchema.type` spelling, which names every integer
-            /// `INTEGER` and every float `FLOAT`.
+            /// The REST `TableFieldSchema.type` spelling, `INTEGER` for `INT64` and `FLOAT`
+            /// for `FLOAT64`.
             pub fn legacy_type_name(self) -> &'static str {
                 match self {
                     $(Self::$scalar => $rest_name,)+
@@ -34,7 +32,7 @@ macro_rules! scalar_types {
                 }
             }
 
-            /// The [`Type`] of this scalar; a carrier keeps its own width.
+            /// The [`Type`] of this scalar.
             pub fn to_type(self) -> Type {
                 match self {
                     $(Self::$scalar => Type::$scalar,)+
@@ -63,16 +61,8 @@ macro_rules! scalar_types {
 scalar_types! {
     /// `BOOL`.
     Bool => "BOOLEAN",
-    /// A 32-bit integer carrier for `INT64`.
-    Int32 => "INTEGER",
     /// `INT64`.
     Int64 => "INTEGER",
-    /// An unsigned 32-bit integer carrier for `INT64`.
-    Uint32 => "INTEGER",
-    /// An unsigned 64-bit integer carrier for `INT64`.
-    Uint64 => "INTEGER",
-    /// A 32-bit float carrier for `FLOAT64`.
-    Float32 => "FLOAT",
     /// `FLOAT64`.
     Float64 => "FLOAT",
     /// `NUMERIC`.
@@ -100,19 +90,9 @@ scalar_types! {
 }
 
 impl ScalarType {
-    /// The SQL name of this scalar, `RANGE<DATE>` for a RANGE. The four width
-    /// carriers have no SQL spelling: they are named by their width (`INT32`)
-    /// for messages, and [`ScalarType::is_sql_type`] is false for them.
+    /// The SQL name of this scalar, `RANGE<DATE>` for a RANGE.
     pub fn type_name(self) -> String {
         self.to_type().type_name()
-    }
-
-    /// Whether a SQL type spells this scalar, so a value of it can be written.
-    pub fn is_sql_type(self) -> bool {
-        !matches!(
-            self,
-            Self::Int32 | Self::Uint32 | Self::Uint64 | Self::Float32
-        )
     }
 }
 
@@ -203,16 +183,6 @@ impl ColumnType {
             ColumnType::Scalar(s) => s.legacy_type_name(),
             ColumnType::Struct(_) => "RECORD",
             ColumnType::Array(element) => element.legacy_field_type_name(),
-        }
-    }
-
-    /// The first scalar, in declaration order, that no SQL type spells, or
-    /// `None` when a value of this type can be written.
-    pub fn unwritable_scalar(&self) -> Option<ScalarType> {
-        match self {
-            ColumnType::Scalar(s) => (!s.is_sql_type()).then_some(*s),
-            ColumnType::Array(element) => element.unwritable_scalar(),
-            ColumnType::Struct(fields) => fields.iter().find_map(|f| f.ty.unwritable_scalar()),
         }
     }
 }

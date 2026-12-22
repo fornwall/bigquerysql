@@ -1,4 +1,4 @@
-use super::coercion::{coerces_implicitly, is_float_literal_coercion, is_literal_only_coercion};
+use super::coercion::{coerces_implicitly, is_literal_only_coercion};
 use super::literal::{
     collapse_explicit_literal_struct, is_error_call, is_untyped_null, lit, retype_error_call,
 };
@@ -74,19 +74,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                     enum_literal_coercion_failure(at, name, enum_type, target)
                 })?
             }
-            (r::Value::Int64(v), Type::Float32) => r::Value::Float64(f64::from(*v as f32)),
-            (r::Value::Int64(v), Type::Int32 | Type::Uint32 | Type::Int64 | Type::Uint64) => {
-                let fits = match target {
-                    Type::Int32 => i32::try_from(*v).is_ok(),
-                    Type::Uint32 => u32::try_from(*v).is_ok(),
-                    Type::Uint64 => *v >= 0,
-                    _ => true,
-                };
-                if !fits {
-                    return Err(cast_failure(at, &v.to_string(), target));
-                }
-                r::Value::Int64(*v)
-            }
+            (r::Value::Int64(v), Type::Int64) => r::Value::Int64(*v),
             (r::Value::Null, _) => r::Value::Null,
             (r::Value::Struct(_) | r::Value::Array(_), _) if e.ty().equivalent(target) => {
                 value.clone()
@@ -145,9 +133,6 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                 if !has_explicit_type && *e.ty() == Type::Float64 =>
             {
                 decimal_of_float_literal(&e, *v, *float_literal_id, target, env)?
-            }
-            _ if !has_explicit_type && is_float_literal_coercion(e.ty(), target) => {
-                return Err(unsupported_float32_literal_coercion());
             }
             _ => {
                 if !coerces_implicitly(e.ty(), target) {
@@ -280,13 +265,6 @@ fn enum_literal_coercion_failure(
         }
     }
     cast_failure_with_trailer(at, &format!("{name:?}"), target, &trailer)
-}
-
-pub(in crate::analyzer) fn unsupported_float32_literal_coercion() -> Error {
-    Error::unsupported(
-        "coercing a FLOAT64 literal to FLOAT32 (FLOAT32 is not a BigQuery type; only a catalog \
-         column can have it)",
-    )
 }
 
 fn no_decimal_value(text: &str, target: &Type) -> Error {

@@ -21,7 +21,6 @@ fn options_for(case: &Case) -> AnalyzeOptions {
         Type::Numeric => config.features.contains("NUMERIC_TYPE"),
         Type::BigNumeric => config.features.contains("BIGNUMERIC_TYPE"),
         Type::Json => config.features.contains("JSON_TYPE"),
-        Type::Float32 => !config.features.contains("DISABLE_FLOAT32"),
         _ => true,
     };
     let named = || {
@@ -201,6 +200,14 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>
     evaluation
 }
 
+/// Whether `tree` has a cast that `catalog::with_bigquery_types` left without a purpose.
+fn casts_a_type_to_itself(tree: &str) -> bool {
+    let mut casts = tree
+        .lines()
+        .filter_map(|line| line.split_once("Cast(")?.1.split_once(" -> "));
+    casts.any(|(from, to)| to.strip_suffix(')') == Some(from))
+}
+
 /// Whether the statement or the recording has a `UUID` or a type of a `.proto` file. The tests write
 /// the names of the latter with the package `googlesql_test`, and a tree writes a message as
 /// `PROTO<name>`.
@@ -293,7 +300,7 @@ pub(super) fn evaluate_against_recording(
         expected: expected.map_or("", Expected::text).to_owned(),
         actual,
     };
-    let Some(recorded) = expected else {
+    let Some(recorded) = expected.map(catalog::with_bigquery_types) else {
         return skipped(Reason::NoExpectedOutput, String::new());
     };
     if config.use_database != "SampleCatalog" || config.prepares_database {
@@ -310,7 +317,18 @@ pub(super) fn evaluate_against_recording(
     }
 
     let resolved = (Reason::NoError, RESOLVED_SUCCESSFULLY);
-    let mut evaluation = Evaluation::new(analyze_case(case, catalog), recorded, resolved);
+    let mut evaluation = Evaluation::new(analyze_case(case, catalog), &recorded, resolved);
+    let turns_on_width = match evaluation.reason {
+        Some(Reason::WrongTree) => casts_a_type_to_itself(recorded.text()),
+        // The type of a graph element names the types of all its properties.
+        Some(Reason::NoError) => !recorded.text().contains("GRAPH_"),
+        _ => false,
+    };
+    if turns_on_width && Some(&recorded) != expected {
+        evaluation.reason = Some(Reason::CatalogObjectTypeBigQueryLacks);
+        evaluation.actual.clear();
+        return evaluation;
+    }
     let ours = &evaluation.actual;
     if evaluation.reason == Some(Reason::WrongTree)
         && config.shared_column_id_sequence
@@ -320,7 +338,7 @@ pub(super) fn evaluate_against_recording(
     } else if evaluation.reason.is_some()
         && let Some(missing) = name_not_found(ours)
     {
-        if missing.is_listed() && missing.is_found_in(recorded, &case.sql) {
+        if missing.is_listed() && missing.is_found_in(&recorded, &case.sql) {
             evaluation.reason = Some(missing.reason);
             evaluation.actual = missing.label();
         } else if missing.reason == Reason::CatalogGap {

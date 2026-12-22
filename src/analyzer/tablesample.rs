@@ -145,14 +145,12 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let literal_or_parameter =
             |expr: &r::Expr| matches!(expr, r::Expr::Literal { .. } | r::Expr::Parameter { .. });
-        let integer =
-            |ty: &Type| matches!(ty, Type::Int32 | Type::Int64 | Type::Uint32 | Type::Uint64);
         let valid = if resolved.ty() == &Type::Int64
             && let r::Expr::Cast { expr, .. } = &resolved
         {
-            literal_or_parameter(expr) && integer(expr.ty())
+            literal_or_parameter(expr) && *expr.ty() == Type::Int64
         } else {
-            literal_or_parameter(&resolved) && integer(resolved.ty())
+            literal_or_parameter(&resolved) && *resolved.ty() == Type::Int64
         };
         if !valid {
             return Err(Error::invalid_clause_argument(

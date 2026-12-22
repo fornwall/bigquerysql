@@ -1,8 +1,7 @@
 use super::literal;
 use crate::analyzer::types::{
-    CoercionMode, cast_resolution_error, collapse_explicit_literal_struct, explicit_cast_allowed,
-    explicit_lit, is_error_call, is_untyped_empty_array, is_untyped_null, resolve_cast_type,
-    retype_error_call,
+    cast_resolution_error, collapse_explicit_literal_struct, explicit_cast_allowed, explicit_lit,
+    is_error_call, is_untyped_empty_array, is_untyped_null, resolve_cast_type, retype_error_call,
 };
 use crate::analyzer::value::{self, CastFailure};
 use crate::analyzer::{Analyzer, Scope};
@@ -37,11 +36,7 @@ fn format_is_defined(from: &Type, target: &Type) -> bool {
                 | Type::Datetime
                 | Type::Time
                 | Type::Timestamp
-                | Type::Int32
-                | Type::Uint32
                 | Type::Int64
-                | Type::Uint64
-                | Type::Float32
                 | Type::Float64
                 | Type::Numeric
                 | Type::BigNumeric,
@@ -141,7 +136,6 @@ impl Analyzer<'_> {
         self.coerce_expr_to_type(
             resolved,
             &Type::String,
-            CoercionMode::ImplicitCoercion,
             Some(written.span()),
             AnalysisKind::TypeMismatch,
             &|target, found| {

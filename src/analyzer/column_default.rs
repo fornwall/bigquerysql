@@ -1,4 +1,3 @@
-use super::types::CoercionMode;
 use super::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Result};
@@ -46,7 +45,6 @@ impl Analyzer<'_> {
             Some(ty) => self.coerce_expr_to_type(
                 resolved,
                 ty,
-                CoercionMode::ImplicitAssignment,
                 Some(written),
                 AnalysisKind::TypeMismatch,
                 &|target, actual| {

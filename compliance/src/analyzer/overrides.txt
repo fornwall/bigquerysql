@@ -136,21 +136,9 @@ PRODUCT_INTERNAL reads a literal above INT64_MAX as UINT64. `SELECT 184467440737
 - later error
 
 [product mode]
-PRODUCT_EXTERNAL registers no signature over these types (FunctionSignatureIsDisabled,
-builtin_function_internal_1.cc:1621-1632).
-+ No matching signature for *types: INT32*
-+ No matching signature for *types: UINT32*
-+ No matching signature for *types: UINT64*
-+ No matching signature for *types: FLOAT32*
-+ No matching signature for *types: INT64, UINT64*
-+ No matching signature for *types: FLOAT64, INT32*
-+ No matching signature for *types: FLOAT64, UINT*
-
-[product mode]
-PRODUCT_INTERNAL names the types DOUBLE and FLOAT (type.cc:450-456).
+PRODUCT_INTERNAL names the type DOUBLE (type.cc:450-456).
 - error
 ~ FLOAT64 => DOUBLE
-~ FLOAT32 => FLOAT
 
 [feature LATERAL_COLUMN_REFERENCES]
 BigQuery resolves a name another select-list item outputs as if that item were not there: every

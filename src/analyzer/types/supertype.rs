@@ -206,13 +206,9 @@ impl<'a> ArgSet<'a> {
 pub(super) fn supertypes(ty: &Type) -> &'static [Type] {
     use Type::*;
     match ty {
-        Int32 => &[Int64, Numeric, BigNumeric, Float64],
         Int64 => &[Numeric, BigNumeric, Float64],
-        Uint32 => &[Uint64, Int64, Numeric, BigNumeric, Float64],
-        Uint64 => &[Numeric, BigNumeric, Float64],
         Numeric => &[BigNumeric, Float64],
         BigNumeric => &[Float64],
-        Float32 => &[Float64],
         Date => &[Datetime],
         Bool | Float64 | String | Bytes | DatePart | NormalizeMode | Enum(_) | Array(_)
         | Struct(_) | Timestamp | Time | Datetime | Geography | Json | Interval | Range(_)
@@ -274,7 +270,7 @@ fn unify_set_pass(
     }
     for operand in set.typed() {
         match operand.ty {
-            Type::Struct(_) => return common_struct_supertype_impl(set, memo),
+            Type::Struct(_) => return common_struct_supertype(set, memo),
             Type::Array(_) => return common_array_supertype(set, memo),
             Type::GraphElement(_) | Type::GraphPath(_) => return common_graph_supertype(set),
             _ => {}
@@ -297,13 +293,13 @@ fn unify_set_pass(
         let types = std::iter::once(&dominant).chain(typed.map(|o| o.ty));
         return unify_set_pass(&ArgSet::of_plain(types), treat_parameters_as_literals, memo);
     };
-    let is_float = |ty: &Type| matches!(ty, Type::Float32 | Type::Float64);
     std::iter::once(first.ty)
         .chain(supertypes(first.ty))
         .find(|&candidate| {
             let offered = match candidate {
-                Type::Float64 => typed.clone().any(|o| is_float(o.ty)),
-                Type::Numeric | Type::BigNumeric => typed.clone().any(|o| o.ty == candidate),
+                Type::Float64 | Type::Numeric | Type::BigNumeric => {
+                    typed.clone().any(|o| o.ty == candidate)
+                }
                 _ => true,
             };
             offered
@@ -321,12 +317,7 @@ fn unify_untyped(args: &[Arg<'_>]) -> Type {
         .map_or(Type::Int64, |array| array.type_of())
 }
 
-#[cfg(test)]
-pub(super) fn common_struct_supertype(set: &ArgSet<'_>) -> Option<Type> {
-    common_struct_supertype_impl(set, &mut Unification::default())
-}
-
-fn common_struct_supertype_impl(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
+fn common_struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
     let key = StructArguments {
         args: set.args.iter().copied().map(ArgIdentity::from).collect(),
         dominant: set.dominant.map(ArgIdentity::from),
@@ -476,7 +467,7 @@ fn composite_supertype(a: &Type, b: &Type, memo: &mut Unification) -> Option<Typ
     match (a, b) {
         (Type::Array(_), Type::Array(_)) => array_supertype(a, b, memo),
         (Type::Struct(_), Type::Struct(_)) => {
-            common_struct_supertype_impl(&ArgSet::of_plain([a, b]), memo)
+            common_struct_supertype(&ArgSet::of_plain([a, b]), memo)
         }
         _ => None,
     }

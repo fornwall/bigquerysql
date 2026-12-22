@@ -92,7 +92,7 @@ pub(super) fn check_arguments(call: &Call<'_>, arguments: &[TvfArgumentResolutio
             (r::TvfArgument::Omitted, _) if expected.optional => continue,
             (r::TvfArgument::Expr(_), TableValuedFunctionArgumentKind::AnyScalar) => continue,
             (r::TvfArgument::Expr(expr), TableValuedFunctionArgumentKind::Scalar(ty)) => {
-                if types::implicitly_coerces_to(expr, ty)? {
+                if types::implicitly_coerces_to(expr, ty) {
                     continue;
                 }
                 unable_to_coerce(&argument_user_facing_name(expr), &ty.short_type_name())

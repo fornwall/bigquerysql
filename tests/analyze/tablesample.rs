@@ -4,7 +4,7 @@ use bigquerysql::{AnalyzeOptions, QueryParameters, Type, analyze_with};
 #[test]
 fn tablesample_takes_parameters_for_its_size_and_seed() {
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
-        ("rows", Type::Uint32),
+        ("rows", Type::Int64),
         ("repeat", Type::Int64),
         ("percent", Type::Float64),
     ]));

@@ -2,8 +2,8 @@
 # analyzer tests use, and the ones `sample_catalog` lacks. An indented line continues the one above.
 #
 # Types have their names in GoogleSQL, where FLOAT is FLOAT32 and DOUBLE is FLOAT64. MEASURE_INT64
-# stands for MEASURE<INT64>, and MEASURE_DOUBLE for MEASURE<DOUBLE>. A UUID column is a STRING here,
-# since BigQuery has no UUID type.
+# stands for MEASURE<INT64>, and MEASURE_DOUBLE for MEASURE<DOUBLE>. BigQuery lacks UUID, whose columns
+# are a STRING here, and INT32, UINT32, UINT64 and FLOAT, which are read as INT64 and DOUBLE.
 
 model OneDoubleModel()
 model OneDoubleOneStringModel()

@@ -1,7 +1,5 @@
 use super::catalog;
-use crate::{analyzed, assert_cases, tree};
-use bigquerysql::ErrorKind;
-use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
+use crate::{analyzed, tree};
 
 #[test]
 fn round_takes_a_rounding_mode_only_as_a_string_literal() {
@@ -67,54 +65,4 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
             "At least one argument must have BigNumeric type",
         ),
     );
-}
-
-#[test]
-fn mixed_sign_rows_are_listed_and_never_matched() {
-    // UINT64 is outside BigQuery's type system, so every signature naming it is dropped before
-    // matching, as googlesql-frontend does under PRODUCT_EXTERNAL.
-    let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
-        "SimpleTypes",
-        vec![
-            Column::new("int64", Type::Int64),
-            Column::new("uint64", Type::Uint64),
-        ],
-    ));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        SELECT int64 = uint64 FROM SimpleTypes
-          No matching signature for operator = for argument types: INT64, UINT64
-            Signature: T1 = T1
-              Unable to find common supertype for templated argument <T1>
-                Input types for <T1>: {INT64, UINT64} at [1:8]
-        SELECT int64 IS DISTINCT FROM uint64 FROM SimpleTypes
-          No matching signature for operator IS DISTINCT FROM
-            Argument types: INT64, UINT64
-            Signature: T1 IS DISTINCT FROM T1
-              Unable to find common supertype for templated argument <T1>
-                Input types for <T1>: {INT64, UINT64} at [1:8]
-        SELECT int64 BETWEEN uint64 AND uint64 FROM SimpleTypes
-          No matching signature for operator BETWEEN
-            Argument types: INT64, UINT64, UINT64
-            Signature: (T1) BETWEEN (T1) AND (T1)
-              Unable to find common supertype for templated argument <T1>
-                Input types for <T1>: {INT64, UINT64} at [1:14]
-        ",
-    );
-    for sql in [
-        "SELECT int64 = uint64 FROM SimpleTypes",
-        "SELECT int64 IN (uint64) FROM SimpleTypes",
-        "SELECT CASE int64 WHEN uint64 THEN 1 ELSE 2 END FROM SimpleTypes",
-        "SELECT NULLIF(int64, uint64) FROM SimpleTypes",
-        "SELECT IFNULL(int64, uint64) FROM SimpleTypes",
-        "SELECT COALESCE(int64, uint64) FROM SimpleTypes",
-    ] {
-        let error = tree(&catalog, sql).unwrap_err();
-        assert_eq!(
-            error.kind(),
-            ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),
-            "for `{sql}`: {error:?}"
-        );
-    }
 }

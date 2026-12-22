@@ -719,10 +719,6 @@ SELECT SAFE.ML.PREDICT(1)
 SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS a))
   tree: $col1#2 BOOL expr=SubqueryExpr(In, in_expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>), BOOL)
 
-# An array position is cast to INT64
-SELECT [1,2][OFFSET(i32)] FROM narrow
-  tree: $col1#3 INT64 expr=FunctionCall($array_at_offset, args=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>), Cast(ColumnRef(narrow.i32#1 INT32), INT64)], INT64)
-SELECT [1,2][OFFSET(u32)] FROM narrow
-  tree: $col1#3 INT64 expr=FunctionCall($array_at_offset, args=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>), Cast(ColumnRef(narrow.u32#2 UINT32), INT64)], INT64)
-SELECT [1,2][OFFSET('s')] FROM narrow
+# An array position is an INT64
+SELECT [1,2][OFFSET('s')]
   Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]

@@ -197,10 +197,7 @@ impl Expected {
     fn accepts(self, ty: &Type) -> bool {
         match self {
             Self::Int64 => *ty == Type::Int64,
-            Self::Float => matches!(
-                ty,
-                Type::Float32 | Type::Float64 | Type::Numeric | Type::BigNumeric
-            ),
+            Self::Float => matches!(ty, Type::Float64 | Type::Numeric | Type::BigNumeric),
             Self::String => *ty == Type::String,
             Self::Json => *ty == Type::Json,
         }

@@ -92,7 +92,7 @@ impl Client {
     /// The resolved tree of `sql` over the sample catalog, which GoogleSQL builds for the same
     /// language options, with `parameters`.
     pub fn analyze(&mut self, sql: &str) -> Expected {
-        let parameters: Vec<_> = parameters()
+        let parameters: Vec<_> = catalog::parameters()
             .map(|(name, ty)| json!({"name": name, "type": type_proto(&ty)}))
             .collect();
         let body = json!({
@@ -115,7 +115,7 @@ impl Client {
                 },
             },
         });
-        match self.ask("analyze", sql, &body) {
+        match catalog::with_bigquery_types(&self.ask("analyze", sql, &body)) {
             Expected::Tree(tree) => Expected::Tree(without_float_literal_ids(&tree)),
             error @ Expected::Error(_) => error,
         }
@@ -205,16 +205,6 @@ pub fn parse_request() -> String {
     )
 }
 
-/// The query parameters of the analyzer tests whose types BigQuery has.
-fn parameters() -> impl Iterator<Item = (&'static str, Type)> {
-    catalog::parameters().filter(|(_, ty)| {
-        let ty = ty.to_string();
-        !["INT32", "UINT64", "FLOAT32"]
-            .iter()
-            .any(|name| ty.contains(name))
-    })
-}
-
 fn type_proto(ty: &Type) -> Value {
     match ty {
         Type::Array(element) => {
@@ -246,7 +236,7 @@ fn without_float_literal_ids(tree: &str) -> String {
 
 /// Our answer to the question of [`Client::analyze`].
 pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<String, Error> {
-    let parameters = QueryParameters::named(parameters());
+    let parameters = QueryParameters::named(catalog::parameters());
     let options = AnalyzeOptions::default().with_query_parameters(parameters);
     let analysis = bigquerysql::analyze_with(sql, catalog, &options)?;
     Ok(upstream_debug_string(analysis.statement()))

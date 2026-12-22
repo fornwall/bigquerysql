@@ -1,6 +1,6 @@
 use crate::analyzer::expr::name::implicit_field_name;
 use crate::analyzer::types::{
-    Arg, CoercionMode, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
+    Arg, add_cast_or_convert_literal, implicitly_coerces_to, is_untyped_null,
     resolve_constructor_array_type, resolve_constructor_struct_type, unify_args,
 };
 use crate::analyzer::{Analyzer, Scope, functions};
@@ -95,7 +95,6 @@ impl Analyzer<'_> {
                 Some(_) => self.coerce_expr_to_type(
                     e,
                     &element_ty,
-                    CoercionMode::ImplicitCoercion,
                     Some(element.span()),
                     AnalysisKind::TypeMismatch,
                     &|target, found| {
@@ -211,7 +210,7 @@ impl Analyzer<'_> {
             match declared_fields.as_ref().map(|fields| &fields[i].ty) {
                 Some(target) => {
                     if !e.ty().equals(target) {
-                        if !implicitly_coerces_to(&e, target)? {
+                        if !implicitly_coerces_to(&e, target) {
                             return Err(Error::type_mismatch(
                                 Some(arg.span()),
                                 format!(
@@ -313,7 +312,6 @@ impl Analyzer<'_> {
         let pos = self.coerce_expr_to_type(
             pos,
             &Type::Int64,
-            CoercionMode::ImplicitCoercion,
             Some(arg.span()),
             AnalysisKind::TypeMismatch,
             &|_, found| {

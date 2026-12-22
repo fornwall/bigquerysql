@@ -212,7 +212,7 @@ fn reject_uncoercible_recursive_columns(
             }
         };
         let value = value_of(&computed, &column.column);
-        if !implicitly_coerces_to(&value, &target.column.ty)? {
+        if !implicitly_coerces_to(&value, &target.column.ty) {
             return Err(Error::type_mismatch(
                 Some(at),
                 format!(

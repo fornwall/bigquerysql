@@ -32,7 +32,6 @@ mod hint;
 mod join;
 mod keys_and_constraints;
 mod labels;
-mod literal;
 mod malformed_catalog;
 mod match_recognize;
 mod namespace_ddl;

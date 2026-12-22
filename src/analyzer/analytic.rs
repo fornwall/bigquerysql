@@ -932,7 +932,7 @@ impl<'a> Analyzer<'a> {
             r::Expr::Literal { .. } | r::Expr::Parameter { .. }
         ) {
             if value::unfoldable_cast_over_literal(&resolved, self.fold_env())?.is_some()
-                && types::implicitly_coerces_to(&resolved, target)?
+                && types::implicitly_coerces_to(&resolved, target)
             {
                 return Err(Error::unsupported(
                     "a window framing expression that is a CAST bigquerysql cannot constant-fold, \
@@ -1388,7 +1388,6 @@ impl Analyzer<'_> {
         self.coerce_expr_to_type(
             expr,
             target,
-            types::CoercionMode::ImplicitCoercion,
             at,
             AnalysisKind::TypeMismatch,
             &|target, found| match unit {

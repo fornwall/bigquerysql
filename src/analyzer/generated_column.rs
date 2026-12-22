@@ -1,7 +1,6 @@
 //! Generated columns: identity columns, and those with an expression. BigQuery resolves the
 //! expression, and then supports only a call of `AI.EMBED`.
 
-use super::types::CoercionMode;
 use super::{Analyzer, NamedColumn, Scope};
 use crate::ast::{self, visit::Visitable as _};
 use crate::bigquery::ddl_option::OptionTarget;
@@ -122,7 +121,6 @@ impl Analyzer<'_> {
                 value = self.coerce_expr_to_type(
                     value,
                     ty,
-                    CoercionMode::ImplicitAssignment,
                     Some(expr.span()),
                     AnalysisKind::TypeMismatch,
                     &|target, actual| {
@@ -218,7 +216,6 @@ impl Analyzer<'_> {
             expression = self.coerce_expr_to_type(
                 expression,
                 ty,
-                CoercionMode::ImplicitAssignment,
                 Some(generated.value.span()),
                 AnalysisKind::TypeMismatch,
                 &|target, actual| {

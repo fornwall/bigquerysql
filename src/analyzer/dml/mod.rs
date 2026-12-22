@@ -685,7 +685,6 @@ impl Analyzer<'_> {
         Ok(r::DmlValue::Value(self.coerce_expr_to_type(
             resolved,
             target,
-            types::CoercionMode::ImplicitAssignment,
             Some(span),
             AnalysisKind::TypeMismatch,
             message,

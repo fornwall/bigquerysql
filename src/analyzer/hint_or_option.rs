@@ -221,7 +221,6 @@ impl Analyzer<'_> {
         self.coerce_expr_to_type(
             value,
             &ty,
-            types::CoercionMode::ImplicitCoercion,
             Some(ast_value.span()),
             AnalysisKind::TypeMismatch,
             &|expected, found| {

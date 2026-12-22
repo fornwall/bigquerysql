@@ -83,7 +83,6 @@ impl Analyzer<'_> {
             let resolved = self.coerce_expr_to_type(
                 resolved,
                 &target,
-                types::CoercionMode::ImplicitCoercion,
                 Some(value.expr.span()),
                 AnalysisKind::TypeMismatch,
                 &|target, found| {
@@ -468,7 +467,7 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
         return Ok(());
     }
     match (value, ty) {
-        (r::Value::Int64(value), Type::Int32 | Type::Int64 | Type::Uint32 | Type::Uint64) => {
+        (r::Value::Int64(value), Type::Int64) => {
             append_numeric_name(&value.to_string(), out);
             Ok(())
         }

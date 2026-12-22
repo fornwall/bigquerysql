@@ -80,7 +80,7 @@ impl Analyzer<'_> {
             let argument = match &parameter.ty {
                 r::SignatureType::AnyType => argument.clone(),
                 r::SignatureType::Concrete(ty) => {
-                    if !implicitly_coerces_to(argument, ty)? {
+                    if !implicitly_coerces_to(argument, ty) {
                         return Err(mismatch(functions::at_argument(
                             names[at].map(|name| name.name),
                             index,

@@ -198,7 +198,7 @@ SELECT COALESCE([], [1.0]) AS x
 SELECT CASE WHEN true THEN [] ELSE NULL END AS x
   tree: name=x column=$query.x#1 ARRAY<INT64>
 SELECT Key FROM AllPseudoColumns UNION ALL SELECT [] FROM AllPseudoColumns
-  Could not cast literal [] to type INT32 at [1:51]
+  Could not cast literal [] to type INT64 at [1:51]
 
 # Struct constructors resolve to a literal or a make struct
 SELECT STRUCT(x, label AS l) AS s FROM t

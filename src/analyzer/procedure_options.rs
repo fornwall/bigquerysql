@@ -75,7 +75,6 @@ impl Analyzer<'_> {
         let resolved = self.coerce_expr_to_type(
             resolved,
             &Type::Bool,
-            types::CoercionMode::ImplicitCoercion,
             Some(value.span()),
             AnalysisKind::BigQueryRestriction,
             &|expected, found| expected_type_failed_to_set(expected, found, STRICT_MODE),

@@ -604,9 +604,9 @@ impl Expr {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum Value {
-    /// Any integer type.
+    /// An `INT64` value.
     Int64(i64),
-    /// `FLOAT64` or `FLOAT32`.
+    /// A `FLOAT64` value.
     Float64(f64),
     /// A `NUMERIC` or `BIGNUMERIC` value as decimal text.
     Decimal(String),
@@ -649,10 +649,8 @@ impl Value {
             let (value, ty) = current;
             let matches = match value {
                 Value::Null => true,
-                Value::Int64(_) => {
-                    matches!(ty, Type::Int32 | Type::Int64 | Type::Uint32 | Type::Uint64)
-                }
-                Value::Float64(_) => matches!(ty, Type::Float32 | Type::Float64),
+                Value::Int64(_) => *ty == Type::Int64,
+                Value::Float64(_) => *ty == Type::Float64,
                 Value::Decimal(_) => matches!(ty, Type::Numeric | Type::BigNumeric),
                 Value::Bool(_) => *ty == Type::Bool,
                 Value::String(_) => *ty == Type::String,

@@ -156,7 +156,6 @@ impl Analyzer<'_> {
         self.coerce_expr_to_type(
             body,
             declared,
-            types::CoercionMode::ImplicitCoercion,
             at,
             AnalysisKind::TypeMismatch,
             &|target, actual| {
@@ -994,7 +993,7 @@ impl Analyzer<'_> {
             if !types::implicitly_coerces_to(
                 &r::Expr::local_column_ref(output.column.clone()),
                 column.ty(),
-            )? {
+            ) {
                 let (column_name, role) = if required_is_value_table {
                     ("Value-table column".to_string(), "the value-table column")
                 } else {

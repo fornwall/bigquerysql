@@ -138,9 +138,9 @@ SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x FULL JOIN PassthroughTabl
           right: TableScan table=PassthroughTableWithPseudoColumn path=PassthroughTableWithPseudoColumn alias=y column_list=[PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[1]
 SELECT Key FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)
   tree: QueryStmt
-    output_columns: name=Key column=AllPseudoColumns.Key#1 INT32
+    output_columns: name=Key column=AllPseudoColumns.Key#1 INT64
     query: ProjectScan column_list=[AllPseudoColumns.Key#1]
-      input: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef(AllPseudoColumns.Key#1 INT32), ColumnRef(AllPseudoColumns.Key#3 INT32)], BOOL) has_using column_list=[AllPseudoColumns.Key#1, AllPseudoColumns.Key#3]
+      input: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef(AllPseudoColumns.Key#1 INT64), ColumnRef(AllPseudoColumns.Key#3 INT64)], BOOL) has_using column_list=[AllPseudoColumns.Key#1, AllPseudoColumns.Key#3]
         left: TableScan table=AllPseudoColumns path=AllPseudoColumns alias=x column_list=[AllPseudoColumns.Key#1] column_index_list=[0]
         right: TableScan table=AllPseudoColumns path=AllPseudoColumns alias=y column_list=[AllPseudoColumns.Key#3] column_index_list=[0]
 SELECT _PSEUDO FROM (SELECT 1 AS _PSEUDO) x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)

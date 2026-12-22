@@ -774,7 +774,7 @@ impl Analyzer<'_> {
         {
             let arg = &args[position];
             let target = &parameter.ty;
-            if implicitly_coerces_to(arg, target)?
+            if implicitly_coerces_to(arg, target)
                 && let Ok(arg) =
                     add_cast_or_convert_literal(arg.clone(), target, self.fold_env(), None)
             {

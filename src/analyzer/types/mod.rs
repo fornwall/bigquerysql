@@ -11,8 +11,7 @@ mod type_syntax;
 pub(super) use cast::{cast_resolution_error, explicit_cast_allowed};
 pub use coercion::type_is_assignable;
 pub(super) use coercion::{
-    CoercionMode, coerces_by_value, coerces_implicitly, coercion_cost, expected_type_found,
-    implicitly_coerces_to,
+    coerces_by_value, coerces_implicitly, coercion_cost, expected_type_found, implicitly_coerces_to,
 };
 pub(super) use conversion::{
     add_cast_or_convert_literal, add_cast_or_convert_literal_with_collation, cast_failure,

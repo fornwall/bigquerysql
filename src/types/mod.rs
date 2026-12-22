@@ -477,18 +477,10 @@ impl Hash for Collation {
 /// Length, precision, and collation annotations are represented separately.
 #[derive(Debug, Clone)]
 pub enum Type {
-    /// `INT32`, which BigQuery SQL cannot name; only a catalog has columns of it.
-    Int32,
     /// `INT64`.
     Int64,
-    /// `UINT32`, which BigQuery SQL cannot name; only a catalog has columns of it.
-    Uint32,
-    /// `UINT64`, which BigQuery SQL cannot name; only a catalog has columns of it.
-    Uint64,
     /// `BOOL`.
     Bool,
-    /// `FLOAT32`.
-    Float32,
     /// `FLOAT64`.
     Float64,
     /// `STRING`.
@@ -759,12 +751,8 @@ impl Type {
     /// The number and the internal name of the type's kind in GoogleSQL's `TypeKind`.
     fn kind_and_name(&self) -> (u8, &'static str) {
         match self {
-            Type::Int32 => (1, "INT32"),
             Type::Int64 => (2, "INT64"),
-            Type::Uint32 => (3, "UINT32"),
-            Type::Uint64 => (4, "UINT64"),
             Type::Bool => (5, "BOOL"),
-            Type::Float32 => (6, "FLOAT"),
             Type::Float64 => (7, "DOUBLE"),
             Type::String => (8, "STRING"),
             Type::Bytes => (9, "BYTES"),
@@ -797,7 +785,6 @@ impl Type {
 
     pub(crate) fn external_name(&self) -> &'static str {
         match self {
-            Type::Float32 => "FLOAT32",
             Type::Float64 => "FLOAT64",
             other => other.internal_name(),
         }
@@ -822,14 +809,7 @@ impl Type {
     pub(crate) fn is_numeric(&self) -> bool {
         matches!(
             self,
-            Type::Int32
-                | Type::Int64
-                | Type::Uint32
-                | Type::Uint64
-                | Type::Float32
-                | Type::Float64
-                | Type::Numeric
-                | Type::BigNumeric
+            Type::Int64 | Type::Float64 | Type::Numeric | Type::BigNumeric
         )
     }
 
@@ -862,8 +842,7 @@ impl Type {
         self.name_in(NameStyle::Sql).into_owned()
     }
 
-    /// The full type name in GoogleSQL's internal spelling, which writes `FLOAT64` as `DOUBLE`
-    /// and `FLOAT32` as `FLOAT`.
+    /// The full type name in GoogleSQL's internal spelling, which writes `FLOAT64` as `DOUBLE`.
     pub fn internal_type_name(&self) -> String {
         self.name_in(NameStyle::Internal).into_owned()
     }

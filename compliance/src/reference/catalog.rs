@@ -1,5 +1,6 @@
 //! GoogleSQL's sample catalog, read from `sample_catalog.txt`.
 
+use crate::corpus::format::Expected;
 use crate::harness::outcome::Reason;
 use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
@@ -171,11 +172,8 @@ fn resolve_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType, Error> {
     let (ty, collations) = match &ty.kind {
         TypeKind::Simple(path) => {
             let ty = match path.to_string().to_ascii_uppercase().as_str() {
-                "INT32" => Type::Int32,
-                "UINT32" => Type::Uint32,
-                "UINT64" => Type::Uint64,
-                "FLOAT" => Type::Float32,
-                "DOUBLE" => Type::Float64,
+                "INT32" | "UINT32" | "UINT64" => Type::Int64,
+                "FLOAT" | "DOUBLE" => Type::Float64,
                 "MEASURE_INT64" => measure(Type::Int64),
                 "MEASURE_DOUBLE" => measure(Type::Float64),
                 _ => return Err(error),
@@ -213,6 +211,36 @@ fn resolve_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType, Error> {
             Collation::Unspecified
         },
     })
+}
+
+/// GoogleSQL's `answer` with the types that `resolve_type` gives in place of the 32-bit and the
+/// unsigned ones. An error that quotes the statement stays as it is.
+pub fn with_bigquery_types(answer: &Expected) -> Expected {
+    match answer {
+        Expected::Tree(tree) => Expected::Tree(with_bigquery_type_names(tree)),
+        Expected::Error(error)
+            if error.starts_with("ERROR: Type not found: ")
+                || error.starts_with("ERROR: Syntax error: ") =>
+        {
+            answer.clone()
+        }
+        Expected::Error(error) => Expected::Error(with_bigquery_type_names(error)),
+    }
+}
+
+pub fn with_bigquery_type_names(text: &str) -> String {
+    let is_separator = |c: char| !c.is_ascii_alphanumeric() && c != '_';
+    let words = text.split_inclusive(is_separator).map(|word| {
+        let name = word.trim_end_matches(is_separator);
+        let bigquery_name = match name {
+            "INT32" | "UINT32" | "UINT64" => "INT64",
+            "FLOAT32" => "FLOAT64",
+            "FLOAT" => "DOUBLE",
+            _ => return word.to_owned(),
+        };
+        word.replace(name, bigquery_name)
+    });
+    words.collect()
 }
 
 /// The query parameters that the analyzer tests declare.

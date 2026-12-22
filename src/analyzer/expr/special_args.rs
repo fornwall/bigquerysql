@@ -5,7 +5,7 @@ use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
@@ -196,14 +196,12 @@ impl Analyzer<'_> {
                 parameter => Ok(r::Expr::cast(parameter, Type::Int64)),
             };
         }
-        if types::implicitly_coerces_to(&value, &Type::Int64)? {
-            return self.coerce_expr_to_type(
+        if types::implicitly_coerces_to(&value, &Type::Int64) {
+            return types::add_cast_or_convert_literal(
                 value,
                 &Type::Int64,
-                types::CoercionMode::ExplicitCoercion,
+                self.fold_env(),
                 Some(at),
-                AnalysisKind::TypeMismatch,
-                &types::expected_type_found,
             );
         }
         Err(Error::type_mismatch(

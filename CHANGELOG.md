@@ -111,9 +111,12 @@ experimental: any release may change its API.
 ### Removed
 
 - What GoogleSQL has and BigQuery does not: `Type::Proto` and `Type::Uuid` with the
-  types, functions and resolved nodes that served them, and `Catalog::find_type`
-  and `SimpleCatalog::with_type`. The syntax still parses and is an error in
-  analysis, as in BigQuery.
+  types, functions and resolved nodes that served them, the `Int32`, `Uint32`,
+  `Uint64` and `Float32` of `Type` and `column_schema::ScalarType`, and
+  `Catalog::find_type` and `SimpleCatalog::with_type`. The syntax still parses and
+  is an error in analysis, as in BigQuery.
+- `ScalarType::is_sql_type` and `ColumnType::unwritable_scalar`: every type can be
+  written in SQL now.
 - The parts of the resolved tree that the analyzer never filled or that had one
   possible value, such as `InsertMode`, `AssertRowsModified`, and the enforcement
   and actions of a key.

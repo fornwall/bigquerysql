@@ -52,7 +52,7 @@ impl Analyzer<'_> {
                 |enclosing| enclosing.partitioning = Some(clause),
                 |a| a.resolve_expr_in_clause(clause, expr, scope),
             )?;
-            if matches!(resolved.ty(), Type::Float32 | Type::Float64) {
+            if *resolved.ty() == Type::Float64 {
                 return Err(Error::type_mismatch(
                     Some(expr.span()),
                     format!("{clause} expression may not be a floating point type"),

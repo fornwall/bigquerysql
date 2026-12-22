@@ -327,7 +327,7 @@ fn match_argument(
     let equal = actual.equals(expected)
         || match (actual, expected) {
             (Type::Struct(_), Type::Struct(_)) => {
-                actual.equivalent(expected) || coercible && implicitly_coerces_to(arg, expected)?
+                actual.equivalent(expected) || coercible && implicitly_coerces_to(arg, expected)
             }
             (Type::Array(_), Type::Array(_)) => actual.equivalent(expected),
             _ => false,

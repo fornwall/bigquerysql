@@ -1,6 +1,6 @@
 use super::cast::cast_operators_are_not_supported;
 use crate::analyzer::functions;
-use crate::analyzer::types::{CoercionMode, coerce_null, explicit_lit, is_untyped_null};
+use crate::analyzer::types::{coerce_null, explicit_lit, is_untyped_null};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast::{self, BinaryOp, UnaryOp};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -63,7 +63,6 @@ impl Analyzer<'_> {
             let inner = self.coerce_expr_to_type(
                 inner,
                 &Type::Bool,
-                CoercionMode::ImplicitCoercion,
                 Some(operand.span()),
                 AnalysisKind::TypeMismatch,
                 &|_, found| {

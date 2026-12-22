@@ -33,20 +33,6 @@ impl Analyzer<'_> {
         Ok(Some(resolved))
     }
 
-    /// Gives the costs of a whole path the type their sum has.
-    pub(super) fn widen_top_level_graph_path_costs(
-        &self,
-        path: &mut r::GraphPathScan,
-    ) -> Result<()> {
-        let sum_type = match path.path_cost.as_ref().map(|cost| &cost.cost_supertype) {
-            Some(Type::Int32) => Type::Int64,
-            Some(Type::Uint32) => Type::Uint64,
-            Some(Type::Float32) => Type::Float64,
-            _ => return Ok(()),
-        };
-        coerce_path_costs(path, &sum_type, self.fold_env())
-    }
-
     pub(super) fn normalize_graph_path_costs(
         &self,
         scans: &mut [r::Scan],

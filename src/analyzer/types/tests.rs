@@ -1,9 +1,7 @@
 use super::cast::cast_allowed;
 use super::coercion::kind_cost;
 use super::properties::{KeyUse, no_key_type};
-use super::supertype::{
-    Arg, ArgSet, Fields, Untyped, ValueSource, common_struct_supertype, unify_set,
-};
+use super::supertype::{Arg, ArgSet, Fields, Untyped, ValueSource, unify_set};
 use super::*;
 use crate::resolved as r;
 use crate::types::sharing_tests::{DEEP, dag};
@@ -104,7 +102,7 @@ fn supertype_memoization_keeps_expression_field_contexts_distinct() {
         fields: vec![first, second],
         ty: source,
     };
-    assert!(!implicitly_coerces_to(&expression, &target).unwrap());
+    assert!(!implicitly_coerces_to(&expression, &target));
     let operands = [Operand::plain(&target), Operand::of(&expression)];
     assert!(unify_types(&operands).is_none());
 }
@@ -135,14 +133,10 @@ fn untyped_dominant_fields_strip_shared_aliases_without_expanding_the_type() {
     assert_eq!(*ty, Type::Int64);
 }
 
-fn scalar_types() -> [Type; 19] {
+fn scalar_types() -> [Type; 15] {
     [
-        Type::Int32,
         Type::Int64,
-        Type::Uint32,
-        Type::Uint64,
         Type::Bool,
-        Type::Float32,
         Type::Float64,
         Type::String,
         Type::Bytes,
@@ -467,12 +461,9 @@ fn struct_equality_folds_ascii_names_while_equivalence_ignores_them() {
 }
 
 #[test]
-fn grouping_and_partitioning_differ_only_on_floating_point_types() {
+fn grouping_and_partitioning_differ_only_on_float64() {
     for ty in [
-        Type::Int32,
         Type::Int64,
-        Type::Uint32,
-        Type::Uint64,
         Type::Bool,
         Type::String,
         Type::Bytes,
@@ -510,29 +501,18 @@ fn grouping_and_partitioning_differ_only_on_floating_point_types() {
         );
     }
 
-    for ty in [Type::Float32, Type::Float64] {
+    for (ty, description) in [
+        (Type::Float64, "FLOAT64"),
+        (struct_of(Type::Float64), "STRUCT containing FLOAT64"),
+        (array(Type::Float64), "ARRAY containing FLOAT64"),
+    ] {
         assert_eq!(ungroupable_description(&ty), None, "{ty}");
         assert_eq!(
             unpartitionable_description(&ty),
-            Some(ty.external_name().to_string()),
+            Some(description.to_string()),
             "{ty}"
         );
-        assert!(
-            std::ptr::eq(no_key_type(&ty, KeyUse::Partitioning).unwrap(), &ty),
-            "the culprit reference is the type itself, which is how the description \
-             distinguishes it from a type that merely contains one"
-        );
     }
-
-    assert_eq!(ungroupable_description(&struct_of(Type::Float64)), None);
-    assert_eq!(
-        unpartitionable_description(&struct_of(Type::Float64)),
-        Some("STRUCT containing FLOAT64".to_string())
-    );
-    assert_eq!(
-        unpartitionable_description(&array(Type::Float32)),
-        Some("ARRAY containing FLOAT32".to_string())
-    );
 }
 
 #[test]
@@ -552,39 +532,6 @@ fn implicit_coercion_is_transitive_over_the_scalar_domain() {
                     );
                 }
             }
-        }
-    }
-}
-
-#[test]
-fn assignment_coercion_adds_exactly_two_narrowing_edges() {
-    let types = scalar_types();
-    for from in &types {
-        for to in &types {
-            let added = matches!(
-                (from, to),
-                (Type::Int64, Type::Int32) | (Type::Uint64, Type::Uint32)
-            );
-            assert_eq!(
-                type_is_assignable(from, to),
-                coerces_implicitly(from, to) || added,
-                "{from} to {to}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_struct_field_is_assignable_by_implicit_coercion_alone() {
-    let types = scalar_types();
-    for from in &types {
-        for to in &types {
-            assert_eq!(
-                type_is_assignable(&struct_of(from.clone()), &struct_of(to.clone())),
-                coerces_implicitly(from, to),
-                "STRUCT<a {from}> to STRUCT<a {to}>: a field takes neither narrowing edge, and a \
-                 FLOAT64 field reaches FLOAT32 by no literal coercion"
-            );
         }
     }
 }
@@ -663,21 +610,12 @@ fn scalar_type_unification_is_order_independent() {
 }
 
 #[test]
-fn the_numeric_lattice_is_upstreams_and_not_a_chain() {
+fn numeric_types_widen_to_float64_through_the_decimal_ones() {
     #[rustfmt::skip]
     let cases = [
         (vec![Type::Int64, Type::Numeric], Some(Type::Numeric)),
         (vec![Type::Numeric, Type::BigNumeric], Some(Type::BigNumeric)),
         (vec![Type::BigNumeric, Type::Float64], Some(Type::Float64)),
-        (vec![Type::Int32, Type::Int64], Some(Type::Int64)),
-        (vec![Type::Uint32, Type::Int64], Some(Type::Int64)),
-        (vec![Type::Uint32, Type::Uint64], Some(Type::Uint64)),
-        (vec![Type::Float32, Type::Float64], Some(Type::Float64)),
-        (vec![Type::Float32, Type::Numeric], Some(Type::Float64)),
-        (vec![Type::Int64, Type::Uint64], None),
-        (vec![Type::Int32, Type::Uint64], None),
-        (vec![Type::Int64, Type::Uint64, Type::Float64], Some(Type::Float64)),
-        (vec![Type::Int64, Type::Uint64, Type::Numeric], Some(Type::Numeric)),
     ];
     for (types, want) in cases {
         assert_eq!(supertype(&types), want, "{types:?}");
@@ -702,9 +640,6 @@ fn a_literal_is_held_out_of_the_candidate_set_and_tested_against_it() {
     for (plain, literal, want) in [
         (Type::Numeric, Type::Float64, Type::Numeric),
         (Type::BigNumeric, Type::Float64, Type::BigNumeric),
-        (Type::Int32, Type::Int64, Type::Int32),
-        (Type::Uint32, Type::Int64, Type::Uint32),
-        (Type::Uint64, Type::Int64, Type::Uint64),
     ] {
         assert_eq!(
             unify_types(&[Operand::plain(&plain), operand(&literal, true)]),
@@ -712,16 +647,10 @@ fn a_literal_is_held_out_of_the_candidate_set_and_tested_against_it() {
             "{plain} with a {literal} literal"
         );
     }
-    for (left, right, want) in [
-        (Type::Numeric, Type::Float64, Type::Float64),
-        (Type::Int32, Type::Int64, Type::Int64),
-    ] {
-        assert_eq!(
-            unify_types(&[Operand::plain(&left), Operand::plain(&right)]),
-            Some(want),
-            "{left} with {right}"
-        );
-    }
+    assert_eq!(
+        supertype(&[Type::Numeric, Type::Float64]),
+        Some(Type::Float64)
+    );
     assert_eq!(
         unify_types(&[
             Operand::plain(&Type::Numeric),
@@ -756,8 +685,8 @@ fn a_parameter_is_a_literal_only_on_the_second_pass() {
         None
     );
     assert_eq!(
-        unify_types(&[Operand::plain(&Type::Int32), param(&Type::Int64)]),
-        Some(Type::Int64)
+        unify_types(&[Operand::plain(&Type::Numeric), param(&Type::Float64)]),
+        Some(Type::Float64)
     );
 }
 
@@ -817,23 +746,12 @@ fn struct_supertyping_is_field_wise_and_named_by_the_dominant_argument() {
     for (left, right, want) in cases {
         assert_eq!(common_supertype(&left, &right), want, "{left} with {right}");
     }
-
-    let signed = one("k", Type::Int64);
-    let unsigned = one("k", Type::Uint64);
-    let double_literal = one("k", Type::Float64);
-    let mut set = ArgSet::default();
-    set.insert(Arg::Typed(Operand::plain(&signed)), false);
-    set.insert(Arg::Typed(Operand::plain(&unsigned)), false);
-    set.insert(Arg::Typed(operand(&double_literal, true)), false);
-    assert_eq!(common_struct_supertype(&set), Some(one("k", Type::Float64)));
-    assert_eq!(common_supertype(&signed, &unsigned), None);
 }
 
 #[test]
 fn the_cast_matrix_is_the_map_and_not_a_rule_of_thumb() {
     for (from, to, allowed) in [
-        (Type::Bool, Type::Int32, true),
-        (Type::Bool, Type::Uint64, true),
+        (Type::Bool, Type::Int64, true),
         (Type::Bool, Type::Float64, false),
         (Type::Bool, Type::Numeric, false),
         (Type::Float64, Type::Bool, false),

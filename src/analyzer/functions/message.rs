@@ -392,11 +392,7 @@ pub(in crate::analyzer) fn check_bitwise_same_type(
     span: Span,
 ) -> Result<()> {
     let (lt, rt) = (lhs.ty(), rhs.ty());
-    let integer = |t: &Type| matches!(t, Type::Int32 | Type::Int64 | Type::Uint32 | Type::Uint64);
-    if *lt == Type::Bytes && *rt == Type::Bytes {
-        return Ok(());
-    }
-    if !integer(lt) || !integer(rt) || (lt != rt && !is_literal(lhs) && !is_literal(rhs)) {
+    if lt != rt || !matches!(lt, Type::Int64 | Type::Bytes) {
         return Err(Error::type_mismatch(
             Some(span),
             format!(
@@ -416,10 +412,7 @@ pub(in crate::analyzer) fn check_shift_first_argument(
     span: Span,
 ) -> Result<()> {
     let lt = lhs.ty();
-    if matches!(
-        lt,
-        Type::Int32 | Type::Int64 | Type::Uint32 | Type::Uint64 | Type::Bytes
-    ) {
+    if matches!(lt, Type::Int64 | Type::Bytes) {
         return Ok(());
     }
     Err(Error::type_mismatch(

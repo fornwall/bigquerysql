@@ -1,4 +1,3 @@
-use super::types::CoercionMode;
 use crate::analysis::{ExpressionAnalysis, ExpressionContext};
 use crate::ast;
 use crate::bigquery::post_resolver::AnalysisRoot;
@@ -89,7 +88,6 @@ impl super::Analyzer<'_> {
         self.coerce_expr_to_type(
             resolved,
             target,
-            CoercionMode::ImplicitAssignment,
             Some(written.span()),
             AnalysisKind::TypeMismatch,
             &|target_name, _| format!("Cannot coerce expression {image} to type {target_name}"),
