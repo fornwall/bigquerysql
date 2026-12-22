@@ -221,22 +221,12 @@ impl Analyzer<'_> {
         ty: &Type,
         make_error: &dyn Fn(&str, &str) -> String,
     ) -> Result<r::Expr> {
-        if let Type::Enum(enum_type) = ty
-            && let ast::Expr::Path(path) = expr
-            && let [identifier] = path.names.as_slice()
-        {
-            let Some(number) = enum_type.find_number(&identifier.name) else {
-                reject!(
-                    identifier.span,
-                    "Invalid enum value {} for type {}",
-                    identifier.name,
-                    enum_type.name
-                );
-            };
-            return Ok(r::Expr::literal(r::Value::Enum(number), ty.clone()));
-        }
-        let empty = Scope::default();
-        let resolved = self.resolve_expr(expr, &empty)?;
+        let resolved = match expr {
+            ast::Expr::Path(path) if matches!(ty, Type::Enum(_)) && path.names.len() == 1 => {
+                r::Expr::literal(r::Value::String(path.names[0].name.clone()), Type::String)
+            }
+            _ => self.resolve_expr(expr, &Scope::default())?,
+        };
         self.coerce_expr_to_type(resolved, ty, Some(expr.span()), make_error)
     }
 }

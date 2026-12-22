@@ -67,7 +67,9 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) x FROM t
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, group_selection_strategy=LAPLACE_THRESHOLD, privacy_unit_column=label) COUNT(*) FROM t
   tree: name=group_selection_strategy value=Literal(Enum(1), DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy=NOT_A_STRATEGY) COUNT(*) FROM t
-  Invalid enum value NOT_A_STRATEGY for type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:67]
+  Could not cast literal "NOT_A_STRATEGY" to type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:67]
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy=laplace_threshold) COUNT(*) FROM t
+  Could not cast literal "laplace_threshold" to type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY; Did you mean 'LAPLACE_THRESHOLD'? (Note: ENUM values are case sensitive) at [1:67]
 
 # Differentially private no matching signature calls every aggregate an operator
 SELECT WITH DIFFERENTIAL_PRIVACY PERCENTILE_CONT(label, 0.5) FROM t
