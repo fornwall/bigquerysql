@@ -81,6 +81,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
         table("sq_scratch.pk_one", "k INT64, x INT64, y INT64").with_primary_key(vec![0]),
         table("sq_scratch.pk_two", "a INT64, b INT64, c INT64, d INT64")
             .with_primary_key(vec![0, 1]),
+        table(
+            "sweep",
+            "c_string STRING, c_int64 INT64, c_json JSON, c_struct STRUCT<x INT64>, \
+             c_arr_float64 ARRAY<FLOAT64>",
+        ),
         table("gt_person", "id INT64, name STRING"),
         table("NoColumns", ""),
         SimpleTable::new(

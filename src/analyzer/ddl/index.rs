@@ -5,8 +5,55 @@ use crate::analyzer::scope::Scope;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::DdlVerb;
-use crate::error::{Error, Result};
+use crate::bigquery::option_setting::failed_to_set;
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
+
+/// The types of vector index, each with the option that only it has.
+const VECTOR_INDEX_TYPES: [(&str, &str); 2] =
+    [("IVF", "ivf_options"), ("TREE_AH", "tree_ah_options")];
+const DISTANCE_TYPES: [&str; 3] = ["COSINE", "DOT_PRODUCT", "EUCLIDEAN"];
+
+fn written_string(option: &r::ResolvedOption) -> Option<&str> {
+    match &option.value {
+        r::Expr::Literal {
+            value: r::Value::String(written),
+            ..
+        } => Some(written),
+        _ => None,
+    }
+}
+
+fn check_vector_index_value(option: &r::ResolvedOption, name_span: Span) -> Result<()> {
+    let Some(written) = written_string(option) else {
+        return Ok(());
+    };
+    let name = option.name.to_ascii_lowercase();
+    let is_valid = match name.as_str() {
+        "index_type" => (VECTOR_INDEX_TYPES.iter()).any(|(ty, _)| ty.eq_ignore_case(written)),
+        "distance_type" => DISTANCE_TYPES.iter().any(|ty| ty.eq_ignore_case(written)),
+        _ => true,
+    };
+    if is_valid {
+        return Ok(());
+    }
+    let message = format!("'{written}' is not a valid value; {}", failed_to_set(&name));
+    Err(Error::bigquery_restriction(Some(name_span), message))
+}
+
+/// The error of an option that the type of the vector index does not have.
+fn option_of_another_vector_index(options: &[r::ResolvedOption]) -> Option<String> {
+    let set = |name: &str| (options.iter()).find(|option| option.name.eq_ignore_case(name));
+    let index_type = written_string(set("index_type")?)?;
+    let (_, option) = VECTOR_INDEX_TYPES.iter().find(|(ty, option)| {
+        !ty.eq_ignore_case(index_type)
+            && set(option).is_some_and(|option| !option.value.is_null_literal())
+    })?;
+    Some(format!(
+        "'{option}' cannot be specified when '{}' index type is chosen",
+        index_type.to_ascii_uppercase()
+    ))
+}
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_create_index(
@@ -36,6 +83,10 @@ impl Analyzer<'_> {
 
         let (table_scan, scope) =
             self.scan_table_operand(&stmt.target, stmt.table_alias.as_ref())?;
+
+        if options_come_first && let Some(message) = option_of_another_vector_index(&option_list) {
+            return Err(Error::bigquery_restriction(None, message));
+        }
 
         let index_name = stmt
             .name
@@ -88,12 +139,15 @@ impl Analyzer<'_> {
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
         let resolved = self.resolve_options_list(options, Some(kind.option_target()))?;
-        if kind == r::IndexType::Vector
-            && !resolved
-                .iter()
-                .any(|option| option.name.eq_ignore_case("index_type"))
-        {
-            return Err(Error::bigquery_restriction(None, "Index type is required."));
+        if kind == r::IndexType::Vector {
+            for (entry, option) in entries.iter().zip(&resolved) {
+                check_vector_index_value(option, entry.name.span)?;
+            }
+            if !resolved.iter().any(|option| {
+                option.name.eq_ignore_case("index_type") && !option.value.is_null_literal()
+            }) {
+                return Err(Error::bigquery_restriction(None, "Index type is required."));
+            }
         }
         Ok(resolved)
     }

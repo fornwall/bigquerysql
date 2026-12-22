@@ -21,6 +21,7 @@ mod graph_measure;
 mod grouping_sets;
 mod hints;
 mod iceberg_options;
+mod index;
 mod join_predicate;
 mod labels;
 mod liveness;
@@ -242,6 +243,9 @@ fn rules_from_table_option_values(
     };
     if !creates_a_materialized_view {
         simplified_query()?;
+    }
+    if let r::Statement::CreateIndex(create) = &*stmt {
+        index::created_index(create, values)?;
     }
     if later.encryption {
         encryption::validate(stmt, context.options)?;
