@@ -176,8 +176,19 @@ SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id IS
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR a.id = b.id
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR a.id = 2
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR (a.id IS NULL AND b.id IS NULL)
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id = b.id OR (a.id IS NULL AND b.name IS NULL)
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id = b.id AND a.name = 'a') OR (a.id = b.id AND b.name = 'a')
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id = b.id AND a.name = 'a') OR a.id = b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id < b.id AND a.name = 'a') OR (a.id < b.id AND b.name = 'a')
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id = b.id) = TRUE
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT a.id = b.id
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT NOT a.id = b.id
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT NOT a.id < b.id
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON IF(a.id > 1, a.id = b.id, FALSE)
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.

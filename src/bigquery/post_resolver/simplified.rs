@@ -255,18 +255,29 @@ impl<'a> Simplifier<'a> {
             B::InternalAnd => (args.iter())
                 .all(|conjunct| simplify(conjunct).as_bool() == Some(true) || lacks_key(conjunct)),
             B::InternalOr => {
-                let mut disjuncts =
-                    (args.iter()).filter(|arg| self.simplify(arg, true).as_bool() != Some(false));
-                let first = disjuncts.next();
-                disjuncts.any(|disjunct| Some(disjunct) != first) || first.is_some_and(lacks_key)
+                let mut disjuncts = args.iter().filter(|arg| {
+                    simplify(arg).as_bool() != Some(false)
+                        && !tests_equal_columns_for_null(arg, args)
+                });
+                let Some(first) = disjuncts.next() else {
+                    return true;
+                };
+                let others: Vec<_> = disjuncts.filter(|disjunct| *disjunct != first).collect();
+                let is_in_the_others = |conjunct| {
+                    let mut others = others.iter().map(|other| arguments(other, B::InternalAnd));
+                    others.all(|other| other.is_some_and(|other| other.contains(conjunct)))
+                };
+                // BigQuery joins on a conjunct that all disjuncts share.
+                let conjuncts = if others.is_empty() {
+                    std::slice::from_ref(first)
+                } else {
+                    arguments(first, B::InternalAnd).unwrap_or_default()
+                };
+                !(conjuncts.iter()).any(|expr| is_in_the_others(expr) && !lacks_key(expr))
             }
-            B::InternalNot => !matches!(
-                args[0],
-                r::Expr::FunctionCall {
-                    function: Function::Builtin(B::InternalNot),
-                    ..
-                }
-            ),
+            B::InternalNot => {
+                arguments(&args[0], B::InternalNot).is_none_or(|args| lacks_key(&args[0]))
+            }
             B::InternalEqual => {
                 let is_true = |arg| simplify(arg).as_bool() == Some(true);
                 let sides = |arg| self.varying_sides(arg, join);
@@ -506,6 +517,35 @@ impl<'a> Simplifier<'a> {
             }
         }
     }
+}
+
+/// The arguments of `expr` if it is a call of `function`.
+fn arguments(expr: &r::Expr, function: B) -> Option<&[r::Expr]> {
+    match expr {
+        r::Expr::FunctionCall {
+            function: Function::Builtin(called),
+            args,
+            ..
+        } if *called == function => Some(args),
+        _ => None,
+    }
+}
+
+/// Whether `expr` is `a IS NULL AND b IS NULL` for columns that one of `disjuncts` compares, as in
+/// `a = b OR (a IS NULL AND b IS NULL)`, which BigQuery reads as one equality.
+fn tests_equal_columns_for_null(expr: &r::Expr, disjuncts: &[r::Expr]) -> bool {
+    let column = |test| match arguments(test, B::InternalIsNull) {
+        Some([column @ r::Expr::ColumnRef { .. }]) => Some(column),
+        _ => None,
+    };
+    let Some([left, right]) = arguments(expr, B::InternalAnd) else {
+        return false;
+    };
+    let tested = [column(left), column(right)];
+    disjuncts.iter().any(|disjunct| {
+        matches!(arguments(disjunct, B::InternalEqual), Some([a, b])
+            if tested == [Some(a), Some(b)] || tested == [Some(b), Some(a)])
+    })
 }
 
 fn is_an_in_subquery(node: Node<'_>) -> bool {
