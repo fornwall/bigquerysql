@@ -14,33 +14,63 @@ pub(crate) struct TableLookup<'a> {
 }
 
 /// BigQuery extracts the table names a statement reads before it analyzes the statement, and
-/// reports there the first string literal in place of a table. The resolver reports each such
-/// literal it reaches, so only a failing statement can have one; the error for its first one
-/// then replaces `failure`.
-pub(crate) fn string_literal_table_error_or(
+/// reports there the first table that is [not supported](unsupported_table). The resolver
+/// reports each such table it reaches, so only a failing statement can have one; the error for
+/// its first one then replaces `failure`.
+pub(crate) fn unsupported_table_error_or(
     stmt: &ast::Statement,
     src: &str,
     failure: Error,
 ) -> Error {
-    let quoted = stmt
-        .span
-        .text(src)
-        .bytes()
-        .any(|byte| matches!(byte, b'\'' | b'"'));
-    if !quoted {
-        return failure;
-    }
-    match Node::Statement(stmt).first_string_literal_table() {
-        Some(literal) => string_literal_table(literal).with_source(src),
+    match Node::Statement(stmt).first_unsupported_table() {
+        Some(error) => error.with_source(src),
         None => failure,
     }
 }
 
-pub(crate) fn string_literal_table(literal: &ast::Expr) -> Error {
-    invalid!(
-        literal.span(),
-        "String literal table references are not supported"
-    )
+/// Why BigQuery refuses the table that `node` names, if it is a string literal or has a version
+/// other than `FOR SYSTEM_TIME AS OF`.
+pub(crate) fn unsupported_table(node: Node<'_>) -> Option<Error> {
+    let (literal, at_version, for_version) = match node {
+        Node::TablePathExpression(table) => {
+            let literal = match &table.base {
+                ast::TablePathBase::StringLiteral(literal) => Some(literal),
+                _ => None,
+            };
+            (
+                literal,
+                table.at_version.as_ref(),
+                table.for_system_time.as_deref(),
+            )
+        }
+        Node::TableClause(table) => match &table.source {
+            ast::TableClauseSource::StringLiteral(literal) => (Some(literal), None, None),
+            ast::TableClauseSource::PathWithVersion(path) => (None, Some(&path.version), None),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if let Some(literal) = literal {
+        let message = "String literal table references are not supported";
+        return Some(invalid!(literal.span(), "{message}"));
+    }
+    if let Some(at) = at_version {
+        let message = "AT versioning clause on tables is not supported";
+        return Some(invalid!(at.span, "{message}"));
+    }
+    unsupported_version(for_version?)
+}
+
+/// Why BigQuery refuses a table version other than `FOR SYSTEM_TIME AS OF`.
+pub(crate) fn unsupported_version(version: &ast::ForVersionClause) -> Option<Error> {
+    let version_type = version.version_type;
+    (version_type != ast::VersionType::SystemTime).then(|| {
+        invalid!(
+            version.span,
+            "FOR {} AS OF is not supported",
+            version_type.label()
+        )
+    })
 }
 
 pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<TableLookup<'_>> {

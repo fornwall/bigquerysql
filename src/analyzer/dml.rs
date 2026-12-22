@@ -63,6 +63,7 @@ impl Analyzer<'_> {
         table_scan.hint_list = self.resolve_hint(stmt.hint.as_ref())?;
 
         let insert_column_list = insert_columns(stmt, path, &table_scan, &names)?;
+        self.reject_version("INSERT", stmt.span, &stmt.version_aware)?;
         self.defer_inserted_partition_date(&table_scan, &insert_column_list, "statement");
 
         if stmt.insert_mode != ast::InsertMode::Default {
@@ -201,6 +202,7 @@ impl Analyzer<'_> {
                 invalid!(using.span, "DELETE with USING clause is not supported")
             }));
         }
+        self.reject_version("DELETE", stmt.span, &stmt.version_aware)?;
         let where_expr = self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
         self.check_assert_and_returning("DELETE", &stmt.assert_rows_modified, &stmt.returning)?;
 
@@ -211,8 +213,24 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// BigQuery parses a DELETE's USING clause but looks up every table the statement names
-    /// before it rejects the clause.
+    fn reject_version(
+        &self,
+        verb: &str,
+        statement: Span,
+        version: &Option<ast::VersionAwareClause>,
+    ) -> Result<()> {
+        let error = match version {
+            None => return Ok(()),
+            Some(ast::VersionAwareClause::At(at)) if verb == "DELETE" => {
+                invalid!(at.span, "DELETE statement does not support AT clause")
+            }
+            Some(_) => invalid!(statement, "Version-aware DML is not supported"),
+        };
+        Err(self.missing_table_error().unwrap_or(error))
+    }
+
+    /// The error for a table that is missing, which BigQuery reports before it refuses a clause
+    /// of the statement that it only parses.
     fn missing_table_error(&self) -> Option<Error> {
         self.prefetch
             .root
@@ -246,6 +264,7 @@ impl Analyzer<'_> {
             &stmt.hint,
             &stmt.with_offset,
         )?;
+        self.reject_version("UPDATE", stmt.span, &stmt.version_aware)?;
 
         let (from_scan, update_scope) = match &stmt.from {
             None => (None, target_scope.clone()),

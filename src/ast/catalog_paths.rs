@@ -9,6 +9,8 @@ use super::{
     WithClause,
 };
 use crate::ascii::EqIgnoreCase as _;
+use crate::bigquery::tables_before_analysis::unsupported_table;
+use crate::error::Error;
 use crate::stable_sort;
 
 #[derive(Clone, Copy)]
@@ -136,11 +138,11 @@ impl<'a> Node<'a> {
             .collect()
     }
 
-    /// The first string literal naming a table under this node, in the order BigQuery
-    /// collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead of its
-    /// other clauses.
-    pub(crate) fn first_string_literal_table(self) -> Option<&'a Expr> {
-        self.table_paths().literals.first().copied()
+    /// The error for the first table under this node that BigQuery does not support, in the
+    /// order it collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead
+    /// of its other clauses.
+    pub(crate) fn first_unsupported_table(self) -> Option<Error> {
+        self.table_paths().unsupported
     }
 
     /// The table paths under this node that name no catalog table: references to a `WITH` entry
@@ -177,6 +179,9 @@ impl<'a> Node<'a> {
             };
             children.clear();
             node.children(&mut children);
+            if found.unsupported.is_none() {
+                found.unsupported = unsupported_table(node);
+            }
             match node {
                 Node::Query(query) => {
                     let mut block = scopes[scope].clone();
@@ -263,11 +268,7 @@ impl<'a> Node<'a> {
                             found.add(path, table.for_system_time.as_deref(), &scopes[scope]);
                             Some(path)
                         }
-                        TablePathBase::StringLiteral(literal) => {
-                            found.literals.push(&**literal);
-                            None
-                        }
-                        TablePathBase::Unnest(_) => None,
+                        TablePathBase::StringLiteral(_) | TablePathBase::Unnest(_) => None,
                     };
                     if let Some(name) = alias_name(table.alias.as_ref(), table_path) {
                         stack.push(Action::Alias(name, scope));
@@ -295,7 +296,7 @@ impl<'a> Node<'a> {
 struct TablePaths<'a> {
     catalog: Vec<CatalogTablePath<'a>>,
     local: Vec<&'a PathExpression>,
-    literals: Vec<&'a Expr>,
+    unsupported: Option<Error>,
 }
 
 impl<'a> TablePaths<'a> {

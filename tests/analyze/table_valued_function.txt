@@ -5,8 +5,10 @@ SELECT * FROM tvf_one_relation_arg_with_fixed_output(KeyValue)
   Table-valued function tvf_one_relation_arg_with_fixed_output argument 1 must be a relation (i.e. table subquery); if you meant to refer to table KeyValue then add the TABLE keyword before the table name (i.e. TABLE KeyValue) at [1:54]
 SELECT * FROM tvf_one_relation_arg_with_fixed_output(1)
   Table-valued function tvf_one_relation_arg_with_fixed_output argument 1 must be a relation (i.e. table subquery) at [1:54]
-SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue WHERE Key > 1)
-  TABLE clause with WHERE is not supported at [1:54]
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(x -> 1)
+  Lambda arguments are not implemented for TVF at [1:54]
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(FUNCTION abs)
+  Lambda arguments are not implemented for TVF at [1:54]
 SELECT * FROM named_relation_arg(KeyValue)
   Table-valued function named_relation_arg argument 1 ('table') must be a relation (i.e. table subquery); if you meant to refer to table KeyValue then add the TABLE keyword before the table name (i.e. TABLE KeyValue) at [1:34]
 
@@ -349,3 +351,16 @@ SELECT 1 AS a |> CALL EXTERNAL_QUERY(INPUT TABLE)
   Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:38]
 SELECT 1 AS a |> CALL EXTERNAL_QUERY('bad', INPUT TABLE)
   InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+
+# A TABLE clause may put its table in parentheses, but nothing else
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE (KeyValue))
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE (KeyValue ORDER BY Key))
+  Parenthesized TABLE clause is not supported at [1:54]
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE (KeyValue PARTITION BY nosuch))
+  Parenthesized TABLE clause is not supported at [1:54]
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE ((SELECT 1)))
+  Parenthesized TABLE clause is not supported at [1:54]
+TABLE ((SELECT 1))
+  Parenthesized TABLE clause is not supported at [1:1]
+TABLE (KeyValue)
+  TABLE statements are not supported at [1:1]

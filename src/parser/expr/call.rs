@@ -237,11 +237,14 @@ impl Parser<'_> {
         if self.at_named_argument() {
             return self.parse_named_argument();
         }
-        if let Some(argument) = self.parse_keyword_path_argument()? {
-            return Ok(argument);
-        }
-        let expr = self.parse_argument_value()?;
-        if matches!(expr, Expr::Lambda { .. }) {
+        let expr = self.parse_argument_value(&[kw::MODEL, kw::SEQUENCE, kw::FUNCTION])?;
+        if matches!(
+            expr,
+            Expr::Lambda { .. }
+                | Expr::ModelArg { .. }
+                | Expr::SequenceArg { .. }
+                | Expr::FunctionRefArg { .. }
+        ) {
             return Ok(expr);
         }
         let Some(alias) = self.parse_optional_alias_with_required_as()? else {
@@ -254,21 +257,32 @@ impl Parser<'_> {
         })
     }
 
+    /// Whether a named argument starts here, as the reserved word `PROTO` does in every argument.
     pub(crate) fn at_named_argument(&self) -> bool {
-        self.at_identifier() && self.at_nth(1, TokenKind::FatArrow)
+        self.at(kw::PROTO) || self.at_identifier() && self.at_nth(1, TokenKind::FatArrow)
+    }
+
+    /// Parses `name =>`.
+    pub(crate) fn parse_argument_name(&mut self) -> Result<Identifier> {
+        let name = match self.eat_span(kw::PROTO) {
+            Some(span) => Identifier {
+                name: self.text(span).into(),
+                span,
+            },
+            None => self.parse_identifier()?,
+        };
+        self.expect(TokenKind::FatArrow)?;
+        Ok(name)
     }
 
     pub(crate) fn parse_named_argument(&mut self) -> Result<Expr> {
-        let name = self.parse_identifier()?;
-        self.expect(TokenKind::FatArrow)?;
+        let name = self.parse_argument_name()?;
         let value = if self.at_column_list_spec() {
             self.parse_column_list_spec()?
         } else if let Some(span) = self.eat_pair(kw::INPUT, kw::TABLE) {
             Expr::InputTableArgument { span }
-        } else if let Some(argument) = self.parse_keyword_path_argument()? {
-            argument
         } else {
-            self.parse_argument_value()?
+            self.parse_argument_value(&[kw::MODEL, kw::SEQUENCE, kw::FUNCTION])?
         };
         let span = name.span.to(value.span_with_parentheses());
         Ok(Expr::NamedArgument {
@@ -278,7 +292,18 @@ impl Parser<'_> {
         })
     }
 
-    pub(crate) fn parse_argument_value(&mut self) -> Result<Expr> {
+    /// Parses `keyword path` for one of `keywords`, a lambda or another expression.
+    pub(crate) fn parse_argument_value(&mut self, keywords: &[Keyword]) -> Result<Expr> {
+        if let Some(&keyword) = keywords.iter().find(|&&kw| self.at_keyword_path_arg(kw)) {
+            let start = self.bump();
+            let path = self.parse_path_expression()?;
+            let span = start.to(path.span);
+            return Ok(match keyword {
+                kw::MODEL => Expr::ModelArg { path, span },
+                kw::SEQUENCE => Expr::SequenceArg { path, span },
+                _ => Expr::FunctionRefArg { path, span },
+            });
+        }
         let expr = match self.eat_pair(TokenKind::LParen, TokenKind::RParen) {
             Some(span) => {
                 if !self.at(TokenKind::Arrow) {
@@ -312,23 +337,6 @@ impl Parser<'_> {
             params: Box::new(expr),
             body: Box::new(body),
         })
-    }
-
-    pub(crate) fn parse_keyword_path_argument(&mut self) -> Result<Option<Expr>> {
-        let keyword = [kw::MODEL, kw::SEQUENCE, kw::FUNCTION]
-            .into_iter()
-            .find(|&keyword| self.at_keyword_path_arg(keyword));
-        let Some(keyword) = keyword else {
-            return Ok(None);
-        };
-        let start = self.bump();
-        let path = self.parse_path_expression()?;
-        let span = start.to(path.span);
-        Ok(Some(match keyword {
-            kw::MODEL => Expr::ModelArg { path, span },
-            kw::SEQUENCE => Expr::SequenceArg { path, span },
-            _ => Expr::FunctionRefArg { path, span },
-        }))
     }
 
     pub(crate) fn at_keyword_path_arg(&self, kw: Keyword) -> bool {

@@ -160,6 +160,7 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "AlterRowAccessPolicyStatement",
     "AlterSequenceStatement",
     "AnalyzeStatement",
+    "AtVersionClause",
     "BracedConstructor",
     "BracedNewConstructor",
     "CloneDataStatement",
@@ -192,6 +193,7 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "StructBracedConstructor",
     "TypedBracedConstructor",
     "UpdateConstructor",
+    "WithTimestamp",
 ];
 
 /// The `tree` without the content of `NODES_WITHOUT_CONTENT`.

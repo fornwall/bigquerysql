@@ -195,7 +195,11 @@ create table function f() returns table<x int64>>
 
 # A missing parameter list expects its parenthesis
 create table function f
-  Syntax error: Expected "(" but got end of statement at [1:24]
+  Syntax error: Expected ( at [1:24]
+create table function a.f as (select 1)
+  Syntax error: Expected ( at [1:26]
+create function f as (1)
+  Syntax error: Expected "(" or "." but got keyword AS at [1:19]
 
 # Returns rejects a non schema type over the whole clause
 create table function f() returns table

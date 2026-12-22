@@ -36,7 +36,7 @@ fn types_held_by_value_stay_within_their_limits() {
         ast::GraphElementPatternFiller: 192,
         ast::ColumnSchema: 192,
         ast::Tvf: 184,
-        ast::TableClause: 64,
+        ast::TableClause: 72,
         ast::TvfArgument: 144,
         ast::Statement: 40,
         // A recursion depth modifier is boxed: it is rare and 344 bytes.

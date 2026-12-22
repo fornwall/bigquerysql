@@ -119,13 +119,16 @@ impl Parser<'_> {
 
     pub(super) fn at_table_clause_open(&self, offset: usize) -> bool {
         self.at_nth(offset, kw::TABLE)
-            && self.identifier_at(offset + 1)
-            && match self.peek_kind(offset + 2) {
-                TokenKind::Dot | TokenKind::RParen => true,
-                TokenKind::LParen => !self.at_nth(offset + 1, [kw::PIVOT, kw::UNPIVOT]),
-                TokenKind::Keyword(
-                    kw::WHERE | kw::UNION | kw::INTERSECT | kw::ORDER | kw::LIMIT,
-                ) => true,
+            && match self.peek_kind(offset + 1) {
+                TokenKind::StringLiteral => true,
+                TokenKind::Identifier { .. } => match self.peek_kind(offset + 2) {
+                    TokenKind::Dot | TokenKind::RParen => true,
+                    TokenKind::LParen => !self.at_nth(offset + 1, [kw::PIVOT, kw::UNPIVOT]),
+                    TokenKind::Keyword(
+                        kw::WHERE | kw::UNION | kw::INTERSECT | kw::ORDER | kw::LIMIT | kw::AT,
+                    ) => true,
+                    _ => false,
+                },
                 _ => false,
             }
     }

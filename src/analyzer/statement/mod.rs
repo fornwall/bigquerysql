@@ -3,7 +3,7 @@ use crate::analysis::Analysis;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
-use crate::bigquery::tables_before_analysis::string_literal_table_error_or;
+use crate::bigquery::tables_before_analysis::unsupported_table_error_or;
 use crate::catalog::Catalog;
 use crate::error::{Error, Result};
 use crate::options::AnalyzeOptions;
@@ -22,7 +22,7 @@ pub(crate) fn analyze(
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.prefetch.root = Some(Node::Statement(stmt));
     let resolved = resolve(&mut analyzer, stmt)
-        .map_err(|e| string_literal_table_error_or(stmt, src, e.with_source(src)))?;
+        .map_err(|e| unsupported_table_error_or(stmt, src, e.with_source(src)))?;
     finish_analysis(analyzer, resolved, src, AnalysisRoot::Statement, None)
 }
 

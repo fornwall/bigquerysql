@@ -74,7 +74,9 @@ fn parse_trees_without_a_recording_match_the_reference_implementation() {
     let mut compared = 0;
     for case in parser::corpus::read(&parser::testdata_dir()) {
         let root = case.config.root();
-        if answers.get(&case.key()).is_some_and(|answer| answer == parser::ACCEPTS)
+        if answers
+            .get(&case.key())
+            .is_some_and(|answer| answer == parser::ACCEPTS)
             && let Ok(tree) = parse_as_googlesql_frontend(&case.sql, root)
         {
             compared += 1;

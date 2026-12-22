@@ -1,7 +1,7 @@
 use super::node::node;
 use super::{
-    Alias, ConnectionClause, Expr, Hint, Identifier, PathExpression, PivotOrUnpivot,
-    PostfixTableOperator, WhereClause,
+    Alias, AtVersionClause, ConnectionClause, Expr, Hint, Identifier, OrderBy, PartitionBy,
+    PathExpression, PivotOrUnpivot, PostfixTableOperator, Query,
 };
 
 node! {
@@ -23,13 +23,23 @@ node! {
         Graph(GraphClause),
         Descriptor(Descriptor),
     },
-    /// `TABLE source [WHERE condition]` as a table-valued function argument.
-    TableClause { source: TableClauseSource, where_clause: Option<Box<WhereClause>> },
-    /// The table a [`TableClause`] reads: a named table or a nested function call.
+    /// `TABLE source` or `TABLE (source [PARTITION BY ...] [ORDER BY ...])` as a table-valued
+    /// function argument.
+    TableClause {
+        source: TableClauseSource, partition_by: Option<Box<PartitionBy>>,
+        order_by: Option<Box<OrderBy>>,
+    },
+    /// The table a [`TableClause`] reads. BigQuery supports only a named table without a version
+    /// and a nested function call.
     enum TableClauseSource {
         Path(PathExpression),
+        PathWithVersion(Box<PathExpressionWithVersion>),
         Tvf(Box<Tvf>),
+        StringLiteral(Box<Expr>),
+        Query(Box<Query>),
     },
+    /// `path AT (name => value, ...)`.
+    PathExpressionWithVersion { path: PathExpression, version: AtVersionClause },
     /// `MODEL path` as a function argument.
     ModelClause { path: PathExpression },
     /// `GRAPH path` as a function argument.

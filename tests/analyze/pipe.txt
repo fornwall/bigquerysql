@@ -13,6 +13,14 @@ FROM t |> CALL pipe_relation() AS result |> SELECT result.found
 FROM t |> CALL pipe_relation(INPUT TABLE)
   INPUT TABLE arguments are not supported at [1:30]
 
+# PARTITION BY and ORDER BY after a pipe CALL are refused ahead of the call
+FROM t |> CALL no_such_function() AS x PARTITION BY nosuch
+  PARTITION BY and ORDER BY in pipe CALL are not supported at [1:40]
+FROM t |> CALL pipe_relation() ORDER BY nosuch
+  PARTITION BY and ORDER BY in pipe CALL are not supported at [1:32]
+FROM t |> CALL pipe_relation() ORDER BY nosuch AS x
+  Syntax error: Expected end of input but got keyword AS at [1:48]
+
 # Pipe window items need a window function and no aggregate
 FROM t |> WINDOW (SELECT x)
   Pipe WINDOW expression must include a window function call (with an OVER clause) at [1:18]

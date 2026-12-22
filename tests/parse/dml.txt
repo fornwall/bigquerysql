@@ -2,13 +2,10 @@
 CREATE PROCEDURE p() BEGIN INSERT IGNORE t VALUES(1); END
 CREATE PROCEDURE p() BEGIN INSERT UPDATE VALUES(1); END
 CREATE PROCEDURE p() BEGIN @{a=1} INSERT UPDATE t VALUES(1); END
-INSERT INTO T AT (TIMESTAMP '2026-01-01') VALUES (1, 2)
-DELETE FROM T AT (a.b + 1) WHERE true
-DELETE FROM T AT ((SELECT 1)) WHERE true
-DELETE FROM T AT (RAND()) WHERE true
-INSERT INTO T AT (@p) VALUES (1)
-INSERT OR IGNORE INTO T AT (5) VALUES (1)
-UPDATE T x AT (5) SET a = 1
+INSERT INTO T AT (timestamp => TIMESTAMP '2026-01-01', version => a.b + 1) VALUES (1, 2)
+DELETE FROM T AT (version => (SELECT 1)) WHERE true
+INSERT OR IGNORE INTO T AT (version => @p) VALUES (1)
+UPDATE T AT (`version` => 5) x SET a = 1
 DELETE FROM T WITH TIMESTAMP AS `at` WHERE true
 UPDATE T WITH TIMESTAMP WITH OFFSET AS o SET a = 1
 merge into T using S on true when matched then delete
@@ -69,20 +66,26 @@ DELETE FROM T WITH foo WHERE true
   Syntax error: Expected keyword OFFSET or keyword TIMESTAMP but got identifier "foo" at [1:20]
 DELETE FROM T WITH TIMESTAMP WITH foo WHERE true
   Syntax error: Expected keyword OFFSET but got identifier "foo" at [1:35]
-DELETE FROM T AT (5) WITH foo WHERE true
-  Syntax error: Expected keyword OFFSET but got identifier "foo" at [1:27]
+DELETE FROM T AT (a => 5) WITH foo WHERE true
+  Syntax error: Expected keyword OFFSET but got identifier "foo" at [1:32]
 FROM t |> INSERT INTO T WITH foo
   Syntax error: Expected keyword TIMESTAMP but got identifier "foo" at [1:30]
-UPDATE T AT (5) AT (6) SET a = 1
-  Syntax error: Expected keyword SET but got keyword AT at [1:17]
+DELETE FROM T AT (5) WHERE true
+  Syntax error: Unexpected integer literal "5" at [1:19]
+UPDATE T AT (a => 5) AT (a => 6) SET a = 1
+  Syntax error: Expected keyword SET but got keyword AT at [1:22]
+UPDATE T x AT (a => 5) SET a = 1
+  Syntax error: Expected keyword SET but got keyword AT at [1:12]
 UPDATE T WITH TIMESTAMP AS ts
   Syntax error: Expected keyword SET but got end of statement at [1:30]
-INSERT INTO T AT (5) WITH TIMESTAMP VALUES (1)
-  Syntax error: Expected keyword AS but got keyword VALUES at [1:37]
+INSERT INTO T AT (a => 5) WITH TIMESTAMP VALUES (1)
+  Syntax error: Expected keyword AS but got keyword VALUES at [1:42]
 
-# An update target needs its set
+# An update target is followed by set
 update t with offset y
   Syntax error: Expected keyword SET but got end of statement at [1:23]
+delete t using a using b where true
+  Syntax error: Expected keyword JOIN but got keyword USING at [1:18]
 
 # An update target can still grow where the equals is expected
 update t set a.b c

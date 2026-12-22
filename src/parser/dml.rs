@@ -23,10 +23,11 @@ impl Parser<'_> {
         let at_query_named_timestamp = self.at_pair(kw::WITH, kw::TIMESTAMP)
             && self.at_nth(2, kw::AS)
             && !self.identifier_at(3);
-        let version_aware = if !in_pipe && at_query_named_timestamp {
-            None
+        let at_version = self.parse_at_version_clause()?.map(VersionAwareClause::At);
+        let version_aware = if at_version.is_some() || !in_pipe && at_query_named_timestamp {
+            at_version
         } else {
-            self.parse_version_aware_clause()?
+            self.parse_with_timestamp()?
         };
 
         let mut source = None;
@@ -40,7 +41,7 @@ impl Parser<'_> {
             let plain_table = self.plain_table_behind_parens(match version_aware {
                 Some(VersionAwareClause::WithTimestamp(_)) => ParenLookback::ForcesPlain,
                 None if hint.is_none() => ParenLookback::OpensQuery,
-                None | Some(VersionAwareClause::TemporalAt(_)) => ParenLookback::Lookahead,
+                None | Some(VersionAwareClause::At(_)) => ParenLookback::Lookahead,
             });
             if let Some(parens) = plain_table.filter(|&parens| parens >= 2) {
                 return Err(self.unexpected_table_after_parens(parens));
@@ -153,12 +154,7 @@ impl Parser<'_> {
 
     fn parse_insert_column_using_clause(&mut self) -> Result<InsertColumnUsingClause> {
         let start = self.bump();
-        let is_named = self.at_keyword_path_arg(kw::FUNCTION);
-        let named = self.parse_if(is_named, Self::parse_keyword_path_argument)?;
-        let function = match named.flatten() {
-            Some(function) => function,
-            None => self.parse_argument_value()?,
-        };
+        let function = self.parse_argument_value(&[kw::FUNCTION])?;
         if !matches!(function, Expr::FunctionRefArg { .. } | Expr::Lambda { .. }) {
             return Err(self.expected(TokenKind::Arrow));
         }
@@ -229,8 +225,12 @@ impl Parser<'_> {
             with_offset,
             using: self.parse_at(kw::USING, |p| {
                 let start = p.bump();
+                let table = p.parse_from_contents()?;
+                if p.at(kw::USING) {
+                    return Err(p.expected(kw::JOIN));
+                }
                 Ok(DeleteUsingClause {
-                    table: p.parse_from_contents()?,
+                    table,
                     span: start.to(p.prev_span()),
                 })
             })?,
@@ -325,8 +325,12 @@ impl Parser<'_> {
     fn parse_dml_target(&mut self) -> Result<DmlTarget> {
         let target = self.parse_maybe_dashed_generalized_path_expression()?;
         let hint = self.parse_optional_hint()?;
+        let at_version = self.parse_at_version_clause()?.map(VersionAwareClause::At);
         let alias = self.parse_optional_alias()?;
-        let version_aware = self.parse_version_aware_clause()?;
+        let version_aware = match at_version {
+            None => self.parse_with_timestamp()?,
+            at_version => at_version,
+        };
         if version_aware.is_none() && !self.at_nth(1, kw::OFFSET) && self.eat(kw::WITH) {
             return Err(self.expected([kw::OFFSET, kw::TIMESTAMP]));
         }
@@ -358,21 +362,14 @@ impl Parser<'_> {
         self.parse_after(kw::WHERE, |p| p.parse_expr(0))
     }
 
-    fn parse_version_aware_clause(&mut self) -> Result<Option<VersionAwareClause>> {
-        if let Some(start) = self.eat_span(kw::AT) {
-            let (expr, close) = self.parse_expr_in_parens()?;
-            return Ok(Some(VersionAwareClause::TemporalAt(TemporalAt {
-                expr,
-                span: start.to(close),
-            })));
-        }
+    fn parse_with_timestamp(&mut self) -> Result<Option<VersionAwareClause>> {
         let Some(start) = self.eat_pair(kw::WITH, kw::TIMESTAMP) else {
             return Ok(None);
         };
-        let has_alias = self.at_keyword_path(kw::AS);
-        let alias = self.parse_if(has_alias, Self::parse_optional_alias)?;
+        if self.at_keyword_path(kw::AS) {
+            self.parse_optional_alias()?;
+        }
         Ok(Some(VersionAwareClause::WithTimestamp(WithTimestamp {
-            alias: alias.flatten(),
             span: start.to(self.prev_span()),
         })))
     }

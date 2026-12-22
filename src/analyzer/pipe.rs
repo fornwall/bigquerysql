@@ -115,7 +115,21 @@ impl Analyzer<'_> {
                 self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeWindow)
             }
             ast::PipeOperatorKind::Join(join) => self.add_join(join, scan, scope),
-            ast::PipeOperatorKind::Call(tvf) => {
+            ast::PipeOperatorKind::Call {
+                tvf,
+                partition_by,
+                order_by,
+            } => {
+                let clause = match (partition_by, order_by) {
+                    (Some(partition_by), _) => Some(partition_by.span),
+                    (None, order_by) => order_by.as_ref().map(|order_by| order_by.span),
+                };
+                if let Some(span) = clause {
+                    reject!(
+                        span,
+                        "PARTITION BY and ORDER BY in pipe CALL are not supported"
+                    );
+                }
                 let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
                 let input = Some((scan, scope.columns));
                 let arguments = self.scope_of(no_columns());

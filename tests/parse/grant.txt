@@ -77,6 +77,8 @@ ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO ('a') FOO
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t.u ADD ('a') FOO
   Syntax error: Expected end of input but got identifier "FOO" at [1:62]
 
-# An unknown row access policy action is unexpected
+# An unknown row access policy action is unexpected, and after a comma an action is expected
+alter row access policy p1 on t1 using (c1 = 1);
+  Syntax error: Unexpected keyword USING at [1:34]
 alter row access policy p1 on t1 grant to ("a"),⏎ using (c1 = 1);
-  Syntax error: Unexpected keyword USING at [2:2]
+  Syntax error: Expected keyword FILTER or keyword GRANT or keyword RENAME or keyword REVOKE but got keyword USING at [2:2]

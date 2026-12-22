@@ -2,8 +2,8 @@ use super::node::{Kind as _, node};
 use super::{
     Alias, CreateTableStatement, ExportDataStatement, Expr, Hint, Identifier,
     IdentifierOrUnpackList, InsertStatement, Join, LimitOffset, MatchRecognizeClause, OrderBy,
-    PivotClause, Query, RecursionDepthModifier, SampleClause, Select, SetOperationMetadata,
-    TableClause, Tvf, UnpivotClause, WhereClause, WithClause, WithModifier,
+    PartitionBy, PivotClause, Query, RecursionDepthModifier, SampleClause, Select,
+    SetOperationMetadata, TableClause, Tvf, UnpivotClause, WhereClause, WithClause, WithModifier,
 };
 
 node! {
@@ -49,8 +49,13 @@ node! {
         Assert(Vec<Expr>),
         /// `|> [join_type] JOIN ...`, joining the pipe input on the left.
         Join(Box<Join>),
-        /// `|> CALL table_function(...)`.
-        Call(Box<Tvf>),
+        /// `|> CALL table_function(...) [[AS] alias] [PARTITION BY ...] [ORDER BY ...]`, of which
+        /// BigQuery does not support the last two clauses.
+        Call {
+            tvf: Box<Tvf>,
+            partition_by: Option<Box<PartitionBy>>,
+            order_by: Option<Box<OrderBy>>,
+        },
         /// `|> TABLESAMPLE ...`.
         Tablesample(Box<SampleClause>),
         /// `|> PIVOT (...)`.

@@ -68,12 +68,17 @@ node! {
     /// `FOR SYSTEM_TIME AS OF`, `PIVOT` or `UNPIVOT`, and postfix operators such as
     /// `TABLESAMPLE`.
     TablePathExpression {
-        base: TablePathBase, hint: Option<Box<Hint>>, alias: Option<Alias>,
-        with_offset: Option<Box<WithOffset>>, for_system_time: Option<Box<ForVersionClause>>,
-        pivot: Option<Box<PivotOrUnpivot>>, postfix: Vec<PostfixTableOperator>,
+        base: TablePathBase, hint: Option<Box<Hint>>, at_version: Option<AtVersionClause>,
+        alias: Option<Alias>, with_offset: Option<Box<WithOffset>>,
+        for_system_time: Option<Box<ForVersionClause>>, pivot: Option<Box<PivotOrUnpivot>>,
+        postfix: Vec<PostfixTableOperator>,
     },
-    /// `FOR SYSTEM_TIME AS OF timestamp`.
-    ForVersionClause { expr: Expr } as "ForVersionClause(version_type=SYSTEM_TIME)",
+    /// `FOR SYSTEM_TIME AS OF timestamp`, or one of the forms with another [`VersionType`].
+    ForVersionClause { expr: Expr, -version_type: VersionType } as format!(
+        "ForVersionClause(version_type={})", version_type.label(),
+    ),
+    /// `AT (name => value, ...)` after a table, which BigQuery parses but does not support.
+    AtVersionClause {},
     /// `[LATERAL] (query) [AS alias]` in `FROM`, with optional `PIVOT` or `UNPIVOT` and postfix
     /// operators.
     TableSubquery {
@@ -97,6 +102,19 @@ node! {
         "Join",
         &[natural.then_some("NATURAL"), join_type.label(), join_hint.map(JoinHint::label)],
     ),
+}
+
+labelled_enum! {
+    /// What a [`ForVersionClause`] selects the version of a table by.
+    pub enum VersionType {
+        /// `SYSTEM_TIME`
+        SystemTime => "SYSTEM_TIME",
+        /// `TIMESTAMP`, which BigQuery parses but does not support.
+        Timestamp => "TIMESTAMP",
+        /// `VERSION`, which BigQuery parses but does not support.
+        Version => "VERSION",
+    }
+    pub(crate) fn label(self) -> &'static str;
 }
 
 labelled_enum! {

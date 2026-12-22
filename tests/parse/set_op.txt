@@ -1,5 +1,5 @@
 # Accepted
-TABLE t1 where x > 1
+TABLE (t1 order by x)
 
 # Errors
 select 1 FULL UNION ALL STRICT select 2

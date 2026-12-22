@@ -229,12 +229,13 @@ impl Parser<'_> {
     ) -> Result<TablePathExpression> {
         let start = base.span();
         let hint = self.parse_optional_hint()?.map(Box::new);
+        let at_version = self.parse_at_version_clause()?;
         let alias = self.parse_alias_before_pivot()?;
         let with_offset = self.parse_with_offset(Self::parse_alias_before_pivot)?;
         let pivot = self.parse_pivot_or_unpivot()?;
         let after_pivot = self.span();
         let for_system_time = self.parse_optional_for_system_time()?;
-        if for_system_time.is_some()
+        if let Some(version) = &for_system_time
             && let Some(pivot) = &pivot
         {
             let name = match **pivot {
@@ -243,12 +244,16 @@ impl Parser<'_> {
             };
             return Err(self.error(
                 after_pivot,
-                format!("{name} and FOR SYSTEM TIME AS OF may not be combined"),
+                format!(
+                    "{name} and FOR {} AS OF may not be combined",
+                    version.version_type.label().replace('_', " ")
+                ),
             ));
         }
         Ok(TablePathExpression {
             base,
             hint,
+            at_version,
             alias,
             with_offset: with_offset.map(Box::new),
             for_system_time: for_system_time.map(Box::new),

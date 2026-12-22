@@ -4,6 +4,8 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::ast;
+use crate::ast::visit::Node;
+use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::catalog::{
     Column, GraphEdgeTable, GraphPropertyDefinition, GraphPropertyValue,
     TableValuedFunctionArgument,
@@ -271,6 +273,12 @@ impl Analyzer<'_> {
             ast::TvfArgumentValue::Expr(expr) => {
                 span = expr.span();
                 let value = named_argument_value(expr);
+                if matches!(
+                    value,
+                    ast::Expr::Lambda { .. } | ast::Expr::FunctionRefArg { .. }
+                ) {
+                    reject!(value.span(), "Lambda arguments are not implemented for TVF");
+                }
                 match expected.filter(|expected| expected.kind.is_relation()) {
                     Some(expected) => {
                         let query = relation_subquery(value, expected, sql_name, index)?;
@@ -301,10 +309,13 @@ impl Analyzer<'_> {
         clause: &ast::TableClause,
         scope: &Scope,
     ) -> Result<(r::Scan, SharedNames)> {
-        if clause.where_clause.is_some() {
-            reject!(clause.span, "TABLE clause with WHERE is not supported");
+        if let Some(error) = unsupported_table_clause(clause) {
+            return Err(error);
         }
         let (mut scan, names) = match &clause.source {
+            ast::TableClauseSource::StringLiteral(_)
+            | ast::TableClauseSource::PathWithVersion(_)
+            | ast::TableClauseSource::Query(_) => unreachable!("an unsupported TABLE clause"),
             ast::TableClauseSource::Tvf(inner) => self.resolve_tvf(inner, scope, None)?,
             ast::TableClauseSource::Path(path) => {
                 let path_names = path.name_strs();
@@ -529,4 +540,14 @@ fn match_relation_schema(
         matches.push((provided_index, cast_to));
     }
     Ok(matches)
+}
+
+/// Why BigQuery refuses a `TABLE` clause wherever it is written, if it does.
+pub(super) fn unsupported_table_clause(clause: &ast::TableClause) -> Option<Error> {
+    let is_unsupported = clause.partition_by.is_some()
+        || clause.order_by.is_some()
+        || matches!(clause.source, ast::TableClauseSource::Query(_));
+    unsupported_table(Node::TableClause(clause)).or_else(|| {
+        is_unsupported.then(|| invalid!(clause.span, "Parenthesized TABLE clause is not supported"))
+    })
 }

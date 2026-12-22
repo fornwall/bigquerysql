@@ -144,7 +144,13 @@ impl Parser<'_> {
             _ if self.at_join_start() => |p| Ok(Kind::Join(Box::new(p.parse_pipe_join()?))),
             Some(kw::CALL) => |p| {
                 p.bump();
-                Ok(Kind::Call(Box::new(p.parse_tvf(TvfSuffix::Alias)?)))
+                Ok(Kind::Call {
+                    tvf: Box::new(p.parse_tvf(TvfSuffix::Alias)?),
+                    partition_by: p.parse_optional_partition_by()?.map(Box::new),
+                    order_by: p
+                        .parse_at(kw::ORDER, Self::parse_order_by_clause)?
+                        .map(Box::new),
+                })
             },
             _ => return Err(self.expected(kw::JOIN)),
         };

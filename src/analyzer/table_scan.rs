@@ -4,6 +4,8 @@ use super::{
     shared_names,
 };
 use crate::ast;
+use crate::ast::visit::Node;
+use crate::bigquery::tables_before_analysis::unsupported_table;
 use crate::catalog::TableValuedFunctionArgumentKind;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
@@ -16,6 +18,9 @@ impl Analyzer<'_> {
         tp: &ast::TablePathExpression,
     ) -> Result<(r::Scan, Scope)> {
         self.check_postfix_table_operators(tp.pivot.is_some(), &tp.postfix)?;
+        if let Some(error) = unsupported_table(Node::TablePathExpression(tp)) {
+            return Err(error);
+        }
         let input = array::ArrayInput {
             scope: self.scope_of(no_columns()),
             ..array::ArrayInput::default()
@@ -24,9 +29,7 @@ impl Analyzer<'_> {
             ast::TablePathBase::Unnest(unnest) => {
                 return self.resolve_array_scan(tp, array::ArraySource::Unnest(unnest), input);
             }
-            ast::TablePathBase::StringLiteral(literal) => {
-                return Err(crate::bigquery::tables_before_analysis::string_literal_table(literal));
-            }
+            ast::TablePathBase::StringLiteral(_) => unreachable!("an unsupported table"),
             ast::TablePathBase::Path(path) => path,
         };
         if path_starts_from_preceding_scan(path, &input.scope) {

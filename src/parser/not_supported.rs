@@ -278,6 +278,9 @@ impl Parser<'_> {
                 self.expect_all(&[kw::RENAME, kw::TO])?;
                 self.parse_identifier().map(drop)
             }
+            _ if self.text(self.prev_span()) == "," => {
+                Err(self.expected([kw::FILTER, kw::GRANT, kw::RENAME, kw::REVOKE]))
+            }
             _ => Err(self.unexpected()),
         }
     }

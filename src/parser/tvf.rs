@@ -87,7 +87,7 @@ impl Parser<'_> {
         if self.at_pair(kw::DESCRIPTOR, TokenKind::LParen) {
             return self.parse_descriptor().map(TvfArgumentValue::Descriptor);
         }
-        if self.at_keyword_path(kw::TABLE) {
+        if self.table_clause_at(0) {
             return self.parse_table_clause().map(TvfArgumentValue::Table);
         }
         if self.at_keyword_path_arg(kw::MODEL) {
@@ -112,19 +112,18 @@ impl Parser<'_> {
             self.parse_column_list_spec()
         } else if let Some(span) = self.eat_pair(kw::INPUT, kw::TABLE) {
             Ok(Expr::InputTableArgument { span })
-        } else if self.at_named_argument() && self.at_nth(2, kw::TABLE) && self.identifier_at(3) {
+        } else if self.at_named_argument() && self.table_clause_at(2) {
             self.parse_named_table_argument()
         } else if self.at_named_argument() {
             self.parse_named_argument()
         } else {
-            self.parse_expr(0)
+            self.parse_argument_value(&[kw::FUNCTION])
         };
         expr.map(TvfArgumentValue::Expr)
     }
 
     fn parse_named_table_argument(&mut self) -> Result<Expr> {
-        let name = self.parse_identifier()?;
-        self.expect(TokenKind::FatArrow)?;
+        let name = self.parse_argument_name()?;
         let table = self.parse_table_clause()?;
         let span = table.span;
         let value = Expr::ExpressionSubquery {
@@ -168,22 +167,58 @@ impl Parser<'_> {
         ))
     }
 
+    fn table_clause_at(&self, offset: usize) -> bool {
+        self.at_nth(offset, kw::TABLE)
+            && (self.identifier_at(offset + 1)
+                || self.at_nth(offset + 1, [TokenKind::LParen, TokenKind::StringLiteral]))
+    }
+
     pub(super) fn parse_table_clause(&mut self) -> Result<Box<TableClause>> {
         let start = self.bump();
-        let name = self.parse_path_expression()?;
-        let source = if self.at(TokenKind::LParen) {
-            TableClauseSource::Tvf(Box::new(
-                self.parse_tvf_call(name, TvfSuffix::AliasAndPivot)?,
-            ))
+        let (mut partition_by, mut order_by) = (None, None);
+        let source = if self.eat(TokenKind::LParen) {
+            let source = if self.at(TokenKind::LParen) {
+                TableClauseSource::Query(self.parse_parenthesized_query()?.0)
+            } else {
+                self.parse_table_clause_source()?
+            };
+            partition_by = self.parse_optional_partition_by()?.map(Box::new);
+            order_by = self
+                .parse_at(kw::ORDER, Self::parse_order_by_clause)?
+                .map(Box::new);
+            self.expect(TokenKind::RParen)?;
+            source
         } else {
-            TableClauseSource::Path(name)
+            self.parse_table_clause_source()?
         };
-        let where_clause = self.parse_at(kw::WHERE, |p| p.parse_where_clause().map(Box::new))?;
         Ok(Box::new(TableClause {
             span: start.to(self.prev_span()),
             source,
-            where_clause,
+            partition_by,
+            order_by,
         }))
+    }
+
+    fn parse_table_clause_source(&mut self) -> Result<TableClauseSource> {
+        if self.at(TokenKind::StringLiteral) {
+            let literal = self.parse_string_literal()?;
+            return Ok(TableClauseSource::StringLiteral(Box::new(literal)));
+        }
+        let path = self.parse_path_expression()?;
+        if self.at(TokenKind::LParen) {
+            let call = self.parse_tvf_call(path, TvfSuffix::AliasAndPivot)?;
+            return Ok(TableClauseSource::Tvf(Box::new(call)));
+        }
+        Ok(match self.parse_at_version_clause()? {
+            Some(version) => {
+                TableClauseSource::PathWithVersion(Box::new(PathExpressionWithVersion {
+                    span: path.span.to(version.span),
+                    path,
+                    version,
+                }))
+            }
+            None => TableClauseSource::Path(path),
+        })
     }
 
     fn connection_clause_at(&self, offset: usize) -> bool {

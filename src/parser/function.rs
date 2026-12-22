@@ -10,7 +10,11 @@ use crate::parser::script::HeadLookback;
 impl Parser<'_> {
     pub(super) fn parse_create_table_function(&mut self, head: CreateHead) -> Result<Statement> {
         let is_if_not_exists = self.parse_if_not_exists()?;
-        let declaration = self.parse_function_declaration()?;
+        let name = self.parse_path_expression()?;
+        if !self.at(TokenKind::LParen) {
+            return Err(self.error(self.empty_span_after_prev(), "Expected ("));
+        }
+        let declaration = self.parse_function_declaration(name)?;
         let returns = self.parse_after(kw::RETURNS, |p| {
             if p.at_tvf_schema() {
                 return p.parse_tvf_schema();
@@ -75,7 +79,9 @@ impl Parser<'_> {
         is_aggregate: bool,
     ) -> Result<Statement> {
         let is_if_not_exists = self.parse_if_not_exists()?;
-        let declaration = self.parse_function_declaration()?;
+        let name = self.parse_path_expression()?;
+        self.require_after_path(TokenKind::LParen)?;
+        let declaration = self.parse_function_declaration(name)?;
         let mut returns = None;
         let mut templated_returns = None;
         if self.eat(kw::RETURNS) {
@@ -239,8 +245,7 @@ impl Parser<'_> {
         }))
     }
 
-    fn parse_function_declaration(&mut self) -> Result<FunctionDeclaration> {
-        let name = self.parse_path_expression()?;
+    fn parse_function_declaration(&mut self, name: PathExpression) -> Result<FunctionDeclaration> {
         let parameters = self.parse_function_parameters()?;
         Ok(FunctionDeclaration {
             span: name.span.to(parameters.span),

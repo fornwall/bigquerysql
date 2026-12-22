@@ -1,6 +1,7 @@
 use crate::analyzer::{Analyzer, wrap_in_filter};
 use crate::ast;
 use crate::bigquery::deferred_errors::Before;
+use crate::bigquery::tables_before_analysis::unsupported_version;
 use crate::error::Result;
 use crate::resolved as r;
 
@@ -43,6 +44,9 @@ impl Analyzer<'_> {
         &mut self,
         for_system_time: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
+        if let Some(error) = unsupported_version(for_system_time) {
+            return Err(error);
+        }
         let scope = self.scope_of(crate::analyzer::no_columns());
         self.resolve_expr_in(
             "FOR SYSTEM_TIME AS OF clause",

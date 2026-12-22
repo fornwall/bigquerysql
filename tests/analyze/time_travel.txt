@@ -208,3 +208,21 @@ WITH historical AS (SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()) S
 # A snapshot time can name a constant
 SELECT * FROM t FOR SYSTEM_TIME AS OF snapshot_time
   tree: Constant(snapshot_time)
+
+# A version other than FOR SYSTEM_TIME AS OF is refused before any table is looked up
+SELECT * FROM no_such_table, t FOR VERSION AS OF nosuch
+  FOR VERSION AS OF is not supported at [1:32]
+SELECT * FROM t FOR TIMESTAMP AS OF CURRENT_TIMESTAMP(), t AT (version => 1)
+  FOR TIMESTAMP AS OF is not supported at [1:17]
+SELECT nosuch FROM t WHERE EXISTS(SELECT 1 FROM t AT (version => 1) FOR VERSION AS OF 1)
+  AT versioning clause on tables is not supported at [1:51]
+WITH a AS (SELECT 1 AS x) SELECT * FROM a AT (version => 1)
+  AT versioning clause on tables is not supported at [1:43]
+SELECT 1 FROM UNNEST([1]) AT (version => 1)
+  AT versioning clause on tables is not supported at [1:27]
+SELECT * FROM nosuch(TABLE t AT (version => 1))
+  AT versioning clause on tables is not supported at [1:30]
+CREATE TABLE d.t2 CLONE nosuch FOR VERSION AS OF 1
+  FOR VERSION AS OF is not supported at [1:32]
+UNDROP SCHEMA s FOR TIMESTAMP AS OF CURRENT_TIMESTAMP()
+  FOR TIMESTAMP AS OF is not supported at [1:17]

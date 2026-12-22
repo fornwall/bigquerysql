@@ -58,7 +58,7 @@ select * from t unpivot((a,b) for y z)
 
 # A for after a table path commits to the time travel clause
 select 1 from t for `update`
-  Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got identifier `update` at [1:21]
+  Syntax error: Expected SYSTEM_TIME or keyword SYSTEM or keyword TIMESTAMP or keyword VERSION but got identifier `update` at [1:21]
 select 1 from t for system foo
   Syntax error: Expected keyword TIME but got identifier "foo" at [1:28]
 select 1 from t for system_time
@@ -69,3 +69,16 @@ SELECT * FROM t PIVOT(sum(x) FOR update IN (1))
   Syntax error: Expected "," or keyword FOR but got keyword FOR at [1:30]
 SELECT * FROM t UNPIVOT(a FOR update IN (b))
   Syntax error: Expected keyword FOR but got keyword FOR at [1:27]
+
+# A version in the way of version-aware tables follows the hint
+select 1 from t @{a=1} at (version => 1) as x for version as of 2, unnest(x.a) at (timestamp => x.b)
+select 1 from t at ()
+  Syntax error: Unexpected ")" at [1:21]
+select 1 from t at (version, b => 1)
+  Syntax error: Expected => but got "," at [1:28]
+select 1 from t at (version => 1 b)
+  Syntax error: Expected ")" or "," but got identifier "b" at [1:34]
+select 1 from t as a at (version => 1)
+  Syntax error: Expected end of input but got keyword AT at [1:22]
+select 1 from t pivot(sum(a) for b in (0)) for version as of 1
+  Syntax error: PIVOT and FOR VERSION AS OF may not be combined at [1:44]

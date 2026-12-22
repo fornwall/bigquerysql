@@ -622,22 +622,19 @@ INSERT INTO ci (s, arr) SELECT 'abc', []
 INSERT INTO plain SELECT 1, COLLATE('abc', 'und:ci')
   tree: $col2#6 STRING expr=Cast(ColumnRef($insert.$col2#4 STRING, collation=und:ci), STRING)
 
-# A version clause resolves to nothing
-INSERT INTO KeyValue AT ('not a timestamp') (Key, Value) VALUES (1, 'a')
-INSERT INTO KeyValue AT (nosuch) (Key, Value) VALUES (1, 'a')
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Rows
-    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
-    InsertRow
-      value_list: Value Literal(Int64(1), INT64)
-      value_list: Value Literal(String("a"), STRING)
-DELETE FROM KeyValue WITH TIMESTAMP WHERE Key = 1
-  tree: DeleteStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
-    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
-UPDATE KeyValue AT (CURRENT_TIMESTAMP()) SET Value = 'a' WHERE Key = 1
-  tree: UpdateStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
-    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
-    update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
-      set_value: Value Literal(String("a"), STRING)
+# A version is refused once the target and all tables are found
+INSERT INTO KeyValue WITH TIMESTAMP (Key) VALUES ('a')
+  Version-aware DML is not supported at [1:1]
+INSERT INTO KeyValue WITH TIMESTAMP (nosuch) VALUES (1)
+  Column nosuch is not present in table KeyValue at [1:38]
+INSERT INTO KeyValue WITH TIMESTAMP (Key) SELECT 1 FROM nosuch
+  Table not found: nosuch at [1:57]
+UPDATE KeyValue AT (version => nosuch) SET Value = nosuch
+  Version-aware DML is not supported at [1:1]
+DELETE FROM KeyValue WITH TIMESTAMP AS t WHERE nosuch
+  Version-aware DML is not supported at [1:1]
+DELETE FROM KeyValue AT (version => 1) WHERE nosuch
+  DELETE statement does not support AT clause at [1:22]
 
 # ASSERT_ROWS_MODIFIED shares the operand check of LIMIT but not its constant expressions
 INSERT INTO t (x) VALUES (1) ASSERT_ROWS_MODIFIED CAST(1 AS STRING)

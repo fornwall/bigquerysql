@@ -13,8 +13,8 @@ use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::tables_before_analysis::{
     TableLookup, failed_to_set_location, invalid_location, kms_keys_read_before_analysis,
-    location_read_before_analysis, string_literal_table_error_or, tables_looked_up_before_analysis,
-    unrecognized_location_name,
+    location_read_before_analysis, tables_looked_up_before_analysis, unrecognized_location_name,
+    unsupported_table_error_or,
 };
 use crate::catalog::{Catalog, SnapshotChecks, evaluated_request_option};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -49,7 +49,7 @@ impl<'a> Request<'a> {
     }
 
     fn statement_error(&self, error: Error) -> Error {
-        string_literal_table_error_or(self.statement, self.sql, error.with_source(self.sql))
+        unsupported_table_error_or(self.statement, self.sql, error.with_source(self.sql))
     }
 
     fn analyze_after_reads(&self) -> Result<Analysis> {

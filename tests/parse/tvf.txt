@@ -32,3 +32,23 @@ select * from mytvf((model m))
   Syntax error: Model arguments for table-valued function calls written as "MODEL path" must not be enclosed in parentheses. To fix this, replace (MODEL path) with MODEL path at [1:21]
 select * from mytvf((connection c))
   Syntax error: Connection arguments for table-valued function calls written as "CONNECTION path" must not be enclosed in parentheses. To fix this, replace (CONNECTION path) with CONNECTION path at [1:21]
+
+# A TABLE clause in parentheses
+select * from f(table (a.b), x => table (g(1) as h), table ('a' partition by b order by c), table ((select 1)))
+select * from f(table (select 1))
+  Syntax error: Unexpected keyword SELECT at [1:24]
+select * from f(table ((a)))
+  Syntax error: Unexpected identifier "a" at [1:25]
+select * from f(table (a, 1))
+  Syntax error: Expected ")" but got "," at [1:25]
+select * from f(table a where b)
+  Syntax error: Expected ")" but got keyword WHERE at [1:25]
+
+# Lambdas, functions and `proto` as arguments
+select * from f(x -> 1, function g, proto => function h)
+select * from f(proto)
+  Syntax error: Expected => but got ")" at [1:22]
+select f(proto.x)
+  Syntax error: Expected => but got "." at [1:15]
+select proto
+  Syntax error: Unexpected keyword PROTO at [1:8]

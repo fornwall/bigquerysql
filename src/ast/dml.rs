@@ -1,7 +1,7 @@
 use super::node::node;
 use super::{
-    Alias, Expr, FromClause, Hint, Identifier, PathExpression, Query, SelectList, Statement,
-    TableExpr,
+    Alias, AtVersionClause, Expr, FromClause, Hint, Identifier, PathExpression, Query, SelectList,
+    Statement, TableExpr,
 };
 use crate::labelled_enum::labelled_enum;
 
@@ -80,15 +80,13 @@ node! {
     UpdateSetValue { target: Expr, value: Expr },
     /// `WITH OFFSET [[AS] alias]`.
     WithOffset { alias: Option<Alias> },
-    /// `AT (expression)` or `WITH TIMESTAMP [AS alias]` after a DML target.
+    /// The version of the rows of a DML target, which BigQuery parses but does not support.
     enum VersionAwareClause {
-        TemporalAt(TemporalAt),
+        At(AtVersionClause),
         WithTimestamp(WithTimestamp),
     },
-    /// `AT (expression)` after a DML target.
-    TemporalAt { expr: Expr },
     /// `WITH TIMESTAMP [AS alias]` after a DML target.
-    WithTimestamp { alias: Option<Alias> },
+    WithTimestamp {},
     /// A parenthesized list of column names, `(column, ...)`.
     list ColumnList { Identifier },
     /// `ON CONFLICT [target] DO {NOTHING | UPDATE SET ... [WHERE ...]}` of an `INSERT`.

@@ -105,21 +105,44 @@ impl Parser<'_> {
         })
     }
 
-    /// Parses the optional `FOR SYSTEM_TIME AS OF` of a table without `PIVOT` or `UNPIVOT`.
+    /// Parses the optional `FOR SYSTEM_TIME AS OF`, or the like, of a table.
     pub(super) fn parse_optional_for_system_time(&mut self) -> Result<Option<ForVersionClause>> {
         if !self.at_for() {
             return Ok(None);
         }
         let start = self.bump();
-        if self.eat_all(&[kw::SYSTEM, kw::TIME])? {
-        } else if !self.eat(kw::SYSTEM_TIME) {
-            return Err(self.expected([kw::SYSTEM, kw::SYSTEM_TIME]));
-        }
+        let version_type = if self.eat_all(&[kw::SYSTEM, kw::TIME])? {
+            VersionType::SystemTime
+        } else if let Some(version_type) = self.eat_choice(&[
+            (kw::SYSTEM_TIME, VersionType::SystemTime),
+            (kw::TIMESTAMP, VersionType::Timestamp),
+            (kw::VERSION, VersionType::Version),
+        ]) {
+            version_type
+        } else {
+            return Err(self.expected([kw::SYSTEM, kw::SYSTEM_TIME, kw::TIMESTAMP, kw::VERSION]));
+        };
         self.expect_all(&[kw::AS, kw::OF])?;
         Ok(Some(ForVersionClause {
+            version_type,
             expr: self.parse_expr(0)?,
             span: start.to(self.prev_span()),
         }))
+    }
+
+    /// Parses an optional `AT (name => value, ...)`.
+    pub(super) fn parse_at_version_clause(&mut self) -> Result<Option<AtVersionClause>> {
+        self.parse_at(kw::AT, |p| {
+            let start = p.bump();
+            let (_, parens) = p.comma_list_in_parens(|p| {
+                p.parse_identifier()?;
+                p.expect(TokenKind::FatArrow)?;
+                p.parse_expr(0)
+            })?;
+            Ok(AtVersionClause {
+                span: start.to(parens),
+            })
+        })
     }
 
     pub(super) fn at_pivot_or_unpivot(&self) -> bool {
