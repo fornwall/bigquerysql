@@ -96,11 +96,7 @@ impl Parser<'_> {
             return Ok(statement);
         }
         let start = self.span();
-        if let Err(error) = self.parse_pipe_operators()
-            && !error.is_unsupported()
-        {
-            return Err(error);
-        }
+        self.parse_pipe_operators()?;
         Err(self.error_unprefixed(
             start.to(self.prev_span()),
             "Pipe operators are not supported on this statement",

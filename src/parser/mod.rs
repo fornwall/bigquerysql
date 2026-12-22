@@ -64,7 +64,7 @@ mod view;
 mod window;
 
 use crate::ast::{Expr, Script, Statement, Type};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::lexer;
 use crate::lexer::token::TokenKind;
 use crate::parser::cursor::Parser;
@@ -109,8 +109,9 @@ fn parse_root<'a, T>(
     let (tokens, lex_error) = lexer::lex(src, 0);
     let mut p = Parser::new(tokens, src, mode, 0);
     let outcome = production(&mut p);
-    if let Some(lex_error) = lex_error
-        && lexical_error_wins(&p, &outcome)
+    // Lexing stopped where the parser found the end.
+    if p.at_eof()
+        && let Some(lex_error) = lex_error
     {
         return Err(lex_error);
     }
@@ -119,49 +120,4 @@ fn parse_root<'a, T>(
         return Err(p.expected(TokenKind::Eof));
     }
     Ok(parsed)
-}
-
-/// Whether the lexer's error, found where lexing stopped, outranks the parse `outcome`: the
-/// parser read every token the lexer produced, or failed with an unsupported construct.
-fn lexical_error_wins<T>(p: &Parser<'_>, outcome: &Result<T>) -> bool {
-    p.at_eof() || outcome.as_ref().is_err_and(Error::is_unsupported)
-}
-
-/// Passes `parsed` through, except that an unsupported construct gives way to the
-/// `deferred` error.
-///
-/// Some errors, such as that `UNDROP TABLE` is not supported, surface only once the rest of
-/// the statement has parsed, so that a syntax error later in it is the one reported; the
-/// caller then returns the deferred error with [`raise_deferred`].
-fn deferred_survives<T>(deferred: &mut Option<Error>, parsed: Result<T>) -> Result<T> {
-    match parsed {
-        Err(inner) if inner.is_unsupported() => Err(deferred.take().unwrap_or(inner)),
-        other => other,
-    }
-}
-
-fn raise_deferred(deferred: Option<Error>) -> Result<()> {
-    deferred.map_or(Ok(()), Err)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Span;
-
-    #[test]
-    fn a_deferred_error_keeps_its_message_buffer_until_it_is_returned() {
-        let mut deferred = Some(Error::parse("SELECT", Span::new(0, 6), "deferred"));
-        let message = deferred.as_ref().unwrap().message().as_ptr();
-        assert_eq!(deferred_survives(&mut deferred, Ok(17)).unwrap(), 17);
-        let inner = Error::parse("SELECT", Span::new(0, 6), "inner");
-        let inner_message = inner.message().as_ptr();
-        let error = deferred_survives::<()>(&mut deferred, Err(inner)).unwrap_err();
-        assert_eq!(error.message().as_ptr(), inner_message);
-        assert_eq!(deferred.as_ref().unwrap().message().as_ptr(), message);
-        let error =
-            deferred_survives::<()>(&mut deferred, Err(Error::unsupported("inner"))).unwrap_err();
-        assert_eq!(error.message().as_ptr(), message);
-        assert!(deferred.is_none());
-    }
 }

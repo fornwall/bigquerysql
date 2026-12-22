@@ -1,4 +1,4 @@
-use super::{Parser, deferred_survives, raise_deferred};
+use super::Parser;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -8,24 +8,18 @@ impl Parser<'_> {
     pub(super) fn parse_undrop_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
         let (kind, kind_span) = self.expect_schema_object_kind()?;
-        let mut unsupported = (kind != SchemaObjectKind::Schema).then(|| {
-            let message = format!("UNDROP {} is not supported", kind.name());
-            self.error_unprefixed(kind_span, message)
-        });
-        let statement = deferred_survives(&mut unsupported, self.parse_undrop_object(start))?;
-        raise_deferred(unsupported)?;
-        Ok(statement)
-    }
-
-    fn parse_undrop_object(&mut self, start: Span) -> Result<Statement> {
-        Ok(UndropStatement {
+        let statement = UndropStatement {
             is_if_not_exists: self.parse_if_not_exists()?,
             name: self.parse_path_expression()?,
             for_system_time: self.parse_optional_for_system_time()?,
             options: self.parse_optional_options_list()?,
             span: start.to(self.prev_span()),
+        };
+        if kind != SchemaObjectKind::Schema {
+            let message = format!("UNDROP {} is not supported", kind.name());
+            return Err(self.error_unprefixed(kind_span, message));
         }
-        .into())
+        Ok(statement.into())
     }
 
     pub(super) fn parse_drop_statement(&mut self) -> Result<Statement> {
@@ -60,7 +54,7 @@ impl Parser<'_> {
         let name = self.parse_maybe_dashed_path_expression()?;
         let span = start.to(name.span);
         if self.at(TokenKind::LParen) {
-            let mut error = Some(if is_table_function {
+            let error = if is_table_function {
                 self.error(
                     self.span(),
                     "Parameters are not supported for DROP TABLE FUNCTION because table \
@@ -68,9 +62,9 @@ impl Parser<'_> {
                 )
             } else {
                 self.unexpected()
-            });
-            deferred_survives(&mut error, self.parse_function_parameters())?;
-            raise_deferred(error)?;
+            };
+            self.parse_function_parameters()?;
+            return Err(error);
         }
         Ok(if is_table_function {
             DropObjectStatement {
@@ -96,51 +90,40 @@ impl Parser<'_> {
 
     fn parse_drop_schema_object(&mut self, start: Span) -> Result<Statement> {
         let (object_kind, kind_span) = self.expect_schema_object_kind()?;
-        let mut kind_error = (object_kind == SchemaObjectKind::AggregateFunction).then(|| {
-            let message = "DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION";
-            self.error_unprefixed(kind_span, message)
-        });
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_path_expression()?;
 
-        let mut parameters = None;
-        let mut parameters_error = None;
-        if self.at(TokenKind::LParen) {
-            if matches!(
+        let parameters = self.parse_at(TokenKind::LParen, |p| {
+            if !matches!(
                 object_kind,
                 SchemaObjectKind::Function | SchemaObjectKind::AggregateFunction
             ) {
-                let parsed = self.parse_function_parameters();
-                parameters = Some(deferred_survives(&mut kind_error, parsed)?);
-            } else {
-                parameters_error = Some(self.error(
-                    self.span(),
-                    "Parameters are only supported for DROP FUNCTION",
-                ));
+                let message = "Parameters are only supported for DROP FUNCTION";
+                return Err(p.error(p.span(), message));
             }
-        }
-
+            p.parse_function_parameters()
+        })?;
         let on = self.span();
         let target = self.parse_after(kw::ON, Self::parse_path_expression)?;
-        let target_error = (target.is_some() && object_kind.index_type().is_none())
-            .then(|| self.on_clause_not_supported("DROP", on.to(self.prev_span()), object_kind));
-
         let drop_mode = self.eat_choice(&[
             (kw::RESTRICT, DropMode::Restrict),
             (kw::CASCADE, DropMode::Cascade),
         ]);
-        let drop_mode_error = drop_mode
-            .filter(|_| object_kind != SchemaObjectKind::Schema)
-            .map(|mode| {
-                let object = object_kind.name();
-                let message = format!(
-                    "'{}' is not supported for DROP {object}",
-                    mode.label().unwrap_or_default()
-                );
-                self.error(self.prev_span(), message)
-            });
-        for error in [kind_error, parameters_error, drop_mode_error, target_error] {
-            raise_deferred(error)?;
+        if object_kind == SchemaObjectKind::AggregateFunction {
+            let message = "DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION";
+            return Err(self.error_unprefixed(kind_span, message));
+        }
+        if let Some(mode) = drop_mode
+            && object_kind != SchemaObjectKind::Schema
+        {
+            let mode = mode.label().unwrap_or_default();
+            let message = format!("'{mode}' is not supported for DROP {}", object_kind.name());
+            return Err(self.error(self.prev_span(), message));
+        }
+        if let Some(target) = &target
+            && object_kind.index_type().is_none()
+        {
+            return Err(self.on_clause_not_supported("DROP", on.to(target.span), object_kind));
         }
 
         let span = start.to(self.prev_span());

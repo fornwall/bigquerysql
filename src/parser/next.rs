@@ -60,7 +60,7 @@ impl Iterator for Statements<'_> {
         if outcome.is_ok() && !p.eat(TokenKind::Semicolon) && !p.at_eof() {
             outcome = Err(p.expected([TokenKind::Semicolon, TokenKind::Eof]));
         }
-        if super::lexical_error_wins(&p, &outcome)
+        if p.at_eof()
             && let Some(error) = self.lex_error.take()
         {
             outcome = Err(error);

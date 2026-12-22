@@ -1,5 +1,5 @@
 use super::create::CreateHead;
-use super::{Parser, deferred_survives, raise_deferred};
+use super::Parser;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -132,13 +132,11 @@ impl Parser<'_> {
             return self.parse_create_snapshot_of(head, false);
         }
         let (kind, kind_span) = self.expect_schema_object_kind()?;
-        let mut unsupported = (kind != SchemaObjectKind::Schema).then(|| {
+        let statement = self.parse_create_snapshot_of(head, true)?;
+        if kind != SchemaObjectKind::Schema {
             let message = format!("CREATE SNAPSHOT {} is not supported", kind.name());
-            self.error_unprefixed(kind_span, message)
-        });
-        let statement =
-            deferred_survives(&mut unsupported, self.parse_create_snapshot_of(head, true))?;
-        raise_deferred(unsupported)?;
+            return Err(self.error_unprefixed(kind_span, message));
+        }
         Ok(statement)
     }
 

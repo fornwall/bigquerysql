@@ -277,6 +277,15 @@ impl Analyzer<'_> {
                 window,
                 span,
             } => self.resolve_analytic_call(function, window, *span, scope),
+            ast::Expr::EstimatorFunctionCall { span, .. } => {
+                Err(Error::aggregate_or_analytic_not_allowed(
+                    Some(*span),
+                    format!(
+                        "Estimator functions are not allowed in {}",
+                        self.expr_context.error_clause()
+                    ),
+                ))
+            }
             ast::Expr::SequenceArg { span, .. } => Err(Error::feature_not_enabled(
                 Some(*span),
                 "Sequence args are not supported",

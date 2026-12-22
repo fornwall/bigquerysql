@@ -961,3 +961,25 @@ select row_number() over (ORDER BY CAST(2 AS INT64)) from KeyValue
 
 # Some aggregate functions take DISTINCT over a window
 SELECT ANY_VALUE(DISTINCT x) OVER (), AVG(DISTINCT x) OVER (), COUNT(DISTINCT x) OVER (), MAX(DISTINCT x) OVER (), MIN(DISTINCT x) OVER (), SUM(DISTINCT x) OVER () FROM UNNEST([1,2,3]) AS x
+
+# No clause allows an estimator call, which is refused before it resolves
+SELECT foo() WITHIN (RANGE FROM nope TO 2)
+  Estimator functions are not allowed in SELECT without FROM clause at [1:8]
+SELECT ABS(COUNT(*) WITHIN ()) FROM UNNEST([1]) AS x
+  Estimator functions are not allowed in SELECT at [1:12]
+SELECT SUM(COUNT(*) WITHIN ()) OVER () FROM UNNEST([1]) AS x
+  Estimator functions are not allowed in SELECT at [1:12]
+SELECT x FROM UNNEST([1]) AS x WHERE COUNT(*) WITHIN () > nope
+  Estimator functions are not allowed in WHERE clause at [1:38]
+SELECT x FROM UNNEST([1]) AS x GROUP BY COUNT(*) WITHIN ()
+  Estimator functions are not allowed in GROUP BY at [1:41]
+SELECT x FROM UNNEST([1]) AS x GROUP BY x HAVING COUNT(*) WITHIN () > 1
+  Estimator functions are not allowed in HAVING clause at [1:50]
+SELECT x FROM UNNEST([1]) AS x ORDER BY COUNT(*) WITHIN ()
+  Estimator functions are not allowed in ORDER BY clause at [1:41]
+SELECT x FROM UNNEST([COUNT(*) WITHIN ()]) AS x
+  Estimator functions are not allowed in UNNEST at [1:23]
+FROM UNNEST([1]) AS x |> AGGREGATE COUNT(*) WITHIN () AS y
+  Estimator functions are not allowed in pipe AGGREGATE at [1:36]
+SELECT nope, COUNT(*) WITHIN () FROM UNNEST([1]) AS x
+  Unrecognized name: nope at [1:8]

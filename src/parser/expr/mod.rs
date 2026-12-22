@@ -5,7 +5,7 @@ mod literal;
 mod predicate;
 mod primary;
 
-use super::{Parser, raise_deferred};
+use super::Parser;
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
@@ -62,6 +62,12 @@ enum NonassocLeft {
 struct PredicateState {
     left: NonassocLeft,
     pending_reduction: Option<Error>,
+}
+
+/// Reports an error held back until the rest of a construct had parsed, so that a syntax error
+/// in it comes first.
+fn raise_deferred(deferred: Option<Error>) -> Result<()> {
+    deferred.map_or(Ok(()), Err)
 }
 
 /// An operator whose node the next operand of the same operator joins rather than nesting it.

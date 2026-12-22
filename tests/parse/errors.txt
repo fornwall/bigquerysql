@@ -26,18 +26,6 @@ ITERATE
 RETURN
   Syntax error: Unexpected keyword RETURN at [1:1]
 
-# An unimplemented construct is unsupported wherever it nests
-CREATE TABLE t AS select COUNT() WITHIN (RANGE FROM 1 TO 2)
-  unsupported: `WITHIN` estimator function call
-create model m as select COUNT() WITHIN (RANGE FROM 1 TO 2)
-  unsupported: `WITHIN` estimator function call
-select 1 from (select COUNT() WITHIN (RANGE FROM 1 TO 2))
-  unsupported: `WITHIN` estimator function call
-select 1 from a JOIN (select COUNT() WITHIN (RANGE FROM 1 TO 2)) ON true
-  unsupported: `WITHIN` estimator function call
-SELECT * FROM t1⏎|> JOIN (select COUNT() WITHIN (RANGE FROM 1 TO 2))
-  unsupported: `WITHIN` estimator function call
-
 # Left nested operator and access chains dump as nested trees
 select 1<<2<<3
   tree: QueryStatement [0-14] [select 1<<2<<3]

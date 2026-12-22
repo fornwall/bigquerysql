@@ -1,7 +1,3 @@
-# An unimplemented construct is unsupported wherever it nests
-COUNT() WITHIN (RANGE FROM 1 TO 2)
-  unsupported: `WITHIN` estimator function call
-
 # Errors of a bare expression
 1 + 'abc
   Lex: Syntax error: Unclosed string literal at [1:5]

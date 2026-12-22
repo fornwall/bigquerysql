@@ -1,6 +1,6 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
-use crate::error::{Error, Result, Span};
+use crate::error::{Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
@@ -67,19 +67,24 @@ impl Parser<'_> {
         base: Option<Expr>,
         (distinct, args, modifiers): CallArgs,
     ) -> Result<Expr> {
-        if self.eat(kw::WITHIN) {
-            self.expect(TokenKind::LParen)?;
-            return Err(Error::unsupported("`WITHIN` estimator function call"));
-        }
+        let hint = self.parse_optional_hint()?.map(Box::new);
+        let is_estimator = hint.is_none() && self.at(kw::WITHIN);
         let call = Expr::FunctionCall {
             name: path,
             chained_base: base.map(Spine::new),
             args,
             distinct,
             modifiers,
-            hint: self.parse_optional_hint()?.map(Box::new),
+            hint,
             span: start.to(self.prev_span()),
         };
+        if is_estimator {
+            return Ok(Expr::EstimatorFunctionCall {
+                function: Spine::new(call),
+                bounds: self.parse_within_clause()?,
+                span: start.to(self.prev_span()),
+            });
+        }
         if !self.at(kw::OVER) {
             return Ok(call);
         }
@@ -89,6 +94,45 @@ impl Parser<'_> {
             function: Spine::new(call),
             window: Box::new(window),
         })
+    }
+
+    /// Parses `WITHIN ()`, `WITHIN (bound)` or `WITHIN (RANGE [FROM bound] [TO bound])`, and
+    /// returns the expressions in the bounds.
+    fn parse_within_clause(&mut self) -> Result<Vec<Expr>> {
+        self.expect(kw::WITHIN)?;
+        let mut bounds = Vec::new();
+        self.parenthesized(|p| {
+            if p.at_pair(kw::RANGE, [kw::FROM, kw::TO]) {
+                p.bump();
+                for keyword in [kw::FROM, kw::TO] {
+                    if p.eat(keyword) {
+                        p.parse_within_bound(true, &mut bounds)?;
+                    }
+                }
+            } else if !p.at(TokenKind::RParen) {
+                p.parse_within_bound(false, &mut bounds)?;
+            }
+            Ok(())
+        })?;
+        Ok(bounds)
+    }
+
+    /// Parses `UNBOUNDED direction` or `expression [PERIOD] [direction]`. The direction is
+    /// optional after `PERIOD` only outside `RANGE`.
+    fn parse_within_bound(&mut self, in_range: bool, bounds: &mut Vec<Expr>) -> Result<()> {
+        const DIRECTION: [Keyword; 2] = [kw::FOLLOWING, kw::PRECEDING];
+        let needs_direction = if self.eat(kw::UNBOUNDED) {
+            true
+        } else {
+            bounds.push(self.parse_expr(0)?);
+            self.eat(kw::PERIOD) && in_range
+        };
+        if needs_direction {
+            self.expect(DIRECTION)?;
+        } else {
+            self.eat(DIRECTION);
+        }
+        Ok(())
     }
 
     fn parse_call_args(&mut self) -> Result<CallArgs> {

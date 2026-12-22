@@ -74,6 +74,9 @@ node! {
         ),
         /// `function_call OVER window`.
         AnalyticFunctionCall { function: Spine<Expr>, window: Box<WindowSpecification> },
+        /// `function_call WITHIN (...)`, which BigQuery parses but allows in no clause; `bounds`
+        /// holds the expressions of the range.
+        EstimatorFunctionCall { function: Spine<Expr>, bounds: Vec<Expr> },
         /// `SEQUENCE name` as a function argument.
         SequenceArg { path: PathExpression },
         /// `MODEL name` as a function argument.
@@ -255,6 +258,10 @@ macro_rules! chained {
         } | Expr::Binary { left: $operand, .. }
             | Expr::BitwiseShift { left: $operand, .. }
             | Expr::AnalyticFunctionCall {
+                function: $operand,
+                ..
+            }
+            | Expr::EstimatorFunctionCall {
                 function: $operand,
                 ..
             }

@@ -1,9 +1,9 @@
-use super::{NonassocLeft, PredicateState, binary, binding_power};
+use super::{NonassocLeft, PredicateState, binary, binding_power, raise_deferred};
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::{Parser, deferred_survives, raise_deferred};
+use crate::parser::Parser;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Predicate {
@@ -95,13 +95,10 @@ impl Parser<'_> {
         &mut self,
         left: Expr,
         op: BinaryOp,
-        mut deferred: Option<Error>,
+        deferred: Option<Error>,
         state: &mut PredicateState,
     ) -> Result<Expr> {
-        let right = deferred_survives(
-            &mut deferred,
-            self.parse_expr(binding_power::COMPARISON + 1),
-        )?;
+        let right = self.parse_expr(binding_power::COMPARISON + 1)?;
         self.reject_unparenthesized_not(&right)?;
         state.pending_reduction = deferred;
         state.left = NonassocLeft::Open;
@@ -187,12 +184,12 @@ impl Parser<'_> {
     fn parse_between(
         &mut self,
         left: Expr,
-        mut deferred: Option<Error>,
+        deferred: Option<Error>,
         state: &mut PredicateState,
     ) -> Result<Expr> {
         let negated = self.eat(kw::NOT);
         let between_loc = self.expect(kw::BETWEEN)?;
-        let low = deferred_survives(&mut deferred, self.parse_expr(binding_power::COMPARISON))?;
+        let low = self.parse_expr(binding_power::COMPARISON)?;
         if self.at(kw::OR) {
             return Err(self.error(
                 low.span_with_parentheses(),
@@ -202,10 +199,7 @@ impl Parser<'_> {
         if !self.eat(kw::AND) {
             return Err(self.unexpected());
         }
-        let high = deferred_survives(
-            &mut deferred,
-            self.parse_expr(binding_power::COMPARISON + 1),
-        )?;
+        let high = self.parse_expr(binding_power::COMPARISON + 1)?;
         let reduction = deferred.or_else(|| {
             (!is_allowed_in_comparison(&low)).then(|| {
                 self.error(
@@ -234,14 +228,11 @@ impl Parser<'_> {
     }
 
     #[inline(never)]
-    fn parse_in(&mut self, left: Expr, mut deferred: Option<Error>) -> Result<Expr> {
+    fn parse_in(&mut self, left: Expr, deferred: Option<Error>) -> Result<Expr> {
         let negated = self.eat(kw::NOT);
         let in_loc = self.expect(kw::IN)?;
         let hint = self.parse_optional_hint()?;
-        let rhs = deferred_survives(
-            &mut deferred,
-            self.parse_predicate_rhs(PredicateKind::In, hint.is_some()),
-        )?;
+        let rhs = self.parse_predicate_rhs(PredicateKind::In, hint.is_some())?;
         let hint = self.check_predicate_hint(hint, &rhs, "IN clause");
         if hint.is_ok() || !matches!(rhs, PredicateRhs::Unnest(_)) {
             raise_deferred(deferred)?;
@@ -367,17 +358,14 @@ impl Parser<'_> {
         op: QuantifiedOp,
         op_loc: Span,
         quantifier: AnySomeAll,
-        mut deferred: Option<Error>,
+        deferred: Option<Error>,
     ) -> Result<Expr> {
         let quantifier = AnySomeAllOp {
             op: quantifier,
             span: self.bump(),
         };
         let hint = self.parse_optional_hint()?;
-        let rhs = deferred_survives(
-            &mut deferred,
-            self.parse_predicate_rhs(PredicateKind::Quantified, hint.is_some()),
-        )?;
+        let rhs = self.parse_predicate_rhs(PredicateKind::Quantified, hint.is_some())?;
         raise_deferred(deferred)?;
         let clause = match op {
             QuantifiedOp::Compare(_) => "ANY/SOME/ALL clause",
