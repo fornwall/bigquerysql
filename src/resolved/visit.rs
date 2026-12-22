@@ -350,7 +350,8 @@ impl<'a> NodeMut<'a> {
 
     /// Visits this node before its children, traversing children after the callback mutates it.
     pub(crate) fn for_each_mut(self, mut f: impl FnMut(&mut NodeMut<'_>)) {
-        let mut stack = vec![self];
+        let mut stack = Vec::with_capacity(16);
+        stack.push(self);
         while let Some(mut node) = stack.pop() {
             f(&mut node);
             let from = stack.len();

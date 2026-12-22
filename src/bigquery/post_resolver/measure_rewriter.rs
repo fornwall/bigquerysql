@@ -1,4 +1,5 @@
 use super::*;
+use crate::descendants::Descendants;
 use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::visit::Node;
 
@@ -8,16 +9,9 @@ pub(super) fn unsupported_measure_use(stmt: &r::Statement) -> Result<()> {
     if !nodes_except_options(root).any(|node| is_agg(node.as_expr())) {
         return Ok(());
     }
-    let mut stack = vec![root];
-    let mut children = Vec::new();
-    while let Some(node) = stack.pop() {
-        if let Some(message) = unsupported(node) {
-            return reject(message);
-        }
-        push_children_in_rewriter_order(node, &mut children);
-        stack.extend(children.drain(..).rev());
-    }
-    Ok(())
+    Descendants::new(root, push_children_in_rewriter_order)
+        .find_map(unsupported)
+        .map_or(Ok(()), reject)
 }
 
 fn unsupported(node: Node<'_>) -> Option<&'static str> {

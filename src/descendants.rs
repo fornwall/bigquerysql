@@ -10,8 +10,10 @@ pub struct Descendants<N> {
 impl<N: Copy> Descendants<N> {
     /// Walks from `root`, where `children` appends a node's direct children in order.
     pub(crate) fn new(root: N, children: fn(N, &mut Vec<N>)) -> Self {
+        let mut stack = Vec::with_capacity(16);
+        stack.push(root);
         Descendants {
-            stack: vec![root],
+            stack,
             pending: None,
             children,
         }

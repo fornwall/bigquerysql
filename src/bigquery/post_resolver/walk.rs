@@ -1,7 +1,11 @@
 //! Preorder walks over a resolved statement that leave out its options and hints.
 
+use crate::descendants::Descendants;
 use crate::function::UserDefinedFunction;
-use crate::resolved::{self as r, visit::Node};
+use crate::resolved::{
+    self as r,
+    visit::{Node, Visitable as _},
+};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -24,12 +28,12 @@ pub(super) struct Contents {
 impl Contents {
     pub(super) fn of(stmt: &r::Statement) -> Contents {
         let mut contents = Contents::default();
-        let mut stack = vec![Node::Statement(stmt)];
-        while let Some(node) = stack.pop() {
+        let mut nodes = stmt.descendants();
+        while let Some(node) = nodes.next() {
             match node {
                 Node::ResolvedOption(_) => {
                     contents.option_or_hint = true;
-                    continue;
+                    nodes.skip_children();
                 }
                 Node::Scan(scan) => match scan {
                     r::Scan::With(_) | r::Scan::Recursive(_) => contents.with = true,
@@ -53,7 +57,6 @@ impl Contents {
                 }
                 _ => {}
             }
-            node.children(&mut stack);
         }
         contents
     }
@@ -66,15 +69,8 @@ pub(super) fn push_children_except_options<'a>(node: Node<'a>, out: &mut Vec<Nod
         .for_each(drop);
 }
 
-pub(super) fn nodes_except_options(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
-    let mut stack = vec![root];
-    std::iter::from_fn(move || {
-        let node = stack.pop()?;
-        let from = stack.len();
-        push_children_except_options(node, &mut stack);
-        stack[from..].reverse();
-        Some(node)
-    })
+pub(super) fn nodes_except_options(root: Node<'_>) -> Descendants<Node<'_>> {
+    Descendants::new(root, push_children_except_options)
 }
 
 /// The nodes of `stmt` and of the user-defined function bodies it calls, each with whether it
