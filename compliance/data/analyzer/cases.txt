@@ -10491,7 +10491,7 @@ error_function.test :: select error(cast(sqrt(error('abc')) as string))\n	passin
 error_function.test :: select error(concat('abc', 'def'))\n	passing	
 error_function.test :: select error(null)\n	passing	
 error_function.test :: select if(true, error('e1'), error('e2'))\n	passing	
-error_function.test :: select if(true, struct(), error('e2')),\n       if(true, error('e1'), struct())\n	passing	
+error_function.test :: select if(true, struct(), error('e2')),\n       if(true, error('e1'), struct())\n	failing	tree expected, we errored: got ERROR: Unsupported empty struct type for field 'f0_' (want QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.$col1#1 AS `$col1` [STRUCT<>] ⏎ | +-$query.$col2#2 AS `$col2` […
 error_function.test :: select\n  case key\n  when 0 then 'abc'\n  when 1 then 'def'\n  else error('bad')\n  end\nfrom KeyValue\n	passing	
 error_function.test :: select\n  case\n  when key=0 then error('e1')\n  when key=1 then cast(4 as uint32)\n  when key=2 then cast(4 as uint64)\n  end\nfrom KeyValue\n	passing(override)	
 execute_immediate.test :: EXECUTE IMMEDIATE "NULL";\n :: {{"NULL"}}	failing	Unsupported (not implemented yet): got Unsupported: resolving EXECUTE IMMEDIATE (want ExecuteImmediateStmt ⏎ +-sql= ⏎ | +-Literal(type=STRING, value="NULL") ⏎ +-into_identifier_list=[])
@@ -18858,7 +18858,7 @@ pseudo_columns.test :: select key from EnumTable, AllPseudoColumns\n	ignored	rec
 pseudo_columns.test :: select key, Filename, RowID from EnumTable\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
 pseudo_columns.test :: select key, t.value from AllPseudoColumns t\n	passing	
 pseudo_columns.test :: select rowid from EnumTable t1, EnumTable t2\n :: {{rowid}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
-pseudo_columns.test :: select t from AllPseudoColumns t\n	passing	
+pseudo_columns.test :: select t from AllPseudoColumns t\n	failing	tree expected, we errored: got ERROR: Unsupported empty struct type for field 't' (want QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.t#4 AS t [STRUCT<>] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_l…
 pseudo_columns.test :: select t.* from AllPseudoColumns t\n	passing	
 pseudo_columns.test :: select t1.rowid, t2.rowid from EnumTable t1, EnumTable t2\n :: {{t1.rowid, t2.rowid}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table EnumTable
 pseudo_columns.test :: select v, * from TestExtraValueTable v\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestExtraValueTable
@@ -21951,7 +21951,7 @@ struct_construction.test :: select cast((1,1) as struct<int32, uint64>)\n	passin
 struct_construction.test :: select key, value\nfrom KeyValue\nwhere (key, value) = (1, 'abc');\n	passing	
 struct_construction.test :: select key, value\nfrom KeyValue\nwhere (key, value) in ((1, 'abc'), (2, 'abc'), (key, value))\n	passing	
 struct_construction.test :: select s.x FROM (SELECT AS STRUCT 1 AS a, 2 AS b, 3 AS c, 4 AS d, 5 AS e) AS s;\n	passing	
-struct_construction.test :: select struct(), struct<>()\n	passing	
+struct_construction.test :: select struct(), struct<>()\n	failing	tree expected, we errored: got ERROR: Unsupported empty struct type for field 'f0_' (want QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.$col1#1 AS `$col1` [STRUCT<>] ⏎ | +-$query.$col2#2 AS `$col2` […
 struct_construction.test :: select struct(1)\n	passing	
 struct_construction.test :: select struct(1, 1+2, KitchenSink.int64_key_1) from TestTable\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 struct_construction.test :: select struct(b'123')\n	passing	

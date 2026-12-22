@@ -1946,12 +1946,12 @@ CreateTableStmt
     |         +-ColumnAnnotations(not_null=TRUE)
     +-column=t1.r#2
 ==
-CREATE TABLE t1 (e STRUCT<>, n STRUCT<x STRUCT<y INT64 OPTIONS(description="d")>>)
+CREATE TABLE t1 (e STRUCT<f INT64>, n STRUCT<x STRUCT<y INT64 OPTIONS(description="d")>>)
 --
 CreateTableStmt
 +-name_path=t1
 +-column_definition_list=
-  +-ColumnDefinition(name="e", type=STRUCT<>, column=t1.e#1)
+  +-ColumnDefinition(name="e", type=STRUCT<f INT64>, column=t1.e#1)
   +-ColumnDefinition
     +-name="n"
     +-type=STRUCT<x STRUCT<y INT64>>

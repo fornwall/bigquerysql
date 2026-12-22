@@ -317,3 +317,20 @@ CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) 
 # Rounding mode on a field of a queried table is unsupported
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) AS SELECT 1 AS a
   unsupported: rounding_mode on a column whose type is not NUMERIC or BIGNUMERIC in a table a query or LOAD DATA creates, which BigQuery answers with an internal error
+
+# No table or view stores a STRUCT without fields
+CREATE TABLE sq_scratch.zz (a STRUCT<b STRUCT<>>)
+  Cannot store struct 'a.b' with no fields
+CREATE TABLE sq_scratch.zz (a ARRAY<STRUCT<>>)
+  Cannot store struct 'a' with no fields
+CREATE TABLE sq_scratch.zz (`x!y` INT64, a STRUCT<>)
+  Cannot store struct 'a' with no fields
+CREATE TABLE sq_scratch.zz (a STRUCT<b INT64, b INT64>, c STRUCT<>)
+  Cannot store struct 'c' with no fields
+CREATE TABLE sq_scratch.zz (a STRUCT<>) CLUSTER BY a
+  CLUSTER BY columns may only have simple types, but column a has type STRUCT<>
+CREATE TABLE sq_scratch.zz AS SELECT STRUCT(STRUCT()) AS a
+  Cannot store struct 'a.' with no fields
+CREATE VIEW sq_scratch.zz AS SELECT 1 AS `x!y`, STRUCT() AS a
+  Cannot store struct 'a' with no fields
+CREATE TABLE FUNCTION sq_scratch.zz() AS SELECT STRUCT() AS a

@@ -205,7 +205,7 @@ SELECT STRUCT(x, label AS l) AS s FROM t
   tree: s := $query.s#3 [STRUCT<x INT64, l STRING>]
 SELECT STRUCT(1 AS a, 'x' AS b) AS s
   tree: Literal(Struct([Int64(1), String("x")])) [STRUCT<a INT64, b STRING>]
-SELECT STRUCT() AS s
+SELECT AS VALUE STRUCT()
   tree: Literal(Struct([])) [STRUCT<>]
 SELECT (1, NULL) AS s
   tree: MakeStruct(Literal(Int64(1)) [INT64], Literal(Null) [INT64])
@@ -299,12 +299,13 @@ SELECT STRUCT<x INT64, y STRING>(NULL, 'a') AS s
     ProjectScan [$query.s#1]
       s#1 := Literal(Struct([Null, String("a")]), has_explicit_type) [STRUCT<x INT64, y STRING>]
       SingleRowScan
-SELECT STRUCT<>() AS s
+SELECT AS VALUE STRUCT<>()
   tree: QueryStmt
     output_columns:
-      s := $query.s#1 [STRUCT<>]
-    ProjectScan [$query.s#1]
-      s#1 := Literal(Struct([]), has_explicit_type) [STRUCT<>]
+      $value_column := $query.$col1#1 [STRUCT<>]
+    is_value_table
+    ProjectScan [$query.$col1#1]
+      $col1#1 := Literal(Struct([]), has_explicit_type) [STRUCT<>]
       SingleRowScan
 
 # A templated array slot infers from the non literal member

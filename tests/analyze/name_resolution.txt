@@ -74,7 +74,7 @@ SELECT st.a FROM nested st
 # A bare range variable is the rows struct over the columns it names
 SELECT t FROM (SELECT 1) AS t
   tree: [STRUCT<INT64>]
-SELECT t FROM NoColumns t
+SELECT AS VALUE t FROM NoColumns t
   tree: [STRUCT<>]
 SELECT t FROM PassthroughTableWithPseudoColumn t
   tree: [STRUCT<b INT64>]
@@ -281,10 +281,11 @@ SELECT Value.Value FROM KeyValue Value
       TableScan(KeyValue AS Value) [KeyValue.Value#2] column_index_list=[1]
 
 # A bare range variable is the rows struct over the columns it names
-SELECT t FROM AllPseudoColumns t
+SELECT AS VALUE t FROM AllPseudoColumns t
   tree: QueryStmt
     output_columns:
-      t := $query.t#4 [STRUCT<>]
+      $value_column := $query.t#4 [STRUCT<>]
+    is_value_table
     ProjectScan [$query.t#4]
       t#4 := MakeStruct() [STRUCT<>]
       TableScan(AllPseudoColumns AS t) [] column_index_list=[]

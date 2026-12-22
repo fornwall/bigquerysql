@@ -296,3 +296,24 @@ SELECT [STRUCT(STRUCT(1 AS `ß`, 2 AS `SS`) AS x)] AS s
 # A kept field repeating a generated one is refused
 SELECT STRUCT(1, 2 AS _FIELD_1) AS s
   unsupported: a query result whose published names `_field_1` and `_FIELD_1` repeat each other in another case, which BigQuery answers with an internal error
+
+# A query may compute a STRUCT without fields, but not return it
+SELECT STRUCT()
+  Unsupported empty struct type for field 'f0_'
+SELECT 1, STRUCT()
+  Unsupported empty struct type for field 'f1_'
+SELECT STRUCT(1, STRUCT())
+  Unsupported empty struct type for field 'f0_._field_2'
+SELECT STRUCT(1 AS x, STRUCT() AS b) AS a
+  Unsupported empty struct type for field 'a.b'
+SELECT [STRUCT()] AS a
+  Unsupported empty struct type for field 'a'
+SELECT AS STRUCT 1 AS x, STRUCT() AS a
+  Unsupported empty struct type for field 'a'
+SELECT AS VALUE STRUCT()
+SELECT STRUCT() = STRUCT()
+SELECT 1 FROM (SELECT STRUCT() AS a)
+SELECT STRUCT() AS a, 1 AS `a!b`
+  Invalid field name "a!b". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT ELEMENTWISE_SUM([x]), STRUCT() FROM UNNEST([1]) x
+  elementwise_sum aggregate function is not supported.

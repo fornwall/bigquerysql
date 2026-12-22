@@ -11,14 +11,40 @@ pub(super) fn ddl_field_names(stmt: &r::Statement) -> Result<()> {
     let Some(columns) = declared_columns(stmt) else {
         return Ok(());
     };
-    reject_if(
-        columns
-            .iter()
-            .find_map(|column| declared_field_error(&column.name, &column.ty)),
-    )
+    let first = |error: fn(&str, &Type) -> Option<String>| {
+        (columns.iter()).find_map(|column| error(&column.name, &column.ty))
+    };
+    reject_if(first(empty_struct_error).or_else(|| first(field_name_error)))
 }
 
 pub(super) fn declared_field_error(column: &str, ty: &Type) -> Option<String> {
+    empty_struct_error(column, ty).or_else(|| field_name_error(column, ty))
+}
+
+fn empty_struct_error(column: &str, ty: &Type) -> Option<String> {
+    let path = path_to_empty_struct(ty, |fields, at| field_name_of(&fields[at]).into())?;
+    Some(format!(
+        "Cannot store struct '{column}{path}' with no fields"
+    ))
+}
+
+/// The path from a column of type `ty` to its first STRUCT without fields.
+fn path_to_empty_struct(
+    ty: &Type,
+    name: fn(&[crate::types::StructField], usize) -> String,
+) -> Option<String> {
+    match ty {
+        Type::Array(element) => path_to_empty_struct(element, name),
+        Type::Struct(fields) if fields.is_empty() => Some(String::new()),
+        Type::Struct(fields) => fields.iter().enumerate().find_map(|(at, field)| {
+            let path = path_to_empty_struct(&field.ty, name)?;
+            Some(format!(".{}{path}", name(fields, at)))
+        }),
+        _ => None,
+    }
+}
+
+fn field_name_error(column: &str, ty: &Type) -> Option<String> {
     illegal_declared_field_name(column).or_else(|| nested_field_error(column, ty))
 }
 
@@ -112,31 +138,47 @@ pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
     let Some((columns, is_value_table)) = value_table::result_columns(stmt) else {
         return Ok(());
     };
-    if is_value_table {
-        return value_table_field_names(columns);
-    }
-    for output in columns {
-        if !output.name.starts_with('$') && !valid_flexible_field_name(&output.name) {
-            return reject(invalid_query_field_name(&output.name));
+    match columns {
+        [output] if is_value_table => match &output.column.ty {
+            Type::Struct(fields) => {
+                let names = fields.iter().map(|field| (field_name_of(field), &field.ty));
+                output_names(names, |name| {
+                    !name.is_empty() && valid_flexible_field_name(name)
+                })
+            }
+            _ => Ok(()),
+        },
+        _ => {
+            let names = (columns.iter()).map(|output| (&*output.name, &output.column.ty));
+            output_names(names, |name| {
+                name.starts_with('$') || valid_flexible_field_name(name)
+            })
         }
     }
-    Ok(())
 }
 
-fn value_table_field_names(output_columns: &[r::OutputColumn]) -> Result<()> {
-    let [output] = output_columns else {
-        return Ok(());
-    };
-    let Type::Struct(fields) = &output.column.ty else {
-        return Ok(());
-    };
-    for field in fields.iter() {
-        let name = field_name_of(field);
-        if name.is_empty() || !valid_flexible_field_name(name) {
-            return reject(invalid_query_field_name(name));
-        }
+fn output_names<'a>(
+    names: impl Iterator<Item = (&'a str, &'a Type)> + Clone,
+    is_valid: fn(&str) -> bool,
+) -> Result<()> {
+    if let Some((name, _)) = names.clone().find(|(name, _)| !is_valid(name)) {
+        return reject(invalid_query_field_name(name));
     }
-    Ok(())
+    let empty = names.enumerate().find_map(|(at, (name, ty))| {
+        let path = path_to_empty_struct(ty, |fields, at| {
+            let names: Vec<&str> = fields.iter().map(field_name_of).collect();
+            published_field_names(&names).swap_remove(at).into_owned()
+        })?;
+        let column = if name.starts_with('$') {
+            Cow::Owned(format!("f{at}_"))
+        } else {
+            published_column_name(name, at)
+        };
+        Some(format!(
+            "Unsupported empty struct type for field '{column}{path}'"
+        ))
+    });
+    reject_if(empty)
 }
 
 pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> Result<()> {
