@@ -10,15 +10,14 @@ use super::matcher::input_argument_type;
 use super::message::{argument_debug_string, argument_user_facing_name};
 
 /// A rule on a builtin's arguments that its signatures do not express.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(crate) enum ArgumentCheck {
     Format,
     /// The argument at this index is a type of key, one of these.
     KeyType(u8, &'static [&'static str]),
     Collate,
-    Equality,
-    Ordering,
-    Grouping,
+    /// This holds for the type of every argument.
+    Comparable(fn(&Type) -> bool),
     GreatestLeast,
     ArrayConcat,
     PathConcatenation,
@@ -129,9 +128,9 @@ impl DatePartUse {
 
 impl ArgumentCheck {
     pub(super) fn check(self, b: BuiltinFunction, args: &[r::Expr], span: Span) -> Result<()> {
-        let undefined = |supported: fn(&Type) -> bool| match args
+        let comparable = |is_supported: fn(&Type) -> bool| match args
             .iter()
-            .find(|arg| !supported(input_argument_type(arg)))
+            .find(|arg| !is_supported(input_argument_type(arg)))
         {
             Some(bad) => Err(invalid!(
                 span,
@@ -158,11 +157,9 @@ impl ArgumentCheck {
                     )),
                 };
             }
-            Self::Equality => return undefined(types::supports_equality),
-            Self::Ordering => return undefined(types::supports_ordering),
-            Self::Grouping => return undefined(types::supports_grouping),
+            Self::Comparable(is_supported) => return comparable(is_supported),
             Self::GreatestLeast => {
-                undefined(types::supports_ordering)?;
+                comparable(types::supports_ordering)?;
                 if args.iter().any(|a| matches!(a.ty(), Type::Array(_))) {
                     reject!(
                         span,

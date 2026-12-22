@@ -1,6 +1,5 @@
 use std::cmp::Ordering;
 
-use crate::analyzer::types;
 use crate::analyzer::value::{FoldEnv, UnfoldableCast, unfoldable_cast_over_literal};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -18,34 +17,12 @@ pub(super) struct ArgConstraint {
 #[derive(Clone, Copy)]
 pub(super) enum ArgForm {
     Any,
-    /// Any expression whose type supports it.
-    Of(Comparability),
+    /// An expression whose type supports this.
+    Supporting(&'static str, fn(&Type) -> bool),
     ConstantExpression,
     AnalysisTimeConstant,
     /// A script variable is as good as a parameter.
     LiteralOrParameter,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Comparability {
-    Ordering,
-    Grouping,
-}
-
-impl Comparability {
-    fn word(self) -> &'static str {
-        match self {
-            Comparability::Ordering => "ordering",
-            Comparability::Grouping => "grouping",
-        }
-    }
-
-    fn holds(self, ty: &Type) -> bool {
-        match self {
-            Comparability::Ordering => types::supports_ordering(ty),
-            Comparability::Grouping => types::supports_grouping(ty),
-        }
-    }
 }
 
 fn bad_arg_prefix(arg: BadArgument<'_>, arity: usize, sql_name: &str) -> String {
@@ -98,7 +75,7 @@ impl ArgConstraint {
         let value = remove_wrapping_casts(arg);
         let (holds, requirement) = match self.form {
             ArgForm::Any => return Ok(()),
-            ArgForm::Of(comparability) => (comparability.holds(arg.ty()), comparability.word()),
+            ArgForm::Supporting(word, is_supported) => (is_supported(arg.ty()), word),
             ArgForm::ConstantExpression => (
                 crate::analyzer::is_constant_expression(arg),
                 "a constant expression",
@@ -126,7 +103,7 @@ impl ArgConstraint {
         }
         let argument = bad_arg_prefix(bad, arity, &sql_name());
         Err(match self.form {
-            ArgForm::Of(_) => Error::type_mismatch(
+            ArgForm::Supporting(..) => Error::type_mismatch(
                 at,
                 format!(
                     "{argument} must support {requirement}; Type {} does not",

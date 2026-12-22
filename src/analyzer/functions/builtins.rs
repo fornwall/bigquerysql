@@ -6,12 +6,13 @@ use crate::lexer::keyword::str_lt;
 use super::argument_check::{ArgumentCheck, DatePartUse::*};
 use super::argument_type::BuiltinArgumentType;
 use super::collation::CollationUse::{self, *};
-use super::constraint::{ArgConstraint, ArgForm, Comparability};
+use super::constraint::{ArgConstraint, ArgForm};
 use super::signature::{
     BIGQUERY_CALL, CALL, DIFFERENTIAL_PRIVACY, DREMEL_CALL, DefaultArgument, INFIX, NoMatch,
     OPERATOR, Param, Render, Signature, SpecialArgument, Sql, named_opt, opt, pos_named,
     pos_or_named, rep, req, signatures,
 };
+use crate::analyzer::types::{supports_equality, supports_grouping, supports_ordering};
 use SafeErrorMode::{Allowed, RejectedByResolver};
 use ScriptEvaluation::{Deferred, Fold, Unsupported};
 
@@ -461,8 +462,10 @@ const NON_NULL: ArgConstraint = ArgConstraint::new(ArgForm::Any).non_null();
 const KLL_QUANTILE_COUNT: ArgConstraint = NON_NULL.at_least(1);
 const KLL_PHI: ArgConstraint = NON_NULL.at_least(0).at_most(1);
 
-const SUPPORTS_ORDERING: ArgConstraint = ArgConstraint::new(ArgForm::Of(Comparability::Ordering));
-const SUPPORTS_GROUPING: ArgConstraint = ArgConstraint::new(ArgForm::Of(Comparability::Grouping));
+const SUPPORTS_ORDERING: ArgConstraint =
+    ArgConstraint::new(ArgForm::Supporting("ordering", supports_ordering));
+const SUPPORTS_GROUPING: ArgConstraint =
+    ArgConstraint::new(ArgForm::Supporting("grouping", supports_grouping));
 
 const ANALYSIS_TIME_CONSTANT: ArgConstraint = ArgConstraint::new(ArgForm::AnalysisTimeConstant);
 const CONSTANT_EXPRESSION: ArgConstraint = ArgConstraint::new(ArgForm::ConstantExpression);
@@ -1079,7 +1082,7 @@ builtin_functions! {
         collation: Operates,
     },
     Grouping => "grouping" = PLAIN_AGGREGATE([Any1] -> Int64) {
-        coerced_argument_check: Some(ArgumentCheck::Grouping),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
     },
     IeeeDivide => "ieee_divide" = SCALAR([Float64, Float64] -> Float64),
     If => "if" = SCALAR([Bool, Any1, Any1] -> Any1),
@@ -1219,7 +1222,7 @@ builtin_functions! {
     MatchNumber => "match_number" = SCALAR() { script_evaluation: Some(Unsupported) },
     MatchRowNumber => "match_row_number" = SCALAR() { script_evaluation: Some(Unsupported) },
     Max => "max" = AGGREGATE([Any1] -> Any1) {
-        argument_check: Some(ArgumentCheck::Ordering),
+        argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
         collation: Operates,
     },
     MaxBy => "max_by" = AGGREGATE(BY_EXTREME) {
@@ -1231,7 +1234,7 @@ builtin_functions! {
     },
     Md5 => "md5" = SCALAR(DIGEST),
     Min => "min" = AGGREGATE([Any1] -> Any1) {
-        argument_check: Some(ArgumentCheck::Ordering),
+        argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
         collation: Operates,
     },
     MinBy => "min_by" = AGGREGATE(BY_EXTREME) {
@@ -1256,7 +1259,7 @@ builtin_functions! {
     },
     Nullif => "nullif" = SCALAR([Any1, Any1] -> Any1) {
         constant_expression: RejectedWhenCollated,
-        coerced_argument_check: Some(ArgumentCheck::Equality),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
         collation: Operates,
     },
     ParseBignumeric => "parse_bignumeric" = SAFE_SCALAR([String] -> BigNumeric),
@@ -2066,7 +2069,7 @@ builtin_functions! {
     },
     InternalBetween => "$between" = COMPARISON([Any1, Any1, Any1] -> Bool) {
         sql: &OPERATOR.render(Render::Between),
-        coerced_argument_check: Some(ArgumentCheck::Ordering),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
     },
     InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("&") },
     InternalBitwiseLeftShift => "$bitwise_left_shift" = OPERATOR(BITWISE_SHIFT) {
@@ -2161,7 +2164,7 @@ builtin_functions! {
     ) { sql: &INFIX.named("/") },
     InternalEqual => "$equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Equality),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
     },
     InternalExtract => "$extract" = OPERATOR(
         [Date, DatePart] -> Int64;
@@ -2183,15 +2186,15 @@ builtin_functions! {
     ) { sql: &CALL.named("extract").render(Render::Extract(Some("TIME"))) },
     InternalGreater => "$greater" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named(">").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
     },
     InternalGreaterOrEqual => "$greater_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named(">=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
     },
     InternalIn => "$in" = COMPARISON([Any1, rep(Any1)] -> Bool) {
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
-        coerced_argument_check: Some(ArgumentCheck::Equality),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
     },
     InternalInArray => "$in_array" = COMPARISON([Any1, ArrayAny1] -> Bool) {
         sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
@@ -2199,14 +2202,14 @@ builtin_functions! {
     InternalInterval => "$interval" = SCALAR([Int64, DatePart] -> Interval),
     InternalIsDistinctFrom => "$is_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
-        coerced_argument_check: Some(ArgumentCheck::Grouping),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
     },
     InternalIsFalse => "$is_false" = OPERATOR([Bool] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS FALSE")),
     },
     InternalIsNotDistinctFrom => "$is_not_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
-        coerced_argument_check: Some(ArgumentCheck::Grouping),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_grouping)),
     },
     InternalIsNull => "$is_null" = OPERATOR([Any1] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS NULL")),
@@ -2216,11 +2219,11 @@ builtin_functions! {
     },
     InternalLess => "$less" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("<").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
     },
     InternalLessOrEqual => "$less_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("<=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
     },
     InternalLike => "$like" = COMPARISON(TEXT_PAIR_TO_BOOL) {
         sql: &INFIX.no_match(NoMatch::Inline),
@@ -2258,7 +2261,7 @@ builtin_functions! {
     },
     InternalNotEqual => "$not_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("!=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Equality),
+        coerced_argument_check: Some(ArgumentCheck::Comparable(supports_equality)),
     },
     InternalNotLikeAll => "$not_like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
