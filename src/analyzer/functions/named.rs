@@ -69,15 +69,8 @@ impl<'a> ArgumentNames<'a> {
     }
 }
 
-fn binding_signatures(builtin: BuiltinFunction) -> impl Iterator<Item = &'static Signature> {
-    builtin
-        .signatures()
-        .iter()
-        .chain(builtin.definition().report_signatures)
-}
-
 fn declared_layout(builtin: BuiltinFunction) -> Option<&'static Signature> {
-    let mut signatures = binding_signatures(builtin);
+    let mut signatures = builtin.definition().signatures.iter();
     let first = signatures.next()?;
     if !first
         .params
@@ -190,7 +183,11 @@ impl Call<'_> {
         let Some(params) = layout(builtin, names.len()) else {
             return match misplaced_argument(names) {
                 Some(misplaced)
-                    if binding_signatures(builtin).any(|signature| accepts(signature.params)) =>
+                    if builtin
+                        .definition()
+                        .signatures
+                        .iter()
+                        .any(|signature| accepts(signature.params)) =>
                 {
                     Err(misplaced.error(&full_name(builtin)))
                 }
@@ -256,7 +253,7 @@ impl Call<'_> {
             } else if param.cardinality == ArgumentCardinality::Required {
                 return no_match(required_argument_is_not_provided(declared, slot));
             }
-            sources.extend(param.default.map(Source::Default));
+            sources.extend(param.default.copied().map(Source::Default));
         }
         Ok(Some(sources))
     }

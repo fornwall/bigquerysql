@@ -13,13 +13,13 @@ use super::message::{argument_debug_string, argument_user_facing_name};
 pub(crate) enum ArgumentCheck {
     Format,
     /// The argument at this index is a raw key's type, such as `AES_GCM`.
-    RawKeyType(usize),
+    RawKeyType(u8),
     /// The argument at this index is a keyset key's type, such as `AEAD_AES_GCM_256`.
-    KeysetKeyType(usize),
+    KeysetKeyType(u8),
     Collate,
-    Equality(&'static str),
-    Ordering(&'static str),
-    Grouping(&'static str),
+    Equality,
+    Ordering,
+    Grouping,
     GreatestLeast,
     ArrayConcat,
     PathConcatenation,
@@ -28,10 +28,11 @@ pub(crate) enum ArgumentCheck {
     DatePart(DatePartUse),
     RangeBucket,
     RangeConstructor,
-    RangeArgumentsMustBeTyped(&'static [usize]),
+    /// This many arguments at the start are ranges, and none is an untyped `NULL`.
+    RangeArgumentsMustBeTyped(u8),
     ArrayElementEquality,
     /// At least this many arguments, counted before any signature is matched.
-    MinimumArguments(usize),
+    MinimumArguments(u8),
 }
 
 /// What a function does with its date part, which decides the parts it takes.
@@ -129,14 +130,15 @@ impl DatePartUse {
 
 impl ArgumentCheck {
     pub(super) fn check(self, b: BuiltinFunction, args: &[r::Expr], span: Span) -> Result<()> {
-        let undefined = |label: &str, supported: fn(&Type) -> bool| match args
+        let undefined = |supported: fn(&Type) -> bool| match args
             .iter()
             .find(|arg| !supported(input_argument_type(arg)))
         {
             Some(bad) => Err(Error::no_matching_signature(
                 Some(span),
                 format!(
-                    "{label} is not defined for arguments of type {}",
+                    "{} is not defined for arguments of type {}",
+                    comparison_name(b),
                     argument_debug_string(bad)
                 ),
             )),
@@ -160,22 +162,24 @@ impl ArgumentCheck {
                     )),
                 };
             }
-            Self::Equality(label) => return undefined(label, types::supports_equality),
-            Self::Ordering(label) => return undefined(label, types::supports_ordering),
-            Self::Grouping(label) => return undefined(label, types::supports_grouping),
+            Self::Equality => return undefined(types::supports_equality),
+            Self::Ordering => return undefined(types::supports_ordering),
+            Self::Grouping => return undefined(types::supports_grouping),
             Self::GreatestLeast => {
-                let name = b.sql_name();
-                undefined(&name, types::supports_ordering)?;
+                undefined(types::supports_ordering)?;
                 if args.iter().any(|a| matches!(a.ty(), Type::Array(_))) {
                     return Err(Error::feature_not_enabled(
                         Some(span),
-                        format!("{name}() on arrays require the FEATURE_ARRAY_GREATEST_LEAST flag"),
+                        format!(
+                            "{}() on arrays require the FEATURE_ARRAY_GREATEST_LEAST flag",
+                            b.sql_name()
+                        ),
                     ));
                 }
                 return Ok(());
             }
             Self::MinimumArguments(minimum) => {
-                if args.len() >= minimum {
+                if args.len() >= usize::from(minimum) {
                     return Ok(());
                 }
                 return Err(Error::no_matching_signature(
@@ -193,10 +197,25 @@ impl ArgumentCheck {
             Self::ArrayIsDistinct => array_is_distinct(args),
             Self::DatePart(part_use) => part_use.check(b, args),
             Self::RangeBucket => range_bucket(args),
-            Self::RangeArgumentsMustBeTyped(at) => range_arguments_must_be_typed(args, at),
+            Self::RangeArgumentsMustBeTyped(ranges) => range_arguments_must_be_typed(args, ranges),
             Self::ArrayElementEquality => array_element_equality(b, args),
         };
         mismatch.map_err(|message| Error::type_mismatch(Some(span), message))
+    }
+}
+
+/// What the message for operands that cannot be compared calls the function.
+fn comparison_name(b: BuiltinFunction) -> String {
+    use BuiltinFunction as F;
+    match b {
+        F::InternalEqual => "Equality".to_owned(),
+        F::InternalNotEqual => "Inequality".to_owned(),
+        F::InternalLess | F::InternalLessOrEqual => "Less than".to_owned(),
+        F::InternalGreater | F::InternalGreaterOrEqual => "Greater than".to_owned(),
+        F::Grouping | F::InternalIsDistinctFrom | F::InternalIsNotDistinctFrom => {
+            "Grouping".to_owned()
+        }
+        _ => b.sql().signature_sql_name(b.name()),
     }
 }
 
@@ -265,12 +284,9 @@ fn same_struct_type_instance(a: &r::Expr, b: &r::Expr) -> Result<bool> {
     }
 }
 
-fn range_arguments_must_be_typed(args: &[r::Expr], positions: &[usize]) -> Checked {
-    if positions.iter().all(|at| *at < args.len())
-        && positions
-            .iter()
-            .any(|at| types::is_untyped_null(&args[*at]))
-    {
+fn range_arguments_must_be_typed(args: &[r::Expr], ranges: u8) -> Checked {
+    let ranges = args.get(..usize::from(ranges)).unwrap_or_default();
+    if ranges.iter().any(types::is_untyped_null) {
         return Err(
             "A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify \
              the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP"
@@ -385,10 +401,10 @@ fn check_key_type(
     builtin: BuiltinFunction,
     args: &[r::Expr],
     span: Span,
-    position: usize,
+    position: u8,
     supported: [&str; 2],
 ) -> Result<()> {
-    let requirement = match args.get(position) {
+    let requirement = match args.get(usize::from(position)) {
         None | Some(r::Expr::Parameter { .. }) => return Ok(()),
         Some(r::Expr::Literal {
             value,

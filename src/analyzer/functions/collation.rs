@@ -242,14 +242,11 @@ pub(super) fn resolve_call_collations(
             span,
         )
     };
+    let element_arguments = function.definition().array_element_arguments;
     let mut result = Collation::Unspecified;
     let mut operation = Collation::Unspecified;
     for (index, arg) in args.iter().enumerate() {
-        let annotation = if function
-            .definition()
-            .array_element_arguments
-            .contains(&index)
-        {
+        let annotation = if element_arguments.get(index) == Some(&true) {
             array_element_collation(arg.value_collation())
         } else {
             arg.value_collation()

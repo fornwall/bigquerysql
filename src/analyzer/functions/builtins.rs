@@ -52,8 +52,8 @@ pub(crate) struct Builtin {
     dispatch: Dispatch,
     pub(crate) aliases: &'static [&'static str],
     pub(super) signatures: &'static [Signature],
-    /// Signatures only the message for a call that matches none lists.
-    pub(super) report_signatures: &'static [Signature],
+    /// How many signatures at the end only the message for a call that matches none lists.
+    unmatched_signatures: u8,
     pub(super) sql: &'static Sql,
     pub(crate) constant_expression: OptionConstantExpressionSupport,
     /// Whether a column's `DEFAULT` expression may call the function.
@@ -83,8 +83,8 @@ pub(crate) struct Builtin {
     pub(super) collation_propagation: CollationPropagation,
     /// Whether the result is an array of the elements whose collation the arguments carry.
     pub(super) wraps_array_result: bool,
-    /// The arguments whose element collation counts, not the array's.
-    pub(super) array_element_arguments: &'static [usize],
+    /// Whether the element collation of the first and the second argument counts, not the array's.
+    pub(super) array_element_arguments: [bool; 2],
     volatile: bool,
     /// Whether "Did you mean" may name the function; it never names an internal one.
     pub(super) suggestible: bool,
@@ -98,7 +98,7 @@ impl Builtin {
             dispatch,
             aliases,
             signatures: &[],
-            report_signatures: &[],
+            unmatched_signatures: 0,
             sql: &CALL,
             constant_expression: Evaluated,
             column_default: false,
@@ -119,7 +119,7 @@ impl Builtin {
             collation: Propagates,
             collation_propagation: EveryArgument,
             wraps_array_result: false,
-            array_element_arguments: &[],
+            array_element_arguments: [false; 2],
             volatile: false,
             suggestible: true,
             special_argument: None,
@@ -152,38 +152,77 @@ macro_rules! builtin_functions {
             $($field: const { $value },)*
             ..Builtin::new($name, &[$($alias),*], Dispatch::$dispatch)
         }),+];
-
-        /// Every name and alias with its function, sorted.
-        static NAMES: &[(&str, BuiltinFunction)] = &{
-            let mut names = [$(
-                ($name, BuiltinFunction::$variant),
-                $(($alias, BuiltinFunction::$variant),)*
-            )+];
-            let mut at = 1;
-            while at < names.len() {
-                let mut insertion = at;
-                while insertion > 0 && str_lt(names[insertion].0, names[insertion - 1].0) {
-                    names.swap(insertion - 1, insertion);
-                    insertion -= 1;
-                }
-                at += 1;
-            }
-            names
-        };
     };
 }
+
+/// A name a function has: its own for `alias` 0, or else the alias before that index.
+#[derive(Clone, Copy)]
+struct Name {
+    function: BuiltinFunction,
+    alias: u8,
+}
+
+impl Name {
+    const fn text(self) -> &'static str {
+        match self.alias {
+            0 => self.function.name(),
+            alias => self.function.aliases()[alias as usize - 1],
+        }
+    }
+
+    /// Shorter names come first, so that a search compares few texts.
+    const fn sorts_before(self, other: Self) -> bool {
+        let (name, other) = (self.text(), other.text());
+        name.len() < other.len() || name.len() == other.len() && str_lt(name, other)
+    }
+}
+
+const NAME_COUNT: usize = {
+    let (mut count, mut at) = (0, 0);
+    while at < BuiltinFunction::ALL.len() {
+        count += 1 + BuiltinFunction::ALL[at].aliases().len();
+        at += 1;
+    }
+    count
+};
+
+/// Every name and alias, in the order of [`Name::sorts_before`].
+static NAMES: [Name; NAME_COUNT] = {
+    let mut name = Name {
+        function: BuiltinFunction::ALL[0],
+        alias: 0,
+    };
+    let mut names = [name; NAME_COUNT];
+    let (mut count, mut at) = (0, 0);
+    while at < BuiltinFunction::ALL.len() {
+        name.function = BuiltinFunction::ALL[at];
+        name.alias = 0;
+        while name.alias as usize <= name.function.aliases().len() {
+            let mut insertion = count;
+            while insertion > 0 && name.sorts_before(names[insertion - 1]) {
+                names[insertion] = names[insertion - 1];
+                insertion -= 1;
+            }
+            names[insertion] = name;
+            count += 1;
+            name.alias += 1;
+        }
+        at += 1;
+    }
+    names
+};
 
 const _: () = {
     let mut at = 0;
     while at < NAMES.len() {
-        let name = NAMES[at].0.as_bytes();
+        let name = NAMES[at].text().as_bytes();
         let mut byte = 0;
         while byte < name.len() {
             assert!(name[byte].is_ascii() && !name[byte].is_ascii_uppercase());
             byte += 1;
         }
         assert!(
-            at == 0 || str_lt(NAMES[at - 1].0, NAMES[at].0),
+            at == 0 || NAMES[at - 1].sorts_before(NAMES[at]),
             "a builtin name or alias is registered twice"
         );
         at += 1;
@@ -270,7 +309,9 @@ impl BuiltinFunction {
     }
 
     pub(super) const fn signatures(self) -> &'static [Signature] {
-        self.definition().signatures
+        let definition = self.definition();
+        let matched = definition.signatures.len() - definition.unmatched_signatures as usize;
+        definition.signatures.split_at(matched).0
     }
 
     pub(super) const fn sql(self) -> &'static Sql {
@@ -324,9 +365,12 @@ impl BuiltinFunction {
     pub fn lookup(path: &[&str]) -> Option<Self> {
         let find = |name: &str| {
             let at = NAMES
-                .binary_search_by(|(registered, _)| (*registered).cmp(name))
+                .binary_search_by(|registered| {
+                    let registered = registered.text();
+                    (registered.len().cmp(&name.len())).then_with(|| registered.cmp(name))
+                })
                 .ok()?;
-            Some(NAMES[at].1).filter(|function| !function.is_internal())
+            Some(NAMES[at].function).filter(|function| !function.is_internal())
         };
         match path {
             [name] => find(ascii::lower(name).as_str()),
@@ -825,7 +869,7 @@ builtin_functions! {
     },
     ArrayFirst => "array_first" = Scalar {
         constant_expression: RequestStatementOrClause,
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
         signatures: &[sig!([pos_named(ArrayAny1, "input_array")] -> Any1)],
     },
     ArrayFirstN => "array_first_n" = Scalar {
@@ -840,7 +884,7 @@ builtin_functions! {
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
         signatures: &[
             sig!([
                 pos_named(ArrayAny1, "array_to_search"),
@@ -858,7 +902,7 @@ builtin_functions! {
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
-        array_element_arguments: &[0, 1],
+        array_element_arguments: [true, true],
         signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
     },
     ArrayIncludesAny => "array_includes_any" = Scalar {
@@ -867,7 +911,7 @@ builtin_functions! {
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
-        array_element_arguments: &[0, 1],
+        array_element_arguments: [true, true],
         signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
     },
     ArrayIsDistinct => "array_is_distinct" = Scalar {
@@ -876,7 +920,7 @@ builtin_functions! {
     },
     ArrayLast => "array_last" = Scalar {
         constant_expression: RequestStatementOrClause,
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
         signatures: &[sig!([pos_named(ArrayAny1, "input_array")] -> Any1)],
     },
     ArrayLength => "array_length" = Scalar { signatures: &[sig!([ArrayAny1] -> Int64)] },
@@ -891,7 +935,7 @@ builtin_functions! {
     },
     ArrayToString => "array_to_string" = Scalar {
         constant_expression: Rejected,
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
         signatures: &[
             sig!([req(ArrayString), req(String), opt(String)] -> String),
             sig!([req(ArrayBytes), req(Bytes), opt(Bytes)] -> Bytes),
@@ -977,7 +1021,7 @@ builtin_functions! {
         signatures: &[sig!([
             req(Arbitrary),
             req(String),
-            named_opt(String, "json_scope").default(DefaultArgument::String("JSON_VALUES")),
+            named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
         ] -> Bool)],
     },
     Corr => "corr" = Aggregate {
@@ -1258,7 +1302,7 @@ builtin_functions! {
         safe: Allowed,
         signatures: &[sig!([
             req(Json),
-            named_opt(String, "wide_number_mode").default(DefaultArgument::String("round")),
+            named_opt(String, "wide_number_mode").default(&DefaultArgument::String("round")),
         ] -> Float64)],
     },
     Floor => "floor" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
@@ -1339,7 +1383,7 @@ builtin_functions! {
     },
     GenerateRangeArray => "generate_range_array" = Scalar {
         constant_expression: Rejected,
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
         signatures: &[
             sig!([req(RangeTimestamp), req(Interval), opt(Bool)] -> ArrayRangeTimestamp),
             sig!([req(RangeDate), req(Interval), opt(Bool)] -> ArrayRangeDate),
@@ -1372,7 +1416,7 @@ builtin_functions! {
         having_modifier: false,
         where_modifier: false,
         group_by_modifier: false,
-        coerced_argument_check: Some(ArgumentCheck::Grouping("Grouping")),
+        coerced_argument_check: Some(ArgumentCheck::Grouping),
         signatures: &[sig!([Any1] -> Int64)],
     },
     IeeeDivide => "ieee_divide" = Scalar { signatures: &[sig!([Float64, Float64] -> Float64)] },
@@ -1478,8 +1522,8 @@ builtin_functions! {
     JsonKeys => "json_keys" = Scalar {
         signatures: &[sig!([
             req(Json),
-            opt(Int64).default(DefaultArgument::Int64(i64::MAX)),
-            named_opt(String, "mode").default(DefaultArgument::String("strict")).constrained(&CONSTANT_EXPRESSION),
+            opt(Int64).default(&DefaultArgument::Int64(i64::MAX)),
+            named_opt(String, "mode").default(&DefaultArgument::String("strict")).constrained(&CONSTANT_EXPRESSION),
         ] -> ArrayString)],
     },
     JsonObject => "json_object" = Scalar {
@@ -1526,9 +1570,9 @@ builtin_functions! {
         suggestible: false,
         signatures: &[sig!([
             req(Json),
-            opt(String).default(DefaultArgument::String("$")).constrained(&CONSTANT_EXPRESSION),
-            named_opt(Bool, "include_arrays").default(DefaultArgument::Bool(true)).constrained(&JSON_STRIP_NULLS_FLAG),
-            named_opt(Bool, "remove_empty").default(DefaultArgument::Bool(false)).constrained(&JSON_STRIP_NULLS_FLAG),
+            opt(String).default(&DefaultArgument::String("$")).constrained(&CONSTANT_EXPRESSION),
+            named_opt(Bool, "include_arrays").default(&DefaultArgument::Bool(true)).constrained(&JSON_STRIP_NULLS_FLAG),
+            named_opt(Bool, "remove_empty").default(&DefaultArgument::Bool(false)).constrained(&JSON_STRIP_NULLS_FLAG),
         ] -> Json)],
     },
     JsonType => "json_type" = Scalar { signatures: &[sig!([Json] -> String)] },
@@ -1613,19 +1657,19 @@ builtin_functions! {
     Ltrim => "ltrim" = Scalar { safe: Allowed, signatures: TRIM_LIKE },
     MakeInterval => "make_interval" = Scalar {
         signatures: &[sig!([
-            pos_or_named(Int64, "year").default(DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "month").default(DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "day").default(DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "hour").default(DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "minute").default(DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "second").default(DefaultArgument::Int64(0)),
+            pos_or_named(Int64, "year").default(&DefaultArgument::Int64(0)),
+            pos_or_named(Int64, "month").default(&DefaultArgument::Int64(0)),
+            pos_or_named(Int64, "day").default(&DefaultArgument::Int64(0)),
+            pos_or_named(Int64, "hour").default(&DefaultArgument::Int64(0)),
+            pos_or_named(Int64, "minute").default(&DefaultArgument::Int64(0)),
+            pos_or_named(Int64, "second").default(&DefaultArgument::Int64(0)),
         ] -> Interval)],
     },
     MatchNumber => "match_number" = Scalar { script_evaluation: Some(Unsupported) },
     MatchRowNumber => "match_row_number" = Scalar { script_evaluation: Some(Unsupported) },
     Max => "max" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
-        argument_check: Some(ArgumentCheck::Ordering("MAX")),
+        argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
         signatures: &[sig!([Any1] -> Any1)],
     },
@@ -1638,7 +1682,7 @@ builtin_functions! {
     Md5 => "md5" = Scalar { signatures: DIGEST },
     Min => "min" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
-        argument_check: Some(ArgumentCheck::Ordering("MIN")),
+        argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
         signatures: &[sig!([Any1] -> Any1)],
     },
@@ -1674,7 +1718,7 @@ builtin_functions! {
     },
     Nullif => "nullif" = Scalar {
         constant_expression: RejectedWhenCollated,
-        coerced_argument_check: Some(ArgumentCheck::Equality("NULLIF")),
+        coerced_argument_check: Some(ArgumentCheck::Equality),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Any1)],
     },
@@ -1694,7 +1738,7 @@ builtin_functions! {
         safe: Allowed,
         signatures: &[sig!([
             req(String),
-            named_opt(String, "wide_number_mode").default(DefaultArgument::String("exact")),
+            named_opt(String, "wide_number_mode").default(&DefaultArgument::String("exact")),
         ] -> Json)],
     },
     ParseNumeric => "parse_numeric" = Scalar {
@@ -1805,28 +1849,28 @@ builtin_functions! {
         safe: Allowed,
         argument_check: Some(ArgumentCheck::RangeBucket),
         collation: Operates,
-        array_element_arguments: &[1],
+        array_element_arguments: [false, true],
         signatures: &[sig!([Any1, ArrayAny1] -> Int64)],
     },
     RangeContains => "range_contains" = Scalar {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
         signatures: &[sig!([RangeAny1, RangeAny1] -> Bool), sig!([RangeAny1, Any1] -> Bool)],
     },
     RangeEnd => "range_end" = Scalar {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
         signatures: &[sig!([RangeAny1] -> Any1)],
     },
     RangeIntersect => "range_intersect" = Scalar {
         safe: Allowed,
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
         signatures: &[sig!([RangeAny1, RangeAny1] -> RangeAny1)],
     },
     RangeOverlaps => "range_overlaps" = Scalar {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0, 1])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(2)),
         signatures: &[sig!([RangeAny1, RangeAny1] -> Bool)],
     },
     RangeStart => "range_start" = Scalar {
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
         signatures: &[sig!([RangeAny1] -> Any1)],
     },
     Rank => "rank" = AnalyticOnly {
@@ -1900,17 +1944,17 @@ builtin_functions! {
         safe: Allowed,
         signatures: &[sig!([
             req(Geography),
-            pos_or_named(Int64, "level").default(DefaultArgument::Int64(30)),
+            pos_or_named(Int64, "level").default(&DefaultArgument::Int64(30)),
         ] -> Int64)],
     },
     S2Coveringcellids => "s2_coveringcellids" = Scalar {
         constant_expression: Rejected,
         signatures: &[sig!([
             req(Geography),
-            named_opt(Int64, "min_level").default(DefaultArgument::Int64(0)),
-            named_opt(Int64, "max_level").default(DefaultArgument::Int64(30)),
-            named_opt(Int64, "max_cells").default(DefaultArgument::Int64(8)),
-            named_opt(Float64, "buffer").default(DefaultArgument::Float64(0.0)),
+            named_opt(Int64, "min_level").default(&DefaultArgument::Int64(0)),
+            named_opt(Int64, "max_level").default(&DefaultArgument::Int64(30)),
+            named_opt(Int64, "max_cells").default(&DefaultArgument::Int64(8)),
+            named_opt(Float64, "buffer").default(&DefaultArgument::Float64(0.0)),
         ] -> ArrayInt64)],
     },
     SafeAdd => "safe_add" = Scalar { signatures: ARITHMETIC_BINARY },
@@ -2033,10 +2077,10 @@ builtin_functions! {
         signatures: &[sig!([
             req(Geography),
             req(Float64),
-            pos_or_named(Float64, "num_seg_quarter_circle").default(DefaultArgument::Float64(8.0)),
-            pos_or_named(Bool, "use_spheroid").default(DefaultArgument::Bool(false)),
-            named_opt(String, "endcap").default(DefaultArgument::String("ROUND")),
-            named_opt(String, "side").default(DefaultArgument::String("BOTH")),
+            pos_or_named(Float64, "num_seg_quarter_circle").default(&DefaultArgument::Float64(8.0)),
+            pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
+            named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
+            named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
         ] -> Geography)],
     },
     StBufferwithtolerance => "st_bufferwithtolerance" = Scalar {
@@ -2046,9 +2090,9 @@ builtin_functions! {
             req(Geography),
             req(Float64),
             pos_or_named(Float64, "tolerance_meters").required(),
-            pos_or_named(Bool, "use_spheroid").default(DefaultArgument::Bool(false)),
-            named_opt(String, "endcap").default(DefaultArgument::String("ROUND")),
-            named_opt(String, "side").default(DefaultArgument::String("BOTH")),
+            pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
+            named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
+            named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
         ] -> Geography)],
     },
     StCentroid => "st_centroid" = Scalar {
@@ -2147,7 +2191,7 @@ builtin_functions! {
             sig!([String] -> Geography),
             sig!([
                 req(String),
-                named_opt(Bool, "make_valid").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
             ] -> Geography),
         ],
     },
@@ -2158,9 +2202,9 @@ builtin_functions! {
             sig!([req(String), opt(Bool).constrained(&LITERAL_OR_PARAMETER)] -> Geography),
             sig!([
                 req(String),
-                named_opt(Bool, "oriented").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "planar").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "make_valid").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "oriented").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "planar").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
             ] -> Geography),
         ],
     },
@@ -2172,15 +2216,15 @@ builtin_functions! {
             sig!([String] -> Geography),
             sig!([
                 req(Bytes),
-                named_opt(Bool, "oriented").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "planar").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "make_valid").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "oriented").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "planar").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
             ] -> Geography),
             sig!([
                 req(String),
-                named_opt(Bool, "oriented").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "planar").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "make_valid").default(DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "oriented").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "planar").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
+                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
             ] -> Geography),
         ],
     },
@@ -2208,7 +2252,7 @@ builtin_functions! {
         signatures: &[sig!([
             req(Geography),
             req(Geography),
-            named_opt(Bool, "directed").default(DefaultArgument::Bool(false)),
+            named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
         ] -> Float64)],
     },
     StHausdorffdwithin => "st_hausdorffdwithin" = Scalar {
@@ -2217,7 +2261,7 @@ builtin_functions! {
             req(Geography),
             req(Geography),
             req(Float64),
-            named_opt(Bool, "directed").default(DefaultArgument::Bool(false)),
+            named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
         ] -> Bool)],
     },
     StInteriorrings => "st_interiorrings" = Scalar {
@@ -2554,7 +2598,7 @@ builtin_functions! {
     ToJson => "to_json" = Scalar {
         signatures: &[sig!([
             req(Any1),
-            named_opt(Bool, "stringify_wide_numbers").default(DefaultArgument::Bool(false)),
+            named_opt(Bool, "stringify_wide_numbers").default(&DefaultArgument::Bool(false)),
         ] -> Json)],
     },
     ToJsonString => "to_json_string" = Scalar {
@@ -2600,11 +2644,11 @@ builtin_functions! {
         signatures: &[
             sig!([
                 req(Bytes),
-                pos_or_named(Int64, "level").default(DefaultArgument::Int64(3)),
+                pos_or_named(Int64, "level").default(&DefaultArgument::Int64(3)),
             ] -> Bytes),
             sig!([
                 req(String),
-                pos_or_named(Int64, "level").default(DefaultArgument::Int64(3)),
+                pos_or_named(Int64, "level").default(&DefaultArgument::Int64(3)),
             ] -> Bytes),
         ],
     },
@@ -2613,7 +2657,7 @@ builtin_functions! {
         suggestible: false,
         signatures: &[sig!([
             req(Bytes),
-            named_opt(Int64, "size_limit").default(DefaultArgument::Int64(1 << 30)),
+            named_opt(Int64, "size_limit").default(&DefaultArgument::Int64(1 << 30)),
         ] -> Bytes)],
     },
     ZstdDecompressToString => "zstd_decompress_to_string" = Scalar {
@@ -2621,7 +2665,7 @@ builtin_functions! {
         suggestible: false,
         signatures: &[sig!([
             req(Bytes),
-            named_opt(Int64, "size_limit").default(DefaultArgument::Int64(1 << 30)),
+            named_opt(Int64, "size_limit").default(&DefaultArgument::Int64(1 << 30)),
         ] -> String)],
     },
     AeadDecryptBytes => "aead.decrypt_bytes" = Scalar {
@@ -2943,16 +2987,16 @@ builtin_functions! {
         suggestible: false,
         signatures: &[sig!([
             req(Float64),
-            opt(Int64).default(DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
-            named_opt(Int64, "weight").default(DefaultArgument::Int64(1)),
+            opt(Int64).default(&DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
+            named_opt(Int64, "weight").default(&DefaultArgument::Int64(1)),
         ] -> Bytes)],
     },
     KllQuantilesInitInt64 => "kll_quantiles.init_int64" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
         signatures: &[sig!([
             req(Int64),
-            opt(Int64).default(DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
-            named_opt(Int64, "weight").default(DefaultArgument::Int64(1)),
+            opt(Int64).default(&DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
+            named_opt(Int64, "weight").default(&DefaultArgument::Int64(1)),
         ] -> Bytes)],
     },
     KllQuantilesMergeFloat64 => "kll_quantiles.merge_float64" = Aggregate {
@@ -3259,15 +3303,15 @@ builtin_functions! {
     },
     InternalArrayAtOffset => "$array_at_offset" = Scalar {
         sql: &CALL.named("array[offset()]"),
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
     },
     InternalArrayAtOrdinal => "$array_at_ordinal" = Scalar {
         sql: &CALL.named("array[ordinal()]"),
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
     },
     InternalBetween => "$between" = Operator {
         sql: &OPERATOR.render(Render::Between),
-        coerced_argument_check: Some(ArgumentCheck::Ordering("BETWEEN")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
         signatures: &[sig!([Any1, Any1, Any1] -> Bool)],
     },
@@ -3355,40 +3399,47 @@ builtin_functions! {
                 req(Numeric),
                 named_opt(StructNumericPair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
             ] -> Numeric, Numeric),
+            sig!([
+                req(Float64),
+                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
+                named_opt(StructFloat64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
+            ] -> Json),
         ],
-        report_signatures: &[sig!([
-            req(Float64),
-            DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-            named_opt(StructFloat64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Json)],
+        unmatched_signatures: 1,
     },
     InternalDifferentialPrivacyCount => "$differential_privacy_count" = Aggregate {
         sql: &DIFFERENTIAL_PRIVACY.named("count"),
         distinct: false,
         having_modifier: false,
         volatile: true,
-        signatures: &[sig!([
-            req(Any2),
-            named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Int64)],
-        report_signatures: &[sig!([
-            req(Any2),
-            DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-            named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Json)],
+        signatures: &[
+            sig!([
+                req(Any2),
+                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
+            ] -> Int64),
+            sig!([
+                req(Any2),
+                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
+                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
+            ] -> Json),
+        ],
+        unmatched_signatures: 1,
     },
     InternalDifferentialPrivacyCountStar => "$differential_privacy_count_star" = Aggregate {
         sql: &DIFFERENTIAL_PRIVACY.named("count(*)"),
         distinct: false,
         having_modifier: false,
         volatile: true,
-        signatures: &[sig!([
-            named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Int64)],
-        report_signatures: &[sig!([
-            DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-            named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Json)],
+        signatures: &[
+            sig!([
+                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
+            ] -> Int64),
+            sig!([
+                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
+                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
+            ] -> Json),
+        ],
+        unmatched_signatures: 1,
     },
     InternalDifferentialPrivacyPercentileCont => "$differential_privacy_percentile_cont" = Aggregate {
         sql: &DIFFERENTIAL_PRIVACY.named("percentile_cont"),
@@ -3426,12 +3477,13 @@ builtin_functions! {
                 req(Numeric),
                 named_opt(StructNumericPair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
             ] -> Numeric, Numeric),
+            sig!([
+                req(Int64),
+                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
+                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
+            ] -> Json),
         ],
-        report_signatures: &[sig!([
-            req(Int64),
-            DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-            named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Json)],
+        unmatched_signatures: 1,
     },
     InternalDifferentialPrivacyVarPop => "$differential_privacy_var_pop" = Aggregate {
         sql: &DIFFERENTIAL_PRIVACY.named("var_pop"),
@@ -3451,7 +3503,7 @@ builtin_functions! {
     },
     InternalEqual => "$equal" = Operator {
         sql: &INFIX.named("=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Equality("Equality")),
+        coerced_argument_check: Some(ArgumentCheck::Equality),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3479,32 +3531,32 @@ builtin_functions! {
     },
     InternalGreater => "$greater" = Operator {
         sql: &INFIX.named(">").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering("Greater than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalGreaterOrEqual => "$greater_or_equal" = Operator {
         sql: &INFIX.named(">=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering("Greater than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalIn => "$in" = Operator {
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
-        coerced_argument_check: Some(ArgumentCheck::Equality("IN")),
+        coerced_argument_check: Some(ArgumentCheck::Equality),
         collation: Operates,
         signatures: &[sig!([req(Any1), rep(Any1)] -> Bool)],
     },
     InternalInArray => "$in_array" = Operator {
         sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
         collation: Operates,
-        array_element_arguments: &[1],
+        array_element_arguments: [false, true],
         signatures: &[sig!([Any1, ArrayAny1] -> Bool)],
     },
     InternalInterval => "$interval" = Scalar { signatures: &[sig!([Int64, DatePart] -> Interval)] },
     InternalIsDistinctFrom => "$is_distinct_from" = Operator {
         sql: &INFIX,
-        coerced_argument_check: Some(ArgumentCheck::Grouping("Grouping")),
+        coerced_argument_check: Some(ArgumentCheck::Grouping),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3514,7 +3566,7 @@ builtin_functions! {
     },
     InternalIsNotDistinctFrom => "$is_not_distinct_from" = Operator {
         sql: &INFIX,
-        coerced_argument_check: Some(ArgumentCheck::Grouping("Grouping")),
+        coerced_argument_check: Some(ArgumentCheck::Grouping),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3528,13 +3580,13 @@ builtin_functions! {
     },
     InternalLess => "$less" = Operator {
         sql: &INFIX.named("<").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering("Less than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalLessOrEqual => "$less_or_equal" = Operator {
         sql: &INFIX.named("<=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Ordering("Less than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3553,7 +3605,7 @@ builtin_functions! {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
         collation: Operates,
-        array_element_arguments: &[1],
+        array_element_arguments: [false, true],
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalLikeAny => "$like_any" = Operator {
@@ -3566,7 +3618,7 @@ builtin_functions! {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
         collation: Operates,
-        array_element_arguments: &[1],
+        array_element_arguments: [false, true],
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalMakeArray => "$make_array" = Scalar {
@@ -3591,7 +3643,7 @@ builtin_functions! {
     },
     InternalNotEqual => "$not_equal" = Operator {
         sql: &INFIX.named("!=").no_match(NoMatch::Inline),
-        coerced_argument_check: Some(ArgumentCheck::Equality("Inequality")),
+        coerced_argument_check: Some(ArgumentCheck::Equality),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3605,7 +3657,7 @@ builtin_functions! {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("not like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
         collation: Operates,
-        array_element_arguments: &[1],
+        array_element_arguments: [false, true],
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalNotLikeAny => "$not_like_any" = Operator {
@@ -3618,7 +3670,7 @@ builtin_functions! {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
         collation: Operates,
-        array_element_arguments: &[1],
+        array_element_arguments: [false, true],
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalOr => "$or" = Operator {
@@ -3628,11 +3680,11 @@ builtin_functions! {
     InternalProtoMapAtKey => "$proto_map_at_key" = Scalar { script_evaluation: Some(Unsupported) },
     InternalSafeArrayAtOffset => "$safe_array_at_offset" = Scalar {
         sql: &CALL.named("array[safe_offset()]"),
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
     },
     InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = Scalar {
         sql: &CALL.named("array[safe_ordinal()]"),
-        array_element_arguments: &[0],
+        array_element_arguments: [true, false],
     },
     InternalSafeProtoMapAtKey => "$safe_proto_map_at_key" = Scalar {
         script_evaluation: Some(Unsupported),

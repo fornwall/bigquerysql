@@ -83,7 +83,7 @@ pub(super) struct Param {
     pub(super) name: BuiltinArgumentNameKind,
     pub(super) concat_coercible: bool,
     pub(super) constraint: Option<&'static ArgConstraint>,
-    pub(super) default: Option<DefaultArgument>,
+    pub(super) default: Option<&'static DefaultArgument>,
 }
 
 #[derive(Clone, Copy)]
@@ -143,7 +143,7 @@ impl Param {
         }
     }
 
-    pub(super) const fn default(self, default: DefaultArgument) -> Self {
+    pub(super) const fn default(self, default: &'static DefaultArgument) -> Self {
         Param {
             default: Some(default),
             ..self
