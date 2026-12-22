@@ -279,7 +279,7 @@ impl Parser<'_> {
             TokenKind::LBracket => self.parse_array_constructor(start, None),
             TokenKind::Keyword(kw::ARRAY) => self.parse_array_expression(start),
             TokenKind::Keyword(kw::EXISTS) => self.parse_exists_subquery(),
-            TokenKind::LBrace => Ok(Expr::BracedConstructor(self.parse_braced_constructor()?)),
+            TokenKind::LBrace => self.parse_braced_constructor("BracedConstructor", start),
             TokenKind::Identifier { quoted: false, .. }
                 if self.at(kw::VALUE) && self.value_opens_graph_subquery(context) =>
             {

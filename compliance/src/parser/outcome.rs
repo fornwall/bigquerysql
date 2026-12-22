@@ -29,11 +29,11 @@ fn parse(sql: &str, root: Root, snippets: bool, separator: &str) -> Result<Strin
 }
 
 fn dump<T: Visitable>(node: &T, sql: &str, snippets: bool) -> String {
-    if snippets {
+    corpus::without_unread_content(&if snippets {
         node.debug_string(sql)
     } else {
         node.debug_string_without_snippets(sql)
-    }
+    })
 }
 
 fn parse_multiple(sql: &str, snippets: bool, separator: &str) -> Result<String, Error> {

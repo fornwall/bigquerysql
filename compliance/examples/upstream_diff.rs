@@ -8,7 +8,8 @@ use std::process::ExitCode;
 
 use bigquerysql_compliance::corpus::format::{Expected, escape_one_line, unescape_one_line};
 use bigquerysql_compliance::harness::report::diff_block;
-use bigquerysql_compliance::parser::{corpus::Root, outcome::parse_as_googlesql_frontend};
+use bigquerysql_compliance::parser::corpus::{Root, without_unread_content};
+use bigquerysql_compliance::parser::outcome::parse_as_googlesql_frontend;
 use bigquerysql_compliance::reference::catalog::sample_catalog;
 use bigquerysql_compliance::reference::dump::upstream_error;
 use bigquerysql_compliance::reference::googlesql_frontend::{
@@ -75,7 +76,7 @@ fn main() -> ExitCode {
         } else {
             (
                 parse_as_googlesql_frontend(sql, root),
-                client.parse(sql, root),
+                client.parse(sql, root).map_tree(without_unread_content),
             )
         };
         let comparison = compare(&ours, &theirs);

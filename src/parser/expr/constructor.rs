@@ -100,9 +100,7 @@ impl Parser<'_> {
             None
         };
         if self.at(TokenKind::LBrace) {
-            let ctor = self.parse_braced_constructor()?;
-            let span = start.to(ctor.span);
-            return Ok(Expr::StructBracedConstructor { ty, ctor, span });
+            return self.parse_braced_constructor("StructBracedConstructor", start);
         }
         if !self.at(TokenKind::LParen) {
             return Err(self.expected_one_of(if ty.is_some() {

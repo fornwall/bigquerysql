@@ -36,23 +36,6 @@ impl WorkingTable {
     }
 }
 
-/// The name of a graph DML operator; BigQuery supports none of them.
-fn graph_dml_name(op: &ast::GqlOperator) -> Option<&'static str> {
-    match op {
-        ast::GqlOperator::Insert(_) => Some("INSERT"),
-        ast::GqlOperator::Set(_) => Some("SET"),
-        ast::GqlOperator::Remove(_) => Some("REMOVE"),
-        ast::GqlOperator::Delete(_) => Some("DELETE"),
-        _ => None,
-    }
-}
-
-/// Each graph DML operator is an error in its turn, after the operators before it resolve.
-fn unsupported_graph_dml(op: &ast::GqlOperator) -> Error {
-    let name = graph_dml_name(op).expect("a graph DML operator");
-    invalid!(op.span(), "Graph {name} is not supported")
-}
-
 /// Checks the order of a linear query's operators, which BigQuery does before resolving any of
 /// them. One call keeps the recursive operator-list frame to a single error temporary at
 /// opt-level 0.
@@ -67,15 +50,15 @@ fn check_operator_order(ops: &[ast::GqlOperator]) -> Result<()> {
 /// Nothing may follow a `SET`, `REMOVE` or `DELETE`; the grammar lets only `RETURN` do so.
 fn reject_operator_after_update(ops: &[ast::GqlOperator]) -> Result<()> {
     for (update, next) in ops.iter().zip(&ops[1..]) {
-        let name = match graph_dml_name(update) {
-            None | Some("INSERT") => continue,
-            Some(name) => name,
+        let verb = match update {
+            ast::GqlOperator::Dml(update) if update.verb != "INSERT" => update.verb,
+            _ => continue,
         };
         let message = match next {
             ast::GqlOperator::Return(_) => {
-                format!("RETURN after {name} is not supported in a linear query")
+                format!("RETURN after {verb} is not supported in a linear query")
             }
-            _ => format!("{name} cannot be followed by other operators in a linear query"),
+            _ => format!("{verb} cannot be followed by other operators in a linear query"),
         };
         reject!(next.span(), "{message}");
     }
@@ -208,11 +191,10 @@ impl Analyzer<'_> {
             ast::GqlOperator::SetOperation(set_op) => {
                 self.resolve_graph_set_operation(property_graph, set_op, input)
             }
-            // One arm keeps this recursive frame to a single error temporary at opt-level 0.
-            ast::GqlOperator::Insert(_)
-            | ast::GqlOperator::Set(_)
-            | ast::GqlOperator::Remove(_)
-            | ast::GqlOperator::Delete(_) => Err(unsupported_graph_dml(op)),
+            // An error in its turn, after the operators before it resolve.
+            ast::GqlOperator::Dml(dml) => {
+                Err(invalid!(dml.span, "Graph {} is not supported", dml.verb))
+            }
         }
     }
 

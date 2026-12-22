@@ -1,8 +1,6 @@
-mod braced;
 mod call;
 mod operand;
 
-pub use braced::*;
 pub use call::*;
 pub use operand::*;
 
@@ -183,28 +181,24 @@ node! {
         } as "ExtractExpression",
         /// `INTERVAL value part [TO part_to]`.
         IntervalExpr { value: Box<Expr>, part: Identifier, part_to: Option<Identifier> },
-        /// `REPLACE_FIELDS(expression, value AS path, ...)`.
-        ReplaceFields { expr: Box<Expr>, args: Vec<ReplaceFieldsArg> } as "ReplaceFieldsExpression",
+        /// `REPLACE_FIELDS(expression, value AS path, ...)`, with every expression in it.
+        ReplaceFields { operands: Vec<Expr> } as "ReplaceFieldsExpression",
         /// `[element, ...]` or `ARRAY[<type>][element, ...]`.
         ArrayConstructor { ty: Option<Box<Type>>, elements: Vec<Expr> },
         /// `(a, b, ...)`, a struct of two or more fields.
         StructConstructorWithParens { fields: Vec<Expr> },
         /// `STRUCT[<type>](argument, ...)`.
         StructConstructorWithKeyword { ty: Option<Box<Type>>, args: Vec<StructConstructorArg> },
-        /// `{field: value, ...}` on its own.
-        BracedConstructor(BracedConstructor),
-        /// `NEW type {field: value, ...}`.
-        BracedNewConstructor { ty: Box<Type>, ctor: BracedConstructor },
-        /// `STRUCT[<type>] {field: value, ...}`.
-        StructBracedConstructor { ty: Option<Box<Type>>, ctor: BracedConstructor },
-        /// `NEW MAP<key, value> {...}`.
-        TypedBracedConstructor { ty: Box<Type>, ctor: BracedConstructor },
+        /// `{field: value, ...}`, alone or after `NEW type`, `STRUCT[<type>]` or
+        /// `UPDATE(expression)`, which GoogleSQL gives another `name` each. `values` has the
+        /// expressions in it.
+        BracedConstructor { -name: &'static str, values: Vec<Expr> } as *name,
+        /// `NEW MAP<key, value> {...}`; `values` has the expressions in the braces.
+        TypedBracedConstructor { ty: Box<Type>, values: Vec<Expr> },
         /// `expression {field: value, ...}`, a braced constructor applied to an expression.
-        BracedConstructorExtendedExpr { expr: Spine<Expr>, ctor: BracedConstructor },
-        /// `UPDATE(expression) {field: value, ...}`.
-        UpdateConstructor { function: Box<Expr>, ctor: BracedConstructor },
-        /// `NEW type(argument, ...)`.
-        NewConstructor { ty: Box<Type>, args: Vec<NewConstructorArg> },
+        BracedConstructorExtendedExpr { expr: Spine<Expr>, ctor: Box<Expr> },
+        /// `NEW type(argument [AS name], ...)`.
+        NewConstructor { ty: Box<Type>, args: Vec<Expr> },
         /// `@name`.
         NamedParameter { name: Identifier } as "ParameterExpr",
         /// `?`; `position` is its 1-based index among the positional parameters.

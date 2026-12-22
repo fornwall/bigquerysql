@@ -7,83 +7,66 @@ use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 
 impl Parser<'_> {
-    pub(crate) fn parse_braced_constructor(&mut self) -> Result<BracedConstructor> {
+    /// Parses the `{...}` that ends the constructor from `start` on, GoogleSQL's `name`.
+    pub(super) fn parse_braced_constructor(
+        &mut self,
+        name: &'static str,
+        start: Span,
+    ) -> Result<Expr> {
+        let (values, braces) = self.parse_braced_fields()?;
+        Ok(Expr::BracedConstructor {
+            name,
+            values,
+            span: start.to(braces),
+        })
+    }
+
+    fn parse_bare_braced_constructor(&mut self) -> Result<Expr> {
+        self.parse_braced_constructor("BracedConstructor", self.span())
+    }
+
+    /// Parses `{field: value, ...}` to the expressions in it and its span.
+    fn parse_braced_fields(&mut self) -> Result<(Vec<Expr>, Span)> {
         let open = self.expect(TokenKind::LBrace)?;
-        let mut fields = Vec::new();
-        let mut after_comma = false;
+        let mut values = Vec::new();
+        let mut may_start_field = true;
         while !self.at(TokenKind::RBrace) {
-            fields.push(if fields.is_empty() || after_comma {
-                self.parse_braced_constructor_field(after_comma)?
+            if may_start_field {
+                self.parse_braced_field(&mut values)?;
             } else {
-                self.parse_braced_constructor_field_after_omitted_comma()?
-            });
-            after_comma = self.eat(TokenKind::Comma);
+                self.parse_braced_field_after_omitted_comma(&mut values)?;
+            }
+            may_start_field = self.eat(TokenKind::Comma);
         }
-        Ok(BracedConstructor {
-            fields,
-            span: open.to(self.bump()),
-        })
+        Ok((values, open.to(self.bump())))
     }
 
-    fn parse_braced_constructor_field_after_omitted_comma(
-        &mut self,
-    ) -> Result<BracedConstructorField> {
-        let start = self.span();
-        let key = self.parse_generalized_path_expression()?;
-        let key_span = key.span_with_parentheses();
-        let (operation, value) = match self.braced_field_operation() {
-            Some(operation) => (operation, self.parse_braced_field_colon_value(operation)?),
-            None if self.at(TokenKind::LBrace) => (
-                FieldUpdateOperation::UpdateSingle,
-                braced_constructor_value(self.recurse(Self::parse_braced_constructor)?),
-            ),
-            None => return Err(self.unexpected()),
-        };
-        let span = start.to(value.span);
-        Ok(BracedConstructorField {
-            lhs: BracedConstructorLhs {
-                key,
-                operation,
-                span: key_span,
-            },
-            value,
-            comma_separated: false,
-            span,
-        })
+    fn parse_braced_field_after_omitted_comma(&mut self, values: &mut Vec<Expr>) -> Result<()> {
+        values.push(self.parse_generalized_path_expression()?);
+        values.push(if self.eat_braced_field_colon()? {
+            self.parse_expr(0)?
+        } else if self.at(TokenKind::LBrace) {
+            self.recurse(Self::parse_bare_braced_constructor)?
+        } else {
+            return Err(self.unexpected());
+        });
+        Ok(())
     }
 
-    fn parse_braced_constructor_field(
-        &mut self,
-        comma_separated: bool,
-    ) -> Result<BracedConstructorField> {
-        let start = self.span();
-        let mut key = self.parse_expr_in(ExprContext::BracedFieldStart, 0)?;
-        if let Some(operation) = self.braced_field_operation() {
-            let value = self.parse_braced_field_colon_value(operation)?;
-            let span = start.to(value.span);
-            return Ok(BracedConstructorField {
-                lhs: BracedConstructorLhs {
-                    span: key.span_with_parentheses(),
-                    key,
-                    operation,
-                },
-                value,
-                comma_separated,
-                span,
-            });
+    fn parse_braced_field(&mut self, values: &mut Vec<Expr>) -> Result<()> {
+        let field = self.parse_expr_in(ExprContext::BracedFieldStart, 0)?;
+        if self.eat_braced_field_colon()? {
+            values.push(field);
+            values.push(self.parse_expr(0)?);
+            return Ok(());
         }
-        let span = start.to(key.span_with_parentheses());
-        while let Expr::Parenthesized { inner, .. } = key {
-            key = *inner;
-        }
-        let Expr::BracedConstructorExtendedExpr { mut expr, ctor, .. } = key else {
+        let Expr::BracedConstructorExtendedExpr { expr, ctor, .. } = field.unparenthesized() else {
             return Err(self.error(
                 self.span(),
                 "Invalid braced constructor element, expected ':' followed by an expression \
                  that computes the value",
             ));
         };
-        let key_span = expr.unparenthesized().span_with_parentheses();
         if !matches!(
             expr.unparenthesized(),
             Expr::Path(_)
@@ -92,96 +75,62 @@ impl Parser<'_> {
                 | Expr::DotIdentifier { .. }
         ) {
             return Err(self.error(
-                ctor.span,
+                ctor.span(),
                 "Unexpected braced constructor. Did you mean to use a ':' before the '{'?",
             ));
         }
-        let key = std::mem::replace(&mut *expr, Expr::NullLiteral { span: ctor.span });
-        Ok(BracedConstructorField {
-            lhs: BracedConstructorLhs {
-                key,
-                operation: FieldUpdateOperation::UpdateSingle,
-                span: key_span,
-            },
-            value: braced_constructor_value(ctor),
-            comma_separated,
-            span,
-        })
+        values.push(field);
+        Ok(())
     }
 
-    fn braced_field_operation(&self) -> Option<FieldUpdateOperation> {
-        match self.kind() {
-            TokenKind::Colon => Some(FieldUpdateOperation::UpdateSingle),
-            TokenKind::UpdateManyStar => Some(FieldUpdateOperation::UpdateMany),
-            TokenKind::PositionalParameter if self.at_nth(1, TokenKind::Colon) => {
-                Some(FieldUpdateOperation::UpdateSingleNoCreation)
-            }
-            _ => None,
-        }
-    }
-
-    fn parse_braced_field_colon_value(
-        &mut self,
-        operation: FieldUpdateOperation,
-    ) -> Result<BracedConstructorFieldValue> {
-        if !matches!(operation, FieldUpdateOperation::UpdateSingle) {
+    /// Skips the `:`, `*:` or `?:` between a field and its value.
+    fn eat_braced_field_colon(&mut self) -> Result<bool> {
+        if self.at(TokenKind::UpdateManyStar)
+            || self.at_pair(TokenKind::PositionalParameter, TokenKind::Colon)
+        {
             self.bump();
+            self.expect(TokenKind::Colon)?;
+            return Ok(true);
         }
-        self.expect(TokenKind::Colon)?;
-        let expr = self.parse_expr(0)?;
-        let span = expr.span_with_parentheses();
-        Ok(BracedConstructorFieldValue {
-            expr,
-            colon_prefixed: true,
-            span,
-        })
+        Ok(self.eat(TokenKind::Colon))
     }
 
     pub(super) fn parse_new_constructor(&mut self, start: Span) -> Result<Expr> {
         self.bump();
         if self.at_pair(kw::MAP, TokenKind::Lt) {
             let ty = Box::new(self.parse_type_without_suffixes()?);
-            let ctor = self.parse_braced_constructor()?;
-            let span = start.to(ctor.span);
-            return Ok(Expr::TypedBracedConstructor { ty, ctor, span });
+            let (values, braces) = self.parse_braced_fields()?;
+            let span = start.to(braces);
+            return Ok(Expr::TypedBracedConstructor { ty, values, span });
         }
         let ty = Box::new(self.parse_type_name()?);
-        match self.kind() {
-            TokenKind::LBrace => {
-                let ctor = self.parse_braced_constructor()?;
-                let span = start.to(ctor.span);
-                Ok(Expr::BracedNewConstructor { ty, ctor, span })
-            }
-            TokenKind::LParen => {
-                self.bump();
-                let args =
-                    self.comma_separated_until(TokenKind::RParen, Self::parse_new_constructor_arg)?;
-                let close = self.expect_list_close(TokenKind::RParen)?;
-                Ok(Expr::NewConstructor {
-                    ty,
-                    args,
-                    span: start.to(close),
-                })
-            }
-            _ => Err(self.expected_one_of(&["(", "{"])),
+        if self.at(TokenKind::LBrace) {
+            return self.parse_braced_constructor("BracedNewConstructor", start);
         }
+        if !self.eat(TokenKind::LParen) {
+            return Err(self.expected_one_of(&["(", "{"]));
+        }
+        let args =
+            self.comma_separated_until(TokenKind::RParen, Self::parse_new_constructor_arg)?;
+        let close = self.expect_list_close(TokenKind::RParen)?;
+        Ok(Expr::NewConstructor {
+            ty,
+            args,
+            span: start.to(close),
+        })
     }
 
-    fn parse_new_constructor_arg(&mut self) -> Result<NewConstructorArg> {
+    fn parse_new_constructor_arg(&mut self) -> Result<Expr> {
         let expr = self.parse_expr(0)?;
-        let name = self.parse_after(kw::AS, |p| {
-            if p.eat(TokenKind::LParen) {
-                let path = p.parse_path_expression()?;
-                p.expect_after_path(TokenKind::RParen)?;
-                return Ok(NewConstructorArgName::Path(path));
+        if self.eat(kw::AS) {
+            if self.eat(TokenKind::LParen) {
+                self.parse_path_expression()?;
+                self.expect_after_path(TokenKind::RParen)?;
+            } else {
+                self.parse_identifier()?;
             }
-            p.parse_identifier().map(NewConstructorArgName::Identifier)
-        })?;
-        let mut span = expr.span_with_parentheses();
-        if name.is_some() {
-            span = span.to(self.prev_span());
         }
-        Ok(NewConstructorArg { expr, name, span })
+        Ok(expr)
     }
 
     pub(super) fn parse_braced_constructor_suffix(&mut self, expr: Expr) -> Result<Expr> {
@@ -193,18 +142,18 @@ impl Parser<'_> {
             ),
             _ => false,
         };
-        let ctor = self.parse_braced_constructor()?;
-        let span = expr.span_with_parentheses().to(ctor.span);
+        let ctor = self.parse_bare_braced_constructor()?;
+        let span = expr.span_with_parentheses().to(ctor.span());
         if is_update_call {
-            return Ok(Expr::UpdateConstructor {
-                function: Box::new(expr),
-                ctor,
+            return Ok(Expr::BracedConstructor {
+                name: "UpdateConstructor",
+                values: vec![expr, ctor],
                 span,
             });
         }
         Ok(Expr::BracedConstructorExtendedExpr {
             expr: Spine::new(expr),
-            ctor,
+            ctor: Box::new(ctor),
             span,
         })
     }
@@ -227,14 +176,5 @@ impl Parser<'_> {
             query,
             span,
         })
-    }
-}
-
-fn braced_constructor_value(ctor: BracedConstructor) -> BracedConstructorFieldValue {
-    let span = ctor.span;
-    BracedConstructorFieldValue {
-        expr: Expr::BracedConstructor(ctor),
-        colon_prefixed: false,
-        span,
     }
 }

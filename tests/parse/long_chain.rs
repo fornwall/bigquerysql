@@ -30,8 +30,6 @@ statement GRAPH g MATCH (a)«-(a)» RETURN *
 statement GRAPH g MATCH (a)«, (a)» RETURN *
 statement GRAPH g RETURN 1 AS x« NEXT RETURN 1 AS x»
 statement GRAPH g MATCH (a IS L«|L») RETURN *
-statement GRAPH g INSERT (a)«-[e]->(a)»
-statement GRAPH g INSERT (a)«, (a)»
 script SELECT 1;«SELECT 1;»
 ";
 

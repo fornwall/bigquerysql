@@ -69,8 +69,6 @@ pub enum SubqueryModifier {
 node! {
     /// One `expression [AS alias]` argument of `STRUCT(...)`.
     StructConstructorArg { expr: Expr, alias: Option<Alias> },
-    /// One `value AS path` argument of `REPLACE_FIELDS(...)`.
-    ReplaceFieldsArg { expr: Expr, path: Expr },
 }
 
 labelled_enum! {

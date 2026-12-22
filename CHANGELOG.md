@@ -176,6 +176,10 @@ experimental: any release may change its API.
 - The syntax nodes of the 28 statements that BigQuery lacks, such as `ExplainStatement` or
   `CreateSequenceStatement`. `StatementKind::NotSupported` has the name and the span of any of
   them, and the query parameters in a script are in `Script::parameters`.
+- What the syntax tree held of other syntax that BigQuery refuses wherever it stands, except for
+  the expressions in it: `Expr::BracedConstructor` is every braced constructor, `NewConstructor`
+  and `ReplaceFields` have a list of expressions, `GqlOperator::Dml` is `INSERT`, `SET`,
+  `REMOVE` and `DELETE` in a graph query, and `GraphInlinedEdgeDefinition` has its labels.
 - `StatementKind::name()`; match on the variant.
 - `AlterObject::admits`, and `is_compatible_with` of `types::TypeParameterTree` and
   `CollationNameTree`: analysis has rejected what does not fit. `resolved::validate` checks

@@ -178,8 +178,9 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
     Some(expected_from_lines(lines)?.map_tree(without_unread_content))
 }
 
-/// The nodes that bigquerysql reads for their syntax errors only, of which its tree has the name
-/// and the span: the statements BigQuery lacks.
+/// The nodes that bigquerysql reads for their syntax errors, because BigQuery refuses them
+/// wherever they stand. Its tree has their name and span, and no more of their content than the
+/// expressions that BigQuery looks up tables in.
 const NODES_WITHOUT_CONTENT: &[&str] = &[
     "AbortBatchStatement",
     "AlterAllRowAccessPoliciesStatement",
@@ -189,6 +190,8 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "AlterRowAccessPolicyStatement",
     "AlterSequenceStatement",
     "AnalyzeStatement",
+    "BracedConstructor",
+    "BracedNewConstructor",
     "CloneDataStatement",
     "CreateConstantStatement",
     "CreateDatabaseStatement",
@@ -201,17 +204,27 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "DescribeStatement",
     "DropPrivilegeRestrictionStatement",
     "ExplainStatement",
+    "GqlDelete",
+    "GqlInsert",
+    "GqlRemove",
+    "GqlSet",
+    "GraphInlinedEdgeDefinition",
     "ImportStatement",
     "ModuleStatement",
+    "NewConstructor",
     "ParameterAssignment",
     "RenameStatement",
+    "ReplaceFieldsExpression",
     "RunBatchStatement",
     "SetTransactionStatement",
     "ShowStatement",
     "StartBatchStatement",
+    "StructBracedConstructor",
+    "TypedBracedConstructor",
+    "UpdateConstructor",
 ];
 
-/// GoogleSQL's `tree` without what is in the nodes whose name and span alone the parser keeps.
+/// The `tree` without the content of `NODES_WITHOUT_CONTENT`.
 pub fn without_unread_content(tree: &str) -> String {
     let mut lines = Vec::new();
     let mut unread_node_indent = None;

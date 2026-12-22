@@ -1,6 +1,5 @@
 mod dml;
 mod element;
-mod insert;
 mod label;
 mod linear;
 mod op;

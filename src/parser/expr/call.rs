@@ -338,24 +338,18 @@ impl Parser<'_> {
     pub(super) fn parse_replace_fields(&mut self) -> Result<Expr> {
         let start = self.bump();
         self.expect(TokenKind::LParen)?;
-        let expr = self.parse_expr(0)?;
+        let mut operands = vec![self.parse_expr(0)?];
         self.expect(TokenKind::Comma)?;
-        let args = self.comma_separated(|p| {
-            let start = p.span();
-            Ok(ReplaceFieldsArg {
-                expr: p.parse_expr(0)?,
-                path: {
-                    p.expect(kw::AS)?;
-                    p.parse_replace_fields_target()?
-                },
-                span: start.to(p.prev_span()),
-            })
+        self.comma_separated(|p| {
+            operands.push(p.parse_expr(0)?);
+            p.expect(kw::AS)?;
+            operands.push(p.parse_replace_fields_target()?);
+            Ok(())
         })?;
         let close = self.expect_list_close(TokenKind::RParen)?;
         Ok(Expr::ReplaceFields {
+            operands,
             span: start.to(close),
-            expr: Box::new(expr),
-            args,
         })
     }
 }

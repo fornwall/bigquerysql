@@ -58,7 +58,7 @@ impl Parser<'_> {
     fn parse_graph_statement(&mut self, operators: Vec<GqlOperator>) -> Result<GqlOperator> {
         let mut operators = self.parse_graph_linear_operators(operators)?;
         if self.at(DML_OPERATORS) {
-            operators.push(self.parse_graph_dml_operator()?);
+            operators.push(GqlOperator::Dml(Box::new(self.parse_graph_dml_operator()?)));
             if self.at(kw::RETURN) {
                 operators.push(self.parse_graph_return_operator()?);
             }
@@ -110,15 +110,6 @@ impl Parser<'_> {
             column_propagation,
             column_list: None,
             span: start.to(self.prev_span()),
-        })
-    }
-
-    fn parse_graph_dml_operator(&mut self) -> Result<GqlOperator> {
-        Ok(match self.kind().keyword() {
-            Some(kw::INSERT) => GqlOperator::Insert(Box::new(self.parse_graph_insert_operator()?)),
-            Some(kw::SET) => GqlOperator::Set(Box::new(self.parse_graph_set_operator()?)),
-            Some(kw::REMOVE) => GqlOperator::Remove(Box::new(self.parse_graph_remove_operator()?)),
-            _ => GqlOperator::Delete(Box::new(self.parse_graph_delete_operator()?)),
         })
     }
 

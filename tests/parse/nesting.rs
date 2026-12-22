@@ -11,7 +11,7 @@ const DEPTH_CHECKS: &str = "\
 column.rs parse_column_schema_inner column_schema
 dml.rs parse_nested_dml_statement nested_dml
 entity.rs parse_alter_sub_entity_action alter_replica
-expr/braced.rs parse_braced_constructor_field_after_omitted_comma braced_omitted
+expr/braced.rs parse_braced_field_after_omitted_comma braced_omitted
 expr/mod.rs parse_expr_in paren
 from.rs parse_table_primary_without_postfix parenthesized_join
 graph/label.rs parse_graph_label_primary graph_label_not

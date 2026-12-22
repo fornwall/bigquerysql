@@ -67,25 +67,11 @@ node! {
     GraphDynamicLabel { expr: Expr },
     /// `DYNAMIC PROPERTIES (expression)`.
     GraphDynamicProperties { expr: Expr },
-}
-
-/// The direction an inlined edge definition declares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GraphInlinedEdgeDirection {
-    /// `FORWARDS`
-    Forwards,
-    /// `BACKWARDS`
-    Backwards,
-}
-
-node! {
-    /// `EDGE AS alias JOIN KEY (columns) REFERENCES table [(columns)] ...` inside a node table
-    /// definition; `direction` is `None` when neither `FORWARDS` nor `BACKWARDS` is written.
+    /// `EDGE AS alias JOIN KEY (columns) REFERENCES table ...` inside a node table definition,
+    /// which BigQuery does not support: its labels and properties.
     GraphInlinedEdgeDefinition {
-        alias: Alias, join_columns: ColumnList, target_table: Identifier,
-        target_columns: Option<ColumnList>, -direction: Option<GraphInlinedEdgeDirection>,
         label_properties: GraphElementLabelAndPropertiesList,
         dynamic_label: Option<GraphDynamicLabel>,
-        dynamic_properties: Option<GraphDynamicProperties>, options: Option<OptionsList>,
+        dynamic_properties: Option<GraphDynamicProperties>,
     },
 }

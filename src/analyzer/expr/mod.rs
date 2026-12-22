@@ -314,18 +314,14 @@ impl Analyzer<'_> {
                 self.resolve_parameter(r::ParameterBinding::Position(*position), *span)
             }
             ast::Expr::SystemVariable { path, span } => self.resolve_system_variable(path, *span),
-            ast::Expr::BracedConstructor(_)
-            | ast::Expr::BracedNewConstructor { .. }
-            | ast::Expr::StructBracedConstructor { .. }
-            | ast::Expr::UpdateConstructor { .. } => Err(invalid!(
-                expr.span(),
-                "Braced constructors are not supported"
-            )),
+            ast::Expr::BracedConstructor { span, .. } => {
+                Err(invalid!(*span, "Braced constructors are not supported"))
+            }
             ast::Expr::TypedBracedConstructor { ty, .. } => {
                 self.reject_typed_braced_constructor(ty, expr.span())
             }
             ast::Expr::BracedConstructorExtendedExpr { expr, ctor, .. } => {
-                Err(self.braced_extension_error(expr, ctor.span))
+                Err(self.braced_extension_error(expr, ctor.span()))
             }
             ast::Expr::ReplaceFields { .. } => {
                 Err(invalid!(expr.span(), "REPLACE_FIELDS() is not supported"))

@@ -47,10 +47,7 @@ node! {
         NamedCall(Box<GqlNamedCall>),
         InlineSubqueryCall(Box<GqlInlineSubqueryCall>),
         SetOperation(Box<GqlSetOperation>),
-        Insert(Box<GqlInsert>),
-        Set(Box<GqlSet>),
-        Remove(Box<GqlRemove>),
-        Delete(Box<GqlDelete>),
+        Dml(Box<GqlDml>),
     },
     /// `[OPTIONAL] MATCH pattern`.
     GqlMatch {
@@ -95,63 +92,10 @@ node! {
     GqlSample { sample: SampleClause },
     /// Graph operator sequences combined with `UNION`, `INTERSECT` or `EXCEPT`.
     GqlSetOperation { metadata: SetOperationMetadataList, inputs: Vec<GqlOperatorList> },
-    /// `INSERT path_pattern, ...` in a graph query.
-    GqlInsert { patterns: Vec<GraphInsertPathPattern> },
-    /// One path of nodes and edges that a graph `INSERT` creates.
-    GraphInsertPathPattern { elements: Vec<GraphInsertElementPattern> },
-    /// `SET item, ...` in a graph query.
-    GqlSet { items: Vec<GqlSetItem> },
-    /// `element.property = value` of a graph `SET`.
-    GqlSetPropertyItem { property_path: PathExpression, value: Expr },
-    /// `element = {property: value, ...}` or `element = {}` of a graph `SET`.
-    GqlSetAllPropertiesItem {
-        element_variable: Identifier, property_specification: Option<GraphPropertySpecification>,
-    },
-    /// `element IS label` or `element:label` of a graph `SET`.
-    GqlSetLabelItem { element_variable: Identifier, label_name: Identifier },
-    /// `REMOVE item, ...` in a graph query.
-    GqlRemove { items: Vec<GqlRemoveItem> },
-    /// `element.property` of a graph `REMOVE`.
-    GqlRemovePropertyItem { property_path: PathExpression },
-    /// `element IS label` or `element:label` of a graph `REMOVE`.
-    GqlRemoveLabelItem { element_variable: Identifier, label_name: Identifier },
-    /// One element variable of a graph `DELETE`.
-    GqlDeleteItem { element_variable: Identifier },
-    /// One assignment of a graph `SET`.
-    enum GqlSetItem {
-        Property(GqlSetPropertyItem),
-        AllProperties(GqlSetAllPropertiesItem),
-        Label(GqlSetLabelItem),
-    },
-    /// One property or label a graph `REMOVE` takes away.
-    enum GqlRemoveItem {
-        Property(GqlRemovePropertyItem),
-        Label(GqlRemoveLabelItem),
-    },
-    /// `[DETACH | NODETACH] DELETE element, ...` in a graph query; `is_detach_mode` marks
-    /// `DETACH`.
-    GqlDelete {
-        delete_item_list: Vec<GqlDeleteItem>, -is_detach_mode: bool,
-    } as if *is_detach_mode {
-        "GqlDelete(DETACH)"
-    } else {
-        "GqlDelete(NODETACH)"
-    },
-    /// A node or edge of a graph `INSERT` path.
-    enum GraphInsertElementPattern {
-        Node(GraphInsertNodePattern),
-        Edge(GraphInsertEdgePattern),
-    },
-    /// `(name :label {property: value, ...})` in a graph `INSERT`.
-    GraphInsertNodePattern { filler: GraphInsertElementPatternFiller },
-    /// `-[...]->`, `<-[...]-` or `-[...]-` in a graph `INSERT`.
-    GraphInsertEdgePattern {
-        filler: GraphInsertElementPatternFiller, -orientation: EdgeOrientation,
-    },
-    /// The variable, label and properties inside a graph `INSERT` element.
-    GraphInsertElementPatternFiller {
-        name: Option<Identifier>, label: Option<GraphLabelFilter>,
-        properties: Option<GraphPropertySpecification>,
+    /// `INSERT`, `SET`, `REMOVE` or `DELETE` in a graph query, none of which BigQuery supports:
+    /// the `verb` and the values in the operator.
+    GqlDml { -verb: &'static str, values: Vec<Expr> } as {
+        format!("Gql{}{}", &verb[..1], verb[1..].to_lowercase())
     },
     /// The comma-separated path patterns of a `MATCH`, with an optional `WHERE`.
     GraphPattern { paths: Vec<GraphPathPattern>, where_clause: Option<Box<WhereClause>> },

@@ -226,33 +226,24 @@ impl Parser<'_> {
 
     fn parse_graph_inlined_edge_definition(&mut self) -> Result<GraphInlinedEdgeDefinition> {
         let start = self.bump();
-        let as_kw = self.expect(kw::AS)?;
-        let alias = Alias::after_as(as_kw, self.parse_identifier()?);
+        self.expect(kw::AS)?;
+        self.parse_identifier()?;
         self.expect_all(&[kw::JOIN, kw::KEY])?;
-        let join_columns = self.parse_column_list()?;
+        self.parse_column_list()?;
         self.expect(kw::REFERENCES)?;
-        let target_table = self.parse_identifier()?;
-        let target_columns = self.parse_at(TokenKind::LParen, Self::parse_column_list)?;
-        let direction = self.eat_choice(&[
-            (kw::FORWARDS, GraphInlinedEdgeDirection::Forwards),
-            (kw::BACKWARDS, GraphInlinedEdgeDirection::Backwards),
-        ]);
-        let options = self.parse_optional_options_list()?;
+        self.parse_identifier()?;
+        self.parse_at(TokenKind::LParen, Self::parse_column_list)?;
+        self.eat([kw::FORWARDS, kw::BACKWARDS]);
+        self.parse_optional_options_list()?;
         let label_properties =
             self.parse_graph_label_and_properties_clause(GraphPropertiesKind::NoProperties)?;
         let (dynamic_label, dynamic_properties) = self.parse_graph_dynamic_clauses()?;
 
         Ok(GraphInlinedEdgeDefinition {
-            span: start.to(self.prev_span()),
-            alias,
-            join_columns,
-            target_table,
-            target_columns,
-            direction,
             label_properties,
             dynamic_label,
             dynamic_properties,
-            options,
+            span: start.to(self.prev_span()),
         })
     }
 }
