@@ -56,7 +56,7 @@ impl Analyzer<'_> {
         clause: LimitOperandClause,
     ) -> Result<r::Expr> {
         let clause_name = clause.name();
-        let resolved = self.resolve_expr_in_clause(LIMIT_OFFSET_CLAUSE, expr, scope)?;
+        let resolved = self.resolve_expr_in(LIMIT_OFFSET_CLAUSE, expr, scope)?;
         if let r::Expr::Cast { ty, .. } = &resolved
             && *ty == Type::Int64
             && value::unfoldable_cast_over_literal(&resolved, self.fold_env())?.is_some()

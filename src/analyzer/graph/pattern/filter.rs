@@ -59,9 +59,9 @@ impl Analyzer<'_> {
         let expr = &where_clause.expr;
         let context = ExprContext {
             horizontal_aggregation,
-            ..ExprContext::clause("WHERE clause")
+            ..ExprContext::from("WHERE clause")
         };
-        let resolved = self.in_context(context, |analyzer| analyzer.resolve_expr(expr, scope))?;
+        let resolved = self.resolve_expr_in(context, expr, scope)?;
         self.coerce_to_bool(resolved, "WHERE clause", expr.span())
             .map(Some)
     }

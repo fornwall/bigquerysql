@@ -1,4 +1,4 @@
-use super::{Analyzer, ExprContext, PrivacyMode, Scope, types};
+use super::{Analyzer, PrivacyMode, Scope, types};
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::privacy_option;
@@ -137,8 +137,7 @@ impl Analyzer<'_> {
                     mode.sentence_label(),
                 )
             };
-            let context = ExprContext::clause(mode.option_clause());
-            let value = self.in_context(context, |analyzer| match ty {
+            let value = self.in_context(mode.option_clause(), |analyzer| match ty {
                 Some(ty) => analyzer.resolve_option_as(&entry.value, &ty, &coercion_message),
                 None => {
                     let value = entry.value.unparenthesized();

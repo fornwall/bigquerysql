@@ -21,9 +21,7 @@ impl Analyzer<'_> {
         input: WorkingTable,
     ) -> Result<WorkingTable> {
         let scope = self.graph_scope(&input.names);
-        let array = self.in_context(crate::analyzer::ExprContext::clause("FOR"), |analyzer| {
-            analyzer.resolve_expr(&for_op.expr, &scope)
-        })?;
+        let array = self.resolve_expr_in("FOR", &for_op.expr, &scope)?;
         let Type::Array(element_type) = array.ty() else {
             return Err(Error::type_mismatch(
                 Some(for_op.expr.span()),
@@ -84,9 +82,7 @@ impl Analyzer<'_> {
     ) -> Result<WorkingTable> {
         let mut resolved = self.resolve_graph_sample_clause(&sample_op.sample, input)?;
         resolved.names_span = sample_op.span;
-        for named in resolved.names.iter() {
-            self.reject_graph_capture_redeclaration(&named.name, sample_op.span)?;
-        }
+        self.reject_graph_output_capture_collisions(&resolved.names, sample_op.span)?;
         Ok(resolved)
     }
 

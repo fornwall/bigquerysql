@@ -338,7 +338,7 @@ impl Analyzer<'_> {
         };
         let mut value = None;
         if selected.is_none() {
-            let resolved = self.resolve_expr_in_clause("GROUP BY", expr, scope)?;
+            let resolved = self.resolve_expr_in("GROUP BY", expr, scope)?;
             if let r::Expr::Literal {
                 value: r::Value::Int64(ordinal),
                 has_explicit_type: false,
@@ -486,7 +486,7 @@ impl Analyzer<'_> {
             self.select_item_calls(item),
             item.calls_group_by_modifiers(),
             name,
-            &ExprContext::clause("GROUP BY"),
+            &ExprContext::from("GROUP BY"),
             at,
         )
     }

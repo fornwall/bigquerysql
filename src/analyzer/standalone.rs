@@ -21,7 +21,7 @@ pub(crate) fn analyze_expression(
     if context == ExpressionContext::Script {
         analyzer.function_name_errors = super::FunctionNameErrors::Deferred(None);
     }
-    analyzer.expr_context = super::ExprContext::clause(match context {
+    analyzer.expr_context = super::ExprContext::from(match context {
         ExpressionContext::Standalone => "standalone expression",
         ExpressionContext::Script => "SELECT without FROM clause",
     });

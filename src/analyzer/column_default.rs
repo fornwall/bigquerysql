@@ -39,7 +39,7 @@ impl Analyzer<'_> {
                 enclosing.query_parameter_error =
                     Some("Query parameters cannot be used inside a column default expression");
             },
-            |analyzer| analyzer.resolve_expr_in_clause(CLAUSE, expr, scope),
+            |analyzer| analyzer.resolve_expr_in(CLAUSE, expr, scope),
         )?;
         let expression = match column_type {
             Some(ty) => self.coerce_expr_to_type(

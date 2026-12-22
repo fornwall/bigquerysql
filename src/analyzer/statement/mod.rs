@@ -217,7 +217,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
 impl Analyzer<'_> {
     fn resolve_assert(&mut self, stmt: &ast::AssertStatement) -> Result<r::Statement> {
         let expression =
-            self.resolve_expr_in_clause("Expression clause", &stmt.expr, &Scope::default())?;
+            self.resolve_expr_in("Expression clause", &stmt.expr, &Scope::default())?;
         let expression = self.coerce_to_bool(expression, "ASSERT expression", stmt.expr.span())?;
         let description = match &stmt.description {
             None => String::new(),

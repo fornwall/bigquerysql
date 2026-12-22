@@ -231,7 +231,7 @@ impl Analyzer<'_> {
                 top_level_expr: Some(item.expr.span()),
                 ..kind.expr_context()
             };
-            let resolved = self.in_context(context, |a| a.resolve_expr(&item.expr, scope))?;
+            let resolved = self.resolve_expr_in(context, &item.expr, scope)?;
             if self.reads_analytic(&resolved) {
                 return Err(Error::invalid_clause(
                     Some(item.expr.span()),

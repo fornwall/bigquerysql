@@ -203,7 +203,7 @@ impl Analyzer<'_> {
                 }
                 Ok(types::lit(r::Value::String(name.clone()), Type::String))
             }
-            _ => self.resolve_expr_in_clause(clause, value, &Scope::default()),
+            _ => self.resolve_expr_in(clause, value, &Scope::default()),
         }
     }
 

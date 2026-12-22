@@ -125,8 +125,7 @@ impl Analyzer<'_> {
         let Some(pre_scope) = self.aggregation.as_ref().map(|a| a.pre_scope.clone()) else {
             return Err(post_group_by_error);
         };
-        let context = ExprContext::clause("ORDER BY");
-        let Ok(pre) = self.in_context(context, |a| a.resolve_expr(expr, &pre_scope)) else {
+        let Ok(pre) = self.resolve_expr_in("ORDER BY", expr, &pre_scope) else {
             return Err(post_group_by_error);
         };
         self.aggregation
@@ -245,7 +244,7 @@ impl Analyzer<'_> {
             post_group_by: already_aggregating,
             ..ExprContext::default()
         };
-        let resolved = self.in_context(context, |a| a.resolve_expr(&having.expr, scope));
+        let resolved = self.resolve_expr_in(context, &having.expr, scope);
 
         let predicate = self.coerce_to_bool(resolved?, "HAVING clause", having.expr.span())?;
         if !already_aggregating && self.aggregates() {

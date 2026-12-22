@@ -897,7 +897,7 @@ impl Analyzer<'_> {
         expr: &ast::Expr,
     ) -> Result<r::Expr> {
         self.with_function_arguments(arguments, |analyzer| {
-            analyzer.resolve_expr_in_clause(
+            analyzer.resolve_expr_in(
                 "SQL function body for non-AGGREGATE function",
                 expr,
                 &Scope::default(),

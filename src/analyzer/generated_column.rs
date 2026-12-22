@@ -91,7 +91,7 @@ impl Analyzer<'_> {
         };
         self.enclosed(
             |enclosing| enclosing.stored_column = generated.stored_mode == ast::StoredMode::Stored,
-            |analyzer| analyzer.resolve_expr_in_clause(CLAUSE, expr, scope),
+            |analyzer| analyzer.resolve_expr_in(CLAUSE, expr, scope),
         )
     }
 
@@ -115,8 +115,7 @@ impl Analyzer<'_> {
             let Some(expr) = expr else {
                 return Ok(default);
             };
-            let mut value =
-                self.resolve_expr_in_clause("IDENTITY clause", expr, &Scope::default())?;
+            let mut value = self.resolve_expr_in("IDENTITY clause", expr, &Scope::default())?;
             if let Some(ty) = ty {
                 value = self.coerce_expr_to_type(
                     value,

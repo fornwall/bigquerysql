@@ -186,8 +186,7 @@ impl Analyzer<'_> {
                 &property.name.name,
                 property.name.span,
             )?;
-            let value =
-                self.resolve_expr_in_clause("Property value expr", &property.value, &scope)?;
+            let value = self.resolve_expr_in("Property value expr", &property.value, &scope)?;
             let value_span = property.value.span();
             equalities.push(Some(crate::analyzer::functions::resolve_operator(
                 BuiltinFunction::InternalEqual,

@@ -267,14 +267,17 @@ struct ExprContext {
     with_expression_columns_forbidden_below: usize,
 }
 
-impl ExprContext {
-    fn clause(clause: &'static str) -> Self {
+impl From<&'static str> for ExprContext {
+    /// The plain context of a clause.
+    fn from(clause: &'static str) -> Self {
         ExprContext {
             clause,
             ..ExprContext::default()
         }
     }
+}
 
+impl ExprContext {
     fn column_alias_for_top_level(
         &self,
         span: Span,
@@ -455,24 +458,24 @@ impl Analyzer<'_> {
 
     fn in_context<T>(
         &mut self,
-        context: ExprContext,
+        context: impl Into<ExprContext>,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let saved = self.enter_context(context);
+        let saved = self.enter_context(context.into());
         let out = f(self);
         self.leave_context(saved);
         out
     }
 
-    /// Resolves `expr` in the plain context of `clause`, as [`ExprContext::clause`] builds it.
-    /// Unlike [`Self::in_context`], it adds no closure frame to the recursion.
-    fn resolve_expr_in_clause(
+    /// Resolves `expr` in `context`, or in the plain context of the clause it names. Unlike
+    /// [`Self::in_context`], it adds no closure frame to the recursion.
+    fn resolve_expr_in(
         &mut self,
-        clause: &'static str,
+        context: impl Into<ExprContext>,
         expr: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let saved = self.enter_context(ExprContext::clause(clause));
+        let saved = self.enter_context(context.into());
         let resolved = self.resolve_expr(expr, scope);
         self.leave_context(saved);
         resolved

@@ -792,9 +792,7 @@ impl<'a> Analyzer<'a> {
         allow_ordinals: bool,
         scope: &Scope,
     ) -> Result<WindowKey> {
-        let resolved = self.in_context(self.window_operand_context(clause), |a| {
-            a.resolve_expr(expr, scope)
-        })?;
+        let resolved = self.resolve_expr_in(self.window_operand_context(clause), expr, scope)?;
         if check_window_ordinal(&resolved, expr.span(), clause, allow_ordinals)? {
             self.add_deprecation_warning(
                 expr.span(),
@@ -924,9 +922,8 @@ impl<'a> Analyzer<'a> {
                 ),
             };
         let at = Some(boundary.span);
-        let resolved = self.in_context(self.window_operand_context("window frame"), |a| {
-            a.resolve_expr(offset, scope)
-        })?;
+        let resolved =
+            self.resolve_expr_in(self.window_operand_context("window frame"), offset, scope)?;
         if !matches!(
             resolved,
             r::Expr::Literal { .. } | r::Expr::Parameter { .. }
@@ -975,7 +972,7 @@ impl<'a> Analyzer<'a> {
             post_group_by: aggregating,
             ..ExprContext::default()
         };
-        let resolved = self.in_context(context, |a| a.resolve_expr(&qualify.expr, scope))?;
+        let resolved = self.resolve_expr_in(context, &qualify.expr, scope)?;
         let predicate = self.coerce_to_bool(resolved, "QUALIFY clause", qualify.expr.span())?;
         if !self.analytic.has_analytic() {
             return Err(Error::invalid_clause(

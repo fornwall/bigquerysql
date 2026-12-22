@@ -50,7 +50,7 @@ impl Analyzer<'_> {
         for expr in exprs {
             let resolved = self.enclosed(
                 |enclosing| enclosing.partitioning = Some(clause),
-                |a| a.resolve_expr_in_clause(clause, expr, scope),
+                |a| a.resolve_expr_in(clause, expr, scope),
             )?;
             if *resolved.ty() == Type::Float64 {
                 return Err(Error::type_mismatch(

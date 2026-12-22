@@ -48,7 +48,7 @@ impl Analyzer<'_> {
         let mut storing_expression_list = Vec::new();
         if let Some(storing) = &stmt.storing {
             for expr in storing {
-                storing_expression_list.push(self.resolve_expr_in_clause(
+                storing_expression_list.push(self.resolve_expr_in(
                     "INDEX STORING Items",
                     expr,
                     &scope,

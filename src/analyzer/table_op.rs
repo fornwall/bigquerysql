@@ -3,7 +3,7 @@ use super::expr::literal::parse_int_literal;
 use super::prune::ColumnIdSet;
 use super::scope::NamedColumn;
 use super::select::star::unpack_is_not_supported;
-use super::{Analyzer, ExprContext, Scope, functions, shared_names, types};
+use super::{Analyzer, Scope, functions, shared_names, types};
 use crate::ast;
 use crate::encoding::civil::civil_from_days;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -52,9 +52,7 @@ impl Analyzer<'_> {
         }
         input = super::wrap_in_project(input, pre_aggregate);
 
-        let context = ExprContext::clause("PIVOT");
-        let for_expr =
-            self.in_context(context, |a| a.resolve_expr(&pivot.for_expr, &input_scope))?;
+        let for_expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, &input_scope)?;
         if let Some(no_grouping_type) = types::ungroupable_description(for_expr.ty()) {
             return Err(Error::type_mismatch(
                 Some(pivot.for_expr.span()),
@@ -70,9 +68,7 @@ impl Analyzer<'_> {
 
         let mut pivot_value_list = Vec::with_capacity(pivot.values.len());
         for value in &pivot.values {
-            let context = ExprContext::clause("IN clause");
-            let resolved =
-                self.in_context(context, |a| a.resolve_expr(&value.expr, &input_scope))?;
+            let resolved = self.resolve_expr_in("IN clause", &value.expr, &input_scope)?;
             if !super::ddl::is_constant_expression(&resolved) {
                 return Err(Error::invalid_clause_argument(
                     Some(value.expr.span()),
@@ -184,9 +180,8 @@ impl Analyzer<'_> {
             .map(|column| column.id)
             .collect::<ColumnIdSet>();
         let mut referenced = ColumnIdSet::default();
-        let mut positional_types = None::<Vec<Type>>;
         let group_width = unpivot.in_items[0].columns.len();
-        let mut unpivot_arg_list = Vec::with_capacity(unpivot.in_items.len());
+        let mut unpivot_arg_list = Vec::<r::UnpivotArg>::with_capacity(unpivot.in_items.len());
         let mut label_list = Vec::<r::Expr>::with_capacity(unpivot.in_items.len());
 
         for item in &unpivot.in_items {
@@ -197,7 +192,6 @@ impl Analyzer<'_> {
                 ));
             }
             let mut column_list = Vec::with_capacity(group_width);
-            let mut group_types = Vec::with_capacity(group_width);
             let mut column_names = Vec::with_capacity(group_width);
             for expr in &item.columns {
                 let ast::Expr::Path(path) = expr else {
@@ -205,8 +199,7 @@ impl Analyzer<'_> {
                     return Err(unpack_is_not_supported(expr.span()));
                 };
                 column_names.extend(path.names.last().map(|name| name.name.as_str()));
-                let context = ExprContext::clause("IN clause");
-                let resolved = self.in_context(context, |a| a.resolve_expr(expr, &input_scope))?;
+                let resolved = self.resolve_expr_in("IN clause", expr, &input_scope)?;
                 let r::Expr::ColumnRef {
                     column,
                     is_correlated,
@@ -238,24 +231,21 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                group_types.push(column.ty.clone());
                 column_list.push(r::Expr::local_column_ref(column));
             }
-            if let Some(expected) = &positional_types {
-                for (found, wanted) in group_types.iter().zip(expected) {
-                    if found != wanted {
+            if let Some(first) = unpivot_arg_list.first() {
+                for (found, wanted) in column_list.iter().zip(&first.column_list) {
+                    if found.ty() != wanted.ty() {
                         return Err(Error::type_mismatch(
                             Some(item.columns.span),
                             format!(
                                 "The datatype of column does not match other datatypes in the IN clause. Expected {}, Found {}",
-                                wanted.short_type_name(),
-                                found.short_type_name(),
+                                wanted.ty().short_type_name(),
+                                found.ty().short_type_name(),
                             ),
                         ));
                     }
                 }
-            } else {
-                positional_types = Some(group_types);
             }
 
             let label = match &item.label {
@@ -287,11 +277,11 @@ impl Analyzer<'_> {
             ));
         }
         let mut value_column_list = Vec::with_capacity(value_names.len());
-        for (name, ty) in value_names
+        for (name, column) in value_names
             .into_iter()
-            .zip(positional_types.expect("the non-empty IN list established types"))
+            .zip(&unpivot_arg_list[0].column_list)
         {
-            value_column_list.push(self.new_column(UNPIVOT_PRODUCER, name, ty));
+            value_column_list.push(self.new_column(UNPIVOT_PRODUCER, name, column.ty().clone()));
         }
         let label_name = only_name(
             &unpivot.for_expr,

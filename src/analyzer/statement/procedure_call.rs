@@ -109,7 +109,7 @@ impl Analyzer<'_> {
                 "calling a procedure with an ANY TYPE parameter",
             ));
         };
-        let resolved = self.resolve_expr_in_clause("CALL argument", expr, &Scope::default())?;
+        let resolved = self.resolve_expr_in("CALL argument", expr, &Scope::default())?;
         Ok(r::CallArgument {
             expr: self.assign_written_expression(resolved, expr, target)?,
             mode: parameter.mode,

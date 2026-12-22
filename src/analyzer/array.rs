@@ -2,7 +2,7 @@ use crate::analysis::DeprecationKind;
 use crate::analyzer::functions::array_element_collation;
 use crate::analyzer::join::UsingRight;
 use crate::analyzer::scope::{no_columns, shared_names};
-use crate::analyzer::{Analyzer, ExprContext, Lookup, NamedColumn, RangeVariable, Scope};
+use crate::analyzer::{Analyzer, Lookup, NamedColumn, RangeVariable, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
@@ -114,13 +114,11 @@ impl Analyzer<'_> {
             ArraySource::Unnest(unnest) => {
                 self.validate_unnest_arity(unnest)?;
                 let arg = &unnest.args[0];
-                self.resolve_expr_in_clause(UNNEST_CLAUSE, &arg.expr, &scope)?
+                self.resolve_expr_in(UNNEST_CLAUSE, &arg.expr, &scope)?
             }
             ArraySource::FieldPath(path) => {
                 reject_array_path_with_invalid_head(path, &scope)?;
-                self.in_context(ExprContext::clause(FROM_CLAUSE), |analyzer| {
-                    analyzer.resolve_path(path, &scope)
-                })?
+                self.in_context(FROM_CLAUSE, |analyzer| analyzer.resolve_path(path, &scope))?
             }
         };
         let Type::Array(element_type) = array.ty().clone() else {
@@ -253,7 +251,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_array_join_condition(&mut self, expr: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
-        let resolved = self.resolve_expr_in_clause(ARRAY_ON_CLAUSE, expr, scope)?;
+        let resolved = self.resolve_expr_in(ARRAY_ON_CLAUSE, expr, scope)?;
         self.coerce_to_bool(resolved, "JOIN ON clause", expr.span())
     }
 }

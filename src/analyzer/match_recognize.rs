@@ -852,11 +852,8 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            let resolved = self.resolve_expr_in_clause(
-                "MATCH_RECOGNIZE DEFINE predicate",
-                expr,
-                pattern_scope,
-            )?;
+            let resolved =
+                self.resolve_expr_in("MATCH_RECOGNIZE DEFINE predicate", expr, pattern_scope)?;
             let predicate =
                 self.coerce_to_bool(resolved, "MATCH_RECOGNIZE DEFINE predicate", expr.span())?;
             variable_definitions.push(r::MatchRecognizeVariableDefinition {
@@ -882,7 +879,7 @@ impl Analyzer<'_> {
             else {
                 unreachable!("the MATCH_RECOGNIZE grammar requires a MEASURES alias");
             };
-            let resolved = self.in_context(
+            let resolved = self.resolve_expr_in(
                 ExprContext {
                     clause: "MATCH_RECOGNIZE MEASURES clause",
                     allows_aggregation: true,
@@ -891,7 +888,8 @@ impl Analyzer<'_> {
                     top_level_expr: Some(expr.span()),
                     ..ExprContext::default()
                 },
-                |analyzer| analyzer.resolve_expr(expr, measures_scope),
+                expr,
+                measures_scope,
             )?;
             let name: Arc<str> = alias.name.name.as_str().into();
             let column =
@@ -1008,7 +1006,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_quantifier_bound(&mut self, bound: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
-        let resolved = self.resolve_expr_in_clause("MATCH_RECOGNIZE pattern", bound, scope)?;
+        let resolved = self.resolve_expr_in("MATCH_RECOGNIZE pattern", bound, scope)?;
         if !matches!(
             resolved,
             r::Expr::Literal {

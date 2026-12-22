@@ -373,7 +373,7 @@ impl Analyzer<'_> {
         let context = ExprContext {
             horizontal_aggregation: HorizontalAggregationContext::Allowed,
             analytic: AnalyticContext::Allowed,
-            ..ExprContext::clause(clause)
+            ..ExprContext::from(clause)
         };
         self.in_graph_context(context, |analyzer| analyzer.resolve_expr(expr, scope))
     }

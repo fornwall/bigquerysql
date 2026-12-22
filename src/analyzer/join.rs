@@ -517,7 +517,7 @@ impl Analyzer<'_> {
                 format!("ON clause cannot be used with {}", kind.name),
             ));
         }
-        let resolved = self.resolve_expr_in_clause(JOIN_ON_CLAUSE, expr, scope)?;
+        let resolved = self.resolve_expr_in(JOIN_ON_CLAUSE, expr, scope)?;
         let resolved = self.coerce_to_bool(resolved, JOIN_ON_CLAUSE, expr.span())?;
         Ok(Some(resolved))
     }

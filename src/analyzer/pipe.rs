@@ -155,9 +155,7 @@ impl Analyzer<'_> {
         clause: &ast::WhereClause,
     ) -> Result<(r::Scan, Scope)> {
         let context = self.begin_analytic_in_pipe_clause(PIPE_WHERE_CLAUSE);
-        let resolved = self.in_context(context, |analyzer| {
-            analyzer.resolve_expr(&clause.expr, &scope)
-        })?;
+        let resolved = self.resolve_expr_in(context, &clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", clause.expr.span())?;
         let scan = self.finish_analytic(scan)?;
         Ok((wrap_in_filter(scan, predicate), scope))
@@ -200,7 +198,7 @@ impl Analyzer<'_> {
         for item in items {
             let name = item.name.name.as_str();
             reject_internal_alias(&item.name, "SET")?;
-            let expr = self.in_context(context.clone(), |a| a.resolve_expr(&item.value, &scope))?;
+            let expr = self.resolve_expr_in(context.clone(), &item.value, &scope)?;
             let column = self.new_column_for_expr(PIPE_SET_PRODUCER, name.to_string(), &expr);
             self.recorded_column_access.insert(column.id);
             let earlier = position_of.insert(CaseInsensitiveName(name), names.len());

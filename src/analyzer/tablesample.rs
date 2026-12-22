@@ -57,7 +57,7 @@ impl Analyzer<'_> {
         mut scope: Scope,
     ) -> Result<(r::Scan, Scope)> {
         let empty = Scope::default();
-        let size = self.resolve_expr_in_clause(TABLESAMPLE_CLAUSE, &sample.size.value, &empty)?;
+        let size = self.resolve_expr_in(TABLESAMPLE_CLAUSE, &sample.size.value, &empty)?;
         let unit = sample.size.unit;
         let size = match unit {
             ast::SampleUnit::Rows => {
@@ -99,7 +99,7 @@ impl Analyzer<'_> {
             None => None,
             Some(repeatable) => {
                 let resolved =
-                    self.resolve_expr_in_clause(TABLESAMPLE_CLAUSE, &repeatable.value, &empty)?;
+                    self.resolve_expr_in(TABLESAMPLE_CLAUSE, &repeatable.value, &empty)?;
                 Some(self.validate_sample_integer("REPEATABLE", &repeatable.value, resolved)?)
             }
         };

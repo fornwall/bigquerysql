@@ -35,11 +35,7 @@ impl Analyzer<'_> {
         let expression = self.enclosed(
             |enclosing| enclosing.query_snapshot = true,
             |analyzer| {
-                analyzer.resolve_expr_in_clause(
-                    "standalone expression",
-                    &clause.expr,
-                    &Scope::default(),
-                )
+                analyzer.resolve_expr_in("standalone expression", &clause.expr, &Scope::default())
             },
         );
         self.function_arguments = function_arguments;

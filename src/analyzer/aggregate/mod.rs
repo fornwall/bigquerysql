@@ -472,9 +472,9 @@ impl Analyzer<'_> {
         });
         let context = ExprContext {
             allows_aggregation: true,
-            ..ExprContext::clause(clause)
+            ..ExprContext::from(clause)
         };
-        let resolved = self.in_context(context, |a| a.resolve_expr(ast_expr, scope));
+        let resolved = self.resolve_expr_in(context, ast_expr, scope);
         let state = std::mem::replace(&mut self.aggregation, saved);
         (resolved, state.expect("the fresh aggregation"))
     }

@@ -46,7 +46,7 @@ impl Analyzer<'_> {
             return self.expand_star(span, ".*", &columns, replacements, items);
         }
 
-        let resolved = self.in_context(kind.expr_context(), |a| a.resolve_expr(expr, scope))?;
+        let resolved = self.resolve_expr_in(kind.expr_context(), expr, scope)?;
         if group_by_modifier_calls(expr, self.src).is_some() {
             return Err(Error::invalid_clause_argument(
                 Some(expr.span()),
@@ -161,7 +161,7 @@ impl Analyzer<'_> {
                 top_level_expr: Some(source.ast.span()),
                 ..self.expr_context.clone()
             };
-            let expr = self.in_context(context, |a| a.resolve_expr(source.ast, scope))?;
+            let expr = self.resolve_expr_in(context, source.ast, scope)?;
             let column = match expr {
                 r::Expr::ColumnRef {
                     column,

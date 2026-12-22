@@ -25,7 +25,7 @@ impl Analyzer<'_> {
 
         let predicate = &stmt.filter_using.predicate;
         let (table_scan, target_scope) = self.scan_table_operand(&stmt.target, None)?;
-        let resolved = self.resolve_expr_in_clause(
+        let resolved = self.resolve_expr_in(
             "CREATE ROW ACCESS POLICY statement",
             predicate,
             &target_scope,

@@ -1,6 +1,6 @@
 use super::ddl::AssignedColumn;
 use super::{
-    Analyzer, ExprContext, LimitOperandClause, NamedColumn, Scope, TableNames, columns_of, prune,
+    Analyzer, LimitOperandClause, NamedColumn, Scope, TableNames, columns_of, prune,
     query::QueryRole, types,
 };
 use crate::ascii::EqIgnoreCase as _;
@@ -375,7 +375,7 @@ impl Analyzer<'_> {
                 (nested.target, None, Some(nested))
             }
         };
-        let target = self.in_context(ExprContext::clause("UPDATE clause"), |a| {
+        let target = self.in_context("UPDATE clause", |a| {
             a.resolve_update_target(target_ast, target_scope, table_scan.is_none())
         })?;
         if let Some(table_scan) = table_scan
@@ -480,7 +480,7 @@ impl Analyzer<'_> {
             "MERGE",
             &target_scope,
         )?;
-        let merge_expr = self.resolve_expr_in_clause("merge condition", &stmt.on, &all_scope)?;
+        let merge_expr = self.resolve_expr_in("merge condition", &stmt.on, &all_scope)?;
         let merge_expr = self.coerce_to_bool(merge_expr, "merge condition", stmt.on.span())?;
 
         let mut when_clause_list = Vec::with_capacity(stmt.when_clauses.len());
@@ -500,7 +500,7 @@ impl Analyzer<'_> {
                 .as_ref()
                 .map(|condition| {
                     let resolved =
-                        self.resolve_expr_in_clause("match condition", condition, visible_scope)?;
+                        self.resolve_expr_in("match condition", condition, visible_scope)?;
                     self.coerce_to_bool(resolved, "match condition", condition.span())
                 })
                 .transpose()?;
@@ -655,7 +655,7 @@ impl Analyzer<'_> {
         } else {
             "WHERE clause"
         };
-        let resolved = self.resolve_expr_in_clause(clause, expr, scope)?;
+        let resolved = self.resolve_expr_in(clause, expr, scope)?;
         self.coerce_to_bool(resolved, "WHERE clause", expr.span())
     }
 
@@ -670,7 +670,7 @@ impl Analyzer<'_> {
         if let ast::Expr::DefaultLiteral { .. } = value {
             return Ok(r::DmlValue::Default(target.clone()));
         }
-        let resolved = self.resolve_expr_in_clause(clause, value, scope)?;
+        let resolved = self.resolve_expr_in(clause, value, scope)?;
         let resolved = types::coerce_null(resolved, target, self.fold_env());
         self.coerce_dml_value(resolved, target, value.span(), message)
     }

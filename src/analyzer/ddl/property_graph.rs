@@ -406,13 +406,14 @@ impl Analyzer<'_> {
         } else {
             &property.expr
         };
-        let expr = self.in_context(
+        let expr = self.resolve_expr_in(
             ExprContext {
                 allows_aggregation: is_measure,
                 is_graph_measure: is_measure,
-                ..ExprContext::clause(PROPERTIES_CLAUSE)
+                ..ExprContext::from(PROPERTIES_CLAUSE)
             },
-            |analyzer| analyzer.resolve_expr(input, scope),
+            input,
+            scope,
         )?;
         validate_property_value_expr(&expr, input.span())?;
         if is_measure {

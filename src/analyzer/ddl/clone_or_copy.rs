@@ -44,7 +44,7 @@ impl Analyzer<'_> {
         for_system_time: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
         let scope = self.scope_of(crate::analyzer::no_columns());
-        self.resolve_expr_in_clause(
+        self.resolve_expr_in(
             "FOR SYSTEM_TIME AS OF clause",
             &for_system_time.expr,
             &scope,
@@ -94,7 +94,7 @@ impl Analyzer<'_> {
         let Some(where_clause) = source.where_clause else {
             return Ok(scan);
         };
-        let resolved = self.resolve_expr_in_clause("WHERE clause", &where_clause.expr, &scope)?;
+        let resolved = self.resolve_expr_in("WHERE clause", &where_clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", where_clause.expr.span())?;
         Ok(wrap_in_filter(scan, predicate))
     }

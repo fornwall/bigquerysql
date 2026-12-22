@@ -323,7 +323,7 @@ impl Analyzer<'_> {
                         TableValuedFunctionArgumentKind::Scalar(_)
                         | TableValuedFunctionArgumentKind::AnyScalar,
                     ) => {
-                        let expr = self.resolve_expr_in_clause(FROM_CLAUSE, value, scope)?;
+                        let expr = self.resolve_expr_in(FROM_CLAUSE, value, scope)?;
                         return Ok(plain(r::TvfArgument::Expr(expr), span));
                     }
                     Some(

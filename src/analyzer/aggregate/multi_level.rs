@@ -175,7 +175,7 @@ impl Analyzer<'_> {
             let ast::GroupingItemKind::Expr(expr) = &item.kind else {
                 unreachable!("validated aggregate grouping item");
             };
-            let key = self.resolve_expr_in_clause("GROUP BY inside aggregate", expr, &scope)?;
+            let key = self.resolve_expr_in("GROUP BY inside aggregate", expr, &scope)?;
             if let Some(description) = types::ungroupable_description(key.ty()) {
                 return Err(Error::type_mismatch(
                     Some(item.span),

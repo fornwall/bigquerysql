@@ -457,7 +457,7 @@ impl Analyzer<'_> {
         pred_ast: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Scan> {
-        let resolved = self.resolve_expr_in_clause("WHERE clause", pred_ast, scope)?;
+        let resolved = self.resolve_expr_in("WHERE clause", pred_ast, scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", pred_ast.span())?;
         Ok(wrap_in_filter(input, predicate))
     }
@@ -587,12 +587,7 @@ impl Analyzer<'_> {
         let mut items: Vec<SelectItem<'_>> = Vec::new();
         for (i, col) in select.select_list.iter().enumerate() {
             let before = items.len();
-            match col {
-                ast::SelectColumn::Expr { .. } => {
-                    self.resolve_select_expression_column(select, col, i, scope, kind, &mut items)
-                }
-                _ => self.resolve_select_star_column(col, scope, kind, &mut items),
-            }?;
+            self.resolve_select_column(select, col, i, scope, kind, &mut items)?;
             self.reject_items_missing_required_call(kind, &items[before..])?;
             if kind == SelectKind::PipeAggregate {
                 self.select_projects
@@ -604,9 +599,11 @@ impl Analyzer<'_> {
         Ok(items)
     }
 
-    fn resolve_select_star_column<'a>(
+    fn resolve_select_column<'a>(
         &mut self,
+        select: &'a ast::Select,
         column: &'a ast::SelectColumn,
+        index: usize,
         scope: &Scope,
         kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
@@ -636,51 +633,34 @@ impl Analyzer<'_> {
                 modifiers,
                 span,
             }) => self.resolve_dot_star(expr, Some(modifiers), *span, scope, kind, items),
-            ast::SelectColumn::Expr { .. } => {
-                unreachable!("expression columns resolve without star expansion")
+            ast::SelectColumn::Expr { expr, alias, .. } => {
+                if let ast::Expr::Unpack { span, .. } = expr.unparenthesized() {
+                    return Err(star::unpack_is_not_supported(*span));
+                }
+                if kind.is_graph() && alias.is_none() && !names_itself(expr) {
+                    return Err(unnamed_column(column.span()));
+                }
+                let name = output_name(alias.as_ref().map(|a| &a.name), expr, index);
+                let group_by_modifier_calls = (select.group_by.as_ref())
+                    .and_then(|_| group_by_modifier_calls(expr, self.src));
+                let resolved = if group_by_modifier_calls.is_some() {
+                    self.mark_deferred_aggregation();
+                    types::lit(r::Value::Null, Type::Int64)
+                } else {
+                    self.resolve_expr_in(kind.item_context(&name, Some(expr)), expr, scope)?
+                };
+                items.push(SelectItem {
+                    name,
+                    resolved,
+                    kind: SelectItemKind::Expr {
+                        ast: expr,
+                        group_by_modifier_calls,
+                        is_dot_star_replacement: false,
+                    },
+                });
+                Ok(())
             }
         }
-    }
-
-    fn resolve_select_expression_column<'a>(
-        &mut self,
-        select: &'a ast::Select,
-        column: &'a ast::SelectColumn,
-        index: usize,
-        scope: &Scope,
-        kind: SelectKind,
-        items: &mut Vec<SelectItem<'a>>,
-    ) -> Result<()> {
-        let ast::SelectColumn::Expr { expr, alias, .. } = column else {
-            unreachable!("only an expression column reaches this resolver");
-        };
-        if let ast::Expr::Unpack { span, .. } = expr.unparenthesized() {
-            return Err(star::unpack_is_not_supported(*span));
-        }
-        if kind.is_graph() && alias.is_none() && !names_itself(expr) {
-            return Err(unnamed_column(column.span()));
-        }
-        let name = output_name(alias.as_ref().map(|a| &a.name), expr, index);
-        let group_by_modifier_calls =
-            (select.group_by.as_ref()).and_then(|_| group_by_modifier_calls(expr, self.src));
-        let resolved = if group_by_modifier_calls.is_some() {
-            self.mark_deferred_aggregation();
-            types::lit(r::Value::Null, Type::Int64)
-        } else {
-            self.in_context(kind.item_context(&name, Some(expr)), |a| {
-                a.resolve_expr(expr, scope)
-            })?
-        };
-        items.push(SelectItem {
-            name,
-            resolved,
-            kind: SelectItemKind::Expr {
-                ast: expr,
-                group_by_modifier_calls,
-                is_dot_star_replacement: false,
-            },
-        });
-        Ok(())
     }
 
     fn resolve_select_list_after_first_pass(
@@ -723,10 +703,8 @@ impl Analyzer<'_> {
                     ..
                 } = item.kind
                 {
-                    item.resolved = self
-                        .in_context(kind.item_context(&item.name, Some(ast)), |analyzer| {
-                            analyzer.resolve_expr(ast, scope)
-                        })?;
+                    item.resolved =
+                        self.resolve_expr_in(kind.item_context(&item.name, Some(ast)), ast, scope)?;
                 }
             }
         }
@@ -902,7 +880,7 @@ impl Analyzer<'_> {
             ..ExprContext::default()
         };
         let analytic = self.analytic.clone();
-        let resolved = self.in_context(context, |a| a.resolve_expr(&qualify.expr, &qualify_scope));
+        let resolved = self.resolve_expr_in(context, &qualify.expr, &qualify_scope);
         self.analytic = analytic;
         self.clear_after_qualify_pre_pass();
         resolved.map(|_| ())

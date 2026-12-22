@@ -85,13 +85,11 @@ impl Analyzer<'_> {
                         return Err(unnamed_column(item.span()));
                     }
                     let name = output_name(alias.as_ref().map(|alias| &alias.name), expr, index);
-                    let resolved = self.in_context(context.clone(), |analyzer| {
-                        analyzer.resolve_expr(expr, &scope)
-                    })?;
+                    let resolved = self.resolve_expr_in(context.clone(), expr, &scope)?;
                     self.add_graph_table_shape_column(name, resolved, &mut exprs, &mut names);
                 }
                 ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
-                    let element = self.resolve_expr_in_clause("graph table shape", expr, &scope)?;
+                    let element = self.resolve_expr_in("graph table shape", expr, &scope)?;
                     let Type::GraphElement(element_type) = element.ty() else {
                         return Err(Error::type_mismatch(
                             Some(*span),

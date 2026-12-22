@@ -18,9 +18,7 @@ impl Analyzer<'_> {
             with_expression_columns_forbidden_below: self.with_expression_columns.len(),
             ..ExprContext::default()
         };
-        let predicate = self.in_context(context, |analyzer| {
-            analyzer.resolve_expr(&where_clause.expr, scope)
-        })?;
+        let predicate = self.resolve_expr_in(context, &where_clause.expr, scope)?;
         self.coerce_to_bool(predicate, "WHERE modifier", where_clause.expr.span())
             .map(Box::new)
     }
