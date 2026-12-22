@@ -304,23 +304,16 @@ pub(in crate::analyzer) fn column_annotations_collation(
         return annotations.collation_name.clone().into_collation();
     }
     match ty {
-        Type::Array(element) if !annotations.child_list.is_empty() => Collation::Children(
-            vec![column_annotations_collation(
-                annotations.child_list.first(),
-                element,
-            )]
-            .into(),
-        ),
-        Type::Struct(fields) if !annotations.child_list.is_empty() => Collation::Children(
-            fields
-                .iter()
-                .enumerate()
-                .map(|(index, field)| {
-                    column_annotations_collation(annotations.child_list.get(index), &field.ty)
-                })
-                .collect::<Vec<_>>()
-                .into(),
-        ),
+        Type::Array(element) => {
+            let element = column_annotations_collation(annotations.child_list.first(), element);
+            Collation::nested([element])
+        }
+        Type::Struct(fields) => {
+            let fields = fields.iter().enumerate();
+            Collation::nested(fields.map(|(index, field)| {
+                column_annotations_collation(annotations.child_list.get(index), &field.ty)
+            }))
+        }
         _ => Collation::Unspecified,
     }
 }

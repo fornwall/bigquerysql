@@ -123,7 +123,7 @@ fn with_deprecation_warnings(
 
 /// A type with its parameters and collations.
 fn type_name(ty: &Type, parameters: &TypeParameterTree, collation: &Collation) -> String {
-    let child = |ty: &Type, index| type_name(ty, parameters.child(index), &collation.child(index));
+    let child = |ty: &Type, index| type_name(ty, parameters.child(index), collation.child(index));
     let mut name = match ty {
         Type::Array(element) => format!("ARRAY<{}>", child(element, 0)),
         Type::Range(element) => format!("RANGE<{}>", child(element, 0)),

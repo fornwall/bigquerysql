@@ -200,15 +200,10 @@ fn resolve_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType, Error> {
         }
         _ => return Err(error),
     };
-    let has_collation = collations.iter().any(Collation::is_specified);
     Ok(AnalyzedType {
         ty,
         type_parameters: TypeParameterTree::default(),
-        collation: if has_collation {
-            Collation::Children(collations.into())
-        } else {
-            Collation::Unspecified
-        },
+        collation: Collation::nested(collations),
     })
 }
 

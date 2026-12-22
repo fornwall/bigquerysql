@@ -15,8 +15,7 @@ mod signature;
 pub(super) use argument_set::argument_type_set;
 pub(crate) use collation::collation_debug;
 pub(in crate::analyzer) use collation::{
-    annotation_map_debug, array_element_collation, merge_collation,
-    reject_sql_argument_annotations, scalar_collation_name,
+    annotation_map_debug, merge_collation, reject_sql_argument_annotations, scalar_collation_name,
 };
 pub(in crate::analyzer) use constraint::remove_wrapping_casts;
 pub(super) use message::{

@@ -145,14 +145,11 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
     );
     assert_eq!(
         analyzed.collation,
-        Collation::Children(
-            vec![
-                Collation::Unspecified,
-                Collation::Children(vec![Collation::UndCi].into()),
-                Collation::Unspecified,
-            ]
-            .into()
-        ),
+        Collation::nested([
+            Collation::Unspecified,
+            Collation::nested([Collation::UndCi]),
+            Collation::Unspecified,
+        ]),
     );
     assert!(analyzed.type_parameters.is_compatible_with(&analyzed.ty));
     assert!(analyzed.collation.is_compatible_with(&analyzed.ty));

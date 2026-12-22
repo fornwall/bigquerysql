@@ -343,37 +343,24 @@ pub enum ErrorMode {
 
 /// The collation a call operates under and the collation of its result.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct OperationCollation(Option<Box<CallCollation>>);
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct CallCollation {
-    operation: Option<Collation>,
-    result: Collation,
-}
+pub struct OperationCollation(Option<Box<(Collation, Collation)>>);
 
 impl OperationCollation {
     /// The collations of a call that compares under `operation` and returns `result`.
     pub fn new(operation: Collation, result: Collation) -> Self {
-        let [operation, result] =
-            [operation, result].map(|collation| collation.is_specified().then_some(collation));
-        Self((operation.is_some() || result.is_some()).then(|| {
-            Box::new(CallCollation {
-                operation,
-                result: result.unwrap_or_default(),
-            })
-        }))
+        let is_collated = operation.is_specified() || result.is_specified();
+        Self(is_collated.then(|| Box::new((operation, result))))
     }
 
     /// The collation of the call's result.
     pub fn result(&self) -> &Collation {
-        self.0
-            .as_deref()
-            .map_or(&Collation::Unspecified, |state| &state.result)
+        (self.0.as_deref()).map_or(&Collation::Unspecified, |(_, result)| result)
     }
 
     /// The collation the call compares or matches strings under, if any.
     pub fn operation(&self) -> Option<&Collation> {
-        self.0.as_deref().and_then(|state| state.operation.as_ref())
+        let (operation, _) = self.0.as_deref()?;
+        operation.is_specified().then_some(operation)
     }
 }
 
@@ -529,16 +516,11 @@ impl Expr {
             Expr::ArrayAggregate(array) => array.aggregate.value_collation(),
             Expr::AnalyticFunctionCall(call) => call.collation_list.result().clone(),
             Expr::MakeStruct { fields, .. } => {
-                Collation::Children(fields.iter().map(Self::value_collation).collect())
+                Collation::nested(fields.iter().map(Self::value_collation))
             }
             Expr::GetStructField {
                 expr, field_idx, ..
-            } => match expr.value_collation() {
-                Collation::Children(children) => {
-                    children.get(*field_idx).cloned().unwrap_or_default()
-                }
-                _ => Collation::Unspecified,
-            },
+            } => expr.value_collation().child(*field_idx).clone(),
             Expr::SubqueryExpr(subquery) => {
                 let output = || {
                     subquery
@@ -549,7 +531,7 @@ impl Expr {
                 };
                 match subquery.subquery_type {
                     SubqueryType::Scalar => output(),
-                    SubqueryType::Array => Collation::Children(vec![output()].into()),
+                    SubqueryType::Array => Collation::nested([output()]),
                     SubqueryType::Exists | SubqueryType::In => Collation::Unspecified,
                 }
             }

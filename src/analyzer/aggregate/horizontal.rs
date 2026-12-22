@@ -104,7 +104,7 @@ impl Analyzer<'_> {
             "$horizontal_aggregate",
             Arc::clone(&column.name),
             (**element_type).clone(),
-            functions::array_element_collation(expr.value_collation()),
+            expr.value_collation().child(0).clone(),
         );
         self.horizontal_aggregate_input = Some(HorizontalAggregateInput {
             array: expr,

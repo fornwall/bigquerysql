@@ -12,11 +12,11 @@ fn with_bindings_preserve_scalar_and_nested_expression_collations() {
         ),
         (
             "SELECT WITH(s AS STRUCT(COLLATE('foo', 'und:ci') AS value), s)",
-            Collation::Children(vec![Collation::UndCi].into()),
+            Collation::nested([Collation::UndCi]),
         ),
         (
             "SELECT WITH(a AS [COLLATE('foo', 'und:ci')], a)",
-            Collation::Children(vec![Collation::UndCi].into()),
+            Collation::nested([Collation::UndCi]),
         ),
     ] {
         let statement = analyzed(sql);

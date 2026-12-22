@@ -1,5 +1,4 @@
 use crate::analysis::DeprecationKind;
-use crate::analyzer::functions::array_element_collation;
 use crate::analyzer::join::UsingRight;
 use crate::analyzer::scope::{no_columns, shared_names};
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, RangeVariable, Scope};
@@ -167,7 +166,7 @@ impl Analyzer<'_> {
             ARRAY_PRODUCER,
             element_alias.clone(),
             (*element_type).clone(),
-            array_element_collation(array.value_collation()),
+            array.value_collation().child(0).clone(),
         );
 
         let offset = tp.with_offset.as_ref().map(|wo| {

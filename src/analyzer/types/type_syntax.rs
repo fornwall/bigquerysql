@@ -215,10 +215,7 @@ fn resolve_type(t: &ast::Type, src: &str, context: &mut TypeContext<'_>) -> Resu
     let parameters = context.parameters(t, &ty, src)?;
     let collation = match &t.collate {
         Some(collate) => context.collation(collate, &ty)?,
-        None if collations.iter().any(Collation::is_specified) => {
-            Collation::Children(collations.into())
-        }
-        None => Collation::Unspecified,
+        None => Collation::nested(collations),
     };
     if children
         .iter()

@@ -139,7 +139,7 @@ impl Validator<'_> {
             if call.is_none() => "aggregate must be an AggregateFunctionCall";
             if call.is_some_and(|call| !is_plain(call)) =>
                 "horizontal aggregates cannot filter rows or group multiple levels";
-            if element.collation != array.array.value_collation().child(0) =>
+            if element.collation != *array.array.value_collation().child(0) =>
                 "element_column must have the input array's element collation";
         }
     }

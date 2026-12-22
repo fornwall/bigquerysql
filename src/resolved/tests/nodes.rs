@@ -18,25 +18,15 @@ fn a_cloned_column_shares_its_fields_until_one_changes() {
 
 #[test]
 fn an_operation_collation_keeps_its_two_collations_apart() {
-    let unspecified_element = Collation::Children(vec![Collation::Unspecified].into());
     for (operation, expected) in [
         (Collation::Unspecified, None),
         (Collation::UndCi, Some(&Collation::UndCi)),
     ] {
-        let both = OperationCollation::new(operation.clone(), Collation::UndCi);
-        assert_eq!(both.operation(), expected);
-        assert_eq!(both.result(), &Collation::UndCi);
-        let uncollated = OperationCollation::new(operation.clone(), Collation::Unspecified);
-        assert_eq!(uncollated.operation(), expected);
-        assert_eq!(
-            uncollated,
-            OperationCollation::new(operation, unspecified_element.clone())
-        );
+        for result in [Collation::Unspecified, Collation::UndCi] {
+            let both = OperationCollation::new(operation.clone(), result.clone());
+            assert_eq!((both.operation(), both.result()), (expected, &result));
+        }
     }
-    assert_eq!(
-        OperationCollation::new(Collation::Unspecified, unspecified_element),
-        OperationCollation::default()
-    );
 }
 
 #[test]

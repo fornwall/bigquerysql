@@ -37,28 +37,6 @@ pub use crate::analyzer::types::type_is_assignable;
 pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
 pub use measure::MeasureType;
 
-/// A collation name other than the empty one and `und:ci`, which have variants of their own.
-/// Only [`CollationName::new`] and [`Collation::named`] build one, so each collation has one
-/// spelling.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CollationSpec(Arc<str>);
-
-impl CollationSpec {
-    /// The collation string as written.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::ops::Deref for CollationSpec {
-    type Target = str;
-
-    fn deref(&self) -> &str {
-        &self.0
-    }
-}
-
 /// A written collation name, preserving the distinction between absent and explicitly empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum CollationName {
@@ -69,21 +47,18 @@ pub enum CollationName {
     Empty,
     /// `COLLATE 'und:ci'`, BigQuery's case-insensitive collation.
     UndCi,
-    /// Any other written collation string; BigQuery rejects these.
-    Other(CollationSpec),
+    /// Any other written collation string; BigQuery rejects these. [`CollationName::new`]
+    /// tells it from the others.
+    Other(Arc<str>),
 }
 
 impl CollationName {
     /// Classifies a collation string as written in SQL.
     pub fn new(spec: &str) -> Self {
-        Self::known(spec).unwrap_or_else(|| Self::Other(CollationSpec(spec.into())))
-    }
-
-    fn known(spec: &str) -> Option<Self> {
         match spec {
-            "" => Some(Self::Empty),
-            "und:ci" => Some(Self::UndCi),
-            _ => None,
+            "" => Self::Empty,
+            "und:ci" => Self::UndCi,
+            _ => Self::Other(spec.into()),
         }
     }
 
@@ -127,11 +102,6 @@ impl CollationName {
         }
     }
 }
-
-pub(crate) const NUMERIC_MAX_PRECISION: i64 = 29;
-pub(crate) const NUMERIC_MAX_SCALE: i64 = 9;
-pub(crate) const BIGNUMERIC_MAX_PRECISION: i64 = 38;
-pub(crate) const BIGNUMERIC_MAX_SCALE: i64 = 38;
 
 /// Length or precision and scale parameters attached to a SQL type.
 ///
@@ -232,63 +202,23 @@ impl TypeParameters {
         matches!(self, Self::MaxStringLength | Self::MaxNumericDigits { .. })
     }
 
-    /// Whether [`validate`](Self::validate) accepts these parameters for `ty`.
+    /// Whether `ty` takes these parameters: a length for `STRING` and `BYTES`, a precision and
+    /// scale within the limits of `NUMERIC` or `BIGNUMERIC`.
     pub fn is_compatible_with(self, ty: &Type) -> bool {
-        self.validate(ty).is_ok()
-    }
-
-    /// Checks that `ty` takes these parameters: a length for `STRING` and `BYTES`, a precision
-    /// and scale within the limits of `NUMERIC` or `BIGNUMERIC`.
-    pub fn validate(self, ty: &Type) -> Result<(), String> {
-        let inapplicable = || {
-            Err(format!(
-                "type parameters do not apply to a {} column",
-                ty.type_name()
-            ))
-        };
+        let has_length = matches!(ty, Type::String | Type::Bytes);
         match self {
-            Self::Unspecified => Ok(()),
-            _ if matches!(ty, Type::Array(_) | Type::Struct(_)) => Err(
-                "type parameters are only supported on STRING, BYTES, NUMERIC and BIGNUMERIC \
-                 columns"
-                    .to_owned(),
-            ),
-            Self::StringLength(_) | Self::MaxStringLength
-                if !matches!(ty, Type::String | Type::Bytes) =>
-            {
-                inapplicable()
+            Self::Unspecified => true,
+            Self::StringLength(length) => has_length && length > 0,
+            Self::MaxStringLength => has_length,
+            Self::NumericDigits { precision, scale } => {
+                ty.decimal_limits()
+                    .is_some_and(|(max_integer_digits, max_scale)| {
+                        (0..=max_scale).contains(&scale)
+                            && (scale.max(1)..=max_integer_digits + scale).contains(&precision)
+                    })
             }
-            Self::StringLength(length) if length < 1 => Err(format!(
-                "maximum length must be a positive integer, got {length}"
-            )),
-            Self::StringLength(_) | Self::MaxStringLength => Ok(()),
-            Self::NumericDigits { scale, .. } | Self::MaxNumericDigits { scale } => {
-                let (name, max_precision, max_scale) = match ty {
-                    Type::Numeric => ("NUMERIC", NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE),
-                    Type::BigNumeric => {
-                        ("BIGNUMERIC", BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE)
-                    }
-                    _ => return inapplicable(),
-                };
-                if !(0..=max_scale).contains(&scale) {
-                    return Err(format!(
-                        "{name} scale must be between 0 and {max_scale}, got {scale}"
-                    ));
-                }
-                let precisions = scale.max(1)..=max_precision + scale;
-                match self {
-                    Self::NumericDigits { precision, .. } if !precisions.contains(&precision) => {
-                        Err(format!(
-                            "{name} precision must be between {} and {}, got {precision}",
-                            precisions.start(),
-                            precisions.end()
-                        ))
-                    }
-                    Self::MaxNumericDigits { .. } if ty == &Type::Numeric => {
-                        Err("NUMERIC precision must be an integer".to_owned())
-                    }
-                    _ => Ok(()),
-                }
+            Self::MaxNumericDigits { scale } => {
+                ty == &Type::BigNumeric && (0..=38).contains(&scale)
             }
         }
     }
@@ -337,18 +267,13 @@ impl CollationNameTree {
     pub fn collation(&self) -> Collation {
         if self.name.is_specified() {
             self.name.clone().into_collation()
-        } else if self.children.is_empty() {
-            Collation::Unspecified
         } else {
-            Collation::Children(self.children.iter().map(Self::collation).collect())
+            Collation::nested(self.children.iter().map(Self::collation))
         }
     }
 
     /// The tree that writes `collation`.
     pub fn from_collation(collation: &Collation) -> Self {
-        if !collation.is_specified() {
-            return Self::default();
-        }
         match collation {
             Collation::Unspecified => Self::default(),
             Collation::UndCi => Self {
@@ -373,18 +298,19 @@ impl CollationNameTree {
     }
 }
 
-/// Resolved collation metadata for a scalar or nested type.
-#[derive(Debug, Clone, Default)]
+/// Resolved collation metadata for a scalar or nested type. Each collation has one spelling, which
+/// [`named`](Self::named) and [`nested`](Self::nested) build.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum Collation {
     /// No collation.
     #[default]
     Unspecified,
     /// A collation BigQuery does not support, kept for the error that names it. `und:ci` is
     /// always [`Collation::UndCi`].
-    Named(CollationSpec),
+    Named(Arc<str>),
     /// `und:ci`, BigQuery's case-insensitive collation.
     UndCi,
-    /// Collations of an `ARRAY` element or of each `STRUCT` field.
+    /// Collations of an `ARRAY` element or of each `STRUCT` field, at least one of them specified.
     Children(Arc<[Collation]>),
 }
 
@@ -392,6 +318,16 @@ impl Collation {
     /// The collation a written collation string applies.
     pub fn named(spec: &str) -> Self {
         CollationName::new(spec).into_collation()
+    }
+
+    /// The collation of an `ARRAY` or `STRUCT` whose element or fields have `children`.
+    pub fn nested(children: impl IntoIterator<Item = Collation>) -> Self {
+        let children: Arc<[_]> = children.into_iter().collect();
+        if children.iter().any(Self::is_specified) {
+            Self::Children(children)
+        } else {
+            Self::Unspecified
+        }
     }
 
     /// The collation's name if BigQuery does not support it.
@@ -411,63 +347,25 @@ impl Collation {
         }
     }
 
-    #[must_use]
     /// The collation of an `ARRAY` element or the `index`th `STRUCT` field.
-    pub fn child(&self, index: usize) -> Self {
+    pub fn child(&self, index: usize) -> &Self {
         match self {
-            Self::Children(children) => children.get(index).cloned().unwrap_or_default(),
-            Self::Unspecified | Self::Named(_) | Self::UndCi => Self::Unspecified,
+            Self::Children(children) => children.get(index).unwrap_or(&Self::Unspecified),
+            Self::Unspecified | Self::Named(_) | Self::UndCi => &Self::Unspecified,
         }
     }
 
     /// Whether any collation applies at this level or below.
     pub fn is_specified(&self) -> bool {
-        match self {
-            Self::Unspecified => false,
-            Self::Named(_) | Self::UndCi => true,
-            Self::Children(children) => children.iter().any(Self::is_specified),
-        }
+        self != &Self::Unspecified
     }
 
     /// Whether each collation annotates a `STRING` at its position in `ty`.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         match self {
             Self::Named(_) | Self::UndCi => ty == &Type::String,
-            Self::Children(children) if self.is_specified() => {
-                children_fit(children, ty, Self::is_compatible_with)
-            }
-            Self::Unspecified | Self::Children(_) => true,
-        }
-    }
-}
-
-impl PartialEq for Collation {
-    fn eq(&self, other: &Self) -> bool {
-        if !self.is_specified() || !other.is_specified() {
-            return !self.is_specified() && !other.is_specified();
-        }
-        match (self, other) {
-            (Self::Children(left), Self::Children(right)) => left == right,
-            (Self::Children(_), _) | (_, Self::Children(_)) => false,
-            _ => self.scalar_name() == other.scalar_name(),
-        }
-    }
-}
-
-impl Eq for Collation {}
-
-impl Hash for Collation {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        match self {
-            Self::Named(_) | Self::UndCi => {
-                1_u8.hash(state);
-                self.scalar_name().hash(state);
-            }
-            Self::Children(children) if self.is_specified() => {
-                3_u8.hash(state);
-                children.hash(state);
-            }
-            Self::Unspecified | Self::Children(_) => 0_u8.hash(state),
+            Self::Children(children) => children_fit(children, ty, Self::is_compatible_with),
+            Self::Unspecified => true,
         }
     }
 }
@@ -813,6 +711,16 @@ impl Type {
         )
     }
 
+    /// The most digits before and after the decimal point of a `NUMERIC(P, S)` or
+    /// `BIGNUMERIC(P, S)`.
+    pub(crate) fn decimal_limits(&self) -> Option<(i64, i64)> {
+        match self {
+            Type::Numeric => Some((29, 9)),
+            Type::BigNumeric => Some((38, 38)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn is_composite(&self) -> bool {
         matches!(self, Type::Array(_) | Type::Struct(_))
     }
@@ -963,8 +871,7 @@ mod tests {
             StructField::named("n", Type::Int64),
         ]));
         let strings = Type::Array(Arc::new(Type::String));
-        let nested =
-            |children: &[Collation]| Collation::Children(children.iter().cloned().collect());
+        let nested = |children: &[Collation]| Collation::nested(children.iter().cloned());
         let nothing = nested(&[Collation::Unspecified]);
         for (collation, ty, fits) in [
             (

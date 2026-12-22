@@ -1,10 +1,7 @@
 use crate::analyzer::expr::literal::int_literal;
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::types::{
-    BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE, NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE, Type,
-    TypeParameters,
-};
+use crate::types::{Type, TypeParameters};
 
 #[derive(Clone, Copy)]
 enum Parameter {
@@ -25,11 +22,11 @@ pub(super) fn resolve(
     let values = parameter_values(list, src)?;
     let at = list.span;
     let name = ty.short_type_name();
+    if let Some(limits) = ty.decimal_limits() {
+        return numeric_digits(&name, limits, *ty == Type::BigNumeric, &values, at);
+    }
     let message = match ty {
         Type::String | Type::Bytes => return string_or_bytes_length(&name, &values, at),
-        Type::Numeric | Type::BigNumeric => {
-            return numeric_digits(&name, *ty == Type::BigNumeric, &values, at);
-        }
         Type::Timestamp => return timestamp_precision(&name, &values, at),
         Type::Array(_) => format!(
             "{name} type cannot have type parameters by itself, it can only have type parameters \
@@ -90,7 +87,8 @@ fn string_or_bytes_length(name: &str, values: &[Parameter], at: Span) -> Result<
 
 fn numeric_digits(
     name: &str,
-    is_bignumeric: bool,
+    (max_precision, max_scale): (i64, i64),
+    takes_max: bool,
     values: &[Parameter],
     at: Span,
 ) -> Result<TypeParameters> {
@@ -103,11 +101,6 @@ fn numeric_digits(
             ),
         ));
     }
-    let (max_precision, max_scale) = if is_bignumeric {
-        (BIGNUMERIC_MAX_PRECISION, BIGNUMERIC_MAX_SCALE)
-    } else {
-        (NUMERIC_MAX_PRECISION, NUMERIC_MAX_SCALE)
-    };
     let scale = match values.get(1) {
         None => 0,
         Some(Parameter::Integer(scale)) => *scale,
@@ -134,9 +127,9 @@ fn numeric_digits(
             ))
         }
         Parameter::Integer(precision) => Ok(TypeParameters::NumericDigits { precision, scale }),
-        Parameter::Max if is_bignumeric => Ok(TypeParameters::MaxNumericDigits { scale }),
+        Parameter::Max if takes_max => Ok(TypeParameters::MaxNumericDigits { scale }),
         Parameter::Max | Parameter::Other => {
-            let or_max = if is_bignumeric { " or MAX keyword" } else { "" };
+            let or_max = if takes_max { " or MAX keyword" } else { "" };
             Err(error(
                 at,
                 format!("{name} precision must be an integer{or_max}"),

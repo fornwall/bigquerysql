@@ -45,6 +45,14 @@ experimental: any release may change its API.
 - `types::GraphElementType` and its neighbours have public fields in place of accessors.
 - `TIME`, `DATETIME`, `TIMESTAMP` and `RANGE` values count microseconds, the only
   precision BigQuery has; the functions and variants for nanoseconds are gone.
+- `encoding` holds only what analysis and an engine share. What only an engine needs is
+  gone from it: printing a `RANGE` as JSON or `%T`, `parse_decimal`, rounding digits and
+  simple case mapping. `rfc4648::Base` has `encode` and `decode`, and `range::parse`
+  returns the caller's error type.
+- `types::Collation::nested` builds the collation of an `ARRAY` or `STRUCT`, which is
+  `Unspecified` when no element or field has one, and `Collation::child` returns a
+  reference. `CollationSpec` is an `Arc<str>`, and `TypeParameters::validate` is gone:
+  `is_compatible_with` answers whether a type takes them.
 - A resolved call has `alias: Option<u8>`, an index into
   `BuiltinFunction::aliases()`, in place of `written_alias`.
 - `BuiltinFunction::lookup(&[name])` replaces `lookup_by_name_or_alias(name)` and

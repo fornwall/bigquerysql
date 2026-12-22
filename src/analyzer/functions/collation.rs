@@ -78,14 +78,14 @@ fn collation_text(collation: &Collation, annotation_map: bool) -> String {
                 format!("\"{name}\"")
             }
         }
-        Collation::Children(children) if !annotation_map || collation.is_specified() => {
+        Collation::Children(children) => {
             let children: Vec<String> = children
                 .iter()
                 .map(|child| collation_text(child, annotation_map))
                 .collect();
             format!("<{}>", children.join(","))
         }
-        Collation::Unspecified | Collation::Children(_) => "_".to_string(),
+        Collation::Unspecified => "_".to_string(),
     }
 }
 
@@ -138,18 +138,6 @@ fn collation_conflict(
             collation_debug(argument),
         ),
     )
-}
-
-pub(in crate::analyzer) fn array_element_collation(collation: Collation) -> Collation {
-    match collation {
-        Collation::Children(children) => {
-            children.first().cloned().unwrap_or(Collation::Unspecified)
-        }
-        Collation::Unspecified => Collation::Unspecified,
-        Collation::Named(_) | Collation::UndCi => {
-            unreachable!("a scalar annotation cannot describe an ARRAY")
-        }
-    }
 }
 
 fn propagation_argument(propagation: CollationPropagation, index: usize, len: usize) -> bool {
@@ -244,7 +232,7 @@ pub(super) fn resolve_call_collations(
     let mut operation = Collation::Unspecified;
     for (index, arg) in args.iter().enumerate() {
         let annotation = if element_arguments.get(index) == Some(&true) {
-            array_element_collation(arg.value_collation())
+            arg.value_collation().child(0).clone()
         } else {
             arg.value_collation()
         };
@@ -264,8 +252,8 @@ pub(super) fn resolve_call_collations(
             return Err(conflict(&incoming, &accumulated, index, &annotation));
         }
     }
-    if function.definition().wraps_array_result && result.is_specified() {
-        result = Collation::Children(vec![result].into());
+    if function.definition().wraps_array_result {
+        result = Collation::nested([result]);
     }
     debug_assert!(result.is_compatible_with(ret));
     Ok(r::OperationCollation::new(operation, result))

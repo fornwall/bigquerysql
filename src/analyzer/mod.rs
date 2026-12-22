@@ -657,7 +657,7 @@ mod tests {
         assert_eq!(a.child_list[0].collation_name, CollationName::UndCi);
         assert_eq!(
             ddl::column_annotations_collation(Some(a), &table.base.column_definition_list[0].ty,),
-            Collation::Children(vec![Collation::UndCi].into())
+            Collation::nested([Collation::UndCi])
         );
         let b = table.base.column_definition_list[1]
             .annotations

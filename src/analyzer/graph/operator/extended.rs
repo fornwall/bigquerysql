@@ -10,7 +10,6 @@ use crate::types::Type;
 
 use super::super::GRAPH_TABLE_PRODUCER;
 use super::{WorkingTable, check_unambiguous};
-use crate::analyzer::functions::array_element_collation;
 use crate::analyzer::set_op::{Branch, column_supertypes, operation_type};
 use crate::analyzer::{Analyzer, NamedColumn, shared_names};
 
@@ -36,7 +35,7 @@ impl Analyzer<'_> {
             GRAPH_TABLE_PRODUCER,
             Arc::clone(&element_name),
             element_type,
-            array_element_collation(array.value_collation()),
+            array.value_collation().child(0).clone(),
         );
         let mut names = input.names;
         Rc::make_mut(&mut names).push(NamedColumn::explicit(element_name, element.clone()));
