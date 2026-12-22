@@ -658,6 +658,47 @@ SELECT LAG(x, 1, y + 1) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1,
   Argument 3 to analytic function 'lag' has to be a constant. Found Function.
 SELECT LAG(x, 1, [y][OFFSET(0)]) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x)
 
+# A subquery that returns one row stands for the expression it selects, any other for a column
+SELECT LAG(x, 1, (SELECT 1 + 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, (SELECT x)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT x + 1 LIMIT 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, (SELECT a + 1 FROM (SELECT 2 AS a))) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, (SELECT 2) + 1) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, (SELECT 5 FROM UNNEST([1]) y)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT 2 UNION ALL SELECT 2)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT MAX(y) FROM UNNEST([1, 2]) y)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT MAX(y) + 1 FROM UNNEST([1, 2]) y)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, (SELECT MAX(y) + 1 FROM UNNEST([1, 2]) y GROUP BY y)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT MAX(y) + 1 FROM UNNEST([1, 2]) y HAVING MAX(y) > 0)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT 5 FROM (SELECT MAX(id) FROM sq_scratch.gt_person))) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, (WITH w AS (SELECT 2 AS a) SELECT a + 1 FROM w)) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, (WITH w AS (SELECT y FROM UNNEST([1]) y) SELECT y FROM w)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT a FROM (SELECT 1 AS a) CROSS JOIN (SELECT 2 AS b))) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, WITH(a AS 1, b AS a + 1, b)) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, WITH(a AS x, a + 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, WITH(a AS 2, a) + 1) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(b, 1, EXISTS(SELECT 1)) OVER (ORDER BY b) FROM UNNEST([TRUE]) b
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(b, 1, 1 IN (SELECT 1)) OVER (ORDER BY b) FROM UNNEST([TRUE]) b
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT ST_NEAREST_NEIGHBORS(1, ST_GEOGPOINT(0, 0), (SELECT ST_GEOGPOINT(1, 1)), (SELECT 2)) OVER () FROM UNNEST([1]) x
+SELECT ST_NEAREST_NEIGHBORS(1, ST_GEOGPOINT(0, 0), ST_GEOGPOINT(1, 1), (SELECT x)) OVER () FROM UNNEST([1]) x
+  Argument 4 to analytic function 'st_nearest_neighbors' has to be a constant. Found Deref.
+SELECT ST_NEAREST_NEIGHBORS(1, ST_GEOGPOINT(0, 0), (SELECT ST_GEOGPOINT(x, 1)), 2) OVER () FROM UNNEST([1]) x
+  Argument 3 to analytic function 'st_nearest_neighbors' has to be a constant. Found Function.
+
 # A LAG that BigQuery drops from the query may have any default
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE x > 1 AND TRUE LIMIT 10
   Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
@@ -668,6 +709,15 @@ SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE x > 1 AND FALS
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x LIMIT 0
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM (SELECT x, 5 AS y FROM UNNEST([1, 2]) x) WHERE y = 6
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x JOIN (SELECT 1) ON FALSE
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE (SELECT 1) = 2
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE WITH(a AS 1, a) = 2
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE EXISTS(SELECT 1)
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE (SELECT x) = 1
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x JOIN UNNEST([1]) y ON FALSE
+SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x JOIN UNNEST([1]) y ON x = y
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
 SELECT IF(FALSE, LAG(x, 1, x) OVER (ORDER BY x), 1) FROM UNNEST([1, 2]) x
 SELECT b FROM (SELECT LAG(x, 1, x) OVER (ORDER BY x) AS a, 1 AS b FROM UNNEST([1, 2]) x)
 CREATE VIEW sq_scratch.zz AS SELECT LAG(x, 1, x) OVER (ORDER BY x) AS a FROM UNNEST([1, 2]) x
