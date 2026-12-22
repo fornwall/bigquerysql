@@ -219,6 +219,12 @@ macro_rules! define_node {
             }
         }
 
+        impl From<(Vec<$item>, $crate::error::Span)> for $name {
+            fn from((items, span): (Vec<$item>, $crate::error::Span)) -> Self {
+                Self { items, span }
+            }
+        }
+
         impl<'a> IntoIterator for &'a $name {
             type Item = &'a $item;
             type IntoIter = std::slice::Iter<'a, $item>;

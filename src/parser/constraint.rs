@@ -54,25 +54,24 @@ impl Parser<'_> {
         {
             return Ok(None);
         }
-        let (elements, span) = self.comma_list_in_parens(|p| {
-            let name = p.parse_identifier()?;
-            let direction = p.eat_span([kw::ASC, kw::DESC]);
-            let null_order = p.parse_at(kw::NULLS, Self::parse_null_order)?;
-            if direction.is_some() || null_order.is_some() {
-                return Err(p.error_unprefixed(
-                    direction.unwrap_or_else(|| Span::new(name.span.end, name.span.end)),
-                    "Ordering for primary keys is not supported",
-                ));
-            }
-            Ok(PrimaryKeyElement {
-                span: name.span,
-                name,
-            })
-        })?;
-        Ok(Some(PrimaryKeyElementList {
-            items: elements,
-            span,
-        }))
+        Ok(Some(
+            self.comma_list_in_parens(|p| {
+                let name = p.parse_identifier()?;
+                let direction = p.eat_span([kw::ASC, kw::DESC]);
+                let null_order = p.parse_at(kw::NULLS, Self::parse_null_order)?;
+                if direction.is_some() || null_order.is_some() {
+                    return Err(p.error_unprefixed(
+                        direction.unwrap_or_else(|| Span::new(name.span.end, name.span.end)),
+                        "Ordering for primary keys is not supported",
+                    ));
+                }
+                Ok(PrimaryKeyElement {
+                    span: name.span,
+                    name,
+                })
+            })?
+            .into(),
+        ))
     }
 
     pub(super) fn parse_foreign_key_reference(&mut self) -> Result<ForeignKeyReference> {

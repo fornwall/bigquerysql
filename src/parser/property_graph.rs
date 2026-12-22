@@ -1,6 +1,5 @@
 use super::Parser;
 use super::create::CreateHead;
-use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::{Keyword, kw};
@@ -76,10 +75,7 @@ impl Parser<'_> {
                 })?;
         }
         let end = self.expect_list_close(TokenKind::RParen)?;
-        Ok(GraphElementTypeList {
-            items: types,
-            span: start.to(end),
-        })
+        Ok((types, start.to(end)).into())
     }
 
     fn parse_graph_element_type(&mut self) -> Result<GraphElementType> {
@@ -123,10 +119,7 @@ impl Parser<'_> {
                 options,
             })
         })?;
-        Ok(GraphPropertyDeclarationList {
-            items: declarations,
-            span: start.to(parens),
-        })
+        Ok((declarations, start.to(parens)).into())
     }
 
     fn parse_graph_element_table_list(&mut self) -> Result<GraphElementTableList> {
@@ -139,10 +132,7 @@ impl Parser<'_> {
             return Err(self.unexpected());
         }
         let end = self.expect_list_close(TokenKind::RParen)?;
-        Ok(GraphElementTableList {
-            items: tables,
-            span: start.to(end),
-        })
+        Ok((tables, start.to(end)).into())
     }
 
     fn parse_graph_element_table(&mut self) -> Result<GraphElementTable> {
@@ -233,8 +223,7 @@ impl Parser<'_> {
                 properties,
             });
         }
-        let span = list_span(&items);
-        Ok(GraphElementLabelAndPropertiesList { items, span })
+        Ok(items.into())
     }
 
     /// Parses an optional `PROPERTIES` clause, whose absence means `without_clause`.
@@ -255,10 +244,7 @@ impl Parser<'_> {
         } else if self.eat(kw::PROPERTIES) && self.at(TokenKind::LParen) {
             let (properties, _) =
                 self.parenthesized(|p| p.comma_separated(Self::parse_graph_derived_property))?;
-            GraphPropertiesKind::Derived(GraphDerivedPropertyList {
-                span: list_span(&properties),
-                items: properties,
-            })
+            GraphPropertiesKind::Derived(properties.into())
         } else {
             if self.eat(kw::ARE) {
                 self.expect(kw::ALL)?;

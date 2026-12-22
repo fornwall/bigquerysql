@@ -38,23 +38,22 @@ impl Parser<'_> {
             return self.parse_connection_clause();
         }
         let start = self.expect(kw::CONNECTION)?;
-        let (pairs, span) = self.comma_list_in_parens(|p| {
-            let start = p.span();
-            Ok(ConnectionKeyValuePair {
-                key: p.parse_identifier()?,
-                value: {
-                    p.expect(TokenKind::Eq)?;
-                    p.parse_expr(0)?
-                },
-                span: start.to(p.prev_span()),
-            })
-        })?;
+        let pairs: ConnectionKeyValuePairList = self
+            .comma_list_in_parens(|p| {
+                let start = p.span();
+                Ok(ConnectionKeyValuePair {
+                    key: p.parse_identifier()?,
+                    value: {
+                        p.expect(TokenKind::Eq)?;
+                        p.parse_expr(0)?
+                    },
+                    span: start.to(p.prev_span()),
+                })
+            })?
+            .into();
         Ok(ConnectionClause {
-            span: start.to(span),
-            value: ConnectionClauseValue::Properties(ConnectionKeyValuePairList {
-                items: pairs,
-                span,
-            }),
+            span: start.to(pairs.span),
+            value: ConnectionClauseValue::Properties(pairs),
         })
     }
 }

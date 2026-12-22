@@ -1,5 +1,4 @@
 use super::Parser;
-use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -59,9 +58,7 @@ impl Parser<'_> {
 
     fn parse_transaction_modes(&mut self) -> Result<Option<TransactionModeList>> {
         self.parse_at([kw::READ, kw::ISOLATION], |p| {
-            let modes = p.comma_separated(Self::parse_transaction_mode)?;
-            let span = list_span(&modes);
-            Ok(TransactionModeList { items: modes, span })
+            Ok(p.comma_separated(Self::parse_transaction_mode)?.into())
         })
     }
 

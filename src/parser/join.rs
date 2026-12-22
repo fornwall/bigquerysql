@@ -20,19 +20,6 @@ impl JoinOp {
         !self.natural && self.join_type != JoinType::Cross
     }
 
-    fn build(
-        self,
-        start: usize,
-        left: TableExpr,
-        right: TableExpr,
-        condition: Option<JoinCondition>,
-        end: usize,
-    ) -> TableExpr {
-        TableExpr::Join(Box::new(
-            self.build_node(start, left, right, condition, end),
-        ))
-    }
-
     fn build_with_next(
         self,
         start: usize,
@@ -46,19 +33,15 @@ impl JoinOp {
             Some(JoinItem::Condition(c)) => Some(c),
             _ => None,
         };
-        let end = condition
-            .as_ref()
-            .map_or_else(|| right.span().end, |c| c.span().end);
-        self.build(start, left, right, condition, end)
+        TableExpr::Join(Box::new(self.build(start, left, right, condition)))
     }
 
-    fn build_node(
+    fn build(
         self,
         start: usize,
         left: TableExpr,
         right: TableExpr,
         condition: Option<JoinCondition>,
-        end: usize,
     ) -> Join {
         Join {
             join_type: self.join_type,
@@ -66,12 +49,18 @@ impl JoinOp {
             join_hint: self.join_hint,
             left: Spine::new(left),
             hint: self.hint,
+            span: Span::new(start, end_of_join(&right, condition.as_ref())),
             right,
             op_loc: Location { span: self.op_loc },
             condition,
-            span: Span::new(start, end),
         }
     }
+}
+
+fn end_of_join(right: &TableExpr, condition: Option<&JoinCondition>) -> usize {
+    condition
+        .map_or_else(|| right.span(), JoinCondition::span)
+        .end
 }
 
 enum JoinItem {
@@ -319,9 +308,7 @@ impl Parser<'_> {
         let op = self.parse_join_operator()?;
         let right = self.parse_table_primary()?;
         let condition = self.parse_join_condition()?;
-        let end = condition
-            .as_ref()
-            .map_or_else(|| right.span().end, |c| c.span().end);
+        let end = end_of_join(&right, condition.as_ref());
         let start = if op.natural {
             first_token.start
         } else {
@@ -330,7 +317,7 @@ impl Parser<'_> {
         let lhs = TableExpr::PipeJoinLhsPlaceholder {
             span: Span::new(first_token.start, end),
         };
-        Ok(op.build_node(start, lhs, right, condition, end))
+        Ok(op.build(start, lhs, right, condition))
     }
 
     pub(super) fn finish_join_chain(&self, chain: JoinChain) -> Result<TableExpr> {
@@ -364,12 +351,9 @@ impl Parser<'_> {
                         unreachable!("a condition always closes an operator")
                     };
                     let (left, _) = pop_expr(&mut stack);
-                    let end = cond.span().end;
                     self.require_nesting_room(depth + 1)?;
-                    stack.push(Frame::Expr(
-                        op.build(start, left, right, Some(cond), end),
-                        depth + 1,
-                    ));
+                    let join = op.build(start, left, right, Some(cond));
+                    stack.push(Frame::Expr(TableExpr::Join(Box::new(join)), depth + 1));
                 }
                 JoinItem::Op(op) => {
                     joins += 1;

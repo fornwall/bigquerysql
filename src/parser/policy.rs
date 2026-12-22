@@ -1,7 +1,6 @@
 use super::Parser;
 use super::create::CreateHead;
 use super::path::path_of;
-use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -160,11 +159,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_grantee_list(&mut self) -> Result<GranteeList> {
-        let grantees = self.comma_separated(Self::parse_string_literal_or_parameter)?;
-        let span = list_span(&grantees);
-        Ok(GranteeList {
-            items: grantees,
-            span,
-        })
+        Ok(self
+            .comma_separated(Self::parse_string_literal_or_parameter)?
+            .into())
     }
 }

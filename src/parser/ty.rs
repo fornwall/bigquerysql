@@ -1,6 +1,5 @@
 use crate::ast::{
-    Collate, FunctionTypeArgList, PathExpression, StructField, Type, TypeKind, TypeParameter,
-    TypeParameterList,
+    Collate, PathExpression, StructField, Type, TypeKind, TypeParameter, TypeParameterList,
 };
 use crate::error::Result;
 use crate::lexer::keyword::kw;
@@ -119,21 +118,15 @@ impl Parser<'_> {
         let start = self.span();
         self.parse_template(|p| {
             let args = if let Some(span) = p.eat_pair(TokenKind::LParen, TokenKind::RParen) {
-                FunctionTypeArgList {
-                    items: Vec::new(),
-                    span,
-                }
+                (Vec::new(), span).into()
             } else if p.eat(TokenKind::LParen) {
                 let types = p.comma_separated(Parser::parse_type)?;
                 let span = start.to(p.prev_span());
                 p.expect_list_close(TokenKind::RParen)?;
-                FunctionTypeArgList { items: types, span }
+                (types, span).into()
             } else {
                 let ty = p.parse_type()?;
-                FunctionTypeArgList {
-                    span: ty.span,
-                    items: vec![ty],
-                }
+                vec![ty].into()
             };
             p.expect(TokenKind::Arrow)?;
             Ok(TypeKind::Function {
@@ -159,10 +152,7 @@ impl Parser<'_> {
         }
         let span = start.to(self.prev_span());
         self.expect_list_close(TokenKind::RParen)?;
-        Ok(Some(TypeParameterList {
-            items: parameters,
-            span,
-        }))
+        Ok(Some((parameters, span).into()))
     }
 
     fn parse_type_parameter(&mut self) -> Result<TypeParameter> {

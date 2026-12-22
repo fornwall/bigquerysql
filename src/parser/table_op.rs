@@ -178,16 +178,15 @@ impl Parser<'_> {
         self.bump();
         let for_expr = self.parse_path_expression()?;
         self.expect_after_path(kw::IN)?;
-        let (in_items, in_items_span) = self.comma_list_in_parens(Self::parse_unpivot_in_item)?;
+        let in_items = self
+            .comma_list_in_parens(Self::parse_unpivot_in_item)?
+            .into();
         self.expect(TokenKind::RParen)?;
         Ok(UnpivotClause {
             null_filter: null_filter.unwrap_or(UnpivotNullFilter::Unspecified),
             value_columns,
             for_expr,
-            in_items: UnpivotInItemList {
-                items: in_items,
-                span: in_items_span,
-            },
+            in_items,
             alias: self.parse_optional_alias()?,
             span: start.to(self.prev_span()),
         })

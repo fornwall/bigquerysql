@@ -131,19 +131,17 @@ impl Parser<'_> {
     }
 
     fn parse_possibly_empty_grantee_list(&mut self) -> Result<GranteeList> {
-        let (grantees, span) = self.parenthesized(|p| {
-            if p.at(TokenKind::RParen) {
-                return Ok(Vec::new());
-            }
-            if !p.at_string_literal_or_parameter() {
-                return Err(p.unexpected());
-            }
-            p.comma_separated(Self::parse_string_literal_or_parameter)
-        })?;
-        Ok(GranteeList {
-            items: grantees,
-            span,
-        })
+        Ok(self
+            .parenthesized(|p| {
+                if p.at(TokenKind::RParen) {
+                    return Ok(Vec::new());
+                }
+                if !p.at_string_literal_or_parameter() {
+                    return Err(p.unexpected());
+                }
+                p.comma_separated(Self::parse_string_literal_or_parameter)
+            })?
+            .into())
     }
 
     /// Parses the object of a `GRANT` or `REVOKE` and the keyword after it: up to two words
@@ -192,8 +190,7 @@ impl Parser<'_> {
                 None => self.parse_identifier()?,
             },
             paths: self.parse_at(TokenKind::LParen, |p| {
-                let (paths, span) = p.comma_list_in_parens(Self::parse_path_expression)?;
-                Ok(PathExpressionList { items: paths, span })
+                Ok(p.comma_list_in_parens(Self::parse_path_expression)?.into())
             })?,
             span: start.to(self.prev_span()),
         })

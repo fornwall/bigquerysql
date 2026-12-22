@@ -4,7 +4,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast::visit::list_span;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::kw;
+use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,24 +28,20 @@ pub(super) fn aliased_select_column(expr: Expr, as_span: Span, name: Identifier)
 
 impl Parser<'_> {
     pub(super) fn parse_where_clause(&mut self) -> Result<WhereClause> {
-        let start = self.expect(kw::WHERE)?;
-        let expr = self.parse_expr(0)?;
-        let span = start.to(expr.span_with_parentheses());
+        let (expr, span) = self.parse_condition_after(kw::WHERE)?;
         Ok(WhereClause { expr, span })
     }
 
     pub(super) fn parse_having_clause(&mut self) -> Result<Having> {
-        let start = self.expect(kw::HAVING)?;
-        let expr = self.parse_expr(0)?;
-        let span = start.to(expr.span_with_parentheses());
+        let (expr, span) = self.parse_condition_after(kw::HAVING)?;
         Ok(Having { expr, span })
     }
 
-    fn parse_qualify_clause(&mut self) -> Result<Qualify> {
-        let start = self.expect(kw::QUALIFY)?;
+    fn parse_condition_after(&mut self, keyword: Keyword) -> Result<(Expr, Span)> {
+        let start = self.expect(keyword)?;
         let expr = self.parse_expr(0)?;
         let span = start.to(expr.span_with_parentheses());
-        Ok(Qualify { expr, span })
+        Ok((expr, span))
     }
 
     pub(super) fn parse_select(&mut self) -> Result<Box<Select>> {
@@ -54,7 +50,10 @@ impl Parser<'_> {
         select.where_clause = self.parse_at(kw::WHERE, Self::parse_where_clause)?;
         select.group_by = self.parse_at(kw::GROUP, Self::parse_group_by_or_all_clause)?;
         select.having = self.parse_at(kw::HAVING, Self::parse_having_clause)?;
-        select.qualify = self.parse_at(kw::QUALIFY, Self::parse_qualify_clause)?;
+        select.qualify = self.parse_at(kw::QUALIFY, |p| {
+            let (expr, span) = p.parse_condition_after(kw::QUALIFY)?;
+            Ok(Qualify { expr, span })
+        })?;
         select.window_clause = self.parse_at(kw::WINDOW, |p| p.parse_window_clause(false))?;
         select.span = select.span.to(self.prev_span());
         Ok(select)
@@ -125,7 +124,7 @@ impl Parser<'_> {
             |p| p.at_select_column_start(kind),
         )?;
         let span = list_span(&items).to_opt(trailing_comma);
-        Ok(SelectList { items, span })
+        Ok((items, span).into())
     }
 
     pub(super) fn at_select_column_start(&self, kind: SelectionList) -> bool {
@@ -185,11 +184,11 @@ impl Parser<'_> {
         Ok(StarModifiers {
             except: self.parse_at(kw::EXCEPT, |p| {
                 let start = p.bump();
-                let (items, span) =
-                    p.parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))?;
                 Ok(StarExceptList {
-                    columns: IdentifierOrUnpackList { items, span },
-                    span: start.to(span),
+                    columns: p
+                        .parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))?
+                        .into(),
+                    span: start.to(p.prev_span()),
                 })
             })?,
             replace_items: self

@@ -38,10 +38,9 @@ impl Parser<'_> {
     }
 
     fn parse_parenthesized_identifier_list(&mut self) -> Result<IdentifierList> {
-        let (names, span) = self.parenthesized(|p| {
-            p.comma_separated_until(TokenKind::RParen, Self::parse_identifier)
-        })?;
-        Ok(IdentifierList { items: names, span })
+        Ok(self
+            .parenthesized(|p| p.comma_separated_until(TokenKind::RParen, Self::parse_identifier))?
+            .into())
     }
 
     fn parse_graph_yield_clause(&mut self) -> Result<GqlYieldItemList> {

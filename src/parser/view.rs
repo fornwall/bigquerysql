@@ -51,18 +51,16 @@ impl Parser<'_> {
     }
 
     fn parse_column_with_options_list(&mut self) -> Result<ColumnWithOptionsList> {
-        let (columns, span) = self.comma_list_in_parens(|p| {
-            let name = p.parse_identifier()?;
-            let options = p.parse_optional_options_list()?;
-            Ok(ColumnWithOptions {
-                span: name.span.to_end_of(&options),
-                name,
-                options,
-            })
-        })?;
-        Ok(ColumnWithOptionsList {
-            items: columns,
-            span,
-        })
+        Ok(self
+            .comma_list_in_parens(|p| {
+                let name = p.parse_identifier()?;
+                let options = p.parse_optional_options_list()?;
+                Ok(ColumnWithOptions {
+                    span: name.span.to_end_of(&options),
+                    name,
+                    options,
+                })
+            })?
+            .into())
     }
 }

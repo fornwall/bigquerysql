@@ -43,10 +43,7 @@ impl Parser<'_> {
         }
         let span = statements[0].span.to(end);
         Ok(Script {
-            statements: StatementList {
-                items: statements,
-                span,
-            },
+            statements: (statements, span).into(),
             span,
         })
     }
@@ -80,10 +77,7 @@ impl Parser<'_> {
                 Some(first) => first.span.to(end),
                 None => empty_at,
             };
-            Ok(StatementList {
-                items: statements,
-                span,
-            })
+            Ok((statements, span).into())
         })
     }
 

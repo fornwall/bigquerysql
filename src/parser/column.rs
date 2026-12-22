@@ -38,10 +38,7 @@ impl Parser<'_> {
         }
 
         let rparen = self.expect_list_close(TokenKind::RParen)?;
-        Ok(TableElementList {
-            items: elements,
-            span: lparen.to(rparen),
-        })
+        Ok((elements, lparen.to(rparen)).into())
     }
 
     fn parse_table_element(&mut self) -> Result<TableElement> {
@@ -264,10 +261,7 @@ impl Parser<'_> {
         if attributes.is_empty() {
             return Ok(None);
         }
-        Ok(Some(ColumnAttributeList {
-            span: start.to(self.prev_span()),
-            items: attributes,
-        }))
+        Ok(Some((attributes, start.to(self.prev_span())).into()))
     }
 
     fn apply_constraint_enforcement(

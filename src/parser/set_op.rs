@@ -195,10 +195,10 @@ impl Parser<'_> {
     }
 
     fn parse_set_operation_column_list(&mut self) -> Result<IdentifierOrUnpackList> {
-        let (items, span) =
+        let columns =
             self.parenthesized(|p| p.comma_separated(Self::parse_identifier_or_unpack))?;
         self.override_lookback_behind_cursor();
-        Ok(IdentifierOrUnpackList { items, span })
+        Ok(columns.into())
     }
 
     pub(super) fn set_operation_starts_at(&self, offset: usize) -> bool {

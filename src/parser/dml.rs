@@ -137,10 +137,9 @@ impl Parser<'_> {
     }
 
     fn parse_insert_column_list(&mut self) -> Result<InsertColumnList> {
-        let (items, span) =
-            self.parenthesized(|p| p.comma_separated(Self::parse_insert_column_item))?;
+        let columns = self.parenthesized(|p| p.comma_separated(Self::parse_insert_column_item))?;
         self.override_lookback_behind_cursor();
-        Ok(InsertColumnList { items, span })
+        Ok(columns.into())
     }
 
     fn parse_insert_column_item(&mut self) -> Result<InsertColumnItem> {
@@ -173,9 +172,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_column_list(&mut self) -> Result<ColumnList> {
-        let (names, span) = self.parenthesized(|p| p.comma_separated(Self::parse_identifier))?;
+        let names = self.parenthesized(|p| p.comma_separated(Self::parse_identifier))?;
         self.override_lookback_behind_cursor();
-        Ok(ColumnList { items: names, span })
+        Ok(names.into())
     }
 
     fn parse_insert_source(&mut self) -> Result<InsertSource> {
@@ -198,7 +197,7 @@ impl Parser<'_> {
         let start = self.bump();
         let rows = self.comma_separated(Self::parse_insert_values_row)?;
         let span = start.to(list_span(&rows));
-        Ok(InsertValuesRowList { items: rows, span })
+        Ok((rows, span).into())
     }
 
     pub(super) fn parse_insert_values_row(&mut self) -> Result<InsertValuesRow> {

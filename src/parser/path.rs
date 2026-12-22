@@ -1,6 +1,5 @@
 use super::Parser;
 use super::cursor::Terminal;
-use crate::ast::visit::list_span;
 use crate::ast::{
     Expr, Identifier, IdentifierList, IdentifierOrUnpack, Location, PathExpression, Spine,
 };
@@ -82,9 +81,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_identifier_list(&mut self) -> Result<IdentifierList> {
-        let names = self.comma_separated(Self::parse_identifier)?;
-        let span = list_span(&names);
-        Ok(IdentifierList { items: names, span })
+        Ok(self.comma_separated(Self::parse_identifier)?.into())
     }
 
     pub(super) fn parse_identifier_or_unpack(&mut self) -> Result<IdentifierOrUnpack> {

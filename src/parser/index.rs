@@ -95,7 +95,7 @@ impl Parser<'_> {
                 let items = p.comma_separated(Self::parse_index_item)?;
                 let span = lparen.to(list_span(&items));
                 p.expect_list_close(TokenKind::RParen)?;
-                Ok(Box::new(IndexItemList { items, span }))
+                Ok(Box::new((items, span).into()))
             })?;
             let span = lparen.to(self.expect(TokenKind::RParen)?);
             let columns = IndexAllColumns {
@@ -111,7 +111,7 @@ impl Parser<'_> {
         }
         let items = self.comma_separated(Self::parse_index_item)?;
         let span = lparen.to(self.expect_list_close(TokenKind::RParen)?);
-        Ok(IndexItemList { items, span })
+        Ok((items, span).into())
     }
 
     fn parse_index_item(&mut self) -> Result<IndexItem> {
@@ -121,8 +121,7 @@ impl Parser<'_> {
 
     fn parse_index_storing_list(&mut self) -> Result<Option<IndexStoringExpressionList>> {
         self.parse_after(kw::STORING, |p| {
-            let (exprs, span) = p.comma_list_in_parens(|p| p.parse_expr(0))?;
-            Ok(IndexStoringExpressionList { items: exprs, span })
+            Ok(p.comma_list_in_parens(|p| p.parse_expr(0))?.into())
         })
     }
 }
