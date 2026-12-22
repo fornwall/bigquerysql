@@ -1,6 +1,5 @@
 use super::option_values::{OptionValueChecker, OptionsClause};
 use super::*;
-use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::table_schema::schema_type_name;
 
 /// Rejects the first column or field, in declaration order and each parent before its fields,
@@ -8,21 +7,11 @@ use crate::bigquery::table_schema::schema_type_name;
 /// for an array its element type counts. BigQuery answers the same schema on a table a query
 /// or `LOAD DATA` creates with an internal error, in a dry run and on execution alike.
 pub(super) fn rounding_mode_outside_numeric(
-    stmt: &r::Statement,
+    created: Created<'_>,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let Some(table) = created_table(stmt) else {
-        return Ok(());
-    };
-    let target = match stmt {
-        r::Statement::LoadData(_) => OptionTarget::LoadDataColumn,
-        _ => OptionTarget::Column,
-    };
-    for field in table
-        .column_definition_list
-        .iter()
-        .flat_map(declared_fields)
-    {
+    let (_, target) = created.option_targets();
+    for field in created.columns.iter().flat_map(declared_fields) {
         let mut element = field.ty;
         while let Type::Array(inner) = element {
             element = inner;
@@ -37,7 +26,7 @@ pub(super) fn rounding_mode_outside_numeric(
         if matches!(value.as_deref(), Some(r::Value::Null)) {
             continue;
         }
-        if !matches!(stmt, r::Statement::CreateTable(_)) {
+        if !matches!(created.stmt, S::CreateTable(_)) {
             return Err(Error::unsupported(
                 "rounding_mode on a column whose type is not NUMERIC or BIGNUMERIC in a table a \
                  query or LOAD DATA creates, which BigQuery answers with an internal error",

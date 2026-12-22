@@ -68,11 +68,6 @@ fn labelled_options(stmt: &r::Statement) -> Option<(OptionTarget, &[r::ResolvedO
         {
             None
         }
-        r::Statement::CreateTable(create) => Some((OptionTarget::Table, &create.base.option_list)),
-        r::Statement::CreateTableAsSelect(create) => {
-            Some((OptionTarget::Table, &create.base.option_list))
-        }
-        r::Statement::LoadData(load) => Some((OptionTarget::LoadDataTable, &load.base.option_list)),
         r::Statement::CreateView(view) => Some((OptionTarget::View, &view.base.option_list)),
         r::Statement::CreateMaterializedView(view) => {
             Some((OptionTarget::MaterializedView, &view.base.option_list))
@@ -91,6 +86,9 @@ fn labelled_options(stmt: &r::Statement) -> Option<(OptionTarget, &[r::ResolvedO
             let options = alter.alter_action_list.iter().find_map(set_options_list)?;
             Some((OptionTarget::altered(alter.object), options))
         }
-        _ => None,
+        _ => {
+            let created = Created::of(stmt)?;
+            Some((created.option_targets().0, &created.table?.option_list))
+        }
     }
 }

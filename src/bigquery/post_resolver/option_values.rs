@@ -98,30 +98,26 @@ pub(super) fn incompatible_value() -> Error {
 }
 
 pub(super) fn table_option_values(
-    stmt: &r::Statement,
+    created: Created<'_>,
     table: &r::CreateTableBase,
-    partition_by_list: &[r::Expr],
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let list = OptionsClause::from(match stmt {
-        r::Statement::LoadData(_) => OptionTarget::LoadDataTable,
-        _ => OptionTarget::Table,
-    });
-    let expiration_days = table_options(&table.option_list, &list, values)?;
-    match expiration_days {
-        Some(days) if !partition_by_list.is_empty() => {
-            if days != r::Value::Null
-                && partition_by::partitions_by_integer_range(partition_by_list)
-            {
-                return reject(
-                    "partition_expiration_days in table OPTIONS is only supported for time \
-                     partitioned tables.",
-                );
-            }
-            positive_partition_expiration(&days)
-        }
-        Some(_) | None => Ok(()),
+    let (target, _) = created.option_targets();
+    let Some(days) = table_options(&table.option_list, &target.into(), values)? else {
+        return Ok(());
+    };
+    if created.partition_by_list.is_empty() {
+        return Ok(());
     }
+    if days != r::Value::Null
+        && partition_by::partitions_by_integer_range(created.partition_by_list)
+    {
+        return reject(
+            "partition_expiration_days in table OPTIONS is only supported for time partitioned \
+             tables.",
+        );
+    }
+    positive_partition_expiration(&days)
 }
 
 /// Checks the options of a table, and returns the value of `partition_expiration_days`.

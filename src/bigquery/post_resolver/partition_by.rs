@@ -1,4 +1,4 @@
-use super::cluster_by::{column_entry, definition_of};
+use super::cluster_by::column_entry;
 use super::*;
 use crate::analyzer::is_constant_expression;
 use crate::bigquery::option_setting::{option_of_unpartitioned_table, partition_options};
@@ -33,18 +33,17 @@ pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
     if partition_expr_allowed(created, &entries[0]) {
         return Ok(());
     }
-    reject(if created.declares_schema {
+    reject(if created.declares_schema() {
         SCHEMA_PARTITION_BY_MESSAGE
     } else {
         QUERY_PARTITION_BY_MESSAGE
     })
 }
 
-pub(super) fn partition_by_identity_column(stmt: &r::Statement) -> Result<()> {
-    if let Some(created) = Created::of(stmt)
-        && let [r::Expr::FunctionCall { args, .. }] = created.partition_by_list
+pub(super) fn partition_by_identity_column(created: Created<'_>) -> Result<()> {
+    if let [r::Expr::FunctionCall { args, .. }] = created.partition_by_list
         && let Some(column) = args.first().and_then(column_entry)
-        && definition_of(stmt, column).is_some_and(|definition| definition.identity.is_some())
+        && (created.definition_of(column)).is_some_and(|definition| definition.identity.is_some())
     {
         return reject_value(format!(
             "Partitioning on identity columns is not supported. Column: {}.",
@@ -58,11 +57,9 @@ fn partition_expr_allowed(created: Created<'_>, expr: &r::Expr) -> bool {
     use BuiltinFunction as B;
     use DateTimestampPart as P;
     let names = |column: &r::ResolvedColumn, pseudo_column: &str| {
-        let mut pseudo_columns = created.pseudo_column_list().iter();
-        match pseudo_columns.find(|pseudo| pseudo.id == column.id) {
-            Some(pseudo) => created.declares_schema && pseudo.name.eq_ignore_case(pseudo_column),
-            None => true,
-        }
+        created.pseudo_column(column).is_none_or(|pseudo| {
+            created.declares_schema() && pseudo.name.eq_ignore_case(pseudo_column)
+        })
     };
     if let Some(column) = column_entry(expr) {
         return column.ty == Type::Date && names(column, "_partitiondate");
@@ -141,13 +138,12 @@ fn clone_or_copy_source(create: &r::CreateTableStmt) -> Option<&r::TableScan> {
 }
 
 pub(super) fn partition_only_table_options(
-    stmt: &r::Statement,
+    created: Created<'_>,
     table: &r::CreateTableBase,
-    partition_by_list: &[r::Expr],
 ) -> Result<()> {
-    let is_a_clone_or_copy = matches!(stmt, r::Statement::CreateTable(create)
+    let is_a_clone_or_copy = matches!(created.stmt, S::CreateTable(create)
         if clone_or_copy_source(create).is_some());
-    let is_partitioned = !partition_by_list.is_empty()
+    let is_partitioned = !created.partition_by_list.is_empty()
         || table
             .like_table
             .as_ref()

@@ -171,11 +171,16 @@ fn rules(
         match_recognize::nested(stmt)?;
     }
     let stmt = &*stmt;
+    let created = Created::of(stmt);
     let later = query_rules::first_query_violation(stmt, checking, context)?;
     if contents.option_or_hint && checking == Checking::Ordinary {
         hints::query_plan_hint(stmt)?;
     }
-    cluster_by::repeated_column_of_a_query(stmt)?;
+    if let Some(created) = created
+        && matches!(stmt, S::CreateTableAsSelect(_) | S::LoadData(_))
+    {
+        cluster_by::repeated_column_of_a_query(created)?;
+    }
     if contents.join_condition && (contents.subquery || contents.user_defined_call) && checks_body {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
@@ -205,7 +210,9 @@ fn rules(
         materialized_view::materialized_view_operations(view, context.catalog)?;
         simplified_query()?;
     }
-    rounding_mode::rounding_mode_outside_numeric(stmt, values)?;
+    if let Some(created) = created.filter(|created| created.table.is_some()) {
+        rounding_mode::rounding_mode_outside_numeric(created, values)?;
+    }
     fields::reserved_field_name_then_column_default(stmt)?;
     deferred.report(ErrorPriority::AlteredFieldName)?;
     option_values::export_data_option_values(stmt, values)?;
@@ -213,10 +220,11 @@ fn rules(
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
     labels::labels(stmt, values)?;
-    cluster_by::cluster_by_field_count(stmt)?;
-    cluster_by::repeated_column_of_a_schema(stmt)?;
-    partition_by::partition_by_identity_column(stmt)?;
-    cluster_by::unsupported_clustering_column(stmt)?;
+    if let Some(created) = created {
+        cluster_by::clustering_field_count_and_names(created)?;
+        partition_by::partition_by_identity_column(created)?;
+        cluster_by::unsupported_clustering_column(created)?;
+    }
     deferred.report(ErrorPriority::PrimaryKeyName)?;
     deferred.report(ErrorPriority::AlteredPartitionOption)?;
     constraints::foreign_key_columns(stmt)?;
@@ -310,18 +318,14 @@ fn declaration(
             let Some(table) = created.table else {
                 return Ok(());
             };
-            let partition_by_list = created.partition_by_list;
             constraints::key_constraints(constraints::declared_keys(table), deferred)?;
-            option_values::table_option_values(stmt, table, partition_by_list, values)?;
-            partition_by::partition_only_table_options(stmt, table, partition_by_list)?;
+            option_values::table_option_values(created, table, values)?;
+            partition_by::partition_only_table_options(created, table)?;
             if table.connection.is_none() {
                 unsupported_format_option(&table.option_list)?;
             }
             deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
-            let target = match stmt {
-                S::LoadData(_) => OptionTarget::LoadDataColumn,
-                _ => OptionTarget::Column,
-            };
+            let (_, target) = created.option_targets();
             ColumnWalk::new(target, values, deferred).created_columns(stmt, table)?;
             if matches!(stmt, S::CreateTableAsSelect(_) | S::LoadData(_)) {
                 column_walk::written_identity_column(table)?;
@@ -412,57 +416,69 @@ fn declared_columns(stmt: &r::Statement) -> Option<&[r::ColumnDefinition]> {
     }
 }
 
-/// A table or materialized view a statement creates.
+/// The table or materialized view that a statement creates.
 #[derive(Clone, Copy)]
 struct Created<'a> {
-    declares_schema: bool,
+    stmt: &'a r::Statement,
     /// `None` for a materialized view.
     table: Option<&'a r::CreateTableBase>,
+    columns: &'a [r::ColumnDefinition],
     partition_by_list: &'a [r::Expr],
     cluster_by_list: &'a [r::Expr],
 }
 
 impl<'a> Created<'a> {
     fn of(stmt: &'a r::Statement) -> Option<Self> {
-        let (declares_schema, table, partition_by_list, cluster_by_list) = match stmt {
-            r::Statement::CreateTable(create) => (
-                true,
-                Some(&create.base),
-                &create.partition_by_list,
-                &create.cluster_by_list,
-            ),
-            r::Statement::CreateTableAsSelect(create) => (
-                false,
-                Some(&create.base),
-                &create.partition_by_list,
-                &create.cluster_by_list,
-            ),
-            r::Statement::LoadData(load) => (
-                true,
-                Some(&load.base),
-                &load.partition_by_list,
-                &load.cluster_by_list,
-            ),
-            r::Statement::CreateMaterializedView(view) => {
-                (false, None, &view.partition_by_list, &view.cluster_by_list)
+        let (table, partition_by_list, cluster_by_list) = match stmt {
+            S::CreateTable(it) => (Some(&it.base), &it.partition_by_list, &it.cluster_by_list),
+            S::CreateTableAsSelect(it) => {
+                (Some(&it.base), &it.partition_by_list, &it.cluster_by_list)
             }
+            S::LoadData(it) => (Some(&it.base), &it.partition_by_list, &it.cluster_by_list),
+            S::CreateMaterializedView(it) => (None, &it.partition_by_list, &it.cluster_by_list),
             _ => return None,
         };
         Some(Created {
-            declares_schema,
+            stmt,
             table,
+            columns: declared_columns(stmt)?,
             partition_by_list,
             cluster_by_list,
         })
     }
 
-    fn pseudo_column_list(self) -> &'a [r::ResolvedColumn] {
-        self.table.map_or(&[], |table| &table.pseudo_column_list)
+    /// Whether the statement declares the columns, so that no query does.
+    fn declares_schema(self) -> bool {
+        matches!(self.stmt, S::CreateTable(_) | S::LoadData(_))
+    }
+
+    /// The lists of the table's options and of its columns' options.
+    fn option_targets(self) -> (OptionTarget, OptionTarget) {
+        match self.stmt {
+            S::LoadData(_) => (OptionTarget::LoadDataTable, OptionTarget::LoadDataColumn),
+            _ => (OptionTarget::Table, OptionTarget::Column),
+        }
+    }
+
+    fn pseudo_column(self, column: &r::ResolvedColumn) -> Option<&'a r::ResolvedColumn> {
+        let mut pseudo_columns = self.table?.pseudo_column_list.iter();
+        pseudo_columns.find(|pseudo| pseudo.id == column.id)
+    }
+
+    /// The definition of a column that a `PARTITION BY` or `CLUSTER BY` clause names.
+    fn definition_of(self, column: &r::ResolvedColumn) -> Option<&'a r::ColumnDefinition> {
+        let mut columns = self.columns.iter();
+        columns.find(|definition| definition.column.id == column.id)
     }
 }
 
 fn created_table(stmt: &r::Statement) -> Option<&r::CreateTableBase> {
-    Created::of(stmt)?.table
+    match stmt {
+        S::CreateTable(create) => Some(&create.base),
+        S::CreateTableAsSelect(create) => Some(&create.base),
+        S::LoadData(load) => Some(&load.base),
+        _ => None,
+    }
 }
 
 fn bare_called_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
