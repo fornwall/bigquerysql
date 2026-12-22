@@ -3,12 +3,13 @@ use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, prune, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
+use crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date;
 use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
 use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::resolved::visit::Visitable;
+use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
 use std::rc::Rc;
 
@@ -41,16 +42,18 @@ fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
 }
 
 fn element_update_error(ty: &Type, at: Span) -> Error {
-    let message = match ty {
-        Type::Array(_) => "UPDATE ... SET does not support array modification with []".to_string(),
-        _ => format!(
+    match ty {
+        Type::Array(_) => {
+            invalid!(
+                at,
+                "UPDATE ... SET does not support array modification with []"
+            )
+        }
+        _ => invalid!(
+            at,
             "UPDATE ... SET does not support value modification with [] for type {}",
             ty.short_type_name()
         ),
-    };
-    match ty {
-        Type::Array(_) | Type::Json => invalid!(at, "{message}"),
-        _ => invalid!(at, "{message}"),
     }
 }
 
@@ -61,6 +64,7 @@ impl Analyzer<'_> {
         table_scan.hint_list = self.resolve_hint(stmt.hint.as_ref())?;
 
         let insert_column_list = insert_columns(stmt, path, &table_scan, &names)?;
+        self.defer_inserted_partition_date(&table_scan, &insert_column_list, "statement");
 
         if stmt.insert_mode != ast::InsertMode::Default {
             self.deferred_errors.defer(
@@ -332,6 +336,12 @@ impl Analyzer<'_> {
                 && let Some(column) = catalog_column(table_scan, column)
             {
                 verify_writable(column, "UPDATE", set.target.span())?;
+                if is_unwritable_partition_date(column) {
+                    self.deferred_errors.defer(
+                        Before::Declaration,
+                        invalid!("Unsupported column in UPDATE statement."),
+                    );
+                }
             }
             verify_update_item_overlap(&set.target, &target, &targets, &resolved)?;
             let set_value = self.resolve_dml_value(
@@ -426,6 +436,7 @@ impl Analyzer<'_> {
                 .transpose()?;
             if let Some(expr) = &match_expr {
                 access.record_reads(expr);
+                self.defer_correlated_subquery(Node::Expr(expr), "WHEN");
             }
 
             let by_target = match_type == ast::MergeMatchType::NotMatchedByTarget;
@@ -455,6 +466,9 @@ impl Analyzer<'_> {
                         false,
                     )?;
                     access.record_updates(&update_item_list);
+                    for item in &update_item_list {
+                        self.defer_correlated_subquery(Node::DmlValue(&item.set_value), "UPDATE");
+                    }
                     r::MergeActionType::Update
                 }
                 ast::MergeActionKind::Insert { columns, row } => {
@@ -472,8 +486,10 @@ impl Analyzer<'_> {
                             &target_scope.pseudo_columns,
                         )?,
                     };
+                    self.defer_inserted_partition_date(&table_scan, &insert_column_list, "clause");
                     let row =
                         self.resolve_merge_insert_row(row, &insert_column_list, &source_scope)?;
+                    self.defer_correlated_subquery(Node::InsertRow(&row), "INSERT");
                     access.record_writes(&insert_column_list);
                     row.value_list
                         .iter()
@@ -505,6 +521,34 @@ impl Analyzer<'_> {
         self.prune_columns(&mut merge);
         merge.column_access_list = access.list_for(&merge.table_scan);
         Ok(r::Statement::Merge(merge))
+    }
+
+    fn defer_inserted_partition_date(
+        &mut self,
+        scan: &r::TableScan,
+        columns: &[r::ResolvedColumn],
+        clause: &str,
+    ) {
+        let mut columns = columns.iter().map(|column| insert_column(scan, column));
+        if columns.any(is_unwritable_partition_date) {
+            self.deferred_errors.defer(
+                Before::Declaration,
+                invalid!("Unsupported column '_PARTITIONDATE' in INSERT {clause}."),
+            );
+        }
+    }
+
+    fn defer_correlated_subquery(&mut self, root: Node<'_>, clause: &str) {
+        let is_correlated = |node| {
+            matches!(node, Node::Expr(r::Expr::SubqueryExpr(subquery))
+                if !subquery.parameter_list.is_empty())
+        };
+        if root.descendants().any(is_correlated) {
+            self.deferred_errors.defer(
+                Before::Declaration,
+                invalid!("Correlated Subquery is unsupported in {clause} clause."),
+            );
+        }
     }
 
     fn resolve_merge_insert_row(
@@ -863,9 +907,7 @@ fn generalized_path_string(path: &ast::Expr) -> String {
 }
 
 fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<()> {
-    if column.is_writable
-        || crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date(column)
-    {
+    if column.is_writable || is_unwritable_partition_date(column) {
         return Ok(());
     }
     Err(invalid!(

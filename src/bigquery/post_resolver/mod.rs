@@ -12,8 +12,6 @@ mod connection_and_schema;
 mod constraints;
 mod declared_field;
 mod differential_privacy;
-mod dml;
-mod dml_subquery;
 mod embedding_column;
 mod encryption;
 mod entity;
@@ -135,8 +133,6 @@ fn rules(
     if context.uses.measure_aggregate {
         measure_rewriter::unsupported_measure_use(stmt)?;
     }
-    dml_subquery::merge_clause_subqueries(stmt)?;
-    dml::column_writes(stmt)?;
     declaration(stmt, context, deferred, values)?;
     if (contents.builtin_table_function || contents.user_defined_call) && checks_body {
         unsupported_calls::planned_builtin_table_functions(stmt, context.options)?;
@@ -304,7 +300,7 @@ fn declaration(
         S::CreateIndex(create) => index::created_index(create, values),
         _ => {
             let Some(created) = Created::of(stmt) else {
-                return Ok(());
+                return deferred.report(Before::Declaration);
             };
             partition_by::partition_by_expression(created)?;
             cluster_by::cluster_by_entries(created)?;
