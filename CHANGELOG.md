@@ -69,6 +69,8 @@ experimental: any release may change its API.
 - `service::message::invalid_option_value` and `option_evaluation_failed` take the
   name of the option list as text, such as `table OPTIONS`, instead of an
   `OptionList`. `options_for_field` gives that text for the options of a field.
+- `service::resource::validate_range_partitions` replaces `range_partition_count`
+  and `MAX_RANGE_PARTITIONS`.
 - `service::resource::validate_foreign_key_target` takes the name and the
   primary key of the referenced table, and is for tables of the REST API alone.
 - `UndeclaredParameters` takes the representation of a type as a parameter, `Type`
@@ -166,6 +168,9 @@ experimental: any release may change its API.
   does not take, and a missing `format`.
 - `EXPORT DATA` rejects a `uri`, a `format` and a `compression` that BigQuery does
   not take, and an option that the format does not have.
+- `CREATE SEARCH INDEX` and `CREATE VECTOR INDEX` check their options and the types
+  of their columns, and `CREATE EXTERNAL TABLE` the names and defaults of its
+  columns.
 - `ALTER TABLE` rejects a partition option for a table without partitions, and
   `ALTER VIEW` and `ALTER SCHEMA` take `+=` and `-=` for `tags`.
 - More SQL that BigQuery rejects is rejected with BigQuery's error, at its

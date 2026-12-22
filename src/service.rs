@@ -300,8 +300,8 @@ pub mod resource {
         reserved_field_name_error,
     };
     pub use crate::bigquery::resource::{
-        KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, range_partition_count,
-        validate_constraint_name, validate_kms_key_name, validate_labels,
+        KmsKeyNameScope, derived_name_index, validate_constraint_name, validate_kms_key_name,
+        validate_labels, validate_range_partitions,
     };
     pub use crate::bigquery::table_schema::{
         ConstraintError, QueryClusteringError, SchemaColumn, allocate_derived_names,

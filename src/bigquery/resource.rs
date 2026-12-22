@@ -3,18 +3,24 @@ use crate::bigquery::unicode::is_lowercase_or_other_letter;
 /// The location a dataset gets when its creation names none.
 pub const DEFAULT_DATASET_LOCATION: &str = "US";
 
-/// The most partitions an integer-range partitioned table may have.
-pub const MAX_RANGE_PARTITIONS: i128 = 10_000;
-
-/// The number of partitions integer-range partitioning from `start` to `end` with step
-/// `interval` creates; `None` if `interval` is not positive or `end` does not exceed
-/// `start`.
-pub fn range_partition_count(start: i64, end: i64, interval: i64) -> Option<i128> {
-    if interval <= 0 || end <= start {
-        return None;
+/// Checks integer-range partitioning from `start` to `end` in steps of `interval`, which may
+/// make 10,000 whole partitions. `Err` holds BigQuery's error message.
+pub fn validate_range_partitions(start: i64, end: i64, interval: i64) -> Result<(), String> {
+    const LIMIT: u64 = 10_000;
+    if end <= start {
+        return Err("End must be larger than start for range partition.".to_owned());
     }
-    let (start, end, interval) = (i128::from(start), i128::from(end), i128::from(interval));
-    Some((end - start + interval - 1) / interval)
+    if interval <= 0 {
+        return Err("Interval must be larger than 0 for range partition.".to_owned());
+    }
+    let partitions = end.abs_diff(start) / interval.unsigned_abs();
+    if partitions > LIMIT {
+        return Err(format!(
+            "The number of possible partitions for range partitioning is {partitions}, exceeding \
+             the limit of {LIMIT}."
+        ));
+    }
+    Ok(())
 }
 
 /// The error BigQuery reports when a load or copy job's schema does not match the
