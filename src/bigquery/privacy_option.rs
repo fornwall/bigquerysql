@@ -178,22 +178,16 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
     let mut stack = vec![Node::Scan(scan)];
     while let Some(node) = stack.pop() {
         match node {
-            Node::Scan(r::Scan::Table(table)) => {
-                if table
-                    .table
-                    .anonymization_user_id_column_name_path()
-                    .is_some()
-                {
-                    return true;
-                }
+            Node::Scan(r::Scan::Table(scan))
+                if (scan.table.anonymization_user_id_column_name_path()).is_some() =>
+            {
+                return true;
             }
-            Node::Scan(r::Scan::WithRef(reference)) => {
-                if policy_entries
-                    .iter()
-                    .any(|name| name.as_ref().eq_ignore_case(&reference.with_query_name))
-                {
-                    return true;
-                }
+            Node::Scan(r::Scan::WithRef(reference))
+                if (policy_entries.iter())
+                    .any(|name| name.as_ref().eq_ignore_case(&reference.with_query_name)) =>
+            {
+                return true;
             }
             Node::Scan(
                 r::Scan::DifferentialPrivacyAggregate(_)

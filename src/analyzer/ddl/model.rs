@@ -8,7 +8,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::model;
 use crate::bigquery::tables_before_analysis::TableLookup;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 
 const THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT: &str =
@@ -122,57 +122,47 @@ impl Analyzer<'_> {
 }
 
 fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<()> {
-    let reject = |span: Span, message: &str| Err(Error::invalid_clause(Some(span), message));
-    if stmt.is_remote {
-        if let (Some(body), Some(_)) = (&stmt.query, &stmt.input_output) {
-            return reject(body.span, THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT);
-        }
-        if let Some(list) = &stmt.queries {
-            return reject(list.span, "The aliased query cannot be used with REMOTE");
-        }
-        if let Some(transform) = &stmt.transform {
-            return reject(
-                transform.span,
-                "The TRANSFORM clause cannot be used with REMOTE",
-            );
-        }
-        return Ok(());
-    }
-    if let Some(clause) = &stmt.with_connection {
-        return reject(
-            clause.span,
-            "WITH CONNECTION clause can be specified only for remote models",
-        );
-    }
-    if let Some(transform) = &stmt.transform {
-        if stmt.queries.is_some() {
-            return reject(
-                transform.span,
+    let query = stmt.query.as_ref().map(|body| body.span);
+    let queries = stmt.queries.as_ref().map(|list| list.span);
+    let transform = stmt.transform.as_ref().map(|clause| clause.span);
+    let connection = stmt.with_connection.as_ref().map(|clause| clause.span);
+    let has_types = stmt.input_output.is_some();
+    let query_and_types = (
+        query.filter(|_| has_types),
+        THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT,
+    );
+    let refused = if stmt.is_remote {
+        &[
+            query_and_types,
+            (queries, "The aliased query cannot be used with REMOTE"),
+            (transform, "The TRANSFORM clause cannot be used with REMOTE"),
+        ][..]
+    } else {
+        &[
+            (
+                connection,
+                "WITH CONNECTION clause can be specified only for remote models",
+            ),
+            (
+                transform.filter(|_| queries.is_some()),
                 "The TRANSFORM clause cannot be used with aliased query list",
-            );
-        }
-        if stmt.query.is_none() {
-            return reject(
-                transform.span,
+            ),
+            (
+                transform.filter(|_| query.is_none()),
                 "The TRANSFORM clause cannot be used without AS SELECT clause",
-            );
-        }
+            ),
+            query_and_types,
+            (
+                queries.filter(|_| has_types),
+                "The aliased query cannot be used with INPUT and OUTPUT",
+            ),
+        ]
+    };
+    if let Some((span, message)) = refused.iter().find(|(span, _)| span.is_some()) {
+        return Err(Error::invalid_clause(*span, *message));
     }
-    if let (Some(body), Some(_)) = (&stmt.query, &stmt.input_output) {
-        return reject(body.span, THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT);
-    }
-    if let (Some(list), Some(_)) = (&stmt.queries, &stmt.input_output) {
-        return reject(
-            list.span,
-            "The aliased query cannot be used with INPUT and OUTPUT",
-        );
-    }
-    if stmt
-        .queries
-        .iter()
-        .flatten()
-        .any(|aliased| aliased.modifiers.is_some())
-    {
+    let mut queries = stmt.queries.iter().flatten();
+    if queries.any(|aliased| aliased.modifiers.is_some()) {
         return Err(Error::unsupported(
             "a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` (GoogleSQL \
              resolves the query without it)",
