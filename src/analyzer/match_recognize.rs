@@ -1177,14 +1177,9 @@ mod tests {
         ] {
             let (raised, leaked) = state_left_behind_by(sql);
             assert_eq!(raised, message, "`{sql}`");
-            assert!(
-                !leaked,
-                "`{sql}` left its state in `Analyzer::match_recognize` after being rejected. \
-                 No shipped path notices, because an analysis error drops the analyzer — which \
-                 is why this is checked here: anything resolving under a state nobody put there \
-                 would read PREV, MATCH_NUMBER and pattern-variable columns as though a \
-                 MATCH_RECOGNIZE were still open.",
-            );
+            // Analysis goes on after an error where a grouping expression stands in for a select
+            // item or an ORDER BY key that does not resolve.
+            assert!(!leaked, "`{sql}` left its MATCH_RECOGNIZE clause open");
         }
     }
 }

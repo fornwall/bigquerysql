@@ -452,22 +452,16 @@ fn append_pivot_value_name(expr: &r::Expr, at: Span, out: &mut String) -> Result
 }
 
 fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) -> Result<()> {
-    if matches!(value, r::Value::Null) {
-        out.push_str("NULL");
-        return Ok(());
-    }
     match (value, ty) {
+        (r::Value::Null, _) => out.push_str("NULL"),
         (r::Value::Int64(value), Type::Int64) => {
             append_numeric_name(&value.to_string(), out);
-            Ok(())
         }
         (r::Value::Decimal(value), Type::Numeric | Type::BigNumeric) => {
             append_numeric_name(value, out);
-            Ok(())
         }
         (r::Value::Bool(value), Type::Bool) => {
             out.push_str(if *value { "true" } else { "false" });
-            Ok(())
         }
         (r::Value::String(value), Type::String) => {
             if value.is_empty() {
@@ -478,7 +472,6 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
             } else {
                 out.push_str(value);
             }
-            Ok(())
         }
         (r::Value::Date(days), Type::Date) => {
             let (year, month, day) = civil_from_days(i64::from(*days));
@@ -486,31 +479,30 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
                 out.push('_');
             }
             let _ = write!(out, "{year:04}_{month:02}_{day:02}");
-            Ok(())
         }
         (r::Value::Struct(values), Type::Struct(fields)) => {
             for (index, (value, field)) in values.iter().zip(fields.iter()).enumerate() {
                 append_field_prefix(index, field.name.as_deref(), out);
                 append_value_name(value, &field.ty, at, out)?;
             }
-            Ok(())
         }
         (r::Value::DatePart(part), Type::DatePart) => {
             out.push_str(part.name());
-            Ok(())
         }
         (r::Value::NormalizeMode(mode), Type::NormalizeMode) => {
             out.push_str(mode.to_sql());
-            Ok(())
         }
-        _ => Err(Error::invalid_clause_argument(
-            Some(at),
-            format!(
-                "PIVOT values of type {} must specify an alias",
-                ty.short_type_name()
-            ),
-        )),
+        _ => {
+            return Err(Error::invalid_clause_argument(
+                Some(at),
+                format!(
+                    "PIVOT values of type {} must specify an alias",
+                    ty.short_type_name()
+                ),
+            ));
+        }
     }
+    Ok(())
 }
 
 /// Appends what stands before the value of a struct's field at `index`.

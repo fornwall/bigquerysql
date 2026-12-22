@@ -1,16 +1,15 @@
-use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use super::ddl::function::FunctionArgument;
 use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
-use crate::ast;
 use crate::catalog::{
     TableValuedFunctionArgumentKind, UserDefinedArgument, UserDefinedFunctionSignature,
 };
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{Function, UserDefinedFunction};
 use crate::resolved as r;
+use crate::{ascii, ast};
 
 /// The SQL function templates an analyzer resolves through.
 #[derive(Default)]
@@ -112,13 +111,8 @@ impl Analyzer<'_> {
                 names[at].map_or(argument_spans[at], |name| name.span),
             )?;
         }
-        if self.templated_functions.resolving.iter().any(|path| {
-            path.len() == function.name_path().len()
-                && path
-                    .iter()
-                    .zip(function.name_path())
-                    .all(|(a, b)| a.eq_ignore_case(b))
-        }) {
+        let resolving = &self.templated_functions.resolving;
+        if (resolving.iter()).any(|path| ascii::same_names(path, function.name_path())) {
             return Err(Error::invalid_clause(
                 Some(span),
                 format!(
