@@ -25,19 +25,6 @@ pub(super) fn called_body_struct_grouping_key(stmt: &r::Statement) -> Result<()>
     Ok(())
 }
 
-/// How many of a set operation's inputs BigQuery reads before it checks the column types: all
-/// of a UNION's, the first of an INTERSECT's or EXCEPT's; `None` for an ALL set operation,
-/// whose columns it never checks.
-pub(super) fn inputs_before_column_check(scan: &r::SetOperationScan) -> Option<usize> {
-    match scan.op_type {
-        r::SetOperationType::UnionDistinct => Some(scan.input_item_list.len()),
-        r::SetOperationType::IntersectDistinct | r::SetOperationType::ExceptDistinct => Some(1),
-        r::SetOperationType::UnionAll
-        | r::SetOperationType::IntersectAll
-        | r::SetOperationType::ExceptAll => None,
-    }
-}
-
 pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Result<()> {
     let operation = match scan.op_type {
         r::SetOperationType::UnionDistinct => "UNION DISTINCT",

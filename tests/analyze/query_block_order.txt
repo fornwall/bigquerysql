@@ -49,15 +49,18 @@ SELECT SAFE.MD5('a') AS m, [1] AS x INTERSECT DISTINCT SELECT b'z', [2]
 SELECT [1] AS x FROM (SELECT SAFE.MD5('a') AS m) EXCEPT DISTINCT SELECT [2]
   SAFE with function md5 is not supported.
 SELECT [1] AS x EXCEPT DISTINCT SELECT [2] FROM (SELECT SAFE.MD5('a') AS m)
-  Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
+  SAFE with function md5 is not supported.
+  BigQuery: Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 SELECT [1] AS x INTERSECT DISTINCT SELECT [2] FROM (SELECT [3] AS x UNION DISTINCT SELECT [4])
-  Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
+  Type ARRAY is not supported in UNION DISTINCT operation
+  BigQuery: Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 (SELECT [1] AS x UNION DISTINCT SELECT [2]) INTERSECT DISTINCT SELECT [3]
   Type ARRAY is not supported in UNION DISTINCT operation
 SELECT [1] AS x UNION DISTINCT (SELECT [2] INTERSECT DISTINCT SELECT [3])
   Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 SELECT SAFE.MD5('a') AS m FROM (SELECT [1] AS x INTERSECT DISTINCT SELECT [2] FROM (SELECT SAFE.ASCII(b'a') AS z))
-  Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
+  SAFE with function ascii is not supported.
+  BigQuery: Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation
 
 # A call reports safe and collation before its arguments and the rest after
 SELECT ARRAY_INCLUDES([SAFE.MD5('a')], b'a') AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
@@ -90,9 +93,11 @@ SELECT APPROX_COUNT_DISTINCT(COLLATE(s,'und:ci')) AS a, COUNT(DISTINCT x) AS b F
 SELECT ARRAY_AGG(COLLATE('a','binary') WHERE y > 0) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
   Collation 'binary' in collate function is not supported.
 SELECT ARRAY_AGG(y WHERE COLLATE('a','binary') IS NOT NULL) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
-  WHERE clause not supported in ARRAY_AGG without IGNORE NULLS behavior
+  Collation 'binary' in collate function is not supported.
+  BigQuery: WHERE clause not supported in ARRAY_AGG without IGNORE NULLS behavior
 SELECT SUM(y WHERE SAFE.MD5('a') IS NOT NULL) OVER () AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
-  WHERE clause is not supported inside Window function call
+  SAFE with function md5 is not supported.
+  BigQuery: WHERE clause is not supported inside Window function call
 
 # A window checks its partitioning before its functions and each function in turn
 SELECT COUNT(DISTINCT x) OVER (PARTITION BY x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
@@ -131,7 +136,8 @@ SELECT ARRAY_AGG(y IGNORE NULLS) OVER () AS a FROM (SELECT [1] AS x, 1 AS y, 'a'
 
 # A multi level aggregates shape is checked after the aggregates of its scan
 SELECT MAX(y GROUP BY y) AS a, SAFE.AVG(y) AS b FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
-  SAFE is unsupported with aggregate function avg
+  Function max has empty aggregate function list. This is not supported in multi-level aggregation.
+  BigQuery: SAFE is unsupported with aggregate function avg
 SELECT MAX(y GROUP BY y) AS a, COLLATE('a','binary') AS b FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)
   Function max has empty aggregate function list. This is not supported in multi-level aggregation.
 SELECT SUM(SUM(y) GROUP BY y HAVING SUM(y) > 0) AS b, MAX(y GROUP BY y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)

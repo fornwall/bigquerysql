@@ -7,17 +7,12 @@
 //! outer one's, and among siblings the one written first wins. Each rule below is a check of
 //! one node, made either before its children (SAFE and collation on a call, INTERSECT or EXCEPT
 //! ALL on a set operation, the clauses of a TABLESAMPLE and the options of a differential
-//! privacy query) or after them (the rest). The exceptions, measured against BigQuery's dry
-//! runs:
-//! - an aggregate or analytic call's WHERE filter is read after the call's own checks;
-//! - a multi-level aggregate's nested aggregation, then its form, waits for the end of the
-//!   scan that computes it;
-//! - INTERSECT and EXCEPT DISTINCT check their column types after their first input, UNION
-//!   DISTINCT after its last;
-//! - a called SQL function's body is read at its first call, after the call's arguments, and
-//!   is checked by every rule here but the IS_FIRST count and encryption; creating a
-//!   function, like creating a view, checks none of them;
-//! - multi-level rewrite errors, then the IS_FIRST count, are reported after the whole walk.
+//! privacy query) or after them (the rest).
+//!
+//! A called SQL function's body is read at its first call, after the call's arguments, and is
+//! checked by every rule here but the IS_FIRST count and encryption; creating a function, like
+//! creating a view, checks none of them. Multi-level rewrite errors, then the IS_FIRST count, are
+//! reported after the whole walk.
 
 use super::walk::{CalledFunctions, called_body};
 use super::*;
@@ -54,37 +49,23 @@ pub(super) fn first_query_violation(
         functions: CalledFunctions::new(),
         stack: Vec::with_capacity(32),
         children: Vec::new(),
-        deferred: Vec::new(),
         groups: Vec::new(),
         in_a_column_default: 0,
         rewrites: multilevel::Rewrites::default(),
         is_first_count: false,
         later: LaterChecks::default(),
     };
-    walk.stack.extend([
-        Step::Release(0),
-        Step::Enter(Visit {
-            node: Node::Statement(stmt),
-            location: Location::Statement,
-        }),
-    ]);
+    walk.stack.push(Visit {
+        node: Node::Statement(stmt),
+        location: Location::Statement,
+        has_read_children: false,
+    });
     walk.run()?;
     walk.rewrites.raise()?;
     if walk.is_first_count {
         analytic::is_first_count(stmt, context.options)?;
     }
     Ok(walk.later)
-}
-
-#[derive(Clone, Copy)]
-enum Step<'a> {
-    Enter(Visit<'a>),
-    Leave(Visit<'a>),
-    /// Walks the nested aggregation of each multi-level aggregate deferred since the index,
-    /// then checks its form.
-    Release(usize),
-    Form(&'a r::AggregateCall),
-    SetOperationColumns(&'a r::SetOperationScan),
 }
 
 /// Where in the walk a node is, as some rules leave a graph table or a called body alone.
@@ -99,6 +80,7 @@ enum Location {
 struct Visit<'a> {
     node: Node<'a>,
     location: Location,
+    has_read_children: bool,
 }
 
 impl<'a> Visit<'a> {
@@ -107,7 +89,11 @@ impl<'a> Visit<'a> {
             (Location::Statement, Some(r::Scan::GraphTable(_))) => Location::GraphTable,
             (location, _) => location,
         };
-        Visit { node, location }
+        Visit {
+            node,
+            location,
+            has_read_children: false,
+        }
     }
 }
 
@@ -117,9 +103,8 @@ struct Walk<'a, 'o> {
     folded_script: bool,
     options: &'o crate::AnalyzeOptions,
     functions: CalledFunctions,
-    stack: Vec<Step<'a>>,
+    stack: Vec<Visit<'a>>,
     children: Vec<Node<'a>>,
-    deferred: Vec<(Visit<'a>, &'a r::AggregateCall, &'a r::AggregateGrouping)>,
     groups: Vec<&'a r::AnalyticFunctionGroup>,
     in_a_column_default: usize,
     rewrites: multilevel::Rewrites,
@@ -129,15 +114,11 @@ struct Walk<'a, 'o> {
 
 impl<'a> Walk<'a, '_> {
     fn run(&mut self) -> Result<()> {
-        while let Some(step) = self.stack.pop() {
-            match step {
-                Step::Enter(visit) => self.enter(visit)?,
-                Step::Leave(visit) => self.leave(visit)?,
-                Step::Release(from) => self.release(from),
-                Step::Form(call) => reject_if(multilevel::unsupported_form(call))?,
-                Step::SetOperationColumns(scan) => {
-                    composite_grouping::set_operation_composite_column(scan)?;
-                }
+        while let Some(visit) = self.stack.pop() {
+            if visit.has_read_children {
+                self.leave(visit)?;
+            } else {
+                self.enter(visit)?;
             }
         }
         Ok(())
@@ -180,63 +161,21 @@ impl<'a> Walk<'a, '_> {
                 | Node::AnalyticFunctionGroup(_)
                 | Node::ColumnDefaultValue(_)
         ) {
-            self.stack.push(Step::Leave(visit));
+            self.stack.push(Visit {
+                has_read_children: true,
+                ..visit
+            });
         }
-        if visit.node.as_scan().is_some() {
-            self.stack.push(Step::Release(self.deferred.len()));
-        }
-        self.push_inputs(visit);
+        push_children_except_options(visit.node, &mut self.children);
+        // no rule reads another operand without inputs of its own
+        let is_read = |child: &Node<'_>| match child {
+            Node::Expr(r::Expr::Literal { value, .. }) => matches!(value, r::Value::Json(_)),
+            Node::Expr(r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }) => false,
+            _ => true,
+        };
+        let children = self.children.drain(..).rev().filter(is_read);
+        self.stack.extend(children.map(|child| visit.child(child)));
         Ok(())
-    }
-
-    /// Pushes the children BigQuery reads before `visit`'s own checks, the first on top.
-    fn push_inputs(&mut self, visit: Visit<'a>) {
-        let mut column_check = None;
-        match visit.node {
-            Node::Expr(r::Expr::AggregateFunctionCall(call)) => {
-                self.children.extend(call.args.iter().map(Node::Expr));
-                self.children.extend(
-                    call.having_modifier
-                        .iter()
-                        .map(|having| Node::Expr(&having.expr)),
-                );
-                self.children.extend(call.limit.as_deref().map(Node::Expr));
-            }
-            Node::Expr(r::Expr::AnalyticFunctionCall(call)) => {
-                self.children.extend(call.args.iter().map(Node::Expr));
-                if let Some(frame) = &call.window_frame {
-                    let offsets = [frame.start.offset(), frame.end.offset()];
-                    self.children
-                        .extend(offsets.into_iter().flatten().map(Node::Expr));
-                }
-            }
-            node => {
-                push_children_except_options(node, &mut self.children);
-                if let Some(r::Scan::SetOperation(scan)) = node.as_scan()
-                    && visit.location != Location::GraphTable
-                {
-                    debug_assert_eq!(self.children.len(), scan.input_item_list.len());
-                    column_check = composite_grouping::inputs_before_column_check(scan)
-                        .map(|inputs| (inputs, scan));
-                }
-            }
-        }
-        for (index, child) in self.children.drain(..).enumerate().rev() {
-            if let Some((inputs, scan)) = column_check
-                && index + 1 == inputs
-            {
-                self.stack.push(Step::SetOperationColumns(scan));
-            }
-            // no rule reads another operand without inputs of its own
-            let is_read = match child {
-                Node::Expr(r::Expr::Literal { value, .. }) => matches!(value, r::Value::Json(_)),
-                Node::Expr(r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }) => false,
-                _ => true,
-            };
-            if is_read {
-                self.stack.push(Step::Enter(visit.child(child)));
-            }
-        }
     }
 
     fn leave(&mut self, visit: Visit<'a>) -> Result<()> {
@@ -244,11 +183,10 @@ impl<'a> Walk<'a, '_> {
             Node::Expr(expr) => {
                 self.after_arguments(visit, expr)?;
                 if let Some(body) = called_body(expr, &mut self.functions) {
-                    self.stack.extend(body.rev().map(|node| {
-                        Step::Enter(Visit {
-                            node,
-                            location: Location::CalledBody,
-                        })
+                    self.stack.extend(body.rev().map(|node| Visit {
+                        node,
+                        location: Location::CalledBody,
+                        has_read_children: false,
                     }));
                 }
             }
@@ -256,6 +194,9 @@ impl<'a> Walk<'a, '_> {
                 match scan {
                     r::Scan::Sample(sample) => tablesample::sample_of_a_base_table(sample)?,
                     r::Scan::Pivot(pivot) => composite_grouping::pivot_by_composite(pivot)?,
+                    r::Scan::SetOperation(set) if visit.location != Location::GraphTable => {
+                        composite_grouping::set_operation_composite_column(set)?;
+                    }
                     _ => {}
                 }
                 grouping_sets::aggregation_limits(scan)?;
@@ -298,13 +239,7 @@ impl<'a> Walk<'a, '_> {
                     self.later.unsupported_aggregate =
                         unsupported_calls::unsupported_aggregate_form(call);
                 }
-                if let Some(where_expr) = &call.where_expr {
-                    self.stack
-                        .push(Step::Enter(visit.child(Node::Expr(where_expr))));
-                }
-                if let Some(grouping) = &call.multi_level {
-                    self.deferred.push((visit, call, grouping));
-                }
+                reject_if(multilevel::unsupported_form(call))?;
             }
             r::Expr::AnalyticFunctionCall(call) => {
                 let group = *self
@@ -327,32 +262,9 @@ impl<'a> Walk<'a, '_> {
                     self.later.constant_argument |=
                         simplified::constant_arguments(call).next().is_some();
                 }
-                if let Some(where_expr) = &call.where_expr {
-                    self.stack
-                        .push(Step::Enter(visit.child(Node::Expr(where_expr))));
-                }
             }
             _ => {}
         }
         Ok(())
-    }
-
-    fn release(&mut self, from: usize) {
-        for (visit, call, grouping) in self.deferred.drain(from..).rev() {
-            self.stack.push(Step::Form(call));
-            let r::AggregateGrouping {
-                group_by_list,
-                hint_list: _,
-                aggregate_list,
-                having_expr,
-            } = grouping;
-            let parts = group_by_list
-                .iter()
-                .chain(aggregate_list)
-                .map(Node::ComputedColumn)
-                .chain(having_expr.as_deref().map(Node::Expr));
-            self.stack
-                .extend(parts.rev().map(|part| Step::Enter(visit.child(part))));
-        }
     }
 }

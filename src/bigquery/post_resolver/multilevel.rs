@@ -5,11 +5,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Rewrites {
     subquery: bool,
-    /// The first call's error, checking the nesting of its inner aggregation.
+    /// The first call's error.
     rewrite: Option<String>,
-    /// The first call's error without that check, which a measure ranging over a pattern
-    /// variable skips.
-    rewrite_unnested: Option<String>,
     grouping_sets: bool,
     over_a_pattern_variable: bool,
 }
@@ -21,10 +18,7 @@ impl Rewrites {
         };
         self.subquery |= (grouping.group_by_list.iter()).any(|column| has_subquery(&column.expr));
         if self.rewrite.is_none() {
-            self.rewrite = rewrite_restriction(call, false);
-        }
-        if self.rewrite_unnested.is_none() {
-            self.rewrite_unnested = rewrite_restriction(call, true);
+            self.rewrite = rewrite_restriction(call);
         }
     }
 
@@ -37,12 +31,7 @@ impl Rewrites {
         if self.subquery {
             reject!("Subquery in unsupported location: GroupRowsScan.");
         }
-        let rewrite = if self.over_a_pattern_variable {
-            self.rewrite_unnested
-        } else {
-            self.rewrite
-        };
-        if let Some(message) = rewrite {
+        if let Some(message) = self.rewrite {
             reject!("{message}");
         }
         if self.grouping_sets {
@@ -89,12 +78,12 @@ fn has_subquery(expr: &r::Expr) -> bool {
         .any(|node| matches!(node.as_expr(), Some(r::Expr::SubqueryExpr(_))))
 }
 
-fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) -> Option<String> {
+fn rewrite_restriction(call: &r::AggregateCall) -> Option<String> {
     let grouping = call.multi_level.as_ref()?;
     if let Some(message) = modifier_restriction(call) {
         return Some(message);
     }
-    if !nesting_is_never_checked && call.where_expr.as_deref().is_some_and(has_subquery) {
+    if call.where_expr.as_deref().is_some_and(has_subquery) {
         return Some(non_scalar_inner_input(call));
     }
     for computed in &grouping.aggregate_list {
@@ -105,9 +94,7 @@ fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) 
         if let Some(message) = modifier_restriction(inner) {
             return Some(message);
         }
-        if !nesting_is_never_checked
-            && (inner.multi_level.is_some() || inner.args.iter().any(has_subquery))
-        {
+        if inner.multi_level.is_some() || inner.args.iter().any(has_subquery) {
             return Some(non_scalar_inner_input(call));
         }
         if inner.where_expr.is_some() {
