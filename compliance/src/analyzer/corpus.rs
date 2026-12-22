@@ -116,7 +116,6 @@ const UNREPRODUCIBLE_OPTIONS: &[(&str, &str)] = &[
 /// subject of a rule in `overrides.txt`. Each also has a `no_` form.
 const IGNORED_DIRECTIVES: &[&str] = &[
     "allow_internal_error_todo_bug",
-    "compare_column_visibility",
     "create_table_like_not_scanned",
     "debug_string_omit_pipe_input_scan_field",
     "enable_literal_replacement",
@@ -138,13 +137,12 @@ const IGNORED_DIRECTIVES: &[&str] = &[
     "supported_generic_sub_entity_types",
     "supported_statement_kinds",
     "test_extract_table_names",
-    "validate_column_visibility",
 ];
 
 impl CaseConfig for Config {
     fn apply(&mut self, name: &str, value: &str) {
         match (name, value) {
-            ("mode", "" | "statement") => self.mode = Mode::Statement,
+            ("mode", "statement") => self.mode = Mode::Statement,
             ("mode", "expression") => self.mode = Mode::Expression,
             ("mode", "measure_expression") => self.mode = Mode::MeasureExpression,
             ("mode", "type") => self.mode = Mode::Type,
@@ -153,7 +151,6 @@ impl CaseConfig for Config {
             ("use_database", _) => self.use_database = value.to_string(),
             ("prepare_database", _) => self.prepares_database = true,
             ("parse_multiple", _) => self.parse_multiple = true,
-            ("no_parse_multiple", _) => self.parse_multiple = false,
             ("product_mode", "external") => self.product_mode = ProductMode::External,
             ("product_mode", "") => {}
             ("product_mode", "internal") => self.product_mode = ProductMode::Internal,
@@ -244,7 +241,6 @@ const FRAMING_TAGS: &[&str] = &[
     "[SAME AS PREVIOUS]",
     "[googlesql.",
     "[[ REWRITER ARTIFACTS",
-    "[NEWLINE ",
     "[has_graph_references=",
 ];
 

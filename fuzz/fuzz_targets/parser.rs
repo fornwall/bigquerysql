@@ -1,7 +1,7 @@
 #![no_main]
 
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::ast::visit::Visitable;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     Error, parse, parse_expression, parse_script, parse_script_statements, parse_statements,
     parse_type,
