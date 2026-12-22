@@ -104,6 +104,8 @@ fn name_without_collation_support(builtin: BuiltinFunction) -> Option<&'static s
         BuiltinFunction::InternalIsDistinctFrom
         | BuiltinFunction::InternalIsNotDistinctFrom
         | BuiltinFunction::ApproxCountDistinct
+        | BuiltinFunction::ArrayIncludesAll
+        | BuiltinFunction::ArrayIncludesAny
         | BuiltinFunction::RangeBucket => Some(builtin.name()),
         BuiltinFunction::HllCountInit => Some("init"),
         _ => None,

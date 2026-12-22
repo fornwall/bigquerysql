@@ -122,6 +122,10 @@ SELECT COLLATE('a','binary') IS DISTINCT FROM COLLATE('A','binary')
 # Unmeasured: the negated spelling names the operator that was written.
 SELECT COLLATE('a','und:ci') IS NOT DISTINCT FROM COLLATE('A','und:ci')
   Function '$is_not_distinct_from' with collation 'und:ci' is not supported.
+SELECT ARRAY_INCLUDES_ANY([COLLATE('a', 'en:ci')], []), ARRAY_INCLUDES_ALL(['a'], ['a'])
+  Function 'array_includes_any' with collation 'en:ci' is not supported.
+SELECT ARRAY_INCLUDES_ALL(['a'], [COLLATE('a', 'und:ci')])
+  Function 'array_includes_all' with collation 'und:ci' is not supported.
 
 # A column built from the empty BigQuery spec conflicts with nothing
 # dry run of 2026-07-31
