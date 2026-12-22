@@ -1,4 +1,5 @@
 use crate::ast::{self, StatementKind as S};
+use crate::bigquery::statement_type::drop_statement_type;
 
 /// How BigQuery's check of a script treats one of its statements. A dry run of the script, and the
 /// creation of a strict-mode procedure with it as its body, check statement by statement until
@@ -79,6 +80,8 @@ fn drop_check(kind: ast::SchemaObjectKind) -> StatementCheck {
         | K::Model
         | K::Function
         | K::Procedure => StatementCheck::Stop,
+        // An error, which the check reports.
+        _ if drop_statement_type(kind).is_none() => StatementCheck::Stop,
         _ => StatementCheck::Skip,
     }
 }
