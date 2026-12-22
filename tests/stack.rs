@@ -159,7 +159,7 @@ fn queries_and_graph_patterns_resolve_on_the_required_stack() {
 fn types_resolve_on_the_required_stack() {
     with_stack(REQUIRED_KIB, || {
         let sql = nest("«STRUCT<f »INT64«>»", 127);
-        let ty = analyze_type(&parse_type(&sql).unwrap(), &sql, &catalog()).unwrap();
+        let ty = analyze_type(&parse_type(&sql).unwrap(), &sql).unwrap();
         debug_to_sink(&ty);
         let copy = ty.clone();
         assert_eq!(copy, ty);

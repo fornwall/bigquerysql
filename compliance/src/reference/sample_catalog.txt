@@ -16,10 +16,6 @@ connection nested_catalog.connection1()
 connection nested_catalog.connection2()
 connection nested_catalog.NestedConnection()
 
-type INT64AliasType(INT64)
-type NameConflictType(STRUCT<Key INT64, Value STRING>)
-type TestStruct(STRUCT<Key INT64, Value STRING>)
-
 # The query parameters of `googlesql/analyzer/analyzer_test_options.cc`. It has these too, whose
 # types BigQuery lacks: test_param_proto, test_param_approx_distance_function_options_proto,
 # test_param_enum, test_param_array_enum, test_param_vector, test_param_array_vector,
@@ -705,9 +701,10 @@ missing function (to do): builtin_rewrites_to_lateral_join builtin_rewrites_to_l
 # message or enum of googlesql/testdata/*.proto is recognised by the package `googlesql_test`.
 missing type (BigQuery lacks the type): googlesql.functions.RoundingMode
 
-# Mock types (`MakeDeclarativeType`), which have no counterpart in `Type`.
-missing type (to do): DeclArray DeclDelegatedButUnsupportedEquality DeclExplicitCoercion DeclInt
-    DeclStruct DeclTypeAllPropertiesDisallowed
+# A BigQuery catalog has no types.
+missing type (BigQuery lacks the feature): DeclArray DeclDelegatedButUnsupportedEquality
+    DeclExplicitCoercion DeclInt DeclStruct DeclTypeAllPropertiesDisallowed INT64AliasType
+    NameConflictType TestStruct
 
 # Constants, and the first names of paths to constants. "Unrecognized name" reports columns too, so
 # a test needs one of these only if the recorded tree has the constant.

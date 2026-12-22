@@ -230,7 +230,7 @@ analysis_kinds! {
         InvalidClauseArgument => invalid_clause_argument,
         /// Valid GoogleSQL syntax that BigQuery does not accept.
         FeatureNotEnabled => feature_not_enabled,
-        /// A type name that neither the builtin types nor the catalog define.
+        /// A name that no BigQuery type has.
         TypeNotFound => type_not_found,
         /// The input exceeds a nesting or size limit.
         ResourceExhausted => resource_exhausted,

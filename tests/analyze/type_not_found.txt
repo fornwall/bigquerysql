@@ -45,3 +45,75 @@ SELECT NEW_UUID()
   Function not found: NEW_UUID at [1:8]
 SELECT as UUID 'x'
   Type not found: UUID at [1:11]
+
+# A path is never the name of a type, as a BigQuery catalog has none
+SELECT CAST('x' AS a.b)
+  Type not found: a.b at [1:20]
+SELECT CAST(NULL AS ARRAY<a.b>)
+  Type not found: a.b at [1:27]
+SELECT CAST(NULL AS STRUCT<x a.b>)
+  Type not found: a.b at [1:30]
+SELECT CAST(NULL AS RANGE<a.b>)
+  Type not found: a.b at [1:27]
+SELECT CAST('x' AS a.INT64)
+  Type not found: a.INT64 at [1:20]
+SELECT CAST('x' AS `a.b`)
+  Type not found: `a.b` at [1:20]
+SELECT CAST('x' AS `a b`.c)
+  Type not found: `a b`.c at [1:20]
+SELECT CAST('x' AS sq_scratch.sweep)
+  Type not found: sq_scratch.sweep at [1:20]
+SELECT ARRAY<a.b>[]
+  Type not found: a.b at [1:14]
+SELECT STRUCT<a.b>('x')
+  Type not found: a.b at [1:15]
+SELECT AS sq_scratch.sweep 1 AS x
+  Type not found: sq_scratch.sweep at [1:11]
+CREATE FUNCTION sq_scratch.f(x a.b) AS (x)
+  Type not found: a.b at [1:32]
+CREATE FUNCTION sq_scratch.f(x STRING) RETURNS a.b AS (x)
+  Type not found: a.b at [1:48]
+CREATE FUNCTION sq_scratch.f(x STRUCT<y a.b>) AS (x)
+  Type not found: a.b at [1:41]
+CREATE TABLE FUNCTION sq_scratch.f(x a.b) AS SELECT 1 AS a
+  Type not found: a.b at [1:38]
+CREATE TABLE FUNCTION sq_scratch.f(x TABLE<y a.b>) AS SELECT 1 AS a
+  Type not found: a.b at [1:46]
+CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<y a.b> AS SELECT 1 AS a
+  Type not found: a.b at [1:54]
+CREATE PROCEDURE sq_scratch.p(x a.b) BEGIN SELECT 1; END
+  Type not found: a.b at [1:33]
+CREATE TABLE sq_scratch.zz_t (x a.b)
+  Type not found: a.b at [1:33]
+CREATE TABLE sq_scratch.zz_t (x ARRAY<a.b>)
+  Type not found: a.b at [1:39]
+CREATE TABLE sq_scratch.zz_t (x STRUCT<y a.b>)
+  Type not found: a.b at [1:42]
+ALTER TABLE sq_scratch.gt_person ADD COLUMN u a.b
+  Type not found: a.b at [1:47]
+ALTER TABLE sq_scratch.gt_person ALTER COLUMN name SET DATA TYPE a.b
+  Type not found: a.b at [1:66]
+
+# Names of types that GoogleSQL has and BigQuery lacks
+SELECT CAST(1 AS `double`)
+  Type not found: double at [1:18]
+SELECT CAST(1 AS `FLOAT32`)
+  Type not found: FLOAT32 at [1:18]
+SELECT CAST(1 AS `uint64`)
+  Type not found: uint64 at [1:18]
+SELECT CAST(1 AS UINT32)
+  Type not found: UINT32 at [1:18]
+SELECT CAST(1 AS ARRAY<INT32>)
+  Type not found: INT32 at [1:24]
+SELECT CAST(1 AS ARRAY<FLOAT>)
+  Type not found: FLOAT at [1:24]
+SELECT CAST(1 AS DOUBLE)
+  Type not found: DOUBLE at [1:18]
+CREATE TABLE sq_scratch.zz_t (x INT32, y UINT64)
+  Type not found: INT32 at [1:33]
+CREATE TABLE sq_scratch.zz_t (x FLOAT)
+  Type not found: FLOAT at [1:33]
+CREATE FUNCTION sq_scratch.f(x UINT32) AS (x)
+  Type not found: UINT32 at [1:32]
+CREATE FUNCTION sq_scratch.f(x FLOAT32) AS (x)
+  Type not found: FLOAT32 at [1:32]

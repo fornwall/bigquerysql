@@ -268,13 +268,8 @@ pub mod script {
     }
 
     /// Resolves a parsed type with the restrictions of a script variable declaration.
-    pub fn analyze_variable_type(
-        ty: &ast::Type,
-        sql: &str,
-        catalog: &dyn Catalog,
-    ) -> Result<AnalyzedType> {
-        analyzer::types::resolve_variable_type(ty, catalog, sql)
-            .map_err(|error| error.with_source(sql))
+    pub fn analyze_variable_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType> {
+        analyzer::types::resolve_variable_type(ty, sql).map_err(|error| error.with_source(sql))
     }
 }
 

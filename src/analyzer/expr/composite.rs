@@ -43,7 +43,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let declared_element = declared_type
-            .map(|t| resolve_constructor_array_type(t, self.catalog, self.src))
+            .map(|t| resolve_constructor_array_type(t, self.src))
             .transpose()?;
 
         let mut has_explicit_type = declared_element.is_some();
@@ -189,7 +189,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let declared_fields = declared_type
-            .map(|t| resolve_constructor_struct_type(t, self.catalog, self.src))
+            .map(|t| resolve_constructor_struct_type(t, self.src))
             .transpose()?;
         if let (Some(fields), Some(t)) = (&declared_fields, declared_type)
             && fields.len() != args.len()

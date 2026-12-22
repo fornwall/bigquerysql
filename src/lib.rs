@@ -193,13 +193,12 @@ pub fn analyze_expression(
 }
 
 /// Resolves a type parsed from `sql`, such as one [`parse_type`] returned, with its parameters
-/// and collation, against the catalog.
+/// and collation.
 ///
 /// `sql` must be the complete text the type was parsed from. The calling thread must provide
 /// [`REQUIRED_STACK_SIZE`] bytes of stack.
-pub fn analyze_type(ty: &ast::Type, sql: &str, catalog: &dyn Catalog) -> Result<AnalyzedType> {
-    analyzer::types::resolve_standalone_type(ty, catalog, sql)
-        .map_err(|error| error.with_source(sql))
+pub fn analyze_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType> {
+    analyzer::types::resolve_standalone_type(ty, sql).map_err(|error| error.with_source(sql))
 }
 
 #[cfg(test)]

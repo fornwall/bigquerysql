@@ -84,7 +84,7 @@ fn a_variable_assigned_twice_by_one_set_is_positioned_on_the_second_name() {
 fn assigned_to(sql: &str, written_type: &str) -> String {
     let catalog = catalog();
     let parsed_type = parse_type(written_type).expect("parses as a type");
-    let target = analyze_type(&parsed_type, written_type, &catalog).expect("resolves as a type");
+    let target = analyze_type(&parsed_type, written_type).expect("resolves as a type");
     let script = parse_script(sql).expect("parses as a script");
     let value = script
         .statements

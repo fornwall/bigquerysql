@@ -145,7 +145,7 @@ impl crate::analyzer::Analyzer<'_> {
         value: &ast::Expr,
         span: crate::Span,
     ) -> Result<r::Expr> {
-        let resolved_ty = resolve_constructor_type(ty, self.catalog, self.src)?;
+        let resolved_ty = resolve_constructor_type(ty, self.src)?;
         let Type::Range(element) = &resolved_ty else {
             unreachable!("a range literal is written with a `RANGE<…>` type")
         };

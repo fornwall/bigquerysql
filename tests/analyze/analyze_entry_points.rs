@@ -292,7 +292,7 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
 
     let sql = "STRUCT<plain INT64, strings ARRAY<STRING(3) COLLATE 'und:ci'>, amount NUMERIC(5,2)>";
     let parsed = bigquerysql::parse_type(sql).expect("parses");
-    let analyzed = bigquerysql::analyze_type(&parsed, sql, &catalog())
+    let analyzed = bigquerysql::analyze_type(&parsed, sql)
         .expect("standalone type retains both kinds of modifiers");
     assert_eq!(
         analyzed.type_parameters,
@@ -345,7 +345,7 @@ fn a_variable_type_refusal_inside_the_type_is_positioned_at_the_whole_type() {
         ),
     ] {
         let parsed = bigquerysql::parse_type(sql).expect("parses");
-        let error = bigquerysql::service::script::analyze_variable_type(&parsed, sql, &catalog())
+        let error = bigquerysql::service::script::analyze_variable_type(&parsed, sql)
             .expect_err("the variable type is refused");
         assert_eq!(
             error.to_string(),
@@ -357,10 +357,14 @@ fn a_variable_type_refusal_inside_the_type_is_positioned_at_the_whole_type() {
 
 #[test]
 fn a_declared_type_that_bigquery_lacks_is_not_found() {
-    for sql in [
-        "DECLARE x UUID; SELECT 1",
-        "DECLARE x ARRAY<UUID>; SELECT 1",
-        "DECLARE x STRUCT<a UUID>; SELECT 1",
+    for (sql, name) in [
+        ("DECLARE x UUID; SELECT 1", "UUID"),
+        ("DECLARE x ARRAY<UUID>; SELECT 1", "UUID"),
+        ("DECLARE x STRUCT<a UUID>; SELECT 1", "UUID"),
+        ("DECLARE x INT32; SELECT 1", "INT32"),
+        ("DECLARE x FLOAT; SELECT 1", "FLOAT"),
+        ("DECLARE x a.b; SELECT 1", "a.b"),
+        ("DECLARE x ARRAY<a.b>; SELECT 1", "a.b"),
     ] {
         let script = bigquerysql::parse_script(sql).expect("parses");
         let bigquerysql::ast::StatementKind::VariableDeclaration(declaration) =
@@ -369,9 +373,10 @@ fn a_declared_type_that_bigquery_lacks_is_not_found() {
             panic!("a DECLARE statement");
         };
         let ty = declaration.ty.as_ref().expect("a type");
-        let error = bigquerysql::service::script::analyze_variable_type(ty, sql, &catalog())
+        let error = bigquerysql::service::script::analyze_variable_type(ty, sql)
             .expect_err("the type is not found");
-        assert_eq!(error.to_string(), "Type not found: UUID at [1:11]", "{sql}");
+        let message = format!("Type not found: {name} at [1:11]");
+        assert_eq!(error.to_string(), message, "{sql}");
     }
 }
 
@@ -386,7 +391,7 @@ fn a_map_or_function_variable_type_is_unsupported() {
         "ARRAY<MAP<STRING, INT64>>",
     ] {
         let parsed = bigquerysql::parse_type(sql).expect("parses");
-        let error = bigquerysql::service::script::analyze_variable_type(&parsed, sql, &catalog())
+        let error = bigquerysql::service::script::analyze_variable_type(&parsed, sql)
             .expect_err("the variable type is refused");
         assert_eq!(
             error.kind(),

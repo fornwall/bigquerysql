@@ -6,7 +6,7 @@ use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
-    AnalysisKind, SimpleCatalog, Type,
+    AnalysisKind, SimpleCatalog,
     catalog::{CatalogError, Constant, Table},
 };
 use std::sync::Arc;
@@ -137,10 +137,6 @@ fn an_unknown_name_still_reports_unrecognized_name() {
 fn a_constant_lookup_that_fails_is_not_a_missing_name() {
     struct Outage;
     impl Catalog for Outage {
-        fn find_type(&self, _path: &[&str]) -> Result<Type, CatalogError> {
-            Err(CatalogError::Failed("Deadline exceeded".into()))
-        }
-
         fn find_constant(
             &self,
             _path: &[&str],
@@ -155,12 +151,4 @@ fn a_constant_lookup_that_fails_is_not_a_missing_name() {
         ErrorKind::Analysis(AnalysisKind::CatalogFailure)
     );
     assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:8]");
-
-    let err = analyze("SELECT CAST(NULL AS Whatever)", &Outage)
-        .expect_err("the type catalog could not be asked");
-    assert_eq!(
-        err.kind(),
-        ErrorKind::Analysis(AnalysisKind::CatalogFailure)
-    );
-    assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:21]");
 }

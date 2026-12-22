@@ -1,7 +1,7 @@
 //! GoogleSQL's sample catalog, read from `sample_catalog.txt`.
 
 use crate::harness::outcome::Reason;
-use bigquerysql::ast::TypeKind;
+use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
     CatalogFunctionOptions, FunctionNameInErrors, GraphEdgeTable, GraphElementLabel,
     GraphElementTable, GraphNodeTable, GraphNodeTableReference, GraphPropertyDeclaration,
@@ -12,7 +12,7 @@ use bigquerysql::catalog::{
     WindowSupport,
 };
 use bigquerysql::resolved::{FunctionKind, Value};
-use bigquerysql::types::{AnalyzedType, Collation, MeasureType, TypeParameterTree};
+use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
 use bigquerysql::{Catalog, Column, Error, SimpleCatalog, SimpleTable, Type};
 use std::sync::{Arc, LazyLock};
 
@@ -107,7 +107,6 @@ fn catalog(entries: &[Entry]) -> SimpleCatalog {
         catalog = match kind {
             "model" => catalog.with_model(SimpleModel::new([name])),
             "connection" => catalog.with_connection(SimpleConnection::new(name.split('.'))),
-            "type" => catalog.with_type([name], columns(entries[0].list())[0].ty().clone()),
             "table" | "value table" | "view" => catalog.with_table(table(&entries[0])),
             "table-valued function" => {
                 catalog.with_table_valued_function(table_valued_function(&entries[0]))
@@ -159,41 +158,61 @@ fn split_list(list: &str) -> impl Iterator<Item = &str> {
 
 /// Analyzes a type that can have GoogleSQL's names of the types BigQuery lacks.
 fn analyze_type(sql: &str) -> Result<AnalyzedType, Error> {
-    static TYPES: LazyLock<SimpleCatalog> = LazyLock::new(|| {
-        let measure = |result| Type::Measure(Arc::new(MeasureType::new(result)));
-        [
-            ("INT32", Type::Int32),
-            ("UINT32", Type::Uint32),
-            ("UINT64", Type::Uint64),
-            ("FLOAT", Type::Float32),
-            ("DOUBLE", Type::Float64),
-            ("MEASURE_INT64", measure(Type::Int64)),
-            ("MEASURE_DOUBLE", measure(Type::Float64)),
-        ]
-        .into_iter()
-        .fold(SimpleCatalog::new(), |catalog, (name, ty)| {
-            catalog.with_type([name, name], ty)
-        })
-    });
-    /// Repeats these names, as in `INT32.INT32`: the analyzer does not ask the catalog for a type
-    /// with a single name that BigQuery is known to lack.
-    fn qualify(ty: &mut bigquerysql::ast::Type) {
-        match &mut ty.kind {
-            TypeKind::Array(element) => qualify(element),
-            TypeKind::Struct(fields) => fields.iter_mut().for_each(|field| qualify(&mut field.ty)),
-            TypeKind::Simple(path) => {
-                if let [name] = &path.names[..]
-                    && TYPES.find_type(&[name.as_str(); 2]).is_ok()
-                {
-                    path.names.push(name.clone());
-                }
-            }
-            _ => {}
+    resolve_type(&bigquerysql::parse_type(sql)?, sql)
+}
+
+/// Builds the types with one of these names, and leaves all others to the library.
+fn resolve_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType, Error> {
+    let error = match bigquerysql::analyze_type(ty, sql) {
+        Ok(analyzed) => return Ok(analyzed),
+        Err(error) => error,
+    };
+    let measure = |result| Type::Measure(Arc::new(MeasureType::new(result)));
+    let (ty, collations) = match &ty.kind {
+        TypeKind::Simple(path) => {
+            let ty = match path.to_string().to_ascii_uppercase().as_str() {
+                "INT32" => Type::Int32,
+                "UINT32" => Type::Uint32,
+                "UINT64" => Type::Uint64,
+                "FLOAT" => Type::Float32,
+                "DOUBLE" => Type::Float64,
+                "MEASURE_INT64" => measure(Type::Int64),
+                "MEASURE_DOUBLE" => measure(Type::Float64),
+                _ => return Err(error),
+            };
+            (ty, Vec::new())
         }
-    }
-    let mut ty = bigquerysql::parse_type(sql)?;
-    qualify(&mut ty);
-    bigquerysql::analyze_type(&ty, sql, &*TYPES)
+        TypeKind::Array(element) => {
+            let element = resolve_type(element, sql)?;
+            (Type::Array(Arc::new(element.ty)), vec![element.collation])
+        }
+        TypeKind::Struct(fields) => {
+            let mut collations = Vec::new();
+            let mut resolve_field = |field: &ast::StructField| {
+                let resolved = resolve_type(&field.ty, sql)?;
+                collations.push(resolved.collation);
+                let name = field.name.as_ref().map(|name| name.name.clone());
+                Ok(StructField {
+                    name,
+                    ty: resolved.ty,
+                })
+            };
+            let fields = fields.iter().map(&mut resolve_field);
+            let fields: Vec<_> = fields.collect::<Result<_, Error>>()?;
+            (Type::Struct(fields.into()), collations)
+        }
+        _ => return Err(error),
+    };
+    let has_collation = collations.iter().any(Collation::is_specified);
+    Ok(AnalyzedType {
+        ty,
+        type_parameters: TypeParameterTree::default(),
+        collation: if has_collation {
+            Collation::Children(collations.into())
+        } else {
+            Collation::Unspecified
+        },
+    })
 }
 
 /// The query parameters that the analyzer tests declare.
@@ -571,7 +590,9 @@ fn no_missing_object_is_in_the_catalog_or_built_in() {
                 let call = bigquerysql::analyze(&format!("SELECT {name}()"), &catalog);
                 !call.is_err_and(|error| error.message().starts_with("Function not found: "))
             }
-            "type" => catalog.find_type(&path).is_ok(),
+            "type" => {
+                bigquerysql::analyze_type(&bigquerysql::parse_type(name).unwrap(), name).is_ok()
+            }
             "name" => catalog.find_constant(&path).is_ok(),
             _ => panic!("{kind} {name}"),
         };

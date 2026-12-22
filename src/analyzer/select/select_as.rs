@@ -45,19 +45,14 @@ impl Analyzer<'_> {
                 Ok((scan, vec![NamedColumn::value_table(VALUE_COLUMN, column)]))
             }
             ast::SelectAsMode::TypeName(path) => {
-                let ty = types::resolve_type_path(
+                types::resolve_type_path(
                     path,
                     path.span,
-                    self.catalog,
                     crate::bigquery::type_name::TypeNames::WithInt64Aliases,
                 )?;
                 Err(Error::invalid_clause(
                     Some(path.span),
-                    if matches!(ty, Type::Struct(_)) {
-                        "Constructing named STRUCT types in subqueries not implemented yet"
-                    } else {
-                        "SELECT AS TypeName can only be used for type STRUCT"
-                    },
+                    "SELECT AS TypeName can only be used for type STRUCT",
                 ))
             }
         }

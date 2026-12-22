@@ -72,7 +72,6 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let ty = crate::analyzer::types::resolve_signature_type(
             ty,
-            self.catalog,
             self.src,
             "braced constructor",
             TypeNames::WithInt64Aliases,
@@ -88,7 +87,7 @@ impl Analyzer<'_> {
 
     /// `NEW` and `expr.(path)` are for the PROTO type, which BigQuery parses but does not have.
     fn reject_new_constructor(&self, ty: &ast::Type) -> Result<r::Expr> {
-        let resolved = resolve_constructor_type(ty, self.catalog, self.src)?;
+        let resolved = resolve_constructor_type(ty, self.src)?;
         Err(Error::type_mismatch(
             Some(ty.span),
             format!(

@@ -118,7 +118,6 @@ impl Analyzer<'_> {
             ast::ColumnSchemaKind::Simple(path) => types::resolve_type_path(
                 path,
                 schema.span,
-                self.catalog,
                 crate::bigquery::type_name::TypeNames::WithInt64Aliases,
             )?,
             ast::ColumnSchemaKind::Array(element) => {

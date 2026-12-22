@@ -22,6 +22,7 @@ experimental: any release may change its API.
 
 ### Changed
 
+- `analyze_type` and `service::script::analyze_variable_type` take no catalog.
 - `Scan::is_ordered()` is true only while something reads the scan's order, as
   in GoogleSQL 2026.12.3. In `SELECT * FROM (SELECT x FROM t ORDER BY x LIMIT 1)`
   the sort is still ordered, since the limit reads it, but the limit is not.
@@ -133,6 +134,8 @@ experimental: any release may change its API.
   `GetProtoField` in `resolved`. The syntax for it still parses, and is an error
   in analysis as in BigQuery.
 - `Type::Uuid`. BigQuery has no UUID type, and analysis never accepted its name.
+- `Catalog::find_type` and `SimpleCatalog::with_type`. A BigQuery catalog has no
+  types, so the name of a type is one of BigQuery's own.
 - `BuiltinFunction::InternalProtoMapAtKey` and `InternalSafeProtoMapAtKey`.
 - `service::message::OptionList`; pass the text of the option list.
 - `service::stored_body::analyze_property_graph`; use `analyze_with` with

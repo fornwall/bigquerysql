@@ -60,12 +60,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let mut parameter_restriction = None;
-        let target = resolve_cast_type(
-            type_name,
-            self.catalog,
-            self.src,
-            &mut parameter_restriction,
-        )?;
+        let target = resolve_cast_type(type_name, self.src, &mut parameter_restriction)?;
         let inner = self.resolve_expr(operand, scope)?;
         let format = match format_clause {
             None => None,

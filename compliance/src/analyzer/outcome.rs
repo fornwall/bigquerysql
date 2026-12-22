@@ -66,7 +66,7 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
                 ty,
                 type_parameters,
                 collation,
-            } = fe::analyze_type(&ty, &case.sql, catalog)?;
+            } = fe::analyze_type(&ty, &case.sql)?;
             Ok(type_name(&ty, &type_parameters, &collation))
         }
         Mode::MeasureExpression => Err(Error::unsupported(
@@ -391,7 +391,7 @@ const NOT_FOUND: [(&str, &str, Option<Reason>); 8] = [
         "function",
         Some(Reason::FunctionGap),
     ),
-    ("Type not found: ", "type", Some(Reason::TypeGap)),
+    ("Type not found: ", "type", None),
     ("Model not found: ", "model", Some(Reason::ModelGap)),
     (
         "Connection not found: ",
@@ -570,9 +570,7 @@ mod tests {
             function MAP_GET | FunctionGap | Function not found: MAP_GET [at 1:8]
             type googlesql.functions.RoundingMode | CatalogObjectTypeBigQueryLacks listed | Type not found: googlesql.functions.RoundingMode [at 1:21]
             type googlesql.functions.RoundingMode | CatalogObjectTypeBigQueryLacks listed | Type not found: `googlesql.functions.RoundingMode` [at 1:21]
-            type DeclInt | TypeGap listed | Type not found: DeclInt [at 1:21]
-            type int32 | TypeGap | Type not found: int32 [at 1:18]
-            type VECTOR | TypeGap | Type not found: VECTOR [at 1:18]
+            type DeclInt | CatalogObjectCapabilityBigQueryLacks listed | Type not found: DeclInt [at 1:21]
             model randommodel | ModelGap | Model not found: randommodel [at 2:27]
             connection nested_catalog.connection2 | ConnectionGap | Connection not found: nested_catalog.connection2 [at 2:16]
             name JSON_ENUM | CatalogObjectTypeBigQueryLacks listed | Unrecognized name: JSON_ENUM [at 1:62]

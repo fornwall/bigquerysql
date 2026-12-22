@@ -846,7 +846,7 @@ impl Analyzer<'_> {
         context: &str,
         names: TypeNames,
     ) -> Result<Type> {
-        types::resolve_signature_type(ty, self.catalog, self.src, context, names)
+        types::resolve_signature_type(ty, self.src, context, names)
     }
 
     fn resolve_tvf_schema(

@@ -393,7 +393,6 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                 let ty = crate::analyzer::types::resolve_type_path(
                     path,
                     span,
-                    &crate::SimpleCatalog::new(),
                     crate::bigquery::type_name::TypeNames::BuiltinOnly,
                 )
                 .map_err(|_| invalid(span, PARSE_MESSAGE))?;

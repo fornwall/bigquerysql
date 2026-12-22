@@ -156,10 +156,10 @@ pub use crate::function::{
 /// The objects a statement may name, as analysis looks them up.
 ///
 /// Analysis asks the catalog for tables and views, user-defined and table-valued functions,
-/// procedures, models, connections, named types, constants and property graphs, each by the
-/// identifier path written in the SQL: `["shop", "orders"]` for `shop.orders`, and
-/// `["shop.orders"]` for `` `shop.orders` ``. A lookup returns [`CatalogError::NotFound`] when
-/// nothing has that name, which analysis reports as the "not found" error BigQuery reports,
+/// procedures, models, connections, constants and property graphs, each by the identifier path
+/// written in the SQL: `["shop", "orders"]` for `shop.orders`, and `["shop.orders"]` for
+/// `` `shop.orders` ``. A lookup returns [`CatalogError::NotFound`] when nothing has that name,
+/// which analysis reports as the "not found" error BigQuery reports,
 /// and [`CatalogError::Failed`] when the lookup itself failed, which stops analysis with an
 /// [`AnalysisKind::CatalogFailure`](crate::AnalysisKind::CatalogFailure) error.
 ///
@@ -308,11 +308,6 @@ pub trait Catalog {
             path.insert(0, project);
         }
         Ok(path)
-    }
-
-    /// Looks up a catalog-defined type by its identifier path.
-    fn find_type(&self, _path: &[&str]) -> Result<Type, CatalogError> {
-        Err(CatalogError::NotFound)
     }
 
     /// Looks up a property graph by its identifier path.
@@ -838,7 +833,6 @@ pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
     table_indices: HashMap<String, usize>,
     table_aliases: Vec<(Vec<String>, usize)>,
-    named_types: Vec<(Vec<String>, Type)>,
     // Coerced on registration, so binaries that register no graph link no graph Debug code.
     property_graphs: Vec<Arc<dyn PropertyGraph>>,
     constants: Vec<Arc<SimpleConstant>>,
@@ -852,7 +846,6 @@ impl fmt::Debug for SimpleCatalog {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SimpleCatalog")
             .field("tables", &self.tables)
-            .field("named_types", &self.named_types)
             .field("property_graphs", &self.property_graphs)
             .field("constants", &self.constants)
             .field("functions", &self.functions)
@@ -943,22 +936,6 @@ impl SimpleCatalog {
         self.tables.iter().map(Arc::as_ref)
     }
 
-    /// Adds a named type, that SQL can reference by its path.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the path is empty.
-    #[must_use]
-    pub fn with_type(
-        mut self,
-        name_path: impl IntoIterator<Item = impl Into<String>>,
-        ty: Type,
-    ) -> Self {
-        self.named_types
-            .push((self::name_path(name_path, "a type's"), ty));
-        self
-    }
-
     /// Adds a property graph.
     #[must_use]
     pub fn with_property_graph(mut self, graph: SimplePropertyGraph) -> Self {
@@ -1027,14 +1004,6 @@ impl Catalog for SimpleCatalog {
                 self.table_indices.get(crate::ascii::lower(last).as_str())
             })
             .map(|&index| Arc::clone(&self.tables[index]) as Arc<dyn Table>)
-            .ok_or(CatalogError::NotFound)
-    }
-
-    fn find_type(&self, path: &[&str]) -> Result<Type, CatalogError> {
-        self.named_types
-            .iter()
-            .find(|(registered, _)| path_matches(registered, path))
-            .map(|(_, ty)| ty.clone())
             .ok_or(CatalogError::NotFound)
     }
 
@@ -1460,8 +1429,7 @@ mod tests {
             .with_table(table("shared", "table_column"))
             .with_property_graph(SimplePropertyGraph::new(["dataset", "shared"]))
             .with_model(SimpleModel::new(["dataset", "shared"]))
-            .with_connection(SimpleConnection::new(["dataset", "shared"]))
-            .with_type(["pkg", "Key"], Type::Int64);
+            .with_connection(SimpleConnection::new(["dataset", "shared"]));
 
         let graph = catalog
             .find_property_graph(&["DATASET", "SHARED"])
@@ -1477,18 +1445,12 @@ mod tests {
             .find_connection(&["dataset", "shared"])
             .expect("a connection lives in its own namespace, not the model one");
         assert_eq!(connection.name(), "shared");
-        assert_eq!(catalog.find_type(&["PKG", "key"]).unwrap(), Type::Int64);
-        assert_eq!(catalog.find_type(&["pkg.Key"]).unwrap(), Type::Int64);
         assert_eq!(
             catalog.find_table(&["shared"]).unwrap().columns()[0].name(),
             "table_column"
         );
         assert!(catalog.find_property_graph(&["shared"]).is_err());
         assert!(catalog.find_model(&["shared"]).is_err());
-        assert!(matches!(
-            catalog.find_type(&["missing"]),
-            Err(CatalogError::NotFound)
-        ));
 
         let one_component =
             SimpleCatalog::new().with_property_graph(SimplePropertyGraph::new(["catalog.aml"]));
