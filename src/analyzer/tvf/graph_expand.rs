@@ -27,15 +27,18 @@ impl Analyzer<'_> {
         let [reference, start_node, flatten_results] = &arguments[..] else {
             unreachable!("matching the signature fills each of its arguments")
         };
-        literal_argument(tvf, reference, "property_graph", "STRING")?;
-        let graph = graph.expect("a literal names a graph");
-        let start_node = match literal_argument(tvf, start_node, "start_node", "STRING")? {
-            r::Value::String(name) => Some(name.as_str()),
-            _ => None,
+        let expand = || {
+            literal_argument(reference, "property_graph", "STRING")?;
+            let graph = graph.as_deref().expect("a literal names a graph");
+            let start_node = match literal_argument(start_node, "start_node", "STRING")? {
+                r::Value::String(name) => Some(name.as_str()),
+                _ => None,
+            };
+            let flatten_results = literal_argument(flatten_results, "flatten_results", "BOOL")?;
+            expand_graph(graph, start_node, *flatten_results != r::Value::Bool(false))
         };
-        let flatten_results = literal_argument(tvf, flatten_results, "flatten_results", "BOOL")?
-            != &r::Value::Bool(false);
-        let (result_schema, expansion) = expand_graph(tvf, &graph, start_node, flatten_results)?;
+        let (result_schema, expansion) = expand()
+            .map_err(|error| invalid_tvf(tvf, SQL_NAME, AnalysisKind::CatalogFailure, error))?;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::GraphExpand(expansion),
             arguments,
@@ -66,22 +69,17 @@ pub(super) fn declared() -> Vec<TableValuedFunctionArgument> {
 }
 
 fn literal_argument<'a>(
-    tvf: &ast::Tvf,
     argument: &'a r::TvfArgument,
     name: &str,
     ty: &str,
 ) -> Result<&'a r::Value> {
     match argument.as_expr() {
         Some(r::Expr::Literal { value, .. }) => Ok(value),
-        _ => Err(graph_expand_invalid_graph(
-            tvf,
-            &format!("The '{name}' argument in GRAPH_EXPAND TVF must be a {ty} literal."),
-        )),
+        _ => reject!("The '{name}' argument in GRAPH_EXPAND TVF must be a {ty} literal."),
     }
 }
 
 fn expand_graph(
-    tvf: &ast::Tvf,
     graph: &PropertyGraph,
     start_node: Option<&str>,
     flatten_results: bool,
@@ -93,29 +91,32 @@ fn expand_graph(
         .filter_map(DirectedEdge::of)
         .collect();
     if node_tables.len() > 1 && valid_edges.is_empty() {
-        return Err(graph_expand_invalid_graph(
-            tvf,
-            &needs_valid_edge(!graph.edge_tables.is_empty()),
-        ));
+        let ignored = match graph.edge_tables[..] {
+            [] => "",
+            _ => {
+                " All edges were ignored because they are ambiguous (not clearly many-to-one or \
+                 one-to-one)."
+            }
+        };
+        reject!(
+            "Graph must have at least one valid edge if there are multiple node tables.{ignored}"
+        );
     }
-    let root = expansion_root(tvf, node_tables, &valid_edges, start_node)?;
+    let root = expansion_root(node_tables, &valid_edges, start_node)?;
     let mut walk = Walk::default();
     if let Some(repeated) = walk.follow(root, &valid_edges) {
-        return Err(graph_expand_invalid_graph(
-            tvf,
-            &format!(
-                "The subgraph reachable from start node '{}' contains a cycle involving node \
-                 '{}'. This structure is not supported.",
-                root.name, repeated.name,
-            ),
-        ));
+        reject!(
+            "The subgraph reachable from start node '{}' contains a cycle involving node \
+             '{}'. This structure is not supported.",
+            root.name,
+            repeated.name,
+        );
     }
     if start_node.is_none() && walk.reached.len() != node_tables.len() {
-        return Err(graph_expand_invalid_graph(
-            tvf,
+        reject!(
             "The graph must be connected, but it appears to be disconnected. Please specify a \
-             starting node.",
-        ));
+             starting node."
+        );
     }
     let has_result_column = walk
         .reached
@@ -126,11 +127,10 @@ fn expand_graph(
             .iter()
             .any(|followed| edge_has_result_columns(followed.edge));
     if !has_result_column {
-        return Err(graph_expand_invalid_graph(
-            tvf,
+        reject!(
             "No columns are selected. Please ensure at least one property is defined on a node or \
-             edge table.",
-        ));
+             edge table."
+        );
     }
     // SHORTCUT: a fork, a chain, a diamond or parallel edges answer one left join per edge, and
     // a table reached twice is named for the edge reaching it, as `e2_d_id`. Replace this
@@ -139,7 +139,7 @@ fn expand_graph(
         ([_], []) => None,
         ([_, _], [edge]) => Some(*edge),
         _ => {
-            return Err(graph_expand_static_schema_gap(
+            return Err(static_schema_gap(
                 "the expansion reaches more than two node tables or more than one edge, and what \
                  a wider one expands to is not implemented",
             ));
@@ -152,7 +152,7 @@ fn expand_graph(
         .iter()
         .any(|property| property.is_measure)
     {
-        return Err(graph_expand_static_schema_gap(
+        return Err(static_schema_gap(
             "the catalog graph declares a measure property whose definition and source keys are \
              not yet bound to an expanded result column",
         ));
@@ -161,13 +161,12 @@ fn expand_graph(
     // ROW-typed column, which can be read by field but neither selected nor passed to a
     // function. Replace this rejection with a ROW type in `Type`.
     if !flatten_results && joining_edge.is_some() {
-        return Err(graph_expand_static_schema_gap(
+        return Err(static_schema_gap(
             "flatten_results => FALSE over a join answers a ROW-typed column, which has no \
              resolved type yet",
         ));
     }
     let mut columns = ResultColumns {
-        tvf,
         flatten_results,
         schema: Vec::new(),
     };
@@ -201,7 +200,6 @@ fn expand_graph(
 }
 
 fn expansion_root<'g>(
-    tvf: &ast::Tvf,
     node_tables: &'g [Arc<GraphElementTable>],
     valid_edges: &[DirectedEdge<'_>],
     start_node: Option<&str>,
@@ -215,29 +213,23 @@ fn expansion_root<'g>(
         })
         .collect();
     if roots.is_empty() && !node_tables.is_empty() {
-        return Err(graph_expand_invalid_graph(
-            tvf,
-            "Cycle detected in graph relationships. The semantic view requires an acyclic graph.",
-        ));
+        reject!(
+            "Cycle detected in graph relationships. The semantic view requires an acyclic graph."
+        );
     }
     if let Some(start_node) = start_node {
         return node_tables
             .iter()
             .find(|node| folded(&node.name) == folded(start_node))
             .ok_or_else(|| {
-                graph_expand_invalid_graph(
-                    tvf,
-                    &format!(
-                        "The provided start_node '{start_node}' does not exist or is not a valid \
-                         node in the graph."
-                    ),
+                invalid!(
+                    "The provided start_node '{start_node}' does not exist or is not a valid node \
+                     in the graph."
                 )
             });
     }
     match roots[..] {
-        [] => Err(graph_expand_static_schema_gap(
-            "the catalog graph has no node table",
-        )),
+        [] => Err(static_schema_gap("the catalog graph has no node table")),
         [only] => Ok(only),
         _ => {
             let mut names: Vec<&str> = roots.iter().map(|root| root.name.as_str()).collect();
@@ -247,13 +239,10 @@ fn expansion_root<'g>(
             if count > ROOT_NAMES_LISTED {
                 found.push_str(", ...");
             }
-            Err(graph_expand_invalid_graph(
-                tvf,
-                &format!(
-                    "The graph has multiple root node tables ({count}), but no start_node was \
-                     provided. Please specify a start_node. Root node tables found: {found}.",
-                ),
-            ))
+            reject!(
+                "The graph has multiple root node tables ({count}), but no start_node was \
+                 provided. Please specify a start_node. Root node tables found: {found}."
+            )
         }
     }
 }
@@ -321,13 +310,12 @@ impl<'g> Walk<'g> {
 }
 
 /// The columns of the expansion's result.
-struct ResultColumns<'c> {
-    tvf: &'c ast::Tvf,
+struct ResultColumns {
     flatten_results: bool,
     schema: Vec<Column>,
 }
 
-impl ResultColumns<'_> {
+impl ResultColumns {
     fn add_element(&mut self, element: &GraphElementTable) -> Result<Vec<GraphPropertyValue>> {
         let mut definitions: Vec<&GraphPropertyDefinition> =
             element.property_definitions.iter().collect();
@@ -347,7 +335,7 @@ impl ResultColumns<'_> {
         for key in &element.key_columns {
             let column = columns
                 .get(*key)
-                .ok_or_else(|| graph_expand_static_schema_gap("a key names no input column"))?;
+                .ok_or_else(|| static_schema_gap("a key names no input column"))?;
             if !definitions
                 .iter()
                 .any(|definition| definition.declaration.name.eq_ignore_case(&column.name))
@@ -371,14 +359,11 @@ impl ResultColumns<'_> {
                 .iter()
                 .find(|column| folded(&column.name) == folded(&name))
         {
-            return Err(graph_expand_invalid_graph(
-                self.tvf,
-                &format!(
-                    "Duplicate column alias '{name}' generated by semantic graph. It conflicts \
-                     with '{}'. Please use a different property alias to avoid duplication.",
-                    earlier.name,
-                ),
-            ));
+            reject!(
+                "Duplicate column alias '{name}' generated by semantic graph. It conflicts \
+                 with '{}'. Please use a different property alias to avoid duplication.",
+                earlier.name,
+            );
         }
         self.schema.push(Column::new(name, ty.clone()));
         Ok(())
@@ -433,7 +418,7 @@ fn join_keys(
             // internal error in BigQuery, which settles nothing. Replace this rejection once the
             // service answers such a join.
             if (node_side.renamed || edge_side.renamed) && !node_side.ty.equals(&edge_side.ty) {
-                return Err(graph_expand_static_schema_gap(
+                return Err(static_schema_gap(
                     "a property renames a join column to another type, and what that join answers \
                      is not measured",
                 ));
@@ -457,7 +442,7 @@ fn read_by_name(element: &GraphElementTable, column: usize) -> Result<JoinSide> 
         .input_table
         .columns
         .get(column)
-        .ok_or_else(|| graph_expand_static_schema_gap("a join names no input column"))?;
+        .ok_or_else(|| static_schema_gap("a join names no input column"))?;
     let defined = element
         .property_definitions
         .iter()
@@ -476,27 +461,7 @@ fn read_by_name(element: &GraphElementTable, column: usize) -> Result<JoinSide> 
     })
 }
 
-fn needs_valid_edge(every_edge_was_ambiguous: bool) -> String {
-    let mut reason =
-        String::from("Graph must have at least one valid edge if there are multiple node tables.");
-    if every_edge_was_ambiguous {
-        reason.push_str(
-            " All edges were ignored because they are ambiguous (not clearly many-to-one or \
-             one-to-one).",
-        );
-    }
-    reason
-}
-
-fn graph_expand_invalid_graph(tvf: &ast::Tvf, reason: &str) -> Error {
-    Error::analysis_of(
-        AnalysisKind::CatalogFailure,
-        tvf.span,
-        invalid_tvf_message_because("GRAPH_EXPAND", reason),
-    )
-}
-
-fn graph_expand_static_schema_gap(reason: &str) -> Error {
+fn static_schema_gap(reason: &str) -> Error {
     Error::unsupported(format!(
         "GRAPH_EXPAND is implemented for one node table, or two joined by one edge; {reason}"
     ))

@@ -2,7 +2,7 @@ use super::ResolvedTvfCall;
 use crate::analyzer::{Analyzer, Scope, SharedNames};
 use crate::ast;
 use crate::catalog::TableValuedFunctionArgument;
-use crate::error::Result;
+use crate::error::{AnalysisKind, Result};
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
 
@@ -71,13 +71,10 @@ impl Analyzer<'_> {
             B::GapFill => gap_fill::resolve(call),
             B::VectorSearch => vector_search::resolve(call, tvf.args.len()),
             B::ExternalObjectTransform => external_object_transform::resolve(call),
-            B::Appends | B::Changes => Ok(history::resolve(self, builtin, call)?),
-            B::ExternalQuery => Ok(external_query::resolve(self, call)?),
+            B::Appends | B::Changes => history::resolve(self, builtin, call),
+            B::ExternalQuery => external_query::resolve(self, call),
         }
-        .map_err(|reason| {
-            let message = super::invalid_tvf_message_because(builtin.name(), &reason);
-            invalid!(tvf.span, "{message}")
-        })?;
+        .map_err(|error| super::invalid_tvf(tvf, builtin.name(), AnalysisKind::Invalid, error))?;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Builtin(builtin),
             arguments,
@@ -99,9 +96,8 @@ pub(crate) fn check_planned_builtin_tvf(
     match builtin {
         B::GapFill => gap_fill::check(call),
         B::Appends | B::Changes => history::check(builtin, call, options),
-        B::VectorSearch => return vector_search::check(call),
-        B::ExternalObjectTransform => return external_object_transform::check(call),
+        B::VectorSearch => vector_search::check(call),
+        B::ExternalObjectTransform => external_object_transform::check(call),
         B::RangeSessionize | B::ExternalQuery => Ok(()),
     }
-    .map_err(|reason| invalid!("{reason}"))
 }

@@ -4,6 +4,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
 };
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
 
@@ -20,12 +21,12 @@ pub(super) fn declared() -> Vec<Argument> {
     ]
 }
 
-pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
+pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
     for index in 1..call.0.len() {
         match call.literal(index) {
-            None => return Err(format!("Argument {} must be a literal", index + 1)),
+            None => reject!("Argument {} must be a literal", index + 1),
             Some(r::Value::Null) => {
-                return Err(format!("Argument {} must be non-NULL", index + 1));
+                reject!("Argument {} must be non-NULL", index + 1);
             }
             Some(_) => {}
         }
@@ -38,28 +39,26 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
     let mut partition_indices = Vec::with_capacity(partitions.len());
     for partition in partitions {
         let r::Value::String(name) = partition else {
-            return Err("Partitioning columns array cannot have NULL values".into());
+            reject!("Partitioning columns array cannot have NULL values");
         };
         let index = column_index(input, name)?;
         let ty = &input[index].ty;
         if let Some(description) = types::unpartitionable_description(ty).or_else(|| {
             matches!(ty, Type::Array(_) | Type::Struct(_)).then(|| ty.external_name().into())
         }) {
-            return Err(format!(
-                "Column {name} ({description}) is not allowed for partitioning"
-            ));
+            reject!("Column {name} ({description}) is not allowed for partitioning");
         }
         partition_indices.push(index);
     }
     let index = column_index(input, range_name)?;
     let range_type = &input[index].ty;
     if !matches!(range_type, Type::Range(_)) {
-        return Err(format!("Column {range_name} is not of RANGE type"));
+        reject!("Column {range_name} is not of RANGE type");
     }
     if partition_indices.contains(&index) {
-        return Err(format!(
+        reject!(
             "Column {range_name} cannot be used as both a range column and a partitioning column"
-        ));
+        );
     }
     let mut output: Vec<Column> = input
         .iter()
@@ -70,14 +69,14 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
     Ok(output)
 }
 
-pub(super) fn column_index(columns: &[Column], name: &str) -> Result<usize, String> {
+pub(super) fn column_index(columns: &[Column], name: &str) -> Result<usize> {
     let mut matches = columns
         .iter()
         .enumerate()
         .filter(|(_, column)| column.name.eq_ignore_case(name));
     match (matches.next(), matches.next()) {
         (Some((index, _)), None) => Ok(index),
-        (None, _) => Err(format!("Unrecognized column {name}")),
-        (Some(_), Some(_)) => Err(format!("Column name {name} is ambiguous")),
+        (None, _) => reject!("Unrecognized column {name}"),
+        (Some(_), Some(_)) => reject!("Column name {name} is ambiguous"),
     }
 }

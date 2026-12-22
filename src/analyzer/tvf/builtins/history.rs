@@ -102,13 +102,9 @@ fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<
     ))
 }
 
-pub(super) fn check(
-    function: B,
-    call: Arguments<'_>,
-    options: &AnalyzeOptions,
-) -> std::result::Result<(), String> {
+pub(super) fn check(function: B, call: Arguments<'_>, options: &AnalyzeOptions) -> Result<()> {
     if base_table(&call.input().scan).is_none() {
-        return Err("CDC streams are only supported over a base table".into());
+        reject!("CDC streams are only supported over a base table");
     }
     let (Some(start), Some(end)) = (call.expr(1), call.expr(2)) else {
         unreachable!("the signature gives both timestamps a default")
@@ -126,10 +122,10 @@ pub(super) fn check(
         && start.is_relative == end.is_relative
         && start.micros >= end.micros
     {
-        return Err(format!(
+        reject!(
             "{} TVF requires that start timestamp value be less than end timestamp value",
             function.name()
-        ));
+        );
     }
     for (name, bound) in [("start", start), ("end", end)] {
         let subquery = bound.descendants().find_map(|node| match node {
@@ -137,12 +133,12 @@ pub(super) fn check(
             _ => None,
         });
         if let Some(subquery) = subquery {
-            return Err(format!(
+            reject!(
                 "EvaluateExpressionWithConstantArguments expects the expression to contain only \
                  functions, field accessors, struct/proto constructors, and constants. The actual \
                  expression of the {name} timestamp contains node {subquery} subquery which is \
                  neither."
-            ));
+            );
         }
     }
     Ok(())

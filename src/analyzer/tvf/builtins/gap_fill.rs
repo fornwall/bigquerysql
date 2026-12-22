@@ -7,6 +7,7 @@ use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
 };
 use crate::encoding::interval;
+use crate::error::Result;
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
@@ -38,17 +39,17 @@ pub(super) fn declared() -> Vec<Argument> {
     ]
 }
 
-pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
+pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>> {
     for index in 1..call.0.len() {
         let number = index + 1;
         match call.literal(index) {
             None if index != BUCKET_WIDTH => {
-                return Err(format!("Argument {number} must a literal"));
+                reject!("Argument {number} must a literal");
             }
             Some(r::Value::Null)
                 if matches!(index, TIME_COLUMN | BUCKET_WIDTH | IGNORE_NULL_VALUES) =>
             {
-                return Err(format!("Argument {number} must be non-NULL"));
+                reject!("Argument {number} must be non-NULL");
             }
             _ => {}
         }
@@ -60,28 +61,26 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
     let time_index = column_index(input, time_name)?;
     let time_type = &input[time_index].ty;
     if !matches!(time_type, Type::Timestamp | Type::Datetime | Type::Date) {
-        return Err(format!(
-            "Column {time_name} is not of TIMESTAMP, DATE or DATETIME type"
-        ));
+        reject!("Column {time_name} is not of TIMESTAMP, DATE or DATETIME type");
     }
     if let Some(origin) = call.expr(ORIGIN)
         && !origin.is_null_literal()
         && origin.ty() != time_type
     {
-        return Err(format!(
+        reject!(
             "Type of origin argument ({}) doesn't match time column type ({})",
             origin.ty().short_type_name(),
             time_type.short_type_name()
-        ));
+        );
     }
 
     let partitions = array(call, PARTITIONING_COLUMNS)
         .iter()
         .map(|value| match value {
             r::Value::String(name) => Ok(name.as_str()),
-            _ => Err("Unexpected NULL element".to_string()),
+            _ => reject!("Unexpected NULL element"),
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>>>()?;
     check_duplicates(&partitions, "partitioning")?;
     let mut output = vec![input[time_index].clone()];
     let mut used = vec![time_index];
@@ -89,52 +88,51 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
         let index = column_index(input, name)?;
         let ty = &input[index].ty;
         if let Some(description) = types::unpartitionable_description(ty) {
-            return Err(format!(
-                "Column {name} ({description}) is not allowed for partitioning"
-            ));
+            reject!("Column {name} ({description}) is not allowed for partitioning");
         }
         add_column(input, index, name, &mut used, &mut output)?;
     }
     let values = array(call, VALUE_COLUMNS)
         .iter()
         .map(value_method)
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>>>()?;
     let names: Vec<_> = values.iter().map(|(name, _)| *name).collect();
     check_duplicates(&names, "value")?;
     for (name, method) in values {
         let index = column_index(input, name)?;
         let ty = &input[index].ty;
         if method.eq_ignore_case("linear") && !ty.is_numeric() {
-            return Err(format!(
+            reject!(
                 "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
                  numeric types are allowed",
                 ty.external_name()
-            ));
+            );
         }
         add_column(input, index, name, &mut used, &mut output)?;
     }
     Ok(output)
 }
 
-pub(super) fn check(call: Arguments<'_>) -> Result<(), String> {
+pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     let input = &call.input().schema;
     let time_name = call
         .string(TIME_COLUMN)
         .expect("the signature requires a string");
     let time_type = &input[column_index(input, time_name)?].ty;
-    let width = (call.expr(BUCKET_WIDTH).and_then(interval_literal))
-        .ok_or("Argument 3 must be a valid INTERVAL literal")?;
+    let Some(width) = call.expr(BUCKET_WIDTH).and_then(interval_literal) else {
+        reject!("Argument 3 must be a valid INTERVAL literal");
+    };
     if let Some(reason) = invalid_width(time_type, width) {
-        return Err(reason.into());
+        reject!("{reason}");
     }
     for name in array(call, PARTITIONING_COLUMNS) {
         if let r::Value::String(name) = name
             && let ty @ (Type::Array(_) | Type::Struct(_)) = &input[column_index(input, name)?].ty
         {
-            return Err(format!(
+            reject!(
                 "Column {name} ({}) is not allowed for partitioning",
                 ty.external_name()
-            ));
+            );
         }
     }
     Ok(())
@@ -148,29 +146,29 @@ fn array(call: Arguments<'_>, index: usize) -> &[r::Value] {
     }
 }
 
-fn value_method(value: &r::Value) -> Result<(&str, &str), String> {
+fn value_method(value: &r::Value) -> Result<(&str, &str)> {
     let r::Value::Struct(fields) = value else {
-        return Err("Unexpected NULL element".into());
+        reject!("Unexpected NULL element");
     };
     let r::Value::String(name) = &fields[0] else {
-        return Err("Unexpected NULL column name".into());
+        reject!("Unexpected NULL column name");
     };
     let r::Value::String(method) = &fields[1] else {
-        return Err("Unexpected NULL gap filling method".into());
+        reject!("Unexpected NULL gap filling method");
     };
     if !["null", "locf", "linear"]
         .iter()
         .any(|allowed| method.eq_ignore_case(allowed))
     {
-        return Err(format!("Unsupported gap filling method '{method}'"));
+        reject!("Unsupported gap filling method '{method}'");
     }
     Ok((name, method))
 }
 
-fn check_duplicates(names: &[&str], kind: &str) -> Result<(), String> {
+fn check_duplicates(names: &[&str], kind: &str) -> Result<()> {
     let mut seen = NameSet::default();
     match names.iter().find(|name| !seen.insert(name)) {
-        Some(name) => Err(format!("Duplicate column {name} in {kind} columns")),
+        Some(name) => reject!("Duplicate column {name} in {kind} columns"),
         None => Ok(()),
     }
 }
@@ -181,11 +179,11 @@ fn add_column(
     name: &str,
     used: &mut Vec<usize>,
     output: &mut Vec<Column>,
-) -> Result<(), String> {
+) -> Result<()> {
     if used.contains(&index) {
-        return Err(format!(
+        reject!(
             "Column {name} can only be used once, either as a time, partitioning, or value column"
-        ));
+        );
     }
     used.push(index);
     output.push(input[index].clone());

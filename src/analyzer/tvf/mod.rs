@@ -381,8 +381,13 @@ fn invalid_tvf_message(name: &str) -> String {
     format!("Invalid table-valued function {name}")
 }
 
-fn invalid_tvf_message_because(name: &str, reason: &str) -> String {
-    format!("{}\n{reason}", invalid_tvf_message(name))
+/// Names the call in the error for a rule of the function itself.
+fn invalid_tvf(tvf: &ast::Tvf, name: &str, kind: AnalysisKind, error: Error) -> Error {
+    if error.analysis_kind() != Some(AnalysisKind::Invalid) {
+        return error;
+    }
+    let message = format!("{}\n{}", invalid_tvf_message(name), error.message());
+    Error::analysis_of(kind, tvf.span, message)
 }
 
 /// The subquery that an argument other than `TABLE ...` must be for a declared table.
