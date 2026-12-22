@@ -38,28 +38,34 @@ script SELECT 1;«SELECT 1;»
 
 #[test]
 fn a_long_chain_needs_no_more_stack_than_a_short_one() {
-    for (root, template) in CHAINS.lines().filter_map(|line| line.split_once(' ')) {
-        let parse = |links| parse_as(root, &nest(template, links)).unwrap();
-        let tree = parse(50_000);
-        tree.hash(&mut DefaultHasher::new());
-        assert!(tree == tree.clone(), "{template}");
-        let (plain, dumped, pretty) = (parse(10_000), parse(2_000), parse(300));
-        let render = move || {
-            let mut sink = Sink(0);
-            write!(sink, "{plain:?}").unwrap();
-            assert!(sink.0 > 10_000 * 20, "{template}");
-            if let Parsed::Statement(statement) = &plain {
-                assert!(statement.descendants().count() > 10_000, "{template}");
-            }
-            let dump = dumped.debug_string(&nest(template, 2_000));
-            assert!(dump.lines().count() > 2_000, "{template}");
-            let mut sink = Sink(0);
-            write!(sink, "{pretty:#?}").unwrap();
-            assert!(sink.0 > 300 * 20, "{template}");
-        };
-        let thread = std::thread::Builder::new().stack_size(128 * 1024);
-        thread.spawn(render).unwrap().join().unwrap();
-    }
+    std::thread::scope(|scope| {
+        for (root, template) in CHAINS.lines().filter_map(|line| line.split_once(' ')) {
+            scope.spawn(move || check_chain(root, template));
+        }
+    });
+}
+
+fn check_chain(root: &str, template: &'static str) {
+    let parse = |links| parse_as(root, &nest(template, links)).unwrap();
+    let tree = parse(50_000);
+    tree.hash(&mut DefaultHasher::new());
+    assert!(tree == tree.clone(), "{template}");
+    let (plain, dumped, pretty) = (parse(10_000), parse(2_000), parse(300));
+    let render = move || {
+        let mut sink = Sink(0);
+        write!(sink, "{plain:?}").unwrap();
+        assert!(sink.0 > 10_000 * 20, "{template}");
+        if let Parsed::Statement(statement) = &plain {
+            assert!(statement.descendants().count() > 10_000, "{template}");
+        }
+        let dump = dumped.debug_string(&nest(template, 2_000));
+        assert!(dump.lines().count() > 2_000, "{template}");
+        let mut sink = Sink(0);
+        write!(sink, "{pretty:#?}").unwrap();
+        assert!(sink.0 > 300 * 20, "{template}");
+    };
+    let thread = std::thread::Builder::new().stack_size(128 * 1024);
+    thread.spawn(render).unwrap().join().unwrap();
 }
 
 #[test]
