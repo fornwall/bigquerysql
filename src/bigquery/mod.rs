@@ -17,6 +17,7 @@ pub(crate) mod routine_language;
 pub(crate) mod script_evaluation;
 pub(crate) mod statement_type;
 pub(crate) mod system_procedure;
+pub(crate) mod table_function;
 pub(crate) mod table_schema;
 pub(crate) mod tables_before_analysis;
 pub(crate) mod temporary_table;

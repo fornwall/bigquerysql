@@ -128,3 +128,30 @@ SELECT * FROM KeyValue JOIN tvf_append_columns((SELECT 'x' AS append_col_string)
 # are unmeasured.
 INSERT INTO KeyValue (Key) SELECT Key FROM APPENDS(TABLE KeyValue, (SELECT CURRENT_TIMESTAMP()), NULL)
   unsupported: history TVF timestamp evaluation of a subquery expression
+
+# BigQuery's own table functions are not callable in an expression, and mostly unsupported in FROM
+SELECT ML.PREDICT(1)
+  Table-valued function is not expected here: ML.PREDICT at [1:8]
+SELECT ml.predict(DISTINCT 1)
+  Table-valued function is not expected here: ml.predict at [1:8]
+SELECT 1 + AI.FORECAST()
+  Table-valued function is not expected here: AI.FORECAST at [1:12]
+SELECT OBJ.LIST()
+  Table-valued function is not expected here: OBJ.LIST at [1:8]
+SELECT VECTOR_INDEX.STATISTICS()
+  Table-valued function is not expected here: VECTOR_INDEX.STATISTICS at [1:8]
+SELECT AI.RANK()
+  Table-valued function is not expected here: AI.RANK; Chained function calls require parentheses on input paths; Did you mean (AI).RANK(...)? at [1:8]
+SELECT ML.NOSUCH(1)
+  Function not found: ML.NOSUCH at [1:8]
+SELECT SAFE.ML.PREDICT(1)
+  Function not found: ML.PREDICT at [1:8]
+SELECT ds.PREDICT(1)
+  Function not found: ds.PREDICT at [1:8]
+SELECT * FROM ML.NOSUCH(1)
+  Table-valued function not found: ML.NOSUCH at [1:15]
+SELECT * FROM ML.BUCKETIZE(1, [2])
+  Table-valued function not found: ML.BUCKETIZE at [1:15]
+SELECT * FROM ML.DESCRIBE_DATA((SELECT 1 AS x), STRUCT(3 AS num_quantiles))
+  unsupported: table function ML.DESCRIBE_DATA
+  BigQuery: accepted

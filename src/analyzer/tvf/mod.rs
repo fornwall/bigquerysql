@@ -1,5 +1,6 @@
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
+use crate::bigquery::table_function::is_unsupported_table_function;
 use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -194,6 +195,12 @@ impl Analyzer<'_> {
             Some(tvf.name.span),
         )?;
         let Some(function) = found else {
+            if is_unsupported_table_function(path) {
+                return Err(Error::unsupported(format!(
+                    "table function {}",
+                    path.join(".")
+                )));
+            }
             return Err(Error::table_valued_function_not_found(
                 Some(tvf.name.span),
                 format!(

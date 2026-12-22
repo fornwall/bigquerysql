@@ -7,6 +7,7 @@ use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::bigquery::table_function::is_unsupported_table_function;
 use crate::catalog::UserDefinedFunctionSignature;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
@@ -560,7 +561,10 @@ impl Analyzer<'_> {
         let (path, _) = Self::strip_safe_prefix(name);
         let is_table_valued = match written[..] {
             [single] if !single.contains('.') => functions::is_builtin_table_function(single),
-            _ => self.catalog.find_table_valued_function(&written).is_ok(),
+            _ => {
+                is_unsupported_table_function(&written)
+                    || self.catalog.find_table_valued_function(&written).is_ok()
+            }
         };
         let not_found = if is_table_valued {
             Error::invalid_clause_argument(
