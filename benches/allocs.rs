@@ -96,8 +96,8 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("subquery_nest_10", 395),
     ("correlated_last_refs_w4000", 4_897),
     ("pipe_300_call_tvf", 1_337),
-    ("err_unresolved_name", 27),
-    ("err_no_matching_signature", 61),
+    ("err_unresolved_name", 29),
+    ("err_no_matching_signature", 64),
 ];
 
 const VALIDATE_ALLOC_PINS: &[(&str, u64)] = &[("script_1k", 0), ("script_blocks_200", 2)];

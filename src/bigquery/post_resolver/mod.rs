@@ -56,6 +56,7 @@ use crate::types::{Type, TypeParameterTree, TypeParameters};
 
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::{Before, DeferredErrors};
+use crate::bigquery::object_name;
 use crate::bigquery::statement_type::StatementCategory;
 use column_walk::ColumnWalk;
 use declared_field::{DeclaredField, declared_fields};
@@ -218,7 +219,30 @@ fn rules(
     {
         materialized_view::non_incremental_definition_without_max_staleness(view)?;
     }
-    Ok(())
+    let (name_path, error): (_, fn(&[&str]) -> _) = match stmt {
+        S::CreateFunction(function) if !function.is_temp => {
+            (&function.name_path, object_name::created_routine_error)
+        }
+        S::CreateTableFunction(function) => {
+            (&function.name_path, object_name::created_routine_error)
+        }
+        S::CreateSchema(schema) => (&schema.name_path, object_name::changed_dataset_error),
+        S::Drop(drop) if ["SCHEMA", "EXTERNAL SCHEMA"].contains(&&*drop.object_type) => {
+            (&drop.name_path, object_name::changed_dataset_error)
+        }
+        S::AlterObject(alter)
+            if matches!(
+                alter.object,
+                ast::AlterObject::Schema | ast::AlterObject::ExternalSchema
+            ) =>
+        {
+            (&alter.name_path, object_name::changed_dataset_error)
+        }
+        _ => return Ok(()),
+    };
+    reject_value_if(error(
+        &name_path.iter().map(String::as_str).collect::<Vec<_>>(),
+    ))
 }
 
 /// The rules on what each kind of statement declares, which precede most of those on its query.

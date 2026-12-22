@@ -138,8 +138,8 @@ impl<'a> Node<'a> {
             .collect()
     }
 
-    /// The error for the first table under this node that BigQuery does not support, in the
-    /// order it collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead
+    /// The error for the first table under this node that BigQuery does not support, which it
+    /// reports before it analyzes the statement. In the order it collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead
     /// of its other clauses.
     pub(crate) fn first_unsupported_table(self) -> Option<Error> {
         self.table_paths().unsupported

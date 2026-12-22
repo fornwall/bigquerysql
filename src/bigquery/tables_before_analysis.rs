@@ -13,21 +13,6 @@ pub(crate) struct TableLookup<'a> {
     pub(crate) recursive_view: Option<&'a ast::PathExpression>,
 }
 
-/// BigQuery extracts the table names a statement reads before it analyzes the statement, and
-/// reports there the first table that is [not supported](unsupported_table). The resolver
-/// reports each such table it reaches, so only a failing statement can have one; the error for
-/// its first one then replaces `failure`.
-pub(crate) fn unsupported_table_error_or(
-    stmt: &ast::Statement,
-    src: &str,
-    failure: Error,
-) -> Error {
-    match Node::Statement(stmt).first_unsupported_table() {
-        Some(error) => error.with_source(src),
-        None => failure,
-    }
-}
-
 /// Why BigQuery refuses the table that `node` names, if it is a string literal or has a version
 /// other than `FOR SYSTEM_TIME AS OF`.
 pub(crate) fn unsupported_table(node: Node<'_>) -> Option<Error> {

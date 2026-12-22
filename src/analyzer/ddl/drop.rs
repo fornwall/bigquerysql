@@ -32,9 +32,6 @@ impl Analyzer<'_> {
                 stmt.object_kind.name()
             );
         }
-        if stmt.object_kind == ast::SchemaObjectKind::ExternalSchema {
-            super::schema::check_dataset_name(&identifier_vector(&stmt.name))?;
-        }
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),
             object_type: stmt.object_kind.name().to_string(),

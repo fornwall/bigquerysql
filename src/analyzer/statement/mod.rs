@@ -1,9 +1,9 @@
-use super::{Analyzer, QUERY_PRODUCER, Scope, output_columns, table_prefetch};
+use super::{Analyzer, QUERY_PRODUCER, Request, Scope, output_columns, table_prefetch};
 use crate::analysis::Analysis;
 use crate::ast;
 use crate::ast::visit::Node;
+use crate::bigquery::object_name::target_error;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
-use crate::bigquery::tables_before_analysis::unsupported_table_error_or;
 use crate::catalog::Catalog;
 use crate::error::{Error, Result};
 use crate::options::AnalyzeOptions;
@@ -21,8 +21,15 @@ pub(crate) fn analyze(
 ) -> Result<Analysis> {
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.prefetch.root = Some(Node::Statement(stmt));
-    let resolved = resolve(&mut analyzer, stmt)
-        .map_err(|e| unsupported_table_error_or(stmt, src, e.with_source(src)))?;
+    let resolved = resolve(&mut analyzer, stmt).map_err(|error| {
+        let request = Request {
+            statement: stmt,
+            sql: src,
+            catalog,
+            options: analyze_options,
+        };
+        request.error_before_analysis_or(error)
+    })?;
     finish_analysis(analyzer, resolved, src, AnalysisRoot::Statement, None)
 }
 
@@ -193,7 +200,9 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Raise(_) => unsupported("RAISE"),
         ast::StatementKind::NotSupported(_) => unreachable!("refused above"),
     }?;
-    if let Some(error) = recursion_error {
+    if let Some(error) =
+        target_error(stmt, analyzer.analyze_options.temporary_table_holder).or(recursion_error)
+    {
         return Err(error);
     }
     output::reject_unreturnable_types(&resolved, stmt.span)?;

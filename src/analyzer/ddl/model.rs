@@ -1,6 +1,7 @@
 use super::columns::{column_definitions, reject_generated_columns};
 use super::{
     CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode_of, identifier_vector, is_temp,
+    reject_malformed_created_name,
 };
 use crate::analyzer::hint_or_option::{
     OPTION_CLAUSE, option_entries, reject_unpositioned_option_names,
@@ -8,7 +9,7 @@ use crate::analyzer::hint_or_option::{
 use crate::analyzer::scope::{NamedColumn, shared_names};
 use crate::analyzer::select::{SelectInput, SelectKind};
 use crate::analyzer::{Analyzer, Scope, output_columns};
-use crate::ascii::{EqIgnoreCase as _, NameSet};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::model::{self, Hyperparameter};
@@ -29,14 +30,16 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let options = option_entries(stmt.options.as_ref());
         reject_unpositioned_option_names(OptionTarget::CreateModel, options)?;
-        self.reject_created_name("model", &stmt.name, stmt.scope)?;
+        reject_malformed_created_name("model", &stmt.name, stmt.scope)?;
         let option_list = (options.iter())
             .map(|entry| self.resolve_model_option(entry))
             .collect::<Result<Vec<_>>>()?;
         if let Some(transform) = &stmt.transform {
             model::check_transform(transform)?;
         }
-        reject_repeated_alias(stmt)?;
+        if let Some(error) = model::repeated_alias(stmt) {
+            return Err(error);
+        }
         if let Some(error) = model::training_error(stmt, &option_list) {
             for query in model::queries_of(stmt) {
                 self.look_up_tables(&TableLookup {
@@ -297,20 +300,6 @@ fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<
             "a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` (GoogleSQL \
              resolves the query without it)",
         ));
-    }
-    Ok(())
-}
-
-fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
-    let mut aliases = NameSet::default();
-    for aliased in stmt.queries.iter().flat_map(|list| list.iter()) {
-        if !aliases.insert(&aliased.name.name) {
-            reject!(
-                aliased.name.span,
-                "Duplicate alias {} for aliased query list",
-                aliased.name.name
-            );
-        }
     }
     Ok(())
 }

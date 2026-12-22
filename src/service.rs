@@ -171,6 +171,16 @@ pub mod script {
     }
 }
 
+/// The paths by which a statement names tables and other objects, and the errors for a name that
+/// no object can have. [`analyze_request`] and [`crate::analyze`] report these errors; a program
+/// that looks up a statement's objects before it analyzes the statement checks their names first.
+pub mod object_name {
+    pub use crate::bigquery::object_name::{
+        ObjectKind, ObjectPath, PathRole, name_error, object_paths, qualifier_error,
+        table_id_error, target_error, target_path,
+    };
+}
+
 /// System variables such as `@@time_zone`: their types, which are writable, and how
 /// assignments to them are validated.
 pub mod system_variable {

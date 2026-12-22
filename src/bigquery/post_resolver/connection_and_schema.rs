@@ -2,7 +2,6 @@
 
 use super::option_values::constant_options;
 use super::*;
-use crate::bigquery::dataset_name::connection_name_error;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::time_travel::check_snapshot_expression;
 
@@ -19,7 +18,13 @@ pub(super) fn created_connection(create: &r::CreateConnectionStmt) -> Result<()>
 }
 
 pub(super) fn connection_name(name_path: &[String]) -> Result<()> {
-    reject_if(connection_name_error(name_path))
+    match crate::bigquery::name_parts(name_path).as_slice() {
+        [only] => reject!(
+            "connection name \"{only}\" cannot be resolved: cannot determine project name or \
+             location."
+        ),
+        _ => Ok(()),
+    }
 }
 
 pub(super) fn created_external_schema(create: &r::CreateExternalSchemaStmt) -> Result<()> {

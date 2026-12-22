@@ -6,6 +6,7 @@ use super::{Analyzer, Scope, types};
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::{self, OptionTarget};
+use crate::bigquery::object_name::{ObjectKind, created_routine_error, qualifier_error};
 use crate::bigquery::option_setting::{
     NOT_A_CONSTANT_EXPRESSION, failed_to_evaluate, failed_to_set, invalid_option_value,
     specified_more_than_once,
@@ -85,10 +86,11 @@ impl Analyzer<'_> {
         Ok(resolved)
     }
 
-    /// Rejects `stmt`'s options as BigQuery does once it has resolved the statement: it reads
-    /// each option's name and type in written order, then the parameters, sets each option in
-    /// written order, rejecting a repeat, a value that is not a constant and a value its option
-    /// does not take, and then checks the options against the procedure's language and code.
+    /// Rejects `stmt`'s name and options as BigQuery does once it has resolved the statement: it
+    /// checks the name of the procedure's dataset, reads each option's name and type in written
+    /// order, then the parameters, sets each option in written order, rejecting a repeat, a value
+    /// that is not a constant and a value its option does not take, and then checks the options
+    /// against the procedure's language and code, and last the procedure's name.
     pub(super) fn reject_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
@@ -98,6 +100,8 @@ impl Analyzer<'_> {
             let kind = AnalysisKind::ScriptStepRestriction;
             Err(Error::analysis_of(kind, stmt.span, message))
         };
+        let name = stmt.name.name_strs();
+        invalid_value(qualifier_error(ObjectKind::Routine, &name))?;
         let entries = option_entries(stmt.options.as_ref());
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
@@ -141,7 +145,7 @@ impl Analyzer<'_> {
         let Some(language) = &stmt.language else {
             return match routine_language::spark_option_of_sql_procedure_error(is_set) {
                 Some(message) => reject(message),
-                None => Ok(()),
+                None => invalid_value(created_routine_error(&name)),
             };
         };
         if !is_set(ENGINE) {
@@ -191,6 +195,12 @@ fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<
 const ENGINE: &str = "engine";
 
 const PROCEDURE_OPTIONS: &str = "procedure OPTIONS";
+
+fn invalid_value(message: Option<String>) -> Result<()> {
+    message.map_or(Ok(()), |message| {
+        Err(Error::analysis(AnalysisKind::InvalidValue, message))
+    })
+}
 
 fn as_script_step_restriction(error: Error) -> Error {
     error.reclassified_as(AnalysisKind::ScriptStepRestriction)

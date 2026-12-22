@@ -20,6 +20,17 @@ fn valid_flexible_field_char(ch: char) -> bool {
         || in_ranges(FLEXIBLE_EXTRA_RANGES, ch)
 }
 
+/// Whether a table ID may hold `ch`: a letter, a mark, a number, a connector, a dash or a space.
+pub(crate) fn valid_table_id_char(ch: char) -> bool {
+    match ch {
+        '\0'..='\x7f' => ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | ' '),
+        // Controls, and letters in circles and squares, which are symbols.
+        '\u{85}' | '\u{2028}' | '\u{2029}' => false,
+        '\u{24b6}'..='\u{24e9}' | '\u{1f130}'..='\u{1f189}' => false,
+        _ => ch.is_whitespace() || valid_flexible_field_char(ch),
+    }
+}
+
 pub(crate) fn is_lowercase_or_other_letter(ch: char) -> bool {
     !assigned_after_unicode_17(ch)
         && ch.is_alphabetic()

@@ -24,7 +24,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateTableStatement,
     ) -> Result<r::Statement> {
-        self.reject_created_name("table", &stmt.name, stmt.scope)?;
+        reject_malformed_created_name("table", &stmt.name, stmt.scope)?;
         if stmt.scope != ast::CreateScope::Temporary && is_session_path(&stmt.name) {
             reject!(stmt.name.span, "{SESSION_NOT_ALLOWED}");
         }
@@ -418,28 +418,10 @@ impl Analyzer<'_> {
             column_definition_list,
         })
     }
-
-    /// Rejects the name of a created `object`, a table or model, ahead of the rest of its
-    /// statement, as BigQuery does.
-    pub(super) fn reject_created_name(
-        &self,
-        object: &str,
-        name: &ast::PathExpression,
-        scope: ast::CreateScope,
-    ) -> Result<()> {
-        reject_malformed_created_name(object, name, scope)?;
-        if scope == ast::CreateScope::Temporary
-            && self.analyze_options.temporary_table_holder == crate::TemporaryTableHolder::None
-        {
-            reject!(
-                "Use of CREATE TEMPORARY {} requires a script or session",
-                object.to_upper()
-            );
-        }
-        Ok(())
-    }
 }
 
+/// Rejects the name of a created `object`, a table or model, ahead of the rest of its
+/// statement, as BigQuery does.
 pub(crate) fn reject_malformed_created_name(
     object: &str,
     name: &ast::PathExpression,

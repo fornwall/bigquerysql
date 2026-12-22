@@ -29,13 +29,13 @@ CREATE OR REPLACE CONNECTION IF NOT EXISTS zz_bare_conn OPTIONS(zz_not_an_option
 
 # A three part schema name is rejected for its project
 CREATE EXTERNAL SCHEMA `a.b.c` OPTIONS(zz_not_an_option = 1)
-  Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 UNDROP SCHEMA `a.b.c` OPTIONS(zz_not_an_option = 1)
-  Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 ALTER EXTERNAL SCHEMA `a.b.c` SET OPTIONS(zz_not_an_option = 1)
-  Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 DROP EXTERNAL SCHEMA IF EXISTS `a.b.c`
-  Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 CREATE EXTERNAL SCHEMA `bigquerytest-503519.ds` OPTIONS(external_source = 'x')
 
 # A project domain is split at the first colon
@@ -43,15 +43,15 @@ CREATE EXTERNAL SCHEMA `bigquerytest-503519.ds` OPTIONS(external_source = 'x')
 DROP EXTERNAL SCHEMA `foo_bar.com:baz.ds`
 DROP EXTERNAL SCHEMA `google.com:foo.ds`
 DROP EXTERNAL SCHEMA `sq_scratch.ds`
-  Invalid project ID 'sq_scratch'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'sq_scratch'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 DROP EXTERNAL SCHEMA `google.com:FOO.ds`
-  Invalid project ID 'google.com:FOO'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'google.com:FOO'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 DROP EXTERNAL SCHEMA `google.com:.ds`
-  Invalid project ID 'google.com:'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'google.com:'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 DROP EXTERNAL SCHEMA `a.b:c:d.ds`
-  Invalid project ID 'a.b:c:d'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'a.b:c:d'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 DROP EXTERNAL SCHEMA `google.com:foo:bar.ds`
-  Invalid project ID 'google.com:foo:bar'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'google.com:foo:bar'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 
 # A connection clause is resolved before the option map
 # Every WITH CONNECTION site raises the catalog's own sentence.
@@ -257,7 +257,7 @@ CREATE TEMP EXTERNAL SCHEMA es OPTIONS(use_longest_match = true)
 CREATE TEMP EXTERNAL SCHEMA zz_ext_probe OPTIONS(zz_not_an_option = 1)
   Unknown option: zz_not_an_option at [1:50]
 CREATE TEMP EXTERNAL SCHEMA `a.b.c` OPTIONS(external_source = 'x')
-  Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+  InvalidValue: Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 CREATE OR REPLACE TEMP EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 'x')
   OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA. at [1:1]
 
@@ -348,31 +348,31 @@ ALTER SCHEMA opt_schema SET OPTIONS(description = GENERATE_UUID(), description =
 
 # A colon without a dotted domain is in the dataset name
 DROP EXTERNAL SCHEMA `FOO:bar.ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 DROP EXTERNAL SCHEMA `foo_bar:baz.ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "foo_bar:baz.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "foo_bar:baz.ds".
 DROP EXTERNAL SCHEMA `google-com:foo.ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "google-com:foo.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "google-com:foo.ds".
 DROP EXTERNAL SCHEMA `:foo.ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name ":foo.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name ":foo.ds".
 DROP EXTERNAL SCHEMA `zz:ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "zz:ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "zz:ds".
 DROP EXTERNAL SCHEMA `bigquerytest-503519.zz:ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "bigquerytest-503519.zz:ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "bigquerytest-503519.zz:ds".
 DROP EXTERNAL SCHEMA `a.b.zz:ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "a.b.zz:ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "a.b.zz:ds".
 DROP EXTERNAL SCHEMA `goo.com:foo.zz:ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "goo.com:foo.zz:ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "goo.com:foo.zz:ds".
 DROP EXTERNAL SCHEMA `a:b.c.ds`
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "a:b.c.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "a:b.c.ds".
 UNDROP SCHEMA `FOO:bar.ds` OPTIONS(zz_not_an_option = 1)
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 UNDROP SCHEMA `FOO:bar.ds` FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 CREATE EXTERNAL SCHEMA `FOO:bar.ds` OPTIONS(external_source = 'x')
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 ALTER EXTERNAL SCHEMA `FOO:bar.ds` SET OPTIONS(description = 'x')
-  Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "FOO:bar.ds".
 
 # CREATE OR REPLACE SCHEMA is an error
 ⏎CREATE OR REPLACE SCHEMA sq_scratch_probe_zz

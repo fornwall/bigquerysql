@@ -1,6 +1,7 @@
 use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::bigquery::temporary_table::is_empty_path;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -13,6 +14,9 @@ impl Analyzer<'_> {
         let Some(procedure) =
             crate::analyzer::catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
         else {
+            if is_empty_path(&ast.name) {
+                reject!(ast.name.span, "routine name cannot be empty");
+            }
             return Err(Error::name_not_found(
                 ast.name.span,
                 format!("Procedure is not found: {}", ast.name.to_sql()),

@@ -105,9 +105,6 @@ impl Analyzer<'_> {
             return Err(error);
         }
         let name_path = identifier_vector(&stmt.name);
-        if object == ast::AlterObject::ExternalSchema {
-            super::ddl::schema::check_dataset_name(&name_path)?;
-        }
 
         let actions = &stmt.actions;
         let mut alter = Alter {

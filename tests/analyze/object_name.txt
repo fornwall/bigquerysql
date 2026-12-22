@@ -1,0 +1,193 @@
+# The IDs in the name of an object are checked by its kind
+# A project may have a domain, which may hold any characters.
+DROP TABLE `A_b.c.d`
+  InvalidValue: Invalid project ID 'A_b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
+DROP TABLE `a.b:Def.ds.t`
+  InvalidValue: Invalid project ID 'a.b:Def'. …
+DROP TABLE `abc:def.ds.t`
+  InvalidValue: Invalid project ID 'abc:def'. …
+DROP SCHEMA `abc:def.ds`
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in Dataset name "abc:def.ds".
+DROP TABLE `zz-proj.a:b.t`
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in table name "zz-proj.a:b.t".
+DROP TABLE `a-b.c.d*.e`
+  InvalidValue: Invalid dataset ID "c.d*". Dataset IDs must be alphanumeric (plus underscores and dashes) and must be at most 1024 characters long.
+DROP SCHEMA `a-b.c.d`
+  InvalidValue: Invalid project ID 'a-b.c'. …
+SELECT * FROM `sq_scratch`.nosuch.x
+  InvalidValue: Invalid project ID 'sq_scratch'. …
+SELECT * FROM GRAPH_TABLE(`sq:c.d` MATCH (n) RETURN 1 AS x)
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in property_graph name "sq:c.d".
+DROP TABLE `sq_scratch.a:b`
+  InvalidValue: Invalid table ID "a:b".
+CREATE FUNCTION `sq:scratch.b`() AS (1)
+  InvalidValue: Project name needs to be separated by dot from dataset name, not by colon in routine name "sq:scratch.b".
+ALTER MODEL `.` SET OPTIONS (description = 'x')
+  InvalidValue: model name cannot be empty
+DROP PROPERTY GRAPH `.`
+  InvalidValue: property_graph name cannot be empty
+UNDROP SCHEMA `.`
+  InvalidValue: dataset name cannot be empty
+CREATE TABLE `.` (a INT64)
+  Invalid table name "." at [1:14]
+CREATE MODEL `.` OPTIONS(model_type='linear_reg') AS SELECT 1 AS label
+  Invalid model name "." at [1:14]
+
+# A statement that creates or changes a table or model checks its whole name
+DROP TABLE `sq_scratch.a$b`
+  InvalidValue: Invalid table ID "a$b". Table IDs must be alphanumeric (plus underscores) and must be at most 1024 characters long. Also, Table decorators cannot be used.
+DROP TABLE `sq_scratch.a*`
+  InvalidValue: Invalid table ID "a*". …
+DROP TABLE `sq_scratch.a$*`
+  InvalidValue: Invalid table ID "a$*".
+DROP TABLE `sq_scratch.a&b`
+  InvalidValue: Invalid table ID "a&b".
+DROP TABLE `sq_scratch.zzⓐx`
+  InvalidValue: Invalid table ID "zzⓐx".
+DROP TABLE `sq_scratch.zz᫏x`
+  InvalidValue: Invalid table ID "zz᫏x".
+DROP VIEW `sq_scratch.a$b`
+  InvalidValue: Invalid table ID "a$b". …
+DROP MODEL `sq_scratch.a$b`
+  InvalidValue: Invalid table ID "a$b". …
+DROP SNAPSHOT TABLE `sq_scratch.a$b`
+  InvalidValue: Invalid table ID "a$b". …
+DROP MATERIALIZED VIEW `sq_scratch.a$b`
+  InvalidValue: Invalid table ID "a$b". …
+DROP SEARCH INDEX i ON `sq_scratch.a$b`
+  InvalidValue: Invalid table ID "a$b". …
+CREATE VECTOR INDEX i ON `sq_scratch.a$b`(c) OPTIONS(index_type='IVF', distance_type='COSINE')
+  InvalidValue: Invalid table ID "a$b". …
+GRANT `roles/x` ON VIEW `sq_scratch.a$b` TO 'user:a@b.c'
+  InvalidValue: Invalid table ID "a$b". …
+GRANT `roles/x` ON TABLE `zz-ds.t` TO 'user:a@b.c'
+  InvalidValue: Invalid dataset ID "zz-ds". Dataset IDs must be alphanumeric (plus underscores) and must be at most 1024 characters long.
+LOAD DATA INTO `sq_scratch.a$b` FROM FILES(format='CSV',uris=['gs://a/b'])
+  InvalidValue: Invalid table ID "a$b". …
+CREATE EXTERNAL TABLE `sq_scratch.a$b` OPTIONS(format='CSV',uris=['gs://a/b'])
+  InvalidValue: Invalid table ID "a$b". …
+DROP TABLE `zz-ds.t`
+  InvalidValue: Invalid dataset ID "zz-ds". …
+CREATE TABLE sq_scratch.`__tables__` (x INT64)
+  InvalidValue: Invalid table ID: "__tables__" is a reserved name.
+CREATE MODEL sq_scratch.__TABLES__ OPTIONS(model_type='linear_reg') AS SELECT 1 AS label
+  InvalidValue: Invalid table ID: "__TABLES__" is a reserved name.
+DROP TABLE `sq-scratch`.__TABLES__
+  InvalidValue: Invalid table ID: "__TABLES__" is a reserved name.
+DROP TABLE sq_scratch.INFORMATION_SCHEMA
+  InvalidValue: Invalid table ID: "INFORMATION_SCHEMA" is a reserved name.
+DROP TABLE sq_scratch.INFORMATION_SCHEMA.PARTITIONS
+  InvalidValue: Invalid table ID: tables within INFORMATION_SCHEMA are reserved.
+DROP TABLE sq_scratch.INFORMATION_SCHEMA.NOSUCH
+  InvalidValue: Invalid project ID 'sq_scratch'. …
+DROP TABLE `region-us`.INFORMATION_SCHEMA.JOBS
+  InvalidValue: Invalid table ID: tables within INFORMATION_SCHEMA are reserved.
+DROP TABLE `A_b`.`region-us`.INFORMATION_SCHEMA.JOBS
+  InvalidValue: Invalid project ID 'A_b'. …
+DROP TABLE `A_b.sq_scratch.INFORMATION_SCHEMA.TABLES`
+  InvalidValue: Invalid project ID 'A_b'. …
+CREATE MODEL `sq_scratch.INFORMATION_SCHEMA.TABLES` OPTIONS(model_type='linear_reg') AS SELECT 1 AS label
+  InvalidValue: Invalid project ID 'sq_scratch'. …
+
+# Other statements check only the project and the dataset
+DROP ROW ACCESS POLICY p ON `sq_scratch.a$b`
+  InvalidValue: Invalid table ID "a$b". …
+DROP ROW ACCESS POLICY p ON `A_b.c.d`
+  InvalidValue: Invalid project ID 'A_b'. …
+CREATE ROW ACCESS POLICY p ON `A_b.c.d` GRANT TO ('user:a@b.c') FILTER USING (TRUE)
+  InvalidValue: Invalid project ID 'A_b'. …
+TRUNCATE TABLE `A_b.c.d`
+  InvalidValue: Invalid project ID 'A_b'. …
+EXPORT MODEL `A_b.c.d` OPTIONS(uri='gs://a/b')
+  InvalidValue: Invalid project ID 'A_b'. …
+DROP PROPERTY GRAPH `sq_scratch.a$b`
+DROP FUNCTION `zz*ds.f`
+  InvalidValue: Invalid dataset ID "zz*ds". …
+
+# The object that a statement works on comes before those that it reads
+CREATE FUNCTION `Z_b.c.f`() AS ((SELECT 1 FROM `A_b.c.d`))
+  InvalidValue: Invalid project ID 'Z_b'. …
+MERGE `Z_b.c.d` USING `A_b.c.d` ON TRUE WHEN MATCHED THEN DELETE
+  InvalidValue: Invalid project ID 'Z_b'. …
+CREATE TABLE `sq_scratch.a$b` (a INT64, FOREIGN KEY (a) REFERENCES `A_b.c.d`(x) NOT ENFORCED)
+  InvalidValue: Invalid table ID "a$b". …
+CREATE TABLE sq_scratch.zz (a INT64, a INT64, FOREIGN KEY (a) REFERENCES `A_b.c.d`(x) NOT ENFORCED)
+  InvalidValue: Invalid project ID 'A_b'. …
+CREATE TABLE sq_scratch.zz (a INT64, FOREIGN KEY (a) REFERENCES `Z_b.c.d`(x) NOT ENFORCED) AS SELECT * FROM `A_b.c.d`
+  InvalidValue: Invalid project ID 'A_b'. …
+CREATE TABLE sq_scratch.zz LIKE `A_b.c.d`
+  InvalidValue: Invalid project ID 'A_b'. …
+CREATE MATERIALIZED VIEW sq_scratch.zz AS REPLICA OF `A_b.c.d`
+  InvalidValue: Invalid project ID 'A_b'. …
+
+# Tables come first, then routines and models, then graphs, each by its name as written
+SELECT `A_b.c.f`(1), nosuch
+  InvalidValue: Invalid project ID 'A_b'. …
+SELECT `A_b.c.f`(1) FROM `Z_b.c.d`
+  InvalidValue: Invalid project ID 'Z_b'. …
+SELECT * FROM `Z_b.c.f`(`A_b.d.e`(1))
+  InvalidValue: Invalid project ID 'A_b'. …
+SELECT * FROM `A_b.c.f`(TABLE `Z_b.d.e`)
+  InvalidValue: Invalid project ID 'Z_b'. …
+SELECT `A_b.c.f`(1) FROM GRAPH_TABLE(`Z_b.c.d` MATCH (n) RETURN 1 AS x)
+  InvalidValue: Invalid project ID 'A_b'. …
+SELECT `Z_b.c.f`(1) FROM ML.PREDICT(MODEL `A_b.c.d`, (SELECT 1 x))
+  InvalidValue: Invalid project ID 'A_b'. …
+SELECT * FROM 'a', `A_b.c.d`
+  String literal table references are not supported at [1:15]
+SELECT `.`(1), `A_b.c.f`(1)
+  InvalidValue: routine name cannot be empty
+SELECT NET.a.b(1)
+  InvalidValue: Invalid project ID 'NET'. …
+SELECT NET.nosuch(1)
+  Function not found: NET.nosuch at [1:8]
+SELECT a.b.c.f(1)
+  Function not found: a.b.c.f at [1:8]
+SELECT SAFE.`A_b.c.f`(1)
+  Function not found: `A_b.c.f` at [1:8]
+
+# Errors of the statement itself come first
+EXPLAIN SELECT * FROM `A_b.c.d`
+  Statement not supported: ExplainStatement at [1:1]
+CREATE OR REPLACE SCHEMA `A_b.c`
+  OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]
+ALTER TABLE IF EXISTS `A_b.c.d` ADD COLUMN a INT64
+  ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
+ALTER VIEW `A_b.c.d` ADD COLUMN a INT64
+  ADD COLUMN not supported in ALTER VIEW at [1:22]
+CREATE TEMP TABLE `sq$x` (x INT64)
+  Use of CREATE TEMPORARY TABLE requires a script or session
+CREATE TEMP MODEL m OPTIONS(model_type='linear_reg') AS SELECT * FROM `A_b.c.d`
+  Use of CREATE TEMPORARY MODEL requires a script or session
+CREATE TABLE `A_b.c.d` AS SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF nosuch
+  Unrecognized name: nosuch at [1:80]
+CREATE TEMP TABLE t AS SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF nosuch
+  Unrecognized name: nosuch at [1:77]
+SELECT * FROM `A_b.c.d` FOR SYSTEM_TIME AS OF NULL
+  'FOR SYSTEM_TIME AS OF' expression for table 'A_b.c.d' is NULL.
+CREATE MODEL `zz-ds`.m OPTIONS() AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
+  Duplicate alias d for aliased query list at [1:57]
+CALL `.`()
+  routine name cannot be empty at [1:6]
+
+# The name of a created routine and a dash in that of a dataset come last
+CREATE FUNCTION `sq_scratch.a$b`() AS (nosuch)
+  Unrecognized name: nosuch at [1:40]
+CREATE FUNCTION `sq_scratch.a$b`() RETURNS INT64 LANGUAGE js OPTIONS(library='x') AS 'x' 
+  InvalidValue: Invalid routine name "a$b". Routine names must contain only letters, numbers, and underscores, and be at most 256 characters long.
+CREATE FUNCTION sq_scratch.__TABLES__() AS (1)
+CREATE TABLE FUNCTION `sq_scratch.a$b`() AS SELECT 1 AS x
+  InvalidValue: Invalid routine name "a$b". …
+CREATE SCHEMA `zz-ds` OPTIONS(storage_billing_model='x')
+  'x' is not a valid value; failed to set 'storage_billing_model' in schema OPTIONS
+CREATE SCHEMA `zz-ds`
+  InvalidValue: Invalid dataset ID "zz-ds". …
+DROP SCHEMA `zz-ds`
+  InvalidValue: Invalid dataset ID "zz-ds". …
+ALTER SCHEMA `zz-ds` SET DEFAULT COLLATE 'x'
+  Collation 'x' is unsupported.
+ALTER EXTERNAL SCHEMA `zz-ds` SET OPTIONS(description='x')
+  InvalidValue: Invalid dataset ID "zz-ds". …
+CREATE SCHEMA information_schema
+  InvalidValue: Invalid dataset ID: "information_schema" is a reserved name.
+

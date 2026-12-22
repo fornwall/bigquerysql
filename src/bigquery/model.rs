@@ -1,7 +1,7 @@
 use crate::ascii::{EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::ast::visit::Node;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction, FunctionKind};
 use crate::resolved as r;
 use crate::types::Type;
@@ -225,4 +225,15 @@ fn is_transform(path: &ast::PathExpression) -> bool {
                 )
         }
     }
+}
+
+pub(crate) fn repeated_alias(stmt: &ast::CreateModelStatement) -> Option<Error> {
+    let mut aliases = NameSet::default();
+    let mut names = stmt.queries.iter().flatten().map(|aliased| &aliased.name);
+    let repeated = names.find(|alias| !aliases.insert(&alias.name))?;
+    let alias = &repeated.name;
+    Some(invalid!(
+        repeated.span,
+        "Duplicate alias {alias} for aliased query list"
+    ))
 }

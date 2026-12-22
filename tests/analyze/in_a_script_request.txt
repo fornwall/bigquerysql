@@ -15,3 +15,13 @@ CREATE TABLE FUNCTION ds.f() AS (SELECT 1 AS a FROM UNNEST(nosuch), ds.missing)
 INSERT INTO t (x) SELECT 1 FROM UNNEST(nosuch), ds.missing
   Unrecognized name: nosuch at [1:40]
   BigQuery: Table not found: ds.missing at [1:49]
+
+# The names of a statement come after its location and before its tables
+CREATE SCHEMA `zz*ds` OPTIONS(location='xx')
+  Invalid location 'xx' at [1:1]
+CREATE TEMP TABLE `sq$x` AS SELECT * FROM ds.missing
+  InvalidValue: Invalid table ID "sq$x". Table IDs must be alphanumeric (plus underscores) and must be at most 1024 characters long. Also, Table decorators cannot be used.
+SELECT * FROM `.`
+  InvalidValue: Invalid table name "."
+DROP MODEL `.`
+  InvalidValue: Invalid model name "."

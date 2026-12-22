@@ -8,13 +8,13 @@ use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::object_name::name_error;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::tables_before_analysis::{
     TableLookup, failed_to_set_location, invalid_location, kms_keys_read_before_analysis,
     location_read_before_analysis, tables_looked_up_before_analysis, unrecognized_location_name,
-    unsupported_table_error_or,
 };
 use crate::catalog::{Catalog, SnapshotChecks, evaluated_request_option};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -44,21 +44,44 @@ impl<'a> Request<'a> {
     }
 
     pub(crate) fn analyze(&self) -> Result<Analysis> {
-        self.analyze_after_reads()
-            .map_err(|error| self.statement_error(error))
-    }
-
-    fn statement_error(&self, error: Error) -> Error {
-        unsupported_table_error_or(self.statement, self.sql, error.with_source(self.sql))
-    }
-
-    fn analyze_after_reads(&self) -> Result<Analysis> {
-        self.check_location()?;
+        self.check_location()
+            .map_err(|error| error.with_source(self.sql))?;
         let keys = if kms_keys_read_before_analysis(self.statement).is_empty() {
             Vec::new()
         } else {
             self.evaluate_before_routing()?
         };
+        self.analyze_after_reads(keys)
+            .map_err(|error| self.error_before_analysis_or(error))
+    }
+
+    /// The error that BigQuery reports before it analyzes the statement, or else `failure`.
+    ///
+    /// BigQuery first extracts the tables that a statement reads, which one that is
+    /// [not supported](Node::first_unsupported_table) ends, then evaluates the snapshot times,
+    /// then checks the names. The resolver rejects each such table and finds no object of an
+    /// invalid name, so only a failing statement can have one of these errors.
+    pub(crate) fn error_before_analysis_or(&self, failure: Error) -> Error {
+        self.unsupported_table()
+            .or_else(|| {
+                let holder = self.options.temporary_table_holder;
+                let refused = name_error(Node::Statement(self.statement), holder)?;
+                Some(self.evaluate_snapshot_times().err().unwrap_or(refused))
+            })
+            .unwrap_or(failure)
+            .with_source(self.sql)
+    }
+
+    fn unsupported_table(&self) -> Option<Error> {
+        Node::Statement(self.statement).first_unsupported_table()
+    }
+
+    fn unsupported_table_or(&self, failure: Error) -> Error {
+        let error = self.unsupported_table().unwrap_or(failure);
+        error.with_source(self.sql)
+    }
+
+    fn analyze_after_reads(&self, keys: Vec<r::Value>) -> Result<Analysis> {
         match tables_looked_up_before_analysis(self.statement) {
             Some(reads) => {
                 self.look_up_tables(&reads)?;
@@ -93,7 +116,12 @@ impl<'a> Request<'a> {
     /// Evaluates the snapshot times of the statement, then its `kms_key_name` options through the
     /// catalog's request option hook.
     pub(crate) fn evaluate_before_routing(&self) -> Result<Vec<r::Value>> {
-        self.read_snapshot_times()?;
+        self.evaluate_snapshot_times()
+            .and_then(|()| self.evaluate_kms_keys())
+            .map_err(|error| self.unsupported_table_or(error))
+    }
+
+    fn evaluate_kms_keys(&self) -> Result<Vec<r::Value>> {
         let entries = kms_keys_read_before_analysis(self.statement);
         if entries.is_empty() {
             return Ok(Vec::new());
@@ -114,31 +142,26 @@ impl<'a> Request<'a> {
             .map(|entry| {
                 let option = request
                     .analyzer()
-                    .resolve_request_option(entry, OptionTarget::Table)
-                    .map_err(|error| error.with_source(self.sql))?;
+                    .resolve_request_option(entry, OptionTarget::Table)?;
                 let failed = failed_to_set("kms_key_name");
                 evaluated_request_option(self.catalog, &option.value, &failed)
             })
             .collect()
     }
 
-    fn read_snapshot_times(&self) -> Result<()> {
-        let created_name = match &self.statement.kind {
+    fn evaluate_snapshot_times(&self) -> Result<()> {
+        match &self.statement.kind {
             ast::StatementKind::CreateProcedure(_) => return Ok(()),
             ast::StatementKind::CreateTable(create) => {
-                super::ddl::reject_malformed_created_name("table", &create.name, create.scope)
+                super::ddl::reject_malformed_created_name("table", &create.name, create.scope)?;
             }
-            _ => Ok(()),
-        };
-        created_name
-            .and_then(|()| {
-                evaluate_snapshot_times(
-                    &mut self.analyzer(),
-                    Node::Statement(self.statement),
-                    &statement_catalog_tables(self.statement),
-                )
-            })
-            .map_err(|error| self.statement_error(error))
+            _ => {}
+        }
+        evaluate_snapshot_times(
+            &mut self.analyzer(),
+            Node::Statement(self.statement),
+            &statement_catalog_tables(self.statement),
+        )
     }
 
     pub(crate) fn look_up_tables(&self, reads: &TableLookup<'_>) -> Result<()> {
@@ -243,7 +266,9 @@ pub(crate) fn read_snapshot_times(
             catalog,
             options,
         };
-        return request.read_snapshot_times();
+        return request
+            .evaluate_snapshot_times()
+            .map_err(|error| request.unsupported_table_or(error));
     }
     let mut analyzer = Analyzer::new(catalog, sql, node, options);
     evaluate_snapshot_times(&mut analyzer, node, &node.catalog_table_paths())

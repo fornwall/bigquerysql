@@ -1,7 +1,6 @@
 use super::{create_mode, create_mode_of, identifier_vector, is_temp, resolve_default_collation};
 use crate::analyzer::Analyzer;
 use crate::ast;
-use crate::bigquery::dataset_name::dataset_name_error;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::Result;
 use crate::resolved as r;
@@ -64,15 +63,13 @@ impl Analyzer<'_> {
         let statement = "CREATE EXTERNAL SCHEMA";
         let create_mode = create_mode(stmt.span, false, stmt.is_if_not_exists, statement)?;
         let is_temp = is_temp(stmt.span, stmt.scope, statement)?;
-        let name_path = identifier_vector(&stmt.name);
-        check_dataset_name(&name_path)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         let option_list =
             self.resolve_options_list(Some(&stmt.options), Some(OptionTarget::ExternalSchema))?;
         Ok(r::Statement::CreateExternalSchema(
             r::CreateExternalSchemaStmt {
                 hint_list: Vec::new(),
-                name_path,
+                name_path: identifier_vector(&stmt.name),
                 is_temp,
                 create_mode,
                 connection,
@@ -82,8 +79,6 @@ impl Analyzer<'_> {
     }
 
     pub(crate) fn resolve_undrop(&mut self, stmt: &ast::UndropStatement) -> Result<r::Statement> {
-        let name_path = identifier_vector(&stmt.name);
-        check_dataset_name(&name_path)?;
         let for_system_time_expr = stmt
             .for_system_time
             .as_ref()
@@ -94,17 +89,10 @@ impl Analyzer<'_> {
         Ok(r::Statement::Undrop(r::UndropStmt {
             hint_list: Vec::new(),
             schema_object_kind: ast::SchemaObjectKind::Schema.name().to_string(),
-            name_path,
+            name_path: identifier_vector(&stmt.name),
             is_if_not_exists: stmt.is_if_not_exists,
             for_system_time_expr,
             option_list,
         }))
-    }
-}
-
-pub(crate) fn check_dataset_name(name_path: &[String]) -> Result<()> {
-    match dataset_name_error(name_path) {
-        Some(message) => Err(invalid!("{message}")),
-        None => Ok(()),
     }
 }
