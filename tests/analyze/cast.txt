@@ -160,14 +160,11 @@ SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a, x AS b) AS STRUCT<c GEOGRAPHY, d IN
 SELECT CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) FROM UNNEST([1]) x
   Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]
 
-# Casts to json are refused where bigquery accepts them
-# `cast_allowed` has no JSON arm, and the struct rule asks it per field.
+# Only JSON casts to JSON
 SELECT CAST(1 AS JSON)
   Invalid cast from INT64 to JSON at [1:13]
-  BigQuery: accepted
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b JSON>)
   Invalid cast from STRUCT<a INT64> to STRUCT<b JSON> at [1:13]
-  BigQuery: accepted
 
 # A constant struct cast folds one field at a time
 # The fold canonicalizes a signed zero, and a struct field folds the double a literal rounded
