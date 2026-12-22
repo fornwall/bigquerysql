@@ -434,6 +434,15 @@ impl Error {
         self
     }
 
+    /// This error, at `at` if it is an analysis error without a place.
+    #[must_use]
+    pub(crate) fn or_at(self, at: Option<Span>) -> Error {
+        if self.0.span.is_some() || self.is_unsupported() {
+            return self;
+        }
+        self.with_location(at, None)
+    }
+
     /// The error naming `path` as the catalog object it is about; see
     /// [`object_path`](Error::object_path).
     #[must_use]

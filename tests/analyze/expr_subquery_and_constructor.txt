@@ -146,9 +146,9 @@ SELECT COALESCE(CAST(1 AS NUMERIC), 2)
 SELECT CAST(1 AS NUMERIC) > 1
   tree: $greater
 SELECT IF(true, CAST(NULL AS NUMERIC), 1e300)
-  unsupported: the literal 1e300 has no NUMERIC value (BigQuery rejects it as `Invalid NUMERIC value: 1e300` without a position, an error bigquerysql cannot raise from inside a literal coercion)
+  InvalidValue: Invalid NUMERIC value: 1e300
 SELECT [CAST(NULL AS BIGNUMERIC), 1e300]
-  unsupported: the literal 1e300 has no BIGNUMERIC value (BigQuery rejects it as `Invalid BIGNUMERIC value: 1e300` without a position, an error bigquerysql cannot raise from inside a literal coercion)
+  InvalidValue: Invalid BIGNUMERIC value: 1e300
 
 # A third operand with no supertype is reported before the literal coercion failure
 SELECT ['a', true, DATE '2020-01-01']

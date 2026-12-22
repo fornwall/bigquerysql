@@ -194,25 +194,14 @@ impl Analyzer<'_> {
         if !needs_cast {
             return Ok((scan, output));
         }
-        let at = |index: usize| match &query.body {
-            ast::QueryBody::Primary(ast::QueryPrimary::Select(select))
-                if select.select_list.len() == output.len() =>
-            {
-                select.select_list[index].span()
-            }
-            body => body.span(),
-        };
-        let assignments =
-            output
-                .iter()
-                .zip(insert_columns)
-                .enumerate()
-                .map(|(index, (from, to))| AssignedColumn {
-                    source: from,
-                    ty: &to.ty,
-                    collation: to.collation.clone(),
-                    at: Some(at(index)),
-                });
+        let assignments = output
+            .iter()
+            .zip(insert_columns)
+            .map(|(from, to)| AssignedColumn {
+                source: from,
+                ty: &to.ty,
+                collation: to.collation.clone(),
+            });
         self.cast_query_output_to_assigned_types(scan, INSERT_CAST_PRODUCER, assignments)
     }
 

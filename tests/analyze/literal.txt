@@ -65,13 +65,16 @@ SELECT CAST(0 AS NUMERIC) + 99999999999999999999999999999.999999999 AS a, 1e29 A
 SELECT 1e29 AS b, CAST(0 AS NUMERIC) + 99999999999999999999999999999.999999999 AS a
   tree: Literal(Decimal("99999999999999999999999999999.999999999"), NUMERIC)
 
-# A float literal without a decimal value is unsupported
+# A float literal without a decimal value is an error, placed only in a STRUCT that has a value that
+# is not a literal
 SELECT x FROM UNNEST([CAST(1 AS NUMERIC), 1e40]) x
-  unsupported: the literal 1e40 has no NUMERIC value (BigQuery rejects it as `Invalid NUMERIC value: 1e40` without a position, an error bigquerysql cannot raise from inside a literal coercion)
-  BigQuery: Invalid NUMERIC value: 1e40
+  InvalidValue: Invalid NUMERIC value: 1e40
+SELECT IF(TRUE, STRUCT(x, 1e40), STRUCT(2, NUMERIC '1')) FROM UNNEST([1]) AS x
+  Invalid NUMERIC value: 1e40 at [1:27]
+SELECT ARRAY<STRUCT<NUMERIC>>[STRUCT(1e40)]
+  Could not cast literal {1e+40} to type STRUCT<NUMERIC> at [1:31]
 SELECT [CAST(NULL AS BIGNUMERIC), 1e300]
-  unsupported: the literal 1e300 has no BIGNUMERIC value (BigQuery rejects it as `Invalid BIGNUMERIC value: 1e300` without a position, an error bigquerysql cannot raise from inside a literal coercion)
-  BigQuery: Invalid BIGNUMERIC value: 1e300
+  InvalidValue: Invalid BIGNUMERIC value: 1e300
 
 # Operands coerce to the type their signature unifies on
 SELECT x = 1.5 AS v FROM t

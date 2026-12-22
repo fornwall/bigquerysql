@@ -6,7 +6,7 @@ use crate::analyzer::value::{
     CastFailure, FoldEnv, decimal_value, fold_cast, literal_debug_string, zone_offsets_unsupported,
 };
 use crate::ascii::EqIgnoreCase as _;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
 use std::fmt::Write as _;
@@ -44,18 +44,16 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
     let e = match (e, target) {
         (r::Expr::MakeStruct { fields, ty }, Type::Struct(target_fields)) => {
             if fields.len() != target_fields.len() {
-                return Err(struct_field_count_mismatch(&ty, target));
+                return Err(unsupported_coercion(&ty, target));
             }
             let mut coerced: Vec<r::Expr> = Vec::with_capacity(fields.len());
             for (index, (field, target_field)) in
                 fields.into_iter().zip(target_fields.iter()).enumerate()
             {
-                coerced.push(add_cast_or_convert_literal(
-                    field,
-                    &target_field.ty,
-                    env.without_struct_field_spans(),
-                    env.struct_field_span(at, index),
-                )?);
+                let at = env.struct_field_span(at, index);
+                let env = env.without_struct_field_spans();
+                let field = add_cast_or_convert_literal(field, &target_field.ty, env, at);
+                coerced.push(field.map_err(|error| error.or_at(at))?);
             }
             return Ok(collapse_explicit_literal_struct(coerced, target.clone()));
         }
@@ -95,16 +93,16 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                     let converted_field =
                         add_cast_or_convert_literal(field, &target_field.ty, env, at).map_err(
                             |error| {
-                                if error.analysis_kind() == Some(AnalysisKind::TypeMismatch) {
-                                    cast_failure(at, &literal_debug_string(value, e.ty()), target)
-                                } else {
+                                if error.is_unsupported() {
                                     error
+                                } else {
+                                    cast_failure(at, &literal_debug_string(value, e.ty()), target)
                                 }
                             },
                         )?;
                     match converted_field {
                         r::Expr::Literal { value, .. } => converted.push(value),
-                        _ => return Err(unsupported_literal_coercion(e.ty(), target)),
+                        _ => return Err(unsupported_coercion(e.ty(), target)),
                     }
                 }
                 r::Value::Struct(converted)
@@ -136,11 +134,9 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
             }
             _ => {
                 if !coerces_implicitly(e.ty(), target) {
-                    return Err(unsupported_literal_coercion(e.ty(), target));
+                    return Err(unsupported_coercion(e.ty(), target));
                 }
-                folded_cast_value(&e, target, env, || {
-                    unsupported_literal_coercion(e.ty(), target)
-                })?
+                folded_cast_value(&e, target, env, || unsupported_coercion(e.ty(), target))?
             }
         };
         return Ok(r::Expr::literal_with(
@@ -209,42 +205,14 @@ pub(in crate::analyzer) fn folded_cast_value(
     })
 }
 
-fn struct_field_count_mismatch(from: &Type, to: &Type) -> Error {
-    Error::unsupported(format!(
-        "coercing {from} to {to} field by field (GoogleSQL checks the two field counts before \
-         it casts any field, and BigQuery reports `No matching signature` rather than dropping \
-         or inventing a field)"
-    ))
-}
-
-fn unsupported_literal_coercion(from: &Type, to: &Type) -> Error {
-    Error::unsupported(format!(
-        "implicit coercion of a literal from {from} to {to} (no {to} value model)"
-    ))
+fn unsupported_coercion(from: &Type, to: &Type) -> Error {
+    Error::unsupported(format!("implicit coercion from {from} to {to}"))
 }
 
 pub(in crate::analyzer) fn cast_failure(at: Option<Span>, literal: &str, target: &Type) -> Error {
-    cast_failure_with_trailer(at, literal, target, "")
-}
-
-fn cast_failure_with_trailer(
-    at: Option<Span>,
-    literal: &str,
-    target: &Type,
-    trailer: &str,
-) -> Error {
     let target = target.short_type_name();
-    match at {
-        Some(span) => Error::type_mismatch(
-            Some(span),
-            format!("Could not cast literal {literal} to type {target}{trailer}"),
-        ),
-        None => Error::unsupported(format!(
-            "the literal {literal} does not fit {target} where the error has no position \
-             (GoogleSQL reports `Could not cast literal {literal} to type {target}{trailer}` at \
-             the literal)"
-        )),
-    }
+    let message = format!("Could not cast literal {literal} to type {target}");
+    Error::type_mismatch(at, message)
 }
 
 fn enum_literal_coercion_failure(
@@ -253,23 +221,20 @@ fn enum_literal_coercion_failure(
     enum_type: &EnumType,
     target: &Type,
 ) -> Error {
-    let mut trailer = String::new();
+    let mut error = cast_failure(at, &format!("{name:?}"), target);
     if let Some(suggestion) = crate::analyzer::expr::suggestion::closest_enum_value(
         name,
         enum_type.values().iter().map(|(value, _)| *value),
     ) {
-        let _ = write!(trailer, "; Did you mean '{suggestion}'?");
+        let _ = write!(error.message_mut(), "; Did you mean '{suggestion}'?");
         if suggestion.eq_ignore_case(name) {
-            trailer.push_str(" (Note: ENUM values are case sensitive)");
+            let note = " (Note: ENUM values are case sensitive)";
+            error.message_mut().push_str(note);
         }
     }
-    cast_failure_with_trailer(at, &format!("{name:?}"), target, &trailer)
+    error
 }
 
 fn no_decimal_value(text: &str, target: &Type) -> Error {
-    Error::unsupported(format!(
-        "the literal {text} has no {target} value (BigQuery rejects it as `Invalid {target} \
-         value: {text}` without a position, an error bigquerysql cannot raise from inside a \
-         literal coercion)"
-    ))
+    Error::invalid_value(None, format!("Invalid {target} value: {text}"))
 }

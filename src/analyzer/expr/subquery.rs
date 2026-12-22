@@ -1,7 +1,8 @@
 use crate::analyzer::aggregate::{Aggregation, EnclosingQuery};
+use crate::analyzer::ddl::AssignedColumn;
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::scope::CorrelationScope;
-use crate::analyzer::types::{self, add_cast_or_convert_literal};
+use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
     AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, SharedNames, functions,
     project_scan,
@@ -184,13 +185,12 @@ impl Analyzer<'_> {
                 ),
             ));
         };
-        let column_ty = only.column.ty.clone();
         let lhs_collation = resolved_lhs.value_collation();
         let column_collation = only.column.collation.clone();
         self.prune_subquery_to_namelist(&mut subquery, &namelist);
 
         let (in_expr, subquery) =
-            self.unify_in_operands(resolved_lhs, subquery, &namelist, &column_ty, lhs.span())?;
+            self.unify_in_operands(resolved_lhs, subquery, &only.column, lhs.span())?;
         let mut in_collation = lhs_collation.clone();
         if let Err((incoming, accumulated)) =
             functions::merge_collation(&mut in_collation, &column_collation)
@@ -338,47 +338,45 @@ impl Analyzer<'_> {
             .extend(scan.column_list().iter().map(|c| c.id));
     }
 
+    /// Converts `lhs` or the one column of `subquery` where their types differ. A literal on the
+    /// left takes the type of the column if it can.
     fn unify_in_operands(
         &mut self,
         lhs: r::Expr,
         subquery: r::Scan,
-        namelist: &[NamedColumn],
-        column_ty: &Type,
+        column: &r::ResolvedColumn,
         at: crate::Span,
     ) -> Result<(r::Expr, r::Scan)> {
-        let lhs_ty = lhs.ty().clone();
-        let comparable = types::supports_equality(&lhs_ty) && types::supports_equality(column_ty);
-        if !comparable
-            || (!lhs_ty.equivalent(column_ty) && !(lhs_ty.is_numeric() && column_ty.is_numeric()))
-        {
-            return Err(uncomparable_in_subquery(&lhs_ty, column_ty, at));
-        }
-        if lhs_ty == *column_ty {
-            return Ok((lhs, subquery));
-        }
-        let Some(target) = types::common_supertype(&lhs_ty, column_ty) else {
-            return Err(uncomparable_in_subquery(&lhs_ty, column_ty, at));
+        let (lhs_ty, column_ty) = (lhs.ty(), &column.ty);
+        let is_comparable = types::supports_equality(lhs_ty)
+            && types::supports_equality(column_ty)
+            && (lhs_ty.equivalent(column_ty) || lhs_ty.is_numeric() && column_ty.is_numeric());
+        let operands = [Arg::of(&lhs), Arg::Typed(Operand::plain(column_ty))];
+        let target = is_comparable.then(|| types::unify_args(operands.into_iter()));
+        let Some(target) = target.flatten() else {
+            return Err(Error::no_common_supertype(
+                Some(at),
+                format!(
+                    "Cannot execute IN subquery with uncomparable types {} and {}",
+                    lhs_ty.short_type_name(),
+                    column_ty.short_type_name()
+                ),
+            ));
         };
-        let lhs = add_cast_or_convert_literal(lhs, &target, self.fold_env(), None)?;
+        let lhs = add_cast_or_convert_literal(lhs, &target, self.fold_env(), Some(at))?;
         if target == *column_ty {
             return Ok((lhs, subquery));
         }
-        let old = namelist[0].column.clone();
         let _template = self.new_column_id();
-        let casted = self.new_column("$in_subquery_cast", old.name.clone(), target.clone());
-        self.recorded_column_access.insert(casted.id);
-        let expr = add_cast_or_convert_literal(
-            r::Expr::local_column_ref(old),
-            &target,
-            self.fold_env(),
-            None,
-        )?;
-        let column_list = vec![casted.clone()];
-        let exprs = vec![r::ComputedColumn {
-            column: casted,
-            expr,
-        }];
-        Ok((lhs, project_scan(subquery, exprs, column_list)))
+        let assignment = AssignedColumn {
+            source: column,
+            ty: &target,
+            collation: column.collation.clone(),
+        };
+        let producer = "$in_subquery_cast";
+        let (subquery, _) =
+            self.cast_query_output_to_assigned_types(subquery, producer, [assignment])?;
+        Ok((lhs, subquery))
     }
 }
 
@@ -410,17 +408,6 @@ pub(crate) fn free_columns(root: Node<'_>) -> Vec<&r::ResolvedColumn> {
     stable_sort::sort_by_key(&mut read, |column| column.id);
     read.dedup_by_key(|column| column.id);
     read
-}
-
-fn uncomparable_in_subquery(lhs: &Type, rhs: &Type, at: crate::Span) -> Error {
-    Error::no_common_supertype(
-        Some(at),
-        format!(
-            "Cannot execute IN subquery with uncomparable types {} and {}",
-            lhs.short_type_name(),
-            rhs.short_type_name()
-        ),
-    )
 }
 
 fn array_element_type(ty: Type, span: crate::Span) -> Result<Type> {

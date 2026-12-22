@@ -250,7 +250,6 @@ impl Analyzer<'_> {
                     definition.annotations.as_ref(),
                     &definition.ty,
                 ),
-                at: None,
             });
         self.cast_query_output_to_assigned_types(scan, CREATE_AS_CAST_PRODUCER, assignments)
     }
@@ -267,7 +266,6 @@ impl Analyzer<'_> {
             source,
             ty,
             collation,
-            at,
         } in assignments
         {
             if source.ty.equals(ty) && source.collation == collation {
@@ -283,7 +281,7 @@ impl Analyzer<'_> {
                 ty,
                 collation.clone(),
                 self.fold_env(),
-                at,
+                self.literal_column_spans.get(&source.id).copied(),
             )?;
             let casted = self.new_column_with_collation(
                 producer,
@@ -309,7 +307,6 @@ pub(in crate::analyzer) struct AssignedColumn<'a> {
     pub(in crate::analyzer) source: &'a r::ResolvedColumn,
     pub(in crate::analyzer) ty: &'a Type,
     pub(in crate::analyzer) collation: Collation,
-    pub(in crate::analyzer) at: Option<Span>,
 }
 
 /// Where the columns that a query's output is assigned to are declared.

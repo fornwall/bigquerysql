@@ -8298,7 +8298,7 @@ create_table_as_select.test :: create table t1 (x int64, primary key(x), y strin
 create_table_as_select.test :: create table t1 (x int64, y int64) as select 1 Z, 2 X, 3 A\n	passing	
 create_table_as_select.test :: create table t1 (x int64, y string) partition by y as select 1 x, 'foo' as y\n :: {{,+CREATE_TABLE_PARTITION_BY}}	passing(override)	
 create_table_as_select.test :: create table t1 (x int64, y string) partition by y as select 1 x, 'foo' as y\n :: {{}}	passing(override)	
-create_table_as_select.test :: create table t1 (x string) as select []\n	failing	Unsupported, but an error is expected (nothing to implement): got Unsupported: the literal [] does not fit STRING where the error has no position (GoogleSQL reports `Could not cast literal [] to type …
+create_table_as_select.test :: create table t1 (x string) as select []\n	passing	
 create_table_as_select.test :: create table t1 (x string) as select cast(null as bytes)\n	passing	
 create_table_as_select.test :: create table t1 (x string, y array<bytes>) as select null, []\n	passing	
 create_table_as_select.test :: create table t1 cluster by x, pseudo_column_timestamp, y as\nselect 1 as a, 'foo' as y, key, value as x\nfrom KeyValue\n	passing(override)	

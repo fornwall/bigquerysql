@@ -269,7 +269,14 @@ SELECT COALESCE()
 
 # In subquery casts only between unequal equivalent types
 SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS b))
-  tree: Cast(ColumnRef($expr_subquery.$col1#1 STRUCT<b INT64>), STRUCT<a INT64>)
+  tree: column=$in_subquery_cast.$col1#3 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
+# A literal takes the type of the subquery's column.
+SELECT 1.5 IN (SELECT NUMERIC '1')
+  tree: in_expr=Literal(Decimal("1.5"), NUMERIC)
+SELECT 1e40 IN (SELECT NUMERIC '1')
+  InvalidValue: Invalid NUMERIC value: 1e40
+SELECT CAST(1e40 AS FLOAT64) IN (SELECT NUMERIC '1')
+  tree: in_expr=Literal(Float64(1e40), FLOAT64, has_explicit_type)
 SELECT 'a' IN (SELECT 1)
   Cannot execute IN subquery with uncomparable types STRING and INT64 at [1:8]
 

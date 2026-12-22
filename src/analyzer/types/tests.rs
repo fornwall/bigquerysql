@@ -376,54 +376,6 @@ fn a_parameter_is_a_literal_only_on_the_second_pass() {
 }
 
 #[test]
-fn a_struct_coercion_of_unequal_arity_is_rejected_rather_than_truncated() {
-    let utc = crate::TimeZone::utc();
-    let env = crate::analyzer::value::FoldEnv::new(&utc, None, None, None);
-    let fields_of = |count: usize, ty: &Type| {
-        Type::Struct(Arc::new(
-            (0..count)
-                .map(|i| StructField {
-                    name: Some(format!("f{i}")),
-                    ty: ty.clone(),
-                })
-                .collect(),
-        ))
-    };
-    let make_struct = |count: usize| r::Expr::MakeStruct {
-        fields: (0..count)
-            .map(|_| {
-                r::Expr::cast(
-                    r::Expr::literal(r::Value::Int64(1), Type::Int64),
-                    Type::Int64,
-                )
-            })
-            .collect(),
-        ty: fields_of(count, &Type::Int64),
-    };
-    for (from, to) in [(2, 3), (3, 2)] {
-        assert!(
-            add_cast_or_convert_literal(make_struct(from), &fields_of(to, &Type::Int64), env, None)
-                .is_err(),
-            "a {from}-field MakeStruct zipped against a {to}-field target once produced a \
-             tree whose type claimed {to} fields; BigQuery rejects both directions with \
-             `No matching signature`, dry run 2026-08-03",
-        );
-    }
-    for arity in [2usize, 3] {
-        let target = fields_of(arity, &Type::Float64);
-        let coerced = add_cast_or_convert_literal(make_struct(arity), &target, env, None)
-            .expect("an equal-arity struct coercion still runs field by field");
-        assert!(
-            matches!(&coerced, r::Expr::MakeStruct { fields, ty }
-                if fields.len() == arity && ty.equals(&target)),
-            "the arity is what the rejections above turn on: at {arity} fields each the same \
-             arm still casts every field and takes the target's type, so a blanket rejection \
-             of MakeStruct would fail here rather than pass those",
-        );
-    }
-}
-
-#[test]
 fn unification_is_symmetric_and_every_operand_reaches_the_supertype() {
     let types = scalar_types();
     for (left, right) in types

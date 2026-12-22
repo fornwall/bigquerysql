@@ -159,14 +159,18 @@ INSERT INTO nested (st) VALUES (STRUCT('a', 1))
   Value has type STRUCT<STRING, INT64> which cannot be inserted into column st, which has type STRUCT<a INT64, b STRING> at [1:33]
 SELECT ARRAY<STRUCT<x INT64>>[STRUCT('a')]
   Array element type STRUCT<STRING> does not coerce to STRUCT<x INT64> at [1:31]
+SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1, 2)]
+  Array element type STRUCT<INT64, INT64> does not coerce to STRUCT<x INT64> at [1:31]
+SELECT ARRAY<STRUCT<x INT64, y INT64>>[STRUCT(CAST(1 AS INT64))]
+  Array element type STRUCT<INT64> does not coerce to STRUCT<x INT64, y INT64> at [1:40]
 
 # An untyped literal output column escapes the assignment rule
 INSERT INTO KeyValue (Value) SELECT NULL
 CREATE TABLE tt (a ARRAY<INT64>) AS SELECT [] AS a
 CREATE TABLE tt (a STRING) AS SELECT [] AS a
-  unsupported: the literal [] does not fit STRING where the error has no position (GoogleSQL reports `Could not cast literal [] to type STRING` at the literal)
+  Could not cast literal [] to type STRING at [1:38]
 CREATE TABLE tt (a INT64) AS SELECT [] AS a
-  unsupported: the literal [] does not fit INT64 where the error has no position (GoogleSQL reports `Could not cast literal [] to type INT64` at the literal)
+  Could not cast literal [] to type INT64 at [1:37]
 CREATE TABLE tt (a STRING) AS SELECT 1 AS a
   Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
 INSERT INTO KeyValue (Value) SELECT 1
