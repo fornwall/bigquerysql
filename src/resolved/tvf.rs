@@ -48,8 +48,6 @@ tree_types! {
         pub column_index_list: Vec<usize>,
         pub alias: Option<String>,
         pub node_source: Option<NodeSource>,
-        /// How an `APPENDS` or `CHANGES` call reads change history.
-        pub history_bounds: Option<HistoryBounds>,
         pub column_list: Vec<ResolvedColumn>,
     }
 
@@ -163,36 +161,4 @@ impl TvfArgument {
             Self::Descriptor(_) => "descriptor",
         }
     }
-}
-
-/// What an `APPENDS` or `CHANGES` call reads change history from, and when
-/// its start and end timestamps are evaluated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct HistoryBounds {
-    pub input: HistoryInput,
-    pub evaluation: HistoryBoundsEvaluation,
-}
-
-/// The table argument of a change history function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HistoryInput {
-    /// A base table written as `TABLE t`.
-    TableArgument,
-    /// A direct read of a base or wildcard table written another way,
-    /// such as the input of a pipe `CALL`.
-    TableRead,
-    /// An argument whose rows do not come straight from a base table.
-    NotABaseTable,
-}
-
-/// When a change history function's timestamp arguments are evaluated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HistoryBoundsEvaluation {
-    /// When the statement runs.
-    AtStatementTime,
-    /// In a view or table function body, each time a later statement reads it.
-    Stored,
-    /// Where the evaluation time is not established, such as in DML.
-    Unmeasured,
 }

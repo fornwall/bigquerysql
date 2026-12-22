@@ -25,10 +25,6 @@ pub(crate) fn analyze_expression(
         ExpressionContext::Standalone => "standalone expression",
         ExpressionContext::Script => "SELECT without FROM clause",
     });
-    analyzer.history_timestamps = match context {
-        ExpressionContext::Standalone => r::HistoryBoundsEvaluation::Unmeasured,
-        ExpressionContext::Script => r::HistoryBoundsEvaluation::AtStatementTime,
-    };
     if context == ExpressionContext::Script {
         analyzer
             .read_stored_bodies(Vec::new(), ast::visit::Node::Expr(expr))

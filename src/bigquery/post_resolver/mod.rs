@@ -139,7 +139,9 @@ fn rules(
     dml::column_writes(stmt)?;
     deferred.report(ErrorPriority::GraphPathModeSimple)?;
     declaration(stmt, context, deferred, values)?;
-    deferred.report(ErrorPriority::BuiltinTvf)?;
+    if (contents.builtin_table_function || contents.user_defined_call) && checks_body {
+        unsupported_calls::planned_builtin_table_functions(stmt, context.options)?;
+    }
     if let S::CreateTable(create) = stmt {
         partition_by::clone_or_copy_partition_options(create)?;
     }

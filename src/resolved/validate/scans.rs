@@ -181,28 +181,6 @@ impl Validator<'_> {
         }
     }
 
-    fn check_history_bounds(&mut self, tvf: &TvfScan) {
-        use BuiltinTableValuedFunction::{Appends, Changes};
-        let reads_history = matches!(
-            tvf.tvf,
-            TableValuedFunctionIdentity::Builtin(Appends | Changes)
-        );
-        let input = tvf.argument_list.first().and_then(TvfArgument::as_relation);
-        let reads_a_table = input.is_some_and(|input| matches!(*input.scan, Scan::Table(_)));
-        report! { self,
-            if reads_history && tvf.history_bounds.is_none() =>
-                "history bounds are absent on a call that reads change history";
-            if !reads_history && tvf.history_bounds.is_some() =>
-                "history bounds are present on a call that does not read change history";
-        }
-        if let Some(bounds) = tvf.history_bounds {
-            report! { self,
-                if bounds.input != HistoryInput::NotABaseTable && !reads_a_table =>
-                    "a history call whose input is a {:?} does not read a table scan", bounds.input;
-            }
-        }
-    }
-
     fn check_graph_expansion(&mut self, call: &GraphExpandCall, result_width: usize) {
         let mut parts = vec![(call.node_table.element(), &call.values)];
         if let Some(joined) = &call.joined {
@@ -246,7 +224,6 @@ impl Validator<'_> {
             "argument_list": arguments,
             "signature arguments": tvf.signature.arguments
         }
-        self.check_history_bounds(tvf);
         if let TableValuedFunctionIdentity::GraphExpand(call) = &tvf.tvf {
             self.check_graph_expansion(call, tvf.signature.result_schema.len());
         }

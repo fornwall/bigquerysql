@@ -265,21 +265,11 @@ SELECT * FROM APPENDS(TABLE KeyValue)
     output_columns: name=_CHANGE_TYPE column=APPENDS._CHANGE_TYPE#5 STRING
     output_columns: name=_CHANGE_TIMESTAMP column=APPENDS._CHANGE_TIMESTAMP#6 TIMESTAMP
     query: ProjectScan column_list=[APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6]
-      input: TvfScan tvf=Builtin APPENDS function_call_signature=(TABLE, [TIMESTAMP], [TIMESTAMP]) -> ANY TABLE column_index_list=[0, 1, 2, 3] history_bounds=(TableArgument, AtStatementTime) column_list=[APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6]
+      input: TvfScan tvf=Builtin APPENDS function_call_signature=(TABLE, [TIMESTAMP], [TIMESTAMP]) -> ANY TABLE column_index_list=[0, 1, 2, 3] column_list=[APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6]
         argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
           scan: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=TableClause
         argument_list: Expr Literal(Null, TIMESTAMP, has_explicit_type)
         argument_list: Expr Literal(Null, TIMESTAMP, has_explicit_type)
-
-# A history timestamp refusal quotes the written argument holding the subquery
-SELECT * FROM APPENDS(TABLE KeyValue, NULL, TIMESTAMP_ADD((SELECT CURRENT_TIMESTAMP()), INTERVAL 1 DAY))
-  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression TIMESTAMP_ADD((SELECT CURRENT_TIMESTAMP()), INTERVAL 1 DAY) contains node SCALAR subquery which is neither.
-SELECT * FROM APPENDS((FROM KeyValue), (SELECT TIMESTAMP '2026-09-15'), NULL)
-  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression (SELECT TIMESTAMP '2026-09-15') contains node SCALAR subquery which is neither.
-FROM KeyValue |> CALL APPENDS((SELECT TIMESTAMP '2026-09-15'), NULL)
-  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression (SELECT TIMESTAMP '2026-09-15') contains node SCALAR subquery which is neither.
-FROM KeyValue |> CALL APPENDS(NULL, (SELECT TIMESTAMP '2026-09-16'))
-  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression (SELECT TIMESTAMP '2026-09-16') contains node SCALAR subquery which is neither.
 
 # Pivot resolves over the function schema
 SELECT * FROM GAP_FILL((SELECT DATE '2020-01-01' t), 't', INTERVAL 1 DAY) PIVOT(COUNT(*) FOR t IN (DATE '2020-01-01'))

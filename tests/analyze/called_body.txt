@@ -46,3 +46,13 @@ CREATE AGGREGATE FUNCTION f() AS (COUNTIF(ARRAY_IS_DISTINCT([COLLATE('a', 'und:c
   Collation is not supported by ARRAY_IS_DISTINCT function.
 CREATE FUNCTION f() AS ((SELECT SUM(x GROUP BY x) FROM UNNEST([1]) x)); CREATE FUNCTION g() AS (f()); SELECT g()
   Function sum has empty aggregate function list. This is not supported in multi-level aggregation.
+
+# So does what BigQuery refuses of a call of its own table functions when it plans a statement
+CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a)))); SELECT f()
+  CDC streams are only supported over a base table
+CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a)))); CREATE FUNCTION g() AS (f()); SELECT g()
+  CDC streams are only supported over a base table
+CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a)))); SELECT f() FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY)
+  Exactly one non-zero INTERVAL part in bucket width is required
+CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY))); SELECT f() FROM CHANGES((SELECT 1 AS a))
+  CDC streams are only supported over a base table

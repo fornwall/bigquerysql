@@ -148,10 +148,6 @@ impl<'a> Request<'a> {
 
     pub(crate) fn look_up_tables(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
-        analyzer.history_timestamps = match reads.view_kind {
-            Some(ast::ViewKind::View) => analyzer.stored_body_history_timestamps(),
-            _ => r::HistoryBoundsEvaluation::AtStatementTime,
-        };
         analyzer
             .look_up_tables(reads)
             .map_err(|error| error.with_source(self.sql))?;
@@ -165,7 +161,6 @@ impl<'a> Request<'a> {
     /// time travel windows.
     fn check_snapshot_windows(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
-        analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
         let mut tables = Node::Query(reads.query).catalog_table_paths();
         sort_tables_in_path_order(&mut tables);
         for table in tables {

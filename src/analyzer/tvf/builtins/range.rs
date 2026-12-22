@@ -1,4 +1,4 @@
-use super::BuiltinCall;
+use super::Arguments;
 use crate::analyzer::types;
 use crate::ascii::EqIgnoreCase as _;
 use crate::catalog::{
@@ -22,8 +22,8 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     }
 }
 
-pub(super) fn resolve(call: &BuiltinCall<'_>) -> Result<Vec<Column>, String> {
-    for index in 1..call.bound.arguments.len() {
+pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
+    for index in 1..call.arguments.len() {
         match call.literal(index) {
             None => return Err(format!("Argument {} must be a literal", index + 1)),
             Some(r::Value::Null) => {

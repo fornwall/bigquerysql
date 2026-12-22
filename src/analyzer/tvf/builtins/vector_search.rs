@@ -1,7 +1,5 @@
-use super::BuiltinCall;
-use crate::analyzer::Analyzer;
+use super::Arguments;
 use crate::ascii::EqIgnoreCase as _;
-use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     CatalogError, Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature, VectorSearchEmbedding,
@@ -51,16 +49,16 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     }
 }
 
-impl<'a> BuiltinCall<'a> {
+impl<'a> Arguments<'a> {
     fn query_columns(&self) -> Option<&'a [Column]> {
-        match &self.bound.concrete[QUERY] {
+        match &self.concrete[QUERY] {
             r::ConcreteTvfArgument::Relation(columns) => Some(columns),
             _ => None,
         }
     }
 
     fn is_specified(&self, index: usize) -> bool {
-        !matches!(self.bound.arguments[index], r::TvfArgument::Omitted)
+        !matches!(self.arguments[index], r::TvfArgument::Omitted)
             && self.literal(index) != Some(&r::Value::Null)
     }
 
@@ -79,15 +77,13 @@ impl<'a> BuiltinCall<'a> {
     }
 }
 
-pub(super) fn resolve(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) -> Result<Vec<Column>> {
-    let is_omitted = |index: usize| matches!(call.bound.arguments[index], r::TvfArgument::Omitted);
-    if call.tvf.args.len() == 2 && is_omitted(QUERY) && is_omitted(QUERY_VALUE) {
-        return Err(call.error("VECTOR_SEARCH expects at least 3 arguments but 2 was passed."));
-    }
-    if let Err(error) = check(call) {
-        analyzer
-            .deferred_errors
-            .defer_error(ErrorPriority::BuiltinTvf, error);
+pub(super) fn resolve(
+    call: Arguments<'_>,
+    written: usize,
+) -> std::result::Result<Vec<Column>, String> {
+    let is_omitted = |index: usize| matches!(call.arguments[index], r::TvfArgument::Omitted);
+    if written == 2 && is_omitted(QUERY) && is_omitted(QUERY_VALUE) {
+        return Err("VECTOR_SEARCH expects at least 3 arguments but 2 was passed.".into());
     }
     let (_, base) = call.input();
     let mut result = Vec::with_capacity(3);
@@ -99,8 +95,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) -> Re
     Ok(result)
 }
 
-/// Checks what BigQuery checks after resolution.
-fn check(call: &BuiltinCall<'_>) -> Result<()> {
+pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     let (relation, base) = call.input();
     let generation = call
         .string(COLUMN_TO_SEARCH)
@@ -199,7 +194,7 @@ fn has_default_query_column(query: &[Column], searched: Option<&str>, generated:
     usable.len() == 1 || usable.iter().any(is_searched)
 }
 
-fn has_generated_query_input(call: &BuiltinCall<'_>) -> bool {
+fn has_generated_query_input(call: Arguments<'_>) -> bool {
     match (call.query_columns(), call.string(QUERY_COLUMN)) {
         (Some(query), Some(name)) => {
             column_named(query, name).is_none_or(|column| is_query_input(column.ty(), true))
@@ -259,7 +254,7 @@ fn source_table(mut scan: &r::Scan) -> Option<&r::TableScan> {
 }
 
 fn check_arguments(
-    call: &BuiltinCall<'_>,
+    call: Arguments<'_>,
     is_generated: Option<bool>,
 ) -> std::result::Result<(), String> {
     let (relation, base) = call.input();
@@ -410,10 +405,7 @@ fn check_arguments(
     Err(error.into())
 }
 
-fn check_lexical_columns(
-    call: &BuiltinCall<'_>,
-    base: &[Column],
-) -> std::result::Result<(), String> {
+fn check_lexical_columns(call: Arguments<'_>, base: &[Column]) -> std::result::Result<(), String> {
     call.check_literal_or_parameter(LEXICAL_COLUMNS, "lexical_search_columns")?;
     let Some(r::Value::Array(columns)) = call.literal(LEXICAL_COLUMNS) else {
         return Ok(());

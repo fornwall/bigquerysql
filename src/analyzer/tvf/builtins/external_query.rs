@@ -1,4 +1,4 @@
-use super::BuiltinCall;
+use super::Arguments;
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::catalog::{
@@ -32,7 +32,7 @@ pub(super) fn check_connection(analyzer: &Analyzer<'_>, tvf: &ast::Tvf) -> Resul
     Err(Error::invalid_value(None, message))
 }
 
-pub(super) fn resolve(analyzer: &Analyzer<'_>, call: &BuiltinCall<'_>) -> Result<Vec<Column>> {
+pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Arguments<'_>) -> Result<Vec<Column>> {
     let (Some(connection), Some(query)) = (call.expr(0), call.expr(1)) else {
         unreachable!("the signature requires two strings")
     };

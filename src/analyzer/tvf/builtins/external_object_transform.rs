@@ -1,6 +1,4 @@
-use super::BuiltinCall;
-use crate::analyzer::Analyzer;
-use crate::bigquery::deferred_errors::ErrorPriority;
+use super::Arguments;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
@@ -19,20 +17,24 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     }
 }
 
-pub(super) fn resolve(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) -> Result<Vec<Column>> {
-    check_transform_types(call.literal(1)).map_err(|reason| {
-        call.error(&format!(
-            "Second argument of EXTERNAL_OBJECT_TRANSFORM {reason}"
-        ))
-    })?;
-    let (relation, columns) = call.input();
+pub(super) fn resolve(call: Arguments<'_>) -> std::result::Result<Vec<Column>, String> {
+    check_transform_types(call.literal(1))
+        .map_err(|reason| format!("Second argument of EXTERNAL_OBJECT_TRANSFORM {reason}"))?;
+    let (_, columns) = call.input();
+    let mut columns = columns.to_vec();
+    columns.push(Column::new("signed_url", Type::String));
+    Ok(columns)
+}
+
+pub(super) fn check(call: Arguments<'_>) -> Result<()> {
+    let (relation, _) = call.input();
     let reason = match &*relation.scan {
         r::Scan::Table(table) => match table.table.is_external_object_table() {
-            Some(true) => None,
-            Some(false) => Some(
+            Some(true) => return Ok(()),
+            Some(false) => {
                 "EXTERNAL_OBJECT_TRANSFORM only supports external object tables as the first \
-                 argument.",
-            ),
+                 argument."
+            }
             None => {
                 return Err(Error::unsupported(
                     "EXTERNAL_OBJECT_TRANSFORM requires catalog metadata identifying external \
@@ -40,20 +42,13 @@ pub(super) fn resolve(analyzer: &mut Analyzer<'_>, call: &BuiltinCall<'_>) -> Re
                 ));
             }
         },
-        _ => Some(
+        _ => {
             "EXTERNAL_OBJECT_TRANSFORM requires an external object table reference as the first \
              argument. For example: EXTERNAL_OBJECT_TABLE_TRANSFORM(TABLE \
-             my_dataset.my_object_table, [\"SIGNED_URL\"]).",
-        ),
+             my_dataset.my_object_table, [\"SIGNED_URL\"])."
+        }
     };
-    if let Some(reason) = reason {
-        analyzer
-            .deferred_errors
-            .defer(ErrorPriority::BuiltinTvf, reason);
-    }
-    let mut columns = columns.to_vec();
-    columns.push(Column::new("signed_url", Type::String));
-    Ok(columns)
+    Err(Error::bigquery_restriction(None, reason))
 }
 
 fn check_transform_types(types: Option<&r::Value>) -> std::result::Result<(), String> {

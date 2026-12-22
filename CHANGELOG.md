@@ -175,6 +175,9 @@ experimental: any release may change its API.
   the view's query.
 - `service::prefetch::tables_looked_up_before_analysis`, and `named_objects` and
   `NamedObjects` of `service::stored_body`.
+- `TvfScan::history_bounds` with `HistoryBounds`, `HistoryInput` and
+  `HistoryBoundsEvaluation`: the scan has the function and its arguments, and
+  `node_source` tells a table read in a `TABLE` clause from another.
 - What only a program that runs scripts needs: `service::defines_procedure` and, in
   `service::script`, `declared_variable`, the `reject_*` functions for the variables
   and parameters of a statement, and `SuppliedParameters`.
@@ -248,6 +251,10 @@ experimental: any release may change its API.
   table alias or a column. The variables of a `WITH` expression hide only what has
   their name and may be read by an aggregate function in a subquery, and two of
   them may share a name.
+- The errors in a call of `APPENDS`, `CHANGES`, `GAP_FILL`, `VECTOR_SEARCH` or
+  `EXTERNAL_OBJECT_TRANSFORM` that BigQuery finds when it plans a query, such as a start
+  after the end, are errors in every statement that runs the call, and in no
+  statement that only stores it: the definition of a view or a function.
 - `TABLE x` in a table function's body names its parameter `x`.
   `RelationArgumentScan::node_source` marks the clause.
 - A generated column gives BigQuery's error, such as the unknown name in its

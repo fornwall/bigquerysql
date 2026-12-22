@@ -49,7 +49,6 @@ impl Analyzer<'_> {
             identity: r::TableValuedFunctionIdentity::GraphExpand(expansion),
             bound,
             result_schema,
-            history_bounds: None,
         })
     }
 

@@ -120,12 +120,47 @@ SELECT * FROM tvf_append_columns((SELECT 1 AS append_col_int64))
 SELECT * FROM KeyValue JOIN tvf_append_columns((SELECT 'x' AS append_col_string))
   Invalid table-valued function tvf_append_columns at [1:29]
 
-# A history timestamp subquery in an insert is unsupported
-# BigQuery rejects a history timestamp subquery in a query, CREATE TABLE and CREATE
-# MATERIALIZED VIEW, and accepts one in CREATE VIEW and CREATE TABLE FUNCTION; other statements
-# are unmeasured.
-INSERT INTO KeyValue (Key) SELECT Key FROM APPENDS(TABLE KeyValue, (SELECT CURRENT_TIMESTAMP()), NULL)
-  unsupported: history TVF timestamp evaluation of a subquery expression
+# BigQuery refuses some calls of its own table functions only when it plans the statement (dry runs,
+# 2026-12-22): a scan before the expressions over it, and a call before its table argument.
+SELECT 1 FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14'), CHANGES((SELECT 1 AS a))
+  APPENDS TVF requires that start timestamp value be less than end timestamp value
+SELECT 1 FROM CHANGES((SELECT 1 AS a)), APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14')
+  CDC streams are only supported over a base table
+SELECT (SELECT COUNT(*) FROM CHANGES((SELECT 1 AS a))) FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14')
+  APPENDS TVF requires that start timestamp value be less than end timestamp value
+SELECT 1 FROM CHANGES((SELECT 1 AS a)) WHERE EXISTS (SELECT 1 FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14'))
+  CDC streams are only supported over a base table
+SELECT 1 FROM APPENDS((SELECT * FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14')))
+  CDC streams are only supported over a base table
+WITH w AS (SELECT 1 FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14')) SELECT 1 FROM CHANGES((SELECT 1 AS a))
+  APPENDS TVF requires that start timestamp value be less than end timestamp value
+SELECT 1 FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14'), GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY)
+  APPENDS TVF requires that start timestamp value be less than end timestamp value
+SELECT 1 FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY), APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14')
+  Exactly one non-zero INTERVAL part in bucket width is required
+INSERT INTO KeyValue (Key) SELECT 1 FROM CHANGES((SELECT 1 AS a))
+  CDC streams are only supported over a base table
+UPDATE KeyValue SET Key = 1 WHERE EXISTS (SELECT 1 FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY))
+  Exactly one non-zero INTERVAL part in bucket width is required
+CREATE MATERIALIZED VIEW v AS SELECT 1 AS a FROM VECTOR_SEARCH((SELECT [1.0] AS e), 'e', query_value => [1.0])
+  Columns with functions or nested field expressions are not allowed in the 1st argument query for VECTOR_SEARCH.
+CREATE TABLE t AS SELECT 1 AS a FROM EXTERNAL_OBJECT_TRANSFORM((SELECT 1 AS a), ['SIGNED_URL'])
+  EXTERNAL_OBJECT_TRANSFORM requires an external object table reference as the first argument. For example: EXTERNAL_OBJECT_TABLE_TRANSFORM(TABLE my_dataset.my_object_table, ["SIGNED_URL"]).
+SELECT 1 FROM APPENDS(TABLE KeyValue, (SELECT CURRENT_TIMESTAMP()), NULL)
+  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression of the start timestamp contains node SCALAR subquery which is neither.
+FROM KeyValue |> CALL APPENDS(NULL, IF(EXISTS (SELECT 1), CURRENT_TIMESTAMP(), NULL))
+  EvaluateExpressionWithConstantArguments expects the expression to contain only functions, field accessors, struct/proto constructors, and constants. The actual expression of the end timestamp contains node EXISTS subquery which is neither.
+
+# It leaves them in a stored body to the statement that reads it, but not what it refuses while
+# resolving the call.
+CREATE VIEW v AS SELECT 1 AS a FROM APPENDS(TABLE KeyValue, TIMESTAMP '2026-09-15', TIMESTAMP '2026-09-14')
+CREATE VIEW v AS SELECT 1 AS a FROM CHANGES((SELECT 1 AS a))
+CREATE VIEW v AS SELECT 1 AS a FROM APPENDS(TABLE KeyValue, (SELECT CURRENT_TIMESTAMP()), NULL)
+CREATE VIEW v AS SELECT 1 AS a FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 't', INTERVAL 0 DAY)
+CREATE TABLE FUNCTION f() AS SELECT 1 AS a FROM VECTOR_SEARCH((SELECT [1.0] AS e), 'e', query_value => [1.0])
+CREATE FUNCTION f() AS ((SELECT COUNT(*) FROM EXTERNAL_OBJECT_TRANSFORM((SELECT 1 AS a), ['SIGNED_URL'])))
+CREATE VIEW v AS SELECT 1 AS a FROM GAP_FILL((SELECT DATE '2020-01-01' AS t), 'nope', INTERVAL 0 DAY)
+  Invalid table-valued function GAP_FILL⏎Unrecognized column nope at [1:37]
 
 # A TABLE clause names a parameter of the table function before a table of the catalog
 CREATE TABLE FUNCTION f(x TABLE<i INT64>) AS SELECT i FROM APPENDS(TABLE x)

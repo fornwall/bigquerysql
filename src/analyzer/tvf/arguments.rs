@@ -6,7 +6,6 @@ pub(super) struct BoundArguments {
     pub signature: TableValuedFunctionSignature,
     pub concrete: Vec<r::ConcreteTvfArgument>,
     pub arguments: Vec<r::TvfArgument>,
-    pub implicit_index: Option<usize>,
 }
 
 impl Analyzer<'_> {
@@ -156,7 +155,6 @@ impl Analyzer<'_> {
             signature: signature.clone(),
             concrete,
             arguments,
-            implicit_index,
         })
     }
 }

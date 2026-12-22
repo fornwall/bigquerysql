@@ -315,9 +315,6 @@ violations! {
                 scan.signature.arguments[0] = ConcreteTvfArgument::Scalar { ty, literal_value };
             },
             ["TvfScan: the concrete signature carries None, the argument expression carries Some(Int64(1))"];
-        "SELECT x FROM APPENDS(TABLE t)",
-            NodeMut::Scan(Scan::Tvf(scan)) => scan.history_bounds = None,
-            ["TvfScan: history bounds are absent on a call that reads change history"];
         "SELECT ABS(1)",
             NodeMut::Expr(Expr::FunctionCall { signature, args, .. }) => {
                 let arguments = [usize::MAX, 1].map(|n| SignatureArgument::repeated(Type::Int64, n));

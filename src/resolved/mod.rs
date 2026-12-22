@@ -94,8 +94,8 @@ pub use spine::ScanSpine;
 pub use statements::*;
 pub use tvf::{
     ConcreteTvfArgument, ConcreteTvfSignature, DescriptorArgument, GraphExpandCall,
-    GraphExpandJoin, GraphExpandJoinKey, HistoryBounds, HistoryBoundsEvaluation, HistoryInput,
-    RelationArgument, TableValuedFunctionIdentity, TvfArgument, TvfScan,
+    GraphExpandJoin, GraphExpandJoinKey, RelationArgument, TableValuedFunctionIdentity,
+    TvfArgument, TvfScan,
 };
 
 use crate::ast::{

@@ -1,9 +1,8 @@
-use super::BuiltinCall;
+use super::Arguments;
 use super::range::column_index;
-use crate::analyzer::{Analyzer, types};
+use crate::analyzer::types;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
-use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
@@ -43,11 +42,8 @@ pub(super) fn signature() -> TableValuedFunctionSignature {
     }
 }
 
-pub(super) fn resolve(
-    analyzer: &mut Analyzer<'_>,
-    call: &BuiltinCall<'_>,
-) -> Result<Vec<Column>, String> {
-    for index in 1..call.bound.arguments.len() {
+pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
+    for index in 1..call.arguments.len() {
         let number = index + 1;
         match call.literal(index) {
             None if index != BUCKET_WIDTH => {
@@ -93,7 +89,6 @@ pub(super) fn resolve(
     check_duplicates(&partitions, "partitioning")?;
     let mut output = vec![input[time_index].clone()];
     let mut used = vec![time_index];
-    let mut partition_error = None;
     for name in partitions {
         let index = column_index(input, name)?;
         let ty = input[index].ty();
@@ -101,14 +96,6 @@ pub(super) fn resolve(
             return Err(format!(
                 "Column {name} ({description}) is not allowed for partitioning"
             ));
-        }
-        if matches!(ty, Type::Array(_) | Type::Struct(_)) {
-            partition_error.get_or_insert_with(|| {
-                format!(
-                    "Column {name} ({}) is not allowed for partitioning",
-                    ty.external_name()
-                )
-            });
         }
         add_column(input, index, name, &mut used, &mut output)?;
     }
@@ -130,19 +117,34 @@ pub(super) fn resolve(
         }
         add_column(input, index, name, &mut used, &mut output)?;
     }
-    let width_error = match call.expr(BUCKET_WIDTH).and_then(interval_literal) {
-        Some(width) => invalid_width(time_type, width).map(Into::into),
-        None => Some("Argument 3 must be a valid INTERVAL literal".into()),
-    };
-    if let Some(reason) = width_error.or(partition_error) {
-        analyzer
-            .deferred_errors
-            .defer(ErrorPriority::BuiltinTvf, reason);
-    }
     Ok(output)
 }
 
-fn array<'a>(call: &BuiltinCall<'a>, index: usize) -> &'a [r::Value] {
+pub(super) fn check(call: Arguments<'_>) -> Result<(), String> {
+    let (_, input) = call.input();
+    let time_name = call
+        .string(TIME_COLUMN)
+        .expect("the signature requires a string");
+    let time_type = input[column_index(input, time_name)?].ty();
+    let width = (call.expr(BUCKET_WIDTH).and_then(interval_literal))
+        .ok_or("Argument 3 must be a valid INTERVAL literal")?;
+    if let Some(reason) = invalid_width(time_type, width) {
+        return Err(reason.into());
+    }
+    for name in array(call, PARTITIONING_COLUMNS) {
+        if let r::Value::String(name) = name
+            && let ty @ (Type::Array(_) | Type::Struct(_)) = input[column_index(input, name)?].ty()
+        {
+            return Err(format!(
+                "Column {name} ({}) is not allowed for partitioning",
+                ty.external_name()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn array(call: Arguments<'_>, index: usize) -> &[r::Value] {
     match call.literal(index) {
         Some(r::Value::Array(values)) => values,
         Some(r::Value::Null) => &[],
@@ -204,24 +206,27 @@ pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {
             function: Function::Builtin(BuiltinFunction::InternalInterval),
             args,
             ..
-        } => {
-            let [
-                r::Expr::Literal {
-                    value: r::Value::Int64(value),
-                    ..
-                },
-                r::Expr::Literal {
-                    value: r::Value::DatePart(part),
-                    ..
-                },
-            ] = args.as_slice()
-            else {
-                return None;
-            };
-            interval::from_integer(*value, *part).ok()
-        }
+        } => interval_of_parts(args),
         _ => None,
     }
+}
+
+/// The interval of a literal count and date part.
+pub(super) fn interval_of_parts(args: &[r::Expr]) -> Option<interval::Interval> {
+    let [
+        r::Expr::Literal {
+            value: r::Value::Int64(count),
+            ..
+        },
+        r::Expr::Literal {
+            value: r::Value::DatePart(part),
+            ..
+        },
+    ] = args
+    else {
+        return None;
+    };
+    interval::from_integer(*count, *part).ok()
 }
 
 fn invalid_width(ty: &Type, width: interval::Interval) -> Option<&'static str> {

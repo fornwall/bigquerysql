@@ -14,7 +14,6 @@ pub(crate) enum ErrorPriority {
     AlteredIdentity,
     RoutineBody,
     CloneOrCopyFromPartition,
-    BuiltinTvf,
     AggregateWhereInlining,
     AlteredFieldName,
     PrimaryKeyName,

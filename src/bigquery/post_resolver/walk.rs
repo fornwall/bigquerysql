@@ -24,6 +24,7 @@ pub(super) struct Contents {
     /// An expression subquery, or a `WITH` expression.
     pub(super) subquery: bool,
     pub(super) user_defined_call: bool,
+    pub(super) builtin_table_function: bool,
 }
 
 impl Contents {
@@ -41,6 +42,10 @@ impl Contents {
                     r::Scan::Sample(_) => contents.sample = true,
                     r::Scan::Pivot(_) => contents.pivot = true,
                     r::Scan::MatchRecognize(_) => contents.match_recognize = true,
+                    r::Scan::Tvf(tvf) => {
+                        contents.builtin_table_function |=
+                            matches!(tvf.tvf, r::TableValuedFunctionIdentity::Builtin(_));
+                    }
                     r::Scan::Join(join) => {
                         contents.join_condition |= join.join_expr.is_some();
                         contents.full_join |= join.join_type == r::JoinType::Full;

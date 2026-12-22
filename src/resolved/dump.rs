@@ -251,7 +251,6 @@ leaves! {
         ParameterBinding::Position(position) => format!("?{position}"),
     });
     ParameterDeclaration, unless Self::Declared => |declaration| ("{declaration:?}");
-    HistoryBounds => |bounds| ("({:?}, {:?})", bounds.input, bounds.evaluation);
     GraphPathCost => |cost| ("{}", cost.cost_supertype);
     Arc<dyn catalog::Table> => |table| ("{}", Quoted(table.name()));
     Arc<dyn catalog::Model> => |model| ("{}", model.full_name());

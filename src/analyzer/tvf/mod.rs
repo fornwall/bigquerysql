@@ -34,6 +34,7 @@ mod graph_expand;
 mod signature;
 
 use arguments::BoundArguments;
+pub(crate) use builtins::check_planned_builtin_tvf;
 pub use signature::relation_schema_text;
 pub(crate) use signature::signature_text;
 use signature::{Call, arity_mismatch, check_arguments, tvf_signature_error};
@@ -52,7 +53,6 @@ struct ResolvedTvfCall {
     identity: r::TableValuedFunctionIdentity,
     bound: BoundArguments,
     result_schema: Vec<Column>,
-    history_bounds: Option<r::HistoryBounds>,
 }
 
 impl Analyzer<'_> {
@@ -98,7 +98,6 @@ impl Analyzer<'_> {
                 column_index_list: (0..column_list.len()).collect(),
                 alias: tvf.alias.as_ref().map(|alias| alias.name.name.clone()),
                 node_source: None,
-                history_bounds: call.history_bounds,
                 column_list,
             })),
             names,
@@ -156,7 +155,6 @@ impl Analyzer<'_> {
             identity: r::TableValuedFunctionIdentity::Catalog(function),
             bound,
             result_schema,
-            history_bounds: None,
         })
     }
 

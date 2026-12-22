@@ -62,6 +62,7 @@ pub(crate) use ddl::is_constant_expression;
 pub(crate) use expr::subquery::free_columns;
 pub(crate) use functions::collation_debug;
 pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
+pub(crate) use tvf::check_planned_builtin_tvf;
 
 use aggregate::{Aggregation, EnclosingQuery, PrivacyMode};
 use analytic::{AnalyticState, WindowClauses};
@@ -154,7 +155,6 @@ struct Analyzer<'a> {
     graph: graph::GraphQuery,
     enclosing: EnclosingConstruct,
     prefetch: table_prefetch::Prefetch<'a>,
-    history_timestamps: r::HistoryBoundsEvaluation,
     function_name_errors: FunctionNameErrors,
     uses: StatementUses,
     defers_body: bool,
@@ -208,7 +208,6 @@ impl<'a> Analyzer<'a> {
             graph: graph::GraphQuery::default(),
             enclosing: EnclosingConstruct::default(),
             prefetch: table_prefetch::Prefetch::default(),
-            history_timestamps: r::HistoryBoundsEvaluation::Unmeasured,
             function_name_errors: FunctionNameErrors::Immediate,
             uses: StatementUses::default(),
             defers_body: false,
@@ -229,13 +228,6 @@ impl<'a> Analyzer<'a> {
 
     fn defer_body(&mut self) {
         self.defers_body = self.analyze_options.stored_bodies == crate::StoredBodies::AsCreated;
-    }
-
-    fn stored_body_history_timestamps(&self) -> r::HistoryBoundsEvaluation {
-        match self.analyze_options.stored_bodies {
-            crate::StoredBodies::AsCreated => r::HistoryBoundsEvaluation::Stored,
-            crate::StoredBodies::AsRead => r::HistoryBoundsEvaluation::AtStatementTime,
-        }
     }
 }
 

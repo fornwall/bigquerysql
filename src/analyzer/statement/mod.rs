@@ -82,7 +82,6 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
             unreachable!("a hinted statement returned above, with its hints attached")
         }
         ast::StatementKind::Query(qs) => {
-            analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
             let (query, Scope { columns, .. }) =
                 analyzer.resolve_query(&qs.query, QUERY_PRODUCER, QueryRole::Statement)?;
             let query = r::QueryStmt {
@@ -95,10 +94,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         }
 
         ast::StatementKind::Subpipeline(_) => unsupported("a standalone subpipeline"),
-        ast::StatementKind::CreateTable(c) => {
-            analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
-            analyzer.resolve_create_table(c)
-        }
+        ast::StatementKind::CreateTable(c) => analyzer.resolve_create_table(c),
         ast::StatementKind::CreateExternalTable(c) => analyzer.resolve_create_external_table(c),
         ast::StatementKind::CreateSnapshotTable(c) => analyzer.resolve_create_snapshot_table(c),
         ast::StatementKind::CreateFunction(c) => {
@@ -107,19 +103,13 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         }
         ast::StatementKind::CreateTableFunction(c) => {
             analyzer.defer_body();
-            analyzer.history_timestamps = analyzer.stored_body_history_timestamps();
             analyzer.resolve_create_table_function(c)
         }
         ast::StatementKind::CreateProcedure(c) => analyzer.resolve_create_procedure(c),
         ast::StatementKind::CreateView(c) => {
-            analyzer.history_timestamps = match c.kind {
-                ast::ViewKind::View => {
-                    analyzer.defer_body();
-                    analyzer.stored_body_history_timestamps()
-                }
-                ast::ViewKind::Materialized => r::HistoryBoundsEvaluation::AtStatementTime,
-                ast::ViewKind::Approx => r::HistoryBoundsEvaluation::Unmeasured,
-            };
+            if c.kind == ast::ViewKind::View {
+                analyzer.defer_body();
+            }
             analyzer.resolve_create_view(c)
         }
         ast::StatementKind::CreateIndex(c) => analyzer.resolve_create_index(c),

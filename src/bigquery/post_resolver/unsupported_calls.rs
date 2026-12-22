@@ -30,6 +30,17 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     ))
 }
 
+/// The calls of BigQuery's own table functions that it refuses when it plans the statement.
+pub(super) fn planned_builtin_table_functions(
+    stmt: &r::Statement,
+    options: &crate::AnalyzeOptions,
+) -> Result<()> {
+    nodes_through_called_bodies(stmt).try_for_each(|(node, _)| match node {
+        Node::Scan(r::Scan::Tvf(tvf)) => crate::analyzer::check_planned_builtin_tvf(tvf, options),
+        _ => Ok(()),
+    })
+}
+
 /// The builtin calls BigQuery does not support, which it checks once it has read the arguments.
 pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
     use BuiltinFunction as B;
