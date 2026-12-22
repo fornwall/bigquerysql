@@ -4,8 +4,7 @@ use super::prune::ColumnIdSet;
 use super::types;
 use super::{
     AnalyticContext, Analyzer, CallKinds, EnclosingQuery, ExprContext,
-    HorizontalAggregationContext, LimitOperandClause, Scope, SelectItem, SelectItemKind, functions,
-    is_internal_alias,
+    HorizontalAggregationContext, Scope, SelectItem, SelectItemKind, functions, is_internal_alias,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;

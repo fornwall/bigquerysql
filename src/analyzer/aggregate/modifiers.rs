@@ -207,7 +207,7 @@ impl Analyzer<'_> {
         Ok(Box::new(self.resolve_limit_operand(
             expr,
             &Scope::default(),
-            LimitOperandClause::Limit,
+            "LIMIT",
         )?))
     }
 }

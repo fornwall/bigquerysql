@@ -1,7 +1,5 @@
 use super::ddl::AssignedColumn;
-use super::{
-    Analyzer, LimitOperandClause, NamedColumn, Scope, TableNames, columns_of, prune, types,
-};
+use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, prune, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
@@ -624,11 +622,7 @@ impl Analyzer<'_> {
                 ErrorPriority::DmlFeature,
                 format!("Unsupported {statement} statement."),
             );
-            self.resolve_limit_operand(
-                &clause.value,
-                &Scope::default(),
-                LimitOperandClause::AssertRowsModified,
-            )?;
+            self.resolve_limit_operand(&clause.value, &Scope::default(), "ASSERT_ROWS_MODIFIED")?;
         }
         match returning {
             Some(returning) => Err(invalid!(returning.span, "THEN RETURN is not supported")),

@@ -66,7 +66,6 @@ pub(crate) use tvf::check_planned_builtin_tvf;
 
 use aggregate::{Aggregation, PrivacyMode};
 use analytic::{AnalyticState, WindowClauses};
-use limit::LimitOperandClause;
 use match_recognize::MatchRecognizeContext;
 use order_by::{
     ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
