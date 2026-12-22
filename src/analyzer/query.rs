@@ -42,13 +42,10 @@ impl Analyzer<'_> {
                 }
             },
             |analyzer| {
-                if query.with_clause.is_some() {
-                    analyzer.resolve_query_body(query, alias, role, operators)
-                } else if operators.is_empty() {
-                    analyzer.resolve_query_expr(query, alias)
-                } else {
-                    analyzer.resolve_query_after_with(query, alias, operators)
-                }
+                let outer_count = analyzer.with_clauses.subqueries.len();
+                let resolved = analyzer.resolve_query_body(query, alias, role, operators);
+                analyzer.with_clauses.subqueries.truncate(outer_count);
+                resolved
             },
         )
     }
@@ -60,27 +57,11 @@ impl Analyzer<'_> {
         role: QueryRole,
         operators: &[ast::PipeOperator],
     ) -> Result<(r::Scan, Scope)> {
-        let outer_count = self.with_clauses.subqueries.len();
-        let resolved = self
-            .resolve_with_clause(query.with_clause.as_deref(), role == QueryRole::Statement)
-            .and_then(|entries| {
-                self.resolve_query_after_with(query, alias, operators)
-                    .map(|resolved| (entries, resolved))
-            });
-        self.with_clauses.subqueries.truncate(outer_count);
-        let (entries, (scan, scope)) = resolved?;
-        let scan = wrap_in_with(scan, query.with_clause.as_deref(), entries);
-        Ok((scan, scope))
-    }
-
-    fn resolve_query_after_with(
-        &mut self,
-        query: &ast::Query,
-        alias: &str,
-        operators: &[ast::PipeOperator],
-    ) -> Result<(r::Scan, Scope)> {
+        let with = query.with_clause.as_deref();
+        let entries = self.resolve_with_clause(with, role == QueryRole::Statement)?;
         let (scan, scope) = self.resolve_query_expr(query, alias)?;
-        self.resolve_pipe_operators(scan, scope, operators)
+        let (scan, scope) = self.resolve_pipe_operators(scan, scope, operators)?;
+        Ok((wrap_in_with(scan, with, entries), scope))
     }
 
     pub(super) fn resolve_aliased_query_expression(

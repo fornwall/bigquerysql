@@ -359,48 +359,17 @@ fn each_table_path_with_shadowing<'a>(
         match event {
             Event::Add(name) => shadowed.push(name),
             Event::LeaveScope(count) => shadowed.truncate(count),
-            Event::Visit(Node::Query(query)) => {
-                stack.push(Event::LeaveScope(shadowed.len()));
-                for pipe in query.pipe_operators.iter().rev() {
-                    stack.push(Event::Visit(pipe.as_node()));
-                }
-                if let Some(limit) = &query.limit_offset {
-                    stack.push(Event::Visit(limit.as_node()));
-                }
-                if let Some(order) = &query.order_by {
-                    stack.push(Event::Visit(order.as_node()));
-                }
-                stack.push(Event::Visit(query.body.as_node()));
-
-                if let Some(with) = &query.with_clause {
-                    stack.push(Event::Visit(with.as_node()));
-                }
-            }
-            Event::Visit(Node::WithClause(with)) => {
-                if with.recursive {
-                    for entry in with.aliased_queries().rev() {
-                        stack.push(Event::Visit(entry.query.as_node()));
-                    }
-                    stack.extend(
-                        with.aliased_queries()
-                            .rev()
-                            .map(|entry| Event::Add(entry.name.name.as_str())),
-                    );
-                } else {
-                    for entry in with.aliased_queries().rev() {
-                        stack.push(Event::Add(entry.name.name.as_str()));
-                        stack.push(Event::Visit(entry.query.as_node()));
-                    }
-                }
-            }
             Event::Visit(node) => {
-                if matches!(node, Node::Subpipeline(_)) {
-                    stack.push(Event::LeaveScope(shadowed.len()));
-                }
-                if let Node::TablePathExpression(table) = node
-                    && visit(table, &shadowed)
-                {
-                    return true;
+                match node {
+                    Node::Query(_) | Node::Subpipeline(_) => {
+                        stack.push(Event::LeaveScope(shadowed.len()));
+                    }
+                    Node::WithClause(with) if with.recursive => {
+                        shadowed.extend(with.aliased_queries().map(|entry| &*entry.name.name));
+                    }
+                    Node::AliasedQuery(entry) => stack.push(Event::Add(&entry.name.name)),
+                    Node::TablePathExpression(table) if visit(table, &shadowed) => return true,
+                    _ => {}
                 }
                 node.children(&mut children);
                 stack.extend(children.drain(..).rev().map(Event::Visit));
