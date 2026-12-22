@@ -1,7 +1,7 @@
 use super::*;
 use crate::types::CollationName;
 
-pub(super) fn cluster_by_unsupported_shapes(stmt: &r::Statement) -> Result<()> {
+pub(super) fn cluster_by_entries(stmt: &r::Statement) -> Result<()> {
     let Some(created) = Created::of(stmt) else {
         return Ok(());
     };

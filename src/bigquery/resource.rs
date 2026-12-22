@@ -62,7 +62,7 @@ pub fn validate_labels<K: AsRef<str>, V: AsRef<str>>(
             "Too many labels on this resource. The maximum number of labels is 64.".to_owned(),
         );
     }
-    let valid = |text: &str| text.chars().count() <= 63 && text.chars().all(is_a_label_character);
+    let valid = |text: &str| text.chars().count() <= 63 && text.chars().all(is_label_character);
     let mut seen = std::collections::BTreeSet::new();
     for (key, value) in &pairs {
         let (key, value) = (key.as_ref(), value.as_ref());
@@ -81,7 +81,7 @@ pub fn validate_labels<K: AsRef<str>, V: AsRef<str>>(
     Ok(())
 }
 
-pub(crate) fn is_a_label_character(c: char) -> bool {
+pub(crate) fn is_label_character(c: char) -> bool {
     c == '_' || c == '-' || c.is_numeric() || is_lowercase_or_other_letter(c)
 }
 

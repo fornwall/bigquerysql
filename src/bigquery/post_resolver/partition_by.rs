@@ -19,7 +19,7 @@ const QUERY_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be \
     DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
     GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
 
-pub(super) fn partition_by_shape(stmt: &r::Statement) -> Result<()> {
+pub(super) fn partition_by_expression(stmt: &r::Statement) -> Result<()> {
     let Some(created) = Created::of(stmt) else {
         return Ok(());
     };
@@ -156,7 +156,7 @@ fn date_part_is(expr: &r::Expr, allowed: &[DateTimestampPart]) -> bool {
     )
 }
 
-fn is_a_partition_option(lowercase_name: &str) -> bool {
+fn is_partition_option(lowercase_name: &str) -> bool {
     matches!(
         lowercase_name,
         "require_partition_filter" | "partition_expiration_days"
@@ -200,7 +200,7 @@ pub(super) fn partition_only_table_options(stmt: &r::Statement) -> Result<()> {
     }
     for option in &table.option_list {
         let name = option.name.to_lower();
-        if is_a_partition_option(&name) && !option.value.is_null_literal() {
+        if is_partition_option(&name) && !option.value.is_null_literal() {
             return reject(format!(
                 "{name} value in table OPTIONS is only supported for a CREATE TABLE statement \
                  with a PARTITION BY clause"
@@ -220,7 +220,7 @@ pub(super) fn clone_or_copy_partition_options(stmt: &r::Statement) -> Result<()>
     }
     for option in &create.base.option_list {
         let name = option.name.to_lower();
-        if is_a_partition_option(&name) {
+        if is_partition_option(&name) {
             return reject(format!(
                 "Cannot set the {name} option for table {}, which is not partitioned",
                 source.table.name()

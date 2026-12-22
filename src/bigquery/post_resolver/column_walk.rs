@@ -111,9 +111,9 @@ impl ColumnWalk<'_, '_> {
         ty: &Type,
         annotations: &r::ColumnAnnotations,
     ) -> Result<()> {
-        reject_if(not_null_on_an_array(path, ty, annotations))?;
+        reject_if(not_null_array(path, ty, annotations))?;
         reject_if(max_type_parameter(path, annotations))?;
-        reject_if(options_on_an_array_element(path, ty, annotations))?;
+        reject_if(array_element_options(path, ty, annotations))?;
         let deferred = self.field_options(path, &annotations.option_list)?;
         reject_if(
             annotations
@@ -173,11 +173,7 @@ fn reject_hidden(columns: &[r::ColumnDefinition]) -> Result<()> {
     Ok(())
 }
 
-fn not_null_on_an_array(
-    path: &str,
-    ty: &Type,
-    annotations: &r::ColumnAnnotations,
-) -> Option<String> {
+fn not_null_array(path: &str, ty: &Type, annotations: &r::ColumnAnnotations) -> Option<String> {
     (annotations.not_null && matches!(ty, Type::Array(_))).then(|| {
         format!(
             "NOT NULL cannot be applied to ARRAY field '{path}'. NULL arrays are always stored \
@@ -193,7 +189,7 @@ fn max_type_parameter(path: &str, annotations: &r::ColumnAnnotations) -> Option<
         .then(|| format!("Field '{path}' has unsupported type parameter MAX"))
 }
 
-fn options_on_an_array_element(
+fn array_element_options(
     path: &str,
     ty: &Type,
     annotations: &r::ColumnAnnotations,

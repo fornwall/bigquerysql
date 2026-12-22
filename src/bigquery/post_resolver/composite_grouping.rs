@@ -2,7 +2,7 @@ use super::*;
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved::visit::Node;
 
-pub(super) fn struct_grouping_key_in_a_called_body(stmt: &r::Statement) -> Result<()> {
+pub(super) fn called_body_struct_grouping_key(stmt: &r::Statement) -> Result<()> {
     for (node, called_body) in nodes_through_called_bodies(stmt) {
         if !called_body {
             continue;
@@ -28,7 +28,7 @@ pub(super) fn struct_grouping_key_in_a_called_body(stmt: &r::Statement) -> Resul
 /// How many of a set operation's inputs BigQuery reads before it checks the column types: all
 /// of a UNION's, the first of an INTERSECT's or EXCEPT's; `None` for an ALL set operation,
 /// whose columns it never checks.
-pub(super) fn inputs_before_the_column_check(scan: &r::SetOperationScan) -> Option<usize> {
+pub(super) fn inputs_before_column_check(scan: &r::SetOperationScan) -> Option<usize> {
     match scan.op_type {
         r::SetOperationType::UnionDistinct => Some(scan.input_item_list.len()),
         r::SetOperationType::IntersectDistinct | r::SetOperationType::ExceptDistinct => Some(1),

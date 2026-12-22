@@ -11,8 +11,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::temporary_table::{
-    SESSION_NOT_ALLOWED, names_its_temporary_table, names_nothing,
-    places_a_table_in_the_session_dataset,
+    SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
 };
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -25,9 +24,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateTableStatement,
     ) -> Result<r::Statement> {
         self.reject_created_name("table", &stmt.name, stmt.scope)?;
-        if stmt.scope != ast::CreateScope::Temporary
-            && places_a_table_in_the_session_dataset(&stmt.name)
-        {
+        if stmt.scope != ast::CreateScope::Temporary && is_session_path(&stmt.name) {
             return Err(Error::invalid_clause(
                 Some(stmt.name.span),
                 SESSION_NOT_ALLOWED,
@@ -474,9 +471,9 @@ pub(in crate::analyzer) fn reject_malformed_created_name(
     name: &ast::PathExpression,
     scope: ast::CreateScope,
 ) -> Result<()> {
-    let message = if names_nothing(name) {
+    let message = if is_empty_path(name) {
         format!("Invalid {object} name \"{name}\"")
-    } else if scope == ast::CreateScope::Temporary && !names_its_temporary_table(name) {
+    } else if scope == ast::CreateScope::Temporary && !is_temporary_table_path(name) {
         format!("Temporary {object}s may not be qualified")
     } else {
         return Ok(());

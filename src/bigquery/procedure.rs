@@ -32,28 +32,16 @@ pub fn procedure_statement_analysis(statement: &ast::Statement) -> ProcedureStat
         | S::VariableDeclaration(_)
         | S::BeginEndBlock(_)
         | S::CreateProcedure(_) => Continue,
-        S::CreateTable(table) => {
-            if table.scope == ast::CreateScope::Temporary {
-                Skip
-            } else {
-                Stop
-            }
-        }
-        S::CreateFunction(function) => {
-            if function.scope == ast::CreateScope::Temporary {
-                Continue
-            } else {
-                Stop
-            }
-        }
-        S::CreateView(view) => {
-            if view.kind == ast::ViewKind::View {
-                Stop
-            } else {
-                Skip
-            }
-        }
-        S::CreateModel(_) | S::Call(_) | S::Raise(_) | S::ExecuteImmediate(_) => Stop,
+        S::CreateTable(table) if table.scope == ast::CreateScope::Temporary => Skip,
+        S::CreateFunction(function) if function.scope == ast::CreateScope::Temporary => Continue,
+        S::CreateView(view) if view.kind != ast::ViewKind::View => Skip,
+        S::CreateTable(_)
+        | S::CreateFunction(_)
+        | S::CreateView(_)
+        | S::CreateModel(_)
+        | S::Call(_)
+        | S::Raise(_)
+        | S::ExecuteImmediate(_) => Stop,
         S::Drop(drop) => drop_analysis(drop.object_kind),
         S::DropObject(drop) => drop_analysis(drop.kind),
         S::Alter(alter) => match alter.kind {

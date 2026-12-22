@@ -49,7 +49,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     {
         return Ok(());
     }
-    let Some(reported) = name_if_collation_is_unsupported(builtin) else {
+    let Some(reported) = name_without_collation_support(builtin) else {
         return Ok(());
     };
     match collation_list
@@ -98,7 +98,7 @@ fn collation_description(collation: &Collation) -> String {
     }
 }
 
-fn name_if_collation_is_unsupported(builtin: BuiltinFunction) -> Option<&'static str> {
+fn name_without_collation_support(builtin: BuiltinFunction) -> Option<&'static str> {
     match builtin {
         BuiltinFunction::InternalIsDistinctFrom
         | BuiltinFunction::InternalIsNotDistinctFrom

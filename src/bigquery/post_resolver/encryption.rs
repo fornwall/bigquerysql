@@ -2,14 +2,14 @@ use super::liveness::{Location, Reads};
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
-pub(super) fn checks_the_call(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
-    wraps_a_keyset(builtin)
+pub(super) fn has_checked_arguments(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
+    is_wrapped_keyset_function(builtin)
         || args
             .first()
             .is_some_and(|first| required_keyset_constructor(builtin, first).is_some())
 }
 
-fn wraps_a_keyset(builtin: BuiltinFunction) -> bool {
+fn is_wrapped_keyset_function(builtin: BuiltinFunction) -> bool {
     matches!(
         builtin,
         BuiltinFunction::KeysNewWrappedKeyset
@@ -27,7 +27,7 @@ pub(super) fn validate(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> 
             ..
         }) = node.as_expr()
         {
-            has_wrapped_key_call |= wraps_a_keyset(*builtin);
+            has_wrapped_key_call |= is_wrapped_keyset_function(*builtin);
             if let Some(message) = keyset_argument_error(*builtin, args) {
                 return reject(message);
             }
@@ -47,7 +47,7 @@ fn check_destination_kms_names(stmt: &r::Statement, options: &crate::AnalyzeOpti
             args,
             ..
         }) = node.as_expr()
-            && wraps_a_keyset(*builtin)
+            && is_wrapped_keyset_function(*builtin)
         {
             calls.push((*builtin, args, Location::of(ancestors)));
         }

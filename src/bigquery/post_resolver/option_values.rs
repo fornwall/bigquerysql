@@ -193,7 +193,7 @@ pub(super) fn other_option_values(
         r::Statement::CreateExternalTable(create) => {
             let list = OptionTarget::ExternalTable.into();
             check_options(&create.base.option_list, &list, |option| {
-                if super::external_table::checks_the_value_of(&option.name)
+                if super::external_table::is_checked_option(&option.name)
                     && let Some(value) = values.value(option, &list)?
                 {
                     super::external_table::option_value(&option.name, &value)?;
@@ -262,12 +262,10 @@ pub(super) fn materialized_view_option_values(stmt: &r::Statement) -> Result<()>
         return Ok(());
     };
     constant_options(&view.base.option_list, OptionTarget::MaterializedView)?;
-    replication_interval_seconds_on_a_created_view(view)
+    replication_interval_seconds(view)
 }
 
-fn replication_interval_seconds_on_a_created_view(
-    view: &r::CreateMaterializedViewStmt,
-) -> Result<()> {
+fn replication_interval_seconds(view: &r::CreateMaterializedViewStmt) -> Result<()> {
     let Some(option) = named_option(&view.base.option_list, "replication_interval_seconds") else {
         return Ok(());
     };
@@ -327,11 +325,11 @@ impl OptionsClause<'_> {
                 UNSUPPORTED_TABLE_OPTIONS.contains(&name)
             }
             OptionTarget::LoadDataTable => {
-                UNSUPPORTED_TABLE_OPTIONS.contains(&name) || is_a_from_files_option(name)
+                UNSUPPORTED_TABLE_OPTIONS.contains(&name) || is_from_files_option(name)
             }
             OptionTarget::Column => UNSUPPORTED_COLUMN_OPTIONS.contains(&name),
             OptionTarget::LoadDataColumn => {
-                UNSUPPORTED_COLUMN_OPTIONS.contains(&name) || is_a_from_files_option(name)
+                UNSUPPORTED_COLUMN_OPTIONS.contains(&name) || is_from_files_option(name)
             }
             // The resolver allows a column the option names of its table or view, of which BigQuery
             // accepts only this one.
@@ -389,7 +387,7 @@ const UNSUPPORTED_COLUMN_OPTIONS: [&str; 15] = [
     "use_longest_match",
 ];
 
-fn is_a_from_files_option(name: &str) -> bool {
+fn is_from_files_option(name: &str) -> bool {
     lookup(OptionTarget::LoadDataFromFiles, name).is_some()
 }
 

@@ -66,7 +66,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         ..
     } = call;
     bitwise_mode(function, args)?;
-    if let Some((name, ty)) = argument_type_without_a_sketch(function, *alias, args) {
+    if let Some((name, ty)) = unsupported_sketch_argument(function, *alias, args) {
         return reject(format!(
             "Unsupported type {} for aggregate function {name}",
             ty.external_name()
@@ -206,7 +206,7 @@ fn composite_distinct(subject: &str, args: &[r::Expr]) -> Result<()> {
     }))
 }
 
-fn argument_type_without_a_sketch<'a>(
+fn unsupported_sketch_argument<'a>(
     function: &'a Function,
     alias: Option<u8>,
     args: &'a [r::Expr],

@@ -62,16 +62,16 @@ fn names_of(path: &ast::PathExpression) -> Vec<&str> {
     path.names.iter().map(ast::Identifier::as_str).collect()
 }
 
-pub(crate) fn names_nothing(path: &ast::PathExpression) -> bool {
+pub(crate) fn is_empty_path(path: &ast::PathExpression) -> bool {
     path_segments(&names_of(path)).is_empty()
 }
 
-pub(crate) fn names_its_temporary_table(path: &ast::PathExpression) -> bool {
+pub(crate) fn is_temporary_table_path(path: &ast::PathExpression) -> bool {
     let names = names_of(path);
     temporary_table_name(&path_segments(&names)).is_some()
 }
 
-pub(crate) fn places_a_table_in_the_session_dataset(path: &ast::PathExpression) -> bool {
+pub(crate) fn is_session_path(path: &ast::PathExpression) -> bool {
     let names = names_of(path);
     session_path(&path_segments(&names)).is_some()
 }

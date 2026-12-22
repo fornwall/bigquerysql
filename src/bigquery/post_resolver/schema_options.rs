@@ -1,7 +1,7 @@
 use super::option_values::{OptionValueChecker, literal_of};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::option_setting::{invalid_option_value, names_a_storage_billing_model};
+use crate::bigquery::option_setting::{invalid_option_value, is_storage_billing_model};
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
@@ -19,7 +19,7 @@ pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
         "default_rounding_mode" => {
             |written| crate::column_schema::RoundingMode::from_name(written).is_some()
         }
-        "storage_billing_model" => names_a_storage_billing_model,
+        "storage_billing_model" => is_storage_billing_model,
         _ => return Ok(()),
     };
     match literal_of(&option.value) {

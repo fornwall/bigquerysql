@@ -38,14 +38,14 @@ pub(super) fn non_incremental_definition_without_max_staleness(stmt: &r::Stateme
     }
     match named_option(&view.base.option_list, "max_staleness").map(|option| &option.value) {
         None => reject("The max_staleness must be set for non-incremental materialized views."),
-        Some(value) if is_a_written_interval(value) => Ok(()),
+        Some(value) if is_interval_literal(value) => Ok(()),
         Some(_) => Err(Error::unsupported(
             "a non-incremental materialized view whose max_staleness is not a written INTERVAL",
         )),
     }
 }
 
-fn is_a_written_interval(value: &r::Expr) -> bool {
+fn is_interval_literal(value: &r::Expr) -> bool {
     let non_null_literal =
         |arg: &r::Expr| matches!(arg, r::Expr::Literal { value, .. } if *value != r::Value::Null);
     match value {

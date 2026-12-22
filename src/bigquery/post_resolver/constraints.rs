@@ -30,9 +30,9 @@ pub(super) fn key_constraints(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn primary_key_shape(stmt: &r::Statement) -> Result<()> {
+pub(super) fn primary_key(stmt: &r::Statement) -> Result<()> {
     let keys = keys(stmt);
-    if keys.iter().any(|key| key.closes_the_scan()) {
+    if keys.iter().any(|key| key.references_no_primary_key()) {
         return Ok(());
     }
     for key in keys {
@@ -66,14 +66,14 @@ fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
         (None, r::Statement::AlterObject(alter)) => added_constraints(alter).collect(),
         (None, _) => Vec::new(),
     };
-    if let Some(at) = keys.iter().position(|key| key.closes_the_scan()) {
+    if let Some(at) = keys.iter().position(|key| key.references_no_primary_key()) {
         keys.truncate(at + 1);
     }
     keys
 }
 
 impl Key<'_> {
-    fn closes_the_scan(self) -> bool {
+    fn references_no_primary_key(self) -> bool {
         matches!(self, Key::Foreign(key) if references_no_primary_key(key))
     }
 }
@@ -161,7 +161,7 @@ pub(super) fn alter_foreign_key_references_self(stmt: &r::Statement) -> Result<(
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
-    if added_constraints(alter).any(Key::closes_the_scan) {
+    if added_constraints(alter).any(Key::references_no_primary_key) {
         return Ok(());
     }
     for action in &alter.alter_action_list {

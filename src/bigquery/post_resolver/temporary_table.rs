@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn stored_body_reading_a_temporary_table(stmt: &r::Statement) -> Result<()> {
+pub(super) fn stored_body_temporary_table(stmt: &r::Statement) -> Result<()> {
     let object = match stmt {
         r::Statement::CreateView(view) if !view.base.is_temp => "view",
         r::Statement::CreateMaterializedView(_) => "materialized view",

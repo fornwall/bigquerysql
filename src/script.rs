@@ -55,7 +55,7 @@ pub fn request_kind(sql: &str) -> RequestKind {
     }
     let statements: Vec<&ast::Statement> = script.statements.iter().collect();
     match statements.as_slice() {
-        [statement] if !is_a_script_step(statement) => {
+        [statement] if !is_script_step(statement) => {
             RequestKind::Statement(statement.kind.statement_type())
         }
         _ => match query_after_temporary_functions(&statements) {
@@ -76,7 +76,7 @@ pub fn defines_procedure(sql: &str) -> bool {
     })
 }
 
-fn is_a_script_step(statement: &ast::Statement) -> bool {
+fn is_script_step(statement: &ast::Statement) -> bool {
     let kind = &statement.unhinted().kind;
     unsupported_dynamic_statement(kind).is_some()
         || matches!(
@@ -102,7 +102,7 @@ pub fn query_after_temporary_functions<'a>(
         && declarations
             .iter()
             .all(|statement| declares_temporary_function(statement));
-    (all_declarations && !declares_temporary_function(query) && !is_a_script_step(query))
+    (all_declarations && !declares_temporary_function(query) && !is_script_step(query))
         .then_some(*query)
 }
 
@@ -533,7 +533,7 @@ struct Labels<'a> {
 
 impl Labels<'_> {
     /// Whether the innermost statement labelled `name` is a loop, if there is one.
-    fn labels_a_loop(&self, name: &ast::Identifier) -> Option<bool> {
+    fn is_loop_label(&self, name: &ast::Identifier) -> Option<bool> {
         self.enclosing
             .iter()
             .rev()
@@ -573,7 +573,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
             _ => (&None, false),
         };
         if let Some(label) = label {
-            if labels.labels_a_loop(&label.name).is_some() {
+            if labels.is_loop_label(&label.name).is_some() {
                 return Err(Error::duplicate_name(
                     Some(label.span),
                     format!("Label {} already exists", label.name.name),
@@ -610,7 +610,7 @@ fn check_jump(
             format!("{keyword}{unlabelled} is only allowed inside of a loop body"),
         ));
     };
-    match labels.labels_a_loop(&label.name) {
+    match labels.is_loop_label(&label.name) {
         None => Err(Error::name_not_found(
             Some(span),
             format!(

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn variable_in_a_stored_body(stmt: &r::Statement) -> Result<()> {
+pub(super) fn stored_body_variable(stmt: &r::Statement) -> Result<()> {
     let Some(body) = stored_body(stmt) else {
         return Ok(());
     };

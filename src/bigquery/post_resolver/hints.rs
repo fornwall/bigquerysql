@@ -1,13 +1,13 @@
 use super::*;
 
-pub(super) fn statement_hint_on_a_ddl_job(stmt: &r::Statement) -> Result<()> {
+pub(super) fn ddl_statement_hint(stmt: &r::Statement) -> Result<()> {
     if stmt.hint_list().is_empty() || JobKind::of(stmt) != JobKind::Ddl {
         return Ok(());
     }
     reject("Hints (@{...}) are unsupported.")
 }
 
-pub(super) fn hint_kept_by_the_query_plan(stmt: &r::Statement) -> Result<()> {
+pub(super) fn query_plan_hint(stmt: &r::Statement) -> Result<()> {
     let Some(name) = last_kept_hint(stmt) else {
         return Ok(());
     };

@@ -29,7 +29,7 @@ pub(crate) enum OptionConstantExpressionSupport {
 
 const STORAGE_BILLING_MODELS: [&str; 2] = ["LOGICAL", "PHYSICAL"];
 
-pub(crate) fn names_a_storage_billing_model(written: &str) -> bool {
+pub(crate) fn is_storage_billing_model(written: &str) -> bool {
     STORAGE_BILLING_MODELS
         .iter()
         .any(|model| model.eq_ignore_case(written))
@@ -148,7 +148,7 @@ fn non_constant_part_before_evaluation(
                                 return Some(NonConstantPart::StatementOrClause);
                             }
                             CallTreatment::ArrayOfLiteralsOnly => {
-                                if args.iter().all(collapses_to_a_literal) {
+                                if args.iter().all(is_built_from_literals) {
                                     continue;
                                 }
                                 "ARRAY[...]".to_string()
@@ -236,7 +236,7 @@ fn non_constant_part_during_evaluation(
     None
 }
 
-fn collapses_to_a_literal(expr: &r::Expr) -> bool {
+fn is_built_from_literals(expr: &r::Expr) -> bool {
     r::visit::Node::Expr(expr).descendants().all(|node| {
         matches!(
             node.as_expr(),

@@ -40,7 +40,7 @@ pub(super) fn default_collation(stmt: &r::Statement) -> Result<()> {
 }
 
 /// The options whose value [`option_value`] checks.
-pub(super) fn checks_the_value_of(option: &str) -> bool {
+pub(super) fn is_checked_option(option: &str) -> bool {
     ["format", "null_markers", "projection_fields", "uris"]
         .into_iter()
         .any(|name| name.eq_ignore_case(option))

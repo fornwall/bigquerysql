@@ -7,10 +7,10 @@
 //! outer one's, and among siblings the one written first wins. Each rule below is a check of
 //! one node, made either before its children (SAFE and collation on a call, INTERSECT or EXCEPT
 //! ALL on a set operation, the clauses of a TABLESAMPLE and the options of a differential
-//! privacy query) or after them (the rest). The
-//! exceptions, measured against BigQuery's dry runs:
+//! privacy query) or after them (the rest). The exceptions, measured against BigQuery's dry
+//! runs:
 //! - an aggregate or analytic call's WHERE filter is read after the call's own checks;
-//! - a multi-level aggregate's nested aggregation, then its shape, waits for the end of the
+//! - a multi-level aggregate's nested aggregation, then its form, waits for the end of the
 //!   scan that computes it;
 //! - INTERSECT and EXCEPT DISTINCT check their column types after their first input, UNION
 //!   DISTINCT after its last;
@@ -72,7 +72,7 @@ pub(super) fn first_query_violation(
     walk.run()?;
     walk.rewrites.raise()?;
     if walk.is_first_count {
-        analytic::is_first_count_on_a_read_column(stmt, context.options)?;
+        analytic::is_first_count(stmt, context.options)?;
     }
     Ok(LaterChecks {
         constant_argument: walk.constant_argument,
@@ -108,9 +108,9 @@ enum Step<'a> {
     Enter(Visit<'a>),
     Leave(Visit<'a>),
     /// Walks the nested aggregation of each multi-level aggregate deferred since the index,
-    /// then checks its shape.
+    /// then checks its form.
     Release(usize),
-    Shape(&'a r::AggregateCall),
+    Form(&'a r::AggregateCall),
     SetOperationColumns(&'a r::SetOperationScan),
 }
 
@@ -162,7 +162,7 @@ impl<'a> Walk<'a, '_> {
                 Step::Enter(visit) => self.enter(visit)?,
                 Step::Leave(visit) => self.leave(visit)?,
                 Step::Release(from) => self.release(from),
-                Step::Shape(call) => reject_if(multilevel::shape_restriction(call))?,
+                Step::Form(call) => reject_if(multilevel::unsupported_form(call))?,
                 Step::SetOperationColumns(scan) => {
                     composite_grouping::set_operation_composite_column(scan)?;
                 }
@@ -244,7 +244,7 @@ impl<'a> Walk<'a, '_> {
                     && visit.location != Location::GraphTable
                 {
                     debug_assert_eq!(self.children.len(), scan.input_item_list.len());
-                    column_check = composite_grouping::inputs_before_the_column_check(scan)
+                    column_check = composite_grouping::inputs_before_column_check(scan)
                         .map(|inputs| (inputs, scan));
                 }
             }
@@ -310,7 +310,7 @@ impl<'a> Walk<'a, '_> {
                 if rules.function_calls {
                     // the encryption checks read only the statement's own calls
                     self.encryption |=
-                        in_the_statement && encryption::checks_the_call(*builtin, args);
+                        in_the_statement && encryption::has_checked_arguments(*builtin, args);
                     if self.in_a_column_default == 0 {
                         unsupported_calls::unsupported_call(expr)?;
                     }
@@ -377,7 +377,7 @@ impl<'a> Walk<'a, '_> {
     fn release(&mut self, from: usize) {
         for (visit, call, grouping) in self.deferred.drain(from..).rev() {
             if self.rules.query {
-                self.stack.push(Step::Shape(call));
+                self.stack.push(Step::Form(call));
             }
             let r::AggregateGrouping {
                 group_by_list,

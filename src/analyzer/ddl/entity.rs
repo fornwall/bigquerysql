@@ -117,7 +117,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        if stmt.name.is_none() && entity.alter_requires_a_name() {
+        if stmt.name.is_none() && entity.alter_requires_name() {
             return Err(Error::bigquery_restriction(
                 Some(stmt.actions.span),
                 format!("ALTER {} statements require a path expression.", entity.sql),

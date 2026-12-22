@@ -10,7 +10,7 @@ pub(crate) fn checks_library_while_resolving(language: &str) -> bool {
     language == JAVASCRIPT || language == PYTHON
 }
 
-pub(crate) fn library_is_mistyped(ty: &crate::types::Type) -> String {
+pub(crate) fn library_type_error(ty: &crate::types::Type) -> String {
     format!(
         "Expected STRING or ARRAY<STRING>; got {ty}; {}",
         crate::bigquery::option_setting::failed_to_set("library")

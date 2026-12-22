@@ -8,7 +8,7 @@ pub(super) fn read_stored_bodies(
     stmt: &r::Statement,
     catalog: &dyn crate::catalog::Catalog,
 ) -> Result<()> {
-    if copies_its_source(stmt) {
+    if is_clone_or_copy(stmt) {
         return Ok(());
     }
     for node in stmt.descendants() {
@@ -33,7 +33,7 @@ pub(super) fn read_stored_bodies(
     Ok(())
 }
 
-fn copies_its_source(stmt: &r::Statement) -> bool {
+fn is_clone_or_copy(stmt: &r::Statement) -> bool {
     match stmt {
         r::Statement::CreateSnapshotTable(_) => true,
         r::Statement::CreateTable(create) => {

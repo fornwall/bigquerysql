@@ -508,14 +508,14 @@ mod tests {
     fn error_of(sql: &str) -> String {
         match crate::analyze(sql, &catalog()) {
             Ok(_) => "accepted outright".to_string(),
-            Err(error) if is_a_procedure_step(sql, &error) => {
+            Err(error) if is_procedure_step(sql, &error) => {
                 format!("Query error: {error}")
             }
             Err(error) => error.to_string(),
         }
     }
 
-    fn is_a_procedure_step(sql: &str, error: &crate::Error) -> bool {
+    fn is_procedure_step(sql: &str, error: &crate::Error) -> bool {
         sql.starts_with("CREATE PROCEDURE")
             && error.analysis_kind() == Some(crate::AnalysisKind::ScriptStepRestriction)
     }

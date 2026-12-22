@@ -249,7 +249,7 @@ impl Entity {
     }
 
     /// Whether `ALTER` must name the entity; the current project and organization go unnamed.
-    pub(crate) fn alter_requires_a_name(&self) -> bool {
+    pub(crate) fn alter_requires_name(&self) -> bool {
         self.alter_actions != AlterActions::ExactlyOneSetOptions
     }
 

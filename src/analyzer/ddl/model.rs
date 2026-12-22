@@ -21,8 +21,8 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         self.reject_created_name("model", &stmt.name, stmt.scope)?;
         reject_repeated_alias(stmt)?;
-        if model::writes_no_training_option(stmt) {
-            if model::transform_calls_a_function_or_repeats_a_name(stmt) {
+        if model::lacks_training_options(stmt) {
+            if model::has_invalid_transform(stmt) {
                 return Err(transform_clause_error());
             }
             for query in model::queries_of(stmt) {

@@ -126,13 +126,13 @@ pub(crate) fn validate(
         grouping_sets::expansion_limits(stmt)?;
     }
     routine_options::temporary_function_option(stmt)?;
-    temporary_table::stored_body_reading_a_temporary_table(stmt)?;
+    temporary_table::stored_body_temporary_table(stmt)?;
     routine_language::unsupported_language(stmt)?;
     if context.uses.stored_body && !checking.defers_body() {
         stored_body::read_stored_bodies(stmt, context.catalog)?;
     }
-    hints::statement_hint_on_a_ddl_job(stmt)?;
-    body_variable::variable_in_a_stored_body(stmt)?;
+    hints::ddl_statement_hint(stmt)?;
+    body_variable::stored_body_variable(stmt)?;
     entity::generic_statement(stmt)?;
     connection_and_schema::unsupported_modifier(stmt)?;
     option_values::connection_and_schema_option_values(stmt)?;
@@ -147,11 +147,11 @@ pub(crate) fn validate(
     dml::column_writes(stmt)?;
     deferred.report(ErrorPriority::GraphPathModeSimple)?;
     view_kind::unsupported_view_kind(stmt)?;
-    partition_by::partition_by_shape(stmt)?;
+    partition_by::partition_by_expression(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
     connection_and_schema::connection_name(stmt)?;
     connection_and_schema::required_option(stmt)?;
-    cluster_by::cluster_by_unsupported_shapes(stmt)?;
+    cluster_by::cluster_by_entries(stmt)?;
     constraints::key_constraints(stmt)?;
     let mut values = option_values::OptionValueChecker::new(context.request_catalog);
     let outcome = rules_from_table_option_values(
@@ -208,7 +208,7 @@ fn rules_from_table_option_values(
     option_values::materialized_view_option_values(stmt)?;
     materialized_view::evaluate_options(stmt, context.request_catalog)?;
     if contents.user_defined_call && !checking.defers_body() {
-        composite_grouping::struct_grouping_key_in_a_called_body(stmt)?;
+        composite_grouping::called_body_struct_grouping_key(stmt)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         fields::ddl_field_names(stmt)?;
@@ -227,7 +227,7 @@ fn rules_from_table_option_values(
             Checking::Ordinary | Checking::ForeignKeyWithoutPrimaryKey
         )
     {
-        hints::hint_kept_by_the_query_plan(stmt)?;
+        hints::query_plan_hint(stmt)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         cluster_by::repeated_column_of_a_query(stmt)?;
@@ -264,7 +264,7 @@ fn rules_from_table_option_values(
         labels_then_clustering(stmt, checking, values)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        constraints::primary_key_shape(stmt)?;
+        constraints::primary_key(stmt)?;
     }
     constraints::alter_foreign_key_references_self(stmt)?;
     materialized_view::materialized_view_operations(stmt, Some(context.catalog))?;

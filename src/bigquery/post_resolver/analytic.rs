@@ -84,10 +84,7 @@ pub(super) fn is_first_count_is_valid(
     }
 }
 
-pub(super) fn is_first_count_on_a_read_column(
-    stmt: &r::Statement,
-    options: &crate::AnalyzeOptions,
-) -> Result<()> {
+pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
     let mut calls = Vec::new();
     let reads = Reads::walk(stmt, |node, ancestors| {
         if let Some(call) = node.as_expr().and_then(r::Expr::as_analytic_call) {

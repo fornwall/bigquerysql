@@ -61,7 +61,7 @@ impl Rewrites {
     }
 }
 
-pub(super) fn shape_restriction(call: &r::AggregateCall) -> Option<String> {
+pub(super) fn unsupported_form(call: &r::AggregateCall) -> Option<String> {
     let grouping = call.multi_level.as_ref()?;
     let name = call.function.called_name(call.alias);
     if grouping.aggregate_list.is_empty() {

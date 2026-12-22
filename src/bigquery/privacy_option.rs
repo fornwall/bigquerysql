@@ -147,7 +147,7 @@ pub(crate) fn option_value_not_enabled(
             .find(|(entry, _)| entry.name.name.eq_ignore_case(name))
     };
     if let Some((entry, option)) = named("max_groups_contributed")
-        && !is_a_contribution_bound(&option.value)
+        && !is_contribution_bound(&option.value)
     {
         return Some(Error::bigquery_restriction(
             Some(entry.name.span),
@@ -181,7 +181,7 @@ pub(crate) fn option_value_not_enabled(
     })
 }
 
-fn is_a_contribution_bound(value: &r::Expr) -> bool {
+fn is_contribution_bound(value: &r::Expr) -> bool {
     match value {
         r::Expr::Literal {
             value: r::Value::Null,

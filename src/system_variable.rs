@@ -2,7 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 use std::sync::{Arc, LazyLock};
 
 use crate::ast;
-use crate::bigquery::resource::is_a_label_character;
+use crate::bigquery::resource::is_label_character;
 use crate::bigquery::unicode::is_lowercase_or_other_letter;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
@@ -295,8 +295,8 @@ fn query_label_pairs(text: &str) -> std::result::Result<String, String> {
         };
         let (key, value) = (key.trim(), value.trim());
         if !key.starts_with(is_lowercase_or_other_letter)
-            || !key.chars().all(is_a_label_character)
-            || !value.chars().all(is_a_label_character)
+            || !key.chars().all(is_label_character)
+            || !value.chars().all(is_label_character)
         {
             return Err(QUERY_LABEL_LIST_RULE.to_owned());
         }

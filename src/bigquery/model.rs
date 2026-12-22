@@ -2,7 +2,7 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::Node;
 
-pub(crate) fn writes_no_training_option(stmt: &ast::CreateModelStatement) -> bool {
+pub(crate) fn lacks_training_options(stmt: &ast::CreateModelStatement) -> bool {
     let checks_its_connection_first = stmt.is_remote && stmt.with_connection.is_some();
     !checks_its_connection_first
         && stmt
@@ -30,9 +30,9 @@ pub(crate) fn graphs_read_by(query: &ast::Query) -> impl Iterator<Item = &ast::P
         })
 }
 
-pub(crate) fn transform_calls_a_function_or_repeats_a_name(
-    stmt: &ast::CreateModelStatement,
-) -> bool {
+/// Whether the TRANSFORM clause calls a function or repeats an output name, which BigQuery
+/// reports ahead of missing training options.
+pub(crate) fn has_invalid_transform(stmt: &ast::CreateModelStatement) -> bool {
     let Some(transform) = &stmt.transform else {
         return false;
     };

@@ -5,7 +5,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::{self, DdlOption, OptionTarget};
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::option_setting::failed_to_set;
-use crate::bigquery::routine_language::library_is_mistyped;
+use crate::bigquery::routine_language::library_type_error;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
@@ -134,7 +134,7 @@ impl Analyzer<'_> {
                 r::Expr::Literal { .. } => {
                     return Err(Error::bigquery_restriction(
                         Some(entry.name.span),
-                        library_is_mistyped(ty),
+                        library_type_error(ty),
                     ));
                 }
                 _ => {
