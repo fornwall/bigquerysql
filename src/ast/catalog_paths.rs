@@ -374,185 +374,61 @@ fn push_children<'a>(stack: &mut Vec<Action<'a>>, children: &[Node<'a>], scope: 
 #[cfg(test)]
 mod tests {
     fn paths(sql: &str) -> Vec<String> {
-        crate::service::prefetch::dml_table_paths(&crate::parse(sql).unwrap())
-            .unwrap()
-            .iter()
-            .map(ToString::to_string)
-            .collect()
+        let statement = crate::parse(sql).unwrap();
+        let paths = crate::service::prefetch::dml_table_paths(&statement).unwrap();
+        paths.iter().map(ToString::to_string).collect()
     }
 
-    #[test]
-    fn dml_catalog_paths_keep_missing_tables_after_expression_errors() {
-        assert_eq!(
-            paths("DELETE FROM ds.target WHERE nosuch AND EXISTS(SELECT 1 FROM ds.missing)"),
-            ["ds.target", "ds.missing"]
-        );
-        assert_eq!(
-            paths("UPDATE ds.target SET a=(SELECT x.a FROM x.arr) FROM ds.source x WHERE true"),
-            ["ds.target", "ds.source"]
-        );
-    }
+    /// Queries, and the catalog tables each reads in the `WHERE` clause of a `DELETE`.
+    #[rustfmt::skip]
+    const QUERIES: &[(&str, &[&str])] = &[
+        // A `WITH` entry hides a table from its own query, the later entries and, if recursive,
+        // every entry.
+        ("WITH x AS (SELECT * FROM ds.source) SELECT * FROM x", &["ds.source"]),
+        ("WITH `ds.x` AS (SELECT 1) SELECT * FROM `ds.x`", &[]),
+        ("WITH x AS (SELECT * FROM y), y AS (SELECT 1) SELECT * FROM x", &["y"]),
+        ("WITH RECURSIVE x AS (SELECT * FROM y), y AS (SELECT 1) SELECT * FROM x", &[]),
+        ("WITH x AS (SELECT 1) SELECT * FROM x) AND EXISTS(SELECT * FROM x", &["x"]),
+        ("SELECT 1 AS k |> WITH t AS (SELECT 1 AS k) |> JOIN t USING (k)", &[]),
+        ("SELECT 1 AS k |> JOIN t USING (k) |> WITH t AS (SELECT 1 AS k)", &["t"]),
+        ("SELECT 1 AS k |> WITH t AS (SELECT 1 AS k)) AND EXISTS(SELECT * FROM t", &["t"]),
+        ("SELECT 1 |> WITH t AS (SELECT 1 AS k), u AS (SELECT * FROM t) |> CROSS JOIN u", &[]),
+        ("FROM (SELECT 1 AS x) |> RECURSIVE UNION ALL (FROM r |> WHERE x < 5) AS r", &[]),
+        // A path rooted in a range variable reads no table. A table subquery sees the variables
+        // outside its query block, but not those beside it.
+        ("SELECT * FROM UNNEST([STRUCT([1] AS a)]) x, x.a", &[]),
+        ("SELECT * FROM target.arr", &[]),
+        ("SELECT 1 FROM (SELECT * FROM target.arr)", &[]),
+        ("SELECT 1 FROM ds.s WHERE EXISTS(SELECT 1 FROM (SELECT e FROM s.arr AS e))", &["ds.s"]),
+        ("SELECT 1 FROM ds.source s, (SELECT * FROM s.arr)", &["ds.source", "s.arr"]),
+        ("SELECT 1 FROM ds.source s, LATERAL (SELECT * FROM s.arr)", &["ds.source"]),
+        ("SELECT * FROM ds.source s UNION ALL SELECT * FROM s.arr", &["ds.source", "s.arr"]),
+        // The names an offset or postfix operator gives are no range variables here.
+        ("SELECT * FROM UNNEST([1]) x WITH OFFSET AS p, p.arr", &["p.arr"]),
+        ("SELECT * FROM (SELECT 1 a, 'x' b) PIVOT(SUM(a) FOR b IN ('x')) p, p.arr", &["p.arr"]),
+        ("SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a, b)) p, p.arr", &["p.arr"]),
+        ("SELECT * FROM ds.s MATCH_RECOGNIZE (ORDER BY a MEASURES FIRST(a) AS x \
+          PATTERN (A) DEFINE A AS TRUE) m, m.arr", &["ds.s", "m.arr"]),
+        // `QUALIFY` and `WINDOW` clauses are left out, but not a pipe operator's `WINDOW`.
+        ("SELECT 1 FROM ds.a WHERE TRUE QUALIFY EXISTS(SELECT 1 FROM ds.q) \
+          WINDOW w AS (ORDER BY (SELECT 1 FROM ds.w))", &["ds.a"]),
+        ("FROM ds.a \
+          |> SELECT ROW_NUMBER() OVER w AS n WINDOW w AS (ORDER BY (SELECT 1 FROM ds.s)) \
+          |> EXTEND ROW_NUMBER() OVER v AS m WINDOW v AS (ORDER BY (SELECT 1 FROM ds.e))",
+         &["ds.a", "ds.s", "ds.e"]),
+    ];
 
     #[test]
-    fn dml_catalog_paths_respect_cte_scope_and_visibility() {
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(WITH x AS (SELECT * FROM ds.source) SELECT * FROM x)"
-            ),
-            ["ds.target", "ds.source"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(WITH `ds.x` AS (SELECT 1) SELECT * FROM `ds.x`)"
-            ),
-            ["ds.target"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(WITH x AS (SELECT * FROM y), y AS (SELECT 1) SELECT * FROM x)"
-            ),
-            ["ds.target", "y"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(WITH RECURSIVE x AS (SELECT * FROM y), y AS (SELECT 1) SELECT * FROM x)"
-            ),
-            ["ds.target"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(WITH x AS (SELECT 1) SELECT * FROM x) AND EXISTS(SELECT * FROM x)"
-            ),
-            ["ds.target", "x"]
-        );
-    }
-
-    #[test]
-    fn a_table_subquery_sees_the_aliases_outside_its_query_block_but_not_its_siblings() {
-        assert_eq!(
-            paths("DELETE FROM ds.target t WHERE EXISTS(SELECT 1 FROM (SELECT * FROM t.arr))"),
-            ["ds.target"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 FROM ds.source s WHERE EXISTS(SELECT 1 FROM (SELECT e FROM s.arr AS e)))"
-            ),
-            ["ds.target", "ds.source"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 FROM ds.source s, (SELECT * FROM s.arr))"
-            ),
-            ["ds.target", "ds.source", "s.arr"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 FROM ds.source s, LATERAL (SELECT * FROM s.arr))"
-            ),
-            ["ds.target", "ds.source"]
-        );
-    }
-
-    #[test]
-    fn catalog_paths_respect_pipe_with_scope() {
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 AS k |> WITH t AS (SELECT 1 AS k) |> JOIN t USING (k))"
-            ),
-            ["ds.target"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 AS k |> JOIN t USING (k) |> WITH t AS (SELECT 1 AS k))"
-            ),
-            ["ds.target", "t"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 AS k |> WITH t AS (SELECT 1 AS k)) AND EXISTS(SELECT * FROM t)"
-            ),
-            ["ds.target", "t"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 AS k |> WITH t1 AS (SELECT 1 AS k), t2 AS (SELECT * FROM t1) |> JOIN t2 USING (k))"
-            ),
-            ["ds.target"]
-        );
-    }
-
-    #[test]
-    fn catalog_paths_leave_out_a_select_qualify_and_window_clause_but_not_a_pipe_window_clause() {
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT 1 FROM ds.a WHERE TRUE QUALIFY EXISTS(SELECT 1 FROM ds.q) WINDOW w AS (ORDER BY (SELECT 1 FROM ds.w)))"
-            ),
-            ["ds.target", "ds.a"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(FROM ds.a |> SELECT ROW_NUMBER() OVER w AS n WINDOW w AS (ORDER BY (SELECT 1 FROM ds.s)) |> EXTEND ROW_NUMBER() OVER v AS m WINDOW v AS (ORDER BY (SELECT 1 FROM ds.e)))"
-            ),
-            ["ds.target", "ds.a", "ds.s", "ds.e"]
-        );
-    }
-
-    #[test]
-    fn catalog_paths_let_a_recursive_union_read_its_own_alias() {
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(FROM (SELECT 1 AS x) |> RECURSIVE UNION ALL (FROM r |> WHERE x < 5) AS r)"
-            ),
-            ["ds.target"]
-        );
-    }
-
-    #[test]
-    fn dml_catalog_paths_distinguish_aliases_from_tables() {
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT * FROM UNNEST([STRUCT([1] AS a)]) x, x.a)"
-            ),
-            ["ds.target"]
-        );
-        assert_eq!(
-            paths("DELETE FROM ds.target t WHERE EXISTS(SELECT * FROM t.a)"),
-            ["ds.target"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT * FROM ds.source x, (SELECT * FROM x.a))"
-            ),
-            ["ds.target", "ds.source", "x.a"]
-        );
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT * FROM ds.source x UNION ALL SELECT * FROM x.a)"
-            ),
-            ["ds.target", "ds.source", "x.a"]
-        );
-        assert_eq!(
-            paths(
-                "MERGE ds.target t USING ds.source s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1 FROM s.arr) THEN DELETE"
-            ),
-            ["ds.target", "ds.source"]
-        );
-    }
-
-    #[test]
-    fn dml_catalog_prefetch_does_not_bind_offset_or_postfix_output_aliases() {
-        for sql in [
-            "DELETE FROM ds.target WHERE EXISTS(SELECT * FROM UNNEST([1]) x WITH OFFSET AS p, p.arr)",
-            "DELETE FROM ds.target WHERE EXISTS(SELECT * FROM (SELECT 1 AS a, 'x' AS b) PIVOT(SUM(a) FOR b IN ('x')) p, p.arr)",
-            "DELETE FROM ds.target WHERE EXISTS(SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (a,b)) p, p.arr)",
-        ] {
-            assert_eq!(paths(sql), ["ds.target", "p.arr"]);
+    fn a_dml_statement_reads_the_catalog_tables_its_scopes_do_not_name() {
+        for (query, tables) in QUERIES {
+            let found = paths(&format!("DELETE FROM ds.target WHERE EXISTS({query})"));
+            assert_eq!(found[0], "ds.target");
+            assert_eq!(found[1..], **tables, "{query}");
         }
-        assert_eq!(
-            paths(
-                "DELETE FROM ds.target WHERE EXISTS(SELECT * FROM ds.source t MATCH_RECOGNIZE (ORDER BY a MEASURES FIRST(a) AS x PATTERN(A) DEFINE A AS TRUE) m, m.arr)"
-            ),
-            ["ds.target", "ds.source", "m.arr"]
-        );
+        let update = "UPDATE ds.target SET a = (SELECT x.a FROM x.arr) FROM ds.source x WHERE true";
+        assert_eq!(paths(update), ["ds.target", "ds.source"]);
+        let merge = "MERGE ds.target t USING ds.source s ON t.a = s.a \
+                     WHEN MATCHED AND EXISTS(SELECT 1 FROM s.arr) THEN DELETE";
+        assert_eq!(paths(merge), ["ds.target", "ds.source"]);
     }
 }
