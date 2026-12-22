@@ -96,6 +96,8 @@ experimental: any release may change its API.
   `ALTER TABLE`; the REST API calls them itself.
 - `catalog::Table::primary_key` returns a slice, empty for a table without a key.
 - `service::resource::too_many_clustering_fields` takes the number of fields.
+- `service::resource::validate_default_kms_key_name` replaces `validate_kms_key_name`
+  and `KmsKeyNameScope`: analysis checks the key of a table or a materialized view.
 - `UndeclaredParameters` takes the representation of a type as a parameter, `Type`
   by default, and converts it with `try_map()`.
 
@@ -237,6 +239,8 @@ experimental: any release may change its API.
   columns.
 - `CREATE SEARCH INDEX` and `CREATE VECTOR INDEX` answer as BigQuery to the options of a
   column, `ALL COLUMNS WITH COLUMN OPTIONS`, `PARTITION BY`, `WITH CONNECTION` and `UNNEST`.
+- A generated embedding column (`asynchronous = FALSE`) gets BigQuery's error, for
+  no expression that generates one is supported yet.
 - `ALTER TABLE` rejects a partition option for a table without partitions, and
   `ALTER VIEW` and `ALTER SCHEMA` take `+=` and `-=` for `tags`.
 - More SQL that BigQuery rejects is rejected with BigQuery's error, at its
