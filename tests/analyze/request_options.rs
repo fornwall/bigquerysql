@@ -113,6 +113,18 @@ fn successful_request_keeps_the_evaluated_key_as_a_literal() {
 }
 
 #[test]
+fn a_malformed_key_is_reported_before_the_query_is_analyzed() {
+    let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], false);
+    let error = request(
+        "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('dab')) AS SELECT missing_column",
+        &catalog,
+    )
+    .unwrap_err();
+    let expected = "KMS key should be in the following format: projects/[project]/";
+    assert!(error.message().starts_with(expected), "{error}");
+}
+
+#[test]
 fn duplicate_keys_evaluate_in_written_order_before_the_duplicate_check() {
     let catalog = RequestCatalog::answering(
         vec![Ok(r::Value::String("bad".to_owned())), Ok(r::Value::Null)],

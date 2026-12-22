@@ -655,6 +655,29 @@ SELECT ST_NEAREST_NEIGHBORS(1, ST_GEOGPOINT(0, 0), ST_GEOGPOINT(1, 1), (SELECT x
 SELECT ST_NEAREST_NEIGHBORS(1, ST_GEOGPOINT(0, 0), (SELECT ST_GEOGPOINT(x, 1)), 2) OVER () FROM UNNEST([1]) x
   Argument 3 to analytic function 'st_nearest_neighbors' has to be a constant. Found Function.
 
+# The default of LAG is what its conditionals and subqueries leave
+SELECT LAG(x, 1, IF(x > 1, 1, 2)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, IF(x > 1, x, 0)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, IF(x > 1, CASE WHEN k = 1 THEN 1 ELSE 2 END, ABS(1))) OVER (ORDER BY x) FROM (SELECT x, 1 AS k FROM UNNEST([1]) x)
+SELECT LAG(x, 1, IF(k = 2, x, IF(x > 1, x, 2))) OVER (ORDER BY x) FROM (SELECT 7 AS x, 1 AS k)
+SELECT LAG(x, 1, IF(2 = CAST(NULL AS INT64), 2, x)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, CASE CAST(NULL AS INT64) WHEN 1 THEN 1 ELSE x END) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(b, 1, b AND b) OVER (ORDER BY b) FROM (SELECT TRUE AS b)
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, (SELECT MAX(y) + 1 FROM UNNEST([1]) y ORDER BY 1)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG(x, 1, (WITH w AS (SELECT 2 AS a) SELECT x FROM w)) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(x, 1, (SELECT AS STRUCT 2 AS a).a) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, ARRAY_LENGTH(ARRAY(SELECT 1))) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 3 to analytic function 'lag' has to be a constant. Found Function.
+SELECT LAG([x], 1, ARRAY(SELECT y FROM UNNEST([1]) y)) OVER (ORDER BY x) FROM UNNEST([1]) x
+SELECT LAG(x, 1, @@time_zone) OVER (ORDER BY x) FROM UNNEST(['a']) x
+
 # A LAG that BigQuery drops from the query may have any default
 SELECT LAG(x, 1, x) OVER (ORDER BY x) FROM UNNEST([1, 2]) x WHERE x > 1 AND TRUE LIMIT 10
   Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
