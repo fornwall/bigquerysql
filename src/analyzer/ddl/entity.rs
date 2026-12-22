@@ -1,4 +1,4 @@
-use super::{create_mode, identifier_vector, is_temp};
+use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
@@ -54,12 +54,7 @@ impl Analyzer<'_> {
         }
         entity.check_statement(DdlVerb::Create, stmt.span)?;
         let statement = format!("CREATE {}", stmt.entity_type.name);
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            &statement,
-        )?;
+        let create_mode = create_mode_of!(stmt, &statement)?;
         if is_temp(stmt.span, stmt.scope, &statement)? {
             return Err(Error::feature_not_enabled(
                 Some(stmt.span),

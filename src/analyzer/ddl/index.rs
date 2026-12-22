@@ -1,4 +1,4 @@
-use super::{create_mode, identifier_vector};
+use super::{create_mode_of, identifier_vector};
 use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use crate::analyzer::scope::Scope;
@@ -67,12 +67,7 @@ impl Analyzer<'_> {
         if let Some(message) = kind.unsupported_create_clause(stmt) {
             return Err(Error::bigquery_restriction(Some(stmt.span), message));
         }
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            "CREATE INDEX",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE INDEX")?;
         reject_unsupported_index_clause(kind, stmt)?;
 
         let options_come_first = kind == r::IndexType::Vector;

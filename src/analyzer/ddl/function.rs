@@ -1,4 +1,4 @@
-use super::{create_mode, identifier_vector, is_temp};
+use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::{
     Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
@@ -181,12 +181,7 @@ impl Analyzer<'_> {
             ));
         }
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            "CREATE FUNCTION",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE FUNCTION")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE FUNCTION")?;
         if stmt.is_remote || stmt.connection.is_some() {
             return Err(Error::unsupported(
@@ -332,12 +327,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            "CREATE TABLE FUNCTION",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE TABLE FUNCTION")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection
             && stmt.language.is_none()
@@ -504,12 +494,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateProcedureStatement,
     ) -> Result<r::Statement> {
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            "CREATE PROCEDURE",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE PROCEDURE")?;
         if is_temp(stmt.span, stmt.scope, "CREATE PROCEDURE")? {
             return Err(Error::bigquery_restriction(
                 Some(stmt.span),

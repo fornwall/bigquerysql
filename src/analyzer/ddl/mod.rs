@@ -29,7 +29,19 @@ use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
-/// The create mode of `statement`, such as `CREATE TABLE`.
+/// The create mode of a statement node, called for example `CREATE TABLE` in errors.
+macro_rules! create_mode_of {
+    ($stmt:expr, $name:expr) => {
+        $crate::analyzer::ddl::create_mode(
+            $stmt.span,
+            $stmt.is_or_replace,
+            $stmt.is_if_not_exists,
+            $name,
+        )
+    };
+}
+use create_mode_of;
+
 pub(super) fn create_mode(
     span: Span,
     is_or_replace: bool,

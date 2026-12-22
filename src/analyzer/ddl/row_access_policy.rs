@@ -1,4 +1,4 @@
-use super::{create_mode, identifier_vector};
+use super::{create_mode_of, identifier_vector};
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::ast::unparse::expression_sql;
@@ -15,12 +15,7 @@ impl Analyzer<'_> {
         } else {
             "CREATE ROW POLICY"
         };
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            statement,
-        )?;
+        let create_mode = create_mode_of!(stmt, statement)?;
         reject_policy_syntax_mismatch(stmt, create_mode)?;
 
         let predicate = &stmt.filter_using.predicate;

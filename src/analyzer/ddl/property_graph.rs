@@ -1,4 +1,4 @@
-use super::{create_mode, identifier_vector, is_temp};
+use super::{create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
@@ -54,12 +54,7 @@ impl Analyzer<'_> {
                 "CREATE PROPERTY GRAPH with an OPTIONS clause",
             ));
         }
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            "CREATE PROPERTY GRAPH",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE PROPERTY GRAPH")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
 
         let node_tables = &stmt.node_tables[..];

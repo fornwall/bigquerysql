@@ -1,4 +1,4 @@
-use super::{QueryOutput, QueryProducer, create_mode, identifier_vector, is_temp};
+use super::{QueryOutput, QueryProducer, create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::with::{SubqueryName, references_table_path};
 use crate::ast;
@@ -68,12 +68,7 @@ impl Analyzer<'_> {
         option_target: OptionTarget,
     ) -> Result<r::CreateViewBase> {
         let statement = format!("CREATE {object_type}");
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            &statement,
-        )?;
+        let create_mode = create_mode_of!(stmt, &statement)?;
         let is_temp = is_temp(stmt.span, stmt.scope, &statement)?;
         let table_name = stmt.name.to_sql();
         let option_list = self.resolve_options_list(stmt.options.as_ref(), Some(option_target))?;

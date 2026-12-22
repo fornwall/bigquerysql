@@ -1,4 +1,4 @@
-use super::{create_mode, identifier_vector, is_temp, resolve_default_collation};
+use super::{create_mode, create_mode_of, identifier_vector, is_temp, resolve_default_collation};
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::bigquery::dataset_name::dataset_name_error;
@@ -43,12 +43,7 @@ impl Analyzer<'_> {
                 "OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION.",
             ));
         }
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            "CREATE CONNECTION",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE CONNECTION")?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::Connection))?;
         Ok(r::Statement::CreateConnection(r::CreateConnectionStmt {

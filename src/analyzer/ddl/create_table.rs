@@ -5,7 +5,7 @@ use super::columns::{
 };
 use super::keys::ColumnIndex;
 use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, QueryProducer};
-use super::{create_mode, identifier_vector, is_temp};
+use super::{create_mode, create_mode_of, identifier_vector, is_temp};
 use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::option_entries;
 use crate::ascii::AsciiCase as _;
@@ -267,12 +267,7 @@ impl Analyzer<'_> {
             }
         };
 
-        let create_mode = create_mode(
-            ast.span,
-            ast.is_or_replace,
-            ast.is_if_not_exists,
-            ast.statement,
-        )?;
+        let create_mode = create_mode_of!(ast, ast.statement)?;
         let is_temp = is_temp(ast.span, ast.scope, ast.statement)?;
         let option_list = self.resolve_options_list(ast.options, Some(ast.option_target))?;
         if is_temp && !option_list.is_empty() {

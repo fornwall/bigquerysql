@@ -1,6 +1,6 @@
 use super::columns::{column_definitions, reject_generated_columns};
 use super::{
-    CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode, identifier_vector, is_temp,
+    CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode_of, identifier_vector, is_temp,
 };
 use crate::analyzer::Analyzer;
 use crate::ascii::NameSet;
@@ -40,12 +40,7 @@ impl Analyzer<'_> {
                 "training options cannot be empty",
             ));
         }
-        let create_mode = create_mode(
-            stmt.span,
-            stmt.is_or_replace,
-            stmt.is_if_not_exists,
-            "CREATE MODEL",
-        )?;
+        let create_mode = create_mode_of!(stmt, "CREATE MODEL")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE MODEL")?;
         reject_unsupported_model_clauses(stmt)?;
 
