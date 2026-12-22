@@ -493,6 +493,8 @@ def raw_or_job_request(args, default_dataset):
             mode.append(f"params{sorted_json(parameters)}")
     config = json.loads(args.query_config or "null")
     if config:
+        if not is_job and not args.real and config.get("dryRun", True) is not True:
+            sys.exit("--query-config: a dryRun other than true executes the query; pass --real")
         query.update(config)
         mode.append(f"config{sorted_json(config)}")
     if is_job:

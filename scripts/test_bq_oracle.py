@@ -644,6 +644,17 @@ class CachedRepliesStayHits(OracleTest):
                          [('VALUE [["2"]]', "undated")])
 
 
+class AQueryConfigCannotExecuteAQueryUnasked(OracleTest):
+    def test_only_real_turns_the_dry_run_off(self):
+        for value in ("false", "null", "0", '"false"'):
+            refusal, _ = self.main("raw", "SELECT 1", "--query-config", f'{{"dryRun": {value}}}')
+            self.assertIn("--real", refusal)
+        self.assertEqual(self.requests, [])
+        for config, flags in (('{"dryRun": true}', []), ('{"dryRun": false}', ["--real"])):
+            self.assertIsNone(self.main("raw", "SELECT 1", "--query-config", config, *flags)[0])
+        self.assertEqual([body["dryRun"] for _, _, body in self.sent()], [True, False])
+
+
 class QueryFlagsBindOnlyTheModesThatSendThem(OracleTest):
     def test_a_malformed_value_does_not_stop_a_mode_that_ignores_it(self):
         for flag in (["--use-legacy-sql", "nope"], ["--query-config", "{bad"]):
