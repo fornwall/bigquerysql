@@ -5,7 +5,7 @@ use super::literal::{
 use crate::analyzer::value::{
     CastFailure, FoldEnv, cast_needs_zone_offsets, decimal_value, fold_cast, literal_debug_string,
 };
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
@@ -222,8 +222,9 @@ fn enum_literal_coercion_failure(
     target: &Type,
 ) -> Error {
     let mut error = cast_failure(at, &format!("{name:?}"), target);
-    if let Some(suggestion) = crate::analyzer::expr::suggestion::closest_enum_value(
-        name,
+    // Every value is in upper case.
+    if let Some(suggestion) = crate::analyzer::expr::suggestion::closest_name(
+        &name.to_upper(),
         enum_type.values().iter().map(|(value, _)| *value),
     ) {
         let _ = write!(error.message_mut(), "; Did you mean '{suggestion}'?");

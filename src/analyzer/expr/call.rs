@@ -499,7 +499,11 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Error {
         let written = name.name_strs();
-        let (path, _) = Self::strip_safe_prefix(name);
+        let safe_qualifier = Self::safe_qualifier(name);
+        let mut path = Cow::Borrowed(name);
+        if safe_qualifier.is_some() {
+            path.to_mut().names.remove(0);
+        }
         let is_table_valued = match written[..] {
             [single] if !single.contains('.') => functions::is_builtin_table_function(single),
             _ => {
@@ -514,7 +518,7 @@ impl Analyzer<'_> {
                 path.to_sql()
             )
         } else {
-            functions::function_not_found(&path, Self::safe_qualifier(name), span)
+            functions::function_not_found(&path, safe_qualifier, span)
         };
         if base.is_some() {
             self.chained_name_error(base, written[written.len() - 1], scope, not_found)
@@ -773,17 +777,6 @@ impl Analyzer<'_> {
     pub(crate) fn safe_qualifier(name: &ast::PathExpression) -> Option<&str> {
         (name.names.len() > 1 && name.names[0].name.eq_ignore_case(functions::SAFE_PREFIX))
             .then(|| name.names[0].name.as_str())
-    }
-
-    pub(crate) fn strip_safe_prefix(
-        name: &ast::PathExpression,
-    ) -> (Cow<'_, ast::PathExpression>, r::ErrorMode) {
-        if Self::safe_qualifier(name).is_none() {
-            return (Cow::Borrowed(name), r::ErrorMode::DefaultErrorMode);
-        }
-        let mut stripped = name.clone();
-        stripped.names.remove(0);
-        (Cow::Owned(stripped), r::ErrorMode::SafeErrorMode)
     }
 }
 

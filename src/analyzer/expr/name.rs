@@ -386,7 +386,7 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
     }
 }
 
-fn suggest_name(scope: &Scope, mistyped_name: &str) -> Option<String> {
+fn suggest_name<'a>(scope: &'a Scope, mistyped_name: &str) -> Option<&'a str> {
     let names = scope
         .range_vars
         .iter()
