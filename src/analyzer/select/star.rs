@@ -34,8 +34,9 @@ impl<'a> StarReplacements<'a> {
         if self.excluded.contains(&name) {
             return;
         }
-        let replacement = self.replaced.remove(ascii::lower(&name).as_str());
-        items.push(replacement.unwrap_or_else(|| SelectItem {
+        let replacement =
+            (!self.replaced.is_empty()).then(|| self.replaced.remove(ascii::lower(&name).as_str()));
+        items.push(replacement.flatten().unwrap_or_else(|| SelectItem {
             name,
             resolved: resolved(),
             kind: SelectItemKind::Star {

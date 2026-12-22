@@ -17,11 +17,12 @@ pub(crate) fn flexible_field_characters(name: &str) -> bool {
 }
 
 fn valid_flexible_field_char(ch: char) -> bool {
-    !assigned_after_unicode_17(ch) && ch.is_alphanumeric()
+    ch.is_ascii_alphanumeric()
         || matches!(
             ch,
-            '&' | '%' | '=' | '+' | ':' | '\'' | '<' | '>' | '#' | '|' | ' '
+            '_' | '&' | '%' | '=' | '+' | ':' | '\'' | '<' | '>' | '#' | '|' | ' '
         )
+        || !assigned_after_unicode_17(ch) && ch.is_alphanumeric()
         || in_ranges(FLEXIBLE_EXTRA_RANGES, ch)
 }
 
@@ -35,7 +36,7 @@ pub(crate) fn is_lowercase_or_other_letter(ch: char) -> bool {
 
 #[rustfmt::skip]
 const FLEXIBLE_EXTRA_RANGES: &[(u32, u32)] = &[
-    (0x2D, 0x2D), (0x5F, 0x5F), (0x300, 0x36F), (0x483, 0x489), (0x58A, 0x58A),
+    (0x2D, 0x2D), (0x300, 0x36F), (0x483, 0x489), (0x58A, 0x58A),
     (0x591, 0x5BF), (0x5C1, 0x5C2), (0x5C4, 0x5C5), (0x5C7, 0x5C7), (0x610, 0x61A),
     (0x64B, 0x65F), (0x670, 0x670), (0x6D6, 0x6DC), (0x6DF, 0x6E4), (0x6E7, 0x6E8),
     (0x6EA, 0x6ED), (0x711, 0x711), (0x730, 0x74A), (0x7A6, 0x7B0), (0x7EB, 0x7F3),

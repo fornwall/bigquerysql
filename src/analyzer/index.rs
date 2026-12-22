@@ -2,6 +2,7 @@
 
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _};
 use crate::hash::{FastHasher, FastMap};
+use std::cell::OnceCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::ops::Deref;
 
@@ -52,26 +53,34 @@ pub(super) const INDEXED_LENGTH: usize = 64;
 #[derive(Clone, Default)]
 pub(super) struct Names<L> {
     list: L,
-    index: Option<HashIndex>,
+    /// Of a long list, built by the first lookup, since many lists see none.
+    index: OnceCell<HashIndex>,
 }
 
 impl<T: Named, L: Deref<Target = [T]>> Names<L> {
     pub(super) fn new(list: L) -> Self {
-        let index = (list.len() >= INDEXED_LENGTH).then(|| {
-            let mut index = HashIndex::with_capacity(list.len());
-            for (at, entry) in list.iter().enumerate() {
+        Self {
+            list,
+            index: OnceCell::new(),
+        }
+    }
+
+    fn index(&self) -> &HashIndex {
+        self.index.get_or_init(|| {
+            let mut index = HashIndex::with_capacity(self.list.len());
+            for (at, entry) in self.list.iter().enumerate() {
                 index.insert(name_hash(entry.name()), at);
             }
             index
-        });
-        Self { list, index }
+        })
     }
 
     /// The positions of the entries named `name`, in order.
     pub(super) fn positions(&self, name: &str) -> impl Iterator<Item = usize> {
-        let (scanned, hashed) = match &self.index {
-            None => (self.list.len(), None),
-            Some(index) => (0, Some(index.positions(name_hash(name)))),
+        let (scanned, hashed) = if self.list.len() < INDEXED_LENGTH {
+            (self.list.len(), None)
+        } else {
+            (0, Some(self.index().positions(name_hash(name))))
         };
         (0..scanned)
             .chain(hashed.into_iter().flatten())
@@ -96,12 +105,10 @@ impl<T: Named, L: Deref<Target = [T]>> Names<L> {
 
 impl<T: Named> Names<Vec<T>> {
     pub(super) fn push(&mut self, entry: T) {
-        let at = self.list.len();
-        self.list.push(entry);
-        match &mut self.index {
-            Some(index) => index.insert(name_hash(self.list[at].name()), at),
-            None => *self = Self::new(std::mem::take(&mut self.list)),
+        if let Some(index) = self.index.get_mut() {
+            index.insert(name_hash(entry.name()), self.list.len());
         }
+        self.list.push(entry);
     }
 }
 

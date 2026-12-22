@@ -4,7 +4,7 @@
 //! paths. The walks here visit each shared part once.
 
 use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _, same_names};
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::mem::{Discriminant, discriminant};
@@ -66,7 +66,7 @@ impl Hash for TypeIdentity {
 
 /// The pairs of types that a walk over two types at once has visited.
 #[derive(Default)]
-pub(crate) struct TypePairs(HashSet<(IdentityKey, IdentityKey)>);
+pub(crate) struct TypePairs(FastSet<(IdentityKey, IdentityKey)>);
 
 impl TypePairs {
     pub(crate) fn first_visit(&mut self, left: &Type, right: &Type) -> bool {
@@ -85,7 +85,7 @@ pub(super) fn equal(left: &Type, right: &Type, comparison: Comparison) -> bool {
 /// Comparisons of types that live for `'a`, remembering their results by address.
 #[derive(Default)]
 pub(crate) struct TypeComparisons<'a> {
-    results: HashMap<(*const (), *const (), Comparison), bool>,
+    results: FastMap<(*const (), *const (), Comparison), bool>,
     borrowed: PhantomData<&'a Type>,
 }
 
@@ -109,6 +109,10 @@ impl<'a> TypeComparisons<'a> {
         let (Some(a), Some(b)) = (shared_address(left), shared_address(right)) else {
             return true;
         };
+        // Only a type with several parts can repeat one.
+        if let (Type::Array(a), Type::Array(b)) | (Type::Range(a), Type::Range(b)) = (left, right) {
+            return Arc::ptr_eq(a, b) || self.types(a, b, comparison);
+        }
         self.remember(a, b, comparison, |this| match (left, right) {
             (Type::Struct(a), Type::Struct(b)) => {
                 a.len() == b.len()
@@ -124,9 +128,6 @@ impl<'a> TypeComparisons<'a> {
                         };
                         same_name && this.types(&a.ty, &b.ty, comparison)
                     })
-            }
-            (Type::Array(a), Type::Array(b)) | (Type::Range(a), Type::Range(b)) => {
-                this.types(a, b, comparison)
             }
             (Type::GraphElement(a), Type::GraphElement(b)) => this.graph_elements(a, b, comparison),
             (Type::GraphPath(a), Type::GraphPath(b)) => [
@@ -144,7 +145,7 @@ impl<'a> TypeComparisons<'a> {
             }),
             (Type::Enum(a), Type::Enum(b)) => a == b,
             (Type::Measure(a), Type::Measure(b)) => a == b,
-            _ => unreachable!("the discriminants match and plain scalars have no address"),
+            _ => unreachable!("the discriminants match, and the rest are compared above"),
         })
     }
 
@@ -227,7 +228,7 @@ impl Type {
             ty: &'t Type,
             arrays: bool,
             matches: &mut dyn FnMut(&Type) -> bool,
-            visited: &mut HashSet<*const Vec<super::StructField>>,
+            visited: &mut FastSet<*const Vec<super::StructField>>,
         ) -> Option<&'t Type> {
             match ty {
                 Type::Struct(fields) => {
@@ -243,7 +244,7 @@ impl Type {
             }
         }
         if self.is_composite() {
-            find(self, arrays, &mut matches, &mut HashSet::new())
+            find(self, arrays, &mut matches, &mut FastSet::default())
         } else {
             matches(self).then_some(self)
         }
