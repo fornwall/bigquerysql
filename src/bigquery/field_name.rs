@@ -149,14 +149,17 @@ pub(crate) fn strictly_invalid_field_name(name: &str) -> String {
 /// The error for the name of a column of type `ty`, or else for the first published field name in
 /// `ty`, that is too long.
 pub(crate) fn too_long_name_error(name: &str, ty: &Type) -> Option<String> {
-    if name.chars().count() > 300 {
+    if name.len() > 300 && name.chars().count() > 300 {
         return Some(strictly_invalid_field_name(name));
     }
     match ty {
         Type::Array(element) => too_long_name_error("", element),
         Type::Struct(fields) => fields.iter().find_map(|field| {
+            // the length first, as it settles almost every name
             let name = field.name.as_deref().filter(|name| {
-                !name.starts_with(GENERATED_FIELD_PREFIX) && flexible_field_characters(name)
+                name.len() > 300
+                    && !name.starts_with(GENERATED_FIELD_PREFIX)
+                    && flexible_field_characters(name)
             });
             too_long_name_error(name.unwrap_or_default(), &field.ty)
         }),
