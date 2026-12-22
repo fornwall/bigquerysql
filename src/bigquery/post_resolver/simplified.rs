@@ -299,7 +299,7 @@ impl<'a> Simplifier<'a> {
         referenced_column_ids(expr.as_node(), &mut read);
         [join.left.column_list(), join.right.column_list()].map(|side| {
             side.iter()
-                .any(|column| read.contains(&column.id) && self.column(column).varies())
+                .any(|column| read.contains(column.id) && self.column(column).varies())
         })
     }
 

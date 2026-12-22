@@ -75,7 +75,7 @@ impl SelectSubqueries {
                     .scan
                     .column_list()
                     .iter()
-                    .any(|column| produced.contains(&column.id))
+                    .any(|column| produced.contains(column.id))
         });
         self.replaying = true;
     }
@@ -401,7 +401,7 @@ pub(in crate::analyzer) fn free_columns(scan: &r::Scan) -> Vec<&r::ResolvedColum
         }
         node.children(&mut nodes);
     }
-    read.retain(|column| !produced.contains(&column.id));
+    read.retain(|column| !produced.contains(column.id));
     stable_sort::sort_by_key(&mut read, |column| column.id);
     read.dedup_by_key(|column| column.id);
     read

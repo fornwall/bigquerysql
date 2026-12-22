@@ -653,7 +653,7 @@ impl Analyzer<'_> {
         let at = calls
             .position(|computed| computed.column.id == id)
             .expect("a provisional GROUPING call is in aggregate_list");
-        agg.aggregate_ids.remove(&id);
+        agg.aggregate_ids.remove(id);
         Some(grouping_argument(agg.aggregate_list.remove(at).expr))
     }
 

@@ -1,12 +1,12 @@
 use super::aggregate::GROUP_BY_PRODUCER;
 use super::expr::literal::parse_int_literal;
+use super::prune::ColumnIdSet;
 use super::scope::NamedColumn;
 use super::select::star::unpack_is_not_supported;
 use super::{Analyzer, ExprContext, Scope, functions, shared_names, types};
 use crate::ast;
 use crate::encoding::civil::civil_from_days;
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::hash::FastSet;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable as _};
 use crate::types::Type;
@@ -100,14 +100,14 @@ impl Analyzer<'_> {
             });
         }
 
-        let mut referenced = FastSet::default();
+        let mut referenced = ColumnIdSet::default();
         for pivot_expr in &pivot_expr_list {
             collect_column_refs(&pivot_expr.expr, &mut referenced);
         }
         collect_column_refs(&for_expr.expr, &mut referenced);
 
         for (position, named) in input_scope.columns.iter().enumerate() {
-            if referenced.contains(&named.column.id) {
+            if referenced.contains(named.column.id) {
                 continue;
             }
             if let Some(no_grouping_type) = types::ungroupable_description(&named.column.ty) {
@@ -183,8 +183,8 @@ impl Analyzer<'_> {
             .column_list()
             .iter()
             .map(|column| column.id)
-            .collect::<FastSet<_>>();
-        let mut referenced = FastSet::default();
+            .collect::<ColumnIdSet>();
+        let mut referenced = ColumnIdSet::default();
         let mut positional_types = None::<Vec<Type>>;
         let group_width = unpivot.in_items[0].columns.len();
         let mut unpivot_arg_list = Vec::with_capacity(unpivot.in_items.len());
@@ -218,7 +218,7 @@ impl Analyzer<'_> {
                         "UNPIVOT IN clause cannot have expressions, only column names are allowed",
                     ));
                 };
-                if !input_ids.contains(&column.id) || is_correlated {
+                if !input_ids.contains(column.id) || is_correlated {
                     return Err(Error::invalid_clause_argument(
                         Some(expr.span()),
                         "Correlated column references in UNPIVOT IN clause is not allowed",
@@ -331,11 +331,11 @@ impl Analyzer<'_> {
         &mut self,
         producer: &'static str,
         input: &Scope,
-        referenced: &FastSet<usize>,
+        referenced: &ColumnIdSet,
     ) -> Vec<r::ComputedColumn> {
         let columns = input.columns.iter();
         columns
-            .filter(|named| !referenced.contains(&named.column.id))
+            .filter(|named| !referenced.contains(named.column.id))
             .map(|named| {
                 let expr = r::Expr::local_column_ref(named.column.clone());
                 r::ComputedColumn {
@@ -367,7 +367,7 @@ fn reject_value_table(scope: &Scope, operator: &str, at: Span) -> Result<()> {
     ))
 }
 
-fn collect_column_refs(expr: &r::Expr, out: &mut FastSet<usize>) {
+fn collect_column_refs(expr: &r::Expr, out: &mut ColumnIdSet) {
     for node in expr.descendants() {
         match node {
             Node::Expr(r::Expr::ColumnRef { column, .. }) => {

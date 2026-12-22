@@ -190,7 +190,7 @@ impl<'a> Reads<'a> {
         }
         let mut reached = crate::analyzer::ColumnIdSet::default();
         crate::analyzer::referenced_column_ids(Node::Statement(stmt), &mut reached);
-        let pending = reached.iter().copied().collect();
+        let pending = reached.iter().collect();
         reach_columns(&mut reached, pending, &[&with_columns, &set_columns]);
         let mut may_read = reached.clone();
         let pending = self
@@ -273,11 +273,11 @@ impl Liveness<'_> {
             && (location
                 .project_columns
                 .iter()
-                .any(|id| !self.may_read.contains(id))
+                .any(|&id| !self.may_read.contains(id))
                 || location
                     .analytic_columns
                     .iter()
-                    .any(|id| !self.may_read.contains(id))))
+                    .any(|&id| !self.may_read.contains(id))))
     }
 
     pub(super) fn surely_reads(&self, location: &Location<'_>) -> bool {
@@ -289,7 +289,7 @@ impl Liveness<'_> {
             && location
                 .computed_columns
                 .iter()
-                .all(|id| self.reached.contains(id))
+                .all(|&id| self.reached.contains(id))
     }
 }
 
@@ -435,7 +435,7 @@ mod tests {
                     assert_eq!(live.live_entries.as_ref().unwrap().len(), count);
                     for entry in &reads.with_entries {
                         for column in entry.subquery.column_list() {
-                            assert!(live.reached.contains(&column.id), "{}", entry.name);
+                            assert!(live.reached.contains(column.id), "{}", entry.name);
                         }
                     }
                     assert_eq!(live.may_read, live.reached);
@@ -454,7 +454,7 @@ mod tests {
                     DEPENDENCY_VISITS.with(|visits| visits.set(0));
                     let possible = reads.liveness(&no_proven_reads);
                     let visits = DEPENDENCY_VISITS.with(Cell::get);
-                    assert!(possible.reached.is_empty());
+                    assert_eq!(possible.reached, Default::default());
                     assert_eq!(possible.may_read, live.reached);
                     assert!(visits >= count, "the work counter missed possible reads");
                     assert!(
@@ -590,8 +590,8 @@ mod tests {
             let live = reads.liveness(&stmt);
             assert!(!live.complete_column_flow);
             assert_eq!(live.live_entries.is_none(), selected.len() == 2);
-            assert_eq!(live.reached.contains(&10), untracked);
-            assert!(!live.reached.contains(&20));
+            assert_eq!(live.reached.contains(10), untracked);
+            assert!(!live.reached.contains(20));
             let location = Location {
                 computed_columns: vec![99],
                 project_columns: vec![99],

@@ -51,24 +51,21 @@ impl CorrelationScope {
         let is_bound = |name: &str| scope.expression_binding(name).is_some();
         let ranges = scope.range_vars.iter();
         let columns = scope.columns.iter().chain(scope.select_aliases.iter());
-        let mut column_ids =
-            ColumnIdSet::with_capacity_and_hasher(scope.columns.len(), Default::default());
-        column_ids.extend(
-            (scope.pseudo_columns.iter())
-                .chain(scope.expression_bindings.values())
-                .chain(columns.filter(|named| !is_bound(&named.name)))
-                .chain(
-                    ranges
-                        .filter(|range| !is_bound(&range.name))
-                        .flat_map(RangeVariable::all_columns),
-                )
-                .map(|named| named.column.id),
-        );
+        let column_ids = (scope.pseudo_columns.iter())
+            .chain(scope.expression_bindings.values())
+            .chain(columns.filter(|named| !is_bound(&named.name)))
+            .chain(
+                ranges
+                    .filter(|range| !is_bound(&range.name))
+                    .flat_map(RangeVariable::all_columns),
+            )
+            .map(|named| named.column.id)
+            .collect();
         Self { scope, column_ids }
     }
 
     pub(super) fn holds(&self, column: &r::ResolvedColumn) -> bool {
-        self.column_ids.contains(&column.id)
+        self.column_ids.contains(column.id)
     }
 }
 

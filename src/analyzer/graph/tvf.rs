@@ -1,10 +1,10 @@
 use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 
+use crate::analyzer::ColumnIdSet;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{Error, Result};
-use crate::hash::FastSet;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::resolved::visit::{NodeMut, VisitableMut};
@@ -105,11 +105,11 @@ impl Analyzer<'_> {
         self.reject_graph_output_capture_collisions(&names, call.span)?;
         check_unambiguous(&names, call.span)?;
 
-        let input_ids: FastSet<usize> = input.scan.column_list().iter().map(|c| c.id).collect();
+        let input_ids: ColumnIdSet = input.scan.column_list().iter().map(|c| c.id).collect();
         let parameters: Vec<_> = free_columns(&subquery)
             .into_iter()
             .map(|column| r::KeyColumnRef {
-                is_correlated: !input_ids.contains(&column.id),
+                is_correlated: !input_ids.contains(column.id),
                 column: column.clone(),
             })
             .collect();
@@ -175,7 +175,7 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
 }
 
 fn mark_parameter_references_correlated(subquery: &mut r::Scan, parameters: &[r::KeyColumnRef]) {
-    let ids: FastSet<usize> = parameters
+    let ids: ColumnIdSet = parameters
         .iter()
         .map(|parameter| parameter.column.id)
         .collect();
@@ -183,10 +183,10 @@ fn mark_parameter_references_correlated(subquery: &mut r::Scan, parameters: &[r:
         NodeMut::Expr(r::Expr::ColumnRef {
             column,
             is_correlated,
-        }) => *is_correlated |= ids.contains(&column.id),
+        }) => *is_correlated |= ids.contains(column.id),
         NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
             for parameter in &mut nested.parameter_list {
-                parameter.is_correlated |= ids.contains(&parameter.column.id);
+                parameter.is_correlated |= ids.contains(parameter.column.id);
             }
         }
         _ => {}

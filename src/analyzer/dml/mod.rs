@@ -858,11 +858,7 @@ impl AccessList {
     fn record_reads(&mut self, expr: &r::Expr) {
         let mut ids = prune::ColumnIdSet::default();
         prune::referenced_column_ids(expr.as_node(), &mut ids);
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "recording reads is order-independent"
-        )]
-        for id in ids {
+        for id in ids.iter() {
             self.record(id, r::ObjectAccess::Read);
         }
     }

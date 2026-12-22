@@ -161,7 +161,7 @@ impl Aggregation {
     }
 
     fn reads_aggregate(&self, expr: &r::Expr) -> bool {
-        reads_column(expr, &|id| self.aggregate_ids.contains(&id))
+        reads_column(expr, &|id| self.aggregate_ids.contains(id))
     }
 
     fn field_path_key(&self, key: &r::Expr) -> Option<&r::ResolvedColumn> {
@@ -236,7 +236,7 @@ impl Aggregation {
     }
 
     pub(super) fn produces(&self, id: usize) -> bool {
-        self.group_key_ids.contains(&id) || self.aggregate_ids.contains(&id)
+        self.group_key_ids.contains(id) || self.aggregate_ids.contains(id)
     }
 
     fn grouped_path_prefix(

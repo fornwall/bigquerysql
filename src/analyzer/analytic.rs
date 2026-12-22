@@ -175,7 +175,7 @@ impl<'a> Analyzer<'a> {
         for group in &mut self.analytic.groups {
             group
                 .calls
-                .retain(|call| referenced.contains(&call.column.id));
+                .retain(|call| referenced.contains(call.column.id));
         }
         self.analytic.groups.retain(|group| !group.calls.is_empty());
     }

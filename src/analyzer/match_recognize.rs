@@ -1,6 +1,7 @@
 use super::analytic::{ANALYTIC_PRODUCER, PARTITION_BY_PRODUCER};
 use super::expr::name::implicit_field_name;
 use super::index::Names;
+use super::prune::ColumnIdSet;
 use super::scope::RangeVariable;
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, shared_names};
 use crate::ascii::AsciiCase as _;
@@ -54,7 +55,7 @@ struct MatchRecognizeState {
     /// The columns of [`MATCH_COLUMNS`], once MEASURES resolves, and whether it reads them.
     match_columns: Vec<(r::ResolvedColumn, bool)>,
     definitions: FastMap<String, String>,
-    input_column_ids: FastSet<usize>,
+    input_column_ids: ColumnIdSet,
     is_in_navigation: bool,
     aggregate_depth: usize,
     aggregate_range: Option<ColumnRange>,
@@ -192,7 +193,7 @@ impl MatchRecognizeContext {
     ) -> Result<()> {
         for clause in &self.clauses {
             if let Some(phase) = clause.phase_hiding_input()
-                && ids.clone().any(|id| clause.input_column_ids.contains(&id))
+                && ids.clone().any(|id| clause.input_column_ids.contains(id))
             {
                 return Err(correlated_access_error(phase, at));
             }
@@ -299,7 +300,7 @@ impl Analyzer<'_> {
         };
         let range = match pattern_variable {
             Some(name) => ColumnRange::PatternVariable(name.to_owned()),
-            None if state.input_column_ids.contains(&column.id) => ColumnRange::AllInputRows,
+            None if state.input_column_ids.contains(column.id) => ColumnRange::AllInputRows,
             None => return Ok(()),
         };
         match &state.aggregate_range {
@@ -611,14 +612,14 @@ impl Analyzer<'_> {
         scope: Scope,
         group: &mut r::AnalyticFunctionGroup,
         names: &[Arc<str>],
-        computed_by_the_window: &FastSet<usize>,
+        computed_by_the_window: &ColumnIdSet,
     ) -> (r::Scan, Scope) {
         let Some(partition) = &mut group.partition_by else {
             return (input, scope);
         };
         let mut computed = Vec::new();
         for key in &mut partition.partition_by_list {
-            if computed_by_the_window.contains(&key.column.id) {
+            if computed_by_the_window.contains(key.column.id) {
                 continue;
             }
             let replacement = self.new_column_with_collation(
@@ -677,7 +678,7 @@ impl Analyzer<'_> {
         clause: &ast::MatchRecognizeClause,
     ) -> Result<(r::Scan, Scope)> {
         let option_list = self.resolve_match_recognize_options(clause.options.as_ref())?;
-        let input_columns: FastSet<usize> =
+        let input_columns: ColumnIdSet =
             input.column_list().iter().map(|column| column.id).collect();
         let (input, mut window_group) = self.resolve_match_recognize_window(
             input,
@@ -685,11 +686,11 @@ impl Analyzer<'_> {
             &clause.order_by,
             &input_scope,
         )?;
-        let computed_by_the_window: FastSet<usize> = input
+        let computed_by_the_window: ColumnIdSet = input
             .column_list()
             .iter()
             .map(|column| column.id)
-            .filter(|id| !input_columns.contains(id))
+            .filter(|&id| !input_columns.contains(id))
             .collect();
         let partition_names = partition_names(clause.partition_by.as_ref());
         let input_names = input_scope.clone();
