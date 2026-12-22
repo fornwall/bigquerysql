@@ -14,7 +14,7 @@ impl Validator<'_> {
     pub(super) fn check_create_view(&mut self, node: &'static str, base: &CreateViewBase) -> IdSet {
         let (query, outputs) = (base.query.as_ref(), &base.output_column_list);
         report! { self, node,
-            UnrecordedWrittenSql if query.is_some() && base.sql.is_empty() =>
+            MissingSql if query.is_some() && base.sql.is_empty() =>
                 "the SQL of the view body was not recorded";
             ContradictoryStatementModifiers if query.is_none() && !base.sql.is_empty() =>
                 "a view with no query carries the SQL of one";
@@ -273,7 +273,7 @@ impl Validator<'_> {
             use ProcedureArgumentKind::{AnyTable, Relation};
             use ProcedureParameterMode::{InOut, Out};
             report! { self, NODE,
-                UnrecordedWrittenSql if *name != argument.name =>
+                MissingSql if *name != argument.name =>
                     "argument_name_list names {name:?} where the signature names {:?}",
                     argument.name;
                 ContradictoryStatementModifiers if matches!(argument.kind, AnyTable | Relation(_))

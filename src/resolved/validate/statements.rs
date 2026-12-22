@@ -170,7 +170,7 @@ impl Validator<'_> {
             | Node::IndexItem(_)
             | Node::MergeWhen(_) => return scope.visible.clone(),
             Node::ColumnDefaultValue(default_value) => report! { self, "ColumnDefaultValue",
-                UnrecordedWrittenSql if default_value.sql.is_empty() =>
+                MissingSql if default_value.sql.is_empty() =>
                     "the SQL of the default expression was not recorded";
             },
             Node::QueryStmt(q) => {

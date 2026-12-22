@@ -385,11 +385,11 @@ violations! {
             ["[length mismatch] UnpivotScan: column_list does not retain projected/value/label order"];
         UNPIVOT, NodeMut::Scan(Scan::Unpivot(scan)) => scan.label_column.ty = Type::Float64,
             [
-                "[inconsistent column type] OutputColumn: column #4 ($unpivot.k) was minted as FLOAT64 and occurs here as STRING",
-                "[inconsistent column type] ProjectScan: column #4 ($unpivot.k) was minted as FLOAT64 and occurs here as STRING",
+                "[inconsistent column type] OutputColumn: column #4 ($unpivot.k) is defined as FLOAT64 and occurs here as STRING",
+                "[inconsistent column type] ProjectScan: column #4 ($unpivot.k) is defined as FLOAT64 and occurs here as STRING",
                 "[type mismatch] UnpivotScan: label column has type FLOAT64, not STRING or INT64",
                 "[type mismatch] UnpivotScan: label has type STRING, not FLOAT64",
-                "[inconsistent column type] UnpivotScan: column #4 ($unpivot.k) was minted as FLOAT64 and occurs here as STRING",
+                "[inconsistent column type] UnpivotScan: column #4 ($unpivot.k) is defined as FLOAT64 and occurs here as STRING",
             ];
         UNPIVOT,
             NodeMut::Scan(Scan::Unpivot(scan)) => {
@@ -397,10 +397,10 @@ violations! {
             },
             [
                 "[type mismatch] UnpivotScan: collation UndCi cannot annotate type INT64",
-                "[inconsistent column collation] OutputColumn: column #3 ($unpivot.v) was minted with UndCi and occurs here with Unspecified",
-                "[inconsistent column collation] ProjectScan: column #3 ($unpivot.v) was minted with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] OutputColumn: column #3 ($unpivot.v) is defined with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] ProjectScan: column #3 ($unpivot.v) is defined with UndCi and occurs here with Unspecified",
                 "[inconsistent column collation] UnpivotArg: output #3 has collation UndCi, but input #1 has Unspecified",
-                "[inconsistent column collation] UnpivotScan: column #3 ($unpivot.v) was minted with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] UnpivotScan: column #3 ($unpivot.v) is defined with UndCi and occurs here with Unspecified",
             ];
     }
 
@@ -526,10 +526,10 @@ violations! {
             },
             [
                 "[type mismatch] ComputedColumn: collation UndCi cannot annotate type INT64",
-                "[inconsistent column collation] OutputColumn: column #3 ($groupby.x) was minted with UndCi and occurs here with Unspecified",
-                "[inconsistent column collation] ProjectScan: column #3 ($groupby.x) was minted with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] OutputColumn: column #3 ($groupby.x) is defined with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] ProjectScan: column #3 ($groupby.x) is defined with UndCi and occurs here with Unspecified",
                 "[type mismatch] AggregateScan: collation UndCi cannot annotate type INT64",
-                "[inconsistent column collation] AggregateScan: column #3 ($groupby.x) was minted with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] AggregateScan: column #3 ($groupby.x) is defined with UndCi and occurs here with Unspecified",
             ];
         "SELECT x, GROUPING(x) FROM t GROUP BY ROLLUP(x)",
             NodeMut::GroupingCall(call) => call.group_by_column = unknown(Type::Int64),
@@ -537,10 +537,10 @@ violations! {
         "SELECT x, GROUPING(x) FROM t GROUP BY ROLLUP(x)",
             NodeMut::GroupingCall(call) => call.output_column.ty = Type::String,
             [
-                "[inconsistent column type] OutputColumn: column #5 ($grouping_call.$grouping_call1) was minted as STRING and occurs here as INT64",
-                "[inconsistent column type] ProjectScan: column #5 ($grouping_call.$grouping_call1) was minted as STRING and occurs here as INT64",
+                "[inconsistent column type] OutputColumn: column #5 ($grouping_call.$grouping_call1) is defined as STRING and occurs here as INT64",
+                "[inconsistent column type] ProjectScan: column #5 ($grouping_call.$grouping_call1) is defined as STRING and occurs here as INT64",
                 "[type mismatch] GroupingCall: output #5 ($grouping_call.$grouping_call1) has type STRING, not INT64",
-                "[inconsistent column type] AggregateScan: column #5 ($grouping_call.$grouping_call1) was minted as STRING and occurs here as INT64",
+                "[inconsistent column type] AggregateScan: column #5 ($grouping_call.$grouping_call1) is defined as STRING and occurs here as INT64",
             ];
     }
 
@@ -683,9 +683,9 @@ violations! {
             NodeMut::Expr(Expr::ArrayAggregate(array)) => array.element_column.ty = Type::String,
             [
                 "[inconsistent column type] ArrayAggregate: element_column must have the input array's element type",
-                "[inconsistent column type] ColumnRef: column #2 ($horizontal_aggregate.x) was minted as STRING and occurs here as INT64",
-                "[inconsistent column type] ColumnRef: column #2 ($horizontal_aggregate.x) was minted as STRING and occurs here as INT64",
-                "[inconsistent column type] ColumnRef: column #2 ($horizontal_aggregate.x) was minted as STRING and occurs here as INT64",
+                "[inconsistent column type] ColumnRef: column #2 ($horizontal_aggregate.x) is defined as STRING and occurs here as INT64",
+                "[inconsistent column type] ColumnRef: column #2 ($horizontal_aggregate.x) is defined as STRING and occurs here as INT64",
+                "[inconsistent column type] ColumnRef: column #2 ($horizontal_aggregate.x) is defined as STRING and occurs here as INT64",
             ];
         ARRAY_AGGREGATE,
             NodeMut::Expr(Expr::ArrayAggregate(array)) => {
@@ -694,9 +694,9 @@ violations! {
             [
                 "[type mismatch] ArrayAggregate: collation UndCi cannot annotate type INT64",
                 "[inconsistent column type] ArrayAggregate: element_column must have the input array's element collation",
-                "[inconsistent column collation] ColumnRef: column #2 ($horizontal_aggregate.x) was minted with UndCi and occurs here with Unspecified",
-                "[inconsistent column collation] ColumnRef: column #2 ($horizontal_aggregate.x) was minted with UndCi and occurs here with Unspecified",
-                "[inconsistent column collation] ColumnRef: column #2 ($horizontal_aggregate.x) was minted with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] ColumnRef: column #2 ($horizontal_aggregate.x) is defined with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] ColumnRef: column #2 ($horizontal_aggregate.x) is defined with UndCi and occurs here with Unspecified",
+                "[inconsistent column collation] ColumnRef: column #2 ($horizontal_aggregate.x) is defined with UndCi and occurs here with Unspecified",
             ];
         ARRAY_AGGREGATE,
             NodeMut::Expr(Expr::ArrayAggregate(array)) => array.aggregate = int64(1),
@@ -759,15 +759,15 @@ violations! {
                 scan.column_list[0].ty = Type::GraphElement(Arc::new(edge));
             },
             [
-                "[inconsistent column type] GraphPatternScan: column #1 ($element_table.a) was minted as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
-                "[inconsistent column type] GraphPathScan.head: column #1 ($element_table.a) was minted as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
-                "[inconsistent column type] GraphPathScan.tail: column #1 ($element_table.a) was minted as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
+                "[inconsistent column type] GraphPatternScan: column #1 ($element_table.a) is defined as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
+                "[inconsistent column type] GraphPathScan.head: column #1 ($element_table.a) is defined as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
+                "[inconsistent column type] GraphPathScan.tail: column #1 ($element_table.a) is defined as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
                 "[column not produced] GraphPathScan: unquantified path head is not its first input element",
                 "[column not produced] GraphPathScan: unquantified path tail is not its final input element",
-                "[inconsistent column type] GraphPathScan: column #1 ($element_table.a) was minted as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
+                "[inconsistent column type] GraphPathScan: column #1 ($element_table.a) is defined as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
                 "[type mismatch] GraphNodeScan: output is Edge, expected Node",
                 "[bad graph reference] GraphNodeScan: element type tables do not match target_element_table_list",
-                "[inconsistent column type] GraphRefScan: column #1 ($element_table.a) was minted as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
+                "[inconsistent column type] GraphRefScan: column #1 ($element_table.a) is defined as GRAPH_EDGE(g)<> and occurs here as GRAPH_NODE(g)<id INT64>",
             ];
         "GRAPH g MATCH (a:Person) RETURN 1 AS x",
             NodeMut::Scan(Scan::GraphNode(scan)) => {
@@ -877,10 +877,10 @@ violations! {
 
     a_view_records_the_query_it_has {
         VIEW, NodeMut::CreateViewStmt(view) => view.base.sql.clear(),
-            ["[unrecorded written SQL] CreateViewStmt: the SQL of the view body was not recorded"];
+            ["[missing SQL] CreateViewStmt: the SQL of the view body was not recorded"];
         MATERIALIZED_VIEW,
             NodeMut::CreateMaterializedViewStmt(view) => view.base.sql.clear(),
-            ["[unrecorded written SQL] CreateMaterializedViewStmt: the SQL of the view body was not recorded"];
+            ["[missing SQL] CreateMaterializedViewStmt: the SQL of the view body was not recorded"];
         REPLICA,
             NodeMut::CreateMaterializedViewStmt(view) => {
                 let source = view.replica_source.clone().unwrap();
@@ -922,10 +922,10 @@ violations! {
     a_value_table_has_one_anonymous_column {
         "SELECT AS STRUCT 1 AS a",
             NodeMut::QueryStmt(query) => query.output_columns.push(query.output_columns[0].clone()),
-            ["[value table shape] QueryStmt: a value table produces exactly one output column; this one has 2"];
+            ["[malformed value table] QueryStmt: a value table produces exactly one output column; this one has 2"];
         "SELECT AS STRUCT 1 AS a",
             NodeMut::QueryStmt(query) => query.output_columns[0].name = "named".into(),
-            ["[value table shape] QueryStmt: a value table's output column is anonymous; this one is named named"];
+            ["[malformed value table] QueryStmt: a value table's output column is anonymous; this one is named named"];
         "SELECT AS STRUCT 1 AS a",
             NodeMut::QueryStmt(query) => {
                 query.output_columns[0].name = "named".into();
@@ -940,14 +940,14 @@ violations! {
             [];
         VIEW,
             NodeMut::CreateViewStmt(view) => view.base.is_value_table = true,
-            ["[value table shape] CreateViewStmt: a value table's output column is anonymous; this one is named x"];
+            ["[malformed value table] CreateViewStmt: a value table's output column is anonymous; this one is named x"];
         VIEW,
             NodeMut::CreateViewStmt(view) => {
                 view.base.is_value_table = true;
                 view.base.output_column_list.clear();
                 view.base.column_definition_list.clear();
             },
-            ["[value table shape] CreateViewStmt: a value table produces exactly one output column; this one has 0"];
+            ["[malformed value table] CreateViewStmt: a value table produces exactly one output column; this one has 0"];
         MATERIALIZED_VIEW,
             NodeMut::CreateMaterializedViewStmt(view) => {
                 view.base.is_value_table = true;
@@ -956,14 +956,14 @@ violations! {
             [];
         MATERIALIZED_VIEW,
             NodeMut::CreateMaterializedViewStmt(view) => view.base.is_value_table = true,
-            ["[value table shape] CreateMaterializedViewStmt: a value table's output column is anonymous; this one is named x"];
+            ["[malformed value table] CreateMaterializedViewStmt: a value table's output column is anonymous; this one is named x"];
         MATERIALIZED_VIEW,
             NodeMut::CreateMaterializedViewStmt(view) => {
                 view.base.is_value_table = true;
                 view.base.output_column_list.clear();
                 view.base.column_definition_list.clear();
             },
-            ["[value table shape] CreateMaterializedViewStmt: a value table produces exactly one output column; this one has 0"];
+            ["[malformed value table] CreateMaterializedViewStmt: a value table produces exactly one output column; this one has 0"];
         REPLICA,
             NodeMut::CreateMaterializedViewStmt(view) => view.base.is_value_table = true,
             [];
@@ -1078,7 +1078,7 @@ violations! {
             NodeMut::CreateProcedureStmt(procedure) => {
                 procedure.argument_name_list[0] = "b".to_owned();
             },
-            ["[unrecorded written SQL] CreateProcedureStmt: argument_name_list names \"b\" where the signature names \"a\""];
+            ["[missing SQL] CreateProcedureStmt: argument_name_list names \"b\" where the signature names \"a\""];
         "CREATE PROCEDURE d.p(a INT64, t TABLE<x INT64>) OPTIONS(strict_mode=FALSE) BEGIN SELECT 1; END",
             NodeMut::CreateProcedureStmt(procedure) => {
                 procedure.signature.arguments[1].mode = ProcedureParameterMode::InOut;

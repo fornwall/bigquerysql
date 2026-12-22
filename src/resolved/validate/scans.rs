@@ -327,7 +327,7 @@ impl Validator<'_> {
         self.check_types("RelationArgumentScan", &s.column_list);
         report! { self, "RelationArgumentScan",
             LengthMismatch if s.name.is_empty() => "the relation argument has no name";
-            ValueTableShape if s.is_value_table && s.column_list.len() != 1 =>
+            MalformedValueTable if s.is_value_table && s.column_list.len() != 1 =>
                 "a value-table relation argument has exactly one column; this one has {}",
                 s.column_list.len();
         }

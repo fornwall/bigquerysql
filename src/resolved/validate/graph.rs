@@ -357,7 +357,7 @@ impl Validator<'_> {
 
     fn check_measure(&mut self, measure: &GraphPropertyDefinition, table: &GraphElementTable) {
         report! { self, "GraphPropertyDefinition",
-            UnrecordedWrittenSql if measure.sql.is_empty() =>
+            MissingSql if measure.sql.is_empty() =>
                 "a measure keeps the SQL of its aggregate's argument";
         }
         for expr in measure.expr.descendants().filter_map(Node::as_expr) {

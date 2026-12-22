@@ -127,8 +127,8 @@ labelled_enum! {
         /// A subquery's correlated columns out of id order.
         UnorderedParameterList => "unordered parameter list",
         /// A value table query without exactly one anonymous output column.
-        ValueTableShape => "value table shape",
-        /// An `ALTER` action the object kind does not admit, or one that
+        MalformedValueTable => "malformed value table",
+        /// An `ALTER` action the object kind does not support, or one that
         /// conflicts with another action.
         MalformedAlterAction => "malformed alter action",
         /// A field path or index key that does not reference a column.
@@ -137,8 +137,8 @@ labelled_enum! {
         ContradictoryStatementModifiers => "contradictory statement modifiers",
         /// A `CLONE` or `COPY` source that is not a table read.
         MalformedCloneSource => "malformed clone source",
-        /// A body or expression whose written SQL text is missing.
-        UnrecordedWrittenSql => "unrecorded written SQL",
+        /// A body or expression without its SQL text.
+        MissingSql => "missing SQL",
         /// A node whose source position is missing or unexpected.
         MissingParseLocation => "missing parse location",
         /// An entity or object type BigQuery does not have.
@@ -294,9 +294,9 @@ impl<'stmt> Validator<'stmt> {
         let (ty, collation) = (&defined.ty, &defined.collation);
         report! { self, node,
             InconsistentColumnType if *ty != column.ty =>
-                "column {} was minted as {ty} and occurs here as {}", Named(column), column.ty;
+                "column {} is defined as {ty} and occurs here as {}", Named(column), column.ty;
             InconsistentColumnCollation if *collation != column.collation =>
-                "column {} was minted with {collation:?} and occurs here with {:?}",
+                "column {} is defined with {collation:?} and occurs here with {:?}",
                 Named(column), column.collation;
         }
     }
@@ -349,11 +349,11 @@ impl<'stmt> Validator<'stmt> {
     fn check_value_table_output(&mut self, node: &'static str, outputs: &[OutputColumn]) {
         match outputs {
             [OutputColumn { name, .. }] => report! { self, node,
-                ValueTableShape if !name.starts_with('$') =>
+                MalformedValueTable if !name.starts_with('$') =>
                     "a value table's output column is anonymous; this one is named {name}";
             },
             _ => report! { self, node,
-                ValueTableShape => "a value table produces exactly one output column; this one has {}",
+                MalformedValueTable => "a value table produces exactly one output column; this one has {}",
                     outputs.len();
             },
         }
