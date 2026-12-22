@@ -4,9 +4,7 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 use crate::ascii::CaseInsensitiveName;
-use crate::bigquery::unicode::{
-    MAX_FIELD_NAME_CHARS, flexible_field_characters, valid_declared_field_name,
-};
+use crate::bigquery::unicode::{flexible_field_characters, valid_declared_field_name};
 use crate::types::Type;
 
 pub(crate) const GENERATED_FIELD_PREFIX: &str = "_field_";
@@ -148,14 +146,29 @@ pub(crate) fn strictly_invalid_field_name(name: &str) -> String {
     )
 }
 
+/// The error for the name of a column of type `ty`, or else for the first published field name in
+/// `ty`, that is too long.
+pub(crate) fn too_long_name_error(name: &str, ty: &Type) -> Option<String> {
+    if name.chars().count() > 300 {
+        return Some(strictly_invalid_field_name(name));
+    }
+    match ty {
+        Type::Array(element) => too_long_name_error("", element),
+        Type::Struct(fields) => fields.iter().find_map(|field| {
+            let name = field.name.as_deref().filter(|name| {
+                !name.starts_with(GENERATED_FIELD_PREFIX) && flexible_field_characters(name)
+            });
+            too_long_name_error(name.unwrap_or_default(), &field.ty)
+        }),
+        _ => None,
+    }
+}
+
 pub(crate) fn renamed_column_error(new_name: &str) -> Option<String> {
     if !flexible_field_characters(new_name) {
         return Some(invalid_query_field_name(new_name));
     }
-    if new_name.chars().count() > MAX_FIELD_NAME_CHARS {
-        return Some(strictly_invalid_field_name(new_name));
-    }
-    reserved_field_name_error(new_name)
+    too_long_name_error(new_name, &Type::Int64).or_else(|| reserved_field_name_error(new_name))
 }
 
 #[cfg(test)]

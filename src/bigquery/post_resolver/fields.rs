@@ -3,9 +3,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::bigquery::field_name::{
     GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
-    published_column_name, published_field_names, reserved_column_name_error,
+    published_column_name, published_field_names, reserved_column_name_error, too_long_name_error,
 };
-use crate::bigquery::unicode::valid_flexible_field_name;
+use crate::bigquery::unicode::flexible_field_characters;
 
 pub(super) fn ddl_field_names(columns: &[r::ColumnDefinition]) -> Result<()> {
     let first = |error: fn(&str, &Type) -> Option<String>| {
@@ -136,7 +136,7 @@ pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
             Type::Struct(fields) => {
                 let names = fields.iter().map(|field| (field_name_of(field), &field.ty));
                 output_names(names, |name| {
-                    !name.is_empty() && valid_flexible_field_name(name)
+                    !name.is_empty() && flexible_field_characters(name)
                 })
             }
             _ => Ok(()),
@@ -144,20 +144,20 @@ pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
         _ => {
             let names = (columns.iter()).map(|output| (&*output.name, &output.column.ty));
             output_names(names, |name| {
-                name.starts_with('$') || valid_flexible_field_name(name)
+                name.starts_with('$') || flexible_field_characters(name)
             })
         }
     }
 }
 
 fn output_names<'a>(
-    names: impl Iterator<Item = (&'a str, &'a Type)> + Clone,
+    mut names: impl Iterator<Item = (&'a str, &'a Type)> + Clone,
     is_valid: fn(&str) -> bool,
 ) -> Result<()> {
     if let Some((name, _)) = names.clone().find(|(name, _)| !is_valid(name)) {
         reject!("{}", invalid_query_field_name(name));
     }
-    let empty = names.enumerate().find_map(|(at, (name, ty))| {
+    let empty = names.clone().enumerate().find_map(|(at, (name, ty))| {
         let path = path_to_empty_struct(ty, |fields, at| {
             let names: Vec<&str> = fields.iter().map(field_name_of).collect();
             published_field_names(&names).swap_remove(at).into_owned()
@@ -171,7 +171,8 @@ fn output_names<'a>(
             "Unsupported empty struct type for field '{column}{path}'"
         ))
     });
-    reject_if(empty)
+    reject_if(empty)?;
+    reject_if(names.find_map(|(name, ty)| too_long_name_error(name, ty)))
 }
 
 pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> Result<()> {

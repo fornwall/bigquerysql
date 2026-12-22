@@ -1,12 +1,6 @@
 use crate::encoding::unicode_version::{assigned_after_unicode_17, in_ranges};
 
-pub(crate) const MAX_FIELD_NAME_CHARS: usize = 300;
-
 const MAX_DECLARED_FIELD_NAME_BYTES: usize = 300;
-
-pub(crate) fn valid_flexible_field_name(name: &str) -> bool {
-    name.chars().count() <= MAX_FIELD_NAME_CHARS && flexible_field_characters(name)
-}
 
 pub(crate) fn valid_declared_field_name(name: &str) -> bool {
     name.len() <= MAX_DECLARED_FIELD_NAME_BYTES && flexible_field_characters(name)
