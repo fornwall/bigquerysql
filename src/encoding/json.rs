@@ -9,6 +9,9 @@ use std::ops::Range;
 use super::split_sign;
 use crate::stable_sort;
 
+/// The deepest nesting of arrays and objects in a `JSON` value.
+const MAX_NESTING: usize = 500;
+
 const EMPTY_INPUT: &str = "attempting to parse an empty input; check that your input string or \
                            stream contains the expected JSON";
 
@@ -45,6 +48,36 @@ pub fn normalize(text: &str, wide_numbers: WideNumberMode) -> Result<String, Str
     parser.value()?;
     parser.end()?;
     Ok(parser.out)
+}
+
+/// Checks that the normalized document `text` nests its arrays and objects at most 500 deep.
+///
+/// # Errors
+///
+/// BigQuery's message for a deeper document.
+pub fn check_nesting(text: &str) -> Result<(), &'static str> {
+    let mut depth = 0;
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'[' | b'{' if depth == MAX_NESTING => {
+                return Err("Max nesting of 500 has been exceeded while parsing JSON document");
+            }
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth -= 1,
+            b'"' => {
+                while let Some(byte) = bytes.next()
+                    && byte != b'"'
+                {
+                    if byte == b'\\' {
+                        bytes.next();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The normalized value of each field of the JSON object `text`, the last of a repeated name.
@@ -278,7 +311,11 @@ impl<'a> Parser<'a> {
                     continue 'value;
                 }
                 self.expect(container.close, container.kind)?;
-                self.sort_members(container.start, container.members);
+                // `check_nesting` refuses a deeper document; sorting its members at each level
+                // would take quadratic time.
+                if open.len() < MAX_NESTING {
+                    self.sort_members(container.start, container.members);
+                }
                 self.out.push(container.close);
             }
             return Ok(());
@@ -809,24 +846,22 @@ mod tests {
     }
 
     #[test]
-    fn a_deeply_nested_document_normalizes_and_drops_on_a_small_stack() {
-        // googlesql-frontend resolves literals this deep and overflows its stack at 90000
-        // brackets (2026-08-04), so there is no depth limit. An overflow here aborts the test
-        // process.
-        const DEPTH: usize = 85_000;
-        std::thread::Builder::new()
-            .stack_size(128 << 10)
-            .spawn(|| {
-                let arrays = "[".repeat(DEPTH) + &"]".repeat(DEPTH);
-                let objects = "{\"k\":".repeat(DEPTH) + "1" + &"}".repeat(DEPTH);
-                for text in [arrays, objects] {
-                    let normalized = normalize(&text, WideNumberMode::Round);
-                    assert!(normalized.is_ok_and(|normalized| normalized == text));
-                }
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+    fn only_a_document_nested_at_most_500_deep_passes_the_check() {
+        for (open, close) in [("[", "]"), (r#"{"a":"\"[","b":["#, "]}")] {
+            let levels = open.matches(['[', '{']).count().min(2);
+            let nested = |depth: usize| {
+                let text = open.repeat(depth / levels) + "1" + &close.repeat(depth / levels);
+                normalize(&text, WideNumberMode::Round).unwrap()
+            };
+            assert_eq!(check_nesting(&nested(500)), Ok(()));
+            assert_eq!(
+                check_nesting(&format!("[{}]", nested(500))),
+                Err("Max nesting of 500 has been exceeded while parsing JSON document")
+            );
+        }
+        // the members of a document of a million brackets are not worth sorting
+        let deep = r#"{"b":0,"a":"#.repeat(500_000) + "1" + &"}".repeat(500_000);
+        assert!(check_nesting(&normalize(&deep, WideNumberMode::Round).unwrap()).is_err());
     }
 
     #[test]

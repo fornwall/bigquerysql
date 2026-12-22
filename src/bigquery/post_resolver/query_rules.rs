@@ -21,6 +21,7 @@
 
 use super::walk::{CalledFunctions, called_body};
 use super::*;
+use crate::encoding::json;
 use crate::function::Function;
 use crate::resolved::visit::Node;
 
@@ -155,6 +156,13 @@ impl<'a> Walk<'a, '_> {
             Node::Expr(expr) => {
                 if !self.folded_script && self.in_a_column_default == 0 {
                     unsupported_calls::safe_prefix(expr)?;
+                    if let r::Expr::Literal {
+                        value: r::Value::Json(text),
+                        ..
+                    } = expr
+                    {
+                        json::check_nesting(text).or_else(reject)?;
+                    }
                 }
                 aggregate::safe_call(expr)?;
                 collation::before_arguments(expr, self.folded_script)?;
@@ -231,13 +239,13 @@ impl<'a> Walk<'a, '_> {
             {
                 self.stack.push(Step::SetOperationColumns(scan));
             }
-            // no rule reads an operand without inputs of its own
-            if !matches!(
-                child,
-                Node::Expr(
-                    r::Expr::Literal { .. } | r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }
-                )
-            ) {
+            // no rule reads another operand without inputs of its own
+            let is_read = match child {
+                Node::Expr(r::Expr::Literal { value, .. }) => matches!(value, r::Value::Json(_)),
+                Node::Expr(r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }) => false,
+                _ => true,
+            };
+            if is_read {
                 self.stack.push(Step::Enter(visit.child(child)));
             }
         }
