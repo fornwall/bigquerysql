@@ -3,27 +3,23 @@ use crate::analyzer::types;
 use crate::ascii::EqIgnoreCase as _;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
 
-pub(super) fn signature() -> TableValuedFunctionSignature {
+pub(super) fn declared() -> Vec<Argument> {
     static MODE: EnumType =
         EnumType::new("RANGE_SESSIONIZE_MODE", &[("OVERLAPS", 1), ("MEETS", 2)]);
-    TableValuedFunctionSignature {
-        arguments: vec![
-            Argument::new(Kind::AnyRelation),
-            Argument::positional(Type::String),
-            Argument::positional(Type::Array(Type::String.into())),
-            Argument::positional(Type::Enum(&MODE)).optional(Some(r::Value::Enum(2))),
-        ],
-        result: TableValuedFunctionResult::AnyRelation,
-    }
+    vec![
+        Argument::new(Kind::AnyRelation),
+        Argument::positional(Type::String),
+        Argument::positional(Type::Array(Type::String.into())),
+        Argument::positional(Type::Enum(&MODE)).optional(Some(r::Value::Enum(2))),
+    ]
 }
 
 pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
-    for index in 1..call.arguments.len() {
+    for index in 1..call.0.len() {
         match call.literal(index) {
             None => return Err(format!("Argument {} must be a literal", index + 1)),
             Some(r::Value::Null) => {
@@ -32,7 +28,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
             Some(_) => {}
         }
     }
-    let (_, input) = call.input();
+    let input = &call.input().schema;
     let (Some(range_name), Some(r::Value::Array(partitions))) = (call.string(1), call.literal(2))
     else {
         unreachable!("the signature requires a string and an array")

@@ -28,6 +28,14 @@ file: did_you_mean.test
 + Function not found: mx; Did you mean max? [at *]
 - Function not found: mx [at *]
 
+[configuration]
+the table argument of upstream's function may only have the columns that it declares; BigQuery takes
+a table with others too (dry run of a call of a function of t TABLE<id INT64> with
+(SELECT 1 AS id, 2 AS other), 2026-12-22).
+- Function does not allow extra input column named *
++ resolved
++ Required column *
+
 [ignored configuration]
 [{recorded}] was disabled by this case's nonempty supported_statement_kinds list (run_analyzer_test.cc:660-679); BigQuery exposes no caller-defined statement-kind allowlist, so this driver rejection is not a service expectation
 - Statement not supported: * [at 1:1]

@@ -148,8 +148,7 @@ impl Analyzer<'_> {
             return None;
         };
         let argument = ddl::function::relation_argument(&self.function_arguments, name)?.clone();
-        let TableValuedFunctionArgumentKind::RelationWithSchema { columns, .. } = &argument.kind
-        else {
+        let TableValuedFunctionArgumentKind::RelationWithSchema(columns) = &argument.kind else {
             unreachable!("relation_argument returns only a relation-typed argument")
         };
         let is_value_table = ddl::function::is_value_table_schema(columns);

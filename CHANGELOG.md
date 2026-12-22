@@ -161,6 +161,12 @@ experimental: any release may change its API.
   `Uint64` and `Float32` of `Type` and `column_schema::ScalarType`, and
   `Catalog::find_type` and `SimpleCatalog::with_type`. The syntax still parses and
   is an error in analysis, as in BigQuery.
+- Arguments of a table function for a model, a connection or a descriptor, which no
+  function takes that BigQuery can create. A `TABLE<...>` argument accepts a table with
+  other columns too, as in BigQuery: `RelationWithSchema` holds only the columns.
+- `TvfScan::signature` and `function_call_signature`, which repeated the function and the
+  arguments of the call. `TvfScan::result_schema` and `RelationArgument::schema` have what
+  they added.
 - `ScalarType::is_sql_type` and `ColumnType::unwritable_scalar`: every type can be
   written in SQL now.
 - The parts of the resolved tree that the analyzer never filled or that had one

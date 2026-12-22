@@ -7,7 +7,7 @@ FROM t |> CALL pipe_relation() AS result |> SELECT result.found
   tree: QueryStmt
     output_columns: name=found column=pipe_relation.found#3 BOOL
     query: ProjectScan column_list=[pipe_relation.found#3]
-      input: TvfScan tvf=Catalog pipe_relation function_call_signature=(TABLE<x INT64, label STRING>) -> TABLE<found BOOL> column_index_list=[0] alias=result column_list=[pipe_relation.found#3]
+      input: TvfScan tvf=Catalog pipe_relation column_index_list=[0] alias=result column_list=[pipe_relation.found#3]
         argument_list: Relation argument_column_list=[t.x#1, t.label#2]
           scan: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 FROM t |> CALL pipe_relation(INPUT TABLE)

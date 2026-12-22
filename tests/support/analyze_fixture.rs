@@ -28,10 +28,9 @@ pub(crate) fn catalog() -> SimpleCatalog {
             ["pipe_relation"],
             TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::new(
-                    TableValuedFunctionArgumentKind::RelationWithSchema {
-                        columns: columns("x INT64, label STRING"),
-                        extra_input_columns_allowed: false,
-                    },
+                    TableValuedFunctionArgumentKind::RelationWithSchema(columns(
+                        "x INT64, label STRING",
+                    )),
                 )],
                 result: TableValuedFunctionResult::RelationWithSchema(columns("found BOOL")),
             },

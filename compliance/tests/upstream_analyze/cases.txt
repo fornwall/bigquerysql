@@ -945,13 +945,6 @@ SELECT * FROM tvf_exactly_1_int64_arg(CAST(1 AS INT64))
 SELECT * FROM tvf_exactly_1_int64_arg(NULL)
 SELECT * FROM tvf_exactly_1_int64_arg(1 + 1)
 SELECT * FROM tvf_exactly_2_int64_args(1, @test_param_int64)
-# Descriptor arguments resolve against a sibling relation's columns, regardless
-# of argument order. These rows compare descriptor children, ANY DESCRIPTOR
-# signatures, the concrete INT64 placeholder, and sample-catalog MODEL arguments.
-SELECT * FROM tvf_one_relation_arg_one_descriptor((SELECT CAST(42 AS INT64) AS int64a), DESCRIPTOR(test_col))
-SELECT * FROM tvf_one_relation_arg_one_descriptor_resolved_names((SELECT CAST(42 AS INT64) AS int64a), DESCRIPTOR(int64a))
-SELECT * FROM tvf_one_descriptor_resolved_names_one_relation_arg(DESCRIPTOR(int64a, int64b), (SELECT key AS int64a, key AS int64b FROM KeyValue))
-SELECT * FROM tvf_one_relation_one_model_arg_with_fixed_output(TABLE KeyValue, MODEL OneDoubleModel)
 # ResolvedOption retains its assignment operator. Non-default operators print
 # as name<op> above a value child, rather than the default name := value line.
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold += 10, privacy_unit_column = Value) COUNT(*) AS c FROM KeyValue
@@ -1176,12 +1169,6 @@ FROM KeyValue |> UNION ALL (FROM KeyValue |> WHERE Key > 1)
 # names render from the signature; table functions retain their explicit name list.
 create function myfunc(x int64) as (x + 1)
 create or replace table function tvf() as (select 1 as x)
-# A CONNECTION argument, bare and qualified — `Connection::Name()` either way.
-SELECT * FROM tvf_one_connection_arg_with_fixed_output(CONNECTION connection1)
-SELECT * FROM tvf_one_connection_arg_with_fixed_output(CONNECTION nested_catalog.NestedConnection)
-# A named TVF argument in the not-a-model sentence: the sample catalog names both
-# arguments, as the pin does (`sample_catalog_impl.cc:9479,9483`).
-SELECT * FROM tvf_one_relation_one_model_arg_with_fixed_output(TABLE KeyValue, 5, 6)
 # A CreateTableStmt carrying a type-parameter annotation.
 CREATE TABLE t (a NUMERIC(5, 2), b STRING)
 create function myfunc(x int64) returns float64 as (x + 1)

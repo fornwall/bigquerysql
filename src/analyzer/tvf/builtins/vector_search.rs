@@ -2,7 +2,6 @@ use super::Arguments;
 use crate::ascii::EqIgnoreCase as _;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -18,52 +17,46 @@ const TOP_K: usize = 7;
 const DISTANCE_TYPE: usize = 8;
 const OPTIONS: usize = 9;
 
-pub(super) fn signature() -> TableValuedFunctionSignature {
-    TableValuedFunctionSignature {
-        arguments: vec![
-            Argument::new(Kind::AnyRelation),
-            Argument::scalar("column_to_search", Type::String).positional_only(),
-            Argument::new(Kind::AnyRelation).optional(None),
-            Argument::scalar("query_column_to_search", Type::String).optional(Some(r::Value::Null)),
-            Argument::new(Kind::AnyScalar)
-                .with_name("query_value")
-                .optional(None)
-                .named_only(),
-            Argument::scalar("lexical_search_columns", Type::Array(Type::String.into()))
-                .optional(Some(r::Value::Null))
-                .named_only(),
-            Argument::scalar("lexical_search_query_value", Type::String)
-                .optional(Some(r::Value::Null))
-                .named_only(),
-            Argument::scalar("top_k", Type::Int64)
-                .optional(Some(r::Value::Int64(10)))
-                .named_only(),
-            Argument::scalar("distance_type", Type::String)
-                .optional(Some(r::Value::Null))
-                .named_only(),
-            Argument::scalar("options", Type::String)
-                .optional(Some(r::Value::Null))
-                .named_only(),
-        ],
-        result: TableValuedFunctionResult::AnyRelation,
-    }
+pub(super) fn declared() -> Vec<Argument> {
+    vec![
+        Argument::new(Kind::AnyRelation),
+        Argument::scalar("column_to_search", Type::String).positional_only(),
+        Argument::new(Kind::AnyRelation).optional(None),
+        Argument::scalar("query_column_to_search", Type::String).optional(Some(r::Value::Null)),
+        Argument::new(Kind::AnyScalar)
+            .with_name("query_value")
+            .optional(None)
+            .named_only(),
+        Argument::scalar("lexical_search_columns", Type::Array(Type::String.into()))
+            .optional(Some(r::Value::Null))
+            .named_only(),
+        Argument::scalar("lexical_search_query_value", Type::String)
+            .optional(Some(r::Value::Null))
+            .named_only(),
+        Argument::scalar("top_k", Type::Int64)
+            .optional(Some(r::Value::Int64(10)))
+            .named_only(),
+        Argument::scalar("distance_type", Type::String)
+            .optional(Some(r::Value::Null))
+            .named_only(),
+        Argument::scalar("options", Type::String)
+            .optional(Some(r::Value::Null))
+            .named_only(),
+    ]
 }
 
 impl<'a> Arguments<'a> {
-    fn query_columns(&self) -> Option<&'a [Column]> {
-        match &self.concrete[QUERY] {
-            r::ConcreteTvfArgument::Relation(columns) => Some(columns),
-            _ => None,
-        }
+    fn query_columns(self) -> Option<&'a [Column]> {
+        self.0[QUERY].as_relation().map(|query| &query.schema[..])
     }
 
-    fn is_specified(&self, index: usize) -> bool {
-        !matches!(self.arguments[index], r::TvfArgument::Omitted)
+    fn is_specified(self, index: usize) -> bool {
+        !matches!(self.0[index], r::TvfArgument::Omitted)
             && self.literal(index) != Some(&r::Value::Null)
     }
 
     fn check_literal_or_parameter(
-        &self,
+        self,
         index: usize,
         name: &str,
     ) -> std::result::Result<(), String> {
@@ -81,11 +74,11 @@ pub(super) fn resolve(
     call: Arguments<'_>,
     written: usize,
 ) -> std::result::Result<Vec<Column>, String> {
-    let is_omitted = |index: usize| matches!(call.arguments[index], r::TvfArgument::Omitted);
+    let is_omitted = |index: usize| matches!(call.0[index], r::TvfArgument::Omitted);
     if written == 2 && is_omitted(QUERY) && is_omitted(QUERY_VALUE) {
         return Err("VECTOR_SEARCH expects at least 3 arguments but 2 was passed.".into());
     }
-    let (_, base) = call.input();
+    let base = &call.input().schema;
     let mut result = Vec::with_capacity(3);
     if let Some(query) = call.query_columns() {
         result.push(struct_column("query", query));
@@ -96,7 +89,8 @@ pub(super) fn resolve(
 }
 
 pub(super) fn check(call: Arguments<'_>) -> Result<()> {
-    let (relation, base) = call.input();
+    let relation = call.input();
+    let base = &relation.schema;
     let generated = call
         .string(COLUMN_TO_SEARCH)
         .and_then(|name| column_named(base, name))
@@ -223,7 +217,8 @@ fn check_arguments(
     call: Arguments<'_>,
     is_generated: Option<bool>,
 ) -> std::result::Result<(), String> {
-    let (relation, base) = call.input();
+    let relation = call.input();
+    let base = &relation.schema;
     check_base_query(&relation.scan)?;
     for (column, resolved) in base.iter().zip(&relation.argument_column_list) {
         if column.name != resolved.name {

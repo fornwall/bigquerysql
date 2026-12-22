@@ -5,7 +5,6 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::encoding::interval;
 use crate::function::{BuiltinFunction, Function};
@@ -19,31 +18,28 @@ const VALUE_COLUMNS: usize = 4;
 const ORIGIN: usize = 5;
 const IGNORE_NULL_VALUES: usize = 6;
 
-pub(super) fn signature() -> TableValuedFunctionSignature {
+pub(super) fn declared() -> Vec<Argument> {
     let field = StructField {
         name: None,
         ty: Type::String,
     };
     let methods = Type::Array(Type::Struct(vec![field.clone(), field].into()).into());
-    TableValuedFunctionSignature {
-        arguments: vec![
-            Argument::new(Kind::AnyRelation).with_name("table"),
-            Argument::scalar("ts_column", Type::String),
-            Argument::scalar("bucket_width", Type::Interval),
-            Argument::scalar("partitioning_columns", Type::Array(Type::String.into()))
-                .optional(Some(r::Value::Array(Vec::new()))),
-            Argument::scalar("value_columns", methods).optional(Some(r::Value::Array(Vec::new()))),
-            Argument::new(Kind::AnyScalar)
-                .with_name("origin")
-                .optional(Some(r::Value::Null)),
-            Argument::scalar("ignore_null_values", Type::Bool).optional(Some(r::Value::Bool(true))),
-        ],
-        result: TableValuedFunctionResult::AnyRelation,
-    }
+    vec![
+        Argument::new(Kind::AnyRelation).with_name("table"),
+        Argument::scalar("ts_column", Type::String),
+        Argument::scalar("bucket_width", Type::Interval),
+        Argument::scalar("partitioning_columns", Type::Array(Type::String.into()))
+            .optional(Some(r::Value::Array(Vec::new()))),
+        Argument::scalar("value_columns", methods).optional(Some(r::Value::Array(Vec::new()))),
+        Argument::new(Kind::AnyScalar)
+            .with_name("origin")
+            .optional(Some(r::Value::Null)),
+        Argument::scalar("ignore_null_values", Type::Bool).optional(Some(r::Value::Bool(true))),
+    ]
 }
 
 pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
-    for index in 1..call.arguments.len() {
+    for index in 1..call.0.len() {
         let number = index + 1;
         match call.literal(index) {
             None if index != BUCKET_WIDTH => {
@@ -57,7 +53,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
             _ => {}
         }
     }
-    let (_, input) = call.input();
+    let input = &call.input().schema;
     let time_name = call
         .string(TIME_COLUMN)
         .expect("the signature requires a string");
@@ -121,7 +117,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
 }
 
 pub(super) fn check(call: Arguments<'_>) -> Result<(), String> {
-    let (_, input) = call.input();
+    let input = &call.input().schema;
     let time_name = call
         .string(TIME_COLUMN)
         .expect("the signature requires a string");

@@ -1,34 +1,28 @@
 use super::Arguments;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
-pub(super) fn signature() -> TableValuedFunctionSignature {
-    TableValuedFunctionSignature {
-        arguments: vec![
-            Argument::new(Kind::AnyRelation),
-            Argument::positional(Type::Array(Type::String.into())),
-        ],
-        result: TableValuedFunctionResult::AnyRelation,
-    }
+pub(super) fn declared() -> Vec<Argument> {
+    vec![
+        Argument::new(Kind::AnyRelation),
+        Argument::positional(Type::Array(Type::String.into())),
+    ]
 }
 
 pub(super) fn resolve(call: Arguments<'_>) -> std::result::Result<Vec<Column>, String> {
     check_transform_types(call.literal(1))
         .map_err(|reason| format!("Second argument of EXTERNAL_OBJECT_TRANSFORM {reason}"))?;
-    let (_, columns) = call.input();
-    let mut columns = columns.to_vec();
+    let mut columns = call.input().schema.clone();
     columns.push(Column::new("signed_url", Type::String));
     Ok(columns)
 }
 
 pub(super) fn check(call: Arguments<'_>) -> Result<()> {
-    let (relation, _) = call.input();
-    let reason = match &*relation.scan {
+    let reason = match &*call.input().scan {
         r::Scan::Table(table) if table.table.is_external_object_table => return Ok(()),
         r::Scan::Table(_) => {
             "EXTERNAL_OBJECT_TRANSFORM only supports external object tables as the first argument."

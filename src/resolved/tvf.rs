@@ -1,10 +1,8 @@
 use super::tree_types::tree_types;
-use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, ScanSpine, Value};
+use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, ScanSpine};
 use crate::catalog::{
     Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, TableValuedFunction,
-    TableValuedFunctionSignature,
 };
-use crate::types::Type;
 use std::sync::Arc;
 
 tree_types! {
@@ -13,14 +11,8 @@ tree_types! {
         pub scan: ScanSpine,
         /// The columns of `scan` passed to the function, in argument order.
         pub argument_column_list: Vec<ResolvedColumn> as read,
-    }
-
-    /// A `DESCRIPTOR(...)` argument of a table-valued function call.
-    pub struct DescriptorArgument {
-        /// The columns the names resolve to, when the signature resolves them
-        /// against a table argument.
-        pub descriptor_column_list: Vec<ResolvedColumn> as read,
-        pub descriptor_column_name_list: Vec<String>,
+        /// The names and types that the function sees `argument_column_list` by.
+        pub schema: Vec<Column>,
     }
 
     /// One argument of a table-valued function call.
@@ -29,22 +21,16 @@ tree_types! {
         Omitted,
         Expr(Expr),
         Relation(Box<RelationArgument>),
-        /// The full name of a model.
-        Model(String),
-        /// The full name of a connection.
-        Connection(String),
-        Descriptor(Box<DescriptorArgument>),
     }
 
     /// A call of a table-valued function in `FROM`.
     pub struct TvfScan {
         pub hint_list: Vec<ResolvedOption>,
         pub tvf: TableValuedFunctionIdentity,
-        pub signature: ConcreteTvfSignature,
-        /// The declared signature the call matched.
-        pub function_call_signature: TableValuedFunctionSignature,
         pub argument_list: Vec<TvfArgument>,
-        /// For each entry of `column_list`, its index in `signature.result_schema`.
+        /// The columns that the call returns.
+        pub result_schema: Vec<Column>,
+        /// For each entry of `column_list`, its index in `result_schema`.
         pub column_index_list: Vec<usize>,
         pub alias: Option<String>,
         pub node_source: Option<NodeSource>,
@@ -89,46 +75,6 @@ tree_types! {
     }
 }
 
-/// One argument of a table-valued function call, as its concrete signature records it.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum ConcreteTvfArgument {
-    /// An optional argument the call left out.
-    Omitted,
-    /// A scalar argument; `literal_value` holds the value of a constant argument.
-    Scalar {
-        ty: Type,
-        literal_value: Option<Value>,
-    },
-    /// A table argument with these columns.
-    Relation(Vec<Column>),
-    Model,
-    Connection,
-    Descriptor,
-}
-
-impl ConcreteTvfArgument {
-    pub(crate) fn slot_name(&self) -> &'static str {
-        match self {
-            Self::Omitted => "omitted",
-            Self::Scalar { .. } => "scalar",
-            Self::Relation(_) => "relation",
-            Self::Model => "model",
-            Self::Connection => "connection",
-            Self::Descriptor => "descriptor",
-        }
-    }
-}
-
-/// The concrete signature of a table-valued function call: its argument
-/// kinds and its result columns.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ConcreteTvfSignature {
-    pub arguments: Vec<ConcreteTvfArgument>,
-    pub result_schema: Vec<Column>,
-}
-
 impl TvfArgument {
     /// The scalar argument's expression, if it is one.
     pub fn as_expr(&self) -> Option<&Expr> {
@@ -143,17 +89,6 @@ impl TvfArgument {
         match self {
             Self::Relation(relation) => Some(relation),
             _ => None,
-        }
-    }
-
-    pub(crate) fn kind_name(&self) -> &'static str {
-        match self {
-            Self::Omitted => "omitted",
-            Self::Expr(_) => "scalar",
-            Self::Relation(_) => "relation",
-            Self::Model(_) => "model",
-            Self::Connection(_) => "connection",
-            Self::Descriptor(_) => "descriptor",
         }
     }
 }

@@ -687,16 +687,13 @@ impl Analyzer<'_> {
                     self.resolve_signature_type(ty, type_context, type_names)?,
                 ),
                 ast::FunctionParameterType::Table(schema) => {
-                    TableValuedFunctionArgumentKind::RelationWithSchema {
-                        columns: self.resolve_tvf_schema(
-                            schema,
-                            type_names,
-                            "Invalid table argument for table-valued function: each column \
-                             requires a name, unless there is exactly one unnamed column, in \
-                             which case the function argument is a value table",
-                        )?,
-                        extra_input_columns_allowed: true,
-                    }
+                    TableValuedFunctionArgumentKind::RelationWithSchema(self.resolve_tvf_schema(
+                        schema,
+                        type_names,
+                        "Invalid table argument for table-valued function: each column requires a \
+                         name, unless there is exactly one unnamed column, in which case the \
+                         function argument is a value table",
+                    )?)
                 }
                 ast::FunctionParameterType::Templated(templated) => match templated.kind {
                     ast::TemplatedTypeKind::AnyTable => {

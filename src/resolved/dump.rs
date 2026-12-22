@@ -263,7 +263,7 @@ leaves! {
     Arc<dyn catalog::TableValuedFunction> => |function| ("{}", function.name_path.join("."));
     TableValuedFunctionSignature => |signature| (
         "{} -> {}",
-        signature_text("", signature, true),
+        signature_text("", &signature.arguments, true),
         match &signature.result {
             TableValuedFunctionResult::AnyRelation => "ANY TABLE".to_owned(),
             TableValuedFunctionResult::RelationWithSchema(columns) => relation_schema_text(columns),
@@ -287,8 +287,10 @@ enums! {
 // The dump leaves these out: they repeat the arguments and columns of their call or, as for
 // `FloatLiteralId`, are equal in all trees.
 impl Field for CallSignature {}
-impl Field for ConcreteTvfSignature {}
 impl Field for FloatLiteralId {}
+impl Field for catalog::Column {
+    fn write_slice<'a>(_: &'a [Self], _: &'static str, _: &mut Dumper<'a>) {}
+}
 
 impl Field for catalog::GraphPropertyValue {
     fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {

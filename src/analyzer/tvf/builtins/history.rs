@@ -5,8 +5,7 @@ use crate::analyzer::value::{FoldEnv, fold_cast};
 use crate::analyzer::{Analyzer, folded_constant};
 use crate::catalog::{
     Column, TableKind, TableValuedFunctionArgument as Argument,
-    TableValuedFunctionArgumentKind as Kind, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    TableValuedFunctionArgumentKind as Kind,
 };
 use crate::encoding::{interval, temporal};
 use crate::error::{AnalysisKind, Error, Result};
@@ -16,15 +15,12 @@ use crate::resolved::BuiltinTableValuedFunction as B;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
 
-pub(super) fn signature() -> TableValuedFunctionSignature {
-    TableValuedFunctionSignature {
-        arguments: vec![
-            Argument::new(Kind::AnyRelation),
-            Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
-            Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
-        ],
-        result: TableValuedFunctionResult::AnyRelation,
-    }
+pub(super) fn declared() -> Vec<Argument> {
+    vec![
+        Argument::new(Kind::AnyRelation),
+        Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
+        Argument::positional(Type::Timestamp).optional(Some(r::Value::Null)),
+    ]
 }
 
 pub(super) fn resolve(
@@ -32,7 +28,8 @@ pub(super) fn resolve(
     function: B,
     call: Arguments<'_>,
 ) -> Result<Vec<Column>> {
-    let (relation, input) = call.input();
+    let relation = call.input();
+    let input = &relation.schema;
     let is_table_clause = relation.scan.node_source() == Some(r::NodeSource::TableClause);
     let mut columns = match base_table(&relation.scan) {
         Some(scan) => {
@@ -75,7 +72,7 @@ pub(super) fn resolve(
             let columns = scan.table.columns.iter();
             columns.filter(|c| !c.is_pseudo).cloned().collect()
         }
-        None => input.to_vec(),
+        None => input.clone(),
     };
     columns.push(Column::new("_CHANGE_TYPE", Type::String));
     columns.push(Column::new("_CHANGE_TIMESTAMP", Type::Timestamp));
@@ -110,7 +107,7 @@ pub(super) fn check(
     call: Arguments<'_>,
     options: &AnalyzeOptions,
 ) -> std::result::Result<(), String> {
-    if base_table(&call.input().0.scan).is_none() {
+    if base_table(&call.input().scan).is_none() {
         return Err("CDC streams are only supported over a base table".into());
     }
     let (Some(start), Some(end)) = (call.expr(1), call.expr(2)) else {

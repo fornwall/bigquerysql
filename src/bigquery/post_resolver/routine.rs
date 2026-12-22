@@ -175,8 +175,7 @@ pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Res
 /// ones when compared with case.
 pub(super) fn declared_table_columns(function: &r::CreateTableFunctionStmt) -> Result<()> {
     for argument in &function.signature.arguments {
-        if let TableValuedFunctionArgumentKind::RelationWithSchema { columns, .. } = &argument.kind
-        {
+        if let TableValuedFunctionArgumentKind::RelationWithSchema(columns) = &argument.kind {
             unnamed_or_repeated_column(columns)?;
         }
     }

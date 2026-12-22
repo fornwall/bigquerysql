@@ -181,31 +181,16 @@ view ScanViewView(a INT64, b STRING)
 view UnspecifiedRightsView(a INT64)
 view DefinerRightsView(a INT64, b STRING, c BOOL)
 
-# Arguments can be `optional`, `named` (by name only) or `positional` (by position only). `...` in a
-# TABLE allows other columns, and DESCRIPTOR(n) resolves its names in argument n. A function returns
-# TABLE<column_bool BOOL, column_bytes BYTES> unless its line says something else: INPUT is the
-# schema of its first argument, and `returning` gives the columns of a call where the signature
-# declares others. The deprecation warnings some functions have in GoogleSQL are not here: BigQuery
-# reports none (measured 2026-08-10).
+# A function returns TABLE<column_bool BOOL, column_bytes BYTES> unless its line says something else:
+# INPUT is the schema of its first argument, and `returning` gives the columns of a call where the
+# signature declares others. The deprecation warnings some functions have in GoogleSQL are not here:
+# BigQuery reports none (measured 2026-08-10).
 table-valued function tvf_one_relation_arg_with_fixed_output(ANY TABLE)
-table-valued function tvf_one_relation_one_model_arg_with_fixed_output(table_arg TABLE<key INT64,
-    value STRING>, model_arg ANY MODEL) -> TABLE<double DOUBLE, string STRING>
-table-valued function tvf_one_connection_arg_with_fixed_output(ANY CONNECTION)
-    -> TABLE<string STRING>
-table-valued function tvf_one_relation_arg_one_descriptor(TABLE<int64a INT64, ...>, DESCRIPTOR)
-table-valued function tvf_one_relation_arg_one_descriptor_resolved_names(TABLE<int64a INT64, ...>,
-    DESCRIPTOR(0))
-table-valued function tvf_one_descriptor_resolved_names_one_relation_arg(DESCRIPTOR(1),
-    TABLE<int64a INT64, int64b INT64, ...>)
 table-valued function tvf_one_relation_arg_output_schema_is_input_schema(ANY TABLE) -> INPUT
 table-valued function tvf_one_relation_arg_output_schema_is_input_schema_plus_int64_arg(ANY TABLE,
     INT64) -> INPUT
 table-valued function tvf_two_relation_args_output_schema_is_input_schema(ANY TABLE, ANY TABLE)
     -> INPUT
-table-valued function tvf_two_relation_args_second_optional_output_schema_is_input_schema(ANY TABLE,
-    optional ANY TABLE) -> INPUT
-table-valued function tvf_optional_unnamed_named(ANY TABLE, BOOL, optional STRING,
-    optional o1 STRING) -> INPUT
 table-valued function tvf_one_relation_arg_output_schema_is_input_schema_deprecation(ANY TABLE)
     -> INPUT
 table-valued function tvf_append_columns(ANY TABLE) -> INPUT AND TABLE<append_col_int64 INT64,
@@ -246,81 +231,37 @@ table-valued function tvf_exactly_4_int64_args(INT64, INT64, INT64, INT64)
 table-valued function tvf_exactly_5_int64_args(INT64, INT64, INT64, INT64, INT64)
 table-valued function tvf_no_arg_returning_fixed_output_with_pseudo_columns()
     -> TABLE<column_bool BOOL, column_bytes BYTES; RowId INT64, PartitionName STRING>
-table-valued function tvf_two_models_with_fixed_output(model_1 ANY MODEL, model_2 ANY MODEL)
-    -> TABLE<label DOUBLE>
-table-valued function tvf_one_connection_one_string_arg_with_fixed_output(ANY CONNECTION, STRING)
-    -> TABLE<int64 INT64, string STRING>
-table-valued function tvf_two_connections_with_fixed_output(ANY CONNECTION, ANY CONNECTION)
-    -> TABLE<double DOUBLE, string STRING>
 table-valued function tvf_two_relation_args(ANY TABLE, ANY TABLE)
 table-valued function tvf_one_int64_arg_one_relation_arg(INT64, ANY TABLE)
 table-valued function tvf_one_relation_arg_one_int64_arg(ANY TABLE, INT64)
 table-valued function tvf_one_relation_arg_int64_string_input_columns(TABLE<int64 INT64,
-    string STRING, ...>)
+    string STRING>)
 table-valued function tvf_one_relation_arg_only_int64_string_input_columns(TABLE<int64 INT64,
     string STRING>)
 table-valued function tvf_one_relation_arg_only_int64_struct_int64_input_columns(TABLE<int64 INT64,
     struct_int64 STRUCT<x INT64>>)
 table-valued function tvf_two_relation_args_uint64_string_and_date_string_input_columns(TABLE<uint64 UINT64,
-    string STRING, ...>, TABLE<date DATE, string STRING, ...>)
+    string STRING>, TABLE<date DATE, string STRING>)
 table-valued function tvf_one_relation_arg_required_input_schema_many_types(TABLE<bool BOOL,
     bytes BYTES, date DATE, double DOUBLE, float FLOAT, int32 INT32, int64 INT64, string STRING,
-    time TIMESTAMP, uint32 UINT32, uint64 UINT64, ...>)
-table-valued function tvf_one_relation_arg_one_date_input_column(TABLE<mydate DATE, ...>)
+    time TIMESTAMP, uint32 UINT32, uint64 UINT64>)
+table-valued function tvf_one_relation_arg_one_date_input_column(TABLE<mydate DATE>)
 table-valued function tvf_one_relation_arg_three_int64_input_columns(TABLE<int64a INT64,
-    int64b INT64, int64c INT64, ...>)
-table-valued function tvf_key_input_column_extra_input_columns_allowed(TABLE<key INT64, ...>)
+    int64b INT64, int64c INT64>)
+table-valued function tvf_key_input_column_extra_input_columns_allowed(TABLE<key INT64>)
 table-valued function tvf_key_input_column_extra_input_columns_banned(TABLE<key INT64>)
-table-valued function tvf_filename_input_column_extra_input_columns_allowed(TABLE<Filename STRING,
-    ...>)
-table-valued function tvf_uint64_input_column_named_uint32(TABLE<uint32 UINT64, ...>)
-table-valued function tvf_key_filename_input_columns(TABLE<Key INT64, Filename STRING, ...>)
+table-valued function tvf_filename_input_column_extra_input_columns_allowed(TABLE<Filename STRING>)
+table-valued function tvf_uint64_input_column_named_uint32(TABLE<uint32 UINT64>)
+table-valued function tvf_key_filename_input_columns(TABLE<Key INT64, Filename STRING>)
 table-valued function tvf_named_required_scalar_args(format_string STRING, date_string STRING)
 table-valued function tvf_named_required_any_relation_arg(any_relation_arg ANY TABLE)
 table-valued function tvf_named_required_schema_relation_arg(schema_relation_arg TABLE<column_bool BOOL,
     column_bytes BYTES>)
 table-valued function tvf_named_scalar_and_relation_args(format_string STRING,
     schema_relation_arg TABLE<column_bool BOOL, column_bytes BYTES>)
-table-valued function tvf_two_relations_arg_two_descriptors_resolved_names(TABLE<int64a INT64, ...>,
-    TABLE<int64b INT64, ...>, DESCRIPTOR(0), DESCRIPTOR(1))
-table-valued function tvf_one_descriptor_resolved_names_one_relation_arg_ambiguous_naming(DESCRIPTOR(1),
-    TABLE<int64a INT64, int64b INT64, ...>)
-table-valued function tvf_one_descriptor_resolved_names_one_relation_arg_one_descriptor_arg(DESCRIPTOR(1),
-    TABLE<int64a INT64, ...>, DESCRIPTOR)
-table-valued function nested_catalog.nested_tvf_one(TABLE<key INT64, ...>) -> TABLE<key INT64>
-table-valued function nested_catalog.nested_nested_catalog.nested_tvf_two(TABLE<key INT64, ...>)
+table-valued function nested_catalog.nested_tvf_one(TABLE<key INT64>) -> TABLE<key INT64>
+table-valued function nested_catalog.nested_nested_catalog.nested_tvf_two(TABLE<key INT64>)
     -> TABLE<key INT64>
-table-valued function tvf_named_optional_scalar_args(optional format_string STRING,
-    optional date_string STRING)
-table-valued function tvf_named_optional_any_relation_arg(optional any_relation_arg ANY TABLE)
-table-valued function tvf_named_optional_any_relation_arg_optional_scalar_arg(optional any_relation_arg ANY TABLE,
-    optional format_string STRING)
-table-valued function tvf_model_optional_scalar_named_table(ANY MODEL, optional ANY TYPE,
-    optional foobar ANY TABLE)
-table-valued function tvf_optional_scalars_named_table(optional ANY TYPE, optional ANY TYPE,
-    optional foobar ANY TABLE)
-table-valued function tvf_table_optional_scalar_named_table(ANY TABLE, optional ANY TYPE,
-    optional foobar ANY TABLE)
-table-valued function tvf_optional_table_optional_scalar_named_table(optional ANY TABLE,
-    optional ANY TYPE, optional foobar ANY TABLE)
-table-valued function tvf_scalar_optional_model_named_table(ANY TYPE, optional ANY MODEL,
-    optional foobar ANY TABLE)
-table-valued function tvf_optional_scalar_optional_model_named_table(optional ANY TYPE,
-    optional ANY MODEL, optional foobar ANY TABLE)
-table-valued function tvf_optional_scalar_named_tables(optional ANY TYPE, optional foobar ANY TABLE,
-    optional barfoo ANY TABLE)
-table-valued function tvf_optional_scalar_named_model_named_table(optional ANY TYPE,
-    optional foobar ANY MODEL, optional barfoo ANY TABLE)
-table-valued function tvf_required_named_optional_required_tables(ANY TABLE, table2 ANY TABLE,
-    optional table3 ANY TABLE, optional named table4 ANY TABLE)
-table-valued function tvf_model_optional_string_optional_table(ANY MODEL, optional STRING,
-    optional ANY TABLE)
-table-valued function tvf_model_optional_table_named_string_default(ANY MODEL, optional ANY TABLE,
-    optional foobar STRING DEFAULT 'default')
-table-valued function tvf_optional_table_default_mandatory_string(optional ANY TABLE,
-    optional named foobar STRING DEFAULT 'default')
-table-valued function tvf_two_named_only_tables(optional named table1 ANY TABLE,
-    optional named table2 ANY TABLE)
 table-valued function NullarySelectWithUserId() -> TABLE<a INT64, b INT64>
 table-valued function NullarySelect() -> TABLE<a INT64, b INT64>
 table-valued function NullarySelectUnion() -> TABLE<a INT64, b INT64>
@@ -344,34 +285,32 @@ table-valued function ScalarArgsOfCollatableTypes(arg0 STRING, arg1 ARRAY<STRING
 table-valued function ScalarArgWithCollatedOutputCols(arg0 STRING)
     -> TABLE<col_ci STRING COLLATE 'und:ci', col_array_ci ARRAY<STRING COLLATE 'und:ci'>,
     col_struct_ci STRUCT<ARRAY<STRING COLLATE 'und:ci'>, INT64>>
-table-valued function UnaryTableArg(arg0 TABLE<a INT64, ...>) -> TABLE<a INT64>
-table-valued function UnaryTableArgColumnsUnused(arg0 TABLE<key INT64, value INT64, ...>)
+table-valued function UnaryTableArg(arg0 TABLE<a INT64>) -> TABLE<a INT64>
+table-valued function UnaryTableArgColumnsUnused(arg0 TABLE<key INT64, value INT64>)
     -> TABLE<result INT64>
-table-valued function UnaryAbTableArg(arg0 TABLE<a INT64, b STRING, ...>) -> TABLE<a INT64,
+table-valued function UnaryAbTableArg(arg0 TABLE<a INT64, b STRING>) -> TABLE<a INT64,
     b STRING>
-table-valued function UnaryAbTableArgSelfJoin(arg0 TABLE<a INT64, b STRING, ...>) -> TABLE<a INT64,
+table-valued function UnaryAbTableArgSelfJoin(arg0 TABLE<a INT64, b STRING>) -> TABLE<a INT64,
     b STRING, a INT64, b STRING>
-table-valued function UnaryAbTableArgScannedInCTE(arg0 TABLE<a INT64, b STRING, ...>)
+table-valued function UnaryAbTableArgScannedInCTE(arg0 TABLE<a INT64, b STRING>)
     -> TABLE<a INT64, b STRING>
-table-valued function BinaryTableArg(arg0 TABLE<a INT64, b STRING, ...>, arg1 TABLE<c INT64,
-    d STRING, ...>) -> TABLE<a INT64, b STRING, c INT64, d STRING>
-table-valued function BinaryAbTableArg(arg0 TABLE<a INT64, b STRING, ...>, arg1 TABLE<a INT64,
-    b STRING, ...>) -> TABLE<a INT64, b STRING, a INT64, b STRING>
-table-valued function UnaryAbTableArgWithScalarArgs(x INT64, arg0 TABLE<a INT64, b STRING, ...>,
+table-valued function BinaryTableArg(arg0 TABLE<a INT64, b STRING>, arg1 TABLE<c INT64,
+    d STRING>) -> TABLE<a INT64, b STRING, c INT64, d STRING>
+table-valued function BinaryAbTableArg(arg0 TABLE<a INT64, b STRING>, arg1 TABLE<a INT64,
+    b STRING>) -> TABLE<a INT64, b STRING, a INT64, b STRING>
+table-valued function UnaryAbTableArgWithScalarArgs(x INT64, arg0 TABLE<a INT64, b STRING>,
     y STRING) -> TABLE<a INT64, b STRING>
-table-valued function TableArgWithCollatedOutputCols(arg0 TABLE<a STRING, ...>)
+table-valued function TableArgWithCollatedOutputCols(arg0 TABLE<a STRING>)
     -> TABLE<col_ci STRING COLLATE 'und:ci', col_array_ci ARRAY<STRING COLLATE 'und:ci'>,
     col_struct_ci STRUCT<ARRAY<STRING COLLATE 'und:ci'>, INT64>>
-table-valued function JoinsTableArgToScannedTable(arg_table TABLE<key INT64, value INT64, ...>,
+table-valued function JoinsTableArgToScannedTable(arg_table TABLE<key INT64, value INT64>,
     arg_scalar STRING) -> TABLE<c STRING, key INT64, value INT64>
-table-valued function TvfMultiAggReferencesScannedTable(arg_table TABLE<key INT64, value INT64,
-    ...>, arg_scalar INT64) -> TABLE<result DOUBLE>
-table-valued function TvfMultiAggScalarArgGroupingConst(arg_table TABLE<key INT64, value INT64,
-    ...>, arg_scalar INT64) -> TABLE<result INT64>
+table-valued function TvfMultiAggReferencesScannedTable(arg_table TABLE<key INT64, value INT64>, arg_scalar INT64) -> TABLE<result DOUBLE>
+table-valued function TvfMultiAggScalarArgGroupingConst(arg_table TABLE<key INT64, value INT64>, arg_scalar INT64) -> TABLE<result INT64>
 table-valued function tvf_named_struct_args(struct_arg1 STRUCT<field1 ARRAY<STRING>,
     field2 ARRAY<STRING>>, struct_arg2 STRUCT<field1 ARRAY<STRING>, field2 ARRAY<STRING>,
     field3 ARRAY<STRING>>)
-table-valued function UnaryTableArgAggregatedWithOrderBy(arg0 TABLE<a INT64, ...>)
+table-valued function UnaryTableArgAggregatedWithOrderBy(arg0 TABLE<a INT64>)
     -> TABLE<arr ARRAY<INT64>>
 
 function fn_on_bool(BOOL) -> BOOL
@@ -547,6 +486,30 @@ missing table-valued function (BigQuery lacks the type): tvf_exactly_one_arg_enu
 # Has a lambda argument. BigQuery answers "Function-typed arguments in UDFs are not supported" (dry
 # run 2026-11-07).
 missing table-valued function (BigQuery lacks the feature): tvf_relation_arg_scalar_arg_named_lambda
+
+# Have an argument for a model, a connection or a descriptor. In BigQuery only functions of its own
+# take the first two, and none takes a descriptor.
+missing table-valued function (BigQuery lacks the feature): tvf_model_optional_scalar_named_table
+    tvf_model_optional_string_optional_table tvf_model_optional_table_named_string_default
+    tvf_one_connection_arg_with_fixed_output tvf_one_connection_one_string_arg_with_fixed_output
+    tvf_one_descriptor_resolved_names_one_relation_arg
+    tvf_one_descriptor_resolved_names_one_relation_arg_ambiguous_naming
+    tvf_one_descriptor_resolved_names_one_relation_arg_one_descriptor_arg
+    tvf_one_relation_arg_one_descriptor tvf_one_relation_arg_one_descriptor_resolved_names
+    tvf_one_relation_one_model_arg_with_fixed_output tvf_optional_scalar_named_model_named_table
+    tvf_optional_scalar_optional_model_named_table tvf_scalar_optional_model_named_table
+    tvf_two_connections_with_fixed_output tvf_two_models_with_fixed_output
+    tvf_two_relations_arg_two_descriptors_resolved_names
+
+# Have an optional argument. BigQuery answers "Function arguments with DEFAULT values are not
+# supported" to the definition of one.
+missing table-valued function (BigQuery lacks the feature): tvf_named_optional_any_relation_arg
+    tvf_named_optional_any_relation_arg_optional_scalar_arg tvf_named_optional_scalar_args
+    tvf_optional_scalar_named_tables tvf_optional_scalars_named_table
+    tvf_optional_table_default_mandatory_string tvf_optional_table_optional_scalar_named_table
+    tvf_optional_unnamed_named tvf_required_named_optional_required_tables
+    tvf_table_optional_scalar_named_table tvf_two_named_only_tables
+    tvf_two_relation_args_second_optional_output_schema_is_input_schema
 
 # Templated functions, functions with repeated arguments, functions over value tables, and functions
 # whose signature nobody has copied yet.

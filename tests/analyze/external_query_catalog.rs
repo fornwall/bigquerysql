@@ -59,10 +59,7 @@ fn the_external_schema_provider_receives_the_arguments_and_owns_the_schema() {
         scan.tvf,
         r::TableValuedFunctionIdentity::Builtin(r::BuiltinTableValuedFunction::ExternalQuery)
     );
-    assert_eq!(
-        scan.signature.result_schema,
-        columns("remote_integer INT64")
-    );
+    assert_eq!(scan.result_schema, columns("remote_integer INT64"));
     assert_eq!(scan.column_list[0].ty, Type::Int64);
 }
 
@@ -137,7 +134,6 @@ fn a_builtin_tvfs_omitted_optional_slot_cannot_be_removed() {
                 scan.argument_list.pop(),
                 Some(r::TvfArgument::Omitted)
             ));
-            scan.signature.arguments.pop();
         }
     });
     assert!(

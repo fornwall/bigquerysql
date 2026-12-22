@@ -10,7 +10,7 @@ use bigquerysql::catalog::{
     TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
     UserDefinedFunction, WindowOrdering, WindowSupport,
 };
-use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument, Value};
+use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
 use bigquerysql::{Catalog, Column, Error, SimpleCatalog, SimpleTable, Type};
 use std::collections::HashMap;
@@ -387,62 +387,24 @@ fn table_valued_function(entry: &Entry) -> SimpleTableValuedFunction {
 fn table_valued_function_argument(text: &str) -> TableValuedFunctionArgument {
     use TableValuedFunctionArgument as Argument;
     use TableValuedFunctionArgumentKind as Kind;
-    let mut text = text;
-    let mut has_modifier = |modifier| {
-        let rest = text.strip_prefix(modifier);
-        text = rest.unwrap_or(text);
-        rest.is_some()
-    };
-    let [optional, named_only, positional_only] =
-        ["optional ", "named ", "positional "].map(&mut has_modifier);
-    let without_default = text.strip_suffix(" DEFAULT 'default'");
-    let text = without_default.unwrap_or(text);
 
-    let kinds = ["ANY ", "TABLE<", "DESCRIPTOR"];
-    let mut name = "";
-    let mut argument = match kinds.iter().find_map(|kind| text.find(kind)) {
-        None => {
-            let scalar = &columns(text)[0];
-            let argument = Argument::positional(scalar.ty.clone());
-            match &*scalar.name {
-                "" => argument,
-                name => argument.with_name(name),
-            }
-        }
-        Some(at) => {
-            let kind;
-            (name, kind) = text.split_at(at);
-            Argument::new(match kind {
-                "ANY TYPE" => Kind::AnyScalar,
-                "ANY TABLE" => Kind::AnyRelation,
-                "ANY MODEL" => Kind::AnyModel,
-                "ANY CONNECTION" => Kind::AnyConnection,
-                "DESCRIPTOR" | "DESCRIPTOR(0)" | "DESCRIPTOR(1)" => {
-                    let offset = kind[10..].trim_matches(['(', ')']).parse().ok();
-                    Kind::AnyDescriptor {
-                        resolution_table_offset: offset,
-                    }
-                }
-                _ => {
-                    let open = kind.strip_suffix(", ...>");
-                    Kind::RelationWithSchema {
-                        columns: open
-                            .map_or_else(|| schema(kind), |open| schema(&format!("{open}>"))),
-                        extra_input_columns_allowed: open.is_some(),
-                    }
-                }
-            })
-        }
+    let Some(at) = ["ANY ", "TABLE<"].iter().find_map(|kind| text.find(kind)) else {
+        let scalar = &columns(text)[0];
+        let argument = Argument::positional(scalar.ty.clone());
+        return match &*scalar.name {
+            "" => argument,
+            name => argument.with_name(name),
+        };
     };
-    if !name.is_empty() {
-        argument = argument.with_name(name.trim_end());
-    }
-    Argument {
-        optional,
-        named_only,
-        positional_only,
-        default_value: without_default.map(|_| Value::String("default".into())),
-        ..argument
+    let (name, kind) = text.split_at(at);
+    let argument = Argument::new(match kind {
+        "ANY TYPE" => Kind::AnyScalar,
+        "ANY TABLE" => Kind::AnyRelation,
+        _ => Kind::RelationWithSchema(schema(kind)),
+    });
+    match name.trim_end() {
+        "" => argument,
+        name => argument.with_name(name),
     }
 }
 

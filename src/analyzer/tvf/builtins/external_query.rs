@@ -1,22 +1,16 @@
 use super::Arguments;
 use crate::analyzer::Analyzer;
 use crate::ast;
-use crate::catalog::{
-    Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
-};
+use crate::catalog::{Column, TableValuedFunctionArgument as Argument};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::types::Type;
 
-pub(super) fn signature() -> TableValuedFunctionSignature {
-    TableValuedFunctionSignature {
-        arguments: vec![
-            Argument::positional(Type::String),
-            Argument::positional(Type::String),
-            Argument::positional(Type::String).optional(None),
-        ],
-        result: TableValuedFunctionResult::AnyRelation,
-    }
+pub(super) fn declared() -> Vec<Argument> {
+    vec![
+        Argument::positional(Type::String),
+        Argument::positional(Type::String),
+        Argument::positional(Type::String).optional(None),
+    ]
 }
 
 /// Checks the connection's name, where analysis knows it, before any argument is resolved.

@@ -214,7 +214,7 @@ node_parts! {
     LikeTable, CastFormat, RelationArgumentScan, AggregateBase, CreateTableBase,
     CreateViewBase, AddConstraintAction, AddColumnAction, AlterColumnSetDataTypeAction,
     AlterColumnSetDefaultAction, IdentityColumn, Constraint, InsertSource, TvfScan, RelationArgument,
-    DescriptorArgument, ArrayScan, SampleScan, FilterScan, ProjectScan, AggregateScan,
+    ArrayScan, SampleScan, FilterScan, ProjectScan, AggregateScan,
     DifferentialPrivacyAggregateScan, AggregationThresholdAggregateScan, PivotScan, PivotExpr,
     PivotForExpr, PivotValueExpr, UnpivotScan, AnalyticScan, MatchRecognizeScan, OrderByScan,
     LimitOffsetScan, JoinScan, SetOperationScan, RecursiveScan, RecursiveRefScan, WithScan,

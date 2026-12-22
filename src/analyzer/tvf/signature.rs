@@ -1,5 +1,6 @@
 use super::*;
 use crate::analyzer::is_internal_alias;
+use crate::catalog::TableValuedFunctionArgumentKind as Kind;
 
 fn relation_argument_types(columns: &[NamedColumn]) -> String {
     let columns: Vec<String> = columns
@@ -16,20 +17,17 @@ fn relation_argument_types(columns: &[NamedColumn]) -> String {
 }
 
 pub(super) fn arity_mismatch(
-    signature: &TableValuedFunctionSignature,
+    declared: &[TableValuedFunctionArgument],
     found: usize,
-    implicit_index: Option<usize>,
+    input_slot: Option<usize>,
 ) -> Option<String> {
-    let wanted = signature
-        .arguments
-        .iter()
-        .filter(|argument| !argument.optional)
-        .count();
-    let maximum = signature.arguments.len();
+    let wanted = declared.iter().filter(|argument| !argument.optional);
+    let wanted = wanted.count();
+    let maximum = declared.len();
     if (wanted..=maximum).contains(&found) {
         return None;
     }
-    let counted = if implicit_index == Some(0) {
+    let counted = if input_slot == Some(0) {
         " (including pipe input table)"
     } else {
         ""
@@ -51,96 +49,80 @@ pub(super) fn arity_mismatch(
     ))
 }
 
-pub(super) fn check_arguments(call: &Call<'_>, arguments: &[TvfArgumentResolution]) -> Result<()> {
-    let declared = &call.signature.arguments;
-    for (index, (resolution, expected)) in arguments.iter().zip(declared).enumerate() {
-        let reason = match (&resolution.argument, &expected.kind) {
-            (r::TvfArgument::Omitted, _) if expected.optional => continue,
-            (r::TvfArgument::Expr(_), TableValuedFunctionArgumentKind::AnyScalar) => continue,
-            (r::TvfArgument::Expr(expr), TableValuedFunctionArgumentKind::Scalar(ty)) => {
+/// Checks each argument against the declared one. Returns how the columns of a table supply those
+/// that the function requires.
+pub(super) fn check_arguments(
+    call: &Call<'_>,
+    arguments: &[PassedArgument],
+) -> Result<Vec<Option<Vec<RelationColumnMatch>>>> {
+    let mut matches = Vec::with_capacity(arguments.len());
+    for (index, (argument, expected)) in arguments.iter().zip(call.declared).enumerate() {
+        let reason = match (&argument.value, &expected.kind) {
+            (PassedValue::Omitted, _)
+            | (PassedValue::Expr(_), Kind::AnyScalar)
+            | (PassedValue::Relation(..), Kind::AnyRelation) => {
+                matches.push(None);
+                continue;
+            }
+            (PassedValue::Expr(expr), Kind::Scalar(ty)) => {
                 if types::implicitly_coerces_to(expr, ty) {
+                    matches.push(None);
                     continue;
                 }
                 unable_to_coerce(&argument_user_facing_name(expr), &ty.short_type_name())
             }
-            (r::TvfArgument::Relation(_), TableValuedFunctionArgumentKind::AnyRelation) => continue,
-            (
-                r::TvfArgument::Relation(_),
-                TableValuedFunctionArgumentKind::RelationWithSchema {
-                    columns,
-                    extra_input_columns_allowed,
-                },
-            ) => {
-                let extra = *extra_input_columns_allowed;
-                match_relation_schema(call, resolution, columns, extra, index)?;
+            (PassedValue::Relation(_, names), Kind::RelationWithSchema(columns)) => {
+                let columns = match_relation_schema(call, names, argument.span, columns, index)?;
+                matches.push(Some(columns));
                 continue;
             }
-            (r::TvfArgument::Model(_), TableValuedFunctionArgumentKind::AnyModel)
-            | (r::TvfArgument::Connection(_), TableValuedFunctionArgumentKind::AnyConnection)
-            | (
-                r::TvfArgument::Descriptor(_),
-                TableValuedFunctionArgumentKind::AnyDescriptor { .. },
-            ) => continue,
-            _ => format!(
-                "expected {}, found {}",
-                slot_user_facing_name(&expected.kind),
-                input_user_facing_name(resolution)
-            ),
+            (value, kind) => {
+                format!("expected {}, found {}", kind_name(kind), value_name(value))
+            }
         };
         let named = r::BuiltinTableValuedFunction::lookup(call.sql_name).is_none()
-            && tvf_argument_slots(declared, call.argument_names, call.implicit_index)
+            && tvf_argument_slots(call.declared, call.names)
                 .iter()
-                .zip(call.argument_names)
+                .zip(call.names)
                 .any(|(slot, name)| *slot == index && name.is_some());
         let name = named.then_some(expected.name.as_deref()).flatten();
         let reason = at_argument(name, index, &reason);
         return Err(tvf_signature_error(call, &reason, arguments));
     }
-    Ok(())
+    Ok(matches)
 }
 
-fn slot_user_facing_name(kind: &TableValuedFunctionArgumentKind) -> String {
+fn kind_name(kind: &Kind) -> String {
     match kind {
-        TableValuedFunctionArgumentKind::Scalar(ty) => ty.short_type_name(),
-        TableValuedFunctionArgumentKind::AnyScalar => "ANY".to_owned(),
-        TableValuedFunctionArgumentKind::AnyRelation
-        | TableValuedFunctionArgumentKind::RelationWithSchema { .. } => "TABLE".to_owned(),
-        TableValuedFunctionArgumentKind::AnyModel => "MODEL".to_owned(),
-        TableValuedFunctionArgumentKind::AnyConnection => "CONNECTION".to_owned(),
-        TableValuedFunctionArgumentKind::AnyDescriptor { .. } => "DESCRIPTOR".to_owned(),
+        Kind::Scalar(ty) => ty.short_type_name(),
+        Kind::AnyScalar => "ANY".to_owned(),
+        Kind::AnyRelation | Kind::RelationWithSchema(_) => "TABLE".to_owned(),
     }
 }
 
-fn input_user_facing_name(resolution: &TvfArgumentResolution) -> String {
-    match &resolution.argument {
-        r::TvfArgument::Omitted => "NULL".to_owned(),
-        r::TvfArgument::Expr(expr) => argument_user_facing_name(expr),
-        r::TvfArgument::Relation(_) => relation_argument_types(&resolution.relation_columns),
-        r::TvfArgument::Model(_) => "MODEL".to_owned(),
-        r::TvfArgument::Connection(_) => "CONNECTION".to_owned(),
-        r::TvfArgument::Descriptor(_) => "INT64".to_owned(),
+fn value_name(value: &PassedValue) -> String {
+    match value {
+        PassedValue::Omitted => "NULL".to_owned(),
+        PassedValue::Expr(expr) => argument_user_facing_name(expr),
+        PassedValue::Relation(_, names) => relation_argument_types(names),
+        PassedValue::Unfit(name) => (*name).to_owned(),
     }
 }
 
 pub(crate) fn signature_text(
     sql_name: &str,
-    signature: &TableValuedFunctionSignature,
+    declared: &[TableValuedFunctionArgument],
     with_argument_names: bool,
 ) -> String {
-    let arguments: Vec<String> = signature
-        .arguments
+    let arguments: Vec<String> = declared
         .iter()
         .map(|argument| {
             let slot = match &argument.kind {
-                TableValuedFunctionArgumentKind::RelationWithSchema { columns, .. } => {
-                    relation_schema_text(columns)
-                }
-                TableValuedFunctionArgumentKind::AnyScalar
-                    if r::BuiltinTableValuedFunction::lookup(sql_name).is_some() =>
-                {
+                Kind::RelationWithSchema(columns) => relation_schema_text(columns),
+                Kind::AnyScalar if r::BuiltinTableValuedFunction::lookup(sql_name).is_some() => {
                     "T1".to_owned()
                 }
-                other => slot_user_facing_name(other),
+                other => kind_name(other),
             };
             let text = match (with_argument_names, argument.name.as_deref()) {
                 (true, Some(name)) => format!("{name} => {slot}"),
@@ -166,55 +148,40 @@ pub fn relation_schema_text(columns: &[Column]) -> String {
     format!("TABLE<{}>", listed.join(", "))
 }
 
-fn input_argument_types_text(
-    resolutions: &[TvfArgumentResolution],
-    implicit_index: Option<usize>,
-) -> String {
-    let listed: Vec<String> = resolutions
-        .iter()
-        .enumerate()
-        .map(|(index, resolution)| {
-            let name = input_user_facing_name(resolution);
-            if Some(index) == implicit_index {
-                format!("{name} (from pipe input)")
-            } else {
-                name
-            }
-        })
-        .collect();
-    listed.join(", ")
-}
-
-/// A call being matched to the signature of its function.
+/// A call being matched to the arguments that its function declares.
 pub(super) struct Call<'a> {
     pub(super) tvf: &'a ast::Tvf,
-    pub(super) signature: &'a TableValuedFunctionSignature,
+    pub(super) declared: &'a [TableValuedFunctionArgument],
     pub(super) sql_name: &'a str,
-    /// Whether the catalog provides the function, whose calls leave trailing omitted arguments out.
-    pub(super) is_catalog_function: bool,
-    pub(super) argument_names: &'a [Option<ArgumentName<'a>>],
+    /// The name that each argument is given by, none for the input table of a pipe `CALL`.
+    pub(super) names: &'a [Option<ArgumentName<'a>>],
     /// The slot that the input table of a pipe `CALL` fills.
-    pub(super) implicit_index: Option<usize>,
+    pub(super) input_slot: Option<usize>,
 }
 
 pub(super) fn tvf_signature_error(
     call: &Call<'_>,
     reason: &str,
-    arguments: &[TvfArgumentResolution],
+    arguments: &[PassedArgument],
 ) -> Error {
-    let mut message = format!(
-        "No matching signature for {}",
-        call.tvf.name.name_strs().join(".")
-    );
-    if arguments.is_empty() {
-        message.push_str(" with no arguments");
+    let types: Vec<String> = arguments
+        .iter()
+        .enumerate()
+        .map(|(index, argument)| {
+            let from_input = Some(index) == call.input_slot;
+            let origin = if from_input { " (from pipe input)" } else { "" };
+            value_name(&argument.value) + origin
+        })
+        .collect();
+    let types = if types.is_empty() {
+        " with no arguments".to_owned()
     } else {
-        message.push_str("\n  Argument types: ");
-        message.push_str(&input_argument_types_text(arguments, call.implicit_index));
-    }
-    message.push_str("\n  Signature: ");
-    message.push_str(&signature_text(call.sql_name, call.signature, true));
-    message.push_str("\n    ");
-    message.push_str(reason);
-    invalid!(call.tvf.span, "{message}")
+        format!("\n  Argument types: {}", types.join(", "))
+    };
+    invalid!(
+        call.tvf.span,
+        "No matching signature for {}{types}\n  Signature: {}\n    {reason}",
+        call.tvf.name.name_strs().join("."),
+        signature_text(call.sql_name, call.declared, true)
+    )
 }

@@ -224,13 +224,11 @@ pub(crate) fn declared_tvf_slot(
 pub(crate) fn tvf_argument_slots(
     arguments: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
-    implicit_index: Option<usize>,
 ) -> Vec<usize> {
-    let positional = (0..).filter(|slot| Some(*slot) != implicit_index);
     names
         .iter()
-        .zip(positional)
-        .map(|(name, position)| {
+        .enumerate()
+        .map(|(position, name)| {
             name.and_then(|name| declared_tvf_slot(arguments, name.name))
                 .unwrap_or(position)
         })
@@ -240,17 +238,13 @@ pub(crate) fn tvf_argument_slots(
 pub(crate) fn bind_tvf_arguments(
     arguments: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
-    implicit_index: Option<usize>,
 ) -> std::result::Result<Vec<usize>, String> {
     let undeclared = |name: &&ArgumentName<'_>| declared_tvf_slot(arguments, name.name).is_none();
     if let Some(name) = names.iter().flatten().find(undeclared) {
         return Err(does_not_exist_in_signature(name.name));
     }
-    let slots = tvf_argument_slots(arguments, names, implicit_index);
+    let slots = tvf_argument_slots(arguments, names);
     let mut filled = vec![false; arguments.len()];
-    if let Some(index) = implicit_index {
-        filled[index] = true;
-    }
     // A slot filled twice is reported before an argument given the wrong way.
     let mut wrong_way = None;
     for (name, &slot) in names.iter().zip(&slots) {

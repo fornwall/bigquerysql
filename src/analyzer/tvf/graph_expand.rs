@@ -2,7 +2,7 @@ use super::*;
 use crate::catalog::{GraphElementTable, GraphNodeTableReference, PropertyGraph};
 use crate::stable_sort;
 
-const SQL_NAME: &str = "GRAPH_EXPAND";
+pub(super) const SQL_NAME: &str = "GRAPH_EXPAND";
 const ROOT_NAMES_LISTED: usize = 3;
 
 impl Analyzer<'_> {
@@ -10,7 +10,7 @@ impl Analyzer<'_> {
         &mut self,
         tvf: &ast::Tvf,
         scope: &Scope,
-        implicit_relation: Option<TvfArgumentResolution>,
+        input: Option<(r::Scan, SharedNames)>,
     ) -> Result<ResolvedTvfCall> {
         if !(1..=3).contains(&tvf.args.len()) {
             reject!(
@@ -23,15 +23,8 @@ impl Analyzer<'_> {
             Some(name) => Some(self.graph_named_by(&name, tvf.args[0].span)?),
             None => None,
         };
-        let mut bound = self.resolve_tvf_arguments(
-            tvf,
-            scope,
-            &graph_expand_signature(),
-            SQL_NAME,
-            false,
-            implicit_relation,
-        )?;
-        let [reference, start_node, flatten_results] = &bound.arguments[..] else {
+        let arguments = self.resolve_tvf_arguments(tvf, scope, &declared(), SQL_NAME, input)?;
+        let [reference, start_node, flatten_results] = &arguments[..] else {
             unreachable!("matching the signature fills each of its arguments")
         };
         literal_argument(tvf, reference, "property_graph", "STRING")?;
@@ -43,11 +36,9 @@ impl Analyzer<'_> {
         let flatten_results = literal_argument(tvf, flatten_results, "flatten_results", "BOOL")?
             != &r::Value::Bool(false);
         let (result_schema, expansion) = expand_graph(tvf, &graph, start_node, flatten_results)?;
-        bound.signature.result =
-            TableValuedFunctionResult::RelationWithSchema(result_schema.clone());
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::GraphExpand(expansion),
-            bound,
+            arguments,
             result_schema,
         })
     }
@@ -61,20 +52,17 @@ impl Analyzer<'_> {
     }
 }
 
-fn graph_expand_signature() -> TableValuedFunctionSignature {
+pub(super) fn declared() -> Vec<TableValuedFunctionArgument> {
     use crate::catalog::TableValuedFunctionArgument as Argument;
-    TableValuedFunctionSignature {
-        arguments: vec![
-            Argument::positional(Type::String),
-            Argument::scalar("start_node", Type::String)
-                .optional(Some(r::Value::Null))
-                .named_only(),
-            Argument::scalar("flatten_results", Type::Bool)
-                .optional(Some(r::Value::Null))
-                .named_only(),
-        ],
-        result: TableValuedFunctionResult::RelationWithSchema(Vec::new()),
-    }
+    vec![
+        Argument::positional(Type::String),
+        Argument::scalar("start_node", Type::String)
+            .optional(Some(r::Value::Null))
+            .named_only(),
+        Argument::scalar("flatten_results", Type::Bool)
+            .optional(Some(r::Value::Null))
+            .named_only(),
+    ]
 }
 
 fn literal_argument<'a>(

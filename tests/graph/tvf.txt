@@ -58,15 +58,15 @@ SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', TRUE)
 
 # A catalog function returns the columns that are read, and all of them to a graph
 SELECT value, label FROM emit(1)
-  tree: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING> column_index_list=[0, 1] column_list=[emit.value#1, emit.label#2]
+  tree: TvfScan tvf=Catalog emit column_index_list=[0, 1] column_list=[emit.value#1, emit.label#2]
 SELECT label FROM emit(1) AS e
-  tree: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING> column_index_list=[1] alias=e column_list=[emit.label#2]
+  tree: TvfScan tvf=Catalog emit column_index_list=[1] alias=e column_list=[emit.label#2]
 SELECT 1 FROM emit(1)
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#3 INT64
     query: ProjectScan column_list=[$query.$col1#3]
       exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
-      input: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING>
+      input: TvfScan tvf=Catalog emit
         argument_list: Expr Literal(Int64(1), INT64)
 # The signature of the call holds the NaN of its argument, which equals itself there
 SELECT result FROM takes_float64(CAST('nan' AS FLOAT64))
@@ -80,7 +80,7 @@ GRAPH ds.g LET x = 1 CALL emit(x) YIELD value AS y RETURN y AS result
             exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
           scan_list: GraphCallScan parameter_list=[($graph_table.x#1 INT64)] column_list=[$graph_table.x#1, emit.value#2, emit.label#3]
-            subquery: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING> column_index_list=[0, 1] column_list=[emit.value#2, emit.label#3]
+            subquery: TvfScan tvf=Catalog emit column_index_list=[0, 1] column_list=[emit.value#2, emit.label#3]
               argument_list: Expr ColumnRef($graph_table.x#1 INT64, is_correlated)
             input_scan: GraphRefScan column_list=[$graph_table.x#1]
           scan_list: ProjectScan column_list=[$graph_table.result#4]
@@ -118,7 +118,7 @@ GRAPH ds.g LET id=1, old=2 CALL PER() whole_table(delta=>3) YIELD value AS id RE
             exprs: column=$graph_table.id#1 INT64 expr=Literal(Int64(1), INT64)
             exprs: column=$graph_table.old#2 INT64 expr=Literal(Int64(2), INT64)
             input: SingleRowScan
-          scan_list: TvfScan tvf=Catalog whole_table function_call_signature=(TABLE, delta => INT64) -> TABLE<value INT64, label STRING> column_index_list=[0, 1] column_list=[whole_table.value#3, whole_table.label#4]
+          scan_list: TvfScan tvf=Catalog whole_table column_index_list=[0, 1] column_list=[whole_table.value#3, whole_table.label#4]
             argument_list: Relation argument_column_list=[$graph_table.id#1, $graph_table.old#2]
               scan: GraphRefScan column_list=[$graph_table.id#1, $graph_table.old#2]
             argument_list: Expr Literal(Int64(3), INT64)
@@ -149,15 +149,15 @@ SELECT * FROM GRAPH_EXPAND('ds.g')
     output_columns: name=PersonTable_id column=GRAPH_EXPAND.PersonTable_id#1 INT64
     output_columns: name=PersonTable_person_id column=GRAPH_EXPAND.PersonTable_person_id#2 INT64
     query: ProjectScan column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
-      input: TvfScan tvf=GraphExpand node_table=ds.g.PersonTable values=[InputColumn(0), InputColumn(0)] function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_id INT64, PersonTable_person_id INT64> column_index_list=[0, 1] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
+      input: TvfScan tvf=GraphExpand node_table=ds.g.PersonTable values=[InputColumn(0), InputColumn(0)] column_index_list=[0, 1] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
         argument_list: Expr Literal(String("ds.g"), STRING)
         argument_list: Expr Literal(Null, STRING, has_explicit_type)
         argument_list: Expr Literal(Null, BOOL, has_explicit_type)
 SELECT * FROM GRAPH_EXPAND('ds.unsorted')
-  tree: TvfScan tvf=GraphExpand node_table=ds.unsorted.PersonTable values=[InputColumn(2), InputColumn(0), InputColumn(1)] function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_Bravo INT64, PersonTable_Zeta INT64, PersonTable_apple INT64> column_index_list=[0, 1, 2] column_list=[GRAPH_EXPAND.PersonTable_Bravo#1, GRAPH_EXPAND.PersonTable_Zeta#2, GRAPH_EXPAND.PersonTable_apple#3]
+  tree: TvfScan tvf=GraphExpand node_table=ds.unsorted.PersonTable values=[InputColumn(2), InputColumn(0), InputColumn(1)] column_index_list=[0, 1, 2] column_list=[GRAPH_EXPAND.PersonTable_Bravo#1, GRAPH_EXPAND.PersonTable_Zeta#2, GRAPH_EXPAND.PersonTable_apple#3]
   tree: values=[InputColumn(2), InputColumn(0), InputColumn(1)]
 SELECT * FROM GRAPH_EXPAND('ds.looped')
-  tree: TvfScan tvf=GraphExpand node_table=ds.looped.PersonTable values=[InputColumn(0)] function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_id INT64> column_index_list=[0] column_list=[GRAPH_EXPAND.PersonTable_id#1]
+  tree: TvfScan tvf=GraphExpand node_table=ds.looped.PersonTable values=[InputColumn(0)] column_index_list=[0] column_list=[GRAPH_EXPAND.PersonTable_id#1]
 SELECT * FROM GRAPH_EXPAND('ds.joined')
   tree: QueryStmt
     output_columns: name=PersonTable_id column=GRAPH_EXPAND.PersonTable_id#1 INT64
@@ -165,7 +165,7 @@ SELECT * FROM GRAPH_EXPAND('ds.joined')
     output_columns: name=LinkTable_source_id column=GRAPH_EXPAND.LinkTable_source_id#3 INT64
     output_columns: name=OtherTable_id column=GRAPH_EXPAND.OtherTable_id#4 INT64
     query: ProjectScan column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
-      input: TvfScan tvf=GraphExpand node_table=ds.joined.PersonTable values=[InputColumn(0)] joined=(ds.joined.LinkTable, edge_values=[InputColumn(0), InputColumn(1)], ds.joined.OtherTable, values=[InputColumn(0)], from_keys=[(InputColumn(0), InputColumn(1))], to_keys=[(InputColumn(0), InputColumn(2))]) function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_id INT64, LinkTable_since INT64, LinkTable_source_id INT64, OtherTable_id INT64> column_index_list=[0, 1, 2, 3] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
+      input: TvfScan tvf=GraphExpand node_table=ds.joined.PersonTable values=[InputColumn(0)] joined=(ds.joined.LinkTable, edge_values=[InputColumn(0), InputColumn(1)], ds.joined.OtherTable, values=[InputColumn(0)], from_keys=[(InputColumn(0), InputColumn(1))], to_keys=[(InputColumn(0), InputColumn(2))]) column_index_list=[0, 1, 2, 3] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
         argument_list: Expr Literal(String("ds.joined"), STRING)
         argument_list: Expr Literal(Null, STRING, has_explicit_type)
         argument_list: Expr Literal(Null, BOOL, has_explicit_type)

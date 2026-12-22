@@ -12,19 +12,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let any_table = || Argument::new(Kind::AnyRelation);
     let int64 = || Argument::positional(Type::Int64);
     let named = |name: &str| Argument::scalar(name, Type::Int64);
-    let relation = |columns: &[(&str, Type)], extra_input_columns_allowed| {
-        Argument::new(Kind::RelationWithSchema {
-            columns: schema(columns),
-            extra_input_columns_allowed,
-        })
-    };
-    let shaped = |columns| relation(columns, false);
-    let resolving = |table| {
-        Argument::new(Kind::AnyDescriptor {
-            resolution_table_offset: Some(table),
-        })
-    };
-    let string = |value: &str| Some(r::Value::String(value.into()));
+    let shaped =
+        |columns: &[(&str, Type)]| Argument::new(Kind::RelationWithSchema(schema(columns)));
     let two = || Some(r::Value::Int64(2));
     let key_value = [("Key", Type::Int64), ("Value", Type::String)];
     let bool_and_bytes = [("column_bool", Type::Bool), ("column_bytes", Type::Bytes)];
@@ -58,29 +47,6 @@ pub(crate) fn catalog() -> SimpleCatalog {
             &bool_and_bytes[..],
         ),
         (
-            "tvf_one_descriptor_resolved_names_one_relation_arg",
-            vec![
-                resolving(1),
-                shaped(&[("int64a", Type::Int64), ("int64b", Type::Int64)]),
-            ],
-            &bool_and_bytes,
-        ),
-        (
-            "tvf_one_relation_arg_one_descriptor_resolved_names",
-            vec![shaped(&[("int64a", Type::Int64)]), resolving(0)],
-            &bool_and_bytes,
-        ),
-        (
-            "tvf_one_relation_arg_one_descriptor",
-            vec![
-                shaped(&[("int64a", Type::Int64)]),
-                Argument::new(Kind::AnyDescriptor {
-                    resolution_table_offset: None,
-                }),
-            ],
-            &bool_and_bytes,
-        ),
-        (
             "ScalarArgsOfCollatableTypes",
             collatable
                 .iter()
@@ -95,34 +61,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
         ),
         ("key_value_shaped", vec![shaped(&key_value)], &out),
         (
-            "key_value_shaped_taking_extras",
-            vec![relation(&key_value, true)],
-            &out,
-        ),
-        (
             "score_shaped",
             vec![shaped(&[("Score", Type::Float64)])],
             &out,
         ),
         ("scalar_only", vec![int64()], &out),
-        (
-            "takes_a_model",
-            vec![
-                any_table().with_name("table_arg"),
-                Argument::new(Kind::AnyModel).with_name("model_arg"),
-            ],
-            &out,
-        ),
-        (
-            "takes_a_connection",
-            vec![Argument::new(Kind::AnyConnection)],
-            &out,
-        ),
-        (
-            "descriptor_over_a_scalar_slot",
-            vec![int64(), resolving(0)],
-            &out,
-        ),
         (
             "positional_only",
             vec![named("value").positional_only()],
@@ -139,61 +82,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
             &out,
         ),
         (
-            "optional_relation_and_mode",
-            vec![
-                Argument::new(Kind::AnyScalar).optional(None),
-                any_table().with_name("input").optional(None),
-                Argument::scalar("mode", Type::String)
-                    .named_only()
-                    .optional(string("default")),
-            ],
-            &out,
-        ),
-        (
-            "optional_scalar_relation_model",
-            vec![
-                Argument::positional(Type::String).optional(None),
-                any_table().optional(None),
-                Argument::new(Kind::AnyModel).optional(None),
-            ],
-            &out,
-        ),
-        (
-            "optional_named_only_relation",
-            vec![any_table().with_name("input").named_only().optional(None)],
-            &out,
-        ),
-        (
             "relation_and_optional_scalar",
             vec![any_table(), int64().optional(two())],
-            &out,
-        ),
-        (
-            "untyped_string_default",
-            vec![Argument::new(Kind::AnyScalar).optional(string("text"))],
-            &out,
-        ),
-        (
-            "mistyped_default",
-            vec![int64().optional(string("text"))],
-            &out,
-        ),
-        (
-            "optional_model_and_mode",
-            vec![
-                Argument::new(Kind::AnyModel).optional(None),
-                Argument::scalar("mode", Type::String).optional(None),
-            ],
-            &out,
-        ),
-        (
-            "descriptor_of_an_optional_relation",
-            vec![resolving(1), any_table().optional(None)],
-            &out,
-        ),
-        (
-            "relation_descriptor_optional_scalar",
-            vec![any_table(), resolving(0), int64().optional(None)],
             &out,
         ),
     ] {

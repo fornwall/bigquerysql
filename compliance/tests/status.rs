@@ -159,14 +159,13 @@ fn the_sample_catalog_has_the_table_names_and_signatures_of_the_recorded_trees()
             let signature = &function.signature;
             // The recorded signature of these depends on the call.
             let is_concrete = signature.arguments.iter().all(|argument| {
-                !argument.optional
-                    && !matches!(argument.kind, TableValuedFunctionArgumentKind::AnyScalar)
+                !matches!(argument.kind, TableValuedFunctionArgumentKind::AnyScalar)
             });
             if !is_concrete {
                 continue;
             }
             signatures_checked += 1;
-            if dump::call_signature_string(signature) != recorded {
+            if dump::tvf_signature_string(signature) != recorded {
                 wrong.insert(format!("{name}: {recorded}"));
             }
         }

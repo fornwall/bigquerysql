@@ -868,7 +868,7 @@ GRAPH g LET x=1,label='a' CALL PER() pipe_relation() YIELD found AS result RETUR
             exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
             exprs: column=$graph_table.label#2 STRING expr=Literal(String("a"), STRING)
             input: SingleRowScan
-          scan_list: TvfScan tvf=Catalog pipe_relation function_call_signature=(TABLE<x INT64, label STRING>) -> TABLE<found BOOL> column_index_list=[0] column_list=[pipe_relation.found#3]
+          scan_list: TvfScan tvf=Catalog pipe_relation column_index_list=[0] column_list=[pipe_relation.found#3]
             argument_list: Relation argument_column_list=[$graph_table.x#1, $graph_table.label#2]
               scan: GraphRefScan column_list=[$graph_table.x#1, $graph_table.label#2]
           scan_list: ProjectScan column_list=[$graph_table.result#4]

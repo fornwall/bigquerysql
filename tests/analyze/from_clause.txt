@@ -233,7 +233,7 @@ SELECT * FROM RANGE_SESSIONIZE((SELECT RANGE(DATE '2020-01-01', DATE '2020-01-02
     output_columns: name=r column=RANGE_SESSIONIZE.r#2 RANGE<DATE>
     output_columns: name=session_range column=RANGE_SESSIONIZE.session_range#3 RANGE<DATE>
     query: ProjectScan column_list=[RANGE_SESSIONIZE.r#2, RANGE_SESSIONIZE.session_range#3]
-      input: TvfScan tvf=Builtin RANGE_SESSIONIZE function_call_signature=(TABLE, STRING, ARRAY<STRING>, [RANGE_SESSIONIZE_MODE]) -> ANY TABLE column_index_list=[0, 1] column_list=[RANGE_SESSIONIZE.r#2, RANGE_SESSIONIZE.session_range#3]
+      input: TvfScan tvf=Builtin RANGE_SESSIONIZE column_index_list=[0, 1] column_list=[RANGE_SESSIONIZE.r#2, RANGE_SESSIONIZE.session_range#3]
         argument_list: Relation argument_column_list=[$subquery1.r#1]
           scan: ProjectScan column_list=[$subquery1.r#1]
             exprs: column=$subquery1.r#1 RANGE<DATE> expr=FunctionCall(range, args=[Literal(Date(18262), DATE, has_explicit_type), Literal(Date(18263), DATE, has_explicit_type)], RANGE<DATE>)
@@ -247,7 +247,7 @@ SELECT * FROM GAP_FILL(bucket_width => INTERVAL 1 DAY, table => (SELECT DATE '20
   tree: QueryStmt
     output_columns: name=t column=GAP_FILL.t#2 DATE
     query: ProjectScan column_list=[GAP_FILL.t#2]
-      input: TvfScan tvf=Builtin GAP_FILL function_call_signature=(table => TABLE, ts_column => STRING, bucket_width => INTERVAL, [partitioning_columns => ARRAY<STRING>], [value_columns => ARRAY<STRUCT<STRING, STRING>>], [origin => ANY], [ignore_null_values => BOOL]) -> ANY TABLE column_index_list=[0] column_list=[GAP_FILL.t#2]
+      input: TvfScan tvf=Builtin GAP_FILL column_index_list=[0] column_list=[GAP_FILL.t#2]
         argument_list: Relation argument_column_list=[$subquery1.t#1]
           scan: ProjectScan column_list=[$subquery1.t#1]
             exprs: column=$subquery1.t#1 DATE expr=Literal(Date(18262), DATE, has_explicit_type)
@@ -267,7 +267,7 @@ SELECT * FROM APPENDS(TABLE KeyValue)
     output_columns: name=_CHANGE_TYPE column=APPENDS._CHANGE_TYPE#5 STRING
     output_columns: name=_CHANGE_TIMESTAMP column=APPENDS._CHANGE_TIMESTAMP#6 TIMESTAMP
     query: ProjectScan column_list=[APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6]
-      input: TvfScan tvf=Builtin APPENDS function_call_signature=(TABLE, [TIMESTAMP], [TIMESTAMP]) -> ANY TABLE column_index_list=[0, 1, 2, 3] column_list=[APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6]
+      input: TvfScan tvf=Builtin APPENDS column_index_list=[0, 1, 2, 3] column_list=[APPENDS.Key#3, APPENDS.Value#4, APPENDS._CHANGE_TYPE#5, APPENDS._CHANGE_TIMESTAMP#6]
         argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
           scan: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=TableClause
         argument_list: Expr Literal(Null, TIMESTAMP, has_explicit_type)
@@ -280,7 +280,7 @@ SELECT * FROM GAP_FILL((SELECT DATE '2020-01-01' t), 't', INTERVAL 1 DAY) PIVOT(
     query: ProjectScan column_list=[$pivot._2020_01_01#4]
       input: PivotScan pivot_expr_list=[(AggregateFunctionCall($count_star, INT64), [80-88])] expr=ColumnRef(GAP_FILL.t#2 DATE) parse_location=[93-94] pivot_value_list=[(Literal(Date(18262), DATE, has_explicit_type), preserve_in_literal_remover)] column_list=[$pivot._2020_01_01#4]
         pivot_column_list: column=$pivot._2020_01_01#4 INT64 pivot_expr_index=0 pivot_value_index=0
-        input: TvfScan tvf=Builtin GAP_FILL function_call_signature=(table => TABLE, ts_column => STRING, bucket_width => INTERVAL, [partitioning_columns => ARRAY<STRING>], [value_columns => ARRAY<STRUCT<STRING, STRING>>], [origin => ANY], [ignore_null_values => BOOL]) -> ANY TABLE column_index_list=[0] column_list=[GAP_FILL.t#2]
+        input: TvfScan tvf=Builtin GAP_FILL column_index_list=[0] column_list=[GAP_FILL.t#2]
           argument_list: Relation argument_column_list=[$subquery1.t#1]
             scan: ProjectScan column_list=[$subquery1.t#1]
               exprs: column=$subquery1.t#1 DATE expr=Literal(Date(18262), DATE, has_explicit_type)

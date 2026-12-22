@@ -471,7 +471,7 @@ impl Tree for r::Statement {
                 create_header(node, &s.name_path, false, s.create_mode), s;
                 argument_name_list =
                     argument_names(s.signature.arguments.iter().filter_map(|a| a.name.as_deref())),
-                signature = Text(tvf_signature_string(&s.signature, "ANY DESCRIPTOR")),
+                signature = Text(tvf_signature_string(&s.signature)),
                 has_explicit_return_schema?,
                 option_list,
                 language?,
@@ -932,21 +932,14 @@ impl Tree for r::Scan {
                         function.name_path.join(".")
                     }
                 };
-                let argument = |(index, argument): (usize, &r::TvfArgument)| match argument {
-                    r::TvfArgument::Omitted if omits_relation(s, index) => {
-                        node!("FunctionArgument"; scan = Node::new("UnsetArgumentScan"))
-                    }
-                    argument => argument.node(),
-                };
-                let arguments: Vec<_> = s.argument_list.iter().enumerate().map(argument).collect();
                 fields!(
                     node("TVFScan"), s;
                     tvf = Text(tvf),
                     signature = Text(concrete_signature_string(s)),
-                    argument_list = arguments,
+                    argument_list,
                     column_index_list?,
                     alias,
-                    function_call_signature = Text(resolved_tvf_signature_string(s)),
+                    function_call_signature = Text(call_signature_string(s)),
                 )
             }
             r::Scan::Array(s) => fields!(
@@ -1457,21 +1450,6 @@ impl Tree for r::TvfArgument {
             r::TvfArgument::Relation(relation) => {
                 fields!(node, relation; scan, argument_column_list)
             }
-            r::TvfArgument::Model(model) => {
-                fields!(node; model = node!("Model"; model = object_name(model)))
-            }
-            r::TvfArgument::Connection(connection) => {
-                let connection = connection_node(connection);
-                fields!(node; connection_list = node!("ConnectionList"; connection = connection))
-            }
-            r::TvfArgument::Descriptor(descriptor) => {
-                let columns = names(&descriptor.descriptor_column_name_list);
-                let descriptor = node!(
-                    "Descriptor", descriptor;
-                    descriptor_column_list?, descriptor_column_name_list = columns,
-                );
-                fields!(node; descriptor_arg = descriptor)
-            }
         }
     }
 }
@@ -1611,67 +1589,35 @@ fn relation_schema_string(columns: &[Column]) -> String {
     format!("TABLE<{columns}>")
 }
 
-/// The signature of a call, in which upstream replaces a descriptor's type.
-pub fn call_signature_string(signature: &c::TableValuedFunctionSignature) -> String {
-    tvf_signature_string(signature, "INT64")
-}
-
-fn tvf_signature_string(signature: &c::TableValuedFunctionSignature, descriptor: &str) -> String {
+pub fn tvf_signature_string(signature: &c::TableValuedFunctionSignature) -> String {
     let arguments = joined(", ", &signature.arguments, |argument| {
-        tvf_argument_string(argument, &argument.kind, descriptor)
+        use c::TableValuedFunctionArgumentKind as Kind;
+        let ty = match &argument.kind {
+            Kind::Scalar(ty) => ty.debug_string(),
+            Kind::AnyScalar => "ANY TYPE".to_owned(),
+            Kind::AnyRelation => "ANY TABLE".to_owned(),
+            Kind::RelationWithSchema(columns) => relation_schema_string(columns),
+        };
+        let name = argument.name.as_ref();
+        ty + &name.map_or(String::new(), |name| format!(" {name}"))
     });
     format!("({arguments}) -> {}", tvf_result_string(&signature.result))
 }
 
-fn resolved_tvf_signature_string(tvf: &r::TvfScan) -> String {
-    use c::TableValuedFunctionArgumentKind as Kind;
-    let signature = &tvf.function_call_signature;
-    if !matches!(tvf.tvf, r::TableValuedFunctionIdentity::Catalog(_)) {
-        return call_signature_string(signature);
-    }
-    let arguments = joined(
-        ", ",
-        signature.arguments.iter().enumerate(),
-        |(index, argument)| {
-            let actual = tvf.argument_list.get(index);
-            let resolved = match (&argument.kind, actual) {
-                (Kind::AnyScalar, Some(r::TvfArgument::Expr(expr))) => {
-                    Kind::Scalar(expr.ty().clone())
-                }
-                (kind, _) => kind.clone(),
-            };
-            let occurrences = match (argument.optional, actual, &argument.kind) {
-                (false, ..) => "",
-                (true, Some(_), _) => "optional(1) ",
-                (true, None, Kind::AnyScalar) => "optional ",
-                (true, None, _) => "optional(0) ",
-            };
-            format!(
-                "{occurrences}{}",
-                tvf_argument_string(argument, &resolved, "INT64")
-            )
-        },
-    );
-    format!("({arguments}) -> {}", tvf_result_string(&signature.result))
-}
-
-fn tvf_argument_string(
-    argument: &c::TableValuedFunctionArgument,
-    kind: &c::TableValuedFunctionArgumentKind,
-    descriptor: &str,
-) -> String {
-    use c::TableValuedFunctionArgumentKind as Kind;
-    let ty = match kind {
-        Kind::Scalar(ty) => ty.debug_string(),
-        Kind::AnyScalar => "ANY TYPE".to_owned(),
-        Kind::AnyRelation => "ANY TABLE".to_owned(),
-        Kind::RelationWithSchema { columns, .. } => relation_schema_string(columns),
-        Kind::AnyModel => "ANY MODEL".to_owned(),
-        Kind::AnyConnection => "ANY CONNECTION".to_owned(),
-        Kind::AnyDescriptor { .. } => descriptor.to_owned(),
+/// The declared signature of a call, with the types of the arguments that take any.
+fn call_signature_string(tvf: &r::TvfScan) -> String {
+    let r::TableValuedFunctionIdentity::Catalog(function) = &tvf.tvf else {
+        return String::new();
     };
-    let name = argument.name.as_ref();
-    ty + &name.map_or(String::new(), |name| format!(" {name}"))
+    let mut signature = function.signature.clone();
+    for (declared, argument) in signature.arguments.iter_mut().zip(&tvf.argument_list) {
+        if let (c::TableValuedFunctionArgumentKind::AnyScalar, Some(expr)) =
+            (&declared.kind, argument.as_expr())
+        {
+            declared.kind = c::TableValuedFunctionArgumentKind::Scalar(expr.ty().clone());
+        }
+    }
+    tvf_signature_string(&signature)
 }
 
 fn tvf_result_string(result: &c::TableValuedFunctionResult) -> String {
@@ -1683,33 +1629,23 @@ fn tvf_result_string(result: &c::TableValuedFunctionResult) -> String {
     }
 }
 
-fn omits_relation(tvf: &r::TvfScan, index: usize) -> bool {
-    let argument = tvf.function_call_signature.arguments.get(index);
-    argument.is_some_and(|argument| argument.kind.is_relation())
-}
-
 fn concrete_signature_string(tvf: &r::TvfScan) -> String {
-    let signature = &tvf.signature;
-    let arguments = signature.arguments.iter().enumerate();
-    let arguments = joined(", ", arguments, |(index, argument)| match argument {
-        r::ConcreteTvfArgument::Omitted if omits_relation(tvf, index) => "TABLE<>".to_owned(),
-        r::ConcreteTvfArgument::Omitted => "OMITTED".to_owned(),
-        r::ConcreteTvfArgument::Scalar { ty, literal_value } => {
-            let literal = match literal_value {
+    let arguments = joined(", ", &tvf.argument_list, |argument| match argument {
+        r::TvfArgument::Omitted => "OMITTED".to_owned(),
+        r::TvfArgument::Expr(expr) => {
+            let ty = expr.ty();
+            let literal = match expr.as_literal() {
                 Some(r::Value::Null) => "null ",
                 Some(_) if ty.is_simple_type() => "literal ",
                 Some(_) | None => "",
             };
             format!("{literal}{}", ty.debug_string())
         }
-        r::ConcreteTvfArgument::Relation(columns) => relation_schema_string(columns),
-        r::ConcreteTvfArgument::Model => "ANY MODEL".to_owned(),
-        r::ConcreteTvfArgument::Connection => "ANY CONNECTION".to_owned(),
-        r::ConcreteTvfArgument::Descriptor => "ANY DESCRIPTOR".to_owned(),
+        r::TvfArgument::Relation(relation) => relation_schema_string(&relation.schema),
     });
     format!(
         "({arguments}) -> {}",
-        relation_schema_string(&signature.result_schema)
+        relation_schema_string(&tvf.result_schema)
     )
 }
 

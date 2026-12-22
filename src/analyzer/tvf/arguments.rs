@@ -1,12 +1,5 @@
 use super::*;
 use crate::QueryParameters;
-use crate::analyzer::CorrelationScope;
-
-pub(super) struct BoundArguments {
-    pub signature: TableValuedFunctionSignature,
-    pub concrete: Vec<r::ConcreteTvfArgument>,
-    pub arguments: Vec<r::TvfArgument>,
-}
 
 impl Analyzer<'_> {
     /// Checks the first argument of `EXTERNAL_QUERY` and `GRAPH_EXPAND`, which must be a STRING
@@ -81,239 +74,92 @@ impl Analyzer<'_> {
         }
     }
 
+    /// Resolves the arguments of a call and matches them to those that its function declares.
+    /// The table `input` comes from a pipe or graph `CALL`.
     pub(super) fn resolve_tvf_arguments(
         &mut self,
         tvf: &ast::Tvf,
         scope: &Scope,
-        signature: &TableValuedFunctionSignature,
+        declared: &[TableValuedFunctionArgument],
         sql_name: &str,
-        is_catalog_function: bool,
-        implicit_relation: Option<TvfArgumentResolution>,
-    ) -> Result<BoundArguments> {
+        mut input: Option<(r::Scan, SharedNames)>,
+    ) -> Result<Vec<r::TvfArgument>> {
         if let Some(span) = tvf.args.iter().find_map(input_table_argument) {
             reject!(span, "INPUT TABLE arguments are not supported");
         }
-        let names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
-        let arity = names.len() + usize::from(implicit_relation.is_some());
-        let implicit_index = implicit_relation
-            .as_ref()
-            .map(|_| pipe_input_slot(tvf, sql_name, signature, &names))
-            .transpose()?;
-        let declared = &signature.arguments[..];
-        let slots = tvf_argument_slots(declared, &names, implicit_index);
-        let mut resolutions = Vec::with_capacity(arity);
-        let mut implicit_relation = implicit_relation;
-        for (at, (argument, &slot)) in tvf.args.iter().zip(&slots).enumerate() {
-            if Some(resolutions.len()) == implicit_index {
-                resolutions.extend(implicit_relation.take());
+        let mut names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
+        let input_slot = match input {
+            Some(_) => Some(pipe_input_slot(tvf, sql_name, declared, &names)?),
+            None => None,
+        };
+        if let Some(slot) = input_slot {
+            names.insert(slot, None);
+        }
+        let mut written = tvf.args.iter();
+        let mut passed = Vec::with_capacity(names.len());
+        for (name, slot) in names.iter().zip(tvf_argument_slots(declared, &names)) {
+            if let Some((scan, columns)) = input.take_if(|_| Some(slot) == input_slot) {
+                passed.push(PassedArgument {
+                    value: PassedValue::Relation(scan, columns),
+                    span: tvf.span,
+                });
+                continue;
             }
-            if let Some(name) = names[at]
+            if let Some(name) = name
                 && declared_tvf_slot(declared, name.name).is_none()
             {
-                return Err(not_found_in_signature(sql_name, name));
+                return Err(not_found_in_signature(sql_name, *name));
             }
+            let argument = written.next().expect("a name for each argument");
             let expected = declared.get(slot);
-            resolutions.push(self.resolve_tvf_argument(argument, scope, expected, sql_name, slot)?);
+            passed.push(self.resolve_tvf_argument(argument, scope, expected, sql_name, slot)?);
         }
-        resolutions.extend(implicit_relation);
-        if arity_mismatch(signature, arity, implicit_index).is_none()
-            && let Some(error) =
-                misplaced_argument(&names).map(|misplaced| misplaced.error(sql_name))
+        if arity_mismatch(declared, names.len(), input_slot).is_none()
+            && let Some(misplaced) = misplaced_argument(&names)
         {
-            return Err(error);
+            return Err(misplaced.error(sql_name));
         }
-        finish_resolving_descriptors(
-            tvf,
-            scope,
-            declared,
-            &slots,
-            implicit_index,
-            &mut resolutions,
-        )?;
         let call = Call {
             tvf,
-            signature,
+            declared,
             sql_name,
-            is_catalog_function,
-            argument_names: &names,
-            implicit_index,
+            names: &names,
+            input_slot,
         };
-        let resolutions = match_signature(&call, resolutions)?;
-        let (concrete, arguments) = self.materialize_tvf_arguments(&call, resolutions)?;
-        Ok(BoundArguments {
-            signature: signature.clone(),
-            concrete,
-            arguments,
-        })
+        let filled = match_signature(&call, passed)?;
+        let matches = check_arguments(&call, &filled)?;
+        let mut arguments = Vec::with_capacity(filled.len());
+        for ((argument, expected), matches) in filled.into_iter().zip(declared).zip(matches) {
+            arguments.push(self.fit_tvf_argument(argument, expected, matches)?);
+        }
+        Ok(arguments)
     }
 }
 
 /// The argument in each slot of the signature, with the defaults of those the call leaves out.
-fn match_signature(
-    call: &Call<'_>,
-    arguments: Vec<TvfArgumentResolution>,
-) -> Result<Vec<TvfArgumentResolution>> {
-    let declared = &call.signature.arguments;
-    let slots = match arity_mismatch(call.signature, arguments.len(), call.implicit_index) {
+fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Vec<PassedArgument>> {
+    let slots = match arity_mismatch(call.declared, arguments.len(), call.input_slot) {
         Some(reason) => Err(reason),
-        None => bind_tvf_arguments(declared, call.argument_names, call.implicit_index),
+        None => bind_tvf_arguments(call.declared, call.names),
     };
-    let mut slots = slots
-        .map_err(|reason| tvf_signature_error(call, &reason, &arguments))?
-        .into_iter();
-    let mut passed: Vec<_> = declared.iter().map(|_| None).collect();
-    for (index, argument) in arguments.into_iter().enumerate() {
-        let slot = call.implicit_index.filter(|implicit| *implicit == index);
-        let slot = slot.or_else(|| slots.next()).expect("a slot per argument");
-        passed[slot] = Some(argument);
-    }
-    if call.is_catalog_function {
-        let any_named = call.argument_names.iter().any(Option::is_some);
-        let end = declared
-            .iter()
-            .zip(&passed)
-            .rposition(|(argument, passed)| {
-                passed.is_some()
-                    || argument.default_value.is_some()
-                    || (argument.name.is_some() && any_named)
-            });
-        passed.truncate(end.map_or(0, |last| last + 1));
-    }
-    let filled = passed
-        .into_iter()
-        .zip(declared)
-        .map(|(passed, argument)| match passed {
-            Some(passed) => Ok(passed),
-            None => default_argument(argument, call),
-        })
-        .collect::<Result<Vec<_>>>()?;
-    check_arguments(call, &filled)?;
-    Ok(filled)
-}
-
-fn default_argument(
-    argument: &TableValuedFunctionArgument,
-    call: &Call<'_>,
-) -> Result<TvfArgumentResolution> {
-    let is_catalog_function = call.is_catalog_function;
-    let inferred_null = is_catalog_function
-        && matches!(
-            argument.kind,
-            TableValuedFunctionArgumentKind::Scalar(_) | TableValuedFunctionArgumentKind::AnyScalar
-        );
-    match argument
-        .default_value
-        .as_ref()
-        .or_else(|| inferred_null.then_some(&r::Value::Null))
-    {
-        Some(value) => {
-            let ty = match argument.kind.scalar_type() {
-                Some(ty) if value.has_type(ty) => ty.clone(),
-                None if matches!(argument.kind, TableValuedFunctionArgumentKind::AnyScalar)
-                    && matches!(value, r::Value::Null) =>
-                {
-                    Type::Int64
-                }
-                _ => {
-                    return Err(Error::unsupported(
-                        "catalog TVF default without a matching concrete scalar type",
-                    ));
-                }
-            };
-            let literal = r::Expr::literal_with(
-                value.clone(),
-                ty,
-                !is_catalog_function && argument.kind.scalar_type().is_some(),
-            );
-            Ok(plain(r::TvfArgument::Expr(literal), call.tvf.span))
-        }
-        None if !is_catalog_function || argument.kind.is_relation() => {
-            Ok(plain(r::TvfArgument::Omitted, call.tvf.span))
-        }
-        None => Err(Error::unsupported(
-            "omitted non-scalar catalog TVF arguments",
-        )),
-    }
-}
-
-fn finish_resolving_descriptors(
-    tvf: &ast::Tvf,
-    scope: &Scope,
-    declared: &[TableValuedFunctionArgument],
-    slots: &[usize],
-    implicit_index: Option<usize>,
-    resolutions: &mut [TvfArgumentResolution],
-) -> Result<()> {
-    let position = |at: usize| at + usize::from(implicit_index.is_some_and(|index| index <= at));
-    for (at, &slot) in slots.iter().enumerate() {
-        let Some(TableValuedFunctionArgumentKind::AnyDescriptor {
-            resolution_table_offset: Some(offset),
-        }) = declared.get(slot).map(|argument| &argument.kind)
-        else {
-            continue;
-        };
-        let ast::TvfArgumentValue::Descriptor(source) = &tvf.args[at].value else {
-            continue;
-        };
-        let offset = *offset;
-        let table = if Some(offset) == implicit_index {
-            Some(offset)
-        } else {
-            slots
-                .iter()
-                .position(|bound| *bound == offset)
-                .map(position)
-        };
-        let Some(table) = table
-            .map(|table| &resolutions[table])
-            .filter(|table| table.is_descriptor_name_scope)
-        else {
-            reject!(
-                tvf.args[at].span,
-                "DESCRIPTOR specifies resolving names from non-table argument {offset}"
-            );
-        };
-        let argument_scope = Scope {
-            columns: Rc::clone(&table.relation_columns),
-            correlated: Some(Rc::new(CorrelationScope::new(scope.clone()))),
-            ..Scope::default()
-        };
-        let resolution = &mut resolutions[position(at)];
-        let r::TvfArgument::Descriptor(descriptor) = &mut resolution.argument else {
-            unreachable!("a descriptor slot resolved to a descriptor argument")
-        };
-        let mut columns = Vec::with_capacity(descriptor.descriptor_column_name_list.len());
-        for (index, name) in descriptor.descriptor_column_name_list.iter().enumerate() {
-            let span = source.columns[index].span;
-            let found = argument_scope.lookup(name);
-            match found {
-                Lookup::FieldOf(column) => columns.push(column.clone()),
-                Lookup::Ambiguous => {
-                    reject!(
-                        span,
-                        "DESCRIPTOR specifies {name}, which is ambiguous in the table passed as \
-                         argument {}",
-                        offset + 1
-                    );
-                }
-                _ => match found.column() {
-                    Some(named) => columns.push(named.column.clone()),
-                    None => {
-                        return Err(Error::name_not_found(
-                            span,
-                            format!(
-                                "DESCRIPTOR specifies {name}, which does not exist in the table \
-                                 passed as argument {}",
-                                offset + 1
-                            ),
-                        ));
-                    }
-                },
+    let slots = slots.map_err(|reason| tvf_signature_error(call, &reason, &arguments))?;
+    let default = |argument: &TableValuedFunctionArgument| PassedArgument {
+        value: match &argument.default_value {
+            Some(value) => {
+                let declared = argument.kind.scalar_type();
+                let ty = declared.unwrap_or(&Type::Int64).clone();
+                let literal = r::Expr::literal_with(value.clone(), ty, declared.is_some());
+                PassedValue::Expr(literal)
             }
-        }
-        descriptor.descriptor_column_list = columns;
+            None => PassedValue::Omitted,
+        },
+        span: call.tvf.span,
+    };
+    let mut filled: Vec<_> = call.declared.iter().map(default).collect();
+    for (slot, argument) in slots.into_iter().zip(arguments) {
+        filled[slot] = argument;
     }
-    Ok(())
+    Ok(filled)
 }
 
 /// Where the argument, or the value it names, is `INPUT TABLE`.

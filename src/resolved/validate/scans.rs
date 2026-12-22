@@ -1,4 +1,5 @@
 use super::{ColumnName, IdSet, Scope, Validator};
+use crate::analyzer::tvf::declared_arguments;
 use crate::bigquery::time_travel::unsupported_snapshot_expression;
 use crate::catalog::GraphPropertyValue;
 use crate::resolved::*;
@@ -215,113 +216,50 @@ impl Validator<'_> {
 
     fn check_tvf_scan(&mut self, tvf: &TvfScan) {
         let arguments = &tvf.argument_list;
-        let declared = &tvf.function_call_signature.arguments;
         check_len! { self,
             "column_list": tvf.column_list,
             "column_index_list": tvf.column_index_list
         }
-        check_len! { self,
-            "argument_list": arguments,
-            "signature arguments": tvf.signature.arguments
-        }
         if let TableValuedFunctionIdentity::GraphExpand(call) = &tvf.tvf {
-            self.check_graph_expansion(call, tvf.signature.result_schema.len());
+            self.check_graph_expansion(call, tvf.result_schema.len());
         }
-        let may_omit_the_rest = matches!(tvf.tvf, TableValuedFunctionIdentity::Catalog(_))
-            && declared.get(arguments.len()..).is_some_and(|rest| {
-                rest.iter()
-                    .all(|argument| argument.optional && argument.default_value.is_none())
-            });
-        if !may_omit_the_rest {
-            check_len! { self,
-                "argument_list": arguments,
-                "function_call_signature arguments": declared
-            }
-        }
-        for (index, (argument, expected)) in
-            arguments.iter().zip(&tvf.signature.arguments).enumerate()
-        {
-            match (argument, expected) {
-                (TvfArgument::Omitted, ConcreteTvfArgument::Omitted) => {
-                    let optional = declared
-                        .get(index)
-                        .is_some_and(|argument| argument.optional);
-                    report! { self, if !optional => "required argument {} is omitted", index + 1 }
+        let declared = declared_arguments(&tvf.tvf);
+        check_len! { self, "argument_list": arguments, "declared arguments": declared }
+        for (index, (argument, declared)) in arguments.iter().zip(&*declared).enumerate() {
+            let fits = match argument {
+                TvfArgument::Omitted => declared.optional,
+                TvfArgument::Expr(expr) => {
+                    !declared.kind.is_relation()
+                        && declared.kind.scalar_type().is_none_or(|ty| ty == expr.ty())
                 }
-                (TvfArgument::Expr(expr), ConcreteTvfArgument::Scalar { ty, literal_value }) => {
-                    let value = match expr {
-                        Expr::Literal { value, .. } => Some(value),
-                        _ => None,
-                    };
-                    let same_value = match (literal_value, value) {
-                        (Some(declared), Some(value)) => declared.equals(value),
-                        (declared, value) => declared.is_none() && value.is_none(),
-                    };
-                    report! { self,
-                        if expr.ty() != ty =>
-                            "argument has type {}, signature argument has type {ty}", expr.ty();
-                        if !same_value =>
-                            "the concrete signature carries {literal_value:?}, the argument \
-                             expression carries {value:?}";
-                    }
-                }
-                (TvfArgument::Relation(relation), ConcreteTvfArgument::Relation(schema)) => {
-                    let columns = &relation.argument_column_list;
-                    check_len! { self,
-                        "argument_column_list": columns,
-                        "concrete relation schema": schema
-                    }
-                    for (column, expected) in columns.iter().zip(schema) {
-                        report! { self,
-                            if column.ty != expected.ty =>
-                                "relation argument column {} has type {}, the concrete signature \
-                                 says {}", column.name, column.ty, expected.ty;
-                        }
-                    }
-                    let produced = IdSet::of(relation.scan.column_list());
-                    for column in columns {
-                        report! { self,
-                            if !produced.contains(column.id) =>
-                                "relation argument column #{} is not produced by the argument's \
-                                 own scan", column.id;
-                        }
-                    }
-                }
-                (TvfArgument::Model(_), ConcreteTvfArgument::Model)
-                | (TvfArgument::Connection(_), ConcreteTvfArgument::Connection)
-                | (TvfArgument::Descriptor(_), ConcreteTvfArgument::Descriptor) => {}
-                (argument, expected) => report! { self,
-                    "a {} argument is declared as a {} argument",
-                        argument.kind_name(), expected.slot_name();
-                },
-            }
-        }
-        for argument in arguments {
-            let TvfArgument::Descriptor(descriptor) = argument else {
-                continue;
+                TvfArgument::Relation(_) => declared.kind.is_relation(),
             };
-            let columns = &descriptor.descriptor_column_list;
-            if columns.is_empty() {
-                continue;
-            }
-            check_len! { self,
-                "descriptor_column_list": columns,
-                "descriptor_column_name_list": descriptor.descriptor_column_name_list
-            }
-            let mut relations = arguments.iter().filter_map(TvfArgument::as_relation);
-            let described = relations.any(|relation| {
-                let passed = IdSet::of(&relation.argument_column_list);
-                columns.iter().all(|column| passed.contains(column.id))
-            });
             report! { self,
-                if !described =>
-                    "a descriptor argument names a resolved column that no relation argument of \
-                     the same call projects";
+                if !fits => "argument {} is not what the function declares", index + 1;
+            }
+        }
+        for relation in arguments.iter().filter_map(TvfArgument::as_relation) {
+            let columns = &relation.argument_column_list;
+            check_len! { self, "argument_column_list": columns, "schema": relation.schema }
+            for (column, seen) in columns.iter().zip(&relation.schema) {
+                report! { self,
+                    if column.ty != seen.ty =>
+                        "relation argument column {} has type {}, its schema says {}",
+                            column.name, column.ty, seen.ty;
+                }
+            }
+            let produced = IdSet::of(relation.scan.column_list());
+            for column in columns {
+                report! { self,
+                    if !produced.contains(column.id) =>
+                        "relation argument column #{} is not produced by the argument's own scan",
+                            column.id;
+                }
             }
         }
         for (column, &index) in tvf.column_list.iter().zip(&tvf.column_index_list) {
             self.check_type(column);
-            match tvf.signature.result_schema.get(index) {
+            match tvf.result_schema.get(index) {
                 Some(expected) => report! { self,
                     if expected.ty != column.ty =>
                         "column #{} has type {}, signature column {index} has type {}",

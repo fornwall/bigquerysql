@@ -450,7 +450,7 @@ impl<'a> Definition<'a> {
                         result.normalized.input(scan, namespace, body, source);
                         if follow {
                             namespaces.push(binding);
-                            let parameters = &tvf.function_call_signature.arguments;
+                            let parameters = &function.signature.arguments;
                             for (parameter, argument) in parameters.iter().zip(&tvf.argument_list) {
                                 if let (Some(name), Some(relation)) =
                                     (&parameter.name, argument.as_relation())

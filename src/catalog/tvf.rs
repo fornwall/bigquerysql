@@ -1,7 +1,7 @@
 use std::fmt;
 
 use super::Column;
-use crate::resolved::ConcreteTvfArgument;
+use crate::resolved::TvfArgument;
 use crate::types::Type;
 
 /// What a table-valued function argument accepts.
@@ -13,29 +13,14 @@ pub enum TableValuedFunctionArgumentKind {
     AnyScalar,
     /// A `TABLE` argument or subquery with any schema.
     AnyRelation,
-    /// A `TABLE` argument or subquery providing these columns, matched by name.
-    RelationWithSchema {
-        /// The required columns.
-        columns: Vec<Column>,
-        /// Whether the input may have columns beyond the required ones.
-        extra_input_columns_allowed: bool,
-    },
-    /// A `MODEL` argument.
-    AnyModel,
-    /// A `CONNECTION` argument.
-    AnyConnection,
-    /// A `DESCRIPTOR(...)` argument listing column names.
-    AnyDescriptor {
-        /// The position of the table argument whose columns the names must resolve
-        /// against, if any.
-        resolution_table_offset: Option<usize>,
-    },
+    /// A `TABLE` argument or subquery providing these columns, matched by name, among others.
+    RelationWithSchema(Vec<Column>),
 }
 
 impl TableValuedFunctionArgumentKind {
     /// Whether the argument takes a table.
     pub fn is_relation(&self) -> bool {
-        matches!(self, Self::AnyRelation | Self::RelationWithSchema { .. })
+        matches!(self, Self::AnyRelation | Self::RelationWithSchema(_))
     }
 
     /// The required type of a [`Scalar`](Self::Scalar) argument.
@@ -140,14 +125,6 @@ pub struct TableValuedFunctionSignature {
     pub result: TableValuedFunctionResult,
 }
 
-impl TableValuedFunctionSignature {
-    pub(crate) fn first_relation_argument(&self) -> Option<usize> {
-        self.arguments
-            .iter()
-            .position(|argument| argument.kind.is_relation())
-    }
-}
-
 /// A table-valued function of a [`Catalog`](super::Catalog), which a `FROM` clause can call, such
 /// as one created with `CREATE TABLE FUNCTION`. Analysis reads its
 /// [`definition`](Self::definition), whose fields a `dyn TableValuedFunction` dereferences to;
@@ -204,12 +181,11 @@ impl SimpleTableValuedFunction {
 
     /// The columns of a call with `arguments`; `None` when an output column repeats the name of
     /// one of the table that the call passes.
-    pub(crate) fn resolve(&self, arguments: &[ConcreteTvfArgument]) -> Option<Vec<Column>> {
+    pub(crate) fn resolve(&self, arguments: &[TvfArgument]) -> Option<Vec<Column>> {
         let input = match (&self.signature.result, arguments.first()) {
-            (
-                TableValuedFunctionResult::AnyRelation,
-                Some(ConcreteTvfArgument::Relation(input)),
-            ) => &input[..],
+            (TableValuedFunctionResult::AnyRelation, Some(TvfArgument::Relation(input))) => {
+                &input.schema[..]
+            }
             _ => &[],
         };
         let mut repeats = self

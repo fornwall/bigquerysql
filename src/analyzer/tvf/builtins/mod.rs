@@ -1,7 +1,7 @@
-use super::{ResolvedTvfCall, TvfArgumentResolution};
-use crate::analyzer::{Analyzer, Scope};
+use super::ResolvedTvfCall;
+use crate::analyzer::{Analyzer, Scope, SharedNames};
 use crate::ast;
-use crate::catalog::{Column, TableValuedFunctionSignature};
+use crate::catalog::TableValuedFunctionArgument;
 use crate::error::Result;
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
@@ -13,26 +13,20 @@ mod history;
 mod range;
 mod vector_search;
 
-/// The arguments of a call, one for each parameter, with what the call passes for it.
+/// The arguments of a call, one for each that the function declares.
 #[derive(Clone, Copy)]
-struct Arguments<'a> {
-    arguments: &'a [r::TvfArgument],
-    concrete: &'a [r::ConcreteTvfArgument],
-}
+struct Arguments<'a>(&'a [r::TvfArgument]);
 
 impl<'a> Arguments<'a> {
-    /// The table passed as the first argument, with its columns.
-    fn input(self) -> (&'a r::RelationArgument, &'a [Column]) {
-        match (&self.arguments[0], &self.concrete[0]) {
-            (r::TvfArgument::Relation(relation), r::ConcreteTvfArgument::Relation(columns)) => {
-                (relation, columns)
-            }
-            _ => unreachable!("the signature requires a relation"),
-        }
+    /// The table passed as the first argument.
+    fn input(self) -> &'a r::RelationArgument {
+        self.0[0]
+            .as_relation()
+            .expect("the signature requires a relation")
     }
 
     fn expr(self, index: usize) -> Option<&'a r::Expr> {
-        self.arguments[index].as_expr()
+        self.0[index].as_expr()
     }
 
     fn literal(self, index: usize) -> Option<&'a r::Value> {
@@ -47,14 +41,14 @@ impl<'a> Arguments<'a> {
     }
 }
 
-fn signature(builtin: B) -> TableValuedFunctionSignature {
+pub(super) fn declared(builtin: B) -> Vec<TableValuedFunctionArgument> {
     match builtin {
-        B::RangeSessionize => range::signature(),
-        B::GapFill => gap_fill::signature(),
-        B::VectorSearch => vector_search::signature(),
-        B::Appends | B::Changes => history::signature(),
-        B::ExternalQuery => external_query::signature(),
-        B::ExternalObjectTransform => external_object_transform::signature(),
+        B::RangeSessionize => range::declared(),
+        B::GapFill => gap_fill::declared(),
+        B::VectorSearch => vector_search::declared(),
+        B::Appends | B::Changes => history::declared(),
+        B::ExternalQuery => external_query::declared(),
+        B::ExternalObjectTransform => external_object_transform::declared(),
     }
 }
 
@@ -64,23 +58,14 @@ impl Analyzer<'_> {
         builtin: B,
         tvf: &ast::Tvf,
         scope: &Scope,
-        implicit_relation: Option<TvfArgumentResolution>,
+        input: Option<(r::Scan, SharedNames)>,
     ) -> Result<ResolvedTvfCall> {
         if builtin == B::ExternalQuery {
             external_query::check_connection(self, tvf)?;
         }
-        let bound = self.resolve_tvf_arguments(
-            tvf,
-            scope,
-            &signature(builtin),
-            builtin.name(),
-            false,
-            implicit_relation,
-        )?;
-        let call = Arguments {
-            arguments: &bound.arguments,
-            concrete: &bound.concrete,
-        };
+        let declared = declared(builtin);
+        let arguments = self.resolve_tvf_arguments(tvf, scope, &declared, builtin.name(), input)?;
+        let call = Arguments(&arguments);
         let result_schema = match builtin {
             B::RangeSessionize => range::resolve(call),
             B::GapFill => gap_fill::resolve(call),
@@ -95,7 +80,7 @@ impl Analyzer<'_> {
         })?;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Builtin(builtin),
-            bound,
+            arguments,
             result_schema,
         })
     }
@@ -110,10 +95,7 @@ pub(crate) fn check_planned_builtin_tvf(
     let r::TableValuedFunctionIdentity::Builtin(builtin) = tvf.tvf else {
         return Ok(());
     };
-    let call = Arguments {
-        arguments: &tvf.argument_list,
-        concrete: &tvf.signature.arguments,
-    };
+    let call = Arguments(&tvf.argument_list);
     match builtin {
         B::GapFill => gap_fill::check(call),
         B::Appends | B::Changes => history::check(builtin, call, options),

@@ -1,14 +1,12 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::table_function::is_unsupported_table_function;
 use std::borrow::Cow;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ast;
 use crate::catalog::{
     Column, GraphEdgeTable, GraphPropertyDefinition, GraphPropertyValue,
-    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionResult,
-    TableValuedFunctionSignature,
+    TableValuedFunctionArgument,
 };
 use crate::error::plural;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -23,35 +21,50 @@ use super::functions::named::{
     tvf_argument_slots,
 };
 use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
-use super::{
-    Analyzer, Lookup, NamedColumn, Scope, SharedNames, columns_of, no_columns, shared_names, types,
-};
+use super::{Analyzer, NamedColumn, Scope, SharedNames, columns_of, shared_names, types};
 
 mod arguments;
 mod builtins;
 mod graph_expand;
 mod signature;
 
-use arguments::BoundArguments;
 pub(crate) use builtins::check_planned_builtin_tvf;
 pub use signature::relation_schema_text;
 pub(crate) use signature::signature_text;
 use signature::{Call, arity_mismatch, check_arguments, tvf_signature_error};
 
-#[derive(Clone)]
-pub(crate) struct TvfArgumentResolution {
-    argument: r::TvfArgument,
-    /// The columns of a relation argument, none for another kind.
-    relation_columns: SharedNames,
-    is_descriptor_name_scope: bool,
+/// An argument of a call, before it is matched to one that the function declares.
+struct PassedArgument {
+    value: PassedValue,
     span: Span,
+}
+
+enum PassedValue {
+    Omitted,
+    Expr(r::Expr),
+    Relation(r::Scan, SharedNames),
+    /// What no function takes, by the name that errors give it.
+    Unfit(&'static str),
 }
 
 /// A TVF call resolved up to its output schema, before its columns are allocated.
 pub(crate) struct ResolvedTvfCall {
     identity: r::TableValuedFunctionIdentity,
-    bound: BoundArguments,
+    arguments: Vec<r::TvfArgument>,
     result_schema: Vec<Column>,
+}
+
+/// The arguments that a function declares.
+pub(crate) fn declared_arguments(
+    function: &r::TableValuedFunctionIdentity,
+) -> Cow<'_, [TableValuedFunctionArgument]> {
+    match function {
+        r::TableValuedFunctionIdentity::Builtin(builtin) => builtins::declared(*builtin).into(),
+        r::TableValuedFunctionIdentity::GraphExpand(_) => graph_expand::declared().into(),
+        r::TableValuedFunctionIdentity::Catalog(function) => {
+            function.signature.arguments[..].into()
+        }
+    }
 }
 
 impl Analyzer<'_> {
@@ -62,8 +75,6 @@ impl Analyzer<'_> {
         scope: &Scope,
         input: Option<(r::Scan, SharedNames)>,
     ) -> Result<(r::Scan, SharedNames)> {
-        let implicit_relation =
-            input.map(|(scan, names)| relation_argument(scan, names, true, tvf.span));
         self.check_postfix_table_operators(tvf.pivot.is_some(), &tvf.postfix)?;
         let hint_list = self.resolve_hint(tvf.hint.as_deref())?;
         let path = tvf.name.name_strs();
@@ -72,12 +83,12 @@ impl Analyzer<'_> {
             _ => None,
         };
         let call = match builtin {
-            Some(builtin) => self.resolve_builtin_tvf(builtin, tvf, scope, implicit_relation)?,
+            Some(builtin) => self.resolve_builtin_tvf(builtin, tvf, scope, input)?,
             None if tvf.is_lateral => return Err(Error::unsupported("LATERAL TVF resolution")),
-            None if calls_graph_expand(tvf) => {
-                self.resolve_graph_expand(tvf, scope, implicit_relation)?
+            None if matches!(path[..], [name] if name.eq_ignore_case(graph_expand::SQL_NAME)) => {
+                self.resolve_graph_expand(tvf, scope, input)?
             }
-            None => self.resolve_catalog_tvf(tvf, scope, &path, implicit_relation)?,
+            None => self.resolve_catalog_tvf(tvf, scope, &path, input)?,
         };
         let producer = builtin.map_or_else(
             || Cow::Owned(path.join(".")),
@@ -88,12 +99,8 @@ impl Analyzer<'_> {
             r::Scan::Tvf(Box::new(r::TvfScan {
                 hint_list,
                 tvf: call.identity,
-                signature: r::ConcreteTvfSignature {
-                    arguments: call.bound.concrete,
-                    result_schema: call.result_schema,
-                },
-                function_call_signature: call.bound.signature,
-                argument_list: call.bound.arguments,
+                argument_list: call.arguments,
+                result_schema: call.result_schema,
                 column_index_list: (0..column_list.len()).collect(),
                 alias: tvf.alias.as_ref().map(|alias| alias.name.name.clone()),
                 node_source: None,
@@ -108,7 +115,7 @@ impl Analyzer<'_> {
         tvf: &ast::Tvf,
         scope: &Scope,
         path: &[&str],
-        implicit_relation: Option<TvfArgumentResolution>,
+        input: Option<(r::Scan, SharedNames)>,
     ) -> Result<ResolvedTvfCall> {
         let segments = crate::catalog::path_segments(path);
         let owned = match (self.templated_functions.default_project, segments.as_ref()) {
@@ -136,10 +143,9 @@ impl Analyzer<'_> {
                 ),
             ));
         };
-        let signature = &function.signature;
         let name = path.join(".");
-        let bound =
-            self.resolve_tvf_arguments(tvf, scope, signature, &name, true, implicit_relation)?;
+        let declared = &function.signature.arguments;
+        let arguments = self.resolve_tvf_arguments(tvf, scope, declared, &name, input)?;
         self.catalog
             .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
                 &*function,
@@ -147,7 +153,7 @@ impl Analyzer<'_> {
         if let Some(reason) = &function.unsupported_call_reason {
             return Err(Error::unsupported(reason));
         }
-        let result_schema = function.resolve(&bound.concrete).ok_or_else(|| {
+        let result_schema = function.resolve(&arguments).ok_or_else(|| {
             Error::analysis_of(
                 AnalysisKind::CatalogFailure,
                 tvf.span,
@@ -157,7 +163,7 @@ impl Analyzer<'_> {
         self.uses.stored_body = true;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Catalog(function),
-            bound,
+            arguments,
             result_schema,
         })
     }
@@ -182,96 +188,57 @@ impl Analyzer<'_> {
         (column_list, names)
     }
 
-    fn materialize_tvf_arguments(
+    /// Turns an argument that matches `expected` into the one of the resolved call.
+    fn fit_tvf_argument(
         &mut self,
-        call: &Call<'_>,
-        resolutions: Vec<TvfArgumentResolution>,
-    ) -> Result<(Vec<r::ConcreteTvfArgument>, Vec<r::TvfArgument>)> {
-        let mut concrete_arguments = Vec::with_capacity(resolutions.len());
-        let mut argument_list = Vec::with_capacity(resolutions.len());
-        for (index, (mut resolution, expected)) in resolutions
-            .into_iter()
-            .zip(&call.signature.arguments)
-            .enumerate()
-        {
-            let collation = match &resolution.argument {
-                r::TvfArgument::Expr(expr) => Some((expr.value_collation(), String::new())),
-                r::TvfArgument::Relation(_) => resolution
-                    .relation_columns
-                    .iter()
-                    .find(|named| named.column.collation.is_specified())
-                    .map(|named| {
-                        let column = format!("column {} of ", named.name);
-                        (named.column.collation.clone(), column)
-                    }),
-                r::TvfArgument::Omitted
-                | r::TvfArgument::Model(_)
-                | r::TvfArgument::Connection(_)
-                | r::TvfArgument::Descriptor(_) => None,
-            };
-            if let Some((collation, column)) = collation
-                && collation.is_specified()
-            {
-                reject!(
-                    resolution.span,
-                    "Collation {} on {column}argument of TVF call is not allowed",
-                    super::functions::collation_debug(&collation)
-                );
+        argument: PassedArgument,
+        expected: &TableValuedFunctionArgument,
+        matches: Option<Vec<RelationColumnMatch>>,
+    ) -> Result<r::TvfArgument> {
+        let span = argument.span;
+        let reject_collation = |collation: &Collation, of_column: String| {
+            if !collation.is_specified() {
+                return Ok(());
             }
-            if let TableValuedFunctionArgumentKind::RelationWithSchema {
-                columns,
-                extra_input_columns_allowed,
-            } = &expected.kind
-                && !matches!(resolution.argument, r::TvfArgument::Omitted)
-            {
-                let extra = *extra_input_columns_allowed;
-                let matches = match_relation_schema(call, &resolution, columns, extra, index)?;
-                self.fit_relation_argument_to_schema(&mut resolution, &matches);
+            Err(invalid!(
+                span,
+                "Collation {} on {of_column}argument of TVF call is not allowed",
+                super::functions::collation_debug(collation)
+            ))
+        };
+        Ok(match argument.value {
+            PassedValue::Omitted => r::TvfArgument::Omitted,
+            PassedValue::Expr(expr) => {
+                reject_collation(&expr.value_collation(), String::new())?;
+                let ty = expected.kind.scalar_type().unwrap_or_else(|| expr.ty());
+                let ty = ty.clone();
+                r::TvfArgument::Expr(types::add_cast_or_convert_literal(
+                    expr,
+                    &ty,
+                    self.fold_env(),
+                    Some(span),
+                )?)
             }
-            let relation_columns = resolution.relation_columns;
-            let (concrete, argument) = match resolution.argument {
-                r::TvfArgument::Expr(expr) => {
-                    let ty = expected
-                        .kind
-                        .scalar_type()
-                        .unwrap_or_else(|| expr.ty())
-                        .clone();
-                    let coerced = types::add_cast_or_convert_literal(
-                        expr,
-                        &ty,
-                        self.fold_env(),
-                        Some(resolution.span),
-                    )?;
-                    let literal_value = match &coerced {
-                        r::Expr::Literal { value, .. } => Some(value.clone()),
-                        _ => None,
-                    };
-                    (
-                        r::ConcreteTvfArgument::Scalar { ty, literal_value },
-                        r::TvfArgument::Expr(coerced),
-                    )
+            PassedValue::Relation(scan, names) => {
+                for named in names.iter() {
+                    let of_column = format!("column {} of ", named.name);
+                    reject_collation(&named.column.collation, of_column)?;
                 }
-                relation @ r::TvfArgument::Relation(_) => {
-                    let columns = relation_columns
-                        .iter()
-                        .map(|named| Column::new(named.name.as_ref(), named.column.ty.clone()))
-                        .collect();
-                    (r::ConcreteTvfArgument::Relation(columns), relation)
-                }
-                omitted @ r::TvfArgument::Omitted => (r::ConcreteTvfArgument::Omitted, omitted),
-                model @ r::TvfArgument::Model(_) => (r::ConcreteTvfArgument::Model, model),
-                connection @ r::TvfArgument::Connection(_) => {
-                    (r::ConcreteTvfArgument::Connection, connection)
-                }
-                descriptor @ r::TvfArgument::Descriptor(_) => {
-                    (r::ConcreteTvfArgument::Descriptor, descriptor)
-                }
-            };
-            concrete_arguments.push(concrete);
-            argument_list.push(argument);
-        }
-
-        Ok((concrete_arguments, argument_list))
+                let (scan, names) = match matches {
+                    Some(matches) => self.fit_relation_to_schema(scan, names, &matches),
+                    None => (scan, names),
+                };
+                let column = |named: &NamedColumn| {
+                    Column::new(Arc::clone(&named.name), named.column.ty.clone())
+                };
+                r::TvfArgument::Relation(Box::new(r::RelationArgument {
+                    argument_column_list: columns_of(&names),
+                    schema: names.iter().map(column).collect(),
+                    scan: r::ScanSpine::new(scan),
+                }))
+            }
+            PassedValue::Unfit(name) => unreachable!("{name} matched a declared argument"),
+        })
     }
 
     fn resolve_tvf_argument(
@@ -281,90 +248,41 @@ impl Analyzer<'_> {
         expected: Option<&TableValuedFunctionArgument>,
         sql_name: &str,
         index: usize,
-    ) -> Result<TvfArgumentResolution> {
-        let span = argument.span;
-        let argument = match &argument.value {
+    ) -> Result<PassedArgument> {
+        let mut span = argument.span;
+        let value = match &argument.value {
             ast::TvfArgumentValue::Table(clause) => {
                 let (scan, names) = self.resolve_tvf_table_clause(clause, scope)?;
-                return Ok(relation_argument(scan, names, false, span));
+                PassedValue::Relation(scan, names)
             }
             ast::TvfArgumentValue::Model(clause) => {
-                r::TvfArgument::Model(self.find_model(&clause.path)?)
+                self.find_model(&clause.path)?;
+                PassedValue::Unfit("MODEL")
             }
             ast::TvfArgumentValue::Connection(clause) => {
                 let name = super::connection::connection_name(clause)?;
-                r::TvfArgument::Connection(self.find_connection(name, DefaultConnection::Rejected)?)
+                self.find_connection(name, DefaultConnection::Rejected)?;
+                PassedValue::Unfit("CONNECTION")
             }
-            ast::TvfArgumentValue::Descriptor(descriptor) => {
-                r::TvfArgument::Descriptor(Box::new(r::DescriptorArgument {
-                    descriptor_column_list: Vec::new(),
-                    descriptor_column_name_list: descriptor
-                        .columns
-                        .iter()
-                        .map(|column| column.name.name.clone())
-                        .collect(),
-                }))
-            }
+            ast::TvfArgumentValue::Descriptor(_) => PassedValue::Unfit("INT64"),
             ast::TvfArgumentValue::Graph(_) => {
                 return Err(Error::unsupported("graph TVF arguments"));
             }
             ast::TvfArgumentValue::Expr(expr) => {
-                let span = expr.span();
+                span = expr.span();
                 let value = named_argument_value(expr);
-                let requirement: Cow<'_, str> = match expected.map(|expected| &expected.kind) {
-                    None
-                    | Some(
-                        TableValuedFunctionArgumentKind::Scalar(_)
-                        | TableValuedFunctionArgumentKind::AnyScalar,
-                    ) => {
-                        let expr = self.resolve_expr_in(FROM_CLAUSE, value, scope)?;
-                        return Ok(plain(r::TvfArgument::Expr(expr), span));
+                match expected.filter(|expected| expected.kind.is_relation()) {
+                    Some(expected) => {
+                        let query = relation_subquery(value, expected, sql_name, index)?;
+                        let alias = self.new_subquery_producer();
+                        let (scan, scope) = self.resolve_query(query, &alias)?;
+                        PassedValue::Relation(scan, scope.columns)
                     }
-                    Some(
-                        TableValuedFunctionArgumentKind::AnyRelation
-                        | TableValuedFunctionArgumentKind::RelationWithSchema { .. },
-                    ) => match value.unparenthesized() {
-                        ast::Expr::ExpressionSubquery {
-                            modifier: ast::SubqueryModifier::Scalar,
-                            query,
-                            ..
-                        } => {
-                            let alias = self.new_subquery_producer();
-                            let (scan, scope) = self.resolve_query(query, &alias)?;
-                            return Ok(relation_argument(scan, scope.columns, true, span));
-                        }
-                        ast::Expr::Path(path) => {
-                            let table = path.to_sql();
-                            format!(
-                                "must be a relation (i.e. table subquery); if you meant to refer \
-                                 to table {table} then add the TABLE keyword before the table \
-                                 name (i.e. TABLE {table})"
-                            )
-                            .into()
-                        }
-                        _ => "must be a relation (i.e. table subquery)".into(),
-                    },
-                    Some(TableValuedFunctionArgumentKind::AnyModel) => {
-                        "must be a model specified with the MODEL keyword".into()
-                    }
-                    Some(TableValuedFunctionArgumentKind::AnyConnection) => {
-                        "must be a connection specified with the CONNECTION keyword".into()
-                    }
-                    Some(TableValuedFunctionArgumentKind::AnyDescriptor { .. }) => {
-                        "must be a DESCRIPTOR".into()
-                    }
-                };
-                let name = expected
-                    .and_then(|expected| expected.name.as_deref())
-                    .map_or_else(String::new, |name| format!(" ('{name}')"));
-                reject!(
-                    value.unparenthesized().span(),
-                    "Table-valued function {sql_name} argument {}{name} {requirement}",
-                    index + 1
-                );
+                    None => PassedValue::Expr(self.resolve_expr_in(FROM_CLAUSE, value, scope)?),
+                }
             }
         };
-        Ok(plain(argument, span))
+        Ok(PassedArgument { value, span })
     }
 
     pub(super) fn find_model(&self, path: &ast::PathExpression) -> Result<String> {
@@ -410,17 +328,18 @@ impl Analyzer<'_> {
         Ok((scan, names))
     }
 
-    fn fit_relation_argument_to_schema(
+    /// Projects a table to the columns that supply those of a declared schema.
+    fn fit_relation_to_schema(
         &mut self,
-        resolution: &mut TvfArgumentResolution,
+        scan: r::Scan,
+        provided: SharedNames,
         matches: &[RelationColumnMatch],
-    ) {
-        let provided = &resolution.relation_columns[..];
+    ) -> (r::Scan, SharedNames) {
         let passes_unchanged = |(slot, (index, cast_to)): (usize, &RelationColumnMatch)| {
             slot == *index && cast_to.is_none()
         };
         if provided.len() == matches.len() && matches.iter().enumerate().all(passes_unchanged) {
-            return;
+            return (scan, provided);
         }
         let producer = self.new_subquery_producer();
         let mut names = Vec::with_capacity(matches.len());
@@ -439,14 +358,8 @@ impl Analyzer<'_> {
             }
             names.push(NamedColumn::explicit(name, column));
         }
-        let r::TvfArgument::Relation(relation) = &mut resolution.argument else {
-            unreachable!("a relation argument matched a relation signature slot")
-        };
-        let column_list: Vec<r::ResolvedColumn> = columns_of(&names);
-        let input = std::mem::replace(&mut *relation.scan, r::Scan::SingleRow);
-        *relation.scan = super::project_scan(input, exprs, column_list.clone());
-        relation.argument_column_list = column_list;
-        resolution.relation_columns = shared_names(names);
+        let scan = super::project_scan(scan, exprs, columns_of(&names));
+        (scan, shared_names(names))
     }
 }
 
@@ -458,29 +371,57 @@ fn invalid_tvf_message_because(name: &str, reason: &str) -> String {
     format!("{}\n{reason}", invalid_tvf_message(name))
 }
 
+/// The subquery that an argument other than `TABLE ...` must be for a declared table.
+fn relation_subquery<'a>(
+    value: &'a ast::Expr,
+    expected: &TableValuedFunctionArgument,
+    sql_name: &str,
+    index: usize,
+) -> Result<&'a ast::Query> {
+    let value = value.unparenthesized();
+    let hint = match value {
+        ast::Expr::ExpressionSubquery {
+            modifier: ast::SubqueryModifier::Scalar,
+            query,
+            ..
+        } => return Ok(query),
+        ast::Expr::Path(path) => {
+            let table = path.to_sql();
+            format!(
+                "; if you meant to refer to table {table} then add the TABLE keyword before the \
+                 table name (i.e. TABLE {table})"
+            )
+        }
+        _ => String::new(),
+    };
+    let name = expected.name.as_deref();
+    let name = name.map_or_else(String::new, |name| format!(" ('{name}')"));
+    Err(invalid!(
+        value.span(),
+        "Table-valued function {sql_name} argument {}{name} must be a relation (i.e. table \
+         subquery){hint}",
+        index + 1
+    ))
+}
+
+/// The position among the declared arguments of the table that a pipe or graph `CALL` passes.
 fn pipe_input_slot(
     tvf: &ast::Tvf,
     sql_name: &str,
-    signature: &TableValuedFunctionSignature,
+    declared: &[TableValuedFunctionArgument],
     names: &[Option<ArgumentName<'_>>],
 ) -> Result<usize> {
-    let supported = signature_text(sql_name, signature, true);
-    let Some(table) = signature.first_relation_argument() else {
+    let supported = signature_text(sql_name, declared, true);
+    let Some(table) = declared
+        .iter()
+        .position(|argument| argument.kind.is_relation())
+    else {
         reject!(
             tvf.span,
             "Table-valued function cannot be called with pipe CALL syntax because its signature \
              does not include a table-typed argument; Supported signature: {supported}"
         );
     };
-    let is_optional = |argument: &TableValuedFunctionArgument| argument.optional;
-    if signature.arguments[..table].iter().any(is_optional)
-        || signature.arguments[table].named_only && signature.arguments.iter().any(is_optional)
-    {
-        return Err(Error::unsupported(
-            "implicit pipe input for catalog TVFs with optional preceding or named-only table \
-             arguments",
-        ));
-    }
     if names.len() < table {
         let has = match names.len() {
             0 => "no arguments".to_string(),
@@ -514,49 +455,22 @@ fn pipe_input_slot(
     Ok(table)
 }
 
-fn plain(argument: r::TvfArgument, span: Span) -> TvfArgumentResolution {
-    TvfArgumentResolution {
-        argument,
-        relation_columns: no_columns(),
-        is_descriptor_name_scope: false,
-        span,
-    }
-}
-
-fn relation_argument(
-    scan: r::Scan,
-    names: SharedNames,
-    is_descriptor_name_scope: bool,
-    span: Span,
-) -> TvfArgumentResolution {
-    TvfArgumentResolution {
-        argument: r::TvfArgument::Relation(Box::new(r::RelationArgument {
-            argument_column_list: columns_of(&names),
-            scan: r::ScanSpine::new(scan),
-        })),
-        relation_columns: names,
-        is_descriptor_name_scope,
-        span,
-    }
-}
-
 /// The index of the provided column that supplies a required one, and the type to cast it to.
 type RelationColumnMatch = (usize, Option<Type>);
 
 fn match_relation_schema(
     call: &Call<'_>,
-    resolution: &TvfArgumentResolution,
+    provided: &SharedNames,
+    span: Span,
     required: &[Column],
-    extra_input_columns_allowed: bool,
     index: usize,
 ) -> Result<Vec<RelationColumnMatch>> {
-    let provided = &resolution.relation_columns[..];
     let argument = index + 1;
     let mismatch = |message: String| {
         Err(invalid!(
-            resolution.span,
+            span,
             "{message} of {}",
-            signature_text(call.sql_name, call.signature, false)
+            signature_text(call.sql_name, call.declared, false)
         ))
     };
     if required.iter().any(|wanted| {
@@ -568,20 +482,13 @@ fn match_relation_schema(
              collation or type parameters",
         ));
     }
-    let provided_is_value_table = resolution.relation_columns.is_value_table();
     let mut supplying: Vec<(&str, usize)> = Vec::with_capacity(required.len());
     for (provided_index, column) in provided.iter().enumerate() {
         if !required
             .iter()
             .any(|wanted| wanted.name.eq_ignore_case(&column.name))
         {
-            if extra_input_columns_allowed || provided_is_value_table {
-                continue;
-            }
-            return mismatch(format!(
-                "Function does not allow extra input column named \"{}\" for argument {argument}",
-                column.name
-            ));
+            continue;
         }
         if supplying
             .iter()
@@ -622,8 +529,4 @@ fn match_relation_schema(
         matches.push((provided_index, cast_to));
     }
     Ok(matches)
-}
-
-fn calls_graph_expand(tvf: &ast::Tvf) -> bool {
-    matches!(tvf.name.names.as_slice(), [name] if name.name.eq_ignore_case("GRAPH_EXPAND"))
 }

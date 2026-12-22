@@ -298,23 +298,13 @@ violations! {
         "SELECT value FROM emit(1)",
             NodeMut::Scan(Scan::Tvf(scan)) => {
                 scan.argument_list[0] = TvfArgument::Omitted;
-                scan.signature.arguments[0] = ConcreteTvfArgument::Omitted;
             },
-            ["TvfScan: required argument 1 is omitted"];
+            ["TvfScan: argument 1 is not what the function declares"];
         "SELECT value FROM emit(1)",
             NodeMut::Scan(Scan::Tvf(scan)) => {
-                let literal_value = Some(Value::Int64(1));
-                let ty = Type::String;
-                scan.signature.arguments[0] = ConcreteTvfArgument::Scalar { ty, literal_value };
+                scan.argument_list[0] = TvfArgument::Expr(string("a"));
             },
-            ["TvfScan: argument has type INT64, signature argument has type STRING"];
-        "SELECT value FROM emit(1)",
-            NodeMut::Scan(Scan::Tvf(scan)) => {
-                let ty = Type::Int64;
-                let literal_value = None;
-                scan.signature.arguments[0] = ConcreteTvfArgument::Scalar { ty, literal_value };
-            },
-            ["TvfScan: the concrete signature carries None, the argument expression carries Some(Int64(1))"];
+            ["TvfScan: argument 1 is not what the function declares"];
         "SELECT ABS(1)",
             NodeMut::Expr(Expr::FunctionCall { signature, args, .. }) => {
                 let arguments = [usize::MAX, 1].map(|n| SignatureArgument::repeated(Type::Int64, n));
@@ -346,9 +336,8 @@ violations! {
         "SELECT value FROM emit(1)",
             NodeMut::Scan(Scan::Tvf(scan)) => {
                 scan.argument_list.pop();
-                scan.signature.arguments.pop();
             },
-            ["TvfScan: argument_list has 0 entries and function_call_signature arguments has 1"];
+            ["TvfScan: argument_list has 0 entries and declared arguments has 1"];
     }
 
     graphs_name_elements_that_exist {
