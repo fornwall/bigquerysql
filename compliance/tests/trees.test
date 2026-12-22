@@ -3290,6 +3290,73 @@ GRAPH aml MATCH (n:Person) RETURN n.age AS age
                 |     +-property=age(UINT32)
 ...
 ==
+# Graph elements: an edge table and the options of a property
+CREATE PROPERTY GRAPH g NODE TABLES (KeyValue AS n KEY(Key) PROPERTIES(Key, Value OPTIONS(description='x'))) EDGE TABLES (KeyValue AS e KEY(Key) SOURCE KEY(Key) REFERENCES n(Key) DESTINATION KEY(Value) REFERENCES n(Value) NO PROPERTIES)
+--
+CreatePropertyGraphStmt
++-name_path=g
++-node_table_list=
+| +-GraphElementTable
+|   +-alias="n"
+|   +-input_scan=
+|   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+|   +-key_list=
+|   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-label_name_list=[n]
+|   +-property_definition_list=
+|     +-GraphPropertyDefinition
+|     | +-expr=
+|     | | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|     | +-sql="Key"
+|     | +-property_declaration_name="Key"
+|     +-GraphPropertyDefinition
+|       +-expr=
+|       | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+|       +-sql="Value"
+|       +-property_declaration_name="Value"
+|       +-options_list=
+|         +-description := Literal(type=STRING, value="x")
++-edge_table_list=
+| +-GraphElementTable
+|   +-alias="e"
+|   +-input_scan=
+|   | +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1])
+|   +-key_list=
+|   | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+|   +-source_node_reference=
+|   | +-GraphNodeTableReference
+|   |   +-node_table_identifier="n"
+|   |   +-edge_table_column_list=
+|   |   | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+|   |   +-node_table_column_list=
+|   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-dest_node_reference=
+|   | +-GraphNodeTableReference
+|   |   +-node_table_identifier="n"
+|   |   +-edge_table_column_list=
+|   |   | +-ColumnRef(type=STRING, column=KeyValue.Value#4)
+|   |   +-node_table_column_list=
+|   |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+|   +-label_name_list=[e]
++-label_list=
+| +-GraphElementLabel(name="n", property_declaration_name_list=[Key, Value])
+| +-GraphElementLabel(name="e")
++-property_declaration_list=
+  +-GraphPropertyDeclaration(name="Key", type=INT64)
+  +-GraphPropertyDeclaration(name="Value", type=STRING)
+==
+# Differential privacy: the options of the aggregation
+SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.01, privacy_unit_column=Key) COUNT(*) FROM KeyValue
+--
+QueryStmt
+...
+      +-DifferentialPrivacyAggregateScan
+...
+        +-option_list=
+          +-epsilon := Literal(type=DOUBLE, value=1)
+          +-delta := Literal(type=DOUBLE, value=0.01)
+          +-privacy_unit_column := ColumnRef(type=INT64, column=KeyValue.Key#1)
+==
 # Graph measure definitions
 # A property reference has a name but no column (googlesql-frontend 0.12.0, 2026-10-24).
 CREATE PROPERTY GRAPH g NODE TABLES (KeyValue KEY(key) PROPERTIES(MEASURE(SUM(k)) AS metric, key AS k, value))
