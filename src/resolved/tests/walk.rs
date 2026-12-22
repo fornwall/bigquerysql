@@ -119,7 +119,11 @@ fn renumbering_columns_and_back_restores_the_tree() {
             };
             let body = function.function_expression.as_mut().unwrap();
             body.map_column_ids(change);
-            assert_eq!(super::super::validate::validate(&statement), [], "{sql}");
+            assert_eq!(
+                super::super::validate::validate(&statement),
+                [""; 0],
+                "{sql}"
+            );
             statement.clone()
         };
         assert_ne!(renumber(|id| id + 1_000), original, "{sql}");

@@ -6,11 +6,7 @@ pub(crate) fn assert_well_formed(sql: &str, stmt: &r::Statement) {
     assert!(
         violations.is_empty(),
         "`{sql}` resolved to a malformed tree:\n{}\n\n{}",
-        violations
-            .iter()
-            .map(|v| format!("  {v}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        violations.join("\n"),
         stmt.debug_string(),
     );
 }

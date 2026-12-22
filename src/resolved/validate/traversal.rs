@@ -1,4 +1,4 @@
-use super::{IdSet, Scope, Validator, ViolationKind};
+use super::{IdSet, Scope, Validator};
 use crate::ast::MergeMatchType;
 use crate::resolved::visit::{Node, Visitable};
 use crate::resolved::{AggregateBase, ComputedColumn, Expr, ResolvedOption, Scan, Statement};
@@ -45,32 +45,33 @@ impl<'stmt> Validator<'stmt> {
     /// Records the columns nodes define, and the positions that take only some expressions.
     pub(super) fn collect_definitions(&mut self, stmt: &'stmt Statement) {
         for node in stmt.descendants() {
+            self.node = Some(node);
             match node {
                 Node::Scan(scan) => self.collect_from_scan(scan),
-                Node::TableScan(t) => self.define("TableScan", &t.column_list),
-                Node::ComputedColumn(computed) => self.define("ComputedColumn", [&computed.column]),
-                Node::GroupingCall(call) => self.define("GroupingCall", [&call.output_column]),
-                Node::PivotColumn(pivoted) => self.define("PivotColumn", [&pivoted.column]),
-                Node::ColumnDefinition(cd) => self.define("ColumnDefinition", [&cd.column]),
+                Node::TableScan(t) => self.define(&t.column_list),
+                Node::ComputedColumn(computed) => self.define([&computed.column]),
+                Node::GroupingCall(call) => self.define([&call.output_column]),
+                Node::PivotColumn(pivoted) => self.define([&pivoted.column]),
+                Node::ColumnDefinition(cd) => self.define([&cd.column]),
                 Node::CreateTableStmt(c) => {
-                    self.define("CreateTableStmt", &c.base.pseudo_column_list);
+                    self.define(&c.base.pseudo_column_list);
                 }
                 Node::CreateTableAsSelectStmt(c) => {
-                    self.define("CreateTableAsSelectStmt", &c.base.pseudo_column_list);
+                    self.define(&c.base.pseudo_column_list);
                 }
                 Node::CreateExternalTableStmt(c) => {
-                    self.define("CreateExternalTableStmt", &c.base.pseudo_column_list);
+                    self.define(&c.base.pseudo_column_list);
                 }
                 Node::WithEntry(entry) => {
                     let columns = entry.subquery.column_list();
                     let previous = self.with_entries.insert(&entry.name, columns);
-                    report! { self, "WithEntry",
-                        BadWithReference if previous.is_some() =>
+                    report! { self,
+                        if previous.is_some() =>
                             "duplicate resolved WITH entry name: {}", entry.name;
                     }
                 }
                 Node::Expr(Expr::ArrayAggregate(array)) => {
-                    self.define("ArrayAggregate", [&array.element_column]);
+                    self.define([&array.element_column]);
                     self.aggregate_calls.insert(&array.aggregate);
                 }
                 Node::Expr(Expr::AggregateFunctionCall(call)) => {
@@ -103,39 +104,39 @@ impl<'stmt> Validator<'stmt> {
             self.allow_aggregates(&base.aggregate_list);
         }
         match scan {
-            Scan::Table(s) => self.define("TableScan", &s.column_list),
-            Scan::RelationArgument(s) => self.define("RelationArgumentScan", &s.column_list),
-            Scan::Tvf(s) => self.define("TvfScan", &s.column_list),
+            Scan::Table(s) => self.define(&s.column_list),
+            Scan::RelationArgument(s) => self.define(&s.column_list),
+            Scan::Tvf(s) => self.define(&s.column_list),
             Scan::Array(s) => {
                 let columns = s.element_column_list.iter().chain(&s.array_offset_column);
-                self.define("ArrayScan", columns);
+                self.define(columns);
             }
-            Scan::Sample(s) => self.define("SampleScan", &s.weight_column),
+            Scan::Sample(s) => self.define(&s.weight_column),
             Scan::Pivot(s) => {
                 let calls = s.pivot_expr_list.iter().map(|pivot| &raw const pivot.expr);
                 self.aggregate_calls.extend(calls);
             }
             Scan::Unpivot(s) => {
                 let columns = s.value_column_list.iter().chain([&s.label_column]);
-                self.define("UnpivotScan", columns);
+                self.define(columns);
             }
             Scan::MatchRecognize(s) => {
-                self.define("MatchRecognizeScan", s.function_columns());
+                self.define(s.function_columns());
                 for group in &s.measure_group_list {
                     self.allow_aggregates(&group.aggregate_list);
                 }
             }
-            Scan::SetOperation(s) => self.define("SetOperationScan", &s.column_list),
-            Scan::Recursive(s) => self.define("RecursiveScan", &s.column_list),
-            Scan::RecursiveRef(s) => self.define("RecursiveRefScan", &s.column_list),
-            Scan::WithRef(s) => self.define("WithRefScan", &s.column_list),
-            Scan::GraphNode(s) => self.define("GraphNodeScan", &s.column_list),
-            Scan::GraphEdge(s) => self.define("GraphEdgeScan", &s.column_list),
+            Scan::SetOperation(s) => self.define(&s.column_list),
+            Scan::Recursive(s) => self.define(&s.column_list),
+            Scan::RecursiveRef(s) => self.define(&s.column_list),
+            Scan::WithRef(s) => self.define(&s.column_list),
+            Scan::GraphNode(s) => self.define(&s.column_list),
+            Scan::GraphEdge(s) => self.define(&s.column_list),
             Scan::GraphPath(s) => {
-                self.define("GraphPathScan", &s.path);
+                self.define(&s.path);
                 if s.quantifier.is_some() {
                     let arrays = s.group_variable_list.iter().map(|variable| &variable.array);
-                    self.define("GraphPathScan", arrays.chain([&s.head, &s.tail]));
+                    self.define(arrays.chain([&s.head, &s.tail]));
                 }
             }
             // `check_scan` lists every scan.
@@ -155,6 +156,7 @@ impl<'stmt> Validator<'stmt> {
         while let Some((node, scope)) = pending.0.pop() {
             #[cfg(test)]
             self.walked.push((node.kind(), node.address()));
+            self.node = Some(node);
             let inner = scope.with_visible(self.check_node(node, &scope));
             match node {
                 _ if let Some(table) = node.base_table() => {

@@ -1,44 +1,44 @@
 //! Structural checks of a resolved tree.
 //!
-//! [`validate`] walks a [`Statement`] and reports each broken invariant as a
-//! [`Violation`]: a column read outside its scope, an expression whose type
-//! disagrees with its context, parallel lists of different lengths, and
-//! similar.
+//! [`validate`] walks a [`Statement`] and describes each broken invariant: a column read outside
+//! its scope, an expression whose type disagrees with its context, parallel lists of different
+//! lengths, and similar.
 //!
 //! ```
 //! use bigquerysql::resolved::validate::validate;
 //! use bigquerysql::{SimpleCatalog, analyze};
 //!
 //! let analysis = analyze("SELECT 1 AS x", &SimpleCatalog::new())?;
-//! assert_eq!(validate(analysis.statement()), []);
+//! assert!(validate(analysis.statement()).is_empty());
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 
 use crate::hash::{FastMap, FastSet};
-use crate::labelled_enum::labelled_enum;
+use crate::resolved::dump::ColumnName;
+use crate::resolved::visit::Node;
 use crate::resolved::{Expr, OutputColumn, RecursiveScan, ResolvedColumn, Statement};
 use crate::types::{Collation, CollationName, Type};
 use std::fmt;
 use std::rc::Rc;
 
-/// Reports each listed violation whose condition holds:
-/// `report! { self, "NodeName", Kind if condition => "what is wrong: {}", arg; }`.
+/// Reports what is wrong for each listed condition that holds:
+/// `report! { self, if condition => "what is wrong: {}", argument }`.
 macro_rules! report {
-    ($validator:ident, $node:expr, $( $kind:ident $(if $broken:expr)? => $detail:literal $(, $arg:expr)* );+ $(;)?) => {{
-        $( report!(@one [$($broken)?] $validator.report(ViolationKind::$kind, $node, format!($detail $(, $arg)*))); )+
+    ($validator:ident, $( $(if $broken:expr =>)? $detail:literal $(, $arg:expr)* );+ $(;)?) => {{
+        $( report!(@one [$($broken)?] $validator.report(format_args!($detail $(, $arg)*))); )+
     }};
     (@one [] $report:expr) => { $report };
     (@one [$broken:expr] $report:expr) => { if $broken { $report } };
 }
 
 /// Reports two parallel lists of different lengths:
-/// `check_len! { self, "NodeName", "first_list": first, "second_list": second }`.
+/// `check_len! { self, "first_list": first, "second_list": second }`.
 macro_rules! check_len {
-    ($validator:ident, $node:expr, $left_name:literal: $left:expr, $right_name:literal: $right:expr) => {{
+    ($validator:ident, $left_name:literal: $left:expr, $right_name:literal: $right:expr) => {{
         let (left, right) = ($left.len(), $right.len());
-        report! { $validator, $node,
-            LengthMismatch if left != right =>
-                "{} has {left} entries and {} has {right}", format_args!($left_name), format_args!($right_name);
+        report! { $validator, if left != right =>
+            "{} has {left} entries and {} has {right}",
+            format_args!($left_name), format_args!($right_name);
         }
     }};
 }
@@ -52,112 +52,20 @@ mod statements;
 mod subquery;
 mod traversal;
 
-/// Checks resolved-tree invariants and returns all violations found.
+/// Checks resolved-tree invariants and describes all violations found, each after the kind of
+/// node that has it.
 ///
 /// An empty result confirms the checked invariants, not SQL validity or engine support.
 /// Function calls are checked for argument counts, unambiguous argument types and the
 /// fixed required arguments of builtin signatures, except `ERROR` calls typed by their
 /// context. The checks do not repeat overload resolution or BigQuery's semantic rules.
-pub fn validate(stmt: &Statement) -> Vec<Violation> {
+pub fn validate(stmt: &Statement) -> Vec<String> {
     Validator::run(stmt).out
 }
 
 #[cfg(test)]
 pub(crate) fn walked_nodes(stmt: &Statement) -> Vec<(&'static str, *const ())> {
     Validator::run(stmt).walked
-}
-
-/// A resolved-tree invariant violation and the node where it was found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Violation {
-    /// The invariant broken.
-    pub kind: ViolationKind,
-    /// The kind of node where it was found, such as `FilterScan`.
-    pub node: &'static str,
-    /// What is wrong, in prose.
-    pub detail: String,
-}
-
-impl fmt::Display for Violation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "[{}] {}: {}", self.kind.label(), self.node, self.detail)
-    }
-}
-
-labelled_enum! {
-    /// The structural or semantic invariant violated by a resolved node.
-    #[derive(PartialOrd, Ord)]
-    pub enum ViolationKind {
-        /// A column read where no input or enclosing scope provides it.
-        ColumnNotVisible => "column not visible",
-        /// A column a node outputs or uses that its input does not produce.
-        ColumnNotProduced => "column not produced",
-        /// Two columns defined with the same id.
-        DuplicateColumnId => "duplicate column id",
-        /// A table definition that names the same column twice.
-        DuplicateColumnName => "duplicate column name",
-        /// A column whose type disagrees with what defines or consumes it.
-        InconsistentColumnType => "inconsistent column type",
-        /// A column whose collation disagrees with what defines or consumes it.
-        InconsistentColumnCollation => "inconsistent column collation",
-        /// An expression whose type disagrees with its context.
-        TypeMismatch => "type mismatch",
-        /// A literal whose value does not match its type.
-        LiteralValueMismatch => "literal value mismatch",
-        /// Parallel lists of different lengths.
-        LengthMismatch => "length mismatch",
-        /// A table or table-valued function column index that is out of range
-        /// or disagrees with the column it selects.
-        TableIndexMismatch => "table index mismatch",
-        /// A `WITH` entry or reference that disagrees with its definition.
-        BadWithReference => "bad WITH reference",
-        /// A recursive reference that disagrees with its recursive scan.
-        BadRecursiveReference => "bad recursive reference",
-        /// A property graph element, label or property that is missing or
-        /// inconsistent.
-        BadGraphReference => "bad graph reference",
-        /// An aggregate call or aggregate argument outside an aggregation.
-        MisplacedAggregate => "misplaced aggregate call",
-        /// An analytic call outside an analytic scan's function list.
-        MisplacedAnalytic => "misplaced analytic call",
-        /// A malformed option or hint.
-        InvalidOption => "invalid option",
-        /// A window frame whose bounds are out of order or of the wrong kind.
-        BadWindowFrame => "bad window frame",
-        /// A subquery's correlated columns out of id order.
-        UnorderedParameterList => "unordered parameter list",
-        /// A value table query without exactly one anonymous output column.
-        MalformedValueTable => "malformed value table",
-        /// An `ALTER` action the object kind does not support, or one that
-        /// conflicts with another action.
-        MalformedAlterAction => "malformed alter action",
-        /// A field path or index key that does not reference a column.
-        MalformedFieldPath => "malformed field path",
-        /// Fields whose presence or values contradict each other.
-        ContradictoryStatementModifiers => "contradictory statement modifiers",
-        /// A `CLONE` or `COPY` source that is not a table read.
-        MalformedCloneSource => "malformed clone source",
-        /// A body or expression without its SQL text.
-        MissingSql => "missing SQL",
-        /// A node whose source position is missing or unexpected.
-        MissingParseLocation => "missing parse location",
-        /// An entity or object type BigQuery does not have.
-        UnknownEntityType => "unknown entity type",
-        /// A `FOR SYSTEM_TIME AS OF` expression that is not constant.
-        NonConstantSnapshot => "non-constant snapshot",
-        /// Change history bounds on a call that does not read change history,
-        /// or missing from one that does.
-        MisplacedHistoryBounds => "misplaced history bounds",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-struct Named<'a>(&'a ResolvedColumn);
-
-impl fmt::Display for Named<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "#{} ({}.{})", self.0.id, self.0.table_name, self.0.name)
-    }
 }
 
 /// A sorted set of column ids, cheap to clone.
@@ -231,7 +139,9 @@ struct Validator<'stmt> {
     measure_properties: FastSet<*const Expr>,
     aggregate_calls: FastSet<*const Expr>,
     analytic_calls: FastSet<*const Expr>,
-    out: Vec<Violation>,
+    /// The node being checked.
+    node: Option<Node<'stmt>>,
+    out: Vec<String>,
     #[cfg(test)]
     walked: Vec<(&'static str, *const ())>,
 }
@@ -244,117 +154,99 @@ impl<'stmt> Validator<'stmt> {
         validator
     }
 
-    fn report(&mut self, kind: ViolationKind, node: &'static str, detail: String) {
-        self.out.push(Violation { kind, node, detail });
+    fn report(&mut self, detail: fmt::Arguments<'_>) {
+        let (kind, suffix) = self.node.map_or_default(Node::label);
+        self.out.push(format!("{kind}{suffix}: {detail}"));
     }
 
     /// Records the columns `node` defines.
-    fn define(
-        &mut self,
-        node: &'static str,
-        columns: impl IntoIterator<Item = &'stmt ResolvedColumn>,
-    ) {
+    fn define(&mut self, columns: impl IntoIterator<Item = &'stmt ResolvedColumn>) {
         for column in columns {
-            self.check_collation(node, &column.ty, &column.collation);
+            self.check_collation(&column.ty, &column.collation);
             if let Some(previous) = self.defined.insert(column.id, column) {
-                report! { self, node,
-                    DuplicateColumnId => "{} was already defined as {}",
-                        Named(column), Named(previous);
+                report! { self,
+                    "{} was already defined as {}", ColumnName(column), ColumnName(previous);
                 }
             }
         }
     }
 
-    fn check_expr_type(&mut self, node: &'static str, field: &str, expr: &Expr, expected: &Type) {
-        report! { self, node,
-            TypeMismatch if !expr.ty().equals(expected) =>
-                "{field} has type {}, not {expected}", expr.ty();
+    fn check_expr_type(&mut self, field: &str, expr: &Expr, expected: &Type) {
+        report! { self,
+            if !expr.ty().equals(expected) => "{field} has type {}, not {expected}", expr.ty();
         }
     }
 
-    fn check_column_type(
-        &mut self,
-        node: &'static str,
-        field: &str,
-        column: &ResolvedColumn,
-        expected: &Type,
-    ) {
-        self.check_type(node, column);
-        report! { self, node,
-            TypeMismatch if column.ty != *expected =>
-                "{field} {} has type {}, not {expected}", Named(column), column.ty;
+    fn check_column_type(&mut self, field: &str, column: &ResolvedColumn, expected: &Type) {
+        self.check_type(column);
+        report! { self,
+            if column.ty != *expected =>
+                "{field} {} has type {}, not {expected}", ColumnName(column), column.ty;
         }
     }
 
     /// Checks an occurrence of a column against its definition.
-    fn check_type(&mut self, node: &'static str, column: &ResolvedColumn) {
+    fn check_type(&mut self, column: &ResolvedColumn) {
         let Some(defined) = self.defined.get(&column.id) else {
             return;
         };
         let (ty, collation) = (&defined.ty, &defined.collation);
-        report! { self, node,
-            InconsistentColumnType if *ty != column.ty =>
-                "column {} is defined as {ty} and occurs here as {}", Named(column), column.ty;
-            InconsistentColumnCollation if *collation != column.collation =>
+        report! { self,
+            if *ty != column.ty =>
+                "column {} is defined as {ty} and occurs here as {}", ColumnName(column), column.ty;
+            if *collation != column.collation =>
                 "column {} is defined with {collation:?} and occurs here with {:?}",
-                Named(column), column.collation;
+                ColumnName(column), column.collation;
         }
     }
 
-    fn check_types(&mut self, node: &'static str, columns: &[ResolvedColumn]) {
+    fn check_types(&mut self, columns: &[ResolvedColumn]) {
         for column in columns {
-            self.check_type(node, column);
+            self.check_type(column);
         }
     }
 
-    fn check_collation(&mut self, node: &'static str, ty: &Type, collation: &Collation) {
-        report! { self, node,
-            TypeMismatch if !collation.is_compatible_with(ty) =>
+    fn check_collation(&mut self, ty: &Type, collation: &Collation) {
+        report! { self,
+            if !collation.is_compatible_with(ty) =>
                 "collation {collation:?} cannot annotate type {ty}";
         }
     }
 
-    fn check_collation_name(&mut self, node: &'static str, ty: &Type, name: &CollationName) {
-        report! { self, node,
-            TypeMismatch if !name.is_compatible_with(ty) =>
-                "collation name {name:?} cannot annotate type {ty}";
+    fn check_collation_name(&mut self, ty: &Type, name: &CollationName) {
+        report! { self,
+            if !name.is_compatible_with(ty) => "collation name {name:?} cannot annotate type {ty}";
         }
     }
 
-    fn check_exposed(&mut self, node: &'static str, column_list: &[ResolvedColumn], from: &IdSet) {
+    fn check_exposed(&mut self, column_list: &[ResolvedColumn], from: &IdSet) {
         for column in column_list {
-            self.check_type(node, column);
-            report! { self, node,
-                ColumnNotProduced if !from.contains(column.id) =>
-                    "exposes {}, which neither its input produces nor it computes", Named(column);
+            self.check_type(column);
+            report! { self,
+                if !from.contains(column.id) =>
+                    "exposes {}, which neither its input produces nor it computes", ColumnName(column);
             }
         }
     }
 
-    fn check_output_columns(
-        &mut self,
-        node: &'static str,
-        outputs: &[OutputColumn],
-        produced: &IdSet,
-    ) {
+    fn check_output_columns(&mut self, outputs: &[OutputColumn], produced: &IdSet) {
         for OutputColumn { name, column } in outputs {
-            self.check_type("OutputColumn", column);
-            report! { self, node,
-                ColumnNotVisible if !produced.contains(column.id) =>
-                    "output column {name} names {}, which the query does not produce", Named(column);
+            self.check_type(column);
+            report! { self,
+                if !produced.contains(column.id) =>
+                    "output column {name} names {}, which the query does not produce", ColumnName(column);
             }
         }
     }
 
-    fn check_value_table_output(&mut self, node: &'static str, outputs: &[OutputColumn]) {
+    fn check_value_table_output(&mut self, outputs: &[OutputColumn]) {
         match outputs {
-            [OutputColumn { name, .. }] => report! { self, node,
-                MalformedValueTable if !name.starts_with('$') =>
+            [OutputColumn { name, .. }] => report! { self,
+                if !name.starts_with('$') =>
                     "a value table's output column is anonymous; this one is named {name}";
             },
-            _ => report! { self, node,
-                MalformedValueTable => "a value table produces exactly one output column; this one has {}",
-                    outputs.len();
+            _ => report! { self,
+                "a value table produces exactly one output column; this one has {}", outputs.len();
             },
         }
     }

@@ -84,14 +84,12 @@ fn resolved_trees_the_corpus_produces_are_well_formed() {
 
     let mut validated = 0usize;
     let mut violations: Vec<String> = Vec::new();
-    let mut by_kind: BTreeMap<&'static str, usize> = BTreeMap::new();
     for case in &cases {
         let Some(stmt) = analyzer::outcome::resolve_case(case, &sample) else {
             continue;
         };
         validated += 1;
         for violation in validate(&stmt) {
-            *by_kind.entry(violation.kind.label()).or_insert(0) += 1;
             violations.push(format!("{}\n  {}\n  {}", case.key(), case.sql, violation));
         }
     }
@@ -109,7 +107,7 @@ fn resolved_trees_the_corpus_produces_are_well_formed() {
         "{} well-formedness violation(s) over {validated} resolved trees.\n\
          The analyzer built a tree that breaks an invariant the resolved AST is \
          documented to hold; fix the analyzer, never the check.\n\n\
-         By kind: {by_kind:?}\n\n{listing}",
+         {listing}",
         violations.len(),
     );
 }

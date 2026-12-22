@@ -1,4 +1,4 @@
-use super::{Validator, ViolationKind};
+use super::Validator;
 use crate::Type;
 use crate::analyzer::functions::matches_fixed_signature;
 use crate::function::{ArgumentCardinality, Function, FunctionKind};
@@ -17,7 +17,6 @@ fn supports_windows(function: &Function) -> bool {
 impl Validator<'_> {
     pub(super) fn check_call(
         &mut self,
-        node: &'static str,
         expected_kind: FunctionKind,
         function: &Function,
         args: &[Expr],
@@ -33,24 +32,19 @@ impl Validator<'_> {
             Function::Builtin(builtin) => matches_fixed_signature(*builtin, args, result),
             Function::UserDefined(_) => None,
         };
-        report! { self, node,
-            TypeMismatch if !fits => "{function} has incompatible kind {kind:?}";
-            TypeMismatch if matches_a_signature == Some(false) =>
+        report! { self,
+            if !fits => "{function} has incompatible kind {kind:?}";
+            if matches_a_signature == Some(false) =>
                 "{function} argument and result types match no fixed registry signature";
         }
         if let Some(arguments) = &signature.0 {
-            self.check_call_signature(node, arguments, args);
+            self.check_call_signature(arguments, args);
         }
     }
 
-    fn check_call_signature(
-        &mut self,
-        node: &'static str,
-        arguments: &[SignatureArgument],
-        args: &[Expr],
-    ) {
-        report! { self, node,
-            LengthMismatch if arguments.is_empty() =>
+    fn check_call_signature(&mut self, arguments: &[SignatureArgument], args: &[Expr]) {
+        report! { self,
+            if arguments.is_empty() =>
                 "a signature lists no parameters, which each_argument_required already says";
         }
         for (index, argument) in arguments.iter().enumerate() {
@@ -60,21 +54,18 @@ impl Validator<'_> {
                 ArgumentCardinality::Optional => occurrences <= 1,
                 ArgumentCardinality::Repeated => true,
             };
-            report! { self, node,
-                LengthMismatch if !valid =>
+            report! { self,
+                if !valid =>
                     "signature argument {index} has invalid {cardinality:?} occurrence count \
                      {occurrences}";
-                TypeMismatch if occurrences > 0 && argument.ty.is_none() =>
+                if occurrences > 0 && argument.ty.is_none() =>
                     "signature argument {index} occurs without a concrete type";
             }
         }
         let mut occurrences = arguments.iter().map(|argument| argument.occurrences);
         let total = occurrences.try_fold(0, usize::checked_add);
         if total != Some(args.len()) {
-            report! { self, node,
-                LengthMismatch =>
-                    "signature occurrence counts do not match the argument count";
-            }
+            report! { self, "signature occurrence counts do not match the argument count" }
             return;
         }
         // Consecutive repeated arguments take turns: a, b, a, b.
@@ -90,7 +81,7 @@ impl Validator<'_> {
                 let turns = (0..occurrences).flat_map(|_| group);
                 for (at, argument) in (position..).zip(turns) {
                     if let Some(ty) = &argument.ty {
-                        self.check_expr_type(node, &format!("argument {at}"), &args[at], ty);
+                        self.check_expr_type(&format!("argument {at}"), &args[at], ty);
                     }
                 }
             }

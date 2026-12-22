@@ -32,6 +32,18 @@ impl Statement {
     }
 }
 
+impl Node<'_> {
+    /// What the text of a tree calls the node, in two parts.
+    pub(super) fn label(self) -> (&'static str, &'static str) {
+        match self {
+            Node::Statement(statement) => (statement.node_name(), ""),
+            Node::Scan(_) => (self.variant(), "Scan"),
+            Node::Expr(_) => (self.variant(), ""),
+            _ => (self.kind(), ""),
+        }
+    }
+}
+
 /// Writes a tree. Every type of the tree calls these methods for each of its fields, so those
 /// that are not generic stay out of line, which makes the code of a type a list of calls.
 pub(super) struct Dumper<'a> {
@@ -48,9 +60,8 @@ impl<'a> Dumper<'a> {
     fn line(&mut self, depth: usize, name: &str, node: Node<'a>) {
         self.depth = depth;
         let (kind, suffix) = match node {
-            Node::Statement(statement) => (statement.node_name(), ""),
-            Node::Scan(_) => (node.variant(), "Scan"),
-            _ if name.is_empty() => (node.kind(), ""),
+            Node::Scan(_) => node.label(),
+            _ if name.is_empty() => node.label(),
             _ => (node.variant(), ""),
         };
         let _ = write!(self.out, "{:1$}", "", depth * 2);
@@ -324,7 +335,7 @@ fn list_text(items: impl Iterator<Item = String>) -> String {
     format!("[{}]", items.collect::<Vec<_>>().join(", "))
 }
 
-struct ColumnName<'a>(&'a ResolvedColumn);
+pub(super) struct ColumnName<'a>(pub(super) &'a ResolvedColumn);
 
 impl fmt::Display for ColumnName<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

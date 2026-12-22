@@ -115,6 +115,6 @@ fn a_builtin_tvfs_omitted_optional_slot_cannot_be_removed() {
     assert!(
         r::validate::validate(&statement)
             .iter()
-            .any(|violation| violation.kind == r::validate::ViolationKind::LengthMismatch)
+            .any(|violation| violation.contains("entries"))
     );
 }

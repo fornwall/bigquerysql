@@ -120,7 +120,7 @@ fn analyzed(sql: &str) -> Statement {
     let statement = crate::analyze_with(sql, &catalog(), &options)
         .unwrap_or_else(|error| panic!("{sql}: {error}"))
         .into_statement();
-    assert_eq!(super::validate::validate(&statement), [], "{sql}");
+    assert_eq!(super::validate::validate(&statement), [""; 0], "{sql}");
     statement
 }
 
