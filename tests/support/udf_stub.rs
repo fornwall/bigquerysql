@@ -7,7 +7,7 @@ use bigquerysql::{
 pub(crate) struct StubFunction {
     name_path: Vec<String>,
     kind: FunctionKind,
-    signatures: Vec<UserDefinedFunctionSignature>,
+    signature: UserDefinedFunctionSignature,
     volatile: bool,
     options: Option<CatalogFunctionOptions>,
 }
@@ -15,12 +15,12 @@ pub(crate) struct StubFunction {
 impl StubFunction {
     pub(crate) fn new<'a>(
         name_path: impl IntoIterator<Item = &'a str>,
-        signatures: Vec<UserDefinedFunctionSignature>,
+        signature: UserDefinedFunctionSignature,
     ) -> Self {
         Self {
             name_path: name_path.into_iter().map(str::to_string).collect(),
             kind: FunctionKind::Scalar,
-            signatures,
+            signature,
             volatile: false,
             options: None,
         }
@@ -61,8 +61,8 @@ impl UserDefinedFunction for StubFunction {
         self.kind
     }
 
-    fn signatures(&self) -> &[UserDefinedFunctionSignature] {
-        &self.signatures
+    fn signature(&self) -> &UserDefinedFunctionSignature {
+        &self.signature
     }
 
     fn is_volatile(&self) -> bool {

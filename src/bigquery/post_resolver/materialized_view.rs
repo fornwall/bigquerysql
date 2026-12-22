@@ -375,7 +375,7 @@ fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColu
             r::Expr::ArgumentRef { name, .. } => {
                 let (function, args, parent): (&dyn UserDefinedFunction, &[r::Expr], _) =
                     *bindings.get(scope?)?;
-                let signature = function.signatures().first()?;
+                let signature = function.signature();
                 let index = signature.arguments.iter().position(|argument| {
                     argument
                         .name

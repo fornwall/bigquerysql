@@ -1783,8 +1783,6 @@ INSERT INTO CollatedTable (array_with_string_ci) SELECT []
 INSERT INTO SimpleTypes (double, string) SELECT 1, string_ci FROM CollatedTable
 INSERT INTO CollatedTable (array_with_string_ci) SELECT NULL
 
-SELECT * FROM tvf_overload_positional_or_named_args(arg_d => 2, arg_c => 1)
-SELECT * FROM tvf_overload_positional_or_named_args(1, 2)
 
 # Aggregate WHERE filters: live behavior is in smallquery's spectest
 # functions/aggregate/where-modifier.yml.
@@ -1923,15 +1921,6 @@ SELECT FloorDiv(d => 2, n => 6)
 SELECT UnaryIncrement(6)
 SELECT UnaryIncrementRefArg(1)
 SELECT ReferencesArgsInsideSubquery(1, 2)
-SELECT fn_three_named_args_two_signatures('a', 'b', format_string => 'c')
-SELECT fn_three_named_args_two_signatures('a', 'b', date_string => 'c')
-SELECT FN_THREE_NAMED_ARGS_TWO_SIGNATURES('a', 'b', FORMAT_STRING => 'c')
-SELECT fn_three_named_args_two_signatures('a', 'b', 'c')
-SELECT fn_three_named_args_two_signatures('a', 'b', invalid_arg_name => 'c')
-SELECT fn_three_named_args_two_signatures('a', format_string => 'c')
-SELECT fn_three_named_args_two_signatures(string_ci, string_ci, format_string => string_ci) FROM CollatedTable
-SELECT fn_three_named_args_two_signatures(string_binary, string_ci, format_string => string_binary) FROM CollatedTable
-SELECT fn_three_named_args_two_signatures(string_ci, string_binary, date_string => string_ci) FROM CollatedTable
 
 # SQL aggregate declarations reject annotations before ordinary modifiers.
 SELECT UdaWithHavingMax(string_ci, 1) FROM CollatedTable
@@ -1948,12 +1937,8 @@ SELECT UdaWithHavingMax(string_ci, 1 GROUP BY string_ci) FROM CollatedTable
 SELECT UdaWithHavingMax(COLLATE(string_ci,''), 1) FROM CollatedTable
 
 # Catalog diagnostic SQL names, full names, and signature names have separate spelling.
-SELECT FN_THREE_NAMED_ARGS_TWO_SIGNATURES('a', 'b', INVALID_ARG_NAME => 'c')
-SELECT fn_three_named_args_two_signatures('a', format_string => 'b', format_string => 'c')
-SELECT fn_three_named_args_two_signatures(format_string => 'a', 'b', 'c')
 SELECT fn_on_bytes('foo')
 SELECT fn_on_bool(1)
-SELECT fn_overloaded_bytes_and_string(1)
 SELECT fn_named_args(format_string => 'x', date_string => 1)
 SELECT fn_named_args(format_string => 'x', 'y')
 SELECT FloorDiv(n => 1, n => 2)

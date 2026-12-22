@@ -66,51 +66,32 @@ pub(crate) fn catalog() -> SimpleCatalog {
         ))
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["emit"],
-            vec![
-                TableValuedFunctionSignature {
-                    arguments: vec![TableValuedFunctionArgument::scalar(
-                        "input",
-                        Type::Array(Arc::new(Type::Int64)),
-                    )],
-                    result: TableValuedFunctionResult::RelationWithSchema(emit_output_schema()),
-                },
-                TableValuedFunctionSignature {
-                    arguments: vec![TableValuedFunctionArgument::scalar("input", Type::Int64)],
-                    result: TableValuedFunctionResult::RelationWithSchema(emit_output_schema()),
-                },
-            ],
+            TableValuedFunctionSignature {
+                arguments: vec![TableValuedFunctionArgument::scalar("input", Type::Int64)],
+                result: TableValuedFunctionResult::RelationWithSchema(emit_output_schema()),
+            },
             TableValuedFunctionOutput::Fixed(emit_output_schema()),
         ))
         .with_table_valued_function(SimpleTableValuedFunction::new(
-            ["choose_numeric"],
-            vec![
-                TableValuedFunctionSignature {
-                    arguments: vec![TableValuedFunctionArgument::positional(Type::Float64)],
-                    result: TableValuedFunctionResult::RelationWithSchema(
-                        choose_numeric_output_schema(),
-                    ),
-                },
-                TableValuedFunctionSignature {
-                    arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
-                    result: TableValuedFunctionResult::RelationWithSchema(
-                        choose_numeric_output_schema(),
-                    ),
-                },
-            ],
-            TableValuedFunctionOutput::Fixed(choose_numeric_output_schema()),
+            ["takes_float64"],
+            TableValuedFunctionSignature {
+                arguments: vec![TableValuedFunctionArgument::positional(Type::Float64)],
+                result: TableValuedFunctionResult::RelationWithSchema(result_column()),
+            },
+            TableValuedFunctionOutput::Fixed(result_column()),
         ))
 }
 
 fn whole_table_catalog(output: Vec<Column>) -> SimpleCatalog {
     catalog().with_table_valued_function(SimpleTableValuedFunction::new(
         ["whole_table"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![
                 TableValuedFunctionArgument::any_relation(),
                 TableValuedFunctionArgument::scalar("delta", Type::Int64),
             ],
             result: TableValuedFunctionResult::RelationWithSchema(output.clone()),
-        }],
+        },
         TableValuedFunctionOutput::Fixed(output),
     ))
 }
@@ -226,7 +207,7 @@ fn emit_output_schema() -> Vec<Column> {
     ]
 }
 
-fn choose_numeric_output_schema() -> Vec<Column> {
+fn result_column() -> Vec<Column> {
     vec![Column::new("result", Type::Int64)]
 }
 
@@ -480,32 +461,6 @@ fn catalog_tvf_resolves_in_an_ordinary_from_clause() {
 }
 
 #[test]
-fn catalog_tvf_prefers_an_exact_overload_over_an_earlier_coercible_one() {
-    let statement = analyzed("SELECT result FROM choose_numeric(1)");
-    let scan = tvf_scan(&statement);
-    assert_eq!(
-        scan.signature.arguments[0],
-        r::ConcreteTvfArgument::Scalar {
-            ty: Type::Int64,
-            literal_value: Some(r::Value::Int64(1)),
-        }
-    );
-    assert_eq!(
-        scan.function_call_signature.arguments,
-        vec![TableValuedFunctionArgument::positional(Type::Int64)],
-        "a fixed-output SimpleTableValuedFunction hands back one output schema whichever \
-         signature matched, so only `function_call_signature` says which one did"
-    );
-    assert_eq!(
-        scan.argument_list[0]
-            .as_expr()
-            .expect("a scalar TVF argument")
-            .ty(),
-        &Type::Int64
-    );
-}
-
-#[test]
 fn catalog_lookup_precedes_tvf_argument_resolution() {
     let error = analyze("SELECT * FROM missing_tvf(no_such_column)", &catalog())
         .expect_err("a missing TVF is rejected before its argument is resolved");
@@ -610,10 +565,10 @@ fn a_graph_calls_tvf_outputs_survive_pruning_even_when_yield_names_one() {
 
 #[test]
 fn a_nan_literal_reaches_the_concrete_signature_slot_the_argument_carries() {
-    let statement = analyzed("SELECT result FROM choose_numeric(CAST('nan' AS FLOAT64))");
+    let statement = analyzed("SELECT result FROM takes_float64(CAST('nan' AS FLOAT64))");
     let scan = tvf_scan(&statement);
     let r::ConcreteTvfArgument::Scalar { literal_value, .. } = &scan.signature.arguments[0] else {
-        panic!("choose_numeric takes a scalar")
+        panic!("takes_float64 takes a scalar")
     };
     assert!(
         matches!(literal_value, Some(r::Value::Float64(value)) if value.is_nan()),
@@ -653,10 +608,10 @@ fn yield_of_a_name_the_tvf_returns_twice_is_ambiguous_and_quoted() {
     ];
     let catalog = catalog().with_table_valued_function(SimpleTableValuedFunction::new(
         ["twice"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![TableValuedFunctionArgument::scalar("input", Type::Int64)],
             result: TableValuedFunctionResult::RelationWithSchema(twice.clone()),
-        }],
+        },
         TableValuedFunctionOutput::Fixed(twice),
     ));
     assert_cases(

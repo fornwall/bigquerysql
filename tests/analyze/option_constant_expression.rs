@@ -6,10 +6,10 @@ fn a_udf_call_is_refused_by_name_whatever_its_volatility() {
     let udf = |name: &str, volatile| {
         StubFunction::new(
             [name],
-            vec![UserDefinedFunctionSignature {
+            UserDefinedFunctionSignature {
                 arguments: Vec::new(),
                 result_type: Type::String,
-            }],
+            },
         )
         .volatile(volatile)
     };

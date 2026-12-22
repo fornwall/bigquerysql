@@ -85,7 +85,7 @@ impl Analyzer<'_> {
         let bound = self.resolve_tvf_arguments(
             tvf,
             scope,
-            &[signature(builtin)],
+            &signature(builtin),
             builtin.name(),
             Some(builtin),
             implicit_relation,

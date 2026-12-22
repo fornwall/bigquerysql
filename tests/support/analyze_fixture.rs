@@ -19,7 +19,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_connection(SimpleConnection::new(["$connection_default"]))
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["pipe_relation"],
-            vec![TableValuedFunctionSignature {
+            TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::relation_with_schema(
                     vec![
                         Column::new("x", Type::Int64),
@@ -31,7 +31,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
                     "found",
                     Type::Bool,
                 )]),
-            }],
+            },
             TableValuedFunctionOutput::Fixed(vec![Column::new("found", Type::Bool)]),
         ))
         .with_table(SimpleTable::new(

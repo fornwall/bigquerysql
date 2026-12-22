@@ -32,11 +32,10 @@ mod builtins;
 mod graph_expand;
 mod signature;
 
-use arguments::{BoundArguments, match_signatures};
+use arguments::{BoundArguments, match_signature};
 pub use signature::relation_schema_text;
 use signature::{
-    Call, SignatureMismatch, TvfMatchCost, arity_mismatch, match_tvf_signature, signature_text,
-    tvf_signature_error, wrong_argument_kind,
+    Call, arity_mismatch, check_arguments, signature_text, tvf_signature_error, wrong_argument_kind,
 };
 
 const NON_SCALAR_GRAPH_EXPAND_ARGUMENT: &str = "non-scalar GRAPH_EXPAND argument";
@@ -209,27 +208,18 @@ impl Analyzer<'_> {
                 ),
             ));
         };
-        let signatures = function.signatures();
-        if signatures
-            .iter()
-            .any(|signature| signature.arguments.iter().any(|argument| argument.optional))
+        let signature = function.signature();
+        let is_optional =
+            |argument: &crate::catalog::TableValuedFunctionArgument| argument.optional;
+        if implicit_relation.is_some()
+            && let Some(table) = signature.first_relation_argument()
+            && (signature.arguments[..table].iter().any(is_optional)
+                || signature.arguments[table].named_only
+                    && signature.arguments.iter().any(is_optional))
         {
-            let [signature] = signatures else {
-                return Err(Error::unsupported(
-                    "overloaded catalog TVFs with optional arguments",
-                ));
-            };
-            if implicit_relation.is_some()
-                && let Some(table) = signature.first_relation_argument()
-                && (signature.arguments[table].named_only
-                    || signature.arguments[..table]
-                        .iter()
-                        .any(|argument| argument.optional))
-            {
-                return Err(Error::unsupported(
-                    "implicit pipe input for catalog TVFs with optional preceding or named-only table arguments",
-                ));
-            }
+            return Err(Error::unsupported(
+                "implicit pipe input for catalog TVFs with optional preceding or named-only table arguments",
+            ));
         }
         let name = path.join(".");
         let sql_name = if function.uses_upper_case_sql_name() {
@@ -238,7 +228,7 @@ impl Analyzer<'_> {
             name.clone()
         };
         let bound =
-            self.resolve_tvf_arguments(tvf, scope, signatures, &sql_name, None, implicit_relation)?;
+            self.resolve_tvf_arguments(tvf, scope, signature, &sql_name, None, implicit_relation)?;
         self.catalog
             .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
                 &*function,
@@ -247,7 +237,7 @@ impl Analyzer<'_> {
             return Err(Error::unsupported(reason));
         }
         let result_schema = function
-            .resolve(&bound.signature, &bound.concrete)
+            .resolve(&bound.concrete)
             .ok_or_else(|| Error::catalog_failure(Some(tvf.span), invalid_tvf_message(&name)))?;
         self.uses.stored_body = true;
         Ok(ResolvedTvfCall {
@@ -284,15 +274,14 @@ impl Analyzer<'_> {
 
     fn materialize_tvf_arguments(
         &mut self,
-        tvf: &ast::Tvf,
-        signature: &TableValuedFunctionSignature,
+        call: &Call<'_>,
         resolutions: Vec<TvfArgumentResolution>,
     ) -> Result<(Vec<r::ConcreteTvfArgument>, Vec<r::TvfArgument>)> {
         let mut concrete_arguments = Vec::with_capacity(resolutions.len());
         let mut argument_list = Vec::with_capacity(resolutions.len());
         for (index, (mut resolution, expected)) in resolutions
             .into_iter()
-            .zip(&signature.arguments)
+            .zip(&call.signature.arguments)
             .enumerate()
         {
             let collation = match &resolution.argument {
@@ -314,7 +303,7 @@ impl Analyzer<'_> {
                 && collation.is_specified()
             {
                 return Err(Error::invalid_clause_argument(
-                    resolution.span.or(Some(tvf.span)),
+                    resolution.span.or(Some(call.tvf.span)),
                     format!(
                         "Collation {} on {column}argument of TVF call is not allowed",
                         super::functions::collation_debug(&collation)
@@ -327,14 +316,8 @@ impl Analyzer<'_> {
             } = &expected.kind
                 && !matches!(resolution.argument, r::TvfArgument::Omitted)
             {
-                let Ok(matches) = match_relation_schema(
-                    &resolution,
-                    columns,
-                    *extra_input_columns_allowed,
-                    index,
-                ) else {
-                    unreachable!("the matched signature already accepted this relation argument")
-                };
+                let extra = *extra_input_columns_allowed;
+                let matches = match_relation_schema(call, &resolution, columns, extra, index)?;
                 self.fit_relation_argument_to_schema(&mut resolution, columns, &matches);
             }
             let relation_columns = resolution.relation_columns;
@@ -581,24 +564,9 @@ fn pipe_call_without_table_argument(
 fn pipe_input_slot(
     tvf: &ast::Tvf,
     sql_name: &str,
-    slot_signature: Option<&TableValuedFunctionSignature>,
-    signatures: &[TableValuedFunctionSignature],
+    signature: &TableValuedFunctionSignature,
     names: &[Option<ArgumentName<'_>>],
 ) -> Result<usize> {
-    let [signature] = signatures else {
-        return slot_signature
-            .and_then(TableValuedFunctionSignature::first_relation_argument)
-            .ok_or_else(|| {
-                Error::no_matching_signature(
-                    Some(tvf.span),
-                    format!(
-                        "Table-valued function {} does not have a relation argument for the \
-                         input table",
-                        tvf.name.name_strs().join(".")
-                    ),
-                )
-            });
-    };
     let supported = signature_text(sql_name, signature, true);
     let Some(table) = signature.first_relation_argument() else {
         return Err(pipe_call_without_table_argument(tvf, sql_name, signature));
@@ -678,19 +646,28 @@ struct RelationColumnMatch {
 }
 
 fn match_relation_schema(
+    call: &Call<'_>,
     resolution: &TvfArgumentResolution,
     required: &[Column],
     extra_input_columns_allowed: bool,
     index: usize,
-) -> std::result::Result<Vec<RelationColumnMatch>, SignatureMismatch> {
+) -> Result<Vec<RelationColumnMatch>> {
     let provided = &resolution.relation_columns[..];
     let argument = index + 1;
-    let mismatch = |message| Err(SignatureMismatch::BadArgument { index, message });
+    let mismatch = |message: String| {
+        Err(Error::no_matching_signature(
+            resolution.span.or(Some(call.tvf.span)),
+            format!(
+                "{message} of {}",
+                signature_text(call.sql_name, call.signature, false)
+            ),
+        ))
+    };
     if required.iter().any(|wanted| {
         *wanted.collation() != Collation::Unspecified
             || *wanted.type_parameter_tree() != TypeParameterTree::default()
     }) {
-        return Err(SignatureMismatch::Unsupported(
+        return Err(Error::unsupported(
             "a table argument to a table-valued function whose declared schema gives a column a \
              collation or type parameters",
         ));

@@ -64,9 +64,7 @@ pub(crate) fn fixtures() -> SimpleCatalog {
             vec![Column::new("s", Type::Struct(wide_struct.into()))],
         ),
     ];
-    let mut catalog = SimpleCatalog::new()
-        .with_table_valued_function(table_valued_function("tvf_one", 1))
-        .with_table_valued_function(table_valued_function("tvf_overloaded", 40));
+    let mut catalog = SimpleCatalog::new().with_table_valued_function(table_valued_function());
     catalog.extend(tables.map(|(name, columns)| SimpleTable::new(name, columns)));
     catalog.extend((0..64).map(|i| {
         let columns = ["k", "v"].map(|name| Column::new(name, Type::Int64));
@@ -75,28 +73,18 @@ pub(crate) fn fixtures() -> SimpleCatalog {
     catalog
 }
 
-fn table_valued_function(name: &str, overloads: usize) -> SimpleTableValuedFunction {
+/// A function of a table and `TVF_SCALARS` numbers.
+fn table_valued_function() -> SimpleTableValuedFunction {
     let output = vec![Column::new("out", Type::Int64)];
-    let signatures = (0..overloads)
-        .map(|overload| {
-            let scalars = (0..TVF_SCALARS).map(|slot| {
-                let ty = match (slot == overload % TVF_SCALARS, overload % 4) {
-                    (true, 1) => Type::String,
-                    (true, 2) => Type::Float64,
-                    (true, 3) => Type::Bool,
-                    _ => Type::Int64,
-                };
-                TableValuedFunctionArgument::scalar(format!("a{slot}"), ty)
-            });
-            TableValuedFunctionSignature {
-                arguments: std::iter::once(TableValuedFunctionArgument::any_relation())
-                    .chain(scalars)
-                    .collect(),
-                result: TableValuedFunctionResult::RelationWithSchema(output.clone()),
-            }
-        })
-        .collect();
-    SimpleTableValuedFunction::new([name], signatures, TableValuedFunctionOutput::Fixed(output))
+    let scalars = (0..TVF_SCALARS)
+        .map(|slot| TableValuedFunctionArgument::scalar(format!("a{slot}"), Type::Int64));
+    let signature = TableValuedFunctionSignature {
+        arguments: std::iter::once(TableValuedFunctionArgument::any_relation())
+            .chain(scalars)
+            .collect(),
+        result: TableValuedFunctionResult::RelationWithSchema(output.clone()),
+    };
+    SimpleTableValuedFunction::new(["tvf"], signature, TableValuedFunctionOutput::Fixed(output))
 }
 
 /// `item` for each number of `range`, separated by commas.
@@ -135,10 +123,10 @@ pub(crate) fn runnable(catalog: &SimpleCatalog) -> Vec<Workload> {
             "SELECT ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY {order}) AS r FROM w50"
         )
     };
-    let pipe_call = |tvf| {
+    let pipe_call = || {
         let filters = repeat(0..300, |i| format!(" |> WHERE a > {i}"));
         let scalars = list(0..TVF_SCALARS, |i| i.to_string());
-        format!("FROM t{filters} |> CALL {tvf}({scalars})")
+        format!("FROM t{filters} |> CALL tvf({scalars})")
     };
     let workloads = [
         ("select_1", "SELECT 1".into()),
@@ -232,8 +220,7 @@ pub(crate) fn runnable(catalog: &SimpleCatalog) -> Vec<Workload> {
                 list(0..200, |i| format!("c3999 AS r{i}"))
             ),
         ),
-        ("pipe_300_call_tvf", pipe_call("tvf_one")),
-        ("pipe_300_call_overloaded_tvf", pipe_call("tvf_overloaded")),
+        ("pipe_300_call_tvf", pipe_call()),
         ("err_unresolved_name", "SELECT nope FROM t".into()),
         ("err_no_matching_signature", "SELECT ABS('a')".into()),
     ]

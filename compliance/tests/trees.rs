@@ -56,10 +56,10 @@ fn catalog() -> SimpleCatalog {
         ))
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["scalar_only"],
-            vec![TableValuedFunctionSignature {
+            TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
                 result: TableValuedFunctionResult::RelationWithSchema(out()),
-            }],
+            },
             TableValuedFunctionOutput::Fixed(out()),
         ))
 }

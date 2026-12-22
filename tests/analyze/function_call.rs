@@ -9,13 +9,13 @@ use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 fn a_catalog_tvf_in_scalar_call_position_is_not_expected_there() {
     let catalog = SimpleCatalog::new().with_table_valued_function(SimpleTableValuedFunction::new(
         ["ML", "PREDICT"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![TableValuedFunctionArgument::any_relation()],
             result: TableValuedFunctionResult::RelationWithSchema(vec![Column::new(
                 "predicted",
                 Type::Float64,
             )]),
-        }],
+        },
         TableValuedFunctionOutput::Fixed(vec![Column::new("predicted", Type::Float64)]),
     ));
     assert_cases(

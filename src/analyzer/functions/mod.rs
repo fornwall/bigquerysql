@@ -40,7 +40,6 @@ use crate::resolved as r;
 use crate::types::{Collation, Type};
 
 use collation::resolve_call_collations;
-pub(in crate::analyzer) use matcher::unify_any1_arguments;
 use matcher::{Matched, apply, find_signature};
 use message::no_matching_signature;
 use std::fmt::Write as _;

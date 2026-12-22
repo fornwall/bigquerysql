@@ -77,7 +77,7 @@ fn catalog() -> crate::SimpleCatalog {
         let result = TableValuedFunctionResult::RelationWithSchema(columns.clone());
         SimpleTableValuedFunction::new(
             [name],
-            vec![TableValuedFunctionSignature { arguments, result }],
+            TableValuedFunctionSignature { arguments, result },
             TableValuedFunctionOutput::Fixed(columns),
         )
     };

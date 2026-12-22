@@ -65,13 +65,13 @@ impl Analyzer<'_> {
         }
         let call = Call {
             tvf,
+            signature: &signature,
             sql_name: SQL_NAME,
             is_catalog_function: false,
             argument_names: &names,
             implicit_index: None,
         };
-        let (_, resolutions) =
-            match_signatures(&call, std::slice::from_ref(&signature), resolutions)?;
+        let resolutions = match_signature(&call, resolutions)?;
         let Some(graph) = graph else {
             return Err(graph_expand_invalid_graph(
                 tvf,
@@ -95,11 +95,11 @@ impl Analyzer<'_> {
             r::Value::Bool(flatten) => *flatten,
             _ => unreachable!("signature matching allows only a BOOL flatten_results"),
         });
-        let (result_schema, call) = expand_graph(tvf, &*graph, start_node, flatten_results)?;
+        let (result_schema, expansion) = expand_graph(tvf, &*graph, start_node, flatten_results)?;
+        let (concrete, arguments) = self.materialize_tvf_arguments(&call, resolutions)?;
         signature.result = TableValuedFunctionResult::RelationWithSchema(result_schema.clone());
-        let (concrete, arguments) = self.materialize_tvf_arguments(tvf, &signature, resolutions)?;
         Ok(ResolvedTvfCall {
-            identity: r::TableValuedFunctionIdentity::GraphExpand(call),
+            identity: r::TableValuedFunctionIdentity::GraphExpand(expansion),
             bound: BoundArguments {
                 signature,
                 concrete,

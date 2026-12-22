@@ -8,7 +8,6 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::table_function::is_unsupported_table_function;
-use crate::catalog::UserDefinedFunctionSignature;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
@@ -161,7 +160,7 @@ fn no_matching_user_defined_signature(
     function: &dyn UserDefinedFunction,
     args: &[r::Expr],
     names: &[Option<ArgumentName<'_>>],
-    mismatches: &[String],
+    reason: &str,
     span: Span,
 ) -> Error {
     let path = function.name_path().join(".");
@@ -175,19 +174,14 @@ fn no_matching_user_defined_signature(
         FunctionKind::Aggregate => "aggregate function",
     };
     let mut message = functions::message::no_matching_user_defined_call(kind, &name, args, names);
-    let by_name = names.iter().any(Option::is_some);
-    for (signature, mismatch) in function.signatures().iter().zip(mismatches) {
-        functions::message::push_user_defined_signature(
-            &mut message,
-            &signature_name,
-            signature
-                .arguments
-                .iter()
-                .map(|argument| (argument.name.as_deref(), argument.ty.short_type_name())),
-            by_name,
-            mismatch,
-        );
-    }
+    let arguments = function.signature().arguments.iter();
+    functions::message::push_user_defined_signature(
+        &mut message,
+        &signature_name,
+        arguments.map(|argument| (argument.name.as_deref(), argument.ty.short_type_name())),
+        names.iter().any(Option::is_some),
+        reason,
+    );
     Error::no_matching_signature(Some(span), message)
 }
 
@@ -745,89 +739,30 @@ impl Analyzer<'_> {
         names: &[Option<ArgumentName<'_>>],
         span: Span,
     ) -> Result<UserDefinedMatch> {
-        let mut mismatches = Vec::with_capacity(function.signatures().len());
-        for signature in function.signatures() {
-            match self.match_user_defined_signature(function.as_ref(), signature, &args, names)? {
-                Ok(matched) => return Ok(matched),
-                Err(reason) => mismatches.push(reason),
-            }
-        }
-        Err(no_matching_user_defined_signature(
-            function.as_ref(),
-            &args,
-            names,
-            &mismatches,
-            span,
-        ))
-    }
-
-    /// Matches a call against one signature; the inner error is why it does not match.
-    fn match_user_defined_signature(
-        &self,
-        function: &dyn UserDefinedFunction,
-        signature: &UserDefinedFunctionSignature,
-        args: &[r::Expr],
-        names: &[Option<ArgumentName<'_>>],
-    ) -> Result<std::result::Result<UserDefinedMatch, String>> {
-        use crate::catalog::UserDefinedArgumentType as ArgumentType;
-        use crate::function::ArgumentCardinality as Cardinality;
-
-        let parameters = &signature.arguments;
-        let count = |cardinality| {
-            let cardinalities = parameters.iter().map(|parameter| parameter.cardinality);
-            cardinalities.filter(|given| *given == cardinality).count()
+        let function = function.as_ref();
+        let no_match = |reason: &str| {
+            Err(no_matching_user_defined_signature(
+                function, &args, names, reason, span,
+            ))
         };
-        let (required, repeated) = (count(Cardinality::Required), count(Cardinality::Repeated));
-        let in_order = parameters.is_sorted_by_key(|parameter| match parameter.cardinality {
-            Cardinality::Required => 0,
-            Cardinality::Optional => 1,
-            Cardinality::Repeated => 2,
-        });
-        if repeated > 1 || !in_order {
-            return Err(Error::unsupported(format!(
-                "a signature of user-defined function `{}` whose optional and repeated \
-                 arguments bigquerysql cannot lay out",
-                function.name_path().join("."),
-            )));
-        }
+        let signature = function.signature();
+        let parameters = &signature.arguments;
         let declared: Vec<_> = parameters.iter().map(|p| p.name.as_deref()).collect();
-        if let Err(reason) =
-            functions::check_names_and_arity(names, &declared, required, repeated > 0)
-        {
-            return Ok(Err(reason));
+        if let Err(reason) = functions::check_names_and_arity(names, &declared) {
+            return no_match(&reason);
         }
         if let Some(misplaced) = functions::misplaced_argument(names) {
             return Err(misplaced_user_defined_argument(function, &misplaced));
         }
-        if names.iter().any(Option::is_some) && required < parameters.len() {
-            return Ok(Err(format!(
-                "bigquerysql binds a named argument only to a required parameter, and `{}` \
-                 declares one that is optional or repeated",
-                function.name_path().join(".")
-            )));
-        }
         let source_positions = match functions::bind_declared_names(names, &declared) {
             Ok(source_positions) => source_positions,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let parameter = |index: usize| &parameters[index.min(parameters.len() - 1)];
-        let templated: Vec<&r::Expr> = source_positions
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| parameter(*index).ty == ArgumentType::Any1)
-            .map(|(_, position)| &args[*position])
-            .collect();
-        let any1 = match functions::unify_any1_arguments(&templated) {
-            Ok(any1) => any1,
-            Err(reason) => return Ok(Err(reason)),
+            Err(reason) => return no_match(&reason),
         };
         let mut coerced = Vec::with_capacity(source_positions.len());
-        for (index, &position) in source_positions.iter().enumerate() {
+        for (index, (parameter, &position)) in parameters.iter().zip(&source_positions).enumerate()
+        {
             let arg = &args[position];
-            let target = match &parameter(index).ty {
-                ArgumentType::Concrete(ty) => ty,
-                ArgumentType::Any1 => &any1,
-            };
+            let target = &parameter.ty;
             if implicitly_coerces_to(arg, target)?
                 && let Ok(arg) =
                     add_cast_or_convert_literal(arg.clone(), target, self.fold_env(), None)
@@ -835,43 +770,27 @@ impl Analyzer<'_> {
                 coerced.push(arg);
                 continue;
             }
-            return Ok(Err(functions::at_argument(
+            return no_match(&functions::at_argument(
                 names[position].map(|name| name.name),
                 index,
                 &functions::unable_to_coerce(
                     &arg.ty().short_type_name(),
                     &target.short_type_name(),
                 ),
-            )));
+            ));
         }
-        let concrete = parameters.iter().enumerate().map(|(index, parameter)| {
-            let ty = match (coerced.get(index), &parameter.ty) {
-                (Some(arg), _) => Some(arg.ty()),
-                (None, ArgumentType::Concrete(ty)) => Some(ty),
-                (None, ArgumentType::Any1) => None,
-            };
-            let occurrences = match parameter.cardinality {
-                Cardinality::Required => 1,
-                Cardinality::Optional => usize::from(index < coerced.len()),
-                Cardinality::Repeated => coerced.len().saturating_sub(index),
-            };
-            match ty {
-                Some(ty) => {
-                    r::SignatureArgument::typed(ty.clone(), parameter.cardinality, occurrences)
-                }
-                None => r::SignatureArgument::any_type(parameter.cardinality),
-            }
-            .named(parameter.name.as_deref())
+        let arguments = parameters.iter().zip(&coerced).map(|(parameter, arg)| {
+            r::SignatureArgument::required(arg.ty().clone()).named(parameter.name.as_deref())
         });
-        Ok(Ok(UserDefinedMatch {
-            signature: r::CallSignature::of(concrete.collect(), &coerced),
+        Ok(UserDefinedMatch {
+            signature: r::CallSignature::of(arguments.collect(), &coerced),
             not_aggregate: (0..parameters.len())
                 .filter(|index| parameters[*index].is_not_aggregate)
                 .collect(),
             args: coerced,
             source_positions,
             ty: signature.result_type.clone(),
-        }))
+        })
     }
 
     pub(in crate::analyzer) fn reject_chained_grouping(

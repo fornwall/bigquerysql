@@ -172,7 +172,7 @@ fn multi_level_grouping_keys_cannot_hold_aggregates() {
 struct BodyFunction {
     names: Vec<String>,
     kind: bigquerysql::resolved::FunctionKind,
-    signature: [bigquerysql::catalog::UserDefinedFunctionSignature; 1],
+    signature: bigquerysql::catalog::UserDefinedFunctionSignature,
     body: OnceLock<(r::Expr, Vec<r::ComputedColumn>)>,
     visits: AtomicUsize,
 }
@@ -186,10 +186,10 @@ impl BodyFunction {
         Arc::new(Self {
             names: vec![name.to_owned()],
             kind,
-            signature: [bigquerysql::catalog::UserDefinedFunctionSignature {
+            signature: bigquerysql::catalog::UserDefinedFunctionSignature {
                 arguments: Vec::new(),
                 result_type: Type::Int64,
-            }],
+            },
             body: OnceLock::new(),
             visits: AtomicUsize::new(0),
         })
@@ -203,7 +203,7 @@ impl bigquerysql::catalog::UserDefinedFunction for BodyFunction {
     fn kind(&self) -> bigquerysql::resolved::FunctionKind {
         self.kind
     }
-    fn signatures(&self) -> &[bigquerysql::catalog::UserDefinedFunctionSignature] {
+    fn signature(&self) -> &bigquerysql::catalog::UserDefinedFunctionSignature {
         &self.signature
     }
     fn resolved_body(&self) -> Option<bigquerysql::catalog::ResolvedFunctionBody<'_>> {

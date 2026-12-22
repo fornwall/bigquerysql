@@ -56,54 +56,31 @@ pub struct WindowSupport {
     pub null_handling: bool,
 }
 
-/// The declared type of a user-defined function argument.
-#[derive(Debug, Clone, PartialEq)]
-pub enum UserDefinedArgumentType {
-    /// A SQL type.
-    Concrete(Type),
-    /// Any type, the same for every argument declared this way: a call's arguments of this kind
-    /// must have a common supertype, which they are coerced to. Only a function that is not a
-    /// routine declares this; a SQL function with an `ANY TYPE` argument has a
-    /// [`TemplatedFunctionBody`] instead.
-    Any1,
-}
-
-impl UserDefinedArgumentType {
-    pub(crate) fn short_type_name(&self) -> String {
-        match self {
-            UserDefinedArgumentType::Concrete(ty) => ty.short_type_name(),
-            UserDefinedArgumentType::Any1 => "T1".to_owned(),
-        }
-    }
-}
-
 /// One argument of a [`UserDefinedFunctionSignature`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserDefinedArgument {
     /// The argument's declared name; `None` if it has none.
     pub name: Option<String>,
-    /// The argument's declared type.
-    pub ty: UserDefinedArgumentType,
-    /// Whether the argument is required, optional or repeated.
-    pub cardinality: ArgumentCardinality,
+    /// The argument's declared type. A SQL function with an `ANY TYPE` argument has a
+    /// [`TemplatedFunctionBody`] instead of a signature that calls are matched against.
+    pub ty: Type,
     /// Whether an aggregate function declares the argument `NOT AGGREGATE`, so a call
     /// passes it a constant rather than a per-row value.
     pub is_not_aggregate: bool,
 }
 
 impl UserDefinedArgument {
-    /// A required argument named `name` of type `ty`, as `CREATE FUNCTION` declares one.
+    /// An argument named `name` of type `ty`, as `CREATE FUNCTION` declares one.
     pub fn new(name: impl Into<String>, ty: Type) -> Self {
         UserDefinedArgument {
             name: Some(name.into()),
-            ty: UserDefinedArgumentType::Concrete(ty),
-            cardinality: ArgumentCardinality::Required,
+            ty,
             is_not_aggregate: false,
         }
     }
 }
 
-/// One overload of a user-defined function: its arguments and result type.
+/// The arguments and the result type of a user-defined function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserDefinedFunctionSignature {
     /// The arguments in declaration order.
@@ -161,8 +138,8 @@ impl<'a> ResolvedFunctionBody<'a> {
     }
 }
 
-/// A function the catalog provides, such as a SQL or JavaScript UDF: its name, kind and
-/// signatures, which calls are matched against, and for a SQL function, optionally its body.
+/// A function the catalog provides, such as a SQL or JavaScript UDF: its name, its kind, the
+/// signature that calls are matched against, and for a SQL function, optionally its body.
 ///
 /// Only the last four methods are required. Analysis checks a call to the function as
 /// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
@@ -236,8 +213,9 @@ pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
     fn name_path(&self) -> &[String];
     /// Whether the function is scalar, aggregate or analytic.
     fn kind(&self) -> FunctionKind;
-    /// The overloads a call resolves against.
-    fn signatures(&self) -> &[UserDefinedFunctionSignature];
+    /// The signature that calls are matched against. Analysis does not ask for that of a function
+    /// with a [`templated_body`](Self::templated_body).
+    fn signature(&self) -> &UserDefinedFunctionSignature;
 }
 
 impl dyn UserDefinedFunction + '_ {

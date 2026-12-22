@@ -8,10 +8,10 @@ use bigquerysql::catalog::{
     GraphPropertyDefinition, SimpleConnection, SimpleModel, SimplePropertyGraph,
     SimpleTableValuedFunction, Table, TableKind, TableValuedFunctionArgument,
     TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
-    UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunction,
-    UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
+    UserDefinedArgument, UserDefinedFunction, UserDefinedFunctionSignature, WindowOrdering,
+    WindowSupport,
 };
-use bigquerysql::resolved::{ArgumentCardinality, FunctionKind, Value};
+use bigquerysql::resolved::{FunctionKind, Value};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, TypeParameterTree};
 use bigquerysql::{Catalog, Column, Error, SimpleCatalog, SimpleTable, Type};
 use std::sync::{Arc, LazyLock};
@@ -101,10 +101,7 @@ pub fn read_catalog(text: &str) -> SimpleCatalog {
 
 fn catalog(entries: &[Entry]) -> SimpleCatalog {
     let mut catalog = SimpleCatalog::new();
-    let belongs_together = |first: &Entry, next: &Entry| {
-        (first.kind, first.name) == (next.kind, next.name)
-            || ["label", "node", "edge"].contains(&next.kind)
-    };
+    let belongs_together = |_: &Entry, next: &Entry| ["label", "node", "edge"].contains(&next.kind);
     for entries in entries.chunk_by(belongs_together) {
         let Entry { kind, name, .. } = entries[0];
         catalog = match kind {
@@ -113,7 +110,7 @@ fn catalog(entries: &[Entry]) -> SimpleCatalog {
             "type" => catalog.with_type([name], columns(entries[0].list())[0].ty().clone()),
             "table" | "value table" | "view" => catalog.with_table(table(&entries[0])),
             "table-valued function" => {
-                catalog.with_table_valued_function(table_valued_function(entries))
+                catalog.with_table_valued_function(table_valued_function(&entries[0]))
             }
             "graph" => {
                 let graph = property_graph(&catalog, entries);
@@ -121,7 +118,7 @@ fn catalog(entries: &[Entry]) -> SimpleCatalog {
             }
             "parameter" => catalog,
             kind if kind.starts_with("missing ") => catalog,
-            _ => catalog.with_function(SampleFunction::new(entries)),
+            _ => catalog.with_function(SampleFunction::new(&entries[0])),
         };
     }
     catalog
@@ -310,37 +307,33 @@ fn schema(text: &str) -> Vec<Column> {
     columns(list.expect(text))
 }
 
-fn table_valued_function(overloads: &[Entry]) -> SimpleTableValuedFunction {
+fn table_valued_function(entry: &Entry) -> SimpleTableValuedFunction {
     let mut output = TableValuedFunctionOutput::ForwardInput;
-    let signatures = overloads.iter().map(|entry| {
-        let (arguments, result) = entry.rest.split_once(") -> ").unwrap_or_else(|| {
-            let arguments = entry.rest.strip_suffix(')').expect(entry.line);
-            (arguments, "TABLE<column_bool BOOL, column_bytes BYTES>")
-        });
-        let result = match result.strip_prefix("INPUT") {
-            Some(appended) => {
-                if let Some(appended) = appended.strip_prefix(" AND ") {
-                    let appended = schema(appended);
-                    output = TableValuedFunctionOutput::ForwardInputWithAppendedColumns(appended);
-                }
-                TableValuedFunctionResult::AnyRelation
-            }
-            None => {
-                let (declared, returned) =
-                    result.split_once(" returning ").unwrap_or((result, result));
-                output = TableValuedFunctionOutput::Fixed(schema(returned));
-                TableValuedFunctionResult::RelationWithSchema(schema(declared))
-            }
-        };
-        TableValuedFunctionSignature {
-            arguments: split_list(arguments)
-                .map(table_valued_function_argument)
-                .collect(),
-            result,
-        }
+    let (arguments, result) = entry.rest.split_once(") -> ").unwrap_or_else(|| {
+        let arguments = entry.rest.strip_suffix(')').expect(entry.line);
+        (arguments, "TABLE<column_bool BOOL, column_bytes BYTES>")
     });
-    let signatures = signatures.collect();
-    SimpleTableValuedFunction::new(overloads[0].name.split('.'), signatures, output)
+    let result = match result.strip_prefix("INPUT") {
+        Some(appended) => {
+            if let Some(appended) = appended.strip_prefix(" AND ") {
+                let appended = schema(appended);
+                output = TableValuedFunctionOutput::ForwardInputWithAppendedColumns(appended);
+            }
+            TableValuedFunctionResult::AnyRelation
+        }
+        None => {
+            let (declared, returned) = result.split_once(" returning ").unwrap_or((result, result));
+            output = TableValuedFunctionOutput::Fixed(schema(returned));
+            TableValuedFunctionResult::RelationWithSchema(schema(declared))
+        }
+    };
+    let signature = TableValuedFunctionSignature {
+        arguments: split_list(arguments)
+            .map(table_valued_function_argument)
+            .collect(),
+        result,
+    };
+    SimpleTableValuedFunction::new(entry.name.split('.'), signature, output)
         .with_upper_case_sql_name()
 }
 
@@ -403,36 +396,27 @@ pub struct SampleFunction {
     name_path: Vec<String>,
     /// The words before the name, such as `sql aggregate function`.
     description: &'static str,
-    signatures: Vec<UserDefinedFunctionSignature>,
+    signature: UserDefinedFunctionSignature,
 }
 
 impl SampleFunction {
-    fn new(overloads: &[Entry]) -> SampleFunction {
+    fn new(entry: &Entry) -> SampleFunction {
         let argument = |text: &str| {
-            let argument = |name, ty| UserDefinedArgument {
-                name,
-                ty,
-                cardinality: ArgumentCardinality::Required,
-                is_not_aggregate: false,
-            };
-            if text == "ANY TYPE" {
-                return argument(None, UserDefinedArgumentType::Any1);
-            }
             let column = &columns(text)[0];
-            let name = Some(column.name().to_owned()).filter(|name| !name.is_empty());
-            argument(name, UserDefinedArgumentType::Concrete(column.ty().clone()))
+            UserDefinedArgument {
+                name: Some(column.name().to_owned()).filter(|name| !name.is_empty()),
+                ty: column.ty().clone(),
+                is_not_aggregate: false,
+            }
         };
-        let signature = |entry: &Entry| {
-            let (arguments, result) = entry.rest.split_once(") -> ").expect(entry.line);
-            UserDefinedFunctionSignature {
+        let (arguments, result) = entry.rest.split_once(") -> ").expect(entry.line);
+        SampleFunction {
+            name_path: vec![entry.name.to_owned()],
+            description: entry.kind,
+            signature: UserDefinedFunctionSignature {
                 arguments: split_list(arguments).map(argument).collect(),
                 result_type: analyze_type(result).expect(result).ty,
-            }
-        };
-        SampleFunction {
-            name_path: vec![overloads[0].name.to_owned()],
-            description: overloads[0].kind,
-            signatures: overloads.iter().map(signature).collect(),
+            },
         }
     }
 
@@ -478,7 +462,7 @@ impl UserDefinedFunction for SampleFunction {
     }
 
     fn sql_parameter_name(&self, index: usize) -> Option<&str> {
-        let argument = self.signatures[0].arguments.get(index)?;
+        let argument = self.signature.arguments.get(index)?;
         argument.name.as_deref().filter(|_| self.is_sql_function())
     }
 
@@ -494,8 +478,8 @@ impl UserDefinedFunction for SampleFunction {
         }
     }
 
-    fn signatures(&self) -> &[UserDefinedFunctionSignature] {
-        &self.signatures
+    fn signature(&self) -> &UserDefinedFunctionSignature {
+        &self.signature
     }
 
     fn is_volatile(&self) -> bool {

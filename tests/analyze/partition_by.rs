@@ -18,10 +18,10 @@ fn range_partition_bounds_are_narrower_than_constant_expressions() {
 fn a_function_call_is_constant_but_not_a_range_partition_bound() {
     let catalog = catalog().with_function(StubFunction::new(
         ["sq_bound"],
-        vec![UserDefinedFunctionSignature {
+        UserDefinedFunctionSignature {
             arguments: Vec::new(),
             result_type: Type::Int64,
-        }],
+        },
     ));
     assert_cases(
         |sql| tree(&catalog, sql),

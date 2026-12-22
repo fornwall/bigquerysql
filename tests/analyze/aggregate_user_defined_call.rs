@@ -5,17 +5,15 @@ use bigquerysql::{
     AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
     analyze,
     catalog::{
-        CatalogFunctionOptions, UserDefinedArgument, UserDefinedArgumentType,
-        UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
+        CatalogFunctionOptions, UserDefinedArgument, UserDefinedFunctionSignature, WindowOrdering,
+        WindowSupport,
     },
-    resolved::ArgumentCardinality,
 };
 
 fn argument(name: &str, ty: Type, is_not_aggregate: bool) -> UserDefinedArgument {
     UserDefinedArgument {
         name: Some(name.to_string()),
-        ty: UserDefinedArgumentType::Concrete(ty),
-        cardinality: ArgumentCardinality::Required,
+        ty,
         is_not_aggregate,
     }
 }
@@ -26,30 +24,30 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_function(
             StubFunction::new(
                 ["f"],
-                vec![UserDefinedFunctionSignature {
+                UserDefinedFunctionSignature {
                     arguments: vec![argument("x", Type::Int64, false)],
                     result_type: Type::Int64,
-                }],
+                },
             )
             .aggregate(),
         )
         .with_function(StubFunction::new(
             ["scalar"],
-            vec![UserDefinedFunctionSignature {
+            UserDefinedFunctionSignature {
                 arguments: vec![argument("x", Type::Int64, false)],
                 result_type: Type::Int64,
-            }],
+            },
         ))
         .with_function(
             StubFunction::new(
                 ["h"],
-                vec![UserDefinedFunctionSignature {
+                UserDefinedFunctionSignature {
                     arguments: vec![
                         argument("x", Type::Int64, false),
                         argument("y", Type::Int64, true),
                     ],
                     result_type: Type::Int64,
-                }],
+                },
             )
             .aggregate(),
         )
@@ -93,18 +91,18 @@ fn a_sql_declaration_refuses_argument_annotations() {
         fn kind(&self) -> FunctionKind {
             self.function.kind()
         }
-        fn signatures(&self) -> &[UserDefinedFunctionSignature] {
-            self.function.signatures()
+        fn signature(&self) -> &UserDefinedFunctionSignature {
+            self.function.signature()
         }
     }
     for aggregate in [false, true] {
         let function = || {
             let stub = StubFunction::new(
                 ["declaration"],
-                vec![UserDefinedFunctionSignature {
+                UserDefinedFunctionSignature {
                     arguments: vec![argument("signature_name", Type::String, false)],
                     result_type: Type::Int64,
-                }],
+                },
             );
             if aggregate { stub.aggregate() } else { stub }
         };
@@ -178,33 +176,32 @@ const WINDOWED: CatalogFunctionOptions = CatalogFunctionOptions {
     order_by_and_limit: true,
 };
 
-fn two_any1_arguments() -> Vec<UserDefinedFunctionSignature> {
-    let any1 = || UserDefinedArgument {
+fn two_int64_arguments() -> UserDefinedFunctionSignature {
+    let int64 = || UserDefinedArgument {
         name: None,
-        ty: UserDefinedArgumentType::Any1,
-        cardinality: ArgumentCardinality::Required,
+        ty: Type::Int64,
         is_not_aggregate: false,
     };
-    vec![UserDefinedFunctionSignature {
-        arguments: vec![any1(), any1()],
+    UserDefinedFunctionSignature {
+        arguments: vec![int64(), int64()],
         result_type: Type::Int64,
-    }]
+    }
 }
 
 fn catalog_function_catalog() -> SimpleCatalog {
     catalog()
         .with_function(
-            StubFunction::new(["g"], two_any1_arguments())
+            StubFunction::new(["g"], two_int64_arguments())
                 .aggregate()
                 .catalog_function(WINDOWED),
         )
         .with_function(
             StubFunction::new(
                 ["nullary_analytic"],
-                vec![UserDefinedFunctionSignature {
+                UserDefinedFunctionSignature {
                     arguments: Vec::new(),
                     result_type: Type::Int64,
-                }],
+                },
             )
             .analytic()
             .catalog_function(WINDOWED),
@@ -229,29 +226,6 @@ fn a_catalog_function_takes_what_a_routine_is_refused() {
 }
 
 #[test]
-fn a_catalog_function_unifies_templated_arguments() {
-    let resolved = analyzed_against(&catalog_function_catalog(), "SELECT g(x, 2.5) AS r FROM t")
-        .debug_string();
-    assert!(
-        resolved.contains(
-            "g(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [INT64]"
-        ),
-        "{resolved}"
-    );
-    let refused = tree(&catalog_function_catalog(), "SELECT g(x, 'a') AS r FROM t")
-        .unwrap_err()
-        .message()
-        .to_string();
-    assert!(
-        refused.contains(
-            "Signature: g(T1, T1)\n    Unable to find common supertype for templated argument \
-             <T1>\n      Input types for <T1>: {INT64, STRING}"
-        ),
-        "{refused}"
-    );
-}
-
-#[test]
 fn a_resolved_analytic_call_on_a_routine_is_malformed() {
     use bigquerysql::resolved::visit::{NodeMut, VisitableMut};
 
@@ -260,7 +234,7 @@ fn a_resolved_analytic_call_on_a_routine_is_malformed() {
         "SELECT g(x, x) OVER () AS r FROM t",
     );
     let routine: std::sync::Arc<dyn bigquerysql::catalog::UserDefinedFunction> =
-        std::sync::Arc::new(StubFunction::new(["g"], two_any1_arguments()).aggregate());
+        std::sync::Arc::new(StubFunction::new(["g"], two_int64_arguments()).aggregate());
     let mut changed = 0;
     statement.for_each_node_mut(|node| {
         if let NodeMut::Expr(bigquerysql::resolved::Expr::AnalyticFunctionCall(call)) = node {

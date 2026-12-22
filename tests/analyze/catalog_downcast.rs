@@ -9,11 +9,11 @@ use bigquerysql::{
         GraphPropertyDeclaration, Model, PropertyGraph, SimpleConnection, SimpleConstant,
         SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table, TableValuedFunction,
         TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-        TableValuedFunctionSignature, UserDefinedArgument, UserDefinedArgumentType,
-        UserDefinedFunction, UserDefinedFunctionSignature,
+        TableValuedFunctionSignature, UserDefinedArgument, UserDefinedFunction,
+        UserDefinedFunctionSignature,
     },
     resolved as r,
-    resolved::{ArgumentCardinality, Function},
+    resolved::Function,
 };
 use std::sync::Arc;
 
@@ -120,7 +120,7 @@ impl Connection for HostConnection {
 #[derive(Debug)]
 struct HostTableValuedFunction {
     name_path: Vec<String>,
-    signatures: Vec<TableValuedFunctionSignature>,
+    signature: TableValuedFunctionSignature,
 }
 
 impl TableValuedFunction for HostTableValuedFunction {
@@ -128,8 +128,8 @@ impl TableValuedFunction for HostTableValuedFunction {
         &self.name_path
     }
 
-    fn signatures(&self) -> &[TableValuedFunctionSignature] {
-        &self.signatures
+    fn signature(&self) -> &TableValuedFunctionSignature {
+        &self.signature
     }
 
     fn uses_upper_case_sql_name(&self) -> bool {
@@ -140,12 +140,8 @@ impl TableValuedFunction for HostTableValuedFunction {
         None
     }
 
-    fn resolve(
-        &self,
-        matched_signature: &TableValuedFunctionSignature,
-        _actual_arguments: &[r::ConcreteTvfArgument],
-    ) -> Option<Vec<Column>> {
-        match &matched_signature.result {
+    fn resolve(&self, _arguments: &[r::ConcreteTvfArgument]) -> Option<Vec<Column>> {
+        match &self.signature.result {
             TableValuedFunctionResult::RelationWithSchema(columns) => Some(columns.clone()),
             TableValuedFunctionResult::AnyRelation => unreachable!("the signature has a schema"),
         }
@@ -155,7 +151,7 @@ impl TableValuedFunction for HostTableValuedFunction {
 #[derive(Debug)]
 struct HostUserDefinedFunction {
     name_path: Vec<String>,
-    signatures: Vec<UserDefinedFunctionSignature>,
+    signature: UserDefinedFunctionSignature,
 }
 
 impl UserDefinedFunction for HostUserDefinedFunction {
@@ -167,8 +163,8 @@ impl UserDefinedFunction for HostUserDefinedFunction {
         bigquerysql::resolved::FunctionKind::Scalar
     }
 
-    fn signatures(&self) -> &[UserDefinedFunctionSignature] {
-        &self.signatures
+    fn signature(&self) -> &UserDefinedFunctionSignature {
+        &self.signature
     }
 }
 
@@ -204,7 +200,7 @@ impl HostCatalog {
             }),
             table_valued_function: Arc::new(HostTableValuedFunction {
                 name_path: vec!["ledger_rows".to_owned()],
-                signatures: vec![TableValuedFunctionSignature {
+                signature: TableValuedFunctionSignature {
                     arguments: vec![
                         TableValuedFunctionArgument::any_model(),
                         TableValuedFunctionArgument::any_connection(),
@@ -213,19 +209,18 @@ impl HostCatalog {
                         "out",
                         Type::Int64,
                     )]),
-                }],
+                },
             }),
             user_defined_function: Arc::new(HostUserDefinedFunction {
                 name_path: vec!["ledger_ns".to_owned(), "ledger_double".to_owned()],
-                signatures: vec![UserDefinedFunctionSignature {
+                signature: UserDefinedFunctionSignature {
                     arguments: vec![UserDefinedArgument {
                         name: Some("x".to_owned()),
-                        ty: UserDefinedArgumentType::Concrete(Type::Int64),
-                        cardinality: ArgumentCardinality::Required,
+                        ty: Type::Int64,
                         is_not_aggregate: false,
                     }],
                     result_type: Type::Int64,
-                }],
+                },
             }),
         }
     }
@@ -379,13 +374,13 @@ fn the_simple_catalog_objects_downcast_to_their_own_types() {
         .with_connection(SimpleConnection::new(["conn"]))
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["tvf"],
-            vec![TableValuedFunctionSignature {
+            TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::any_relation()],
                 result: TableValuedFunctionResult::RelationWithSchema(vec![Column::new(
                     "out",
                     Type::Int64,
                 )]),
-            }],
+            },
             TableValuedFunctionOutput::Fixed(vec![Column::new("out", Type::Int64)]),
         ));
 

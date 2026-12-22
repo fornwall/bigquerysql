@@ -1046,7 +1046,7 @@ mod end_to_end {
                 result: TableValuedFunctionResult::RelationWithSchema(out()),
             };
             let output = TableValuedFunctionOutput::Fixed(out());
-            SimpleTableValuedFunction::new([name], vec![signature], output)
+            SimpleTableValuedFunction::new([name], signature, output)
         };
         let columns = vec![
             Column::new("a", Type::Int64),

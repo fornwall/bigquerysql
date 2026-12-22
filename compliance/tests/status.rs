@@ -157,21 +157,17 @@ fn the_sample_catalog_has_the_table_names_and_signatures_of_the_recorded_trees()
             let Ok(function) = sample.find_table_valued_function(&[name]) else {
                 continue;
             };
-            let signatures = function.signatures();
+            let signature = function.signature();
             // The recorded signature of these depends on the call.
-            let is_concrete = signatures
-                .iter()
-                .flat_map(|signature| &signature.arguments)
-                .all(|argument| {
-                    !argument.optional
-                        && !matches!(argument.kind, TableValuedFunctionArgumentKind::AnyScalar)
-                });
+            let is_concrete = signature.arguments.iter().all(|argument| {
+                !argument.optional
+                    && !matches!(argument.kind, TableValuedFunctionArgumentKind::AnyScalar)
+            });
             if !is_concrete {
                 continue;
             }
             signatures_checked += 1;
-            let mut ours = signatures.iter().map(dump::call_signature_string);
-            if !ours.any(|ours| ours == recorded) {
+            if dump::call_signature_string(signature) != recorded {
                 wrong.insert(format!("{name}: {recorded}"));
             }
         }

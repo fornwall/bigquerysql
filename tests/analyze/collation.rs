@@ -2,9 +2,8 @@ use super::{assert_cases, catalog, tree, udf_stub::StubFunction};
 use bigquerysql::analyze;
 use bigquerysql::{
     Analysis, Column, SimpleCatalog, SimpleTable, Span, Type,
-    catalog::{UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    catalog::{UserDefinedArgument, UserDefinedFunctionSignature},
     resolved as r,
-    resolved::ArgumentCardinality,
     resolved::visit::{Node, Visitable},
     types::Collation,
 };
@@ -13,15 +12,14 @@ use bigquerysql::{
 fn a_user_defined_function_accepts_a_collated_argument() {
     let catalog = SimpleCatalog::new().with_function(StubFunction::new(
         ["jsf"],
-        vec![UserDefinedFunctionSignature {
+        UserDefinedFunctionSignature {
             arguments: vec![UserDefinedArgument {
                 name: Some("x".to_string()),
-                ty: UserDefinedArgumentType::Concrete(Type::String),
-                cardinality: ArgumentCardinality::Required,
+                ty: Type::String,
                 is_not_aggregate: false,
             }],
             result_type: Type::String,
-        }],
+        },
     ));
     assert_cases(
         |sql| tree(&catalog, sql),

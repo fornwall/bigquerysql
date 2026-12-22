@@ -2,42 +2,32 @@ use super::analyzed_against;
 use super::{assert_cases, tree, udf_stub::StubFunction};
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
-    FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument, UserDefinedArgumentType,
-    UserDefinedFunction, UserDefinedFunctionSignature,
+    FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument, UserDefinedFunction,
+    UserDefinedFunctionSignature,
 };
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved::visit::Node;
 use bigquerysql::resolved::{
-    self as r, ArgumentCardinality as Cardinality, BuiltinFunction, ErrorMode, Function,
-    FunctionKind, SignatureArgument,
+    self as r, BuiltinFunction, ErrorMode, Function, FunctionKind, SignatureArgument,
 };
 use bigquerysql::types::StructField;
 use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type, analyze};
 use std::sync::Arc;
 
-fn argument(name: &str, ty: Type, cardinality: Cardinality) -> UserDefinedArgument {
-    UserDefinedArgument {
-        name: Some(name.to_owned()),
-        ty: UserDefinedArgumentType::Concrete(ty),
-        cardinality,
-        is_not_aggregate: false,
-    }
-}
-
 fn udf(name_path: &[&str], arguments: Vec<UserDefinedArgument>, result_type: Type) -> StubFunction {
     StubFunction::new(
         name_path.iter().copied(),
-        vec![UserDefinedFunctionSignature {
+        UserDefinedFunctionSignature {
             arguments,
             result_type,
-        }],
+        },
     )
 }
 
 fn twice() -> StubFunction {
     udf(
         &["project", "dataset", "twice"],
-        vec![argument("x", Type::Int64, Cardinality::Required)],
+        vec![UserDefinedArgument::new("x", Type::Int64)],
         Type::Int64,
     )
 }
@@ -154,7 +144,7 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
     for (name, arity) in [("widen", 3), ("narrow", 2)] {
         catalog = catalog.with_function(udf(
             &["dataset", name],
-            vec![argument("x", struct_of(arity), Cardinality::Required)],
+            vec![UserDefinedArgument::new("x", struct_of(arity))],
             Type::Int64,
         ));
     }
@@ -189,12 +179,12 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
 fn udf_arguments_coerce_implicitly_before_the_tree_adds_a_cast() {
     let date: Arc<dyn UserDefinedFunction> = Arc::new(udf(
         &["dataset", "as_date"],
-        vec![argument("x", Type::Date, Cardinality::Required)],
+        vec![UserDefinedArgument::new("x", Type::Date)],
         Type::Date,
     ));
     let numeric: Arc<dyn UserDefinedFunction> = Arc::new(udf(
         &["dataset", "as_numeric"],
-        vec![argument("x", Type::Numeric, Cardinality::Required)],
+        vec![UserDefinedArgument::new("x", Type::Numeric)],
         Type::Numeric,
     ));
     let catalog = SimpleCatalog::new()
@@ -256,45 +246,6 @@ fn udf_arguments_coerce_implicitly_before_the_tree_adds_a_cast() {
 }
 
 #[test]
-fn a_udf_call_keeps_its_overloads_names_and_cardinalities() {
-    let catalog = SimpleCatalog::new().with_function(StubFunction::new(
-        ["named_overloads"],
-        vec![
-            UserDefinedFunctionSignature {
-                arguments: vec![
-                    argument("integer_value", Type::Int64, Cardinality::Required),
-                    argument("suffix", Type::String, Cardinality::Optional),
-                ],
-                result_type: Type::Int64,
-            },
-            UserDefinedFunctionSignature {
-                arguments: vec![
-                    argument("string_value", Type::String, Cardinality::Required),
-                    argument("tail", Type::String, Cardinality::Repeated),
-                ],
-                result_type: Type::String,
-            },
-        ],
-    ));
-    let integer = || SignatureArgument::required(Type::Int64).named(Some("integer_value"));
-    let suffix =
-        |occurrences| SignatureArgument::optional(Type::String, occurrences).named(Some("suffix"));
-    for (sql, signature) in [
-        ("SELECT named_overloads(1)", [integer(), suffix(0)]),
-        ("SELECT named_overloads(1, 'x')", [integer(), suffix(1)]),
-        (
-            "SELECT named_overloads('x', 'y', 'z')",
-            [
-                SignatureArgument::required(Type::String).named(Some("string_value")),
-                SignatureArgument::repeated(Type::String, 2).named(Some("tail")),
-            ],
-        ),
-    ] {
-        assert_eq!(only_call(&catalog, sql).3, signature, "for `{sql}`");
-    }
-}
-
-#[test]
 fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
     #[derive(Debug)]
     struct NamedFunction {
@@ -311,8 +262,8 @@ fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
         fn kind(&self) -> FunctionKind {
             self.function.kind()
         }
-        fn signatures(&self) -> &[UserDefinedFunctionSignature] {
-            self.function.signatures()
+        fn signature(&self) -> &UserDefinedFunctionSignature {
+            self.function.signature()
         }
     }
     for (policy, header, signature) in [
@@ -326,8 +277,8 @@ fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
             function: udf(
                 &["MiXeD"],
                 vec![
-                    argument("x", Type::Int64, Cardinality::Required),
-                    argument("y", Type::Int64, Cardinality::Required),
+                    UserDefinedArgument::new("x", Type::Int64),
+                    UserDefinedArgument::new("y", Type::Int64),
                 ],
                 Type::Bool,
             ),
@@ -363,8 +314,8 @@ fn a_udf_call_refuses_unknown_names_before_arity() {
     let catalog = SimpleCatalog::new().with_function(udf(
         &["sq_scratch", "sq_w2_named_pair_20261014"],
         vec![
-            argument("x", Type::Int64, Cardinality::Required),
-            argument("y", Type::Int64, Cardinality::Required),
+            UserDefinedArgument::new("x", Type::Int64),
+            UserDefinedArgument::new("y", Type::Int64),
         ],
         Type::Int64,
     ));
@@ -447,18 +398,14 @@ fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
         fn kind(&self) -> FunctionKind {
             FunctionKind::Scalar
         }
-        fn signatures(&self) -> &[UserDefinedFunctionSignature] {
-            self.function.signatures()
+        fn signature(&self) -> &UserDefinedFunctionSignature {
+            self.function.signature()
         }
     }
     let function = || {
         udf(
             &["body_sql"],
-            vec![argument(
-                "signature_name",
-                Type::String,
-                Cardinality::Required,
-            )],
+            vec![UserDefinedArgument::new("signature_name", Type::String)],
             Type::String,
         )
     };

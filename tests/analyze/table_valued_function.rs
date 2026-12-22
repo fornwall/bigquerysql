@@ -141,10 +141,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table_valued_function(
             SimpleTableValuedFunction::new(
                 ["forward_input"],
-                vec![TableValuedFunctionSignature {
+                TableValuedFunctionSignature {
                     arguments: vec![TableValuedFunctionArgument::any_relation()],
                     result: TableValuedFunctionResult::AnyRelation,
-                }],
+                },
                 TableValuedFunctionOutput::ForwardInput,
             )
             .with_upper_case_sql_name(),
@@ -153,10 +153,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table_valued_function(
             SimpleTableValuedFunction::new(
                 ["tvf_append_columns"],
-                vec![TableValuedFunctionSignature {
+                TableValuedFunctionSignature {
                     arguments: vec![TableValuedFunctionArgument::any_relation()],
                     result: TableValuedFunctionResult::AnyRelation,
-                }],
+                },
                 TableValuedFunctionOutput::ForwardInputWithAppendedColumns(vec![
                     Column::new("append_col_int64", Type::Int64),
                     Column::new("append_col_string", Type::String),
@@ -167,10 +167,10 @@ pub(crate) fn catalog() -> SimpleCatalog {
         .with_table_valued_function(
             SimpleTableValuedFunction::new(
                 ["tvf_append_no_column"],
-                vec![TableValuedFunctionSignature {
+                TableValuedFunctionSignature {
                     arguments: vec![TableValuedFunctionArgument::any_relation()],
                     result: TableValuedFunctionResult::AnyRelation,
-                }],
+                },
                 TableValuedFunctionOutput::ForwardInputWithAppendedColumns(Vec::new()),
             )
             .with_upper_case_sql_name(),
@@ -184,10 +184,10 @@ fn fixed_output(
 ) -> SimpleTableValuedFunction {
     SimpleTableValuedFunction::new(
         [name],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments,
             result: TableValuedFunctionResult::RelationWithSchema(output.clone()),
-        }],
+        },
         TableValuedFunctionOutput::Fixed(output),
     )
     .with_upper_case_sql_name()
@@ -197,17 +197,17 @@ fn fixed_output(
 #[derive(Debug)]
 struct AppendsAnOffsetColumn {
     name_path: Vec<String>,
-    signatures: Vec<TableValuedFunctionSignature>,
+    signature: TableValuedFunctionSignature,
 }
 
 impl AppendsAnOffsetColumn {
     fn new() -> Self {
         Self {
             name_path: vec!["appends_an_offset".to_owned()],
-            signatures: vec![TableValuedFunctionSignature {
+            signature: TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::any_relation()],
                 result: TableValuedFunctionResult::AnyRelation,
-            }],
+            },
         }
     }
 }
@@ -217,8 +217,8 @@ impl TableValuedFunction for AppendsAnOffsetColumn {
         &self.name_path
     }
 
-    fn signatures(&self) -> &[TableValuedFunctionSignature] {
-        &self.signatures
+    fn signature(&self) -> &TableValuedFunctionSignature {
+        &self.signature
     }
 
     fn uses_upper_case_sql_name(&self) -> bool {
@@ -229,11 +229,7 @@ impl TableValuedFunction for AppendsAnOffsetColumn {
         None
     }
 
-    fn resolve(
-        &self,
-        _matched_signature: &TableValuedFunctionSignature,
-        actual_arguments: &[r::ConcreteTvfArgument],
-    ) -> Option<Vec<Column>> {
+    fn resolve(&self, actual_arguments: &[r::ConcreteTvfArgument]) -> Option<Vec<Column>> {
         let mut schema = concrete_relation(&actual_arguments[0]).clone();
         schema.push(Column::new("offset", Type::Int64));
         Some(schema)
@@ -542,13 +538,13 @@ fn only_a_catalog_that_asks_for_it_upper_cases_the_name_in_a_message() {
     let catalog = SimpleCatalog::new()
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["sq_scratch", "AsWritten"],
-            vec![signature()],
+            signature(),
             TableValuedFunctionOutput::Fixed(one_int64_column()),
         ))
         .with_table_valued_function(
             SimpleTableValuedFunction::new(
                 ["sq_scratch", "UpperCased"],
-                vec![signature()],
+                signature(),
                 TableValuedFunctionOutput::Fixed(one_int64_column()),
             )
             .with_upper_case_sql_name(),
@@ -747,104 +743,6 @@ fn a_named_relation_slot_takes_a_subquery() {
         tvf_scan(&statement).argument_list[0]
             .as_relation()
             .is_some()
-    );
-}
-
-#[test]
-fn overloads_of_different_arities_each_resolve_the_call_that_fits() {
-    let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new(
-            "KeyValue",
-            vec![Column::new("Key", Type::Int64)],
-        ))
-        .with_table_valued_function(SimpleTableValuedFunction::new(
-            ["one_scalar_or_one_relation_and_one_scalar"],
-            vec![
-                TableValuedFunctionSignature {
-                    arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
-                    result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-                },
-                TableValuedFunctionSignature {
-                    arguments: vec![
-                        TableValuedFunctionArgument::any_relation(),
-                        TableValuedFunctionArgument::positional(Type::Int64),
-                    ],
-                    result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-                },
-            ],
-            TableValuedFunctionOutput::Fixed(one_int64_column()),
-        ));
-    for sql in [
-        "SELECT out FROM one_scalar_or_one_relation_and_one_scalar(1)",
-        "SELECT out FROM one_scalar_or_one_relation_and_one_scalar(TABLE KeyValue, 1)",
-    ] {
-        analyzed_against(&catalog, sql);
-    }
-}
-
-// With several signatures upstream answers only `No matching signature for table valued
-// function`; BigQuery has no overloaded TVF to measure, so these pin this analyzer's answers.
-#[test]
-fn several_signatures_report_the_argument_error() {
-    let catalog = SimpleCatalog::new().with_table_valued_function(SimpleTableValuedFunction::new(
-        ["one_relation_or_one_relation_and_one_scalar"],
-        vec![
-            TableValuedFunctionSignature {
-                arguments: vec![TableValuedFunctionArgument::any_relation()],
-                result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-            },
-            TableValuedFunctionSignature {
-                arguments: vec![
-                    TableValuedFunctionArgument::any_relation(),
-                    TableValuedFunctionArgument::positional(Type::Int64),
-                ],
-                result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-            },
-        ],
-        TableValuedFunctionOutput::Fixed(one_int64_column()),
-    ));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        SELECT out FROM one_relation_or_one_relation_and_one_scalar(1)
-          Table-valued function one_relation_or_one_relation_and_one_scalar argument 1 must be a relation (i.e. table subquery) at [1:61]
-        SELECT out FROM one_relation_or_one_relation_and_one_scalar((SELECT 1, 2), 3, 4)
-          Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values at [1:61]
-        ",
-    );
-}
-
-// A relation slot reads `(SELECT ...)` as a relation and a scalar slot as a scalar subquery,
-// so the slot kind must be known before the argument resolves.
-#[test]
-fn overloads_disagreeing_on_a_slots_kind_are_unsupported() {
-    let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new(
-            "KeyValue",
-            vec![Column::new("Key", Type::Int64)],
-        ))
-        .with_table_valued_function(SimpleTableValuedFunction::new(
-            ["tvf_overload_int64_or_relation_arg"],
-            vec![
-                TableValuedFunctionSignature {
-                    arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
-                    result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-                },
-                TableValuedFunctionSignature {
-                    arguments: vec![TableValuedFunctionArgument::any_relation()],
-                    result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-                },
-            ],
-            TableValuedFunctionOutput::Fixed(one_int64_column()),
-        ));
-    let error = tree(
-        &catalog,
-        "SELECT out FROM tvf_overload_int64_or_relation_arg(TABLE KeyValue)",
-    )
-    .unwrap_err();
-    assert!(
-        error.kind() == ErrorKind::Unsupported && error.message().contains("signatures disagree"),
-        "{error:?}"
     );
 }
 
@@ -1048,10 +946,10 @@ fn an_appended_column_named_like_an_input_column_invalidates_the_call() {
 fn an_appended_column_list_repeating_a_name_panics() {
     SimpleTableValuedFunction::new(
         ["repeats"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![TableValuedFunctionArgument::any_relation()],
             result: TableValuedFunctionResult::AnyRelation,
-        }],
+        },
         TableValuedFunctionOutput::ForwardInputWithAppendedColumns(vec![
             Column::new("append_col_int64", Type::Int64),
             Column::new("append_col_int64", Type::String),
@@ -1061,18 +959,18 @@ fn an_appended_column_list_repeating_a_name_panics() {
 
 #[test]
 #[should_panic(
-    expected = "fixed_input: appended columns need a first argument that is a table of any schema"
+    expected = "fixed_input: appended columns need a signature that takes a table of any schema first"
 )]
 fn appending_to_a_relation_of_a_fixed_schema_panics() {
     SimpleTableValuedFunction::new(
         ["fixed_input"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![TableValuedFunctionArgument::relation_with_schema(
                 one_int64_column(),
                 false,
             )],
             result: TableValuedFunctionResult::AnyRelation,
-        }],
+        },
         TableValuedFunctionOutput::ForwardInputWithAppendedColumns(vec![Column::new(
             "append_col_int64",
             Type::Int64,
@@ -1087,10 +985,10 @@ fn a_fixed_output_tvf_returns_its_output_schema() {
     let two_columns = bool_and_bytes_columns();
     let catalog = SimpleCatalog::new().with_table_valued_function(SimpleTableValuedFunction::new(
         ["declares_no_columns_and_returns_two"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: Vec::new(),
             result: TableValuedFunctionResult::RelationWithSchema(Vec::new()),
-        }],
+        },
         TableValuedFunctionOutput::Fixed(two_columns.clone()),
     ));
     let sql = "SELECT * FROM declares_no_columns_and_returns_two()";
@@ -1113,136 +1011,66 @@ fn a_fixed_output_tvf_returns_its_output_schema() {
 fn a_tvf_without_a_name_panics() {
     SimpleTableValuedFunction::new(
         Vec::<String>::new(),
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: Vec::new(),
             result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-        }],
+        },
         TableValuedFunctionOutput::Fixed(one_int64_column()),
     );
 }
 
 #[test]
-#[should_panic(expected = "a TVF has at least one signature")]
-fn a_tvf_without_a_signature_panics() {
-    SimpleTableValuedFunction::new(
-        ["f"],
-        Vec::new(),
-        TableValuedFunctionOutput::Fixed(one_int64_column()),
-    );
-}
-
-#[test]
-#[should_panic(expected = "f: a fixed output needs every signature to return a fixed schema")]
+#[should_panic(expected = "f: a fixed output needs a signature that returns a fixed schema")]
 fn a_fixed_output_tvf_with_an_any_table_result_panics() {
     SimpleTableValuedFunction::new(
         ["f"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![TableValuedFunctionArgument::any_relation()],
             result: TableValuedFunctionResult::AnyRelation,
-        }],
+        },
         TableValuedFunctionOutput::Fixed(one_int64_column()),
     );
 }
 
 #[test]
-#[should_panic(expected = "f: a forwarded output needs every signature to take a table first")]
+#[should_panic(expected = "f: a forwarded output needs a signature that takes a table first")]
 fn a_forwarding_tvf_whose_first_argument_is_not_a_relation_panics() {
     SimpleTableValuedFunction::new(
         ["f"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![
                 TableValuedFunctionArgument::positional(Type::Int64),
                 TableValuedFunctionArgument::any_relation(),
             ],
             result: TableValuedFunctionResult::AnyRelation,
-        }],
+        },
         TableValuedFunctionOutput::ForwardInput,
     );
 }
 
 #[test]
-#[should_panic(expected = "f: a forwarded output needs every signature to return ANY TABLE")]
+#[should_panic(expected = "f: a forwarded output needs a signature that takes a table first")]
 fn a_forwarding_tvf_with_a_declared_result_panics() {
     SimpleTableValuedFunction::new(
         ["f"],
-        vec![TableValuedFunctionSignature {
+        TableValuedFunctionSignature {
             arguments: vec![TableValuedFunctionArgument::any_relation()],
             result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-        }],
+        },
         TableValuedFunctionOutput::ForwardInput,
     );
 }
 
-fn overloaded_catalog(arguments: Vec<Vec<TableValuedFunctionArgument>>) -> SimpleCatalog {
+/// A catalog with the function `f`, which takes `arguments`.
+fn catalog_with_f(arguments: Vec<TableValuedFunctionArgument>) -> SimpleCatalog {
     SimpleCatalog::new().with_table_valued_function(SimpleTableValuedFunction::new(
-        ["overloaded"],
-        arguments
-            .into_iter()
-            .map(|arguments| TableValuedFunctionSignature {
-                arguments,
-                result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-            })
-            .collect(),
+        ["f"],
+        TableValuedFunctionSignature {
+            arguments,
+            result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
+        },
         TableValuedFunctionOutput::Fixed(one_int64_column()),
     ))
-}
-
-#[test]
-fn named_arguments_select_the_overload_they_fit() {
-    for (signatures, sql, first_slot, values) in [
-        (
-            vec![
-                vec![TableValuedFunctionArgument::scalar("lo", Type::Int64)],
-                vec![
-                    TableValuedFunctionArgument::scalar("lo", Type::Int64),
-                    TableValuedFunctionArgument::scalar("hi", Type::Int64),
-                ],
-            ],
-            "SELECT out FROM overloaded(hi => 2, lo => 1)",
-            "lo",
-            [1, 2],
-        ),
-        (
-            vec![
-                vec![
-                    TableValuedFunctionArgument::scalar("lo", Type::Float64),
-                    TableValuedFunctionArgument::scalar("hi", Type::Float64),
-                ],
-                vec![
-                    TableValuedFunctionArgument::scalar("hi", Type::Int64),
-                    TableValuedFunctionArgument::scalar("lo", Type::Int64),
-                ],
-            ],
-            "SELECT out FROM overloaded(lo => 1, hi => 2)",
-            "hi",
-            [2, 1],
-        ),
-        (
-            vec![
-                vec![
-                    TableValuedFunctionArgument::scalar("arg_a", Type::Int64).positional_only(),
-                    TableValuedFunctionArgument::scalar("arg_b", Type::Int64).positional_only(),
-                ],
-                vec![
-                    TableValuedFunctionArgument::scalar("arg_c", Type::Int64).named_only(),
-                    TableValuedFunctionArgument::scalar("arg_d", Type::Int64).named_only(),
-                ],
-            ],
-            "SELECT out FROM overloaded(arg_d => 4, arg_c => 3)",
-            "arg_c",
-            [3, 4],
-        ),
-    ] {
-        let statement = analyzed_against(&overloaded_catalog(signatures), sql);
-        let scan = tvf_scan(&statement);
-        assert_eq!(
-            scan.function_call_signature.arguments[0].name.as_deref(),
-            Some(first_slot),
-            "for `{sql}`"
-        );
-        let bound: Vec<i64> = scan.argument_list.iter().map(int64_literal).collect();
-        assert_eq!(bound, values, "for `{sql}`");
-    }
 }
 
 #[test]
@@ -1250,50 +1078,31 @@ fn a_signature_enforces_its_argument_modes() {
     for (argument, sql) in [
         (
             TableValuedFunctionArgument::scalar("value", Type::Int64).positional_only(),
-            "SELECT out FROM overloaded(value => 1)",
+            "SELECT out FROM f(value => 1)",
         ),
         (
             TableValuedFunctionArgument::scalar("value", Type::Int64).named_only(),
-            "SELECT out FROM overloaded(1)",
+            "SELECT out FROM f(1)",
         ),
     ] {
-        let error = tree(&overloaded_catalog(vec![vec![argument]]), sql).unwrap_err();
+        let error = tree(&catalog_with_f(vec![argument]), sql).unwrap_err();
         assert_eq!(
             error.kind(),
             ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),
             "for `{sql}`"
         );
     }
-    let catalog = overloaded_catalog(vec![
-        vec![TableValuedFunctionArgument::scalar("named", Type::Int64).named_only()],
-        vec![TableValuedFunctionArgument::scalar("positional", Type::Int64).positional_only()],
-    ]);
-    let statement = analyzed_against(&catalog, "SELECT out FROM overloaded(1)");
-    assert!(tvf_scan(&statement).function_call_signature.arguments[0].positional_only);
-}
-
-#[test]
-fn named_overloads_of_different_argument_kinds_are_unsupported() {
-    let catalog = overloaded_catalog(vec![
-        vec![TableValuedFunctionArgument::scalar("input", Type::Int64)],
-        vec![TableValuedFunctionArgument::any_relation().with_name("input")],
-    ]);
-    let error = tree(&catalog, "SELECT out FROM overloaded(input => (SELECT 1))").unwrap_err();
-    assert!(
-        error.kind() == ErrorKind::Unsupported && error.message().contains("kind"),
-        "{error:?}"
-    );
 }
 
 #[test]
 fn a_named_argument_skips_optional_slots_that_take_their_defaults() {
-    let catalog = overloaded_catalog(vec![vec![
+    let catalog = catalog_with_f(vec![
         TableValuedFunctionArgument::scalar("lo", Type::Int64),
         TableValuedFunctionArgument::scalar("hi", Type::Int64).optional(Some(r::Value::Int64(2))),
         TableValuedFunctionArgument::scalar("finish", Type::Int64)
             .optional(Some(r::Value::Int64(3))),
-    ]]);
-    let statement = analyzed_against(&catalog, "SELECT out FROM overloaded(lo => 1, finish => 4)");
+    ]);
+    let statement = analyzed_against(&catalog, "SELECT out FROM f(finish => 4, lo => 1)");
     let bound: Vec<i64> = tvf_scan(&statement)
         .argument_list
         .iter()
@@ -1302,41 +1111,10 @@ fn a_named_argument_skips_optional_slots_that_take_their_defaults() {
     assert_eq!(bound, [1, 2, 4]);
 }
 
-// BigQuery answers a single-signature TVF with `Table-valued function cannot be called with
-// pipe CALL syntax because its signature does not include a table-typed argument; Supported
-// signature: ...`; which signature it would name for overloads is unmeasured.
-#[test]
-fn a_pipe_call_needs_a_signature_with_a_relation_argument() {
-    let catalog = SimpleCatalog::new().with_table_valued_function(SimpleTableValuedFunction::new(
-        ["one_scalar_or_two_scalars"],
-        vec![
-            TableValuedFunctionSignature {
-                arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
-                result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-            },
-            TableValuedFunctionSignature {
-                arguments: vec![
-                    TableValuedFunctionArgument::positional(Type::Int64),
-                    TableValuedFunctionArgument::positional(Type::Int64),
-                ],
-                result: TableValuedFunctionResult::RelationWithSchema(one_int64_column()),
-            },
-        ],
-        TableValuedFunctionOutput::Fixed(one_int64_column()),
-    ));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        SELECT 1 AS x |> CALL one_scalar_or_two_scalars(2)
-          Table-valued function one_scalar_or_two_scalars does not have a relation argument for the input table at [1:23]
-        ",
-    );
-}
-
 #[derive(Debug)]
 struct RefusesWithoutAReason {
     name_path: Vec<String>,
-    signatures: Vec<TableValuedFunctionSignature>,
+    signature: TableValuedFunctionSignature,
 }
 
 impl TableValuedFunction for RefusesWithoutAReason {
@@ -1344,8 +1122,8 @@ impl TableValuedFunction for RefusesWithoutAReason {
         &self.name_path
     }
 
-    fn signatures(&self) -> &[TableValuedFunctionSignature] {
-        &self.signatures
+    fn signature(&self) -> &TableValuedFunctionSignature {
+        &self.signature
     }
 
     fn uses_upper_case_sql_name(&self) -> bool {
@@ -1356,11 +1134,7 @@ impl TableValuedFunction for RefusesWithoutAReason {
         None
     }
 
-    fn resolve(
-        &self,
-        _matched_signature: &TableValuedFunctionSignature,
-        _actual_arguments: &[r::ConcreteTvfArgument],
-    ) -> Option<Vec<Column>> {
+    fn resolve(&self, _actual_arguments: &[r::ConcreteTvfArgument]) -> Option<Vec<Column>> {
         None
     }
 }
@@ -1369,10 +1143,10 @@ impl TableValuedFunction for RefusesWithoutAReason {
 fn a_host_tvf_refusing_without_a_reason_invalidates_the_call() {
     let catalog = SimpleCatalog::new().with_table_valued_function(RefusesWithoutAReason {
         name_path: vec!["refuses_without_a_reason".to_owned()],
-        signatures: vec![TableValuedFunctionSignature {
+        signature: TableValuedFunctionSignature {
             arguments: vec![TableValuedFunctionArgument::positional(Type::Int64)],
             result: TableValuedFunctionResult::AnyRelation,
-        }],
+        },
     });
     assert_cases(
         |sql| tree(&catalog, sql),

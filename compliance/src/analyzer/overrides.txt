@@ -90,6 +90,10 @@ table {recorded} as the source of CREATE TABLE COPY: BigQuery looks that table u
 sql: create table *copy*
 - Cannot copy from value table: * [at *]
 
+[ignored capability]
+GoogleSQL's sample function has three signatures and ours only the one without arguments: a BigQuery function has one signature ("BigQuery functions don't support overloading", as its error for `DROP FUNCTION f(INT64)` says)
++ No matching signature for * function SAMPLE_FUNCTIONS:AFN_*
+
 [ignored keyword]
 input uses ALIGN, which `EnableAllReservableKeywords()` reserves for the whole corpus (run_analyzer_test.cc:658) and BigQuery does not reserve at all; nothing was substituted for the recording, so this case is judged against nothing
 file: align_operator.test
@@ -113,10 +117,6 @@ sql: select cast(null as Geography)
 Not measured inside another aggregate function.
 file: multi_level_aggregation_not_yet_supported.test
 + Function not found: ANON_SUM [at *]
-
-[failing]
-Not measured over a sample function.
-+ Unsupported having modifier in the aggregate function afn_*
 
 [product mode]
 PRODUCT_EXTERNAL has none of these type names (simple_type.cc:111-120), and BigQuery answers the same.

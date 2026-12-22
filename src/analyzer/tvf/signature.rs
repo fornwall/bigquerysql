@@ -2,13 +2,6 @@ use super::*;
 use crate::analyzer::is_internal_alias;
 use std::fmt::Write as _;
 
-pub(super) enum SignatureMismatch {
-    Signature(String),
-    Argument { index: usize, reason: String },
-    BadArgument { index: usize, message: String },
-    Unsupported(&'static str),
-}
-
 pub(super) fn wrong_argument_kind(
     sql_name: &str,
     index: usize,
@@ -60,7 +53,7 @@ pub(super) fn arity_mismatch(
     signature: &TableValuedFunctionSignature,
     found: usize,
     implicit_index: Option<usize>,
-) -> Option<SignatureMismatch> {
+) -> Option<String> {
     let wanted = signature
         .arguments
         .iter()
@@ -86,35 +79,25 @@ pub(super) fn arity_mismatch(
             plural(maximum)
         )
     };
-    Some(SignatureMismatch::Signature(format!(
+    Some(format!(
         "{bound}, found {found} argument{}{counted}",
         plural(found)
-    )))
+    ))
 }
 
-pub(super) fn match_tvf_signature(
-    signature: &TableValuedFunctionSignature,
-    resolutions: &[&TvfArgumentResolution],
-) -> Result<std::result::Result<TvfMatchCost, SignatureMismatch>> {
-    let mut cost = TvfMatchCost::default();
-    for (index, (resolution, expected)) in resolutions.iter().zip(&signature.arguments).enumerate()
-    {
-        match (&resolution.argument, &expected.kind) {
-            (r::TvfArgument::Omitted, _) if expected.optional => {}
-            (r::TvfArgument::Expr(_), TableValuedFunctionArgumentKind::AnyScalar) => {}
+pub(super) fn check_arguments(call: &Call<'_>, arguments: &[TvfArgumentResolution]) -> Result<()> {
+    let declared = &call.signature.arguments;
+    for (index, (resolution, expected)) in arguments.iter().zip(declared).enumerate() {
+        let reason = match (&resolution.argument, &expected.kind) {
+            (r::TvfArgument::Omitted, _) if expected.optional => continue,
+            (r::TvfArgument::Expr(_), TableValuedFunctionArgumentKind::AnyScalar) => continue,
             (r::TvfArgument::Expr(expr), TableValuedFunctionArgumentKind::Scalar(ty)) => {
-                if !types::implicitly_coerces_to(expr, ty)? {
-                    return Ok(Err(SignatureMismatch::Argument {
-                        index,
-                        reason: unable_to_coerce(
-                            &argument_user_facing_name(expr),
-                            &ty.short_type_name(),
-                        ),
-                    }));
+                if types::implicitly_coerces_to(expr, ty)? {
+                    continue;
                 }
-                cost.charge(expr, ty);
+                unable_to_coerce(&argument_user_facing_name(expr), &ty.short_type_name())
             }
-            (r::TvfArgument::Relation(_), TableValuedFunctionArgumentKind::AnyRelation) => {}
+            (r::TvfArgument::Relation(_), TableValuedFunctionArgumentKind::AnyRelation) => continue,
             (
                 r::TvfArgument::Relation(_),
                 TableValuedFunctionArgumentKind::RelationWithSchema {
@@ -122,31 +105,32 @@ pub(super) fn match_tvf_signature(
                     extra_input_columns_allowed,
                 },
             ) => {
-                if let Err(mismatch) =
-                    match_relation_schema(resolution, columns, *extra_input_columns_allowed, index)
-                {
-                    return Ok(Err(mismatch));
-                }
+                let extra = *extra_input_columns_allowed;
+                match_relation_schema(call, resolution, columns, extra, index)?;
+                continue;
             }
             (r::TvfArgument::Model(_), TableValuedFunctionArgumentKind::AnyModel)
             | (r::TvfArgument::Connection(_), TableValuedFunctionArgumentKind::AnyConnection)
             | (
                 r::TvfArgument::Descriptor(_),
                 TableValuedFunctionArgumentKind::AnyDescriptor { .. },
-            ) => {}
-            _ => {
-                return Ok(Err(SignatureMismatch::Argument {
-                    index,
-                    reason: format!(
-                        "expected {}, found {}",
-                        slot_user_facing_name(&expected.kind),
-                        input_user_facing_name(resolution)
-                    ),
-                }));
-            }
-        }
+            ) => continue,
+            _ => format!(
+                "expected {}, found {}",
+                slot_user_facing_name(&expected.kind),
+                input_user_facing_name(resolution)
+            ),
+        };
+        let named = r::BuiltinTableValuedFunction::lookup(call.sql_name).is_none()
+            && tvf_argument_slots(declared, call.argument_names, call.implicit_index)
+                .iter()
+                .zip(call.argument_names)
+                .any(|(slot, name)| *slot == index && name.is_some());
+        let name = named.then_some(expected.name.as_deref()).flatten();
+        let reason = at_argument(name, index, &reason);
+        return Err(tvf_signature_error(call, &reason, arguments));
     }
-    Ok(Ok(cost))
+    Ok(())
 }
 
 fn slot_user_facing_name(kind: &TableValuedFunctionArgumentKind) -> String {
@@ -217,7 +201,7 @@ pub fn relation_schema_text(columns: &[Column]) -> String {
 }
 
 fn input_argument_types_text(
-    resolutions: &[&TvfArgumentResolution],
+    resolutions: &[TvfArgumentResolution],
     implicit_index: Option<usize>,
 ) -> String {
     let listed: Vec<String> = resolutions
@@ -235,9 +219,10 @@ fn input_argument_types_text(
     listed.join(", ")
 }
 
-/// A call being matched to the signatures of its function.
+/// A call being matched to the signature of its function.
 pub(super) struct Call<'a> {
     pub(super) tvf: &'a ast::Tvf,
+    pub(super) signature: &'a TableValuedFunctionSignature,
     pub(super) sql_name: &'a str,
     /// Whether the catalog provides the function, whose calls leave trailing omitted arguments out.
     pub(super) is_catalog_function: bool,
@@ -248,98 +233,22 @@ pub(super) struct Call<'a> {
 
 pub(super) fn tvf_signature_error(
     call: &Call<'_>,
-    signatures: &[TableValuedFunctionSignature],
-    mismatches: &[SignatureMismatch],
-    resolutions: &[&TvfArgumentResolution],
+    reason: &str,
+    arguments: &[TvfArgumentResolution],
 ) -> Error {
-    let Call {
-        tvf,
-        sql_name,
-        argument_names,
-        implicit_index,
-        ..
-    } = *call;
-    let ([signature], [mismatch]) = (signatures, mismatches) else {
-        return Error::no_matching_signature(
-            Some(tvf.span),
-            format!(
-                "No matching signature for table valued function : {sql_name}. Supported \
-                 Signatures: {}",
-                signatures
-                    .iter()
-                    .map(|signature| signature_text(sql_name, signature, true))
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
-        );
-    };
-    let reason = match mismatch {
-        SignatureMismatch::Unsupported(feature) => return Error::unsupported(*feature),
-        SignatureMismatch::BadArgument { index, message } => {
-            return Error::no_matching_signature(
-                resolutions[*index].span.or(Some(tvf.span)),
-                format!(
-                    "{message} of {}",
-                    signature_text(sql_name, signature, false)
-                ),
-            );
-        }
-        SignatureMismatch::Argument { index, reason } => {
-            let named = r::BuiltinTableValuedFunction::lookup(sql_name).is_none()
-                && tvf_argument_slots(&signature.arguments, argument_names, implicit_index)
-                    .iter()
-                    .zip(argument_names)
-                    .any(|(slot, entry)| slot == index && entry.is_some());
-            let name = named
-                .then(|| signature.arguments[*index].name.as_deref())
-                .flatten();
-            at_argument(name, *index, reason)
-        }
-        SignatureMismatch::Signature(reason) => reason.clone(),
-    };
     let mut message = format!(
         "No matching signature for {}",
-        tvf.name.name_strs().join(".")
+        call.tvf.name.name_strs().join(".")
     );
-    if resolutions.is_empty() {
+    if arguments.is_empty() {
         message.push_str(" with no arguments");
     } else {
         message.push_str("\n  Argument types: ");
-        message.push_str(&input_argument_types_text(resolutions, implicit_index));
+        message.push_str(&input_argument_types_text(arguments, call.implicit_index));
     }
     message.push_str("\n  Signature: ");
-    message.push_str(&signature_text(sql_name, signature, true));
+    message.push_str(&signature_text(call.sql_name, call.signature, true));
     message.push_str("\n    ");
-    message.push_str(&reason);
-    Error::no_matching_signature(Some(tvf.span), message)
-}
-
-#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct TvfMatchCost {
-    non_literals_coerced: u32,
-    non_literals_distance: u32,
-    literals_coerced: u32,
-    literals_distance: u32,
-}
-
-impl TvfMatchCost {
-    fn charge(&mut self, argument: &r::Expr, target: &Type) {
-        if argument.ty().equals(target) {
-            return;
-        }
-        let untyped =
-            types::is_untyped_argument(argument) || types::is_untyped_empty_array(argument);
-        let distance = if untyped {
-            1
-        } else {
-            types::coercion_cost(argument.ty(), target)
-        };
-        if untyped || types::is_literal(argument) {
-            self.literals_coerced += 1;
-            self.literals_distance += distance;
-        } else {
-            self.non_literals_coerced += 1;
-            self.non_literals_distance += distance;
-        }
-    }
+    message.push_str(reason);
+    Error::no_matching_signature(Some(call.tvf.span), message)
 }

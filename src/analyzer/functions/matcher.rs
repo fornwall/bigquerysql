@@ -422,13 +422,6 @@ fn unify<'a>(
     })
 }
 
-pub(in crate::analyzer) fn unify_any1_arguments(
-    args: &[&r::Expr],
-) -> std::result::Result<Type, String> {
-    let args = args.iter().map(|arg| Arg::of(arg));
-    unify(Templated::Any1, args, Explain::Yes).map(|ty| ty.unwrap_or(Type::Int64))
-}
-
 /// The types a signature's templated kinds stand for in one call; a kind no argument decides
 /// stands for `INT64`, or for nothing when it is a measure or a graph type.
 #[derive(Default)]
@@ -786,8 +779,9 @@ mod tests {
                             is_correlated: false,
                         })
                         .collect();
-                    let inferred = unify_any1_arguments(&args.iter().collect::<Vec<_>>())
-                        .unwrap_or_else(|why| panic!("{why}"));
+                    let inferred = unify(Templated::Any1, args.iter().map(Arg::of), Explain::Yes)
+                        .unwrap_or_else(|why| panic!("{why}"))
+                        .expect("the arguments have a type");
                     let inner = match &inferred {
                         Type::Array(element) => element.as_ref(),
                         Type::Struct(fields) => &fields[0].ty,

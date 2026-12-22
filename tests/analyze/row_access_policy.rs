@@ -3,9 +3,8 @@ use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     AnalyzeOptions, Catalog, Column, QueryParameters, SimpleCatalog, SimpleTable, Type,
-    catalog::{UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    catalog::{UserDefinedArgument, UserDefinedFunctionSignature},
     resolved as r,
-    resolved::ArgumentCardinality,
 };
 use bigquerysql::{analyze, analyze_with};
 
@@ -30,15 +29,14 @@ fn the_predicate_breaks_a_long_line_after_a_name_ending_in_by() {
         ))
         .with_function(StubFunction::new(
             ["CREATED_BY", "f"],
-            vec![UserDefinedFunctionSignature {
+            UserDefinedFunctionSignature {
                 arguments: vec![UserDefinedArgument {
                     name: None,
-                    ty: UserDefinedArgumentType::Concrete(Type::Int64),
-                    cardinality: ArgumentCardinality::Required,
+                    ty: Type::Int64,
                     is_not_aggregate: false,
                 }],
                 result_type: Type::Int64,
-            }],
+            },
         ));
     for (padding, name, want_after_padding) in [
         (76, "CREATED_BY.x", "') = CREATED_BY.x"),

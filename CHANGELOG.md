@@ -82,6 +82,12 @@ experimental: any release may change its API.
 - `resolved::SignatureArgument::named()` takes any `Option<&str>` and replaces
   `named_owned()`, and `OperationCollation::new()` takes both collations and
   replaces `one()` and `with_result()`.
+- A user-defined function and a table function have one signature, as in
+  BigQuery: `UserDefinedFunction::signature()` and
+  `TableValuedFunction::signature()` replace `signatures()`,
+  `SimpleTableValuedFunction::new` takes a signature instead of a list, and
+  `TableValuedFunction::resolve` no longer receives the matched one.
+- `catalog::UserDefinedArgument::ty` is a `Type`.
 - `resolved::GraphExpandCall` and `GraphExpandJoin` have public fields instead
   of accessors, `entered_keys` is `from_keys`, and `left_keys` is `to_keys`.
 - `AnalysisKind::ProductRestriction` is now `BigQueryRestriction`.
@@ -146,6 +152,9 @@ experimental: any release may change its API.
   `CreateScope`, `InsertMode`, `AssertRowsModified`, `is_value_table` of a
   created table, the hints of a relation argument, the `PARTITION BY` of a
   sample and the count of a graph path search prefix.
+- `catalog::UserDefinedArgumentType` and `UserDefinedArgument::cardinality`: an
+  argument of a BigQuery function has a type and is required. A SQL function
+  with an `ANY TYPE` argument has a `TemplatedFunctionBody`.
 - `resolved::GraphEdgeDirection`; a `GraphExpandJoin` names the node table that
   the edge leads to.
 - `as_any()` of the catalog object traits; call `downcast_ref()` on the object.

@@ -478,16 +478,14 @@ pub(in crate::analyzer) fn tvf_argument_name(
 pub(in crate::analyzer) fn check_names_and_arity(
     names: &[Option<ArgumentName<'_>>],
     declared: &[Option<&str>],
-    required: usize,
-    repeated: bool,
 ) -> std::result::Result<(), String> {
     let undeclared =
         |name: &&ArgumentName<'_>| position_of_name(declared.iter().copied(), name.name).is_none();
     if let Some(name) = names.iter().flatten().find(undeclared) {
         Err(does_not_exist_in_signature(name.name))
-    } else if names.len() < required {
-        Err(requires_at_least(required, names.len(), ""))
-    } else if !repeated && names.len() > declared.len() {
+    } else if names.len() < declared.len() {
+        Err(requires_at_least(declared.len(), names.len(), ""))
+    } else if names.len() > declared.len() {
         Err(accepts_at_most(declared.len(), names.len(), ""))
     } else {
         Ok(())

@@ -5,13 +5,10 @@ use super::ddl::function::FunctionArgument;
 use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
 use crate::ast;
+use crate::catalog::{UserDefinedArgument, UserDefinedFunctionSignature};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{Function, UserDefinedFunction};
 use crate::resolved as r;
-use crate::{
-    catalog::{UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunctionSignature},
-    function::ArgumentCardinality,
-};
 
 /// The SQL function templates an analyzer resolves through.
 #[derive(Default)]
@@ -66,8 +63,7 @@ impl Analyzer<'_> {
             .iter()
             .map(|parameter| Some(parameter.name.as_str()))
             .collect();
-        functions::check_names_and_arity(names, &declared, declared.len(), false)
-            .map_err(mismatch)?;
+        functions::check_names_and_arity(names, &declared).map_err(mismatch)?;
         if functions::misplaced_argument(names).is_some() {
             return Err(Error::unsupported(
                 "repeated or misplaced named arguments to a templated SQL function",
@@ -101,12 +97,10 @@ impl Analyzer<'_> {
                 mode: ast::ProcedureParameterMode::In,
                 argument_kind: r::ArgumentKind::Scalar,
             });
-            signature_arguments.push(UserDefinedArgument {
-                name: Some(parameter.name.clone()),
-                ty: UserDefinedArgumentType::Concrete(argument.ty().clone()),
-                cardinality: ArgumentCardinality::Required,
-                is_not_aggregate: false,
-            });
+            signature_arguments.push(UserDefinedArgument::new(
+                parameter.name.as_str(),
+                argument.ty().clone(),
+            ));
             coerced.push(argument);
         }
         for ((argument, parameter), at) in coerced.iter().zip(parameters).zip(bound) {

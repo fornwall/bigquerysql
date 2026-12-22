@@ -13,20 +13,18 @@ impl Analyzer<'_> {
         &mut self,
         tvf: &ast::Tvf,
         scope: &Scope,
-        signatures: &[TableValuedFunctionSignature],
+        signature: &TableValuedFunctionSignature,
         sql_name: &str,
         builtin: Option<r::BuiltinTableValuedFunction>,
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<BoundArguments> {
         let names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
         let arity = names.len() + usize::from(implicit_relation.is_some());
-        let slot_signature =
-            slot_signature(signatures, arity, &names, implicit_relation.is_some())?;
         let implicit_index = implicit_relation
             .as_ref()
-            .map(|_| pipe_input_slot(tvf, sql_name, slot_signature, signatures, &names))
+            .map(|_| pipe_input_slot(tvf, sql_name, signature, &names))
             .transpose()?;
-        let declared = slot_signature.map_or(&[][..], |signature| &signature.arguments);
+        let declared = &signature.arguments[..];
         let slots = tvf_argument_slots(declared, &names, implicit_index);
         let mut resolutions = Vec::with_capacity(arity);
         let mut implicit_relation = implicit_relation;
@@ -35,9 +33,7 @@ impl Analyzer<'_> {
                 resolutions.extend(implicit_relation.take());
             }
             if let Some(name) = names[at]
-                && signatures
-                    .iter()
-                    .all(|signature| declared_tvf_slot(&signature.arguments, name.name).is_none())
+                && declared_tvf_slot(declared, name.name).is_none()
             {
                 return Err(not_found_in_signature(sql_name, name));
             }
@@ -59,9 +55,7 @@ impl Analyzer<'_> {
             resolutions.push(resolution);
         }
         resolutions.extend(implicit_relation);
-        if signatures
-            .iter()
-            .any(|signature| arity_mismatch(signature, arity, implicit_index).is_none())
+        if arity_mismatch(signature, arity, implicit_index).is_none()
             && let Some(error) =
                 misplaced_argument(&names).map(|misplaced| misplaced.error(sql_name))
         {
@@ -77,13 +71,14 @@ impl Analyzer<'_> {
         )?;
         let call = Call {
             tvf,
+            signature,
             sql_name,
             is_catalog_function: builtin.is_none(),
             argument_names: &names,
             implicit_index,
         };
-        let (signature, resolutions) = match_signatures(&call, signatures, resolutions)?;
-        let (concrete, arguments) = self.materialize_tvf_arguments(tvf, signature, resolutions)?;
+        let resolutions = match_signature(&call, resolutions)?;
+        let (concrete, arguments) = self.materialize_tvf_arguments(&call, resolutions)?;
         Ok(BoundArguments {
             signature: signature.clone(),
             concrete,
@@ -93,115 +88,47 @@ impl Analyzer<'_> {
     }
 }
 
-/// What fills a signature's slot: an argument of the call, by its index, or the default value.
-enum SlotArgument {
-    Passed(usize),
-    Default(TvfArgumentResolution),
-}
-
-fn slot_arguments<'a>(
-    slots: &'a [SlotArgument],
-    resolutions: &'a [TvfArgumentResolution],
-) -> Vec<&'a TvfArgumentResolution> {
-    slots
-        .iter()
-        .map(|slot| match slot {
-            SlotArgument::Passed(index) => &resolutions[*index],
-            SlotArgument::Default(default) => default,
-        })
-        .collect()
-}
-
-pub(super) fn match_signatures<'s>(
+/// The argument in each slot of the signature, with the defaults of those the call leaves out.
+pub(super) fn match_signature(
     call: &Call<'_>,
-    signatures: &'s [TableValuedFunctionSignature],
-    resolutions: Vec<TvfArgumentResolution>,
-) -> Result<(&'s TableValuedFunctionSignature, Vec<TvfArgumentResolution>)> {
-    let mut matched: Option<(TvfMatchCost, &'s TableValuedFunctionSignature, Vec<_>)> = None;
-    let mut mismatches = Vec::with_capacity(signatures.len());
-    let mut listed = None;
-    for signature in signatures {
-        let filled = match fill_slots(signature, call, resolutions.len())? {
-            Ok(filled) => filled,
-            Err(mismatch) => {
-                mismatches.push(mismatch);
-                continue;
-            }
-        };
-        match match_tvf_signature(signature, &slot_arguments(&filled, &resolutions))? {
-            Ok(cost) => {
-                if matched.as_ref().is_none_or(|(best, ..)| cost < *best) {
-                    matched = Some((cost, signature, filled));
-                }
-            }
-            Err(mismatch) => {
-                mismatches.push(mismatch);
-                listed = Some(filled);
-            }
-        }
+    arguments: Vec<TvfArgumentResolution>,
+) -> Result<Vec<TvfArgumentResolution>> {
+    let declared = &call.signature.arguments;
+    let slots = match arity_mismatch(call.signature, arguments.len(), call.implicit_index) {
+        Some(reason) => Err(reason),
+        None => bind_tvf_arguments(declared, call.argument_names, call.implicit_index),
+    };
+    let mut slots = slots
+        .map_err(|reason| tvf_signature_error(call, &reason, &arguments))?
+        .into_iter();
+    let mut passed: Vec<_> = declared.iter().map(|_| None).collect();
+    for (index, argument) in arguments.into_iter().enumerate() {
+        let slot = call.implicit_index.filter(|implicit| *implicit == index);
+        let slot = slot.or_else(|| slots.next()).expect("a slot per argument");
+        passed[slot] = Some(argument);
     }
-    let Some((_, signature, filled)) = matched else {
-        let listed = match &listed {
-            Some(filled) => slot_arguments(filled, &resolutions),
-            None => resolutions.iter().collect(),
-        };
-        return Err(tvf_signature_error(call, signatures, &mismatches, &listed));
-    };
-    let mut passed: Vec<_> = resolutions.into_iter().map(Some).collect();
-    let filled = filled
-        .into_iter()
-        .map(|slot| match slot {
-            SlotArgument::Passed(index) => passed[index]
-                .take()
-                .expect("a binding fills each slot from a distinct argument"),
-            SlotArgument::Default(default) => default,
-        })
-        .collect();
-    Ok((signature, filled))
-}
-
-fn fill_slots(
-    signature: &TableValuedFunctionSignature,
-    call: &Call<'_>,
-    found: usize,
-) -> Result<std::result::Result<Vec<SlotArgument>, SignatureMismatch>> {
-    let arguments = &signature.arguments;
-    if let Some(mismatch) = arity_mismatch(signature, found, call.implicit_index) {
-        return Ok(Err(mismatch));
-    }
-    let slots = match bind_tvf_arguments(arguments, call.argument_names, call.implicit_index) {
-        Ok(slots) => slots,
-        Err(reason) => return Ok(Err(SignatureMismatch::Signature(reason))),
-    };
-    let source = |slot: usize| {
-        if Some(slot) == call.implicit_index {
-            return Some(slot);
-        }
-        let at = slots.iter().position(|bound| *bound == slot)?;
-        Some(at + usize::from(call.implicit_index.is_some_and(|index| index <= at)))
-    };
-    let any_named = call.argument_names.iter().any(Option::is_some);
-    let end = if call.is_catalog_function {
-        arguments
+    if call.is_catalog_function {
+        let any_named = call.argument_names.iter().any(Option::is_some);
+        let end = declared
             .iter()
-            .enumerate()
-            .rposition(|(slot, argument)| {
-                source(slot).is_some()
+            .zip(&passed)
+            .rposition(|(argument, passed)| {
+                passed.is_some()
                     || argument.default_value.is_some()
                     || (argument.name.is_some() && any_named)
-            })
-            .map_or(0, |last| last + 1)
-    } else {
-        arguments.len()
-    };
-    let mut filled = Vec::with_capacity(end);
-    for (slot, argument) in arguments.iter().enumerate().take(end) {
-        filled.push(match source(slot) {
-            Some(index) => SlotArgument::Passed(index),
-            None => SlotArgument::Default(default_argument(argument, call.is_catalog_function)?),
-        });
+            });
+        passed.truncate(end.map_or(0, |last| last + 1));
     }
-    Ok(Ok(filled))
+    let filled = passed
+        .into_iter()
+        .zip(declared)
+        .map(|(passed, argument)| match passed {
+            Some(passed) => Ok(passed),
+            None => default_argument(argument, call.is_catalog_function),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    check_arguments(call, &filled)?;
+    Ok(filled)
 }
 
 fn default_argument(
@@ -246,95 +173,6 @@ fn default_argument(
             "omitted non-scalar catalog TVF arguments",
         )),
     }
-}
-
-fn slot_signature<'s>(
-    signatures: &'s [TableValuedFunctionSignature],
-    arity: usize,
-    names: &[Option<ArgumentName<'_>>],
-    has_implicit_relation: bool,
-) -> Result<Option<&'s TableValuedFunctionSignature>> {
-    if let [only] = signatures {
-        return Ok(Some(only));
-    }
-    let mut candidates: Vec<_> = signatures
-        .iter()
-        .filter(|signature| signature.arguments.len() == arity)
-        .collect();
-    if candidates.len() > 1 && names.iter().any(Option::is_some) {
-        let compatible: Vec<_> = candidates
-            .iter()
-            .copied()
-            .filter(|signature| {
-                names.iter().flatten().all(|entry| {
-                    declared_tvf_slot(&signature.arguments, entry.name)
-                        .is_some_and(|slot| !signature.arguments[slot].positional_only)
-                })
-            })
-            .collect();
-        if !compatible.is_empty() {
-            candidates = compatible;
-        }
-        let mut bound = candidates.iter().filter_map(|signature| {
-            let implicit = has_implicit_relation
-                .then(|| signature.first_relation_argument())
-                .flatten();
-            let kinds: Vec<_> = slots_by_name(signature, names, implicit)?
-                .into_iter()
-                .map(|slot| ArgumentSlot::of(&signature.arguments[slot].kind))
-                .collect();
-            Some((*signature, implicit, kinds))
-        });
-        if let Some((preferred, implicit, kinds)) = bound.next() {
-            if bound.any(|(_, other_implicit, other_kinds)| {
-                (other_implicit, &other_kinds) != (implicit, &kinds)
-            }) {
-                return Err(Error::unsupported(
-                    "a TVF whose overloads disagree on what kind of thing a named argument takes",
-                ));
-            }
-            candidates = vec![preferred];
-        }
-        candidates.truncate(1);
-    }
-    for index in 0..arity {
-        let mut kinds = candidates
-            .iter()
-            .filter_map(|signature| signature.arguments.get(index))
-            .map(|argument| ArgumentSlot::of(&argument.kind));
-        if let Some(first) = kinds.next()
-            && kinds.any(|kind| kind != first)
-        {
-            return Err(Error::unsupported(
-                "a table-valued function whose signatures disagree on whether an argument \
-                 is a table, a model, a connection, a descriptor or a scalar",
-            ));
-        }
-    }
-    Ok(candidates.first().copied())
-}
-
-fn slots_by_name(
-    signature: &TableValuedFunctionSignature,
-    names: &[Option<ArgumentName<'_>>],
-    implicit_index: Option<usize>,
-) -> Option<Vec<usize>> {
-    let arguments = &signature.arguments;
-    if names.len() + usize::from(implicit_index.is_some()) != arguments.len()
-        || misplaced_argument(names).is_some()
-        || names
-            .iter()
-            .flatten()
-            .any(|entry| declared_tvf_slot(arguments, entry.name).is_none())
-    {
-        return None;
-    }
-    let slots = tvf_argument_slots(arguments, names, implicit_index);
-    slots
-        .iter()
-        .enumerate()
-        .all(|(at, slot)| Some(*slot) != implicit_index && !slots[..at].contains(slot))
-        .then_some(slots)
 }
 
 fn finish_resolving_descriptors(

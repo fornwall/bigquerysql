@@ -220,10 +220,6 @@ table-valued function tvf_append_columns(ANY TABLE) -> INPUT AND TABLE<append_co
 table-valued function tvf_append_no_column(ANY TABLE) -> INPUT AND TABLE<>
 table-valued function tvf_append_columns_any_relation_arg(any_relation_arg ANY TABLE) -> INPUT
     AND TABLE<append_col_int32 INT32>
-table-valued function tvf_overload_positional_or_named_args(positional arg_a INT64,
-    positional arg_b INT64) -> TABLE<key INT64, value STRING>
-table-valued function tvf_overload_positional_or_named_args(named arg_c INT64, named arg_d INT64)
-    -> TABLE<key INT64, value STRING>
 table-valued function tvf_exactly_one_arg_type_arbitrary(ANY TYPE)
 table-valued function tvf_no_args()
 table-valued function tvf_empty_output_schema() -> TABLE<>
@@ -381,7 +377,6 @@ table-valued function tvf_named_struct_args(struct_arg1 STRUCT<field1 ARRAY<STRI
 table-valued function UnaryTableArgAggregatedWithOrderBy(arg0 TABLE<a INT64, ...>)
     -> TABLE<arr ARRAY<INT64>>
 
-# Lines with the same name are overloads.
 function fn_on_bool(BOOL) -> BOOL
 function fn_on_int32(INT32) -> BOOL
 function fn_on_int64(INT64) -> BOOL
@@ -393,26 +388,12 @@ function fn_on_date(DATE) -> BOOL
 function fn_on_timestamp(TIMESTAMP) -> BOOL
 function fn_on_string(STRING) -> BOOL
 function fn_on_bytes(BYTES) -> BOOL
-function fn_overloaded_bytes_and_string(STRING) -> STRING
-function fn_overloaded_bytes_and_string(BYTES) -> BYTES
-function fn_overloaded_bytes_and_date(BYTES) -> BOOL
-function fn_overloaded_bytes_and_date(DATE) -> BOOL
-function fn_overloaded_bytes_and_timestamp(BYTES) -> BOOL
-function fn_overloaded_bytes_and_timestamp(TIMESTAMP) -> BOOL
-function fn_overloaded_bytes_and_time(BYTES) -> BOOL
-function fn_overloaded_bytes_and_time(TIME) -> BOOL
-function fn_overloaded_bytes_and_datetime(BYTES) -> BOOL
-function fn_overloaded_bytes_and_datetime(DATETIME) -> BOOL
 function fn_on_int32_array_returns_int32(ARRAY<INT32>) -> INT32
 function fn_on_int64_array_returns_int64(ARRAY<INT64>) -> INT64
 function fn_on_struct_int32_string(STRUCT<a INT32, b STRING>) -> BOOL
 function fn_on_struct_int32_date(STRUCT<a INT32, b DATE>) -> BOOL
 function fn_on_struct_int64_string(STRUCT<a INT64, b STRING>) -> BOOL
 function fn_named_args(format_string STRING, date_string STRING) -> BOOL
-function fn_named_args_two_signatures(format_string STRING, date_string STRING) -> BOOL
-function fn_named_args_two_signatures(date_string STRING, format_string STRING) -> BOOL
-function fn_three_named_args_two_signatures(STRING, STRING, format_string STRING) -> BOOL
-function fn_three_named_args_two_signatures(STRING, STRING, date_string STRING) -> BOOL
 function fn_named_struct_args(struct_arg1 STRUCT<field1 ARRAY<STRING>, field2 ARRAY<STRING>>,
     struct_arg2 STRUCT<field1 ARRAY<STRING>, field2 ARRAY<STRING>, field3 ARRAY<STRING>>)
     -> ARRAY<STRING>
@@ -420,18 +401,11 @@ function safe_supported_function() -> INT64
 function safe_unsupported_function() -> INT64
 aggregate function sort_count() -> INT64
 aggregate function fn_agg_string_string_collation(STRING, STRING) -> INT64
+# GoogleSQL also declares these with one and with two arguments.
 analytic function afn_order() -> INT64
-analytic function afn_order(ANY TYPE) -> INT64
-analytic function afn_order(INT64, weight STRING) -> INT64
 analytic function afn_no_order_no_frame() -> INT64
-analytic function afn_no_order_no_frame(ANY TYPE) -> INT64
-analytic function afn_no_order_no_frame(INT64, weight STRING) -> INT64
 aggregate function afn_agg() -> INT64
-aggregate function afn_agg(ANY TYPE) -> INT64
-aggregate function afn_agg(INT64, weight STRING) -> INT64
 aggregate function afn_null_handling() -> INT64
-aggregate function afn_null_handling(ANY TYPE) -> INT64
-aggregate function afn_null_handling(INT64, weight STRING) -> INT64
 volatile function volatile_function(INT64) -> INT64
 
 # Functions with a SQL body.
@@ -654,7 +628,7 @@ missing function (BigQuery lacks the feature): aggregate_fn_for_argument_alias
     analytic_fn_for_argument_alias fn_for_argument_alias fn_to_struct_with_optional_aliases
     nested_catalog.fn_for_argument_alias
 
-# Functions with a lambda argument, which `UserDefinedArgumentType` cannot declare. BigQuery has
+# Functions with a lambda argument, which `UserDefinedArgument` cannot declare. BigQuery has
 # them: the error for `ARRAY_TRANSFORM([1, 2], NULL)` shows the signature
 # `ARRAY_TRANSFORM(ARRAY<T1>, FUNCTION<T1->T2>)`. Lambda expressions are an error there (dry runs
 # 2026-11-07).
@@ -742,3 +716,9 @@ missing name (BigQuery lacks the type): JSON_ENUM PROTO_ENUM TestConstantProto
 # also a table.
 missing name (BigQuery lacks the feature): name_conflict_table nested_catalog
     nested_catalog_with_constant
+
+# Functions with several signatures. A BigQuery function has one: "BigQuery functions don't support
+# overloading", as its error for DROP FUNCTION says.
+missing function (BigQuery lacks the feature): fn_named_args_two_signatures
+    fn_overloaded_bytes_and_date fn_overloaded_bytes_and_datetime fn_overloaded_bytes_and_string
+    fn_overloaded_bytes_and_time fn_overloaded_bytes_and_timestamp fn_three_named_args_two_signatures

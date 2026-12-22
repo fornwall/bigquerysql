@@ -16,13 +16,13 @@ fn pipe_call_written_arguments_cannot_resolve_input_columns() {
         .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["relation_and_scalar"],
-            vec![TableValuedFunctionSignature {
+            TableValuedFunctionSignature {
                 arguments: vec![
                     TableValuedFunctionArgument::any_relation(),
                     TableValuedFunctionArgument::positional(Type::Int64),
                 ],
                 result: TableValuedFunctionResult::RelationWithSchema(out()),
-            }],
+            },
             TableValuedFunctionOutput::Fixed(out()),
         ));
     assert_cases(
