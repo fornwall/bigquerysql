@@ -1,6 +1,6 @@
 use super::coercion::kind_cost;
 use super::properties::{KeyUse, no_key_type};
-use super::supertype::{Arg, ArgSet, Fields, Untyped, ValueSource, unify_set};
+use super::supertype::{Arg, Fields, Untyped, ValueSource};
 use super::*;
 use crate::resolved as r;
 use crate::types::sharing_tests::{DEEP, dag};
@@ -165,11 +165,7 @@ fn operand(ty: &Type, literal: bool) -> Operand<'_> {
 }
 
 fn unify_types(operands: &[Operand<'_>]) -> Option<Type> {
-    let mut set = ArgSet::default();
-    for operand in operands {
-        set.insert(Arg::Typed(*operand), false);
-    }
-    unify_set(&set)
+    unify_args(operands.iter().copied().map(Arg::Typed))
 }
 
 fn supertype(types: &[Type]) -> Option<Type> {
@@ -322,12 +318,13 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
     assert!(coerces_implicitly(&left, &union));
     assert!(coerces_implicitly(&right, &union));
     assert!(!coerces_implicitly(&union, &left));
-    let mut args = ArgSet::default();
-    args.insert(Arg::Untyped(Untyped::Null), false);
-    args.insert(Arg::Typed(Operand::plain(&union)), false);
-    assert_eq!(unify_set(&args), Some(union.clone()));
-    args.insert(Arg::Untyped(Untyped::EmptyArray), false);
-    assert_eq!(unify_set(&args), None);
+    let args = [
+        Arg::Untyped(Untyped::Null),
+        Arg::Typed(Operand::plain(&union)),
+        Arg::Untyped(Untyped::EmptyArray),
+    ];
+    assert_eq!(unify_args(args[..2].iter().copied()), Some(union.clone()));
+    assert_eq!(unify_args(args.into_iter()), None);
 }
 
 #[test]
