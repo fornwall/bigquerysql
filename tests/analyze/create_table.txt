@@ -221,7 +221,7 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')])) 
   Unsupported option 'tags' in OPTIONS for field a
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci') OPTIONS (format = 'DELTA_LAKE', uris = ['gs://sq-probe-bucket/b.csv'])
   Specifying a schema is disallowed for STORAGE_FORMAT_DELTA_LAKE
-# Last, the first collated field, in column and field order.
+# Then the first collated field, in column and field order.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE '') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
   Field a has collation, but it is not allowed to be specified.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a ARRAY<STRING COLLATE 'und:ci'>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
@@ -240,6 +240,18 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', b STRING CO
   Collation 'binary' is unsupported.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci') OPTIONS (format = 'nope', uris = ['gs://sq-probe-bucket/b.csv'])
   'nope' is not a valid value; failed to set 'format' in external table OPTIONS
+# A name that no field may have comes before a collation, and a reserved one after it.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', `a!b` INT64) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Illegal field name: a!b
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', b STRUCT<c INT64, C INT64>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  InvalidValue: Field b.C already exists in schema
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', `_FILE_x` INT64) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Field a has collation, but it is not allowed to be specified.
+# Last, a default value.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 DEFAULT 5, `_FILE_x` INT64) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  InvalidValue: Invalid field name "_FILE_x". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 DEFAULT LENGTH('a')) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])
+  Field a has default value expression, but it is not allowed in external table.
 
 # An external table column takes only a description from its tables options
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = CONCAT('a', 'b'))) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])

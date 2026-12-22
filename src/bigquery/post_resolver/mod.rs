@@ -325,9 +325,12 @@ fn view_base(stmt: &r::Statement) -> Option<&r::CreateViewBase> {
 }
 
 fn declared_columns(stmt: &r::Statement) -> Option<&[r::ColumnDefinition]> {
-    match view_base(stmt) {
-        Some(view) => Some(&view.column_definition_list),
-        None => Some(&created_table(stmt)?.column_definition_list),
+    match stmt {
+        r::Statement::CreateExternalTable(create) => Some(&create.base.column_definition_list),
+        _ => match view_base(stmt) {
+            Some(view) => Some(&view.column_definition_list),
+            None => Some(&created_table(stmt)?.column_definition_list),
+        },
     }
 }
 

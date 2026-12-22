@@ -8,6 +8,7 @@
 use super::option_values::OptionValueChecker;
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::field_name::reserved_column_name_error;
 use crate::bigquery::file_options::file_format;
 use crate::bigquery::option_setting::invalid_option_value;
 
@@ -93,8 +94,8 @@ fn is_unset(
     }))
 }
 
-/// Declared columns where the format reads its own schema, then the first identity column or
-/// collated field, in column and field order.
+/// Declared columns where the format reads its own schema, then the names of the columns, the
+/// first identity column or collated field, a reserved name and a default value.
 pub(super) fn declared_schema(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
@@ -114,6 +115,8 @@ pub(super) fn declared_schema(
             "Specifying a schema is disallowed for STORAGE_FORMAT_{format}"
         ));
     }
+    fields::ddl_field_names(stmt)?;
+    fields::field_repeated_in_another_case(stmt)?;
     for column in columns {
         if column.identity.is_some() {
             return reject(format!(
@@ -130,7 +133,16 @@ pub(super) fn declared_schema(
             ));
         }
     }
-    Ok(())
+    for column in columns {
+        reserved_column_name_error(&column.name, &column.ty).map_or(Ok(()), reject_value)?;
+    }
+    let default = columns.iter().find(|column| column.default_value.is_some());
+    reject_if(default.map(|column| {
+        format!(
+            "Field {} has default value expression, but it is not allowed in external table.",
+            column.name
+        )
+    }))
 }
 
 /// The name of the first field, depth first, that writes a collation; an array element
