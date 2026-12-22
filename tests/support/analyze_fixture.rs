@@ -2,7 +2,7 @@ use crate::schema::{columns, table};
 use bigquerysql::catalog::{
     GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
     GraphPropertyDefinition, SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph,
-    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+    SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument, TableValuedFunctionOutput,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use bigquerysql::resolved::Value;
@@ -86,6 +86,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
             "c_string STRING, c_int64 INT64, c_json JSON, c_struct STRUCT<x INT64>, \
              c_arr_float64 ARRAY<FLOAT64>",
         ),
+        table("a_view", "x INT64").with_kind(TableKind::View),
         table("gt_person", "id INT64, name STRING"),
         table("NoColumns", ""),
         SimpleTable::new(

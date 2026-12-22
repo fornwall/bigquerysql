@@ -6,6 +6,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::DdlVerb;
 use crate::bigquery::option_setting::failed_to_set;
+use crate::catalog::TableKind;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
@@ -83,7 +84,18 @@ impl Analyzer<'_> {
 
         let (table_scan, scope) =
             self.scan_table_operand(&stmt.target, stmt.table_alias.as_ref())?;
-
+        let unindexed = match table_scan.table.kind() {
+            Some(TableKind::Snapshot) => Some("SNAPSHOT"),
+            Some(TableKind::View) => Some("VIEW"),
+            _ => None,
+        };
+        if let Some(table) = unindexed {
+            let index = kind.label().to_ascii_lowercase();
+            return Err(Error::invalid_value(
+                None,
+                format!("Cannot create {index} index on table of type {table}"),
+            ));
+        }
         if options_come_first && let Some(message) = option_of_another_vector_index(&option_list) {
             return Err(Error::bigquery_restriction(None, message));
         }

@@ -106,6 +106,12 @@ CREATE INDEX i ON KeyValue(Value)
 # nothing about the statement.
 ALTER VECTOR INDEX i ON KeyValue SET OPTIONS(index_type = 'IVF')
 
+# An index on a view is refused before its columns and options, but for the values of a vector index
+CREATE SEARCH INDEX i ON a_view(no_such_column) OPTIONS(analyzer = 'BAD')
+  InvalidValue: Cannot create search index on table of type VIEW
+CREATE VECTOR INDEX i ON a_view(no_such_column) OPTIONS(index_type = 'IVF', tree_ah_options = '{}')
+  InvalidValue: Cannot create vector index on table of type VIEW
+
 # The options of a search index are checked in written order, then its columns
 CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(analyzer = 'log_analyzer')
 CREATE SEARCH INDEX i ON sweep(c_int64) OPTIONS(analyzer = 'BAD')
