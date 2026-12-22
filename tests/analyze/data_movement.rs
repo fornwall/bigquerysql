@@ -1,8 +1,6 @@
-use super::temporal_literal::LosAngelesOnly;
-use super::{assert_cases, catalog, tree, tree_with};
+use super::{assert_cases, catalog, tree};
 use bigquerysql::catalog::{CatalogError, DdlOptionEvaluation, SimpleModel};
-use bigquerysql::{AnalyzeOptions, Catalog, ErrorKind, SimpleCatalog, resolved as r};
-use std::sync::Arc;
+use bigquerysql::{Catalog, ErrorKind, SimpleCatalog, resolved as r};
 
 #[test]
 fn export_model_checks_names_then_connection_then_values_then_model() {
@@ -122,18 +120,4 @@ fn load_data_checks_a_computed_option_once_the_catalog_evaluates_it() {
     // Unevaluated, the value may be the error BigQuery reports first.
     let error = tree(&catalog(), &sql.replace("'CSV'", "'JSON', quote = 'ab'")).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
-}
-
-#[test]
-fn load_data_reads_time_zone_names_from_the_caller() {
-    let options = AnalyzeOptions::default().with_time_zone_offsets(Arc::new(LosAngelesOnly));
-    let load_in = |zone| {
-        let sql = load(&format!("format = 'CSV', time_zone = '{zone}'"));
-        tree_with(&catalog(), &options, &sql).map_err(|error| error.to_string())
-    };
-    load_in("America/Los_Angeles").unwrap();
-    for zone in ["Not/AZone", "+01:00", ""] {
-        let message = format!("time_zone {zone} is not valid.");
-        assert_eq!(load_in(zone), Err(message));
-    }
 }

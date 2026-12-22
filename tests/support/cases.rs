@@ -13,7 +13,8 @@
 //! what becomes of it; a line indented further continues the one above.
 //!
 //! - An error is its message with its position. Its kind may come first, and must when it is
-//!   `Lex` or when an error without a position is not a `BigQueryRestriction`.
+//!   `Lex` or when an error without a position is not a `BigQueryRestriction`. `…` stands for
+//!   any text.
 //! - Without an error the input must be accepted. `tree: ` is a line fragment its tree
 //!   contains, or its whole tree when that has several lines. Run the tests with
 //!   `UPDATE_TREES=1` to rewrite the whole trees and fill in `tree: ?`.
@@ -108,8 +109,10 @@ pub(crate) fn mismatches(
                 }
             } else {
                 accepted = false;
-                if outcome != *expected
-                    && !result.as_ref().is_err_and(|e| with_kind(e) == *expected)
+                if !matches(&outcome, expected)
+                    && !result
+                        .as_ref()
+                        .is_err_and(|e| matches(&with_kind(e), expected))
                 {
                     mismatch(format!("  expected: {expected}\n  got: {outcome}"));
                 }
@@ -130,6 +133,16 @@ fn tree_matches(tree: &str, expected: &str) -> bool {
             && tree.match_indices(expected).any(|(start, _)| {
                 !expected.ends_with(in_word) || !tree[start + expected.len()..].starts_with(in_word)
             })
+}
+
+/// Whether `text` is `expected`, in which `…` stands for any text.
+fn matches(text: &str, expected: &str) -> bool {
+    match expected.split_once('…') {
+        Some((start, end)) => text
+            .strip_prefix(start)
+            .is_some_and(|rest| rest.ends_with(end)),
+        None => text == expected,
+    }
 }
 
 /// [`ACCEPTED`], or the error with its kind where a case must name that.

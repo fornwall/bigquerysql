@@ -78,3 +78,68 @@ SELECT DATE '2020-03-01' - DATE '2020-01-01'
     ProjectScan [$query.$col1#1]
       $col1#1 := $subtract(Literal(Date(18322), has_explicit_type) [DATE], Literal(Date(18262), has_explicit_type) [DATE]) [INTERVAL]
       SingleRowScan
+
+# An interval literal holds months, days and nanoseconds
+SELECT INTERVAL '1' YEAR, INTERVAL '1' QUARTER, INTERVAL '2' WEEK, INTERVAL '+1' MILLISECOND
+  tree: $col1#1 := Literal(Interval { months: 12, days: 0, nanos: 0 }) [INTERVAL]
+  tree: $col2#2 := Literal(Interval { months: 3, days: 0, nanos: 0 }) [INTERVAL]
+  tree: $col3#3 := Literal(Interval { months: 0, days: 14, nanos: 0 }) [INTERVAL]
+  tree: $col4#4 := Literal(Interval { months: 0, days: 0, nanos: 1000000 }) [INTERVAL]
+SELECT INTERVAL '-1.123456789' SECOND, INTERVAL '-1-2' YEAR TO MONTH, INTERVAL '1 2' DAY TO HOUR, INTERVAL '17:23.123456789' MINUTE TO SECOND
+  tree: $col1#1 := Literal(Interval { months: 0, days: 0, nanos: -1123456789 }) [INTERVAL]
+  tree: $col2#2 := Literal(Interval { months: -14, days: 0, nanos: 0 }) [INTERVAL]
+  tree: $col3#3 := Literal(Interval { months: 0, days: 1, nanos: 7200000000000 }) [INTERVAL]
+  tree: $col4#4 := Literal(Interval { months: 0, days: 0, nanos: 1043123456789 }) [INTERVAL]
+SELECT INTERVAL '1-2 3 4:5:6.789' YEAR TO SECOND, INTERVAL '-1 -2 -3' MONTH TO HOUR, INTERVAL '-1:2:3.456' HOUR TO SECOND
+  tree: $col1#1 := Literal(Interval { months: 14, days: 3, nanos: 14706789000000 }) [INTERVAL]
+  tree: $col2#2 := Literal(Interval { months: -1, days: -2, nanos: -10800000000000 }) [INTERVAL]
+  tree: $col3#3 := Literal(Interval { months: 0, days: 0, nanos: -3723456000000 }) [INTERVAL]
+# One digit more, as above, is an error.
+SELECT INTERVAL '+0000000000000000000000000000001 1' DAY TO HOUR, INTERVAL '-000000000000000000000000000000001 1' DAY TO HOUR
+  tree: $col1#1 := Literal(Interval { months: 0, days: 1, nanos: 3600000000000 }) [INTERVAL]
+  tree: $col2#2 := Literal(Interval { months: 0, days: -1, nanos: 3600000000000 }) [INTERVAL]
+SELECT (DATE '2020-01-01', CAST('1-0' AS INTERVAL)), [STRUCT(CAST('1-0' AS INTERVAL))]
+  tree: $col1#1 := Literal(Struct([Date(18262), Interval { months: 12, days: 0, nanos: 0 }])
+  tree: $col2#2 := Literal(Array([Struct([Interval { months: 12, days: 0, nanos: 0 }])])
+
+# Other operands match no overload
+SELECT TIME '10:00:00' + INTERVAL 1 HOUR
+  No matching signature for operator +
+    Argument types: TIME, INTERVAL
+    Signature: … at [1:8]
+SELECT DATETIME '2020-01-01 00:00:00' + 1
+  No matching signature for operator +
+    Argument types: DATETIME, INT64
+    Signature: … at [1:8]
+SELECT TIMESTAMP '2020-01-01 00:00:00+00' - 1
+  No matching signature for operator -
+    Argument types: TIMESTAMP, INT64
+    Signature: … at [1:8]
+SELECT TIMESTAMP '2020-01-01 00:00:00+00' + TIMESTAMP '2020-01-01 00:00:00+00'
+  No matching signature for operator +
+    Argument types: TIMESTAMP, TIMESTAMP
+    Signature: … at [1:8]
+SELECT DATE '2020-01-01' + 1.5
+  No matching signature for operator +
+    Argument types: DATE, FLOAT64
+    Signature: … at [1:8]
+SELECT DATE '2020-01-01' / 2
+  No matching signature for operator /
+    Argument types: DATE, INT64
+    Signature: … at [1:8]
+SELECT DATE '2020-01-01' + DATE '2020-01-01'
+  No matching signature for operator +
+    Argument types: DATE, DATE
+    Signature: … at [1:8]
+SELECT DATE '2020-01-01' - TIMESTAMP '2020-01-01 00:00:00+00'
+  No matching signature for operator -
+    Argument types: DATE, TIMESTAMP
+    Signature: … at [1:8]
+SELECT -DATE '2020-01-01'
+  No matching signature for operator -
+    Argument types: DATE
+    Signature: … at [1:8]
+SELECT INTERVAL 1 DAY * 1.5
+  No matching signature for operator *
+    Argument types: INTERVAL, FLOAT64
+    Signature: … at [1:8]

@@ -16,6 +16,7 @@ mod column_default;
 mod column_definitions;
 mod create_table;
 mod data_movement;
+mod default_time_zone;
 mod dml;
 mod dml_nested;
 mod dml_writability;
@@ -30,7 +31,6 @@ mod generated_column;
 mod grant;
 mod group_by;
 mod hint;
-mod interval_and_datetime;
 mod join;
 mod keys_and_constraints;
 mod labels;
@@ -71,7 +71,6 @@ mod subscript_array_struct;
 mod table_scan;
 mod table_valued_function;
 mod tablesample;
-mod temporal_literal;
 mod time_travel;
 mod type_spelling;
 mod user_defined_call;
@@ -136,6 +135,7 @@ fn case_files_have_their_recorded_outcomes() {
         };
         let topic = topic.to_string();
         move |sql: &str| match topic.as_str() {
+            "default_time_zone" => default_time_zone::tree(sql),
             "nesting_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
             "query_parameter" => query_parameter::tree(sql),

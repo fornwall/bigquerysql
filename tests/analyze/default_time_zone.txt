@@ -1,0 +1,60 @@
+# A literal without an offset is in the default time zone
++02:00: SELECT TIMESTAMP '2020-01-01', CAST('2020-01-01' AS TIMESTAMP)
+  tree: $col1#1 := Literal(Timestamp(1577829600000000000000), has_explicit_type) [TIMESTAMP]
+  tree: $col2#2 := Literal(Timestamp(1577829600000000000000), has_explicit_type) [TIMESTAMP]
+America/Los_Angeles: SELECT TIMESTAMP '2020-01-01 00:00:00Z'
+  tree: Literal(Timestamp(1577836800000000000000), has_explicit_type) [TIMESTAMP]
+
+# Without offsets from the caller a named zone is unsupported where a constant needs it
+America/Los_Angeles: SELECT TIMESTAMP '2020-01-01'
+  unsupported: `TIMESTAMP '…'` in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset resolve)
+America/Los_Angeles: SELECT CAST('2020-01-01' AS TIMESTAMP)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+America/Los_Angeles: SELECT CURRENT_TIMESTAMP() = '2020-01-01'
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+America/Los_Angeles: SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)
+  unsupported: a constant `CAST` to STRING in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+America/Los_Angeles: SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'
+  unsupported: `TIMESTAMP '…'` in the time zone `Bad/Zone` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset resolve)
+America/Los_Angeles: SELECT CAST(DATE '2020-01-01' AS STRING), CAST(TIME '12:34:56' AS STRING), CAST(DATETIME '2020-01-01 12:34:56' AS STRING)
+  tree: $col1#1 := Literal(String("2020-01-01"), has_explicit_type) [STRING]
+  tree: $col2#2 := Literal(String("12:34:56"), has_explicit_type) [STRING]
+  tree: $col3#3 := Literal(String("2020-01-01 12:34:56"), has_explicit_type) [STRING]
+# TIMESTAMP(STRING) matches a signature without coercion, so no fold reads the zone.
+America/Los_Angeles: SELECT TIMESTAMP('2008-12-25 15:30:00')
+  tree: timestamp(Literal(String("2008-12-25 15:30:00")) [STRING]) [TIMESTAMP]
+
+# With them it folds
+# BigQuery's documented example: 15:30 in Los Angeles is 23:30 UTC.
+America/Los_Angeles with offsets: SELECT TIMESTAMP '2008-12-25 15:30:00', CAST('2008-12-25 15:30:00' AS TIMESTAMP)
+  tree: $col1#1 := Literal(Timestamp(1230247800000000000000), has_explicit_type) [TIMESTAMP]
+  tree: $col2#2 := Literal(Timestamp(1230247800000000000000), has_explicit_type) [TIMESTAMP]
+# A TIMESTAMP renders in the offset in force at that instant.
+America/Los_Angeles with offsets: SELECT CAST(TIMESTAMP '2024-07-01 12:00:00-07' AS STRING)
+  tree: Literal(String("2024-07-01 12:00:00-07"), has_explicit_type) [STRING]
+# An unknown zone name is an ordinary cast failure, left to execution without SAFE.
+America/Los_Angeles with offsets: SELECT SAFE_CAST('2024-01-05 09:30:00 Bad/Zone' AS TIMESTAMP)
+  tree: Literal(Null, has_explicit_type) [TIMESTAMP]
+America/Los_Angeles with offsets: SELECT CAST('2024-01-05 09:30:00 Bad/Zone' AS TIMESTAMP)
+  tree: Cast(Literal(String("2024-01-05 09:30:00 Bad/Zone")) [STRING])
+America/Los_Angeles with offsets: SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'
+  Invalid TIMESTAMP literal at [1:8]
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = 'America/Los_Angeles')
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = 'Not/AZone')
+  time_zone Not/AZone is not valid.
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = '+01:00')
+  time_zone +01:00 is not valid.
+America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/x'], format = 'CSV', time_zone = '')
+  time_zone  is not valid.
+
+# A timestamp renders in the default zone, with a fraction of three or six digits
+-08:00: SELECT CAST(TIMESTAMP '2012-02-29 01:23:45' AS STRING), CAST(TIMESTAMP '2012-02-29 01:23:45.1' AS STRING), CAST(TIMESTAMP '2012-02-29 01:23:45.123' AS STRING), CAST(TIMESTAMP '2012-02-29 01:23:45.1234' AS STRING)
+  tree: $col1#1 := Literal(String("2012-02-29 01:23:45-08"), has_explicit_type) [STRING]
+  tree: $col2#2 := Literal(String("2012-02-29 01:23:45.100-08"), has_explicit_type) [STRING]
+  tree: $col3#3 := Literal(String("2012-02-29 01:23:45.123-08"), has_explicit_type) [STRING]
+  tree: $col4#4 := Literal(String("2012-02-29 01:23:45.123400-08"), has_explicit_type) [STRING]
+-08:00: SELECT CAST(TIMESTAMP '2012-02-29 01:23:45.123456' AS STRING), CAST(TIMESTAMP '2012-02-29 01:23:45.000001' AS STRING), CAST(TIMESTAMP '2012-02-29 01:23:45.001000' AS STRING), CAST(TIMESTAMP '2012-02-29 01:23:45.000000' AS STRING)
+  tree: $col1#1 := Literal(String("2012-02-29 01:23:45.123456-08"), has_explicit_type) [STRING]
+  tree: $col2#2 := Literal(String("2012-02-29 01:23:45.000001-08"), has_explicit_type) [STRING]
+  tree: $col3#3 := Literal(String("2012-02-29 01:23:45.001-08"), has_explicit_type) [STRING]
+  tree: $col4#4 := Literal(String("2012-02-29 01:23:45-08"), has_explicit_type) [STRING]

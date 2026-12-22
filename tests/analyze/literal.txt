@@ -397,3 +397,17 @@ SELECT 0x1F + 0x0 AS n
     ProjectScan [$query.n#1]
       n#1 := $add(Literal(Int64(31)) [INT64], Literal(Int64(0)) [INT64]) [INT64]
       SingleRowScan
+
+# A float literal is a FLOAT64, however written
+SELECT 1.5, 1., .5, 1.5e3
+  tree: $col1#1 := Literal(Float64(1.5)) [FLOAT64]
+  tree: $col2#2 := Literal(Float64(1.0)) [FLOAT64]
+  tree: $col3#3 := Literal(Float64(0.5)) [FLOAT64]
+  tree: $col4#4 := Literal(Float64(1500.0)) [FLOAT64]
+# Two literals of one FLOAT64 value each keep their own text.
+SELECT [CAST(1 AS BIGNUMERIC), 1.1, 1.1000000000000000888178419700125232338905334472656250]
+  tree: Literal(Array([Decimal("1"), Decimal("1.1"), Decimal("1.10000000000000008881784197001252323389")]), has_explicit_type) [ARRAY<BIGNUMERIC>]
+
+# A struct supertype is fieldwise and keeps only dominant names
+SELECT [STRUCT(NULL AS x), STRUCT(STRUCT(1 AS leaked) AS x)]
+  tree: $col1 := $query.$col1#1 [ARRAY<STRUCT<x STRUCT<INT64>>>]
