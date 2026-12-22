@@ -7,15 +7,15 @@ America/Los_Angeles: SELECT TIMESTAMP '2020-01-01 00:00:00Z'
 
 # Without offsets from the caller a named zone is unsupported where a constant needs it
 America/Los_Angeles: SELECT TIMESTAMP '2020-01-01'
-  unsupported: `TIMESTAMP '…'` in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset resolve)
+  unsupported: `TIMESTAMP '…'` in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 America/Los_Angeles: SELECT CAST('2020-01-01' AS TIMESTAMP)
-  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 America/Los_Angeles: SELECT CURRENT_TIMESTAMP() = '2020-01-01'
-  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 America/Los_Angeles: SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)
-  unsupported: a constant `CAST` to STRING in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+  unsupported: a constant `CAST` to STRING in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 America/Los_Angeles: SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'
-  unsupported: `TIMESTAMP '…'` in the time zone `Bad/Zone` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset resolve)
+  unsupported: `TIMESTAMP '…'` in the time zone `Bad/Zone` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 America/Los_Angeles: SELECT CAST(DATE '2020-01-01' AS STRING), CAST(TIME '12:34:56' AS STRING), CAST(DATETIME '2020-01-01 12:34:56' AS STRING)
   tree: $col1#1 STRING expr=Literal(String("2020-01-01"), STRING, has_explicit_type)
   tree: $col2#2 STRING expr=Literal(String("12:34:56"), STRING, has_explicit_type)

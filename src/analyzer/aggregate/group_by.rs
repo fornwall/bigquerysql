@@ -37,13 +37,6 @@ impl Analyzer<'_> {
         select_list: Option<&SelectList<'_>>,
     ) -> Result<()> {
         let pipe_aggregate = select_list.is_none();
-        for item in items {
-            if !pipe_aggregate && (item.alias.is_some() || item.order.is_some()) {
-                return Err(Error::unsupported(
-                    "`GROUP BY` item alias / ordering suffix resolution (pipe AGGREGATE only)",
-                ));
-            }
-        }
 
         let only_grouping_item = |name: &str, at: Span| {
             if items.len() == 1 {

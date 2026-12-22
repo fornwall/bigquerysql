@@ -238,7 +238,7 @@ impl Analyzer<'_> {
                 Err(CastFailure::InvalidFields(_) | CastFailure::Invalid) => None,
                 Err(CastFailure::Unfoldable) => return Ok(None),
                 Err(CastFailure::NeedsZoneOffsets(zone)) => {
-                    return Err(value::zone_offsets_unsupported(&zone, target));
+                    return Err(value::cast_needs_zone_offsets(&zone, target));
                 }
             }
         };

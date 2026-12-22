@@ -242,9 +242,7 @@ pub(in crate::analyzer) fn resolve_constructor_array_type(
 ) -> Result<Type> {
     match resolve_constructor_type(t, src)? {
         Type::Array(element) => Ok(Arc::unwrap_or_clone(element)),
-        other => Err(Error::unsupported(format!(
-            "an array constructor with the non-array type {other}"
-        ))),
+        _ => unreachable!("the parser reads an array constructor's type as an ARRAY"),
     }
 }
 
@@ -254,9 +252,7 @@ pub(in crate::analyzer) fn resolve_constructor_struct_type(
 ) -> Result<Vec<StructField>> {
     match resolve_constructor_type(t, src)? {
         Type::Struct(fields) => Ok(Arc::unwrap_or_clone(fields)),
-        other => Err(Error::unsupported(format!(
-            "a struct constructor with the non-struct type {other}"
-        ))),
+        _ => unreachable!("the parser reads a struct constructor's type as a STRUCT"),
     }
 }
 

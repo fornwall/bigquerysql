@@ -3,7 +3,7 @@ use super::literal::{
     collapse_explicit_literal_struct, is_error_call, is_untyped_null, retype_error_call,
 };
 use crate::analyzer::value::{
-    CastFailure, FoldEnv, decimal_value, fold_cast, literal_debug_string, zone_offsets_unsupported,
+    CastFailure, FoldEnv, cast_needs_zone_offsets, decimal_value, fold_cast, literal_debug_string,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
@@ -198,7 +198,7 @@ pub(in crate::analyzer) fn folded_cast_value(
     on_failure: impl FnOnce() -> Error,
 ) -> Result<r::Value> {
     fold_cast(e, target, env).map_err(|failure| match failure {
-        CastFailure::NeedsZoneOffsets(zone) => zone_offsets_unsupported(&zone, target),
+        CastFailure::NeedsZoneOffsets(zone) => cast_needs_zone_offsets(&zone, target),
         CastFailure::Invalid | CastFailure::InvalidFields(_) | CastFailure::Unfoldable => {
             on_failure()
         }

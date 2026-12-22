@@ -1,7 +1,7 @@
 use crate::analyzer::scope::{NamedColumn, Scope, no_columns};
 use crate::analyzer::{Analyzer, ExprContext};
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 use std::rc::Rc;
 
@@ -23,8 +23,16 @@ impl Analyzer<'_> {
             Rc::make_mut(&mut visible.variables).push(no_columns());
             let mut assignment_list = Vec::with_capacity(select_list.len());
             for item in select_list {
-                let (written, alias) = variable(item)?;
-                let expr = analyzer.resolve_expr(written, &visible)?;
+                let ast::SelectColumn::Expr {
+                    expr,
+                    alias: Some(alias),
+                    ..
+                } = item
+                else {
+                    unreachable!("the parser reads each variable as `name AS value`")
+                };
+                let alias = alias.name.name.as_str();
+                let expr = analyzer.resolve_expr(expr, &visible)?;
                 let column = analyzer.new_column_for_expr(WITH_EXPR_TABLE, alias, &expr);
                 let variables = Rc::make_mut(&mut visible.variables);
                 let variables = variables.last_mut().expect("pushed above");
@@ -38,20 +46,5 @@ impl Analyzer<'_> {
                 expr,
             })))
         })
-    }
-}
-
-fn variable(item: &ast::SelectColumn) -> Result<(&ast::Expr, &str)> {
-    match item {
-        ast::SelectColumn::Expr {
-            expr,
-            alias: Some(alias),
-            order: None,
-            ..
-        } => Ok((expr, alias.name.name.as_str())),
-        _ => Err(Error::unsupported(
-            "a `WITH` expression variable that is not `name AS value` (the grammar admits only \
-             that shape, so reaching this is a parser change rather than a query)",
-        )),
     }
 }

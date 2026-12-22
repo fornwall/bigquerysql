@@ -45,10 +45,7 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
     let sql_body = match &stmt.body {
         Some(ast::FunctionBody::Sql(sql)) => Some(sql),
         Some(ast::FunctionBody::Query(_)) => {
-            return Err(Error::unsupported(
-                "a query body on CREATE FUNCTION (the grammar admits one only for the table \
-                 form)",
-            ));
+            unreachable!("the parser reads a query body only for a table function")
         }
         Some(ast::FunctionBody::Code(_)) | None => None,
     };
@@ -269,7 +266,7 @@ impl Analyzer<'_> {
             (Some(sql), _) => self.src[sql.span.start + 1..sql.span.end - 1]
                 .trim()
                 .to_string(),
-            (None, Some(code)) => string_literal_value(code)?,
+            (None, Some(code)) => code.string_literal_text().to_owned(),
             (None, None) => String::new(),
         };
 
@@ -379,7 +376,7 @@ impl Analyzer<'_> {
         let language_string = table_function_language(stmt, query.is_some())?;
 
         let code = match (query, code_literal) {
-            (_, Some(code)) => string_literal_value(code)?,
+            (_, Some(code)) => code.string_literal_text().to_owned(),
             (Some(query), None) => self.src[query.span.start..query.span.end].to_string(),
             (None, None) => String::new(),
         };
@@ -545,7 +542,7 @@ impl Analyzer<'_> {
             language_string.clone_from(&language.name);
         }
         let code = match &stmt.code {
-            Some(code) => string_literal_value(code)?,
+            Some(code) => code.string_literal_text().to_owned(),
             None => String::new(),
         };
 
@@ -1105,15 +1102,6 @@ fn reject_query_parameter_in_body(
 
 pub(in crate::analyzer) fn is_value_table_schema(columns: &[Column]) -> bool {
     matches!(columns, [only] if only.name().is_empty())
-}
-
-fn string_literal_value(expr: &ast::Expr) -> Result<String> {
-    match expr {
-        ast::Expr::StringLiteral { value, .. } => Ok(value.clone()),
-        _ => Err(Error::unsupported(
-            "a non-literal function code body (the grammar admits only a string literal)",
-        )),
-    }
 }
 
 pub(in crate::analyzer) fn relation_argument<'a>(

@@ -230,6 +230,14 @@ fn cast_label(is_safe: bool) -> &'static str {
 }
 
 impl Expr {
+    /// The text of a node that the parser fills only with a string literal.
+    pub(crate) fn string_literal_text(&self) -> &str {
+        match self {
+            Expr::StringLiteral { value, .. } => value,
+            _ => unreachable!("the parser accepts only a string literal here"),
+        }
+    }
+
     /// The expression's byte range in the original SQL, without any parentheses around it,
     /// which is where BigQuery reports an error in it.
     pub fn span(&self) -> Span {

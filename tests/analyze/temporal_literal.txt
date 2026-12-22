@@ -79,9 +79,9 @@ SELECT TIMESTAMP 'garbage'
   Invalid TIMESTAMP literal at [1:8]
 # Without a zone database only UTC and fixed offsets fold.
 SELECT TIMESTAMP '2020-01-01 00:00:00 America/Los_Angeles'
-  unsupported: `TIMESTAMP '…'` in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset resolve)
+  unsupported: `TIMESTAMP '…'` in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 SELECT CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)
-  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/New_York` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/New_York` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 
 # The civil time literals resolve at microsecond scale
 SELECT TIME '00:00:00.1234567'

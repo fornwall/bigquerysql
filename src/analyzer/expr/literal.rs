@@ -121,9 +121,7 @@ impl crate::analyzer::Analyzer<'_> {
             return Ok(r::Expr::literal(r::Value::Null, Type::Interval));
         }
         let r::Value::String(text) = string_value else {
-            return Err(Error::unsupported(
-                "INTERVAL over a STRING literal whose value is not text",
-            ));
+            unreachable!("a STRING literal contains text or NULL")
         };
         let parsed = match date_part_to {
             None => interval::parse_from_string(text, date_part),
@@ -150,23 +148,16 @@ impl crate::analyzer::Analyzer<'_> {
         };
         let element = range_element(element)
             .expect("resolving `RANGE<…>` rejects every element type outside the three");
-        let ast::Expr::StringLiteral { value: text, .. } = value else {
-            return Err(Error::unsupported(
-                "a range literal over a non-string body (the grammar admits only a string \
-                 literal)",
-            ));
-        };
-        match value::parse_range(text, element, self.fold_env()) {
+        match value::parse_range(value.string_literal_text(), element, self.fold_env()) {
             Ok(value) => Ok(r::Expr::typed_literal(r::Value::Range(value), resolved_ty)),
             Err(range::ParseFailure::Invalid(message)) => Err(Error::invalid_literal(
                 Some(span),
                 format!("Invalid RANGE literal value: {message}"),
             )),
-            Err(range::ParseFailure::Undecidable(zone)) => Err(Error::unsupported(format!(
-                "`RANGE<TIMESTAMP> '…'` with an endpoint in the time zone `{zone}` (a named \
-                 zone needs time zone offsets from the caller, and none were supplied; `UTC` \
-                 and every fixed offset resolve)"
-            ))),
+            Err(range::ParseFailure::Undecidable(zone)) => Err(value::needs_zone_offsets(
+                "`RANGE<TIMESTAMP> '…'` with an endpoint",
+                &zone,
+            )),
         }
     }
 
@@ -176,11 +167,7 @@ impl crate::analyzer::Analyzer<'_> {
         value: &ast::Expr,
         span: crate::Span,
     ) -> Result<r::Expr> {
-        let ast::Expr::StringLiteral { value: text, .. } = value else {
-            return Err(Error::unsupported(
-                "typed literal over a non-string body (the grammar admits only a string literal)",
-            ));
-        };
+        let text = value.string_literal_text();
         match kind {
             ast::TypedLiteralKind::Date => value::parse_date(text)
                 .map(|days| r::Expr::typed_literal(r::Value::Date(days), Type::Date))
@@ -194,11 +181,9 @@ impl crate::analyzer::Analyzer<'_> {
                     range::Decoded::Invalid | range::Decoded::OutOfRange => {
                         Err(invalid_temporal_literal("TIMESTAMP", span))
                     }
-                    range::Decoded::Undecidable(zone) => Err(Error::unsupported(format!(
-                        "`TIMESTAMP '…'` in the time zone `{zone}` (a named zone needs time zone \
-                             offsets from the caller, and none were supplied; `UTC` and every \
-                             fixed offset resolve)"
-                    ))),
+                    range::Decoded::Undecidable(zone) => {
+                        Err(value::needs_zone_offsets("`TIMESTAMP '…'`", &zone))
+                    }
                 }
             }
             ast::TypedLiteralKind::Time => temporal::time_micros(text)

@@ -208,7 +208,7 @@ SELECT FIRST_VALUE(SAFE_CAST('PT1.S' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST
 SELECT FIRST_VALUE(SAFE_CAST('P1Y2M<3D' AS INTERVAL)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
   The argument to FIRST_VALUE must be non-NULL at [1:20]
 SELECT FIRST_VALUE(CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)) OVER (ORDER BY x) FROM UNNEST([1]) AS x
-  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/New_York` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/New_York` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset need none)
 
 # Is first and is last take a literal and no frame
 SELECT x, IS_FIRST(2) OVER (ORDER BY x) AS f FROM UNNEST([1,2,3]) AS x

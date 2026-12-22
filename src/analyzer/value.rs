@@ -208,10 +208,14 @@ pub(super) enum CastFailure {
     NeedsZoneOffsets(String),
 }
 
-pub(super) fn zone_offsets_unsupported(zone: &str, to: &Type) -> Error {
+pub(super) fn cast_needs_zone_offsets(zone: &str, to: &Type) -> Error {
+    needs_zone_offsets(&format!("a constant `CAST` to {to}"), zone)
+}
+
+pub(super) fn needs_zone_offsets(what: &str, zone: &str) -> Error {
     Error::unsupported(format!(
-        "a constant `CAST` to {to} in the time zone `{zone}` (a named zone needs time zone \
-         offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)"
+        "{what} in the time zone `{zone}` (a named zone needs time zone offsets from the caller, \
+         and none were supplied; `UTC` and every fixed offset need none)"
     ))
 }
 
@@ -446,7 +450,7 @@ pub(super) fn unfoldable_cast_over_literal(
                 }));
             }
             Err(CastFailure::NeedsZoneOffsets(zone)) => {
-                return Err(zone_offsets_unsupported(&zone, to));
+                return Err(cast_needs_zone_offsets(&zone, to));
             }
         }
         casts.pop();
