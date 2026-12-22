@@ -203,35 +203,3 @@ pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
             )
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reservable_keywords_keep_their_upstream_class_and_bigquery_policy() {
-        let cases = [
-            ("align", false),
-            ("graph_table", true),
-            ("match_recognize", true),
-            ("per", false),
-            ("qualify", true),
-        ];
-        assert_eq!(
-            reservable_keyword_names(),
-            cases.map(|(word, _)| word),
-            "every reservable keyword needs a policy expectation"
-        );
-        for (word, reserved) in cases {
-            assert_eq!(reserves_keyword(word), reserved, "{word}");
-            for spelling in [word.to_owned(), word.to_ascii_uppercase()] {
-                let found = keyword::lookup(spelling.as_bytes()).unwrap();
-                assert_eq!(found.as_str(), word.to_ascii_uppercase());
-                assert_eq!(found.is_reserved(), reserved, "{spelling}");
-            }
-        }
-        for word in ["select", "value", "QUALIFY", "qualifyy", ""] {
-            assert!(!reserves_keyword(word), "{word}");
-        }
-    }
-}

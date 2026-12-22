@@ -1,8 +1,11 @@
 # Errors
+SELECT 1 AS graph_table
+  Syntax error: Unexpected keyword GRAPH_TABLE at [1:13]
 select as struct distinct 1
   Syntax error: Unexpected keyword DISTINCT at [1:18]
 
 # Accepted
+SELECT 1 AS per, 2 AS align
 SELECT x FROM t QUALIFY p
 select f1 from T group by all qualify count(*) > 1
 

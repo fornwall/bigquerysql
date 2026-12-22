@@ -324,3 +324,22 @@ CREATE TABLE sq_scratch.zz AS SELECT STRUCT(STRUCT()) AS a
 CREATE VIEW sq_scratch.zz AS SELECT 1 AS `x!y`, STRUCT() AS a
   Cannot store struct 'a' with no fields
 CREATE TABLE FUNCTION sq_scratch.zz() AS SELECT STRUCT() AS a
+
+# A declared name has at most 300 bytes, an output column's at most 300 characters
+CREATE TABLE t (`éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé` INT64)
+CREATE TABLE t (`ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé` INT64)
+  Illegal field name: ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé
+SELECT 1 AS `ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé`
+
+# A table takes the aliases of type names
+CREATE TABLE t (a BOOLEAN, b DECIMAL, c BIGDECIMAL, d INT, e INTEGER, f BIGINT, g SMALLINT, h TINYINT, i BYTEINT)
+  tree: CreateTableStmt name_path=[t]
+    column_definition_list: name=a ty=BOOL column=t.a#1 BOOL
+    column_definition_list: name=b ty=NUMERIC column=t.b#2 NUMERIC
+    column_definition_list: name=c ty=BIGNUMERIC column=t.c#3 BIGNUMERIC
+    column_definition_list: name=d ty=INT64 column=t.d#4 INT64
+    column_definition_list: name=e ty=INT64 column=t.e#5 INT64
+    column_definition_list: name=f ty=INT64 column=t.f#6 INT64
+    column_definition_list: name=g ty=INT64 column=t.g#7 INT64
+    column_definition_list: name=h ty=INT64 column=t.h#8 INT64
+    column_definition_list: name=i ty=INT64 column=t.i#9 INT64

@@ -38,6 +38,9 @@ DECLARE x STRUCT<x STRING(0)>
   STRING length must be greater than 0 at [1:11]
 DECLARE x STRUCT<x STRING(MAX)>
   Unsupported variable type: STRUCT<x STRING(MAX)> at [1:11]
+DECLARE x BOOLEAN; DECLARE y DECIMAL; DECLARE z BIGDECIMAL
+DECLARE x TINYINT
+  Type not found: TINYINT at [1:11]
 DECLARE x UUID
   Type not found: UUID at [1:11]
 DECLARE x ARRAY<UUID>

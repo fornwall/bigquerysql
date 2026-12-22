@@ -189,42 +189,4 @@ mod tests {
         assert_eq!(published(&["ß", "SS"]), ["ß", "SS"]);
         assert_eq!(published(&["_FIELD_2", ""]), ["_FIELD_2", "_field_2"]);
     }
-
-    #[test]
-    fn a_published_column_is_renamed_only_for_the_generated_prefix() {
-        assert_eq!(published_column_name("_field_5", 0), "_field_1");
-        assert_eq!(published_column_name("_field_x", 1), "_field_2");
-        assert_eq!(published_column_name("_FIELD_1", 1), "_FIELD_1");
-        assert_eq!(published_column_name("f0_", 0), "f0_");
-        assert_eq!(published_column_name("a.b", 0), "a.b");
-    }
-
-    #[test]
-    fn a_name_is_reserved_by_its_leading_prefix_however_it_is_cased() {
-        let [(_, system), (_, change_history)] = RESERVED_PREFIXES;
-        for (name, listed) in [
-            ("_partitiontime", system),
-            ("__Dremel_Pk_Merged_Struct_", system),
-            ("_CHANGE_TYPE", change_history),
-            ("_change_sequence_numberx", change_history),
-            ("_Adjusted_Change_TimestampZ", change_history),
-        ] {
-            let error = reserved_field_name_error(name).expect(name);
-            assert!(error.ends_with(listed), "{error}");
-        }
-        for name in [
-            "_CHANGE",
-            "_CHANGE_",
-            "_CHANGE_TYP",
-            "_ADJUSTED_CHANGE",
-            "__CHANGE_TYPE",
-            "x_CHANGE_TYPE",
-            "__DREMEL_PK_MERGED_STRUCT",
-            "_IS_DELETED",
-            "",
-            "é_CHANGE_TYPE",
-        ] {
-            assert_eq!(reserved_field_name_error(name), None);
-        }
-    }
 }

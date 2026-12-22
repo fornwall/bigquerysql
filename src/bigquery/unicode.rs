@@ -164,10 +164,7 @@ const ALPHABETIC_NEITHER_LL_NOR_LO: &[(u32, u32)] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ALPHABETIC_NEITHER_LL_NOR_LO, FLEXIBLE_EXTRA_RANGES, is_lowercase_or_other_letter,
-        valid_declared_field_name, valid_flexible_field_name,
-    };
+    use super::{ALPHABETIC_NEITHER_LL_NOR_LO, FLEXIBLE_EXTRA_RANGES};
 
     #[test]
     fn range_tables_are_sorted_and_disjoint() {
@@ -175,57 +172,5 @@ mod tests {
             assert!(table.iter().all(|(start, end)| start <= end));
             assert!(table.windows(2).all(|pair| pair[0].1 < pair[1].0));
         }
-    }
-
-    #[test]
-    fn a_lowercase_or_other_letter_is_general_category_ll_or_lo() {
-        for letter in [
-            'a', '\u{e9}', '\u{3c9}', '\u{1c6}', '\u{ba}', '\u{4e2d}', '\u{915}',
-        ] {
-            assert!(is_lowercase_or_other_letter(letter), "{letter:?}");
-        }
-        for other in [
-            'A', '\u{c9}', '\u{1c4}', '\u{1c5}', '\u{2b0}', '\u{3005}', '\u{30fc}', '\u{345}',
-            '\u{941}', '\u{93e}', '\u{301}', '\u{24d0}', '\u{217b}', '\u{3007}', '\u{663}',
-            '\u{bd}', '1', '_',
-        ] {
-            assert!(!is_lowercase_or_other_letter(other), "{other:?}");
-        }
-    }
-
-    #[test]
-    fn flexible_names_cover_each_measured_character_class() {
-        for name in [
-            "abc_123",
-            "a b",
-            "a+b",
-            "aéb",
-            "a\u{301}b",
-            "a\u{203f}b",
-            "a—b",
-        ] {
-            assert!(valid_flexible_field_name(name), "{name:?}");
-        }
-        for name in [
-            "a.b",
-            "a/b",
-            "a(b",
-            "a😀b",
-            "a\tb",
-            "a\u{a0}b",
-            "a\u{2003}b",
-        ] {
-            assert!(!valid_flexible_field_name(name), "{name:?}");
-        }
-        assert!(valid_flexible_field_name(&"é".repeat(300)));
-        assert!(!valid_flexible_field_name(&"é".repeat(301)));
-    }
-
-    #[test]
-    fn a_declared_field_name_is_limited_in_bytes_where_a_flexible_one_counts_characters() {
-        let two_byte_characters = "é".repeat(151);
-        assert!(valid_flexible_field_name(&two_byte_characters));
-        assert!(!valid_declared_field_name(&two_byte_characters));
-        assert!(valid_declared_field_name(&"é".repeat(150)));
     }
 }

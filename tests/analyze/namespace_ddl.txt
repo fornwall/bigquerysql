@@ -42,6 +42,8 @@ CREATE EXTERNAL SCHEMA `bigquerytest-503519.ds` OPTIONS(external_source = 'x')
 # Upper case and underscores pass in the domain half and are rejected in the id half.
 DROP EXTERNAL SCHEMA `foo_bar.com:baz.ds`
 DROP EXTERNAL SCHEMA `google.com:foo.ds`
+DROP EXTERNAL SCHEMA `sq_scratch.ds`
+  Invalid project ID 'sq_scratch'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 DROP EXTERNAL SCHEMA `google.com:FOO.ds`
   Invalid project ID 'google.com:FOO'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 DROP EXTERNAL SCHEMA `google.com:.ds`
