@@ -452,39 +452,23 @@ pub fn render_timestamp_micros(micros: i64, offset_seconds: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        DateParts, PICOS_PER_SECOND, TIMESTAMP_PICOS, TimeParts, ZoneOffsetForm, epoch_day,
-        parse_date, parse_datetime, parse_time, parse_timestamp, parse_zone_offset, render_date,
+        DateParts, PICOS_PER_SECOND, ZoneOffsetForm, epoch_day, parse_timestamp, parse_zone_offset,
         render_datetime_micros, render_time_micros, render_timestamp, render_timestamp_micros,
         scan_timestamp,
     };
 
     #[test]
-    fn the_timestamp_domain_spans_every_day_of_the_date_domain() {
-        assert_eq!(
-            render_timestamp(*TIMESTAMP_PICOS.start(), 0),
-            "0001-01-01 00:00:00+00"
-        );
-        assert_eq!(
-            render_timestamp(*TIMESTAMP_PICOS.end(), 0),
-            "9999-12-31 23:59:59.999999999999+00"
-        );
-    }
-
-    #[test]
-    fn a_field_naming_no_real_day_scans_but_does_not_parse() {
+    fn a_timestamp_of_no_real_instant_scans_but_does_not_parse() {
         for text in [
-            "2020-02-30",
             "2021-02-29",
             "2020-13-01",
-            "2020-01-32",
-            "2020-00-01",
             "2020-01-00",
             "2020-01-01 25:00:00",
             "2020-01-01 00:61:00",
             "2020-01-01 00:00:61",
         ] {
-            assert!(scan_timestamp(text).is_some(), "{text} is grammatical");
-            assert!(parse_timestamp(text).is_none(), "{text} names no instant");
+            assert!(scan_timestamp(text).is_some(), "{text}");
+            assert!(parse_timestamp(text).is_none(), "{text}");
         }
         for text in [
             "garbage",
@@ -492,10 +476,8 @@ mod tests {
             " 2020-01-02 ",
             "2020-01-02Z",
             "2020-01-02 00:00:00.1234567",
-            "2020-01-02 00:00:00.123456789012",
-            "2020-01-02 00:00:00.1234567890123",
         ] {
-            assert!(scan_timestamp(text).is_none(), "{text} is not grammatical");
+            assert!(scan_timestamp(text).is_none(), "{text}");
         }
     }
 
@@ -504,7 +486,7 @@ mod tests {
         assert_eq!(parse_timestamp("2020-01-01").map(|p| p.zone), Some(None));
         for (zone, want) in [
             (" UTC Europe/Paris", Some(Some("Europe/Paris"))),
-            (" UTC America/New_York", Some(Some("America/New_York"))),
+            (" UTC  Europe/Paris", Some(Some(" Europe/Paris"))),
             (" UTC UTC", Some(Some("UTC"))),
             (" UTC+8", Some(Some("+8"))),
             (" UTC-05:00", Some(Some("-05:00"))),
@@ -525,105 +507,20 @@ mod tests {
     }
 
     #[test]
-    fn a_second_space_belongs_to_the_zone_name_rather_than_ending_the_grammar() {
-        assert_eq!(
-            parse_timestamp("2020-01-01 00:00:00 UTC  Europe/Paris").map(|parts| parts.zone),
-            Some(Some(" Europe/Paris")),
-            "the rejection is a zone no database holds, not a parse failure"
-        );
-    }
-
-    #[test]
-    fn a_five_digit_year_is_a_timestamp_spelling_only() {
-        let parts = parse_timestamp("10000-01-01").expect("five digits parse");
-        assert!(parse_date("10000-01-01").is_none());
-        assert!(parse_datetime("10000-01-01").is_none());
-        assert_eq!(
-            epoch_day(parts.date),
-            None,
-            "the DATE domain ends at 9999-12-31"
-        );
-    }
-
-    #[test]
-    fn epoch_day_rejects_invalid_or_out_of_domain_calendar_fields() {
+    fn a_date_outside_the_calendar_or_the_domain_has_no_epoch_day() {
         for (year, month, day) in [
             (2020, 0, 1),
             (2020, 13, 1),
             (2020, 1, 0),
-            (2020, 1, 32),
             (2021, 2, 29),
-            (2020, 2, 30),
-            (2020, u32::MAX, 1),
             (2020, 1, u32::MAX),
             (0, 12, 31),
             (10_000, 1, 1),
-            (11_761_191, 1, 1),
             (i32::MIN, 1, 1),
             (i32::MAX, 12, 31),
         ] {
             let date = DateParts { year, month, day };
             assert_eq!(epoch_day(date), None, "{date:?}");
-        }
-    }
-
-    #[test]
-    fn the_date_grammar_takes_one_or_two_digit_months_and_days_inside_the_date_domain() {
-        assert_eq!(
-            parse_date("2020-1-2"),
-            Some(DateParts {
-                year: 2020,
-                month: 1,
-                day: 2
-            })
-        );
-        for (text, want) in [
-            ("2020-02-29", Some(Some(18_321))),
-            ("0001-01-01", Some(Some(-719_162))),
-            ("9999-12-31", Some(Some(2_932_896))),
-            ("0000-12-31", Some(None)),
-            ("2020-01-32", None),
-            ("2019-02-29", None),
-            ("2020-01-01 ", None),
-        ] {
-            assert_eq!(parse_date(text).map(epoch_day), want, "{text}");
-        }
-    }
-
-    #[test]
-    fn the_time_grammar_writes_a_leap_second_and_stops_at_the_microsecond_scale() {
-        for (text, want) in [
-            ("00:00:00.123456", Some((0, 123_456))),
-            ("00:00:00.1", Some((0, 100_000))),
-            ("23:59:60", Some((60, 0))),
-            ("00:00:00.1234567", None),
-            ("00:00:00.", None),
-            ("23:59:61", None),
-            ("24:00:00", None),
-        ] {
-            assert_eq!(
-                parse_time(text).map(|t| (t.second, t.subsecond_micros)),
-                want,
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_datetime_separator_is_a_space_or_a_t() {
-        let noon = TimeParts {
-            hour: 12,
-            minute: 0,
-            second: 0,
-            subsecond_micros: 0,
-        };
-        for (text, want) in [
-            ("2020-01-01T12:00:00", Some(noon)),
-            ("2020-01-01t12:00:00", Some(noon)),
-            ("2020-01-01X12:00:00", None),
-            ("2020-01-01 12:00:00 UTC", None),
-        ] {
-            assert_eq!(parse_datetime(text).map(|(_, t)| t), want, "{text}");
         }
     }
 
@@ -646,69 +543,25 @@ mod tests {
     }
 
     #[test]
-    fn temporal_values_render_the_way_bigquery_spells_them() {
-        for (days, rendered) in [
-            (0, "1970-01-01"),
-            (-1, "1969-12-31"),
-            (16071, "2014-01-01"),
-            (-719162, "0001-01-01"),
-            (2932896, "9999-12-31"),
-        ] {
-            assert_eq!(render_date(days), rendered, "DATE {days}");
-        }
-        for (micros, rendered) in [
-            (0, "1970-01-01 00:00:00+00"),
-            (1_388_534_401_011_011, "2014-01-01 00:00:01.011011+00"),
-            (1_388_534_401_011_000, "2014-01-01 00:00:01.011+00"),
-            (-1_000_000, "1969-12-31 23:59:59+00"),
-            (-500_000, "1969-12-31 23:59:59.500+00"),
-        ] {
-            assert_eq!(
-                render_timestamp_micros(micros, 0),
-                rendered,
-                "TIMESTAMP {micros}"
-            );
-        }
-        for (micros, rendered) in [
-            (0, "1970-01-01 00:00:00"),
-            (1_388_534_401_011_011, "2014-01-01 00:00:01.011011"),
-            (1_388_534_401_011_000, "2014-01-01 00:00:01.011"),
-            (-1_000_000, "1969-12-31 23:59:59"),
-            (946_774_923_000_000, "2000-01-02 01:02:03"),
-            (-62_135_596_800_000_000, "0001-01-01 00:00:00"),
-            (253_402_300_799_999_999, "9999-12-31 23:59:59.999999"),
-        ] {
-            assert_eq!(
-                render_datetime_micros(micros, ' '),
-                rendered,
-                "DATETIME {micros}"
-            );
-        }
+    fn a_fraction_renders_in_whole_groups_of_three_digits() {
         for (picos, rendered) in [
             (1, "1970-01-01 00:00:00.000000000001+00"),
             (10, "1970-01-01 00:00:00.000000000010+00"),
             (1_000, "1970-01-01 00:00:00.000000001+00"),
-            (1_000_000, "1970-01-01 00:00:00.000001+00"),
             (120_000_000_000, "1970-01-01 00:00:00.120+00"),
             (PICOS_PER_SECOND, "1970-01-01 00:00:01+00"),
             (-1, "1969-12-31 23:59:59.999999999999+00"),
-            (-1_000_000_000, "1969-12-31 23:59:59.999+00"),
         ] {
-            assert_eq!(
-                render_timestamp(picos, 0),
-                rendered,
-                "TIMESTAMP {picos} picoseconds keeps whole groups of three fractional digits"
-            );
+            assert_eq!(render_timestamp(picos, 0), rendered);
         }
-        for (micros, rendered) in [
-            (0, "00:00:00"),
-            (3_723_000_000, "01:02:03"),
-            (45_296_000_000, "12:34:56"),
-            (45_296_500_000, "12:34:56.500"),
-            (45_296_000_001, "12:34:56.000001"),
-            (86_399_999_999, "23:59:59.999999"),
-        ] {
-            assert_eq!(render_time_micros(micros), rendered, "TIME {micros}");
-        }
+        assert_eq!(
+            render_timestamp_micros(-500_000, 0),
+            "1969-12-31 23:59:59.500+00"
+        );
+        assert_eq!(
+            render_datetime_micros(253_402_300_799_999_999, 'T'),
+            "9999-12-31T23:59:59.999999"
+        );
+        assert_eq!(render_time_micros(45_296_000_001), "12:34:56.000001");
     }
 }

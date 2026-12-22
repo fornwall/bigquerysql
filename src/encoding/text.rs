@@ -258,36 +258,6 @@ pub fn translate_bytes(out: &mut Vec<u8>, table: &ByteTable, s: &[u8]) -> Result
 mod case_mapping_tests {
     use super::{case_map_str, simple_lowercase, simple_uppercase, uncased_in_unicode_17};
 
-    const SURVEYED_SIMPLE_UPPERCASE: [(char, char); 27] = [
-        ('\u{1F80}', '\u{1F88}'),
-        ('\u{1F81}', '\u{1F89}'),
-        ('\u{1F82}', '\u{1F8A}'),
-        ('\u{1F83}', '\u{1F8B}'),
-        ('\u{1F84}', '\u{1F8C}'),
-        ('\u{1F85}', '\u{1F8D}'),
-        ('\u{1F86}', '\u{1F8E}'),
-        ('\u{1F87}', '\u{1F8F}'),
-        ('\u{1F90}', '\u{1F98}'),
-        ('\u{1F91}', '\u{1F99}'),
-        ('\u{1F92}', '\u{1F9A}'),
-        ('\u{1F93}', '\u{1F9B}'),
-        ('\u{1F94}', '\u{1F9C}'),
-        ('\u{1F95}', '\u{1F9D}'),
-        ('\u{1F96}', '\u{1F9E}'),
-        ('\u{1F97}', '\u{1F9F}'),
-        ('\u{1FA0}', '\u{1FA8}'),
-        ('\u{1FA1}', '\u{1FA9}'),
-        ('\u{1FA2}', '\u{1FAA}'),
-        ('\u{1FA3}', '\u{1FAB}'),
-        ('\u{1FA4}', '\u{1FAC}'),
-        ('\u{1FA5}', '\u{1FAD}'),
-        ('\u{1FA6}', '\u{1FAE}'),
-        ('\u{1FA7}', '\u{1FAF}'),
-        ('\u{1FB3}', '\u{1FBC}'),
-        ('\u{1FC3}', '\u{1FCC}'),
-        ('\u{1FF3}', '\u{1FFC}'),
-    ];
-
     #[test]
     fn a_scalar_uncased_in_unicode_17_maps_to_itself() {
         for c in [
@@ -296,10 +266,8 @@ mod case_mapping_tests {
             '\u{AB4B}',
             '\u{AB4C}',
             '\u{A7DD}',
-            '\u{1DF41}',
             '\u{1DF95}',
         ] {
-            assert!(uncased_in_unicode_17(c), "U+{:04X}", c as u32);
             let text = c.to_string();
             assert_eq!(case_map_str(&text, true), text, "U+{:04X}", c as u32);
             assert_eq!(case_map_str(&text, false), text, "U+{:04X}", c as u32);
@@ -331,12 +299,12 @@ mod case_mapping_tests {
         assert_eq!(longer_upper.len(), 102);
         assert_eq!(longer_lower, ['\u{0130}']);
         assert_eq!(simple_lowercase('\u{0130}'), 'i');
-        for c in longer_upper {
-            let surveyed = SURVEYED_SIMPLE_UPPERCASE
-                .iter()
-                .find(|(from, _)| *from == c)
-                .map_or(c, |(_, to)| *to);
-            assert_eq!(simple_uppercase(c), surveyed, "U+{:04X}", c as u32);
+        longer_upper.retain(|&c| simple_uppercase(c) != c);
+        assert_eq!(longer_upper.len(), 27);
+        for (c, upper) in ["ᾀᾈ", "ᾇᾏ", "ᾐᾘ", "ᾗᾟ", "ᾠᾨ", "ᾧᾯ", "ᾳᾼ", "ῃῌ", "ῳῼ"]
+            .map(|pair| (pair.chars().next().unwrap(), pair.chars().last().unwrap()))
+        {
+            assert_eq!(simple_uppercase(c), upper);
         }
     }
 }

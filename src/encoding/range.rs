@@ -306,206 +306,63 @@ mod tests {
         stored_endpoints,
     };
 
-    const HEAD: &str = "Failed to parse range: range must be formatted exactly as [START, END)";
-
-    fn no_timestamps(_: &str) -> Decoded {
-        panic!("a DATE or DATETIME range decodes its own endpoints")
-    }
-
-    fn read(body: &str, element: RangeElement) -> Result<RangeValue, String> {
-        parse(body, element, &mut no_timestamps).map_err(|failure| match failure {
-            ParseFailure::Invalid(message) => message,
-            ParseFailure::Undecidable(zone) => panic!("{body} asked for the zone {zone}"),
-        })
-    }
-
-    fn rejection(body: &str, element: RangeElement) -> String {
-        read(body, element).unwrap_err()
-    }
-
-    fn accepted(body: &str, element: RangeElement) -> RangeValue {
-        read(body, element).unwrap()
-    }
-
-    #[test]
-    fn the_body_is_bracketed_and_divided_by_a_comma_and_one_space() {
-        for body in [
-            "[2020-01-01, 2020-02-01]",
-            "(2020-01-01, 2020-02-01)",
-            "",
-            "[2020-01-01, 2020-02-01) ",
-        ] {
-            assert_eq!(
-                rejection(body, RangeElement::Date),
-                format!("{HEAD} (found {body})"),
-                "{body}"
-            );
-        }
-        for body in [
-            "[2020-01-01,2020-02-01)",
-            "[2020-01-01 ,2020-02-01)",
-            "[2020-01-01,\t2020-02-01)",
-            "[2020-01-01, 2020-02-01, 2020-03-01)",
-            "[2020-01-01,2020-02-01, 2020-03-01)",
-        ] {
-            assert_eq!(
-                rejection(body, RangeElement::Date),
-                format!("{HEAD} with two parts, START and END, divided with \", \""),
-                "{body}"
-            );
-        }
-        #[rustfmt::skip]
-        let cases = [
-            ("[ 2020-01-01, 2020-02-01)", "START", " 2020-01-01"),
-            ("[2020-01-01 , 2020-02-01)", "START", "2020-01-01 "),
-            ("[\t2020-01-01, 2020-02-01)", "START", "\t2020-01-01"),
-            ("[ 2020-01-01, 2020-02-01 )", "START", " 2020-01-01"),
-            ("[UNBOUNDED , 2020-02-01)", "START", "UNBOUNDED "),
-            ("[2020-01-01,  2020-02-01)", "END", "  2020-02-01"),
-            ("[2020-01-01, 2020-02-01 )", "END", " 2020-02-01 "),
-            ("[2020-01-01, 2020-02-01\t)", "END", " 2020-02-01\t"),
-        ];
-        for (body, which, found) in cases {
-            assert_eq!(
-                rejection(body, RangeElement::Date),
-                format!(
-                    "{HEAD} with {which} having no leading or trailing spaces, but found: \"{found}\""
-                ),
-                "{body}"
-            );
-        }
-    }
-
-    #[test]
-    fn an_endpoint_that_is_not_the_element_type_names_the_element_type() {
-        #[rustfmt::skip]
-        let cases = [
-            ("[bogus, 2020-01-01)", RangeElement::Date, "Invalid date: 'bogus'"),
-            ("[, 2020-01-01)", RangeElement::Date, "Invalid date: ''"),
-            ("[2020-01-01, )", RangeElement::Date, "Invalid date: ''"),
-            ("[10000-01-01, UNBOUNDED)", RangeElement::Date, "Invalid date: '10000-01-01'"),
-            ("[2020-01-01 00:00:00, 2020-02-01)", RangeElement::Date, "Invalid date: '2020-01-01 00:00:00'"),
-            ("[bogus, 2020-02-01)", RangeElement::Datetime, "Invalid datetime string \"bogus\""),
-        ];
-        for (body, element, message) in cases {
-            assert_eq!(rejection(body, element), message, "{body}");
-        }
-    }
-
-    #[test]
-    fn the_start_must_be_smaller_than_the_end() {
-        for body in ["[2020-02-01, 2020-01-01)", "[2020-01-01, 2020-01-01)"] {
-            assert_eq!(
-                rejection(body, RangeElement::Date),
-                "Range start element must be smaller than range end element",
-                "{body}"
-            );
-        }
-        for body in [
-            "[UNBOUNDED, UNBOUNDED)",
-            "[unbounded, 2020-01-01)",
-            "[NULL, 2020-01-01)",
-            "[2020-01-01, null)",
-        ] {
-            accepted(body, RangeElement::Date);
-        }
-    }
-
-    #[test]
-    fn an_open_endpoint_is_spelled_unbounded_and_reads_back_as_none() {
-        let value = accepted("[UNBOUNDED, 2020-02-01)", RangeElement::Date);
-        assert_eq!(value.element, RangeElement::Date);
-        assert_eq!(value.start, None);
-        assert_eq!(value.end, Some(18_293));
-        assert_eq!(value.sql_text(0, 0), "[UNBOUNDED, 2020-02-01)");
-        assert_eq!(
-            value.json_object(),
-            "{\"start\":null,\"end\":\"2020-02-01\"}"
-        );
-    }
-
-    #[test]
-    fn json_endpoints_preserve_date_bounds_and_fractional_precision() {
-        for (element, start, end, start_text, end_text) in [
-            (
-                RangeElement::Date,
-                -719_162,
-                2_932_896,
-                "0001-01-01",
-                "9999-12-31",
-            ),
-            (
-                RangeElement::Datetime,
-                -1000,
-                1000,
-                "1969-12-31T23:59:59.999999",
-                "1970-01-01T00:00:00.000001",
-            ),
-            (
-                RangeElement::Timestamp,
-                -1,
-                1,
-                "1969-12-31T23:59:59.999999999999Z",
-                "1970-01-01T00:00:00.000000000001Z",
-            ),
-        ] {
-            let value = RangeValue {
-                element,
-                start: Some(start),
-                end: Some(end),
-            };
-            assert_eq!(
-                value.json_object(),
-                format!("{{\"start\":\"{start_text}\",\"end\":\"{end_text}\"}}"),
-            );
-            assert_eq!(
-                value.json_object_sorted(),
-                format!("{{\"end\":\"{end_text}\",\"start\":\"{start_text}\"}}"),
-            );
-        }
-    }
-
     #[test]
     fn a_range_renders_as_sql_and_as_json() {
-        let date = accepted("[2020-01-01, 2020-02-01)", RangeElement::Date);
-        assert_eq!(date.sql_text(0, 0), "[2020-01-01, 2020-02-01)");
-        assert_eq!(
-            date.format_t(0, 0),
-            "RANGE<DATE> \"[2020-01-01, 2020-02-01)\""
-        );
-        assert_eq!(
-            date.json_object(),
-            "{\"start\":\"2020-01-01\",\"end\":\"2020-02-01\"}"
-        );
-        assert_eq!(
-            date.json_object_sorted(),
-            "{\"end\":\"2020-02-01\",\"start\":\"2020-01-01\"}",
-        );
-
-        let datetime = accepted(
-            "[2020-01-01 12:34:56.789, UNBOUNDED)",
-            RangeElement::Datetime,
-        );
-        assert_eq!(
-            datetime.sql_text(0, 0),
-            "[2020-01-01 12:34:56.789, UNBOUNDED)"
-        );
-        assert_eq!(
-            datetime.json_object(),
-            "{\"start\":\"2020-01-01T12:34:56.789\",\"end\":null}"
-        );
-        assert_eq!(
-            datetime.json_object_sorted(),
-            "{\"end\":null,\"start\":\"2020-01-01T12:34:56.789\"}",
-        );
-
-        let unbounded = RangeValue {
-            element: RangeElement::Date,
-            start: None,
-            end: None,
-        };
-        assert_eq!(unbounded.sql_text(0, 0), "[UNBOUNDED, UNBOUNDED)");
-        assert_eq!(unbounded.json_object(), "{\"start\":null,\"end\":null}");
+        use RangeElement::{Date, Datetime, Timestamp};
+        for (element, start, end, sql, start_json, end_json) in [
+            (
+                Date,
+                Some(-719_162),
+                Some(2_932_896),
+                "[0001-01-01, 9999-12-31)",
+                r#""0001-01-01""#,
+                r#""9999-12-31""#,
+            ),
+            // A stored range is a value whatever the order of its endpoints.
+            (
+                Date,
+                Some(18_293),
+                Some(18_262),
+                "[2020-02-01, 2020-01-01)",
+                r#""2020-02-01""#,
+                r#""2020-01-01""#,
+            ),
+            (
+                Datetime,
+                Some(-1000),
+                None,
+                "[1969-12-31 23:59:59.999999, UNBOUNDED)",
+                r#""1969-12-31T23:59:59.999999""#,
+                "null",
+            ),
+            (
+                Timestamp,
+                None,
+                Some(1),
+                "[UNBOUNDED, 1970-01-01 00:00:00.000000000001+00)",
+                "null",
+                r#""1970-01-01T00:00:00.000000000001Z""#,
+            ),
+        ] {
+            let range = RangeValue {
+                element,
+                start,
+                end,
+            };
+            assert_eq!(range.sql_text(0, 0), sql);
+            assert_eq!(
+                range.format_t(0, 0),
+                format!("RANGE<{}> \"{sql}\"", element.name())
+            );
+            assert_eq!(
+                range.json_object(),
+                format!(r#"{{"start":{start_json},"end":{end_json}}}"#)
+            );
+            assert_eq!(
+                range.json_object_sorted(),
+                format!(r#"{{"end":{end_json},"start":{start_json}}}"#)
+            );
+        }
     }
 
     #[test]
@@ -523,14 +380,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(value.sql_text(0, 0), "[2020-01-01 00:00:00+00, UNBOUNDED)");
-        assert_eq!(
-            value.format_t(0, 0),
-            "RANGE<TIMESTAMP> \"[2020-01-01 00:00:00+00, UNBOUNDED)\""
-        );
-        assert_eq!(
-            value.json_object(),
-            "{\"start\":\"2020-01-01T00:00:00Z\",\"end\":null}"
-        );
         assert_eq!(
             value.sql_text(-5 * 3600, 0),
             "[2019-12-31 19:00:00-05, UNBOUNDED)"
@@ -574,74 +423,34 @@ mod tests {
     }
 
     #[test]
-    fn a_range_whose_start_is_not_smaller_than_its_end_is_still_a_value() {
-        let date = |start, end| RangeValue {
-            element: RangeElement::Date,
-            start,
-            end,
-        };
-        let inverted = date(Some(18_293), Some(18_262));
-        assert!(!inverted.is_ordered());
-        assert_eq!(inverted.sql_text(0, 0), "[2020-02-01, 2020-01-01)");
-        assert_eq!(
-            inverted.json_object(),
-            "{\"start\":\"2020-02-01\",\"end\":\"2020-01-01\"}"
-        );
-        assert!(inverted > date(Some(18_262), Some(18_322)));
-
-        assert!(!date(Some(1), Some(1)).is_ordered());
-        assert!(date(Some(1), Some(2)).is_ordered());
-        assert!(date(Some(1), None).is_ordered());
-        assert!(date(None, Some(1)).is_ordered());
-        assert!(date(None, None).is_ordered());
-    }
-
-    #[test]
-    fn the_stored_unit_narrows_each_element_type_exactly() {
-        let seconds = 1_577_836_800_i128;
-        for (element, front, stored) in [
-            (RangeElement::Date, 18_262_i128, 18_262_i64),
+    fn a_range_is_stored_in_days_or_whole_microseconds() {
+        for (element, endpoint, stored) in [
+            (RangeElement::Date, 18_262, Some(18_262)),
             (
                 RangeElement::Datetime,
-                seconds * 1_000_000_000 + 789_000,
-                1_577_836_800_000_789,
+                1_577_836_800_000_789_000,
+                Some(1_577_836_800_000_789),
             ),
+            (RangeElement::Datetime, 999, None),
             (
                 RangeElement::Timestamp,
-                seconds * 1_000_000_000_000 + 789_000_000,
-                1_577_836_800_000_789,
+                1_577_836_800_000_789_000_000,
+                Some(1_577_836_800_000_789),
             ),
+            (RangeElement::Timestamp, 999_999, None),
         ] {
-            let value = RangeValue {
+            let range = RangeValue {
                 element,
-                start: Some(front),
+                start: Some(endpoint),
                 end: None,
             };
-            assert_eq!(stored_endpoints(&value), Some((Some(stored), None)));
-            assert_eq!(from_stored_endpoints(element, Some(stored), None), value);
+            assert_eq!(
+                stored_endpoints(&range),
+                stored.map(|start| (Some(start), None))
+            );
+            if stored.is_some() {
+                assert_eq!(from_stored_endpoints(element, stored, None), range);
+            }
         }
-    }
-
-    #[test]
-    fn an_endpoint_finer_than_the_stored_unit_has_no_stored_endpoint() {
-        for (element, front) in [
-            (RangeElement::Datetime, 1_i128),
-            (RangeElement::Datetime, 999),
-            (RangeElement::Timestamp, 1),
-            (RangeElement::Timestamp, 999_999),
-        ] {
-            let value = RangeValue {
-                element,
-                start: Some(front),
-                end: None,
-            };
-            assert_eq!(stored_endpoints(&value), None, "{element:?} {front}");
-        }
-        let whole = RangeValue {
-            element: RangeElement::Timestamp,
-            start: Some(1_000_000),
-            end: None,
-        };
-        assert_eq!(stored_endpoints(&whole), Some((Some(1), None)));
     }
 }

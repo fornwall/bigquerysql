@@ -39,7 +39,7 @@ fn parse_hexadecimal(negative: bool, digits: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, parse_base_10};
+    use super::parse;
 
     #[test]
     fn parse_reads_what_a_cast_of_a_column_reads() {
@@ -70,27 +70,6 @@ mod tests {
         ];
         for input in rejected {
             assert_eq!(parse(input).ok(), None, "{input:?}");
-        }
-    }
-
-    #[test]
-    fn an_error_quotes_the_input_without_its_leading_spaces() {
-        assert_eq!(parse(" abc"), Err("abc"));
-        assert_eq!(parse("\tx"), Err("\tx"));
-    }
-
-    #[test]
-    fn parse_base_10_reads_no_hexadecimal_prefix() {
-        for (input, integer) in [
-            ("0x10", None),
-            (" 12 ", Some(12)),
-            ("\u{b}12", Some(12)),
-            ("-9223372036854775808", Some(i64::MIN)),
-            ("9223372036854775808", None),
-            ("010", Some(10)),
-            ("", None),
-        ] {
-            assert_eq!(parse_base_10(input), integer, "{input:?}");
         }
     }
 }

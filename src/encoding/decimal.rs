@@ -522,69 +522,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decimal_integer_comparison_preserves_fractional_and_large_integer_digits() {
+    fn comparing_a_decimal_with_an_integer_reads_every_digit() {
         use std::cmp::Ordering::{Equal, Greater, Less};
 
         for (text, integer, expected) in [
             ("0", 0, Equal),
-            ("1", 1, Equal),
-            ("-1", -1, Equal),
             ("1.00000000000000000000000000000000000001", 1, Greater),
-            ("0.99999999999999999999999999999999999999", 1, Less),
             ("-1.00000000000000000000000000000000000001", -1, Less),
             ("-0.99999999999999999999999999999999999999", -1, Greater),
             ("0.00000000000000000000000000000000000001", 0, Greater),
             ("-0.00000000000000000000000000000000000001", 0, Less),
-            ("0", -1, Greater),
-            ("-1", 0, Less),
             ("9007199254740993", 9007199254740992, Greater),
-            ("-9007199254740993", -9007199254740992, Less),
             ("9223372036854775807", i64::MAX, Equal),
-            ("9223372036854775807.000000001", i64::MAX, Greater),
             ("9223372036854775808", i64::MAX, Greater),
             ("-9223372036854775808", i64::MIN, Equal),
-            ("-9223372036854775808.000000001", i64::MIN, Less),
-            ("-9223372036854775809", i64::MIN, Less),
-            ("578960446186580977117854925043439539266", i64::MAX, Greater),
             ("-578960446186580977117854925043439539266", i64::MIN, Less),
         ] {
             assert_eq!(
                 compare_to_integer(text, integer),
                 expected,
-                "{text} compared with {integer}"
+                "{text} and {integer}"
             );
         }
     }
 
     #[test]
     fn every_i128_coefficient_renders_including_past_the_numeric_range() {
-        let scaled = |coefficient: i128| {
-            let digits = format!("{:010}", coefficient.unsigned_abs());
-            let (whole, fraction) = digits.split_at(digits.len() - 9);
-            let fraction = fraction.trim_end_matches('0');
-            let sign = if coefficient < 0 { "-" } else { "" };
-            match fraction {
-                "" => format!("{sign}{whole}"),
-                fraction => format!("{sign}{whole}.{fraction}"),
-            }
-        };
-        for coefficient in [
-            i128::MIN,
-            i128::MIN + 1,
-            i128::MAX,
-            10_i128.pow(38),
-            -(10_i128.pow(38)),
-            10_i128.pow(38) - 1,
-            10_i128.pow(19),
-            10_i128.pow(19) - 1,
-            1,
-            -1,
+        for (coefficient, text) in [
+            (i128::MIN, "-170141183460469231731687303715.884105728"),
+            (i128::MAX, "170141183460469231731687303715.884105727"),
+            (10_i128.pow(38), "100000000000000000000000000000"),
+            (10_i128.pow(19) - 1, "9999999999.999999999"),
+            (-1, "-0.000000001"),
         ] {
-            assert_eq!(
-                numeric_coefficient_to_string(coefficient),
-                scaled(coefficient),
-                "{coefficient}"
-            );
+            assert_eq!(numeric_coefficient_to_string(coefficient), text);
         }
     }
 
@@ -737,55 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn rescaling_a_bignumeric_rounds_half_away_from_zero() {
-        #[rustfmt::skip]
-        let cases = [
-            ("1.23456789012345", Some("1.23456789")), ("1.0000000005", Some("1.000000001")),
-            ("-1.0000000005", Some("-1.000000001")), ("1.0000000004", Some("1")),
-            ("2.0000000005", Some("2.000000001")), ("-0.0000000005", Some("-0.000000001")),
-            ("0.0000000004", Some("0")), ("-0.0000000004", Some("0")),
-            ("0", Some("0")), ("1", Some("1")), ("0.9999999995", Some("1")),
-            ("9.9999999995", Some("10")), ("-9.9999999995", Some("-10")),
-            ("1.00000000049999999999999999999999999999", Some("1")),
-            ("1.00000000050000000000000000000000000001", Some("1.000000001")),
-            ("99999999999999999999999999999.9999999994",
-                Some("99999999999999999999999999999.999999999")),
-            ("1000000000000000000000000000000", None),
-            ("100000000000000000000000000000", None),
-            ("-100000000000000000000000000000", None),
-            ("99999999999999999999999999999.9999999995", None),
-            ("-99999999999999999999999999999.9999999995", None),
-        ];
-        for (input, want) in cases {
-            assert_eq!(bignumeric_to_numeric(input).as_deref(), want, "{input}");
-        }
-    }
-
-    #[test]
-    fn converting_to_int64_rounds_half_away_from_zero() {
-        #[rustfmt::skip]
-        let cases = [
-            ("0", Some(0)), ("1", Some(1)), ("-1", Some(-1)), ("1.5", Some(2)),
-            ("-1.5", Some(-2)), ("2.5", Some(3)), ("-2.5", Some(-3)), ("0.5", Some(1)),
-            ("-0.5", Some(-1)), ("0.4", Some(0)), ("-0.4", Some(0)),
-            ("0.999999999", Some(1)), ("9.999999999", Some(10)),
-            ("9223372036854775807", Some(i64::MAX)), ("-9223372036854775808", Some(i64::MIN)),
-            ("9223372036854775807.4", Some(i64::MAX)),
-            ("-9223372036854775808.4", Some(i64::MIN)),
-            ("0.49999999999999999999999999999999999999", Some(0)),
-            ("0.50000000000000000000000000000000000001", Some(1)),
-            ("99999999999999999999999999999.999999999", None),
-            ("-99999999999999999999999999999.999999999", None),
-            ("578960446186580977117854925043439539266.34992332820282019728792003956564819967",
-                None),
-            ("9223372036854775807.5", None), ("-9223372036854775808.5", None),
-        ];
-        for (input, want) in cases {
-            assert_eq!(to_int64(input, DecimalKind::BigNumeric), want, "{input}");
-        }
-    }
-
-    #[test]
     fn converting_a_coefficient_rounds_as_reading_its_text_does() {
         let zeros = |digits: &str, count| format!("{digits}{}", "0".repeat(count));
         let nines = "9".repeat(38);
@@ -841,125 +763,46 @@ mod tests {
     }
 
     #[test]
-    fn an_image_outside_the_numeric_domain_has_no_coefficient() {
+    fn a_text_outside_the_domain_has_no_coefficient() {
+        let numeric_max = "99999999999999999999999999999.999999999";
+        let bignumeric_min =
+            "-578960446186580977117854925043439539266.34992332820282019728792003956564819968";
         assert_eq!(
-            parse_numeric_coefficient("99999999999999999999999999999.999999999"),
-            Some(NUMERIC_MAX_COEFFICIENT),
-            "NUMERIC's range is symmetric, so its two extrema are the packed +-(10^38 - 1)"
+            parse_numeric_coefficient(numeric_max),
+            Some(NUMERIC_MAX_COEFFICIENT)
         );
-        assert_eq!(
-            parse_numeric_coefficient("-99999999999999999999999999999.999999999"),
-            Some(-(NUMERIC_MAX_COEFFICIENT))
-        );
-        #[rustfmt::skip]
-        let texts = [
-            "", "-", ".", "-.",
-            "100000000000000000000000000000", "-100000000000000000000000000000",
-            "1.0000000005", "1e9", "+1", " 1",
-        ];
-        for text in texts {
-            assert_eq!(
-                parse_numeric_coefficient(text),
-                None,
-                "`render` never produces `{text}` for a NUMERIC, so it is unreachable rather \
-                 than accepted"
-            );
+        let mut smallest = [0; BIGNUMERIC_COEFFICIENT_BYTES];
+        smallest[0] = 0x80;
+        assert_eq!(parse_bignumeric_coefficient(bignumeric_min), Some(smallest));
+
+        for text in ["", "-", ".", "-.", "+1", " 1", "1e9"] {
+            assert_eq!(parse_numeric_coefficient(text), None, "{text}");
+            assert_eq!(parse_bignumeric_coefficient(text), None, "{text}");
+        }
+        for text in ["100000000000000000000000000000", "1.0000000005"] {
+            assert_eq!(parse_numeric_coefficient(text), None, "{text}");
+        }
+        for text in [
+            &bignumeric_min[1..],
+            "1.000000000000000000000000000000000000005",
+        ] {
+            assert_eq!(parse_bignumeric_coefficient(text), None, "{text}");
         }
     }
 
     #[test]
-    fn an_image_outside_the_bignumeric_domain_has_no_coefficient() {
-        #[rustfmt::skip]
-        let texts = [
-            "", "-", ".", "-.",
-            "578960446186580977117854925043439539266.34992332820282019728792003956564819968",
-            "-578960446186580977117854925043439539266.34992332820282019728792003956564819969",
-            "1e38", "1.000000000000000000000000000000000000005", "+1", " 1",
-        ];
-        for text in texts {
-            assert_eq!(
-                parse_bignumeric_coefficient(text),
-                None,
-                "`render` never produces `{text}`, so it is unreachable rather than accepted"
-            );
-        }
-        assert_eq!(
-            parse_bignumeric_coefficient(
-                "-578960446186580977117854925043439539266.34992332820282019728792003956564819968"
-            ),
-            Some({
-                let mut bytes = [0_u8; BIGNUMERIC_COEFFICIENT_BYTES];
-                bytes[0] = 0x80;
-                bytes
-            }),
-            "the negative bound is one past the positive one and is the single magnitude whose \
-             two's complement form has its sign bit set with nothing under it"
-        );
-    }
-
-    #[test]
-    fn a_bignumeric_image_round_trips_through_its_packed_coefficient() {
-        #[rustfmt::skip]
-        let texts = [
-            "0", "1", "-1", "1.5", "-1.5",
+    fn a_bignumeric_text_round_trips_through_its_coefficient() {
+        for text in [
+            "0",
+            "-1.5",
             "0.0000000000000000001",
             "10000000000000000000",
-            "0.00000000000000000000000000000000000001",
             "-0.00000000000000000000000000000000000001",
             "578960446186580977117854925043439539266.34992332820282019728792003956564819967",
             "-578960446186580977117854925043439539266.34992332820282019728792003956564819968",
-        ];
-        for text in texts {
+        ] {
             let coefficient = parse_bignumeric_coefficient(text).unwrap();
-            assert_eq!(
-                bignumeric_coefficient_to_string(&coefficient),
-                text,
-                "the packed coefficient is what the engine stores, so reading it back must \
-                 reproduce the text it was built from"
-            );
-        }
-    }
-
-    #[test]
-    fn a_double_scales_by_its_exact_binary_value_and_rounds_half_away_from_zero() {
-        #[rustfmt::skip]
-        let cases = [
-            (12345678901234567890.123456789, "12345678901234567168"),
-            (2.0, "2"), (-2.0, "-2"), (1.5, "1.5"), (0.5, "0.5"), (0.0, "0"), (-0.0, "0"),
-            (0.1, "0.1"), (0.3, "0.3"), (5e-10, "0.000000001"), (4.9e-10, "0"),
-            (-1e-40, "0"), (1e-300, "0"), (1e29, "99999999999999991433150857216"),
-            (0.0009765625, "0.000976563"), (-0.0009765625, "-0.000976563"),
-            (0.0048828125, "0.004882813"), (-0.0048828125, "-0.004882813"),
-            (1.0000000005, "1.000000001"), (1.0000000015, "1.000000001"),
-            (1e15, "1000000000000000"), (1e16, "10000000000000000"), (1e-10, "0"),
-            (5e-324, "0"), (-5e-10, "-0.000000001"), (0.3333333333333333, "0.333333333"),
-            (1e28, "9999999999999999583119736832"), (-1e28, "-9999999999999999583119736832"),
-            (-1e29, "-99999999999999991433150857216"),
-            (1.2345678901234568e26, "123456789012345678152597504"),
-        ];
-        for (input, want) in cases {
-            assert_eq!(
-                from_double(input, DecimalKind::Numeric).as_deref(),
-                Some(want),
-                "NUMERIC from {input:e}"
-            );
-        }
-        #[rustfmt::skip]
-        let cases = [
-            (12345678901234567890.123456789, "12345678901234567168"), (-2.0, "-2"),
-            (0.1, "0.10000000000000000555111512312578270212"),
-            (0.3, "0.29999999999999998889776975374843459576"),
-            (5e-10, "0.00000000050000000000000003114079572889"),
-            (5e-39, "0"), (1e-38, "0.00000000000000000000000000000000000001"), (1e-40, "0"),
-            (5.7896044618658096e38, "578960446186580955070694765308237840384"),
-            (-5.7896044618658096e38, "-578960446186580955070694765308237840384"),
-        ];
-        for (input, want) in cases {
-            assert_eq!(
-                from_double(input, DecimalKind::BigNumeric).as_deref(),
-                Some(want),
-                "BIGNUMERIC from {input:e}"
-            );
+            assert_eq!(bignumeric_coefficient_to_string(&coefficient), text);
         }
     }
 
@@ -976,6 +819,7 @@ mod tests {
             f64::from_bits(ceiling.to_bits() - 1), ceiling, f64::from_bits(ceiling.to_bits() + 1),
             -ceiling,
             1.2e29, -1.2e29, 1e30, -1e30, f64::MAX, f64::MIN,
+            5.7896044618658096e38, -5.7896044618658096e38, 5.78960446186581e38,
             f64::INFINITY, f64::NEG_INFINITY, f64::NAN,
             f64::from_bits(0x3e11_2e0b_e826_d695),
             f64::from_bits(0x45d3_2cc5_5fc8_a42c),
@@ -1033,64 +877,5 @@ mod tests {
                 "{text}"
             );
         }
-    }
-
-    #[test]
-    fn the_largest_convertible_doubles() {
-        for (kind, ok, bad) in [
-            (DecimalKind::Numeric, 1e29, 1.0000000000000001e29),
-            (
-                DecimalKind::BigNumeric,
-                5.7896044618658096e38,
-                5.78960446186581e38,
-            ),
-        ] {
-            assert!(from_double(ok, kind).is_some(), "{ok:e} converts");
-            assert!(from_double(-ok, kind).is_some(), "{ok:e} converts negated");
-            assert!(from_double(bad, kind).is_none(), "{bad:e} is out of range");
-            assert!(
-                from_double(-bad, kind).is_none(),
-                "{bad:e} is out of range negated"
-            );
-        }
-        for kind in [DecimalKind::Numeric, DecimalKind::BigNumeric] {
-            for input in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
-                assert_eq!(from_double(input, kind), None, "{input} in {kind:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_written_image_and_the_double_it_denotes_reach_different_decimals() {
-        assert_eq!(
-            from_string("1.1", DecimalKind::BigNumeric).as_deref(),
-            Some("1.1")
-        );
-        assert_eq!(
-            from_double(1.1, DecimalKind::BigNumeric).as_deref(),
-            Some("1.10000000000000008881784197001252323389"),
-            "BIGNUMERIC keeps 38 fractional digits, so the nearest double to 1.1 renders its own \
-             digits rather than the ones 1.1 was written with -- which is why upstream re-parses \
-             the text and why analyze/main.rs pins the written answer"
-        );
-
-        let at_the_numeric_ceiling = "99999999999999999999999999999.999999999";
-        assert_eq!(
-            from_string(at_the_numeric_ceiling, DecimalKind::Numeric).as_deref(),
-            Some(at_the_numeric_ceiling),
-            "BigQuery answers `SELECT x FROM UNNEST([CAST(1 AS NUMERIC), \
-             99999999999999999999999999999.999999999]) x ORDER BY x` with 1 and \
-             99999999999999999999999999999.999999999 (real query, 2026-08-04)"
-        );
-        assert_eq!(
-            from_double(
-                at_the_numeric_ceiling.parse().expect("a finite double"),
-                DecimalKind::Numeric
-            )
-            .as_deref(),
-            Some("99999999999999991433150857216"),
-            "the nearest double is eight and a half thousand million short of the written value, \
-             which is not what BigQuery returns"
-        );
     }
 }

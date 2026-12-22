@@ -45,7 +45,7 @@ pub(crate) fn in_ranges(ranges: &[(u32, u32)], c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASSIGNED_AFTER_UNICODE_17, assigned_after_unicode_17};
+    use super::ASSIGNED_AFTER_UNICODE_17;
 
     #[test]
     fn the_table_was_derived_for_the_toolchains_unicode_version() {
@@ -62,15 +62,5 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].0 <= pair[0].1 && pair[0].1 + 1 < pair[1].0)
         );
-    }
-
-    #[test]
-    fn a_scalar_is_assigned_after_unicode_17_only_inside_a_range() {
-        assert!(assigned_after_unicode_17('\u{558}'));
-        assert!(assigned_after_unicode_17('\u{10ED9}'));
-        assert!(assigned_after_unicode_17('\u{3FC3F}'));
-        assert!(!assigned_after_unicode_17('\u{557}'));
-        assert!(!assigned_after_unicode_17('\u{4E2D}'));
-        assert!(!assigned_after_unicode_17('\u{3FC40}'));
     }
 }

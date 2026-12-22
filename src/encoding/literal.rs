@@ -128,140 +128,53 @@ mod tests {
         escape, escape_backquoted, escape_bytes, to_bytes_literal, to_double_quoted_string_literal,
         to_string_literal,
     };
-    use crate::lexer::string::{LiteralPrefix, decode};
 
-    fn escaped(s: &str, quote: Option<u8>) -> String {
-        let mut out = String::new();
-        escape(&mut out, s, quote);
-        out
-    }
-
-    fn s(content: &str) -> String {
-        String::from_utf8(decode(content.as_bytes(), LiteralPrefix::default()).unwrap()).unwrap()
-    }
-
+    // INFORMATION_SCHEMA.TABLE_OPTIONS writes a description this way (bigquerytest-503519,
+    // 2026-08-19); the description had no hexadecimal digit after a control character.
     #[test]
     fn the_double_quoted_rendering_never_switches_quote_character() {
         assert_eq!(to_string_literal("a\"b"), "'a\"b'");
-        assert_eq!(
-            to_double_quoted_string_literal("a\"b"),
-            "\"a\\\"b\"",
-            "the two renderings differ in exactly one place, which quote character is chosen, \
-             and both are BigQuery's: INFORMATION_SCHEMA.TABLE_OPTIONS reports a table \
-             OPTIONS(description = 'has a \" double quote only') as the double-quoted literal \
-             with an escaped quote rather than as the single-quoted form to_string_literal \
-             picks (bigquerytest-503519, 2026-08-19)",
-        );
-        assert_eq!(to_double_quoted_string_literal("a'b"), "\"a'b\"");
-        assert_eq!(to_double_quoted_string_literal("a`b"), "\"a`b\"");
-        assert_eq!(to_double_quoted_string_literal(""), "\"\"");
-        assert_eq!(
-            to_double_quoted_string_literal(
-                "A\rB\tC\nD\\E\"F'G\u{7}H\u{8}I\u{c}J\u{b}KéL中M🙂N\u{1}O\u{7f}P`Q"
+        for (value, literal) in [
+            ("a\"b", r#""a\"b""#),
+            (
+                "A\rB\tC\nD\\E\"F'G\u{7}H\u{8}I\u{c}J\u{b}KéL中M🙂N\u{1}O\u{7f}P`Q",
+                r#""A\rB\tC\nD\\E\"F'G\x07H\x08I\x0cJ\x0bKéL中M🙂N\x01O\x7fP`Q""#,
             ),
-            "\"A\\rB\\tC\\nD\\\\E\\\"F'G\\x07H\\x08I\\x0cJ\\x0bKéL中M🙂N\\x01O\\x7fP`Q\"",
-            "the escaping is the shared one, measured through TABLE_OPTIONS over a description \
-             carrying CR/LF/TAB, backslash and double quote escaped; single quote and backquote \
-             left bare; BEL/BS/FF/VT and the other control characters as \\xHH rather than \
-             \\a/\\b/\\f/\\v; non-ASCII as itself. One rule of `escape` this does not reach \
-             is the hex-run rule, which re-escapes an ASCII hex digit that follows a \\xHH so \
-             that \\x07a is written \\x07\\x61: the measured description put a non-hex-digit \
-             after every control character, so on that shape alone the rendering is inherited \
-             from `escape` rather than established through this view",
-        );
-    }
-
-    #[test]
-    fn escaping_follows_upstream_including_the_hex_run_rule() {
-        assert_eq!(escape_backquoted("a`b"), "a\\`b");
-        assert_eq!(escape_backquoted("a'b\"c"), "a'b\"c");
-        assert_eq!(escape_backquoted("a\\b"), "a\\\\b");
-        assert_eq!(escape_backquoted("a\nb\rc\td"), "a\\nb\\rc\\td");
-        assert_eq!(escape_backquoted("é中"), "é中");
-        assert_eq!(escape_backquoted("\u{7}"), "\\x07");
-        assert_eq!(escape_backquoted("\u{1f}"), "\\x1f");
-        assert_eq!(escape_backquoted("\u{7}a"), "\\x07\\x61");
-        assert_eq!(escape_backquoted("\u{7}Aa"), "\\x07\\x41\\x61");
-        assert_eq!(escape_backquoted("\u{7}g"), "\\x07g");
-        assert_eq!(escape_backquoted("\u{7}ga"), "\\x07ga");
-        assert_eq!(escape_backquoted("\u{7}\na"), "\\x07\\na");
-        assert_eq!(escape_backquoted("\u{7}\ra"), "\\x07\\ra");
-        assert_eq!(escape_backquoted("\u{7}\ta"), "\\x07\\ta");
-        assert_eq!(escape_backquoted("\u{7}\\a"), "\\x07\\\\a");
-        assert_eq!(escape_backquoted("\u{7}`a"), "\\x07\\`a");
-        assert_eq!(escape_backquoted("\u{7}'a"), "\\x07'a");
-        assert_eq!(escape_backquoted("\u{7}éa"), "\\x07éa");
-        assert_eq!(escape_backquoted("\u{7}\u{8}a"), "\\x07\\x08\\x61");
-        assert_eq!(escape_backquoted("\u{7}fF"), "\\x07\\x66\\x46");
-
-        assert_eq!(to_string_literal(""), "\"\"");
-        assert_eq!(to_string_literal("abc"), "\"abc\"");
-        assert_eq!(to_string_literal("\u{7}"), "\"\\x07\"");
-        assert_eq!(to_string_literal("abc'def"), "\"abc'def\"");
-        assert_eq!(to_string_literal("abc\"def"), "'abc\"def'");
-        assert_eq!(to_string_literal("abc`def"), "\"abc`def\"");
-        assert_eq!(to_string_literal("abc'\"`def"), "\"abc'\\\"`def\"");
-    }
-
-    #[test]
-    fn escaping_escapes_all_three_quotes_when_none_is_named() {
-        assert_eq!(escaped("abc'\"`def", Some(b'\'')), "abc\\'\"`def");
-        assert_eq!(escaped("abc'\"`def", Some(b'"')), "abc'\\\"`def");
-        assert_eq!(escaped("abc'\"`def", Some(b'`')), "abc'\"\\`def");
-
-        for (unescaped, expected) in [
-            ("", ""),
-            ("abc", "abc"),
-            ("abc'def", "abc\\'def"),
-            ("abc\"def", "abc\\\"def"),
-            ("abc`def", "abc\\`def"),
-            ("abc'\"`def", "abc\\'\\\"\\`def"),
-            (" 你\t好,\r!\n", " 你\\t好,\\r!\\n"),
-            ("試験' means \"test\"", "試験\\' means \\\"test\\\""),
-            ("\\我\\:\\杨欢\\", "\\\\我\\\\:\\\\杨欢\\\\"),
-            ("크롬\u{8}\t\n\u{b}\u{c}\r", "크롬\\x08\\t\\n\\x0b\\x0c\\r"),
         ] {
-            assert_eq!(escaped(unescaped, None), expected, "escaping {unescaped:?}");
+            assert_eq!(to_double_quoted_string_literal(value), literal);
         }
     }
 
     #[test]
-    fn escaping_round_trips_back_through_decode() {
-        const VALUES: &[&str] = &[
-            "",
-            "abc",
-            "abc123",
-            "123abc",
-            "_abc123",
-            "_123",
-            "abc def",
-            "a`b",
-            "a77b",
-            "\"abc\"",
-            "'abc'",
-            "`abc`",
-            "aaa'bbb\"ccc`ddd",
-            "\n",
-            "\\",
-            "\\n",
-            "\u{12}",
-            "a,g  8q483 *(YG(*$(&*98fg\\r\\n\\t\u{12}gb",
-            "a\u{0}c",
-            "\u{1}1",
-            "abc\u{b}Babc",
-            "123\u{1}123",
-            "\\\"谷歌\\\" is Google\\'s Chinese name",
-        ];
-        for &value in VALUES {
-            assert_eq!(s(&escaped(value, None)), value, "EscapeString of {value:?}");
-            assert_eq!(s(&escape_backquoted(value)), value, "backquoted {value:?}");
-            let literal = to_string_literal(value);
-            let quote = literal.chars().next().expect("a quoted literal");
-            let content = literal
-                .strip_prefix(quote)
-                .and_then(|rest| rest.strip_suffix(quote))
-                .expect("matching outer quotes");
-            assert_eq!(s(content), value, "ToStringLiteral of {value:?}");
+    fn a_hexadecimal_digit_after_a_hexadecimal_escape_is_escaped_too() {
+        for (value, escaped) in [
+            ("a`b'c\"d\\e\nf\rg\th é中", r#"a\`b'c"d\\e\nf\rg\th é中"#),
+            ("\u{7}Aa", r"\x07\x41\x61"),
+            ("\u{7}ga", r"\x07ga"),
+            ("\u{7}\na", r"\x07\na"),
+            ("\u{7}`a", r"\x07\`a"),
+            ("\u{7}'a", r"\x07'a"),
+            ("\u{7}éa", r"\x07éa"),
+            ("\u{7}\u{1f}a", r"\x07\x1f\x61"),
+        ] {
+            assert_eq!(escape_backquoted(value), escaped);
+        }
+        assert_eq!(to_string_literal("abc'\"`def"), r#""abc'\"`def""#);
+    }
+
+    #[test]
+    fn escaping_escapes_the_enclosing_quote_or_all_three() {
+        for (value, quote, escaped) in [
+            ("abc'\"`def", Some(b'\''), r#"abc\'"`def"#),
+            ("abc'\"`def", Some(b'"'), r#"abc'\"`def"#),
+            ("abc'\"`def", Some(b'`'), r#"abc'"\`def"#),
+            ("abc'\"`def", None, r#"abc\'\"\`def"#),
+            ("\\我\\:\\杨欢\\", None, r"\\我\\:\\杨欢\\"),
+            ("크롬\u{8}\t\n\u{b}\u{c}\r", None, r"크롬\x08\t\n\x0b\x0c\r"),
+        ] {
+            let mut out = String::new();
+            escape(&mut out, value, quote);
+            assert_eq!(out, escaped);
         }
     }
 

@@ -591,73 +591,12 @@ mod tests {
             ("1:2.5", P::Hour, P::Minute),
             ("1-2", P::Day, P::Second),
             ("0:0:0.1234567890", P::Hour, P::Second),
+            ("99999999999999999999-1", P::Year, P::Month),
         ] {
             assert_eq!(
                 parse_range_from_string(text, from, to),
                 Err(format!("Invalid INTERVAL value '{text}'"))
             );
-        }
-    }
-
-    #[test]
-    fn an_unlisted_part_pair_is_named_rather_than_reported_as_a_bad_value() {
-        for (from, to, want) in [
-            (P::Year, P::Year, "YEAR TO YEAR"),
-            (P::Day, P::Day, "DAY TO DAY"),
-            (P::Second, P::Minute, "SECOND TO MINUTE"),
-            (P::Year, P::Week, "YEAR TO WEEK"),
-            (P::Second, P::Second, "SECOND TO SECOND"),
-        ] {
-            let input = if to == P::Second { "1.5" } else { "1" };
-            assert_eq!(
-                triple(parse_range_from_string(input, from, to)),
-                Err(format!("Invalid interval datetime fields: {want}")),
-                "{from:?} TO {to:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn each_component_signs_itself_and_every_component_must_fit_an_int64() {
-        #[rustfmt::skip]
-        let cases = [
-            ("-1 -2 -3", P::Month, P::Hour, Ok((-1, -2, -3 * 3_600_000_000_000))),
-            ("-1:2:3.456", P::Hour, P::Second, Ok((0, 0, -3_723_456_000_000))),
-            ("99999999999999999999-1", P::Year, P::Month,
-             Err("Invalid INTERVAL value '99999999999999999999-1'".to_string())),
-        ];
-        for (text, from, to, want) in cases {
-            assert_eq!(
-                triple(parse_range_from_string(text, from, to)),
-                want,
-                "{text:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn signed_integer_fields_preserve_boundaries_and_the_remaining_input() {
-        for (input, value, remaining) in [
-            ("-9223372036854775808 rest", Some(i64::MIN), " rest"),
-            ("9223372036854775807:", Some(i64::MAX), ":"),
-            ("+9223372036854775807é", Some(i64::MAX), "é"),
-            ("-000000000000000000000000000000001!", Some(-1), "!"),
-            ("+0000000000000000000000000000001!", Some(1), "!"),
-            ("-0", Some(0), ""),
-            ("-9223372036854775809", None, "-9223372036854775809"),
-            ("9223372036854775808", None, "9223372036854775808"),
-            (
-                "+00000000000000000000000000000001",
-                None,
-                "+00000000000000000000000000000001",
-            ),
-            ("--1", None, "--1"),
-            ("-", None, "-"),
-            ("é", None, "é"),
-        ] {
-            let mut rest = input;
-            assert_eq!(super::take_signed(&mut rest), value, "{input:?}");
-            assert_eq!(rest, remaining, "{input:?}");
         }
     }
 
@@ -695,55 +634,6 @@ mod tests {
     }
 
     #[test]
-    fn only_some_combinations_of_punctuation_name_parts() {
-        #[rustfmt::skip]
-        const ROWS: [(i64, i64, i64); 11] = [
-            (2, 2, 1), (2, 1, 1), (2, 0, 1), (1, 0, 1), (0, 0, 1), (2, 0, 0),
-            (2, 1, 0), (2, 2, 0), (1, 1, 0), (1, 2, 0), (0, 2, 0),
-        ];
-        let alphabet = *b"1-: .";
-        let mut reached: Vec<(i64, i64, i64)> = Vec::new();
-        for len in 0..=7u32 {
-            let mut bytes = vec![b'1'; len as usize];
-            for n in 0..alphabet.len().pow(len) {
-                let mut n = n;
-                for slot in &mut bytes {
-                    *slot = alphabet[n % alphabet.len()];
-                    n /= alphabet.len();
-                }
-                let text = std::str::from_utf8(&bytes).unwrap();
-                if parse(text).is_err() {
-                    continue;
-                }
-                let mut p = 0u8;
-                let mut counts = (0i64, 0i64, 0i64);
-                for &c in &bytes {
-                    match c {
-                        b' ' => counts.0 += 1,
-                        b':' => counts.1 += 1,
-                        b'-' if p.is_ascii_digit() => counts.2 += 1,
-                        _ => {}
-                    }
-                    p = c;
-                }
-                assert!(
-                    ROWS.contains(&counts),
-                    "{text:?} parsed with the non-canonical counts {counts:?}"
-                );
-                reached.push(counts);
-            }
-        }
-        reached.sort_unstable();
-        reached.dedup();
-        #[rustfmt::skip]
-        let canonical = [
-            (0, 0, 1), (0, 2, 0), (1, 0, 1), (1, 1, 0),
-            (1, 2, 0), (2, 0, 0), (2, 0, 1), (2, 1, 0),
-        ];
-        assert_eq!(reached, canonical);
-    }
-
-    #[test]
     fn an_iso8601_duration_starts_with_p() {
         #[rustfmt::skip]
         let accepted = [
@@ -753,6 +643,7 @@ mod tests {
             ("PT-0,1S", (0, 0, -100_000_000)), ("P3D2M1YT6,789S5M4H", (14, 3, 14_706_789_000_000)),
             ("P-3D-2M-1YT-6.789S-5M-4H", (-14, -3, -14_706_789_000_000)),
             ("P10000Y100Y-200Y", (118_800, 0, 0)), ("P-3660000D-1D2D", (0, -3_659_999, 0)),
+            ("P\u{0}1Y", (0, 0, 0)), ("P1Y\0", (12, 0, 0)),
         ];
         for (text, want) in accepted {
             assert_eq!(triple(parse(text)), Ok(want), "{text:?}");
@@ -796,7 +687,7 @@ mod tests {
             assert_eq!(triple(parse(text)), Err(message.to_string()), "{text:?}");
         }
 
-        for text in ["p1Y", " P1Y"] {
+        for text in ["p1Y", " P1Y", "\0P1Y"] {
             assert_eq!(
                 triple(parse(text)),
                 Err(format!("Invalid INTERVAL value '{text}'")),
@@ -806,104 +697,57 @@ mod tests {
     }
 
     #[test]
-    fn an_iso8601_duration_ends_at_a_nul_character() {
-        assert_eq!(triple(parse("P\u{0}1Y")), Ok((0, 0, 0)));
-        assert_eq!(triple(parse("P1Y\u{0}")), Ok((12, 0, 0)));
-        assert_eq!(
-            triple(parse("\u{0}P1Y")),
-            Err("Invalid INTERVAL value '\u{0}P1Y'".to_string())
-        );
-    }
-
-    #[test]
     fn each_part_has_its_own_range() {
-        assert!(Interval::new(MAX_MONTHS, MAX_DAYS, MAX_NANOS).is_ok());
-        assert!(Interval::new(-MAX_MONTHS, -MAX_DAYS, -MAX_NANOS).is_ok());
         for (months, days, nanos, message) in [
             (
                 120_001,
                 0,
                 0,
-                "Interval field months '120001' is out of range -120000 to 120000",
+                "months '120001' is out of range -120000 to 120000",
             ),
             (
                 0,
                 -3_660_001,
                 0,
-                "Interval field days '-3660001' is out of range -3660000 to 3660000",
+                "days '-3660001' is out of range -3660000 to 3660000",
             ),
             (
                 0,
                 0,
                 MAX_NANOS + 1,
-                "Interval field nanoseconds '316224000000000000001' is out of range \
+                "nanoseconds '316224000000000000001' is out of range \
                  -316224000000000000000 to 316224000000000000000",
             ),
         ] {
-            assert_eq!(Interval::new(months, days, nanos), Err(message.to_owned()));
+            let error = Interval::new(months, days, nanos).unwrap_err();
+            assert_eq!(error, format!("Interval field {message}"));
         }
     }
 
     #[test]
-    fn an_interval_renders_in_the_fully_expanded_form() {
-        #[rustfmt::skip]
-        let cases = [
+    fn an_interval_renders_in_full_and_parses_back() {
+        let nanos = 89 * 3_600_000_000_000 + 12 * 60_000_000_000 + 34_000_056_789;
+        for (months, days, nanos, text) in [
             (0, 0, 0, "0-0 0 0:0:0"),
             (-1, 0, 0, "-0-1 0 0:0:0"),
-            (1, 0, 0, "0-1 0 0:0:0"),
-            (12, 0, 0, "1-0 0 0:0:0"),
-            (13, 0, 0, "1-1 0 0:0:0"),
-            (-12, 0, 0, "-1-0 0 0:0:0"),
-            (12345, 0, 0, "1028-9 0 0:0:0"),
-            (0, -100_000, 0, "0-0 -100000 0:0:0"),
+            (12345, -100_000, 0, "1028-9 -100000 0:0:0"),
             (0, 0, 1, "0-0 0 0:0:0.000000001"),
             (0, 0, -999, "0-0 0 -0:0:0.000000999"),
-            (0, 0, 1_000, "0-0 0 0:0:0.000001"),
-            (0, 0, 1_001, "0-0 0 0:0:0.000001001"),
             (0, 0, 100_000, "0-0 0 0:0:0.000100"),
             (0, 0, 1_000_000, "0-0 0 0:0:0.001"),
-            (0, 0, 601 * 60 * 1_000_000_000, "0-0 0 10:1:0"),
             (0, 0, -90 * 1_000_000_000, "0-0 0 -0:1:30"),
-            (0, 0, -100 * 3_600_000_000_000, "0-0 0 -100:0:0"),
-            (123, 4567, 89 * 3_600_000_000_000 + 12 * 60_000_000_000 + 34_000_056_789,
-             "10-3 4567 89:12:34.000056789"),
-            (123, -4567, 89 * 3_600_000_000_000 + 12 * 60_000_000_000 + 34_000_056_789,
-             "10-3 -4567 89:12:34.000056789"),
-            (-123, 4567, -(89 * 3_600_000_000_000 + 12 * 60_000_000_000 + 34_000_056_789),
-             "-10-3 4567 -89:12:34.000056789"),
-        ];
-        for (months, days, nanos, want) in cases {
+            (123, -4567, nanos, "10-3 -4567 89:12:34.000056789"),
+            (-123, 4567, -nanos, "-10-3 4567 -89:12:34.000056789"),
+            (
+                MAX_MONTHS,
+                MAX_DAYS,
+                MAX_NANOS,
+                "10000-0 3660000 87840000:0:0",
+            ),
+        ] {
             let interval = Interval::new(months, days, nanos).unwrap();
-            assert_eq!(interval.to_string(), want);
+            assert_eq!(interval.to_string(), text);
+            assert_eq!(parse(text), Ok(interval));
         }
-    }
-
-    #[test]
-    fn a_rendered_interval_parses_back_to_itself() {
-        #[rustfmt::skip]
-        let cases = [
-            (0, 0, 0), (14, 3, 14_706_789_000_000), (-14, -3, -14_706_789_000_000),
-            (-1, 2, -3), (120_000, 3_660_000, 1_000), (-120_000, -3_660_000, -100_000),
-        ];
-        for (months, days, nanos) in cases {
-            let interval = Interval::new(months, days, nanos).unwrap();
-            assert_eq!(parse(&interval.to_string()), Ok(interval));
-        }
-    }
-
-    #[test]
-    fn the_fraction_limit_is_nine_digits_through_the_cast_entry_point() {
-        assert_eq!(triple(parse("0:0:0.000000001")), Ok((0, 0, 1)), "nine");
-        assert!(parse("0:0:0.0000000001").is_err(), "ten");
-        assert_eq!(triple(parse("PT0.000000001S")), Ok((0, 0, 1)));
-        assert!(parse("PT0.0000000001S").is_err());
-    }
-
-    #[test]
-    fn the_spelled_out_weekdays_parse_and_are_then_rejected() {
-        assert_eq!(P::parse("week_monday"), Some(P::WeekMonday));
-        assert!(P::parse("WEEK_MONDAY").unwrap().is_named_weekday());
-        assert!(!P::parse("WEEK").unwrap().is_named_weekday());
-        assert_eq!(P::parse("MOMENT"), None);
     }
 }

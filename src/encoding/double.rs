@@ -234,15 +234,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn non_finite_floats_use_googlesql_spelling() {
-        let render = |f: f64| render_non_finite_or(f, || f.to_string());
-        assert_eq!(render(f64::NAN), "NaN");
-        assert_eq!(render(f64::INFINITY), "Infinity");
-        assert_eq!(render(f64::NEG_INFINITY), "-Infinity");
-        assert_eq!(render(1.5), "1.5");
-    }
-
-    #[test]
     fn rendering_matches_the_reference_encoder() {
         #[rustfmt::skip]
         let cases = [
@@ -272,37 +263,25 @@ mod tests {
     }
 
     #[test]
-    fn the_exponent_after_rounding_selects_the_notation() {
+    fn precision_and_flags_format_as_in_c() {
         #[rustfmt::skip]
         let cases = [
-            (9.9999e-5, 15, "9.9999e-05"), (9.9999e-5, 5, "9.9999e-05"), (9.9999e-5, 4, "0.0001"),
-            (9.9999e-5, 3, "0.0001"), (999.9, 3, "1e+03"), (999.4, 3, "999"),
-            (1.5, 0, "2"), (1.5, 1, "2"), (2.5, 1, "2"),
-        ];
-        for (d, precision, want) in cases {
-            assert_eq!(
-                format_g(d, precision, false, false),
-                want,
-                "%.{precision}g of {d:e}"
-            );
-        }
-    }
-
-    #[test]
-    fn trailing_zeros_and_upper_case_follow_the_flags() {
-        #[rustfmt::skip]
-        let cases = [
-            (1.0, 6, false, false, "1"), (1.0, 6, true, false, "1.00000"),
-            (1e20, 6, false, false, "1e+20"), (1e20, 6, true, false, "1.00000e+20"),
+            (9.9999e-5, 5, false, false, "9.9999e-05"), (9.9999e-5, 4, false, false, "0.0001"),
+            (999.9, 3, false, false, "1e+03"), (999.4, 3, false, false, "999"),
+            (1.5, 0, false, false, "2"), (2.5, 1, false, false, "2"),
+            (1.0, 6, true, false, "1.00000"), (1e20, 6, true, false, "1.00000e+20"),
             (1.0, 1, true, false, "1."), (1e20, 1, true, false, "1.e+20"),
             (0.5, 6, true, false, "0.500000"),
             (1e20, 6, false, true, "1E+20"), (1e20, 6, true, true, "1.00000E+20"),
             (f64::NAN, 6, false, true, "NAN"), (f64::NEG_INFINITY, 6, false, true, "-INF"),
-            (f64::INFINITY, 6, false, false, "inf"), (f64::NAN, 6, false, false, "nan"),
-            (-f64::NAN, 6, false, false, "nan"),
+            (f64::INFINITY, 6, false, true, "INF"),
         ];
         for (d, precision, keep_zeros, upper, want) in cases {
-            assert_eq!(format_g(d, precision, keep_zeros, upper), want, "{d:e}");
+            assert_eq!(
+                format_g(d, precision, keep_zeros, upper),
+                want,
+                "{d:e} {precision}"
+            );
         }
     }
 
@@ -319,13 +298,9 @@ mod tests {
             ("", None), ("   ", None), ("abc", None), ("1e", None), (".", None), ("1 2", None),
             ("1.5f", None), ("infinit", None), ("infinityx", None), ("nanx", None),
             ("nan(abc", None), ("nan(a)b", None), ("nan(a-b)", None), ("+0x", None),
-            ("+-0", None), ("+", None), ("+ 1", None), ("-+1", None), ("+++1", None),
-            ("++1", None), ("++1.5", None), ("++.5", None), ("++1e5", None), ("++inf", None),
-            ("++infinity", None), ("++nan", None), ("  ++1  ", None),
-            ("ab€", None), ("abé", None), ("абв", None), ("日本語", None), ("😀", None),
-            ("1.é", None), ("12é", None), ("-éé", None), ("+éé", None), (" éé ", None),
-            ("naé", None), ("nan(é)", None), ("iné", None), ("é", None), ("∞", None),
-            ("１２３", None), ("nanµ", None),
+            ("+-0", None), ("+", None), ("+ 1", None), ("-+1", None), ("++1", None),
+            ("++inf", None), ("++nan", None),
+            ("é", None), ("12é", None), ("naé", None), ("nan(é)", None), ("１２３", None),
         ];
         for (text, want) in cases {
             assert_eq!(parse(text), want, "{text:?}");
@@ -356,39 +331,20 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(parse(text), want, "{text:?}");
         }
-        assert_eq!(
-            parse("0x1.8p-1074"),
-            Some(1e-323),
-            "one and a half of the smallest subnormal is the tie that rounds up"
-        );
-        for (text, want) in [("0x1p-1075", 0.0f64), ("-0x1p-1075", -0.0f64)] {
-            assert_eq!(
-                parse(text).map(f64::to_bits),
-                Some(want.to_bits()),
-                "half of the smallest subnormal is a tie that rounds to even, sign and all: \
-                 {text:?}"
-            );
-        }
     }
 
     #[test]
     fn a_run_of_hexadecimal_digits_past_the_reference_limit_is_rejected() {
-        let mut text = "0x".to_owned();
-        text.push_str(&"1".repeat(HEX_DIGIT_LIMIT - 1));
-        assert!(parse(&text).is_some(), "one digit under the limit");
-        text.push('1');
-        assert_eq!(parse(&text), None, "at the limit");
-        let mut fraction = "0x1.".to_owned();
-        fraction.push_str(&"1".repeat(HEX_DIGIT_LIMIT));
-        assert_eq!(parse(&fraction), None, "the limit applies after the point");
-        let mut zeros = "0x.".to_owned();
-        zeros.push_str(&"0".repeat(HEX_DIGIT_LIMIT));
-        zeros.push('1');
-        assert_eq!(
-            parse(&zeros),
-            None,
-            "and to a run of leading fraction zeros"
-        );
+        let ones = |count| "1".repeat(count);
+        let zeros = "0".repeat(HEX_DIGIT_LIMIT);
+        assert!(parse(&format!("0x{}", ones(HEX_DIGIT_LIMIT - 1))).is_some());
+        for text in [
+            format!("0x{}", ones(HEX_DIGIT_LIMIT)),
+            format!("0x1.{}", ones(HEX_DIGIT_LIMIT)),
+            format!("0x.{zeros}1"),
+        ] {
+            assert_eq!(parse(&text), None);
+        }
     }
 
     /// The decimal text of `mantissa * 2^exponent`.

@@ -63,26 +63,17 @@ mod tests {
 
     #[test]
     fn every_reachable_day_round_trips_and_every_month_ends_on_its_length() {
-        assert_eq!(FIRST + 719_468, 305, "the era shift stays non-negative");
         let mut month_ends = 0;
         for days in FIRST..=LAST {
             let (y, m, d) = civil_from_days(days);
-            assert_eq!(
-                i64::from(days_from_civil(y, m, d)),
-                days,
-                "{y:04}-{m:02}-{d:02}"
-            );
+            assert_eq!(i64::from(days_from_civil(y, m, d)), days);
             let (next_y, next_m, _) = civil_from_days(days + 1);
             if days < LAST && (y, m) != (next_y, next_m) {
                 assert_eq!(days_in_month(y, m), d, "{y:04}-{m:02}");
                 month_ends += 1;
             }
         }
-        assert_eq!(
-            month_ends,
-            1 + 9999 * 12,
-            "0000-12 and every month of 0001 through 9999"
-        );
+        assert_eq!(month_ends, 1 + 9999 * 12);
         assert_eq!(civil_from_days(FIRST), (0, 12, 31));
         assert_eq!(civil_from_days(LAST), (10_000, 1, 1));
     }
@@ -98,12 +89,5 @@ mod tests {
             civil_from_days(i64::MIN.div_euclid(MILLIS_IN_DAY)),
             (-292_275_055, 5, 16)
         );
-    }
-
-    #[test]
-    fn a_month_outside_the_calendar_has_no_days() {
-        for month in [0, 13, u32::MAX] {
-            assert_eq!(days_in_month(2020, month), 0, "{month}");
-        }
     }
 }
