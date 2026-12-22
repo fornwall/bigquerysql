@@ -90,7 +90,8 @@ pub(crate) fn failed_to_evaluate(option: &str, list: &str) -> String {
 }
 
 pub(crate) fn failed_to_set(option: &str) -> String {
-    format!("failed to set '{option}' in OPTIONS()")
+    let option = crate::ascii::lower(option);
+    format!("failed to set '{}' in OPTIONS()", option.as_str())
 }
 
 pub(crate) fn constant_value_set_before_analysis(option: &r::ResolvedOption) -> Result<()> {

@@ -37,7 +37,7 @@ EXPORT DATA OPTIONS(uri = IF(ARRAY_FIRST([1]) IS NULL, 'gs://zq-bucket/x/*.csv',
   Expected constant expression but found unsupported statement or clause; failed to set 'uri' in OPTIONS()
 EXPORT DATA OPTIONS(uri = CONCAT('gs://zq-bucket/', CAST(ML.LP_NORM([1]) AS STRING), '/*.csv'), format = 'CSV') AS SELECT 1 AS x
   Function not found: ML.LP_NORM; failed to set 'uri' in OPTIONS() at [1:58]
-EXPORT DATA OPTIONS(uri = foo, format = 'CSV') AS SELECT 1 AS x
+EXPORT DATA OPTIONS(URI = foo, format = 'CSV') AS SELECT 1 AS x
   Unrecognized name: foo; failed to set 'uri' in OPTIONS() at [1:27]
 EXPORT DATA OPTIONS(uri = GREATEST(COLLATE('gs://zq-bucket/x/*.csv', 'und:ci'), 'a'), format = 'CSV') AS SELECT 1 AS x
   Collation is not supported for function: greatest; failed to set 'uri' in OPTIONS()
@@ -119,7 +119,7 @@ LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = IF(ARR
   Expected constant expression but found unsupported statement or clause; failed to set 'format' in OPTIONS()
 LOAD DATA INTO ds.t FROM FILES (uris = [IF(ARRAY_INCLUDES([1], 1), 'gs://zq-bucket/o.csv', 'gs://zq-bucket/p.csv')], format = 'CSV')
   Found unsupported function call 'ARRAY[...]'; failed to set 'uris' in OPTIONS()
-LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = foo)
+LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], FORMAT = foo)
   Unrecognized name: foo; failed to set 'format' in OPTIONS() at [1:75]
 LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = CAST(ML.LP_NORM([1]) AS STRING))
   Function not found: ML.LP_NORM; failed to set 'format' in OPTIONS() at [1:80]
