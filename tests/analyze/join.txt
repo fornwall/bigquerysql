@@ -190,6 +190,19 @@ SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT a.i
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT NOT a.id = b.id
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT NOT a.id < b.id
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id = b.id) != FALSE
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (NOT a.id = b.id OR a.name = 'a')
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (NOT a.id = b.id AND TRUE)
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (a.id != b.id OR a.name = 'a')
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT (NOT a.id = b.id AND a.name = 'a')
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT ((a.id = b.id) = FALSE)
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id != b.id) != FALSE
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON NOT ((NOT a.id = b.id AND a.name = 'a') AND (NOT a.id = b.id AND b.name = 'a'))
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON IF(a.id > 1, a.id = b.id, FALSE)
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON TRUE

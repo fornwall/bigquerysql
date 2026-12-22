@@ -229,15 +229,23 @@ impl<'a> Simplifier<'a> {
     fn lacks_an_equality(&self, join: &r::JoinScan, ancestors: &[Node<'_>]) -> bool {
         let mut query_block = (ancestors.iter().rev()).take_while(|node| node.as_expr().is_none());
         join.join_type == r::JoinType::Full
-            && (join.join_expr.as_ref()).is_some_and(|on| self.never_matches_rows_by_key(on, join))
+            && (join.join_expr.as_ref())
+                .is_some_and(|on| self.never_matches_rows_by_key(on, false, join))
             && !query_block.any(|&node| self.may_reject_nulls(node))
             // `x IN (subquery)` filters the rows of a FULL JOIN whose input is filtered.
             && !(self.narrows && ancestors.iter().any(|&node| is_an_in_subquery(node)))
     }
 
-    fn never_matches_rows_by_key(&self, condition: &r::Expr, join: &r::JoinScan) -> bool {
-        let lacks_key = |condition| self.never_matches_rows_by_key(condition, join);
+    /// `negated` is whether `condition` is under an odd number of `NOT`s.
+    fn never_matches_rows_by_key(
+        &self,
+        condition: &r::Expr,
+        negated: bool,
+        join: &r::JoinScan,
+    ) -> bool {
+        let lacks_key = |condition| self.never_matches_rows_by_key(condition, negated, join);
         let simplify = |expr| self.simplify(expr, true);
+        let is = |expr, value| simplify(expr).as_bool() == Some(value);
         if !simplify(condition).varies() {
             return false;
         }
@@ -252,13 +260,14 @@ impl<'a> Simplifier<'a> {
             _ => return false,
         };
         match function {
-            B::InternalAnd => (args.iter())
-                .all(|conjunct| simplify(conjunct).as_bool() == Some(true) || lacks_key(conjunct)),
-            B::InternalOr => {
-                let mut disjuncts = args.iter().filter(|arg| {
-                    simplify(arg).as_bool() != Some(false)
-                        && !tests_equal_columns_for_null(arg, args)
-                });
+            B::InternalNot => self.never_matches_rows_by_key(&args[0], !negated, join),
+            // `NOT (a OR b)` is `NOT a AND NOT b`.
+            B::InternalAnd | B::InternalOr if negated == (*function == B::InternalOr) => {
+                (args.iter()).all(|conjunct| is(conjunct, !negated) || lacks_key(conjunct))
+            }
+            B::InternalAnd | B::InternalOr => {
+                let mut disjuncts = (args.iter())
+                    .filter(|arg| !is(arg, negated) && !tests_equal_columns_for_null(arg, args));
                 let Some(first) = disjuncts.next() else {
                     return true;
                 };
@@ -267,23 +276,21 @@ impl<'a> Simplifier<'a> {
                     let mut others = others.iter().map(|other| arguments(other, B::InternalAnd));
                     others.all(|other| other.is_some_and(|other| other.contains(conjunct)))
                 };
-                // BigQuery joins on a conjunct that all disjuncts share.
+                // BigQuery joins on a conjunct that all disjuncts share, though not under `NOT`.
                 let conjuncts = if others.is_empty() {
                     std::slice::from_ref(first)
                 } else {
-                    arguments(first, B::InternalAnd).unwrap_or_default()
+                    (arguments(first, B::InternalAnd).filter(|_| !negated)).unwrap_or_default()
                 };
                 !(conjuncts.iter()).any(|expr| is_in_the_others(expr) && !lacks_key(expr))
             }
-            B::InternalNot => {
-                arguments(&args[0], B::InternalNot).is_none_or(|args| lacks_key(&args[0]))
-            }
-            B::InternalEqual => {
-                let is_true = |arg| simplify(arg).as_bool() == Some(true);
+            B::InternalEqual | B::InternalNotEqual => {
+                let is_equal = *function == B::InternalEqual;
                 let sides = |arg| self.varying_sides(arg, join);
                 match (sides(&args[0]), sides(&args[1])) {
-                    _ if is_true(&args[0]) => lacks_key(&args[1]),
-                    _ if is_true(&args[1]) => lacks_key(&args[0]),
+                    _ if is(&args[0], is_equal) => lacks_key(&args[1]),
+                    _ if is(&args[1], is_equal) => lacks_key(&args[0]),
+                    _ if negated || !is_equal => true,
                     ([true, true], _) | (_, [true, true]) => true,
                     (left, right) => left == right && left != [false; 2],
                 }
