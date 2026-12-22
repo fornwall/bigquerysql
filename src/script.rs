@@ -7,8 +7,8 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 /// Checks the rules BigQuery applies to a script as a whole before running any of it:
 /// block nesting depth, `DECLARE` only at the start of a block and without
 /// redeclaration, `RAISE` without a message only inside an exception handler, no mix of
-/// named and positional parameters, matching labels, and no statement kind BigQuery
-/// does not support.
+/// named and positional parameters, matching labels, `SET @@location` only as the first
+/// statement, and no statement kind BigQuery does not support.
 ///
 /// `session_variables` names the variables that earlier scripts of the same session declared;
 /// only a `DECLARE` at the start of the script may declare one of them again.
@@ -26,6 +26,7 @@ pub fn validate<'a>(
         .and_then(|()| check_re_raises(&script.statements, false))
         .and_then(|()| check_mixed_parameters(script))
         .and_then(|()| check_labels(&script.statements, &mut Labels::default()))
+        .and_then(|()| check_location_is_set_first(&script.statements, true))
         .and_then(|()| check_statement_kinds(&script.statements))
         .map_err(|e| e.with_source(sql))
 }
@@ -187,7 +188,7 @@ fn check_declarations<'a>(
     let enclosing_variables = declared.variables.len();
     for statement in list {
         let S::VariableDeclaration(declaration) = &statement.kind else {
-            allowed = false;
+            allowed &= sets_location(statement);
             continue;
         };
         if !allowed {
@@ -230,6 +231,30 @@ fn check_declarations<'a>(
         }
     }
     declared.variables.truncate(enclosing_variables);
+    Ok(())
+}
+
+fn sets_location(statement: &ast::Statement) -> bool {
+    let S::SystemVariableAssignment(assignment) = &statement.kind else {
+        return false;
+    };
+    matches!(&assignment.variable, ast::Expr::SystemVariable { path, .. }
+        if matches!(path.name_strs()[..], [name] if name.eq_ignore_case("location")))
+}
+
+fn check_location_is_set_first(list: &ast::StatementList, mut is_first: bool) -> Result<()> {
+    for statement in list {
+        if !is_first && sets_location(statement) {
+            reject!(
+                statement.span,
+                "System variable @@location can only be set as the first statement in the script"
+            );
+        }
+        is_first = false;
+        check_nested_lists(statement, |nested| {
+            check_location_is_set_first(nested, false)
+        })?;
+    }
     Ok(())
 }
 

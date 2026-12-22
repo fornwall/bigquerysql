@@ -141,6 +141,21 @@ RAISE; BEGIN DECLARE x INT64; DECLARE x INT64; END
 DECLARE x INT64; RAISE; BREAK; DECLARE y INT64
   Variable declarations are allowed only at the start of a block or script at [1:32]
 
+# SET @@location may only start a script and does not end its declarations
+SET @@location = 'us'; DECLARE x INT64
+SET @@time_zone = 'UTC'; DECLARE x INT64
+  Variable declarations are allowed only at the start of a block or script at [1:26]
+DECLARE x INT64; SET @@Location = 'us'; DECLARE y INT64
+  System variable @@location can only be set as the first statement in the script at [1:18]
+IF FALSE THEN SET @@location = 'us'; END IF
+  System variable @@location can only be set as the first statement in the script at [1:15]
+CREATE PROCEDURE sq_scratch.zz_p() BEGIN SET @@location = 'us'; DECLARE x INT64; END
+  System variable @@location can only be set as the first statement in the script at [1:42]
+SELECT 1; SET @@location = 'us'; BREAK
+  BREAK without label is only allowed inside of a loop body at [1:34]
+SELECT 1; CREATE INDEX i ON t(a); SET @@location = 'us'
+  System variable @@location can only be set as the first statement in the script at [1:35]
+
 # A procedure body leaves its jumps and re raises to the statement
 lbl: LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN CONTINUE lbl; END; END LOOP
 lbl: LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BREAK nosuch; END; END LOOP
