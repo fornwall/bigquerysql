@@ -4,7 +4,7 @@ use super::*;
 use crate::bigquery::ddl_option::{OptionTarget, lookup};
 use crate::bigquery::option_setting::{
     PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
-    invalid_option_value, not_constant, options_for_field, specified_more_than_once,
+    invalid_option_value, not_constant, null_elements, options_for_field, specified_more_than_once,
 };
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
@@ -173,6 +173,33 @@ pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<
             .map_err(|message| Error::analysis(AnalysisKind::InvalidValue, message)),
         _ => Ok(()),
     }
+}
+
+/// The options of the labels of a graph and then of the properties. Those of the graph itself are
+/// not evaluated when it is created.
+pub(super) fn property_graph_option_values(
+    graph: &r::CreatePropertyGraphStmt,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    let mut check = |options, target| {
+        let list = OptionsClause::from(target);
+        check_options(options, &list, |option| {
+            match values.value(option, &list)?.as_deref() {
+                Some(r::Value::Array(elements)) if elements.contains(&r::Value::Null) => {
+                    Err(invalid!("{}", null_elements(&option.name, &list.name)))
+                }
+                _ => Ok(()),
+            }
+        })
+    };
+    for label in &graph.label_list {
+        check(&label.option_list, OptionTarget::GraphLabel)?;
+    }
+    let tables = graph.node_table_list.iter().chain(&graph.edge_table_list);
+    for property in tables.flat_map(|table| &table.property_definition_list) {
+        check(&property.option_list, OptionTarget::GraphProperty)?;
+    }
+    Ok(())
 }
 
 pub(super) fn function_option_values(function: &r::CreateFunctionStmt) -> Result<()> {

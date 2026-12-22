@@ -3,6 +3,7 @@ use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
 use crate::ast;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::resolved::visit::Visitable;
@@ -49,11 +50,6 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreatePropertyGraphStatement,
     ) -> Result<r::Statement> {
-        if stmt.options.is_some() {
-            return Err(Error::unsupported(
-                "CREATE PROPERTY GRAPH with an OPTIONS clause",
-            ));
-        }
         let create_mode = create_mode_of!(stmt, "CREATE PROPERTY GRAPH")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
 
@@ -62,6 +58,8 @@ impl Analyzer<'_> {
         for table in node_tables.iter().chain(edge_tables) {
             self.find_table(&table.name)?;
         }
+        let option_list =
+            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::PropertyGraph))?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
 
         let mut declarations = GraphDeclarations::default();
@@ -141,6 +139,7 @@ impl Analyzer<'_> {
                 edge_table_list,
                 label_list,
                 property_declaration_list,
+                option_list,
                 connection,
             },
         ))
@@ -153,11 +152,6 @@ impl Analyzer<'_> {
         node_tables: &[r::GraphElementTable],
         declarations: &mut GraphDeclarations,
     ) -> Result<r::GraphElementTable> {
-        if ast_table.options.is_some() {
-            return Err(Error::unsupported(
-                "a graph element table with an OPTIONS clause",
-            ));
-        }
         if let Some(label) = &ast_table.dynamic_label {
             reject!(label.span, "Dynamic label is not supported");
         }
@@ -191,6 +185,7 @@ impl Analyzer<'_> {
         };
 
         let scope = self.operand_scope(Some(alias.clone()), names);
+        let earlier_labels = declarations.labels.len();
         let (label_name_list, property_definition_list) = self.resolve_labels_and_properties(
             ast_table,
             &alias,
@@ -231,6 +226,20 @@ impl Analyzer<'_> {
         if let Some(message) = message {
             reject!(ast_table.span, "{message}");
         }
+        let (earlier, labels) = declarations.labels.split_at(earlier_labels);
+        for (label, span) in labels {
+            let has_options = |(earlier, _): &(r::GraphElementLabel, Span)| {
+                !earlier.option_list.is_empty() && earlier.name.eq_ignore_case(&label.name)
+            };
+            if earlier.iter().any(has_options) {
+                reject!(
+                    *span,
+                    "The label '{}' is defined with OPTIONS clause in one of the element tables \
+                     and cannot be bound to another element table",
+                    label.name
+                );
+            }
+        }
 
         Ok(r::GraphElementTable {
             alias,
@@ -254,13 +263,20 @@ impl Analyzer<'_> {
         let mut label_names = Vec::with_capacity(ast_table.label_properties.items.len());
         let mut definitions: Vec<r::GraphPropertyDefinition> = Vec::new();
         for item in &ast_table.label_properties.items {
-            if item.options.is_some() {
-                reject!(item.span, "OPTIONS clause is not supported for labels");
-            }
-            let name = match &item.label {
-                Some(label) => label.name.clone(),
-                None => alias.to_string(),
+            // Those written after the key of the table are the options of its default label.
+            let (name, options) = match (&item.label, &item.options, &ast_table.options) {
+                (Some(label), ..) => (label.name.clone(), None),
+                (None, Some(options), Some(_)) => reject!(
+                    options.span,
+                    "OPTIONS clause for the default label '{alias}' is defined more than once, \
+                     consider dropping the OPTIONS clause before DEFAULT LABEL clause"
+                ),
+                (None, options, of_table) => {
+                    (alias.to_string(), options.as_ref().or(of_table.as_ref()))
+                }
             };
+            let target = Some(OptionTarget::GraphLabel);
+            let option_list = self.resolve_options_list(options, target)?;
             let mut property_names: Vec<String> = Vec::new();
             for (definition, span) in
                 self.resolve_graph_properties(&item.properties, input_scan, scope)?
@@ -292,6 +308,7 @@ impl Analyzer<'_> {
                 r::GraphElementLabel {
                     name,
                     property_declaration_name_list: property_names,
+                    option_list,
                 },
                 item.span,
             ));
@@ -382,7 +399,8 @@ impl Analyzer<'_> {
         if is_measure {
             validate_measure_property_value(&expr, input.span().text(self.src), property.span)?;
         }
-        let option_list = self.resolve_options_list(property.options.as_ref(), None)?;
+        let target = Some(OptionTarget::GraphProperty);
+        let option_list = self.resolve_options_list(property.options.as_ref(), target)?;
         let definition = r::GraphPropertyDefinition {
             is_measure,
             sql: input.span().text(self.src).to_string(),

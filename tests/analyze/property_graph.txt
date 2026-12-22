@@ -90,6 +90,8 @@ CREATE PROPERTY GRAPH g NODE TABLES (gt_person KEY (nosuch)) WITH CONNECTION nos
   Connection not found: nosuch.conn at [1:78]
 CREATE PROPERTY GRAPH g NODE TABLES (nosuch) WITH CONNECTION nosuch.conn
   Table not found: nosuch at [1:38]
+CREATE PROPERTY GRAPH g WITH CONNECTION nosuch.conn OPTIONS (nosuch = 1)
+  Unknown option: nosuch at [1:62]
 
 # Edge node references are checked
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES gt_person DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))
@@ -1985,3 +1987,57 @@ GRAPH g LET x=[1,2] LET z=ARRAY_AGG(DISTINCT x) RETURN z
 # Graph for does not enable horizontal aggregation
 GRAPH g FOR z IN ARRAY_AGG(1) RETURN z
   Aggregate function ARRAY_AGG not allowed in FOR at [1:18]
+
+# A graph, its labels and its properties take three options
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (synonyms = ['kv']) PROPERTIES (Key OPTIONS (description = CONCAT('a', 'b')))) OPTIONS (description = 'x', use_longest_match = TRUE)
+  tree: CreatePropertyGraphStmt name_path=[ds, g]
+    node_table_list: alias=KeyValue key_list=[ColumnRef(KeyValue.Key#1 INT64)] label_name_list=[KeyValue]
+      input_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
+      property_definition_list: expr=ColumnRef(KeyValue.Key#1 INT64) sql=Key property_declaration_name=Key
+        option_list: name=description value=FunctionCall(concat, args=[Literal(String("a"), STRING), Literal(String("b"), STRING)], STRING)
+    label_list: name=KeyValue property_declaration_name_list=[Key]
+      option_list: name=synonyms value=Literal(Array([String("kv")]), ARRAY<STRING>)
+    property_declaration_list: name=Key ty=INT64
+    option_list: name=description value=Literal(String("x"), STRING)
+    option_list: name=use_longest_match value=Literal(Bool(true), BOOL)
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key)) OPTIONS (friendly_name = 'x')
+  Unknown option: friendly_name at [1:70]
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (friendly_name = 'x'))
+  Unknown option: friendly_name at [1:69]
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) PROPERTIES (Key OPTIONS (friendly_name = 'x')))
+  Unknown option: friendly_name at [1:85]
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (description = 1))
+  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:83]
+
+# The options of the graph are resolved before its tables, and those of a label before its properties
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (nope) OPTIONS (nosuch = 1)) OPTIONS (missing = 1)
+  Unknown option: missing at [1:92]
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (nope) OPTIONS (nosuch = 1))
+  Column 'nope' not found in table 'KeyValue' at [1:55]
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (nosuch = 1) PROPERTIES (nope))
+  Unknown option: nosuch at [1:69]
+
+# The options after the key of a table are those of its default label
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) DEFAULT LABEL OPTIONS (description = 'x') PROPERTIES (Key))
+  tree: option_list: name=description value=Literal(String("x"), STRING)
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (nosuch = 1) LABEL a PROPERTIES (Key))
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS () DEFAULT LABEL OPTIONS () PROPERTIES (Key))
+  OPTIONS clause for the default label 'KeyValue' is defined more than once, consider dropping the OPTIONS clause before DEFAULT LABEL clause at [1:93]
+
+# A label with options belongs to one table, unless an earlier one has it without options
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (description = 'x'), KeyValue AS b KEY (Key) LABEL keyvalue)
+  The label 'keyvalue' is defined with OPTIONS clause in one of the element tables and cannot be bound to another element table at [1:113]
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue AS b KEY (Key) LABEL KeyValue, KeyValue KEY (Key) OPTIONS (description = SESSION_USER()))
+
+# The options of the labels are evaluated and then those of the properties, but not those of the graph
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key)) OPTIONS (description = SESSION_USER(), description = 'a')
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) PROPERTIES (Key OPTIONS (description = CAST(RAND() AS STRING))), KeyValue AS b KEY (Key) OPTIONS (description = SESSION_USER()))
+  Found unsupported function call 'SESSION_USER'; failed to evaluate 'description' in label OPTIONS
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) PROPERTIES (Key OPTIONS (description = CAST(RAND() AS STRING))))
+  Found unsupported function call 'RAND'; failed to evaluate 'description' in property OPTIONS
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (description = 'a', description = 'b'))
+  'description' is specified more than once in label OPTIONS
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) PROPERTIES (Key OPTIONS (use_longest_match = TRUE)))
+  Unsupported option 'use_longest_match' in property OPTIONS
+CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (synonyms = ['a', NULL]))
+  NULL elements are not allowed; failed to set 'synonyms' in label OPTIONS

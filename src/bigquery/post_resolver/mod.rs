@@ -239,6 +239,9 @@ fn declaration(
         S::CreatePropertyGraph(create) if create.is_temp => {
             Err(invalid!("CREATE TEMP PROPERTY GRAPH is unsupported"))
         }
+        S::CreatePropertyGraph(create) => {
+            option_values::property_graph_option_values(create, values)
+        }
         S::CreateSchema(schema) => {
             schema_options::created_option_values(&schema.option_list)?;
             schema_options::expirations_are_positive(&mut schema.option_list, values)?;

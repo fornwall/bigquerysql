@@ -38,6 +38,9 @@ pub(crate) enum OptionTarget {
     ExternalSchema,
     AlterExternalSchema,
     UndropSchema,
+    PropertyGraph,
+    GraphLabel,
+    GraphProperty,
 }
 
 impl OptionTarget {
@@ -121,6 +124,9 @@ impl OptionTarget {
                 "",
             ),
             O::AlterConnection => ("Alter Connection OPTIONS", &[CONNECTION], ""),
+            O::PropertyGraph => ("property graph OPTIONS", &[PROPERTY_GRAPH], ""),
+            O::GraphLabel => ("label OPTIONS", &[PROPERTY_GRAPH], ""),
+            O::GraphProperty => ("property OPTIONS", &[PROPERTY_GRAPH], ""),
         }
     }
 
@@ -431,6 +437,13 @@ const CONNECTION: Options = &[
 ];
 
 const CREATE_CONNECTION: Options = &[(T::String, "connection_type")];
+
+/// What a property graph, its labels and its properties take.
+const PROPERTY_GRAPH: Options = &[
+    (T::Bool, "use_longest_match"),
+    (T::String, "description"),
+    (T::StringArray, "synonyms"),
+];
 
 #[cfg(test)]
 mod tests {

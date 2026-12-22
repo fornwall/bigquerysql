@@ -492,6 +492,7 @@ impl Tree for r::Statement {
                 edge_table_list,
                 label_list,
                 property_declaration_list,
+                option_list,
                 connection_list = &s.connection,
             ),
             r::Statement::CreateTableFunction(s) => fields!(
@@ -733,6 +734,7 @@ trees! {
         name,
         property_declaration_name_list = (!label.property_declaration_name_list.is_empty())
             .then(|| names(&label.property_declaration_name_list)),
+        options_list = &label.option_list,
     }
     GraphPropertyDeclaration("GraphPropertyDeclaration") |declaration| {
         name, type = &declaration.ty

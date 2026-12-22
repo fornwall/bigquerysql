@@ -13,6 +13,7 @@ tree_types! {
         pub edge_table_list: Vec<GraphElementTable>,
         pub label_list: Vec<GraphElementLabel>,
         pub property_declaration_list: Vec<GraphPropertyDeclaration>,
+        pub option_list: Vec<ResolvedOption>,
         pub connection: Option<Connection>,
     }
 
@@ -42,6 +43,7 @@ tree_types! {
     pub struct GraphElementLabel {
         pub name: String,
         pub property_declaration_name_list: Vec<String>,
+        pub option_list: Vec<ResolvedOption>,
     }
 
     /// A property name and type, shared by every element table that defines it.

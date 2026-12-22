@@ -180,6 +180,10 @@ fn is_built_from_literals(expr: &r::Expr) -> bool {
     })
 }
 
+pub(crate) fn null_elements(option: &str, list: &str) -> String {
+    format!("NULL elements are not allowed; failed to set '{option}' in {list}")
+}
+
 pub(crate) fn specified_more_than_once(option: &str, list: &str) -> String {
     format!(
         "'{}' is specified more than once in {list}",

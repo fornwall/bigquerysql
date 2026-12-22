@@ -3,7 +3,7 @@
 
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::ddl_option::{OptionTarget, lookup};
-use crate::bigquery::option_setting::invalid_option_value;
+use crate::bigquery::option_setting::{invalid_option_value, null_elements};
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::error::{Error, Result, Span};
 use crate::resolved::Value;
@@ -113,9 +113,9 @@ fn value_error(option: &str, value: &Value, name: &str, list: &str) -> Option<St
         value => (std::slice::from_ref(value), false),
     };
     elements.iter().find_map(|element| match element {
-        Value::Null if is_list && option != "decimal_target_types" => Some(format!(
-            "NULL elements are not allowed; failed to set '{name}' in {list}"
-        )),
+        Value::Null if is_list && option != "decimal_target_types" => {
+            Some(null_elements(name, list))
+        }
         Value::String(written) if !is_accepted(option, written) => {
             Some(invalid_option_value(written, name, list))
         }

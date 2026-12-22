@@ -272,6 +272,9 @@ experimental: any release may change its API.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
 - `column_schema::StoredColumn::to_column()`.
 - `resolved::IndexItem::option_list` and `resolved::CreateIndexStmt::partition_by_list`.
+- `OPTIONS` of `CREATE PROPERTY GRAPH`, in `option_list` of
+  `resolved::CreatePropertyGraphStmt` and `resolved::GraphElementLabel`, and the
+  argument `max_distance` of `VECTOR_SEARCH`.
 - `resolved::Expr::as_literal()`, `resolved::Statement::node_name()`,
   `Type::is_simple_type()`, `ast::PathExpression::name_strs()`,
   `resolved::ColumnDefinition::type_parameter_tree()`, and `validate()` and
