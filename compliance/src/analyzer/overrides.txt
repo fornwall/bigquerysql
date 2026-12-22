@@ -307,10 +307,6 @@ BigQuery has its own set of object types, where the corpus names one per case.
 + * is not a supported nested object type [at *]
 
 [configuration]
-BigQuery lists two key types for `SELECT KEYS.NEW_KEYSET('invalid key type')` (dry run, 2026-10-24).
-~ 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', but => 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', 'FPE_FF1', but
-
-[configuration]
 GoogleSQL d48c569 reworded the error, and BigQuery has not (dry runs, 2026-11-07).
 ~ in UNPIVOT IN clause is not allowed => in UNPIVOT IN clause are not allowed
 

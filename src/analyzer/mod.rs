@@ -60,7 +60,7 @@ pub(crate) use aggregate::reject_struct_group_by_key;
 pub(crate) use constant_value::{folded_constant, folded_constant_with_parameters};
 pub(crate) use ddl::is_constant_expression;
 pub(crate) use expr::subquery::free_columns;
-pub(crate) use functions::collation_debug;
+pub(crate) use functions::{FPE_KEY_TYPE, collation_debug};
 pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
 pub(crate) use tvf::check_planned_builtin_tvf;
 

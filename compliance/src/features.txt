@@ -429,6 +429,10 @@ off: CAST with FORMAT is not supported
 FOREIGN_KEYS on maximum
 `CREATE TABLE ds.t (x INT64, y INT64 REFERENCES ds.u(k) NOT ENFORCED)` answers that table u was not found, after this feature's check (resolver_stmt.cc:2507).
 
+FPE_NEW_KEYSET on
+Accepts `SELECT KEYS.NEW_KEYSET('FPE_FF1', metadata => 'x')` and `SELECT FPE_ENCRYPT(KEYS.KEYSET_CHAIN('gcp-kms://...', b'x'), [1])` (2026-12-22; builtin_function_internal_3.cc:3331).
+off: No matching signature for function FPE_*Argument types: STRUCT<*
+
 FUNCTION_ARGUMENTS_WITH_DEFAULTS off maximum
 `CREATE FUNCTION ds.f(x INT64 DEFAULT 1) AS (x)` answers `Function arguments with DEFAULT values are not supported at [1:50]` (2026-08-10; resolver_stmt.cc:6587-6591).
 off: Function arguments with DEFAULT values are not supported

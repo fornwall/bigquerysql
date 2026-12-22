@@ -13692,25 +13692,25 @@ keys.test :: SELECT KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef')\n
 keys.test :: SELECT KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef', CAST(value AS BYTES))\nFROM KeyValue\n	passing	
 keys.test :: SELECT KEYS.KEYSET_CHAIN(CAST(NULL AS BYTES), NULL, NULL)\n	passing	
 keys.test :: SELECT KEYS.NEW_KEYSET('AEAD_AES_GCM_256')\n	passing	
-keys.test :: SELECT KEYS.NEW_KEYSET('AEAD_AES_GCM_256', metadata => '{"radix": 10}')\n	failing	wrong error message (position matches): got ERROR: No matching signature for function KEYS.NEW_KEYSET ⏎   Argument types: STRING, metadata => STRING ⏎   Signature: KEYS.NEW_KEYSET(STRING) ⏎     Named …
+keys.test :: SELECT KEYS.NEW_KEYSET('AEAD_AES_GCM_256', metadata => '{"radix": 10}')\n	passing	
 keys.test :: SELECT KEYS.NEW_KEYSET('DETERMINISTIC_AEAD_AES_SIV_CMAC_256')\n	passing	
-keys.test :: SELECT KEYS.NEW_KEYSET('DETERMINISTIC_AEAD_AES_SIV_CMAC_256', metadata => '{"radix": 10}')\n	failing	wrong error message (position matches): got ERROR: No matching signature for function KEYS.NEW_KEYSET ⏎   Argument types: STRING, metadata => STRING ⏎   Signature: KEYS.NEW_KEYSET(STRING) ⏎     Named …
-keys.test :: SELECT KEYS.NEW_KEYSET('FPE_FF1', metadata => '{"radix": 10, "input_length": 6}')\n	failing	tree expected, we errored: got ERROR: First argument (key type) in function KEYS.NEW_KEYSET must be one of 'AEAD_AES_GCM_256', 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', but is 'FPE_FF1' [at 1:8] (want Qu…
-keys.test :: SELECT KEYS.NEW_KEYSET('invalid key type')\n	passing(override)	
+keys.test :: SELECT KEYS.NEW_KEYSET('DETERMINISTIC_AEAD_AES_SIV_CMAC_256', metadata => '{"radix": 10}')\n	passing	
+keys.test :: SELECT KEYS.NEW_KEYSET('FPE_FF1', metadata => '{"radix": 10, "input_length": 6}')\n	passing	
+keys.test :: SELECT KEYS.NEW_KEYSET('invalid key type')\n	passing	
 keys.test :: SELECT KEYS.NEW_KEYSET(@test_param_string)\n	passing	
 keys.test :: SELECT KEYS.NEW_KEYSET(CAST(NULL AS STRING))\n	passing	
 keys.test :: SELECT KEYS.NEW_KEYSET(NULL)\n	passing	
-keys.test :: SELECT KEYS.NEW_WRAPPED_KEYSET('kms/key', 'AEAD_AES_GCM_256', metadata => '{"radix": 10}')\n	failing	wrong error message (position matches): got ERROR: No matching signature for function KEYS.NEW_WRAPPED_KEYSET ⏎   Argument types: STRING, STRING, metadata => STRING ⏎   Signature: KEYS.NEW_WRAPPED_KEY…
-keys.test :: SELECT KEYS.NEW_WRAPPED_KEYSET('kms/key', 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', metadata => '{"radix": 10}')\n	failing	wrong error message (position matches): got ERROR: No matching signature for function KEYS.NEW_WRAPPED_KEYSET ⏎   Argument types: STRING, STRING, metadata => STRING ⏎   Signature: KEYS.NEW_WRAPPED_KEY…
-keys.test :: SELECT KEYS.NEW_WRAPPED_KEYSET('kms/key', 'FPE_FF1', metadata => '{"radix": 10, "input_length": 6}')\n	failing	tree expected, we errored: got ERROR: Second argument (key type) in function KEYS.NEW_WRAPPED_KEYSET must be one of 'AEAD_AES_GCM_256', 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', but is 'FPE_FF1' [at 1:8]…
+keys.test :: SELECT KEYS.NEW_WRAPPED_KEYSET('kms/key', 'AEAD_AES_GCM_256', metadata => '{"radix": 10}')\n	passing	
+keys.test :: SELECT KEYS.NEW_WRAPPED_KEYSET('kms/key', 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', metadata => '{"radix": 10}')\n	passing	
+keys.test :: SELECT KEYS.NEW_WRAPPED_KEYSET('kms/key', 'FPE_FF1', metadata => '{"radix": 10, "input_length": 6}')\n	failing	Unsupported (not implemented yet): got Unsupported: the metadata of a key that KEYS.NEW_WRAPPED_KEYSET wraps (want QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.$col1#1 AS `$col1` [BYTES] ⏎ +-query= …
 keys.test :: SELECT KEYS.ROTATE_KEYSET(b'', 'AEAD_AES_GCM_256')\n	passing	
 keys.test :: SELECT KEYS.ROTATE_KEYSET(b'', 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256')\n	passing	
 keys.test :: SELECT KEYS.ROTATE_KEYSET(b'', 'invalid_key_type')\n	passing	
 keys.test :: SELECT KEYS.ROTATE_KEYSET(b'', NULL)\n	passing	
-keys.test :: SELECT fpe_decrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{+FPE_NEW_KEYSET}}	failing	tree expected, we errored: got ERROR: No matching signature for function FPE_DECRYPT ⏎   Argument types: STRUCT<kms_resource_name STRING, first_level_keyset BYTES, second_level_keyset BYTES>, ARRAY<IN…
-keys.test :: SELECT fpe_decrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{-FPE_NEW_KEYSET}}	passing	
-keys.test :: SELECT fpe_encrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{+FPE_NEW_KEYSET}}	failing	tree expected, we errored: got ERROR: No matching signature for function FPE_ENCRYPT ⏎   Argument types: STRUCT<kms_resource_name STRING, first_level_keyset BYTES, second_level_keyset BYTES>, ARRAY<IN…
-keys.test :: SELECT fpe_encrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{-FPE_NEW_KEYSET}}	passing	
+keys.test :: SELECT fpe_decrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{+FPE_NEW_KEYSET}}	passing	
+keys.test :: SELECT fpe_decrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{-FPE_NEW_KEYSET}}	passing(override)	
+keys.test :: SELECT fpe_encrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{+FPE_NEW_KEYSET}}	passing	
+keys.test :: SELECT fpe_encrypt(KEYS.KEYSET_CHAIN(@test_param_string, b'0123456789abcdef'), [1, 2, 3], b'tweak')\n :: {{-FPE_NEW_KEYSET}}	passing(override)	
 keys.test :: SELECT\n  KEYS.ADD_KEY_FROM_RAW_BYTES(b'', 'invalid key type', CAST(value AS BYTES))\nFROM KeyValue\n	passing	
 keys.test :: SELECT\n  KEYS.ADD_KEY_FROM_RAW_BYTES(b'', @test_param_string, CAST(value AS BYTES))\nFROM KeyValue\n	passing	
 keys.test :: SELECT\n  KEYS.ADD_KEY_FROM_RAW_BYTES(b'', CAST(NULL AS STRING), CAST(value AS BYTES))\nFROM KeyValue\n	passing	

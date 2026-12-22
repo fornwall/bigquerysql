@@ -13,6 +13,7 @@ pub(crate) mod named;
 mod signature;
 
 pub(super) use argument_set::argument_type_set;
+pub(crate) use builtins::FPE_KEY_TYPE;
 pub(crate) use collation::collation_debug;
 pub(in crate::analyzer) use collation::{
     annotation_map_debug, merge_collation, reject_sql_argument_annotations, scalar_collation_name,

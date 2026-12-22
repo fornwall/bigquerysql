@@ -5,6 +5,7 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{DateTimestampPart, Type};
 
+use super::builtins::FPE_KEY_TYPE;
 use super::matcher::input_argument_type;
 use super::message::{argument_debug_string, argument_user_facing_name};
 
@@ -12,10 +13,8 @@ use super::message::{argument_debug_string, argument_user_facing_name};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArgumentCheck {
     Format,
-    /// The argument at this index is a raw key's type, such as `AES_GCM`.
-    RawKeyType(u8),
-    /// The argument at this index is a keyset key's type, such as `AEAD_AES_GCM_256`.
-    KeysetKeyType(u8),
+    /// The argument at this index is a type of key, one of these.
+    KeyType(u8, &'static [&'static str]),
     Collate,
     Equality,
     Ordering,
@@ -146,8 +145,7 @@ impl ArgumentCheck {
         };
         let mismatch = match self {
             Self::Format => return super::format::check(args, span),
-            Self::RawKeyType(at) => return check_key_type(b, args, span, at, RAW_KEY_TYPES),
-            Self::KeysetKeyType(at) => return check_key_type(b, args, span, at, KEYSET_KEY_TYPES),
+            Self::KeyType(at, supported) => return check_key_type(b, args, span, at, supported),
             Self::Collate => {
                 return match args.get(1) {
                     None
@@ -388,16 +386,12 @@ fn array_is_distinct(args: &[r::Expr]) -> Checked {
     }
 }
 
-const RAW_KEY_TYPES: [&str; 2] = ["AES_CBC_PKCS", "AES_GCM"];
-
-const KEYSET_KEY_TYPES: [&str; 2] = ["AEAD_AES_GCM_256", "DETERMINISTIC_AEAD_AES_SIV_CMAC_256"];
-
 fn check_key_type(
     builtin: BuiltinFunction,
     args: &[r::Expr],
     span: Span,
     position: u8,
-    supported: [&str; 2],
+    supported: &[&str],
 ) -> Result<()> {
     let requirement = match args.get(usize::from(position)) {
         None | Some(r::Expr::Parameter { .. }) => return Ok(()),
@@ -407,9 +401,19 @@ fn check_key_type(
             ..
         }) if !matches!(value, r::Value::Null) => match value {
             r::Value::String(value) if !supported.contains(&value.as_str()) => format!(
-                "must be one of '{}', '{}', but is '{value}'",
-                supported[0], supported[1]
+                "must be one of '{}', but is '{value}'",
+                supported.join("', '")
             ),
+            r::Value::String(value)
+                if value != FPE_KEY_TYPE
+                    && supported.contains(&FPE_KEY_TYPE)
+                    && args.len() > usize::from(position) + 1 =>
+            {
+                return Err(Error::invalid_clause_argument(
+                    Some(span),
+                    format!("Metadata argument is not supported for key type '{value}'"),
+                ));
+            }
             _ => return Ok(()),
         },
         Some(_) => "must be a string literal or query parameter".to_owned(),

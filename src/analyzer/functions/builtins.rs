@@ -534,7 +534,19 @@ const DECRYPT_BYTES: &[Signature] = signatures!(
     [StructKeysetChain, Bytes, Bytes] -> Bytes
 );
 
-const FPE: &[Signature] = signatures!([Bytes, ArrayInt64, opt(Bytes)] -> ArrayInt64);
+/// The type of key that takes metadata.
+pub(crate) const FPE_KEY_TYPE: &str = "FPE_FF1";
+const ROTATED_KEY_TYPES: &[&str] = &["AEAD_AES_GCM_256", "DETERMINISTIC_AEAD_AES_SIV_CMAC_256"];
+const NEW_KEY_TYPES: &[&str] = &[
+    "AEAD_AES_GCM_256",
+    "DETERMINISTIC_AEAD_AES_SIV_CMAC_256",
+    FPE_KEY_TYPE,
+];
+
+const FPE: &[Signature] = signatures!(
+    [Bytes, ArrayInt64, opt(Bytes)] -> ArrayInt64;
+    [StructKeysetChain, ArrayInt64, opt(Bytes)] -> ArrayInt64
+);
 
 const DLP_CRYPT: &[Signature] =
     signatures!([StructDlpKeyChain, String, String, opt(String)] -> String);
@@ -1890,7 +1902,7 @@ builtin_functions! {
     HllCountMergePartial => "hll_count.merge_partial" = AGGREGATE([Bytes] -> Bytes),
     KeysAddKeyFromRawBytes => "keys.add_key_from_raw_bytes" = SAFE_RUNTIME_SCALAR(
         [Bytes, String, Bytes] -> Bytes
-    ) { argument_check: Some(ArgumentCheck::RawKeyType(1)) },
+    ) { argument_check: Some(ArgumentCheck::KeyType(1, &["AES_CBC_PKCS", "AES_GCM"])) },
     KeysKeysetChain => "keys.keyset_chain" = SAFE_RUNTIME_SCALAR(
         [
             req(String).constrained(&NON_NULL_LITERAL),
@@ -1905,24 +1917,30 @@ builtin_functions! {
     KeysKeysetFromJson => "keys.keyset_from_json" = SAFE_RUNTIME_SCALAR([String] -> Bytes),
     KeysKeysetLength => "keys.keyset_length" = SAFE_RUNTIME_SCALAR([Bytes] -> Int64),
     KeysKeysetToJson => "keys.keyset_to_json" = SAFE_RUNTIME_SCALAR([Bytes] -> String),
-    KeysNewKeyset => "keys.new_keyset" = SAFE_RUNTIME_SCALAR([String] -> Bytes) {
-        argument_check: Some(ArgumentCheck::KeysetKeyType(0)),
+    KeysNewKeyset => "keys.new_keyset" = SAFE_RUNTIME_SCALAR(
+        [String] -> Bytes;
+        [String, named_opt(String, "metadata").required()] -> Bytes
+    ) {
+        argument_check: Some(ArgumentCheck::KeyType(0, NEW_KEY_TYPES)),
         volatile: true,
     },
-    KeysNewWrappedKeyset => "keys.new_wrapped_keyset" = RUNTIME_SCALAR([String, String] -> Bytes) {
-        argument_check: Some(ArgumentCheck::KeysetKeyType(1)),
+    KeysNewWrappedKeyset => "keys.new_wrapped_keyset" = RUNTIME_SCALAR(
+        [String, String] -> Bytes;
+        [String, String, named_opt(String, "metadata").required()] -> Bytes
+    ) {
+        argument_check: Some(ArgumentCheck::KeyType(1, NEW_KEY_TYPES)),
         volatile: true,
     },
     KeysRewrapKeyset => "keys.rewrap_keyset" = RUNTIME_SCALAR([String, String, Bytes] -> Bytes) {
         volatile: true,
     },
     KeysRotateKeyset => "keys.rotate_keyset" = SAFE_RUNTIME_SCALAR([Bytes, String] -> Bytes) {
-        argument_check: Some(ArgumentCheck::KeysetKeyType(1)),
+        argument_check: Some(ArgumentCheck::KeyType(1, ROTATED_KEY_TYPES)),
         volatile: true,
     },
     KeysRotateWrappedKeyset => "keys.rotate_wrapped_keyset" = RUNTIME_SCALAR(
         [String, Bytes, String] -> Bytes
-    ) { argument_check: Some(ArgumentCheck::KeysetKeyType(2)), volatile: true },
+    ) { argument_check: Some(ArgumentCheck::KeyType(2, ROTATED_KEY_TYPES)), volatile: true },
     KllQuantilesExtractFloat64 => "kll_quantiles.extract_float64" = SCALAR(
         [Bytes, req(Int64).constrained(&KLL_QUANTILE_COUNT)] -> ArrayFloat64
     ) { script_evaluation: Some(Deferred), suggestible: false },

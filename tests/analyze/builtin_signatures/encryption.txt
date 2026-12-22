@@ -5,3 +5,31 @@ SELECT KEYS.KEYSET_CHAIN('x', b'x'), DLP_KEY_CHAIN('x', b'x')
 SELECT AEAD.DECRYPT_STRING(KEYS.KEYSET_CHAIN('x', b'x'), b'x', ''), DLP_DETERMINISTIC_ENCRYPT(DLP_KEY_CHAIN('x', b'x'), 'x', '')
   tree: aead.decrypt_string(STRUCT<kms_resource_name STRING, first_level_keyset BYTES, second_level_keyset BYTES>, BYTES, STRING) -> STRING
   tree: dlp_deterministic_encrypt(STRUCT<kms_resource_name STRING, wrapped_key BYTES>, STRING, STRING) -> STRING
+
+# A new key has a type that a rotated one cannot get
+SELECT KEYS.NEW_KEYSET('FPE_FF1')
+  tree: keys.new_keyset(STRING) -> BYTES
+SELECT KEYS.NEW_KEYSET('x')
+  First argument (key type) in function KEYS.NEW_KEYSET must be one of 'AEAD_AES_GCM_256', 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', 'FPE_FF1', but is 'x' at [1:8]
+SELECT KEYS.ROTATE_KEYSET(b'', 'FPE_FF1')
+  Second argument (key type) in function KEYS.ROTATE_KEYSET must be one of 'AEAD_AES_GCM_256', 'DETERMINISTIC_AEAD_AES_SIV_CMAC_256', but is 'FPE_FF1' at [1:8]
+SELECT KEYS.NEW_WRAPPED_KEYSET('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', 'FPE_FF1')
+  KEYS.NEW_KEYSET with key type FPE_FF1 requires metadata JSON
+SELECT KEYS.NEW_WRAPPED_KEYSET('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', NULL)
+  Second argument (key type) in function KEYS.NEW_WRAPPED_KEYSET must be a string literal or query parameter at [1:8]
+
+# Only a key for FPE has metadata, whatever the argument is
+SELECT KEYS.NEW_KEYSET('FPE_FF1', metadata => 'x')
+  tree: keys.new_keyset(STRING, metadata => STRING) -> BYTES
+SELECT KEYS.NEW_KEYSET('AEAD_AES_GCM_256', 1)
+  Metadata argument is not supported for key type 'AEAD_AES_GCM_256' at [1:8]
+SELECT KEYS.NEW_WRAPPED_KEYSET('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', 'AEAD_AES_GCM_256', metadata => 'x')
+  Metadata argument is not supported for key type 'AEAD_AES_GCM_256' at [1:8]
+SELECT KEYS.NEW_WRAPPED_KEYSET('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', 'FPE_FF1', metadata => x) FROM UNNEST(['a']) AS x
+  keys.new_wrapped_keyset requires argument at index 2 to be a constant
+SELECT KEYS.NEW_KEYSET('FPE_FF1', JSON '1')
+  No matching signature for function KEYS.NEW_KEYSET⏎  Argument types: STRING, JSON⏎  Signature: KEYS.NEW_KEYSET(STRING)⏎    Signature accepts at most 1 argument, found 2 arguments⏎  Signature: KEYS.NEW_KEYSET(STRING, metadata => STRING)⏎    Positional argument at 2 is invalid because argument `metadata` can only be referred to by name at [1:8]
+SELECT FPE_ENCRYPT(KEYS.KEYSET_CHAIN('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'x'), [1])
+  tree: fpe_encrypt(STRUCT<kms_resource_name STRING, first_level_keyset BYTES, second_level_keyset BYTES>, ARRAY<INT64>) -> ARRAY<INT64>
+SELECT FPE_DECRYPT(STRUCT('a', b'x', b'y'), [1])
+  The STRUCT input to encryption functions must be the direct output of KEYS.KEYSET_CHAIN function without transformations.

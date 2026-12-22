@@ -1,5 +1,6 @@
 use super::liveness::{Liveness, Location};
 use super::*;
+use crate::analyzer::FPE_KEY_TYPE;
 use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn has_checked_arguments(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {
@@ -92,6 +93,8 @@ fn required_keyset_constructor(
         | BuiltinFunction::DeterministicEncrypt
         | BuiltinFunction::DeterministicDecryptBytes
         | BuiltinFunction::DeterministicDecryptString
+        | BuiltinFunction::FpeEncrypt
+        | BuiltinFunction::FpeDecrypt
             if matches!(first.ty(), Type::Struct(_)) =>
         {
             Some((
@@ -133,7 +136,7 @@ fn malformed_destination(
     options: &crate::AnalyzeOptions,
 ) -> Result<Option<String>> {
     let checked = match builtin {
-        BuiltinFunction::KeysNewWrappedKeyset => 1,
+        BuiltinFunction::KeysNewWrappedKeyset => args.len(),
         BuiltinFunction::KeysRotateWrappedKeyset => 2,
         BuiltinFunction::KeysRewrapKeyset => 3,
         _ => return Ok(None),
@@ -166,6 +169,17 @@ fn malformed_destination(
                 destination = Some(name.clone());
             }
             _ => {}
+        }
+    }
+    if builtin == BuiltinFunction::KeysNewWrappedKeyset {
+        if args.len() > 2 {
+            // BigQuery builds the key to check its metadata, and limits the size of the key.
+            return Err(Error::unsupported(
+                "the metadata of a key that KEYS.NEW_WRAPPED_KEYSET wraps",
+            ));
+        }
+        if matches!(args[1].as_literal(), Some(r::Value::String(ty)) if ty == FPE_KEY_TYPE) {
+            return reject("KEYS.NEW_KEYSET with key type FPE_FF1 requires metadata JSON");
         }
     }
     Ok(destination)
