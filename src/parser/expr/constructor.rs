@@ -12,7 +12,8 @@ impl Parser<'_> {
         ty: Option<Box<Type>>,
     ) -> Result<Expr> {
         self.expect(TokenKind::LBracket)?;
-        let elements = self.comma_separated_until(TokenKind::RBracket, |p| p.parse_expr(0))?;
+        let elements =
+            self.comma_separated_until_naming_closer(TokenKind::RBracket, |p| p.parse_expr(0))?;
         let close = self.expect(TokenKind::RBracket)?;
         let span = open_start.to(close);
         Ok(Expr::ArrayConstructor { ty, elements, span })

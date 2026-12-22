@@ -64,10 +64,6 @@ pub const OVERRIDE_CENSUS: &[(&str, usize)] = &[
         3,
     ),
     ("QUALIFY reserved differently", 9),
-    (
-        "an UPDATE without its SET clause (measured BigQuery diagnostic)",
-        3,
-    ),
     ("macro expansion", 42),
     ("supported_generic_entity_types", 6),
     ("supported_generic_sub_entity_types", 4),

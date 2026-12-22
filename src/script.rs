@@ -100,7 +100,7 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
         }
         if named && positional {
             reject!(
-                Span::new(0, 0),
+                Span::new(script.span.start, script.span.start),
                 "Cannot mix named and positional parameters in scripts"
             );
         }

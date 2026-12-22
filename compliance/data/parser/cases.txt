@@ -3758,7 +3758,7 @@ dml_update.test :: update T set\n  (update a with offset as offset\n   set x = y
 dml_update.test :: update T with offset AS offset set x = y\n	passing	
 dml_update.test :: update T.(a.b).c set x = y\n	passing	
 dml_update.test :: update T.a[0].b set x = y\n	passing	
-dml_update.test :: update T\n	passing(override)	
+dml_update.test :: update T\n	passing	
 dml_update.test :: update T\nset (a.b.c) = 5\n	passing	
 dml_update.test :: update T\nset (a.b.c).d = 5\n	passing	
 dml_update.test :: update T\nset (a.b.c).d[0] = 5\n	passing	
@@ -3781,8 +3781,8 @@ dml_update.test :: update T\nset x=null, y=default, z=z\n	passing
 dml_update.test :: update T\nset x=y,\n    (delete x),\n    (insert y.z values (5)),\n    (update a set b=c),\n    z=default\n	passing	
 dml_update.test :: update T\nset x=y\n	passing	
 dml_update.test :: update T\nset\nwhere true\n	passing	
-dml_update.test :: update T\nwhere true\n	passing(override)	
-dml_update.test :: update T\nwhere true\nset x=y\n	passing(override)	
+dml_update.test :: update T\nwhere true\n	passing	
+dml_update.test :: update T\nwhere true\nset x=y\n	passing	
 dml_update.test :: update a-100.b.c\nset x=y\n :: {{+ALLOW_DASHES_IN_TABLE_NAME}}	passing	
 dml_update.test :: update a-100.b.c\nset x=y\n :: {{}}	passing(override)	
 dml_update.test :: update c.T\nset x=y, a.b.c=1+(select count(*) from t2)\nwhere zzz+yyy=55\nassert_rows_modified @row_count\n	passing	

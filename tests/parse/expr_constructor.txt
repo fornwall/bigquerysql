@@ -25,7 +25,9 @@ SELECT (TABLE t JOIN u ON true)
 
 # Array constructor boundaries
 SELECT ARRAY[GROUP]
-  Syntax error: Unexpected keyword GROUP at [1:14]
+  Syntax error: Expected "]" but got keyword GROUP at [1:14]
+SELECT [1, GROUP]
+  Syntax error: Unexpected keyword GROUP at [1:12]
 SELECT STRUCT(GROUP)
   Syntax error: Unexpected keyword GROUP at [1:15]
 

@@ -19,18 +19,11 @@ const MACRO_EXPANSION: &str = "macro expansion";
 
 /// Recordings BigQuery's parser contradicts under the case's own settings: the file, the
 /// recorded output and why.
-const CONTRADICTED: &[(&str, &str, &str)] = &[
-    (
-        "dml_update.test",
-        "ERROR: Syntax error: Expected keyword SET but got *",
-        "an UPDATE without its SET clause (measured BigQuery diagnostic)",
-    ),
-    (
-        "*",
-        "*TableClause *PartitionBy *",
-        "PARTITION BY inside a TABLE argument (newer than BigQuery's parser)",
-    ),
-];
+const CONTRADICTED: &[(&str, &str, &str)] = &[(
+    "*",
+    "*TableClause *PartitionBy *",
+    "PARTITION BY inside a TABLE argument (newer than BigQuery's parser)",
+)];
 
 impl Cause {
     fn new(text: impl Into<String>, is_certain: bool) -> Cause {

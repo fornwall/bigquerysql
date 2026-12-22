@@ -11,9 +11,10 @@ impl Parser<'_> {
         let target = self.parse_maybe_dashed_path_expression()?;
         let alias = self.parse_optional_alias()?;
 
-        if !self.eat(kw::USING) {
+        if alias.is_none() && !self.at(kw::USING) {
             return Err(self.unexpected());
         }
+        self.expect(kw::USING)?;
         let source = self.parse_merge_source()?;
         self.expect(kw::ON)?;
         Ok(MergeStatement {

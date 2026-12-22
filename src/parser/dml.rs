@@ -251,10 +251,7 @@ impl Parser<'_> {
             version_aware,
             with_offset,
         } = self.parse_dml_target()?;
-
-        if !self.eat(kw::SET) {
-            return Err(self.unexpected());
-        }
+        self.expect(kw::SET)?;
         Ok(UpdateStatement {
             target,
             hint,

@@ -74,15 +74,15 @@ DELETE FROM T AT (5) WITH foo WHERE true
 FROM t |> INSERT INTO T WITH foo
   Syntax error: Expected keyword TIMESTAMP but got identifier "foo" at [1:30]
 UPDATE T AT (5) AT (6) SET a = 1
-  Syntax error: Unexpected keyword AT at [1:17]
+  Syntax error: Expected keyword SET but got keyword AT at [1:17]
 UPDATE T WITH TIMESTAMP AS ts
-  Syntax error: Unexpected end of statement at [1:30]
+  Syntax error: Expected keyword SET but got end of statement at [1:30]
 INSERT INTO T AT (5) WITH TIMESTAMP VALUES (1)
   Syntax error: Expected keyword AS but got keyword VALUES at [1:37]
 
-# An update target without set is unexpected
+# An update target needs its set
 update t with offset y
-  Syntax error: Unexpected end of statement at [1:23]
+  Syntax error: Expected keyword SET but got end of statement at [1:23]
 
 # An update target can still grow where the equals is expected
 update t set a.b c
