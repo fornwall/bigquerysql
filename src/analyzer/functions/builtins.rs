@@ -1767,7 +1767,7 @@ builtin_functions! {
     AiClassify => "ai.classify" = REMOTE_SCALAR(
         [
             pos_or_named(Any1, "input").required(),
-            pos_or_named(Any2, "categories").required(),
+            pos_or_named(Any2, "categories").required().constrained(&LITERAL_OR_PARAMETER),
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),
             named_literal(Json, "model_params"),
@@ -1778,7 +1778,7 @@ builtin_functions! {
         ] -> ComputedResult;
         [
             pos_or_named(Any1, "input").required(),
-            pos_or_named(Any2, "categories").required(),
+            pos_or_named(Any2, "categories").required().constrained(&LITERAL_OR_PARAMETER),
             named_opt(String, "output_mode").required(),
             named_literal(String, "connection_id"),
             named_literal(String, "endpoint"),

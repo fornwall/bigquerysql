@@ -773,3 +773,12 @@ SELECT ds.f(1)
 # BigQuery takes a cast of a literal for no literal
 SELECT AI.TRANSLATE('hi', 'fr', return_details => CAST(TRUE AS BOOL))
   The return_details argument of AI.TRANSLATE must be a bool literal. at [1:8]
+
+# The categories of AI.CLASSIFY are a literal or a parameter
+SELECT AI.CLASSIFY('a', [CONCAT('x', 'y')])
+  Argument 2 to BIGQUERYGOOGLESQL:AI.CLASSIFY must be a literal or query parameter at [1:25]
+SELECT AI.CLASSIFY('a', categories => x) FROM (SELECT ['a'] AS x)
+  Argument 'categories' to BIGQUERYGOOGLESQL:AI.CLASSIFY must be a literal or query parameter at [1:25]
+SELECT AI.CLASSIFY('a', x) FROM (SELECT [1] AS x)
+  Argument 2 to BIGQUERYGOOGLESQL:AI.CLASSIFY must be a literal or query parameter at [1:25]
+SELECT AI.CLASSIFY('a', CAST(NULL AS ARRAY<STRING>))
