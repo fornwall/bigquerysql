@@ -32,8 +32,8 @@ GRAPH g LET x = 1 FILTER WHERE x > 0 RETURN x + 1 AS y ORDER BY y DESC OFFSET 0 
             input: SingleRowScan
           scan_list: FilterScan predicate=FunctionCall($greater, args=[ColumnRef($graph_table.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[$graph_table.x#1]
             input: GraphRefScan column_list=[$graph_table.x#1]
-          scan_list: LimitOffsetScan limit=Literal(Int64(1), INT64) offset=Literal(Int64(0), INT64) column_list=[$graph_table.y#2] is_ordered
-            input: OrderByScan column_list=[$graph_table.y#2] is_ordered
+          scan_list: LimitOffsetScan limit=Literal(Int64(1), INT64) offset=Literal(Int64(0), INT64) column_list=[$graph_table.y#2]
+            input: OrderByScan column_list=[$graph_table.y#2]
               items: column=$graph_table.y#2 INT64 is_descending
               input: ProjectScan column_list=[$graph_table.x#1, $graph_table.y#2]
                 exprs: column=$graph_table.y#2 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.x#1 INT64), Literal(Int64(1), INT64)], INT64)

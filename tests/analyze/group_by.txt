@@ -478,7 +478,7 @@ SELECT CAST(b'a' AS STRING FORMAT ANY_VALUE(x) OVER ()) AS f FROM UNNEST(['HEX']
 SELECT 1 FROM (SELECT 1 k) GROUP BY k+1 ORDER BY k+1
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#3 INT64
-    query: OrderByScan column_list=[$query.$col1#3] is_ordered
+    query: OrderByScan column_list=[$query.$col1#3]
       items: column=$groupby.$groupbycol1#2 INT64
       input: ProjectScan column_list=[$groupby.$groupbycol1#2, $query.$col1#3]
         exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
@@ -492,7 +492,7 @@ SELECT 1 FROM (SELECT 1 k) GROUP BY k+1 ORDER BY k+1
 SELECT a.b AS c FROM (SELECT STRUCT(STRUCT(1 AS d) AS b) a) GROUP BY c ORDER BY a.b.d
   tree: QueryStmt
     output_columns: name=c column=$groupby.c#3 STRUCT<d INT64>
-    query: OrderByScan column_list=[$groupby.c#3] is_ordered
+    query: OrderByScan column_list=[$groupby.c#3]
       items: column=$orderby.$orderbycol1#4 INT64
       input: ProjectScan column_list=[$groupby.c#3, $orderby.$orderbycol1#4]
         exprs: column=$orderby.$orderbycol1#4 INT64 expr=GetStructField(ColumnRef($groupby.c#3 STRUCT<d INT64>), 0, INT64)

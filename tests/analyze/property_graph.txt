@@ -481,7 +481,7 @@ GRAPH g LET k=1 RETURN DISTINCT k AS x ORDER BY k+1
           scan_list: ProjectScan column_list=[$graph_table.k#1]
             exprs: column=$graph_table.k#1 INT64 expr=Literal(Int64(1), INT64)
             input: SingleRowScan
-          scan_list: OrderByScan column_list=[$graph_table.x#3] is_ordered
+          scan_list: OrderByScan column_list=[$graph_table.x#3]
             items: column=$orderby.$orderbycol1#4 INT64
             input: ProjectScan column_list=[$graph_table.x#3, $orderby.$orderbycol1#4]
               exprs: column=$orderby.$orderbycol1#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.x#3 INT64), Literal(Int64(1), INT64)], INT64)
@@ -502,7 +502,7 @@ GRAPH graph_properties MATCH(n) RETURN DISTINCT n.id AS x ORDER BY n.id
             input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.n#1]
               input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#1]
             input_scan: SingleRowScan
-          scan_list: OrderByScan column_list=[$graph_table.x#3] is_ordered
+          scan_list: OrderByScan column_list=[$graph_table.x#3]
             items: column=$graph_table.x#3 INT64
             input: AggregateScan column_list=[$graph_table.x#3]
               group_by_list: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#2 INT64)
@@ -520,7 +520,7 @@ GRAPH g LET s=STRUCT(1 AS a,2 AS b) RETURN DISTINCT s.a AS x ORDER BY s.a
           scan_list: ProjectScan column_list=[$graph_table.s#1]
             exprs: column=$graph_table.s#1 STRUCT<a INT64, b INT64> expr=Literal(Struct([Int64(1), Int64(2)]), STRUCT<a INT64, b INT64>)
             input: SingleRowScan
-          scan_list: OrderByScan column_list=[$graph_table.x#3] is_ordered
+          scan_list: OrderByScan column_list=[$graph_table.x#3]
             items: column=$graph_table.x#3 INT64
             input: AggregateScan column_list=[$graph_table.x#3]
               group_by_list: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#2 INT64)
@@ -532,7 +532,7 @@ GRAPH g LET s=STRUCT(1 AS a,2 AS b) RETURN DISTINCT s.a AS x ORDER BY s.a
 SELECT DISTINCT k AS x FROM UNNEST([1,2]) k ORDER BY k
   tree: QueryStmt
     output_columns: name=x column=$distinct.k#2 INT64
-    query: OrderByScan column_list=[$distinct.k#2] is_ordered
+    query: OrderByScan column_list=[$distinct.k#2]
       items: column=$distinct.k#2 INT64
       input: AggregateScan column_list=[$distinct.k#2]
         group_by_list: column=$distinct.k#2 INT64 expr=ColumnRef($array.k#1 INT64)

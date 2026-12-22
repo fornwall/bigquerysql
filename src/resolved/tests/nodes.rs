@@ -109,22 +109,5 @@ fn scan_accessors_cover_every_field_of_that_name() {
             scan.set_node_source(NodeSource::TableClause);
             assert_eq!(scan.node_source(), Some(NodeSource::TableClause));
         }
-        let is_ordered = text.contains("\n        is_ordered: true");
-        assert_eq!(scan.is_ordered(), is_ordered, "{text}");
-        scan.clear_is_ordered();
-        assert!(!scan.is_ordered());
     }
-}
-
-#[test]
-fn clearing_the_order_of_a_projection_keeps_its_inputs_order() {
-    let mut statement = analyzed("FROM t |> ORDER BY x |> SELECT x");
-    let Statement::Query(QueryStmt { query, .. }) = &mut statement else {
-        unreachable!();
-    };
-    let ordered = query.clone();
-    query.clear_is_ordered();
-    assert!(ordered.is_ordered() && !query.is_ordered());
-    assert!(query.spine_child().unwrap().is_ordered());
-    assert_ne!(*query, ordered);
 }

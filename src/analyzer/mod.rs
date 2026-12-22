@@ -623,7 +623,6 @@ pub(crate) fn project_scan(
 ) -> r::Scan {
     r::Scan::Project(r::ProjectScan {
         hint_list: Vec::new(),
-        is_ordered: input.is_ordered(),
         input: r::Spine::new(input),
         exprs,
         column_list,
@@ -642,7 +641,6 @@ fn wrap_in_with(
     }
     r::Scan::With(r::WithScan {
         entries,
-        is_ordered: query.is_ordered(),
         column_list: query.column_list().to_vec(),
         query: r::Spine::new(query),
         recursive: with.is_some_and(|with| with.recursive),

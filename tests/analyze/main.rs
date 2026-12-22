@@ -34,7 +34,6 @@ mod nest;
 mod nesting_depth;
 mod option_constant_expression;
 mod options;
-mod order_by_and_limit;
 mod partition_by;
 mod pipe;
 mod privacy;

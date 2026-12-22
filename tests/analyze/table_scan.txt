@@ -37,7 +37,7 @@ SELECT x AS a, x AS b FROM t
 SELECT x AS label FROM t ORDER BY label
   tree: QueryStmt
     output_columns: name=label column=t.x#1 INT64
-    query: OrderByScan column_list=[t.x#1] is_ordered
+    query: OrderByScan column_list=[t.x#1]
       items: column=t.x#1 INT64
       input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 

@@ -70,7 +70,6 @@ impl<'a> StarReplacements<'a> {
                 ty: field.ty.clone(),
                 expr: Box::new(source.clone()),
                 field_idx,
-                field_expr_is_positional: false,
             };
             self.expand(name, false, get_field, span, items);
         }

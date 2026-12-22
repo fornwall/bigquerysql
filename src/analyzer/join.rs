@@ -123,10 +123,9 @@ impl Analyzer<'_> {
         &mut self,
         ts: &ast::TableSubquery,
         alias: Option<String>,
-        mut scan: r::Scan,
+        scan: r::Scan,
         columns: SharedNames,
     ) -> Result<(r::Scan, Scope)> {
-        scan.clear_is_ordered();
         let scope = self.operand_scope(alias, columns);
         self.resolve_postfix_table_operators(ts.pivot.as_deref(), &ts.postfix, scan, scope)
     }
@@ -208,7 +207,6 @@ impl Analyzer<'_> {
             right: Box::new(right_scan),
             join_type: kind.resolved,
             join_expr,
-            has_using: matches!(join.condition, Some(ast::JoinCondition::Using { .. })),
             column_list,
         }));
         Ok((super::wrap_in_project(scan, full_join_columns), scope))

@@ -595,11 +595,9 @@ QueryStmt
 +-query=
   +-LimitOffsetScan
     +-column_list=KeyValue.[Key#1, Value#2]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-OrderByScan
     |   +-column_list=KeyValue.[Key#1, Value#2]
-    |   +-is_ordered=TRUE
     |   +-input_scan=
     |   | +-FilterScan
     |   |   +-column_list=KeyValue.[Key#1, Value#2]
@@ -627,7 +625,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[KeyValue.Key#1]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1], alias="u")
     +-order_by_item_list=
@@ -644,7 +641,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$query.foo#3]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[KeyValue.Key#1, $query.foo#3, $orderby.$orderbycol1#4]
@@ -676,7 +672,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$query.k2#3]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[KeyValue.Key#1, $query.k2#3]
@@ -701,7 +696,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=KeyValue.[Key#1, Value#2]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
     +-order_by_item_list=
@@ -721,7 +715,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$groupby.key#4, $aggregate.s#3]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-AggregateScan
     |   +-column_list=[$groupby.key#4, $aggregate.s#3]
@@ -930,7 +923,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$groupby.Key#4, $aggregate.n#3]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-AggregateScan
     |   +-column_list=[$groupby.Key#4, $aggregate.n#3]
@@ -978,11 +970,9 @@ QueryStmt
 +-query=
   +-LimitOffsetScan
     +-column_list=[$aggregate.$agg1#3]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-OrderByScan
     |   +-column_list=[$aggregate.$agg1#3]
-    |   +-is_ordered=TRUE
     |   +-input_scan=
     |   | +-FilterScan
     |   |   +-column_list=[$groupby.Value#4, $aggregate.$agg1#3, $aggregate.$agg2#5]
@@ -1138,11 +1128,9 @@ QueryStmt
 +-query=
   +-LimitOffsetScan
     +-column_list=[KeyValue.Value#6]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-OrderByScan
     |   +-column_list=[KeyValue.Value#6]
-    |   +-is_ordered=TRUE
     |   +-input_scan=
     |   | +-FilterScan
     |   |   +-column_list=KeyValue.[Key#1, Key#3, Value#6]
@@ -1230,7 +1218,6 @@ QueryStmt
         +-input_scan=
         | +-OrderByScan
         |   +-column_list=[KeyValue.Key#1]
-        |   +-is_ordered=TRUE
         |   +-input_scan=
         |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         |   +-order_by_item_list=
@@ -1410,7 +1397,6 @@ QueryStmt
 +-query=
   +-WithScan
     +-column_list=[q.a#2]
-    +-is_ordered=TRUE
     +-with_entry_list=
     | +-WithEntry
     |   +-with_query_name="q"
@@ -1424,7 +1410,6 @@ QueryStmt
     +-query=
       +-OrderByScan
         +-column_list=[q.a#2]
-        +-is_ordered=TRUE
         +-input_scan=
         | +-WithRefScan(column_list=[q.a#2], with_query_name="q")
         +-order_by_item_list=
@@ -1524,7 +1509,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$union_all.key#5]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-SetOperationScan
     |   +-column_list=[$union_all.key#5]
@@ -2052,7 +2036,6 @@ QueryStmt
     |     +-expr=
     |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
     |     +-field_idx=0
-    |     +-field_expr_is_positional=TRUE
     +-input_scan=
       +-SingleRowScan
 ==
@@ -2071,7 +2054,6 @@ QueryStmt
     |     +-expr=
     |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
     |     +-field_idx=0
-    |     +-field_expr_is_positional=TRUE
     +-input_scan=
       +-SingleRowScan
 ==
@@ -2090,7 +2072,6 @@ QueryStmt
     |     +-expr=
     |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
     |     +-field_idx=0
-    |     +-field_expr_is_positional=TRUE
     +-input_scan=
       +-SingleRowScan
 ==
@@ -2109,7 +2090,6 @@ QueryStmt
     |     +-expr=
     |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
     |     +-field_idx=0
-    |     +-field_expr_is_positional=TRUE
     +-input_scan=
       +-SingleRowScan
 ==
@@ -2570,7 +2550,7 @@ QueryStmt
     | +-$col1#1 :=
     |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
     |     +-Literal(type=STRING, value="und:ci")
-    |     +-Literal(type=STRING, value="", preserve_in_literal_remover=TRUE)
+    |     +-Literal(type=STRING, value="")
     +-input_scan=
       +-SingleRowScan
 ==
@@ -2603,7 +2583,7 @@ QueryStmt
     |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
     |     +-type_annotation_map={Collation:"und:ci"}
     |     +-Literal(type=STRING, value="a")
-    |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    |     +-Literal(type=STRING, value="und:ci")
     +-input_scan=
       +-SingleRowScan
 ==
@@ -2670,7 +2650,7 @@ QueryStmt
         |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
         |   |     +-type_annotation_map={Collation:"und:ci"}
         |   |     +-Literal(type=STRING, value="a")
-        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   |     +-Literal(type=STRING, value="und:ci")
         |   +-input_scan=
         |     +-SingleRowScan
         +-group_by_list=
@@ -2698,7 +2678,7 @@ QueryStmt
         |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
         |   |     +-type_annotation_map={Collation:"und:ci"}
         |   |     +-Literal(type=STRING, value="a")
-        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   |     +-Literal(type=STRING, value="und:ci")
         |   +-input_scan=
         |     +-SingleRowScan
         +-function_group_list=
@@ -2739,7 +2719,7 @@ QueryStmt
         |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
         |   |     +-type_annotation_map={Collation:"und:ci"}
         |   |     +-Literal(type=STRING, value="a")
-        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   |     +-Literal(type=STRING, value="und:ci")
         |   +-input_scan=
         |     +-SingleRowScan
         +-aggregate_list=
@@ -2802,7 +2782,7 @@ QueryStmt
         |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
         |     +-type_annotation_map={Collation:"und:ci"}
         |     +-Literal(type=STRING, value="a")
-        |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |     +-Literal(type=STRING, value="und:ci")
         +-input_scan=
           +-SingleRowScan
 ==
@@ -2814,7 +2794,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$subquery1.s#1{Collation:"und:ci"}]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[$subquery1.s#1{Collation:"und:ci"}]
@@ -2823,7 +2802,7 @@ QueryStmt
     |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
     |   |     +-type_annotation_map={Collation:"und:ci"}
     |   |     +-Literal(type=STRING, value="a")
-    |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    |   |     +-Literal(type=STRING, value="und:ci")
     |   +-input_scan=
     |     +-SingleRowScan
     +-order_by_item_list=
@@ -2845,7 +2824,7 @@ QueryStmt
     | +-s#1 :=
     |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
     |     +-Literal(type=STRING, value="a")
-    |     +-Literal(type=STRING, value="", preserve_in_literal_remover=TRUE)
+    |     +-Literal(type=STRING, value="")
     +-input_scan=
       +-SingleRowScan
 ==
@@ -2883,7 +2862,7 @@ CreateViewStmt
 |   | |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
 |   | |   | +-type_annotation_map={Collation:"und:ci"}
 |   | |   | +-Literal(type=STRING, value="Y")
-|   | |   | +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+|   | |   | +-Literal(type=STRING, value="und:ci")
 |   | |   +-collation_list=[und:ci]
 |   | +-b#2 :=
 |   |   +-FunctionCall(GoogleSQL:array_includes_any(ARRAY<STRING> array_to_search, ARRAY<STRING> search_values) -> BOOL)
@@ -2893,7 +2872,7 @@ CreateViewStmt
 |   |     | +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
 |   |     |   +-type_annotation_map={Collation:"und:ci"}
 |   |     |   +-Literal(type=STRING, value="Y")
-|   |     |   +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+|   |     |   +-Literal(type=STRING, value="und:ci")
 |   |     +-collation_list=[und:ci]
 |   +-input_scan=
 |     +-SingleRowScan
@@ -2923,7 +2902,7 @@ QueryStmt
         |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
         |   |     +-type_annotation_map={Collation:"und:ci"}
         |   |     +-ColumnRef(type=STRING, column=$array.x#1)
-        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   |     +-Literal(type=STRING, value="und:ci")
         |   +-input_scan=
         |     +-ArrayScan
         |       +-column_list=[$array.x#1]
@@ -2957,7 +2936,7 @@ QueryStmt
     |     +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
     |     | +-type_annotation_map={Collation:"und:ci"}
     |     | +-Literal(type=STRING, value="B")
-    |     | +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    |     | +-Literal(type=STRING, value="und:ci")
     |     +-Literal(type=STRING, value="a")
     |     +-collation_list=[und:ci]
     +-input_scan=
@@ -2978,7 +2957,7 @@ QueryStmt
     |     +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
     |     | +-type_annotation_map={Collation:"und:ci"}
     |     | +-Literal(type=STRING, value="B")
-    |     | +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    |     | +-Literal(type=STRING, value="und:ci")
     |     +-Literal(type=STRING, value="a")
     |     +-collation_list=[und:ci]
     +-input_scan=
@@ -3119,7 +3098,7 @@ CreateTableAsSelectStmt
         | | +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
         | |   +-type_annotation_map={Collation:"und:ci"}
         | |   +-Literal(type=STRING, value="a")
-        | |   +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        | |   +-Literal(type=STRING, value="und:ci")
         | +-y#4 := Literal(type=INT64, value=1)
         +-input_scan=
           +-SingleRowScan
@@ -3153,7 +3132,7 @@ CreateTableAsSelectStmt
         | |     +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
         | |       +-type_annotation_map={Collation:"und:ci"}
         | |       +-Literal(type=STRING, value="a")
-        | |       +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        | |       +-Literal(type=STRING, value="und:ci")
         | +-y#4 := Literal(type=INT64, value=1)
         +-input_scan=
           +-SingleRowScan
@@ -3666,10 +3645,9 @@ QueryStmt
         +-right_scan=
         | +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1], alias="kv2")
         +-join_expr=
-        | +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
-        |   +-ColumnRef(type=STRING, column=KeyValue.Value#2)
-        |   +-ColumnRef(type=STRING, column=KeyValue.Value#4)
-        +-has_using=TRUE
+          +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
+            +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            +-ColumnRef(type=STRING, column=KeyValue.Value#4)
 ==
 SELECT Key, kv1.Key, kv2.Key FROM KeyValue kv1 RIGHT JOIN KeyValue kv2 USING (Key)
 --
@@ -3690,10 +3668,9 @@ QueryStmt
         +-right_scan=
         | +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0], alias="kv2")
         +-join_expr=
-        | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-        |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
-        |   +-ColumnRef(type=INT64, column=KeyValue.Key#3)
-        +-has_using=TRUE
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            +-ColumnRef(type=INT64, column=KeyValue.Key#3)
 ==
 # $and takes one required BOOL and repeats the rest.
 SELECT * FROM KeyValue a JOIN KeyValue b USING (Key, Key, Value, Key)
@@ -3713,20 +3690,19 @@ QueryStmt
         +-right_scan=
         | +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1], alias="b")
         +-join_expr=
-        | +-FunctionCall(GoogleSQL:$and(BOOL, repeated(3) BOOL) -> BOOL)
-        |   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
-        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
-        |   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
-        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
-        |   +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
-        |   | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
-        |   | +-ColumnRef(type=STRING, column=KeyValue.Value#4)
-        |   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-        |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
-        |     +-ColumnRef(type=INT64, column=KeyValue.Key#3)
-        +-has_using=TRUE
+          +-FunctionCall(GoogleSQL:$and(BOOL, repeated(3) BOOL) -> BOOL)
+            +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+            +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+            +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
+            | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            | +-ColumnRef(type=STRING, column=KeyValue.Value#4)
+            +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+              +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+              +-ColumnRef(type=INT64, column=KeyValue.Key#3)
 ==
 # FULL JOIN USING casts to the common supertype above the join
 SELECT * FROM (SELECT Key AS k FROM KeyValue) a FULL JOIN (SELECT CAST(Key AS FLOAT64) AS k FROM KeyValue) b USING (k)
@@ -3741,9 +3717,8 @@ SELECT * FROM (SELECT Key AS k FROM KeyValue) a FULL JOIN (SELECT CAST(Key AS FL
 ...
             |   |   +-Cast(INT64 -> DOUBLE)
 ...
-            |   +-Cast(INT64 -> DOUBLE)
+                +-Cast(INT64 -> DOUBLE)
 ...
-            +-has_using=TRUE
 ==
 # JOIN USING with value tables and arrays
 SELECT * FROM UNNEST([STRUCT('x' AS a, 1 AS b)]) u JOIN (SELECT 2 AS b, 'y' AS c) v USING (b)
@@ -3765,8 +3740,8 @@ SELECT * FROM UNNEST([STRUCT('x' AS a, 1 AS b)]) u JOIN (SELECT 2 AS b, 'y' AS c
 ...
         |     +-ArrayScan
 ...
-        | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-        |   +-ColumnRef(type=INT64, column=$join_left.b#4)
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=$join_left.b#4)
 ...
 ==
 SELECT * FROM UNNEST([1]) t1 JOIN UNNEST([2]) t1 USING (t1)
@@ -3821,8 +3796,8 @@ SELECT * FROM UNNEST([STRUCT(1 AS b, 'x' AS a)]) u JOIN (SELECT 2 AS b) v USING 
 ...
         |   |     +-ArrayScan
 ...
-        |   | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-        |   |   +-ColumnRef(type=INT64, column=$join_left.b#3)
+        |     +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |       +-ColumnRef(type=INT64, column=$join_left.b#3)
 ...
 ==
 # A USING key that is a field of a value table costs a column id that is never printed
@@ -4057,7 +4032,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=PassthroughTableWithPseudoColumn.[b#1, _PSEUDO#2]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-TableScan(column_list=PassthroughTableWithPseudoColumn.[b#1, _PSEUDO#2], table=PassthroughTableWithPseudoColumn, column_index_list=[0, 1])
     +-order_by_item_list=
@@ -4074,7 +4048,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[KeyValue.Key#1]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[KeyValue.Key#1, $orderby.$orderbycol1#3]
@@ -4102,18 +4075,15 @@ QueryStmt
 +-query=
   +-LimitOffsetScan
     +-column_list=[KeyValue.Key#1]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-OrderByScan
     |   +-column_list=[KeyValue.Key#1]
-    |   +-is_ordered=TRUE
     |   +-input_scan=
     |   | +-LimitOffsetScan
     |   |   +-column_list=[KeyValue.Key#1]
     |   |   +-input_scan=
     |   |   | +-OrderByScan
     |   |   |   +-column_list=[KeyValue.Key#1]
-    |   |   |   +-is_ordered=TRUE
     |   |   |   +-input_scan=
     |   |   |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
     |   |   |   +-order_by_item_list=
@@ -4139,7 +4109,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-AnalyticScan
     |   +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
@@ -4174,7 +4143,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[q.$col1#1]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[q.$col1#1, $orderby.$orderbycol1#2]
@@ -4206,7 +4174,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[q.x#1]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[q.x#1]
@@ -4238,11 +4205,9 @@ QueryStmt
     |     +-subquery=
     |       +-LimitOffsetScan
     |         +-column_list=[$array.x#2]
-    |         +-is_ordered=TRUE
     |         +-input_scan=
     |         | +-OrderByScan
     |         |   +-column_list=[$array.x#2]
-    |         |   +-is_ordered=TRUE
     |         |   +-input_scan=
     |         |   | +-ProjectScan
     |         |   |   +-column_list=[$array.x#2, $orderby.$orderbycol1#3]
@@ -4282,7 +4247,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$union_all.x#3, $analytic.$analytic1#4]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[$union_all.x#3, $analytic.$analytic1#4, $orderby.$orderbycol1#5]
@@ -4351,11 +4315,9 @@ QueryStmt
     |     +-subquery=
     |       +-LimitOffsetScan
     |         +-column_list=[$expr_subquery.x#2]
-    |         +-is_ordered=TRUE
     |         +-input_scan=
     |         | +-OrderByScan
     |         |   +-column_list=[$expr_subquery.x#2]
-    |         |   +-is_ordered=TRUE
     |         |   +-input_scan=
     |         |   | +-ProjectScan
     |         |   |   +-column_list=[$expr_subquery.x#2, $orderby.$orderbycol1#3]
@@ -4370,7 +4332,6 @@ QueryStmt
     |         |   |       +-input_scan=
     |         |   |       | +-OrderByScan
     |         |   |       |   +-column_list=[$expr_subquery.x#2]
-    |         |   |       |   +-is_ordered=TRUE
     |         |   |       |   +-input_scan=
     |         |   |       |   | +-ProjectScan
     |         |   |       |   |   +-column_list=[$expr_subquery.x#2]
@@ -4406,15 +4367,12 @@ QueryStmt
 +-query=
   +-ProjectScan
     +-column_list=[q.x#1]
-    +-is_ordered=TRUE
     +-input_scan=
       +-LimitOffsetScan
         +-column_list=[q.x#1]
-        +-is_ordered=TRUE
         +-input_scan=
         | +-OrderByScan
         |   +-column_list=[q.x#1]
-        |   +-is_ordered=TRUE
         |   +-input_scan=
         |   | +-ProjectScan
         |   |   +-column_list=[q.x#1]
@@ -4438,7 +4396,6 @@ QueryStmt
 +-query=
   +-OrderByScan
     +-column_list=[$query.x#1, $analytic.$analytic1#2]
-    +-is_ordered=TRUE
     +-input_scan=
     | +-ProjectScan
     |   +-column_list=[$query.x#1, $analytic.$analytic1#2, $orderby.$orderbycol1#5]
@@ -5328,10 +5285,9 @@ QueryStmt
         |   +-input_scan=
         |     +-SingleRowScan
         +-join_expr=
-        | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
-        |   +-ColumnRef(type=INT64, column=k.$col1#1)
-        |   +-ColumnRef(type=INT64, column=t.k#2)
-        +-has_using=TRUE
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=k.$col1#1)
+            +-ColumnRef(type=INT64, column=t.k#2)
 ==
 # SELECT AS STRUCT without an alias
 SELECT ARRAY(SELECT AS STRUCT 1)

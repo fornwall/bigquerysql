@@ -324,7 +324,6 @@ impl Analyzer<'_> {
         }
         let scan = r::Scan::Project(r::ProjectScan {
             hint_list: Vec::new(),
-            is_ordered: item.scan.is_ordered(),
             input: item.scan,
             exprs,
             column_list: output_column_list.clone(),
@@ -406,7 +405,6 @@ fn set_operation_scan(
                 Match::CorrespondingBy
             }
         },
-        column_propagation_mode: propagation_mode(syntax.first()),
         input_item_list,
         column_list,
     })

@@ -29,8 +29,6 @@ experimental: any release may change its API.
   `AlterObject`, is in `ast` alone.
 - Every line of a syntax tree's `debug_string` has a node, such as `Location` for
   `Join::op_loc`.
-- `Scan::is_ordered()` is true only while something reads the scan's order, as in
-  GoogleSQL 2026.12.3.
 - A user-defined function and a table function have one signature, as in BigQuery:
   `signature()` replaces `signatures()`, `SimpleTableValuedFunction::new` takes
   one, and `TableValuedFunction::resolve` no longer receives the matched one. An
@@ -141,7 +139,6 @@ experimental: any release may change its API.
 | `resolved::ForeignKeyMatchMode`, `ForeignKeyActionOperation` | `ast::ForeignKeyMatch`, `ForeignKeyAction` |
 | `resolved::ProcedureArgumentMode` | `ast::ProcedureParameterMode` |
 | `resolved::AggregateHavingModifierKind` | `ast::HavingModifierKind` |
-| `resolved::SetOperationColumnPropagationMode` | `ast::ColumnPropagationMode` |
 | `resolved::GraphLabelLogicalOp`, `GraphEdgeOrientation`, `GraphPathMode` | `ast::GraphLabelOp`, `EdgeOrientation`, `GraphPathModeKind` |
 | `resolved::MatchRecognizePatternAnchor`, `MatchRecognizePatternOperationType` | `ast::RowPatternAnchor`, `RowPatternOp` |
 | `resolved::GraphExpandJoin` `entered_keys`, `left_keys` | `from_keys`, `to_keys` |
@@ -190,7 +187,9 @@ experimental: any release may change its API.
   `language`, `code` or `external_security`: only a SQL procedure is accepted.
 - The parts of the resolved tree that the analyzer never filled or that had one
   possible value, such as `InsertMode`, `AssertRowsModified`, and the enforcement
-  and actions of a key.
+  and actions of a key. Also those that only GoogleSQL's rewriters read:
+  `is_ordered`, `has_using`, `column_propagation_mode`, `field_expr_is_positional`
+  and `preserve_in_literal_remover`. `PivotScan::pivot_value_list` holds expressions.
 - `UserDefinedFunction::sql_parameter_name`. The arguments in the signature of a SQL
   function have the names its body uses.
 - `FunctionNameInErrors` and `TableValuedFunction::uses_upper_case_sql_name`, which

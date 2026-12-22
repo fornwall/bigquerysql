@@ -13,7 +13,7 @@ use crate::corpus::format::Expected;
 use crate::feature::upstream_feature_spec;
 use crate::parser::corpus::Root;
 use crate::reference::catalog;
-use crate::reference::dump::{upstream_debug_string, upstream_error, without_column_accesses};
+use crate::reference::dump::{upstream_debug_string, upstream_error, without_omitted_fields};
 
 const EXE: &str = "googlesql-frontend";
 
@@ -117,12 +117,7 @@ impl Client {
             },
         });
         let answer = catalog::with_bigquery_types(&self.ask("analyze", sql, &body));
-        match catalog::with_declared_names(answer) {
-            Expected::Tree(tree) => {
-                Expected::Tree(without_float_literal_ids(&without_column_accesses(&tree)))
-            }
-            error @ Expected::Error(_) => error,
-        }
+        catalog::with_declared_names(answer).map_tree(without_omitted_fields)
     }
 
     fn ask(&mut self, operation: &str, sql: &str, body: &Value) -> Expected {
@@ -228,16 +223,6 @@ fn type_proto(ty: &Type) -> Value {
     }
 }
 
-/// `tree` without the numbers that GoogleSQL gives its float literals, which our trees lack.
-fn without_float_literal_ids(tree: &str) -> String {
-    let mut parts = tree.split(", float_literal_id=");
-    let mut out = parts.next().unwrap_or_default().to_owned();
-    for part in parts {
-        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
-    }
-    out
-}
-
 /// Our answer to the question of [`Client::analyze`].
 pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<String, Error> {
     let parameters = QueryParameters::named(catalog::parameters());
@@ -317,14 +302,4 @@ QueryStmt
         let theirs = Expected::Tree(theirs.replace(from, to));
         assert_eq!(compare(&Ok(ours.to_owned()), &theirs), comparison, "{to}");
     }
-}
-
-#[test]
-fn float_literal_ids_are_removed() {
-    assert_eq!(
-        without_float_literal_ids(
-            "+-$col1#1 := Literal(type=DOUBLE, value=1.5, float_literal_id=1)\n+-x#2"
-        ),
-        "+-$col1#1 := Literal(type=DOUBLE, value=1.5)\n+-x#2",
-    );
 }

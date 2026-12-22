@@ -79,13 +79,11 @@ tree_types! {
             ty: Type,
         },
         SubqueryExpr(Box<SubqueryExpr>),
-        /// A struct field read; `field_expr_is_positional` marks access by position
-        /// rather than by name.
+        /// A struct field read.
         GetStructField {
             expr: Box<Expr>,
             field_idx: usize,
             ty: Type,
-            field_expr_is_positional: bool,
         },
         /// A JSON member read with field access syntax, such as `json_col.name`.
         GetJsonField {

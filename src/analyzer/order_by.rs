@@ -94,7 +94,6 @@ pub(super) fn wrap_in_order_by(
         input: r::Spine::new(wrap_in_project(input, plan.computed)),
         items: plan.items,
         column_list,
-        is_ordered: true,
     })
 }
 

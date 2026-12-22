@@ -386,7 +386,6 @@ impl Analyzer<'_> {
             expr: Box::new(base),
             field_idx,
             ty: field.ty.clone(),
-            field_expr_is_positional: true,
         })
     }
 

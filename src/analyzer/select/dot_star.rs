@@ -177,19 +177,12 @@ impl Analyzer<'_> {
                 .expect("a dot-star source is resolved once per SELECT pass");
             column
         };
-        let r::Expr::GetStructField {
-            ty,
-            field_idx,
-            field_expr_is_positional,
-            ..
-        } = &item.resolved
-        else {
+        let r::Expr::GetStructField { ty, field_idx, .. } = &item.resolved else {
             unreachable!("a deferred dot-star expands to struct field getters");
         };
         Ok(Some(r::Expr::GetStructField {
             ty: ty.clone(),
             field_idx: *field_idx,
-            field_expr_is_positional: *field_expr_is_positional,
             expr: Box::new(r::Expr::local_column_ref(column)),
         }))
     }

@@ -418,7 +418,6 @@ pub(super) fn pipe_aggregate_ordering(
         input: r::Spine::new(scan),
         items,
         column_list: columns_of(output),
-        is_ordered: true,
     }))
 }
 

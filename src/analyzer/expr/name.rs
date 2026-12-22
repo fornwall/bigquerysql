@@ -367,7 +367,6 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
             ty: found.ty.clone(),
             expr: Box::new(base),
             field_idx: idx,
-            field_expr_is_positional: false,
         }),
         (None, _) => {
             let mut message = format!(

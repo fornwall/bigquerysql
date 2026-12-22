@@ -962,8 +962,8 @@ SELECT ABS('a') OVER () FROM KeyValue
 SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DESC LIMIT 2
   tree: QueryStmt
     output_columns: name=y column=$query.y#2 INT64
-    query: LimitOffsetScan limit=Literal(Int64(2), INT64) column_list=[$query.y#2] is_ordered
-      input: OrderByScan column_list=[$query.y#2] is_ordered
+    query: LimitOffsetScan limit=Literal(Int64(2), INT64) column_list=[$query.y#2]
+      input: OrderByScan column_list=[$query.y#2]
         items: column=$analytic.$analytic1#3 INT64 is_descending
         input: AnalyticScan column_list=[$array.x#1, $query.y#2, $analytic.$analytic1#3]
           function_group_list: partition_by=(partition_by_list=[($query.y#2 INT64)])

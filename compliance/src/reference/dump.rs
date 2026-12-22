@@ -7,7 +7,7 @@ use std::fmt::Write;
 use bigquerysql::ast;
 use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to_string_literal};
 use bigquerysql::encoding::{double, temporal};
-use bigquerysql::resolved::{self as r, ArgumentCardinality, BuiltinFunction, Function};
+use bigquerysql::resolved::{self as r, ArgumentCardinality, Function};
 use bigquerysql::types::{Collation, CollationName, StructField, TypeParameters};
 use bigquerysql::{Column, DeprecationWarning, Error, ErrorKind, Span, Type, catalog as c};
 
@@ -20,21 +20,6 @@ pub fn upstream_debug_string(stmt: &r::Statement) -> String {
 pub fn upstream_expression_debug_string(expression: &r::Expr) -> String {
     printed(&expression.node())
 }
-
-/// `tree` as GoogleSQL prints it, without the uses of a target table's columns, which our trees
-/// do not list.
-pub fn without_column_accesses(tree: &str) -> String {
-    let mut parts = tree.split(COLUMN_ACCESS_LIST);
-    let mut out = parts.next().unwrap_or_default().to_owned();
-    for part in parts {
-        let rest = part.trim_start_matches(|c: char| c.is_ascii_uppercase() || "_,".contains(c));
-        out.push_str(COLUMN_ACCESS_LIST);
-        out.push_str(rest);
-    }
-    out
-}
-
-const COLUMN_ACCESS_LIST: &str = "column_access_list=";
 
 /// `error` as GoogleSQL's tools print it.
 pub fn upstream_error(error: &Error) -> String {
@@ -56,6 +41,49 @@ pub fn upstream_warning(warning: &DeprecationWarning, sql: &str) -> String {
         warning.message(),
         warning.position()
     )
+}
+
+/// The fields that bigquerysql's tree lacks: no rule of BigQuery and no engine needs them.
+const OMITTED_FIELDS: &[&str] = &[
+    "column_access_list",
+    "column_propagation_mode",
+    "field_expr_is_positional",
+    "float_literal_id",
+    "has_using",
+    "is_ordered",
+    "preserve_in_literal_remover",
+];
+
+/// GoogleSQL's `tree` without its [`OMITTED_FIELDS`].
+pub(crate) fn without_omitted_fields(tree: &str) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    let mut lines = tree.lines().peekable();
+    while let Some(line) = lines.next() {
+        let (indent, field) = line.split_once("+-").unwrap_or(("", line));
+        let (name, _) = field.split_once('=').unwrap_or_default();
+        if !OMITTED_FIELDS.contains(&name) {
+            let mut line = line.to_owned();
+            for name in OMITTED_FIELDS {
+                while let Some(start) = line.find(&format!(", {name}=")) {
+                    let end = line[start + 2..].find([',', ')']).expect("the field ends");
+                    line.replace_range(start..start + 2 + end, "");
+                }
+            }
+            kept.push(line);
+            continue;
+        }
+        let sibling = format!("{indent}+-");
+        if !lines.peek().is_some_and(|next| next.starts_with(&sibling)) {
+            // The field before is the last one now.
+            let nested = format!("{indent}| ");
+            let nested = kept
+                .iter_mut()
+                .rev()
+                .take_while(|line| line.starts_with(&nested));
+            nested.for_each(|line| line.replace_range(indent.len()..=indent.len(), " "));
+        }
+    }
+    kept.join("\n")
 }
 
 struct Node {
@@ -229,10 +257,6 @@ fn names(names: &[String]) -> Text {
     Text(format!("[{}]", names.join(", ")))
 }
 
-fn column_access(target: &r::TableScan) -> Option<Text> {
-    (!target.column_list.is_empty()).then(|| text(""))
-}
-
 fn argument_names<'a>(arguments: impl Iterator<Item = &'a str>) -> Option<Text> {
     let arguments: Vec<String> = arguments.map(str::to_owned).collect();
     (!arguments.is_empty()).then(|| names(&arguments))
@@ -325,8 +349,6 @@ text_values! {
     r::CreateMode: |mode| mode.label(), unset if *mode == r::CreateMode::CreateDefault;
     r::JoinType: |ty| ty.label(), unset if *ty == r::JoinType::Inner;
     r::ArgumentKind: |kind| kind.label(), unset if *kind == r::ArgumentKind::Scalar;
-    ast::ColumnPropagationMode: |mode| mode.label(),
-        unset if *mode == ast::ColumnPropagationMode::Strict;
     ast::GeneratedMode: |mode| mode.label(), unset if *mode == ast::GeneratedMode::Always;
     r::IndexType: |ty| format!("INDEX_{}", ty.label());
     r::NodeSource: |source| to_string_literal(source.label());
@@ -406,23 +428,16 @@ impl Tree for r::Statement {
                 query = s.source.query(),
                 query_output_column_list? = s.source.output_column_list(),
                 row_list = s.source.row_list(),
-                column_access_list? = column_access(&s.table_scan),
             ),
-            r::Statement::Delete(s) => {
-                fields!(node, s; table_scan, column_access_list? = column_access(&s.table_scan), where_expr)
-            }
+            r::Statement::Delete(s) => fields!(node, s; table_scan, where_expr),
             r::Statement::Truncate(s) => fields!(node, s; table_scan),
             r::Statement::Update(s) => fields!(
                 node, s;
-                table_scan,
-                column_access_list? = column_access(&s.table_scan),
-                where_expr,
-                update_item_list,
-                from_scan,
+                table_scan, where_expr, update_item_list, from_scan,
             ),
             r::Statement::Merge(s) => fields!(
                 node, s;
-                table_scan, column_access_list? = column_access(&s.table_scan), from_scan, merge_expr, when_clause_list,
+                table_scan, from_scan, merge_expr, when_clause_list,
             ),
             r::Statement::CreateTable(s) => fields!(
                 create_table_base(node, &s.base), s;
@@ -922,7 +937,6 @@ impl Tree for r::Scan {
                 name;
                 column_list? = self.column_list(),
                 hint_list = self.hint_list(),
-                is_ordered? = &self.is_ordered(),
                 node_source = &self.node_source(),
             )
         };
@@ -992,17 +1006,13 @@ impl Tree for r::Scan {
                 };
                 let exprs = s.pivot_expr_list.iter();
                 let exprs = exprs.map(|pivot| located(&pivot.expr, &pivot.parse_location));
-                let values = s
-                    .pivot_value_list
-                    .iter()
-                    .map(|value| fields!(value.expr.node(), value; preserve_in_literal_remover?));
                 fields!(
                     node("PivotScan"), s;
                     input_scan = &s.input,
                     group_by_list,
                     pivot_expr_list = exprs.collect::<Vec<_>>(),
                     for_expr = located(&s.for_expr.expr, &s.for_expr.parse_location),
-                    pivot_value_list = values.collect::<Vec<_>>(),
+                    pivot_value_list,
                     pivot_column_list,
                 )
             }
@@ -1040,7 +1050,7 @@ impl Tree for r::Scan {
             }
             r::Scan::Join(s) => fields!(
                 node("JoinScan"), s;
-                join_type?, left_scan = &s.left, right_scan = &s.right, join_expr, has_using?,
+                join_type?, left_scan = &s.left, right_scan = &s.right, join_expr,
             ),
             r::Scan::With(s) => {
                 fields!(node("WithScan"), s; with_entry_list = &s.entries, query, recursive?)
@@ -1048,7 +1058,7 @@ impl Tree for r::Scan {
             r::Scan::WithRef(s) => fields!(node("WithRefScan"), s; with_query_name),
             r::Scan::SetOperation(s) => fields!(
                 node("SetOperationScan"), s;
-                op_type, input_item_list, column_match_mode?, column_propagation_mode?,
+                op_type, input_item_list, column_match_mode?,
             ),
             r::Scan::Recursive(s) => {
                 fields!(node("RecursiveScan"), s; op_type, non_recursive_term, recursive_term)
@@ -1357,8 +1367,7 @@ impl Tree for r::Expr {
                 expr,
                 field_idx,
                 ty,
-                field_expr_is_positional,
-            } => node!("GetStructField"; type = ty, expr, field_idx, field_expr_is_positional?),
+            } => node!("GetStructField"; type = ty, expr, field_idx),
             r::Expr::GetJsonField {
                 expr,
                 field_name,
@@ -1411,16 +1420,9 @@ impl Call<'_> {
             signature_string(&self.signature.arguments(self.args)),
             self.ty.debug_string()
         );
-        let mut args: Vec<_> = self.args.iter().map(Tree::node).collect();
-        if matches!(self.function, Function::Builtin(BuiltinFunction::Collate))
-            && let Some(r::Expr::Literal { .. }) = self.args.get(1)
-        {
-            let collation = args.remove(1);
-            args.insert(1, fields!(collation; preserve_in_literal_remover = &true));
-        }
         let node = node!(name; type_annotation_map = type_annotation_map(self.collation.result()));
         fields!(
-            node.field("", args), self;
+            node.field("", self.args), self;
             hint_list = self.hint_list,
             collation_list = collation_list(self.collation.operation().into_iter()),
         )
@@ -1718,4 +1720,17 @@ pub fn value_string(value: &r::Value, ty: &Type) -> String {
             format!("{{{values}}}")
         }
     }
+}
+
+#[test]
+fn a_tree_without_omitted_fields_is_drawn_as_if_it_never_had_them() {
+    let tree = "SetOperationScan
++-is_ordered=TRUE
++-input_item_list=
+| +-Literal(type=DOUBLE, value=1.5, float_literal_id=1)
++-column_propagation_mode=FULL";
+    let expected = "SetOperationScan
++-input_item_list=
+  +-Literal(type=DOUBLE, value=1.5)";
+    assert_eq!(without_omitted_fields(tree), expected);
 }

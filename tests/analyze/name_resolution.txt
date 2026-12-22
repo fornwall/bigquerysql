@@ -413,7 +413,7 @@ SELECT (SELECT 1 a UNION ALL SELECT 2 ORDER BY a LIMIT 1) FROM KeyValue
     query: ProjectScan column_list=[$query.$col1#6]
       exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, INT64)
         subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$union_all.a#5]
-          input: OrderByScan column_list=[$union_all.a#5] is_ordered
+          input: OrderByScan column_list=[$union_all.a#5]
             items: column=$union_all.a#5 INT64
             input: SetOperationScan op_type=UnionAll column_list=[$union_all.a#5]
               input_item_list: output_column_list=[$union_all1.a#3]
@@ -433,7 +433,7 @@ SELECT (SELECT o.x AS c FROM KeyValue GROUP BY c ORDER BY o.x LIMIT 1) FROM (SEL
     query: ProjectScan column_list=[$query.$col1#6]
       exprs: column=$query.$col1#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#1 INT64)], INT64)
         subquery: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[$groupby.c#4]
-          input: OrderByScan column_list=[$groupby.c#4] is_ordered
+          input: OrderByScan column_list=[$groupby.c#4]
             items: column=$orderby.$orderbycol1#5 INT64
             input: ProjectScan column_list=[$groupby.c#4, $orderby.$orderbycol1#5]
               exprs: column=$orderby.$orderbycol1#5 INT64 expr=ColumnRef(o.x#1 INT64, is_correlated)
@@ -490,7 +490,7 @@ SELECT Key+1, COUNT(*) AS c FROM KeyValue GROUP BY 1 ORDER BY c
 SELECT x + x AS c FROM (SELECT 1 AS x, 2 AS y) T GROUP BY x + x ORDER BY 1 DESC
   tree: QueryStmt
     output_columns: name=c column=$groupby.$groupbycol1#4 INT64
-    query: OrderByScan column_list=[$groupby.$groupbycol1#4] is_ordered
+    query: OrderByScan column_list=[$groupby.$groupbycol1#4]
       items: column=$groupby.$groupbycol1#4 INT64 is_descending
       input: AggregateScan column_list=[$groupby.$groupbycol1#4]
         group_by_list: column=$groupby.$groupbycol1#4 INT64 expr=ColumnRef($pre_groupby.c#3 INT64)

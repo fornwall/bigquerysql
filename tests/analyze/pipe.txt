@@ -203,7 +203,7 @@ WITH o AS (SELECT 1 AS x) SELECT (FROM t |> PIVOT(SUM(x) FOR label IN ('a' AS a)
         exprs: column=$query.$col1#7 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(o.x#2 INT64)], INT64)
           subquery: ProjectScan column_list=[$pivot.a#6]
             input: FilterScan predicate=FunctionCall($equal, args=[ColumnRef($pivot.a#6 INT64), ColumnRef(o.x#2 INT64, is_correlated)], BOOL) column_list=[$pivot.a#6]
-              input: PivotScan pivot_expr_list=[(AggregateFunctionCall(sum, args=[ColumnRef(t.x#3 INT64)], INT64), [50-56])] expr=ColumnRef(t.label#4 STRING) parse_location=[61-66] pivot_value_list=[(Literal(String("a"), STRING))] column_list=[$pivot.a#6]
+              input: PivotScan pivot_expr_list=[(AggregateFunctionCall(sum, args=[ColumnRef(t.x#3 INT64)], INT64), [50-56])] expr=ColumnRef(t.label#4 STRING) parse_location=[61-66] pivot_value_list=[Literal(String("a"), STRING)] column_list=[$pivot.a#6]
                 pivot_column_list: column=$pivot.a#6 INT64 pivot_expr_index=0 pivot_value_index=0
                 input: TableScan table=t path=t column_list=[t.x#3, t.label#4] column_index_list=[0, 1]
         input: WithRefScan with_query_name=o column_list=[o.x#2]
@@ -326,7 +326,7 @@ FROM t |> ORDER BY ROW_NUMBER() OVER (ORDER BY x) DESC
   tree: QueryStmt
     output_columns: name=x column=t.x#1 INT64
     output_columns: name=label column=t.label#2 STRING
-    query: OrderByScan column_list=[t.x#1, t.label#2] is_ordered
+    query: OrderByScan column_list=[t.x#1, t.label#2]
       items: column=$analytic.$analytic1#3 INT64 is_descending
       input: AnalyticScan column_list=[t.x#1, t.label#2, $analytic.$analytic1#3]
         function_group_list: order_by=(order_by_item_list=[(t.x#1 INT64)])
@@ -449,7 +449,7 @@ FROM t |> AGGREGATE COUNT(*) AS c GROUP AND ORDER BY label
   tree: QueryStmt
     output_columns: name=label column=$groupby.label#4 STRING
     output_columns: name=c column=$aggregate.c#3 INT64
-    query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3] is_ordered
+    query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3]
       items: column=$groupby.label#4 STRING
       input: AggregateScan column_list=[$groupby.label#4, $aggregate.c#3]
         group_by_list: column=$groupby.label#4 STRING expr=ColumnRef(t.label#2 STRING)
@@ -459,7 +459,7 @@ FROM t |> AGGREGATE COUNT(*) AS c DESC GROUP BY label ASC
   tree: QueryStmt
     output_columns: name=label column=$groupby.label#4 STRING
     output_columns: name=c column=$aggregate.c#3 INT64
-    query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3] is_ordered
+    query: OrderByScan column_list=[$groupby.label#4, $aggregate.c#3]
       items: column=$groupby.label#4 STRING
       items: column=$aggregate.c#3 INT64 is_descending
       input: AggregateScan column_list=[$groupby.label#4, $aggregate.c#3]
@@ -480,7 +480,7 @@ SELECT 1 AS key |> WITH t AS (SELECT 1 AS key, 'v' AS value) |> JOIN t USING (ke
           exprs: column=t.key#2 INT64 expr=Literal(Int64(1), INT64)
           exprs: column=t.value#3 STRING expr=Literal(String("v"), STRING)
           input: SingleRowScan
-      query: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef($query.key#1 INT64), ColumnRef(t.key#4 INT64)], BOOL) has_using column_list=[$query.key#1, t.key#4, t.value#5]
+      query: JoinScan join_type=Inner join_expr=FunctionCall($equal, args=[ColumnRef($query.key#1 INT64), ColumnRef(t.key#4 INT64)], BOOL) column_list=[$query.key#1, t.key#4, t.value#5]
         left: ProjectScan column_list=[$query.key#1]
           exprs: column=$query.key#1 INT64 expr=Literal(Int64(1), INT64)
           input: SingleRowScan
@@ -523,7 +523,7 @@ WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL BY NAME (SELECT
   tree: QueryStmt
     output_columns: name=n column=t.n#9 INT64
     output_columns: name=label column=t.label#10 STRING
-    query: WithScan column_list=[t.n#9, t.label#10] is_ordered recursive
+    query: WithScan column_list=[t.n#9, t.label#10] recursive
       entries: name=t
         subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.n#3, $union_all.label#4]
           non_recursive_term: output_column_list=[$union_all1.n#1, $union_all1.label#2]
@@ -538,7 +538,7 @@ WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL BY NAME (SELECT
                 exprs: column=$union_all1.n#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.n#5 INT64), Literal(Int64(1), INT64)], INT64)
                 input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.n#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.n#5, t.label#6]
                   input: RecursiveRefScan column_list=[t.n#5, t.label#6]
-      query: OrderByScan column_list=[t.n#9, t.label#10] is_ordered
+      query: OrderByScan column_list=[t.n#9, t.label#10]
         items: column=t.n#9 INT64
         input: WithRefScan with_query_name=t column_list=[t.n#9, t.label#10]
 WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL STRICT CORRESPONDING (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n

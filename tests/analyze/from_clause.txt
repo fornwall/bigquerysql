@@ -278,7 +278,7 @@ SELECT * FROM GAP_FILL((SELECT DATE '2020-01-01' t), 't', INTERVAL 1 DAY) PIVOT(
   tree: QueryStmt
     output_columns: name=_2020_01_01 column=$pivot._2020_01_01#4 INT64
     query: ProjectScan column_list=[$pivot._2020_01_01#4]
-      input: PivotScan pivot_expr_list=[(AggregateFunctionCall($count_star, INT64), [80-88])] expr=ColumnRef(GAP_FILL.t#2 DATE) parse_location=[93-94] pivot_value_list=[(Literal(Date(18262), DATE, has_explicit_type), preserve_in_literal_remover)] column_list=[$pivot._2020_01_01#4]
+      input: PivotScan pivot_expr_list=[(AggregateFunctionCall($count_star, INT64), [80-88])] expr=ColumnRef(GAP_FILL.t#2 DATE) parse_location=[93-94] pivot_value_list=[Literal(Date(18262), DATE, has_explicit_type)] column_list=[$pivot._2020_01_01#4]
         pivot_column_list: column=$pivot._2020_01_01#4 INT64 pivot_expr_index=0 pivot_value_index=0
         input: TvfScan tvf=Builtin GAP_FILL column_index_list=[0] column_list=[GAP_FILL.t#2]
           argument_list: Relation argument_column_list=[$subquery1.t#1]
@@ -360,7 +360,7 @@ SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) AS x
 SELECT a + 1 AS z FROM (SELECT 1 AS a, 3 AS c) GROUP BY a ORDER BY z
   tree: QueryStmt
     output_columns: name=z column=$query.z#5 INT64
-    query: OrderByScan column_list=[$query.z#5] is_ordered
+    query: OrderByScan column_list=[$query.z#5]
       items: column=$query.z#5 INT64
       input: ProjectScan column_list=[$groupby.a#4, $query.z#5]
         exprs: column=$query.z#5 INT64 expr=FunctionCall($add, args=[ColumnRef($groupby.a#4 INT64), Literal(Int64(1), INT64)], INT64)

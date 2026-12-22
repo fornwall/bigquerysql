@@ -206,7 +206,7 @@ WITH RECURSIVE t AS ((SELECT 1 AS n, 'seed' AS label) AS seed UNION ALL BY NAME 
   tree: QueryStmt
     output_columns: name=n column=t.n#9 INT64
     output_columns: name=label column=t.label#10 STRING
-    query: WithScan column_list=[t.n#9, t.label#10] is_ordered recursive
+    query: WithScan column_list=[t.n#9, t.label#10] recursive
       entries: name=t
         subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.n#3, $union_all.label#4]
           non_recursive_term: output_column_list=[seed.n#1, seed.label#2]
@@ -221,7 +221,7 @@ WITH RECURSIVE t AS ((SELECT 1 AS n, 'seed' AS label) AS seed UNION ALL BY NAME 
                 exprs: column=step.n#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.n#5 INT64), Literal(Int64(1), INT64)], INT64)
                 input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.n#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.n#5, t.label#6]
                   input: RecursiveRefScan column_list=[t.n#5, t.label#6]
-      query: OrderByScan column_list=[t.n#9, t.label#10] is_ordered
+      query: OrderByScan column_list=[t.n#9, t.label#10]
         items: column=t.n#9 INT64
         input: WithRefScan with_query_name=t column_list=[t.n#9, t.label#10]
 
@@ -473,7 +473,7 @@ SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING SELECT 3 AS a, 4 AS b
   tree: QueryStmt
     output_columns: name=a column=$union_all.a#5 INT64
     output_columns: name=b column=$union_all.b#6 INT64
-    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Inner column_list=[$union_all.a#5, $union_all.b#6]
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.a#5, $union_all.b#6]
       input_item_list: output_column_list=[$union_all1.a#1, $union_all1.b#2]
         scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
           exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
@@ -490,7 +490,7 @@ SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING SELECT 3 AS b, 4 AS a
   tree: QueryStmt
     output_columns: name=a column=$union_all.a#5 INT64
     output_columns: name=b column=$union_all.b#6 INT64
-    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Inner column_list=[$union_all.a#5, $union_all.b#6]
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.a#5, $union_all.b#6]
       input_item_list: output_column_list=[$union_all1.a#1, $union_all1.b#2]
         scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
           exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
@@ -508,7 +508,7 @@ SELECT 1 AS a FULL UNION ALL CORRESPONDING SELECT 'x' AS b
   tree: QueryStmt
     output_columns: name=a column=$union_all.a#3 INT64
     output_columns: name=b column=$union_all.b#4 STRING
-    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Full column_list=[$union_all.a#3, $union_all.b#4]
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.a#3, $union_all.b#4]
       input_item_list: output_column_list=[$union_all1.a#1, $null_column_for_outer_set_op.b#5]
         scan: ProjectScan column_list=[$union_all1.a#1, $null_column_for_outer_set_op.b#5] node_source=SetOperationCorresponding
           exprs: column=$null_column_for_outer_set_op.b#5 STRING expr=Literal(Null, STRING)
@@ -527,7 +527,7 @@ SELECT 1 AS a, 'y' AS c LEFT UNION ALL CORRESPONDING SELECT 'x' AS b, 2 AS a
   tree: QueryStmt
     output_columns: name=a column=$union_all.a#5 INT64
     output_columns: name=c column=$union_all.c#6 STRING
-    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Left column_list=[$union_all.a#5, $union_all.c#6]
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.a#5, $union_all.c#6]
       input_item_list: output_column_list=[$union_all1.a#1, $union_all1.c#2]
         scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.c#2]
           exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
@@ -545,7 +545,7 @@ SELECT 1 AS a, 'y' AS c LEFT UNION ALL CORRESPONDING SELECT 'x' AS b, 2 AS a
 SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING BY (B) SELECT 3 AS b, 4 AS a
   tree: QueryStmt
     output_columns: name=B column=$union_all.B#5 INT64
-    query: SetOperationScan op_type=UnionAll column_match_mode=CorrespondingBy column_propagation_mode=Inner column_list=[$union_all.B#5]
+    query: SetOperationScan op_type=UnionAll column_match_mode=CorrespondingBy column_list=[$union_all.B#5]
       input_item_list: output_column_list=[$union_all1.b#2]
         scan: ProjectScan column_list=[$union_all1.b#2] node_source=SetOperationCorresponding
           input: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
@@ -563,7 +563,7 @@ SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING BY (B) SELECT 3 AS b, 4 AS a
 SELECT 1 AS a, 'x' AS b UNION ALL CORRESPONDING SELECT 2.5 AS a, 3 AS c
   tree: QueryStmt
     output_columns: name=a column=$union_all.a#5 FLOAT64
-    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Inner column_list=[$union_all.a#5]
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.a#5]
       input_item_list: output_column_list=[$union_all1_cast.a#6]
         scan: ProjectScan column_list=[$union_all1_cast.a#6] node_source=SetOperationCorresponding
           input: ProjectScan column_list=[$union_all1_cast.a#6, $union_all1.b#2]

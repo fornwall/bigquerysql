@@ -33,7 +33,6 @@ fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
             expr,
             field_idx,
             ty,
-            field_expr_is_positional: _,
         } => FieldPathStep::Field(expr, Field::Struct(*field_idx), ty),
         r::Expr::GetJsonField {
             expr,

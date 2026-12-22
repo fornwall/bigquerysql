@@ -116,8 +116,6 @@ tree_types! {
         pub join_type: JoinType,
         /// The `ON` condition, or the equalities a `USING` clause implies.
         pub join_expr: Option<Expr>,
-        /// Whether the join was written with `USING`.
-        pub has_using: bool,
         pub column_list: Vec<ResolvedColumn>,
     }
 
@@ -128,8 +126,6 @@ tree_types! {
         pub input: Spine<Scan>,
         pub exprs: Vec<ComputedColumn>,
         pub column_list: Vec<ResolvedColumn>,
-        /// Whether the output preserves an order its input established.
-        pub is_ordered: bool,
         pub node_source: Option<NodeSource>,
     }
 
@@ -182,7 +178,8 @@ tree_types! {
         pub group_by_list: Vec<ComputedColumn>,
         pub pivot_expr_list: Vec<PivotExpr>,
         pub for_expr: PivotForExpr,
-        pub pivot_value_list: Vec<PivotValueExpr>,
+        /// The values of the `IN` list.
+        pub pivot_value_list: Vec<Expr>,
         pub pivot_column_list: Vec<PivotColumn>,
         pub column_list: Vec<ResolvedColumn>,
     }
@@ -197,13 +194,6 @@ tree_types! {
     pub struct PivotForExpr {
         pub expr: Expr,
         pub parse_location: Span,
-    }
-
-    /// A value of a `PIVOT` clause's `IN` list.
-    pub struct PivotValueExpr {
-        pub expr: Expr,
-        /// Whether the value is an unaliased literal, whose text names its output columns.
-        pub preserve_in_literal_remover: bool,
     }
 
     /// An output column of a [`PivotScan`].
@@ -362,7 +352,6 @@ tree_types! {
         pub input: Spine<Scan>,
         pub items: Vec<OrderByItem>,
         pub column_list: Vec<ResolvedColumn>,
-        pub is_ordered: bool,
     }
 
     /// One key of an `ORDER BY`.
@@ -379,7 +368,6 @@ tree_types! {
         pub limit: Expr,
         pub offset: Option<Expr>,
         pub column_list: Vec<ResolvedColumn>,
-        pub is_ordered: bool,
     }
 
     /// `UNION`, `INTERSECT` or `EXCEPT` over two or more inputs.
@@ -387,7 +375,6 @@ tree_types! {
         pub hint_list: Vec<ResolvedOption>,
         pub op_type: SetOperationType,
         pub column_match_mode: SetOperationColumnMatchMode,
-        pub column_propagation_mode: ColumnPropagationMode,
         pub input_item_list: Vec<SetOperationItem>,
         pub column_list: Vec<ResolvedColumn>,
     }
@@ -421,7 +408,6 @@ tree_types! {
         pub entries: Vec<WithEntry>,
         pub query: Spine<Scan>,
         pub column_list: Vec<ResolvedColumn>,
-        pub is_ordered: bool,
         /// Whether the clause was written `WITH RECURSIVE`.
         pub recursive: bool,
     }

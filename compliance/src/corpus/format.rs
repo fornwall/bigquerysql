@@ -348,6 +348,14 @@ impl Expected {
             Expected::Tree(text) | Expected::Error(text) => text,
         }
     }
+
+    #[must_use]
+    pub fn map_tree(self, change: impl FnOnce(&str) -> String) -> Expected {
+        match self {
+            Expected::Tree(tree) => Expected::Tree(change(&tree)),
+            error @ Expected::Error(_) => error,
+        }
+    }
 }
 
 pub fn expected_from_lines(section: &[&str]) -> Option<Expected> {

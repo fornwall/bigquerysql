@@ -175,10 +175,7 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
     {
         lines = &lines[1..];
     }
-    Some(match expected_from_lines(lines)? {
-        Expected::Tree(tree) => Expected::Tree(without_unread_content(&tree)),
-        error @ Expected::Error(_) => error,
-    })
+    Some(expected_from_lines(lines)?.map_tree(without_unread_content))
 }
 
 /// The nodes that bigquerysql reads for their syntax errors only, of which its tree has the name

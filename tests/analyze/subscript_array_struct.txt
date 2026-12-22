@@ -23,25 +23,25 @@ SELECT st[0] FROM nested
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#3 INT64
     query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
       input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[OFFSET(0)] FROM nested
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#3 INT64
     query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
       input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[ORDINAL(1)] FROM nested
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#3 INT64
     query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
       input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[SAFE_OFFSET(0)] FROM nested
   tree: QueryStmt
     output_columns: name=$col1 column=$query.$col1#3 INT64
     query: ProjectScan column_list=[$query.$col1#3]
-      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
       input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT label[OFFSET(0)] FROM t
   Subscript access using [OFFSET()] is not supported on values of type STRING at [1:13]

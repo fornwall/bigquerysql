@@ -105,9 +105,9 @@ SELECT * FROM (SELECT 1 AS a, 2 AS b) PIVOT(SUM(a) FOR b IN (**nosuch AS z))
 
 # A coercible non literal pivot in list item still resolves
 SELECT * FROM measured PIVOT(COUNT(v) FOR v IN (LENGTH('ab') AS a))
-  tree: pivot_value_list=[(Cast(FunctionCall(length, args=[Literal(String("ab"), STRING)], INT64), FLOAT64))]
+  tree: pivot_value_list=[Cast(FunctionCall(length, args=[Literal(String("ab"), STRING)], INT64), FLOAT64)]
 SELECT * FROM t PIVOT(SUM(x) FOR label IN (NULL AS a))
-  tree: pivot_value_list=[(Literal(Null, STRING))]
+  tree: pivot_value_list=[Literal(Null, STRING)]
 
 # The pivot rewriter rejects null respecting aggregates
 # the rewrite feeds NULL to the aggregate on unmatched rows. The rejected names are BigQuery's,
@@ -201,7 +201,7 @@ SELECT * FROM t PIVOT(SUM(x) AS total FOR label IN ('a', 'b' AS bee))
     output_columns: name=total_a column=$pivot.total_a#4 INT64
     output_columns: name=total_bee column=$pivot.total_bee#5 INT64
     query: ProjectScan column_list=[$pivot.total_a#4, $pivot.total_bee#5]
-      input: PivotScan pivot_expr_list=[(AggregateFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], INT64), [22-37])] expr=ColumnRef(t.label#2 STRING) parse_location=[42-47] pivot_value_list=[(Literal(String("a"), STRING), preserve_in_literal_remover), (Literal(String("b"), STRING))] column_list=[$pivot.total_a#4, $pivot.total_bee#5]
+      input: PivotScan pivot_expr_list=[(AggregateFunctionCall(sum, args=[ColumnRef(t.x#1 INT64)], INT64), [22-37])] expr=ColumnRef(t.label#2 STRING) parse_location=[42-47] pivot_value_list=[Literal(String("a"), STRING), Literal(String("b"), STRING)] column_list=[$pivot.total_a#4, $pivot.total_bee#5]
         pivot_column_list: column=$pivot.total_a#4 INT64 pivot_expr_index=0 pivot_value_index=0
         pivot_column_list: column=$pivot.total_bee#5 INT64 pivot_expr_index=0 pivot_value_index=1
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
@@ -210,7 +210,7 @@ SELECT * FROM (SELECT 1 AS x, 'a' AS label, 2 AS keep) PIVOT(SUM(x) AS total FOR
     output_columns: name=keep column=$groupby.keep#5 INT64
     output_columns: name=total_a column=$pivot.total_a#6 INT64
     query: ProjectScan column_list=[$groupby.keep#5, $pivot.total_a#6]
-      input: PivotScan pivot_expr_list=[(AggregateFunctionCall(sum, args=[ColumnRef($subquery1.x#1 INT64)], INT64), [61-76])] expr=ColumnRef($subquery1.label#2 STRING) parse_location=[81-86] pivot_value_list=[(Literal(String("a"), STRING), preserve_in_literal_remover)] column_list=[$groupby.keep#5, $pivot.total_a#6]
+      input: PivotScan pivot_expr_list=[(AggregateFunctionCall(sum, args=[ColumnRef($subquery1.x#1 INT64)], INT64), [61-76])] expr=ColumnRef($subquery1.label#2 STRING) parse_location=[81-86] pivot_value_list=[Literal(String("a"), STRING)] column_list=[$groupby.keep#5, $pivot.total_a#6]
         group_by_list: column=$groupby.keep#5 INT64 expr=ColumnRef($subquery1.keep#3 INT64)
         pivot_column_list: column=$pivot.total_a#6 INT64 pivot_expr_index=0 pivot_value_index=0
         input: ProjectScan column_list=[$subquery1.x#1, $subquery1.label#2, $subquery1.keep#3]

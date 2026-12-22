@@ -350,7 +350,10 @@ impl Validator<'_> {
         self.check_produced("combines", &item.output_column_list, &produced);
         check_len! { self, "column_list": outputs, "output_column_list": item.output_column_list }
         for (output, input) in outputs.iter().zip(&item.output_column_list) {
-            self.check_column_type("input column", input, &output.ty);
+            report! { self,
+                if !input.ty.equals(&output.ty) =>
+                    "combines {} of type {} into one of {}", ColumnName(input), input.ty, output.ty;
+            }
         }
     }
 
@@ -368,7 +371,7 @@ impl Validator<'_> {
 
     fn check_pivot_scan(&mut self, s: &PivotScan) {
         for value in &s.pivot_value_list {
-            self.check_expr_type("pivot value", &value.expr, s.for_expr.expr.ty());
+            self.check_expr_type("pivot value", value, s.for_expr.expr.ty());
         }
         for pivoted in &s.pivot_column_list {
             let (expr, value) = (pivoted.pivot_expr_index, pivoted.pivot_value_index);

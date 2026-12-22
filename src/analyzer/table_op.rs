@@ -73,11 +73,7 @@ impl Analyzer<'_> {
                     )
                 },
             )?;
-            pivot_value_list.push(r::PivotValueExpr {
-                preserve_in_literal_remover: value.alias.is_none()
-                    && matches!(resolved, r::Expr::Literal { .. }),
-                expr: resolved,
-            });
+            pivot_value_list.push(resolved);
         }
 
         let mut referenced = ColumnIdSet::default();
@@ -395,7 +391,7 @@ fn pivot_column_name(
     ast_expr: &ast::PivotExpression,
     is_only_expr: bool,
     ast_value: &ast::PivotValue,
-    resolved_value: &r::PivotValueExpr,
+    resolved_value: &r::Expr,
 ) -> Result<String> {
     let mut name = String::new();
     if let Some(alias) = &ast_expr.alias {
@@ -411,7 +407,7 @@ fn pivot_column_name(
     if let Some(alias) = &ast_value.alias {
         name.push_str(&alias.name.name);
     } else {
-        append_pivot_value_name(&resolved_value.expr, ast_value.span, &mut name)?;
+        append_pivot_value_name(resolved_value, ast_value.span, &mut name)?;
     }
     Ok(name)
 }

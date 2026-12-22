@@ -11,7 +11,6 @@ fn join(left: Scan, right: Scan) -> Scan {
         right: Box::new(right),
         join_type: JoinType::Inner,
         join_expr: None,
-        has_using: false,
         column_list: Vec::new(),
     }))
 }
@@ -42,7 +41,6 @@ fn set_operation(input: Scan) -> Scan {
         hint_list: Vec::new(),
         op_type: SetOperationType::UnionAll,
         column_match_mode: SetOperationColumnMatchMode::ByPosition,
-        column_propagation_mode: ColumnPropagationMode::Strict,
         input_item_list: vec![item(input), item(Scan::SingleRow)],
         column_list: Vec::new(),
     })
