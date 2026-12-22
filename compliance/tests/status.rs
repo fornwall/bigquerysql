@@ -143,7 +143,7 @@ fn the_sample_catalog_has_the_table_names_and_signatures_of_the_recorded_trees()
     let sample = catalog::sample_catalog();
     let mut wrong = BTreeSet::new();
     let mut signatures_checked = 0;
-    for path in test_files(&analyzer::testdata_dir()) {
+    for path in test_files(&analyzer::testdata_dir()).expect("a corpus") {
         let text = std::fs::read_to_string(&path).expect("read test file");
         for rest in text.split("table=").skip(1) {
             let recorded = rest.split([',', ')', '\n']).next().unwrap_or(rest);

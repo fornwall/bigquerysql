@@ -2,84 +2,54 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::harness::outcome::{Evaluations, Kind, Reason};
+use crate::harness::status::Counts;
 
 const TIER_LABEL: usize = 9;
 
 const COUNT: usize = 5;
 
-pub fn headline(tier: &str, counts: &crate::harness::status::Counts) -> String {
+/// The counts of a tier on one line.
+pub fn headline(tier: &str, counts: &Counts) -> String {
     debug_assert_eq!(
         counts.passing + counts.failing + counts.ignored,
         counts.total,
         "a tier's statuses must partition its cases",
     );
-    let divergence_note = match (counts.divergences, counts.failing) {
-        (0, _) => String::new(),
-        (1, 1) => " (an argued upstream divergence)".to_owned(),
-        (divergences, failing) if divergences == failing => {
-            " (all argued upstream divergences)".to_owned()
-        }
-        (1, _) => " (1 argued upstream divergence)".to_owned(),
-        (divergences, _) => format!(" ({divergences} argued upstream divergences)"),
-    };
     let (initial, rest) = tier.split_at(1);
     format!(
-        "{:<TIER_LABEL$} {:>COUNT$} upstream cases - {:>COUNT$} passing \
-         (using {} overrides), {:>COUNT$} failing{divergence_note}, {:>COUNT$} ignored ({} declined)",
+        "{:<TIER_LABEL$} {:>COUNT$} upstream cases - {:>COUNT$} passing (using {} overrides), \
+         {:>COUNT$} failing ({} argued), {:>COUNT$} ignored ({} declined)",
         format!("{}{rest}:", initial.to_uppercase()),
         counts.total,
         counts.passing,
         counts.overrides,
         counts.failing,
+        counts.divergences,
         counts.ignored,
         counts.declined,
     )
 }
 
 #[test]
-fn the_three_headlines_line_up_and_add_up() {
-    let counts = crate::harness::status::Counts {
+fn the_three_headlines_line_up() {
+    let counts = Counts {
         total: 12360,
         passing: 3767,
         overrides: 8,
         failing: 8,
-        divergences: 8,
+        divergences: 7,
         ignored: 8585,
         declined: 12,
     };
-    let engine = headline("engine", &counts);
-    assert_eq!(
-        engine,
-        "Engine:   12360 upstream cases -  3767 passing (using 8 overrides),     8 failing (all argued upstream divergences),  8585 ignored (12 declined)",
-    );
-    for (line, tier) in [
-        (headline("parser", &counts), "Parser"),
-        (headline("analyzer", &counts), "Analyzer"),
-        (engine, "Engine"),
+    for (tier, start) in [
+        ("engine", "Engine:   12360 upstream"),
+        ("parser", "Parser:   12360 upstream"),
+        ("analyzer", "Analyzer: 12360 upstream"),
     ] {
-        assert!(line.starts_with(tier), "{line}");
-        assert_eq!(
-            line.find("upstream cases"),
-            Some(TIER_LABEL + 1 + COUNT + 1),
-            "{line}",
-        );
+        let rest = " cases -  3767 passing (using 8 overrides),     8 failing (7 argued),  \
+                    8585 ignored (12 declined)";
+        assert_eq!(headline(tier, &counts), format!("{start}{rest}"));
     }
-}
-
-#[test]
-fn a_headline_names_a_partial_set_of_argued_divergences() {
-    let counts = crate::harness::status::Counts {
-        total: 10,
-        failing: 3,
-        divergences: 1,
-        ignored: 7,
-        ..Default::default()
-    };
-    let headline = headline("analyzer", &counts);
-    assert!(
-        headline.contains("3 failing (1 argued upstream divergence)"),
-        "{headline}",
-    );
 }
 
 pub fn percent(numerator: usize, denominator: usize) -> f64 {
@@ -154,7 +124,10 @@ pub fn detail(tier: &str, evaluations: &Evaluations) -> String {
     let Ok(filter) = std::env::var(&variable) else {
         return String::new();
     };
-    let limit = detail_limit(&format!("{variable}_LIMIT"));
+    let limit = std::env::var(format!("{variable}_LIMIT"));
+    let limit = limit.map_or(MAX_REPORTED, |limit| {
+        limit.parse().expect("a number of cases")
+    });
     let is_asked_for = |reason: Reason| reason.label().contains(&filter);
     let matching: Vec<_> = evaluations
         .iter()
@@ -171,35 +144,6 @@ pub fn detail(tier: &str, evaluations: &Evaluations) -> String {
 }
 
 const MAX_REPORTED: usize = 20;
-
-fn detail_limit(var: &str) -> usize {
-    parse_detail_limit(std::env::var(var).ok().as_deref(), var)
-}
-
-fn parse_detail_limit(raw: Option<&str>, var: &str) -> usize {
-    let Some(raw) = raw else {
-        return MAX_REPORTED;
-    };
-    match raw.trim().parse::<usize>() {
-        Ok(0) => usize::MAX,
-        Ok(limit) => limit,
-        Err(e) => panic!("{var}={raw:?} is not a number of cases ({e}); 0 means no cap"),
-    }
-}
-
-#[test]
-fn a_detail_limit_defaults_to_the_cap_and_zero_lifts_it() {
-    assert_eq!(parse_detail_limit(None, "X"), MAX_REPORTED);
-    assert_eq!(parse_detail_limit(Some("0"), "X"), usize::MAX);
-    assert_eq!(parse_detail_limit(Some("5"), "X"), 5);
-    assert_eq!(parse_detail_limit(Some(" 5 "), "X"), 5);
-}
-
-#[test]
-#[should_panic(expected = "is not a number of cases")]
-fn a_detail_limit_that_is_not_a_number_fails_loudly() {
-    parse_detail_limit(Some("all"), "PARSER_GOLDEN_DETAIL_LIMIT");
-}
 
 pub fn some_of<T>(out: &mut String, items: &[T], mut render: impl FnMut(&mut String, &T)) {
     for item in items.iter().take(MAX_REPORTED) {
@@ -323,86 +267,81 @@ pub fn not_regenerated(
     ))
 }
 
-/// Lines are compared with their terminators, so a carriage return or a
-/// missing final newline is named rather than hidden by `str::lines`.
+/// Lines are compared with their ends, so that a carriage return or a missing final newline is a
+/// difference.
 fn first_difference(committed: &str, written: &str) -> Option<String> {
     let mut ours = committed.split_inclusive('\n');
     let mut theirs = written.split_inclusive('\n');
     for number in 1.. {
-        let difference = match (ours.next(), theirs.next()) {
-            (None, None) => return None,
-            (Some(a), Some(b)) if a == b => continue,
-            (Some(a), Some(b)) if a.strip_suffix("\r\n") == b.strip_suffix('\n') => format!(
-                "line {number} ends in a carriage return before its newline (CRLF); \
-                 `--update` writes LF line endings"
-            ),
-            (Some(a), Some(b)) if Some(a) == b.strip_suffix('\n') => {
-                format!("line {number}, the last, lacks the final newline `--update` writes")
-            }
-            (Some(a), Some(b)) => format!(
-                "line {number} differs\n    committed:       {a:?}\n    `--update` writes: {b:?}"
-            ),
-            (Some(a), None) => format!(
-                "line {number} is past the end of the file `--update` writes\n    \
-                 committed: {a:?}"
-            ),
-            (None, Some(b)) => format!(
-                "the committed file ends before line {number}\n    \
-                 `--update` writes: {b:?}"
-            ),
-        };
-        return Some(difference);
+        let lines = [ours.next(), theirs.next()];
+        if lines[0] == lines[1] {
+            lines[0]?;
+            continue;
+        }
+        let [ours, theirs] =
+            lines.map(|line| line.map_or_else(|| "none".to_owned(), |l| format!("{l:?}")));
+        return Some(format!(
+            "line {number} differs\n    committed:         {ours}\n    `--update` writes: {theirs}"
+        ));
     }
-    unreachable!("a line iterator ends")
+    None
 }
 
 #[test]
-fn a_regenerated_file_names_its_first_differing_line_and_its_line_endings() {
+fn a_file_that_update_would_change_fails_with_its_first_differing_line() {
     const UPDATE: &str = "cargo run -p a-scoring-crate -- --update";
     let written = "# header\na\tpassing\t\nb\tfailing\tboom\n";
     assert_eq!(not_regenerated("f", written, written, UPDATE), None);
-    for (committed, want) in [
+    for (committed, number, ours, theirs) in [
         (
             written.replace('\n', "\r\n"),
-            "line 1 ends in a carriage return before its newline (CRLF)",
+            1,
+            r##""# header\r\n""##,
+            r##""# header\n""##,
         ),
         (
             "# header\na\tpassing\t\nb\tfailing\tboom\r\n".to_owned(),
-            "line 3 ends in a carriage return",
+            3,
+            r#""b\tfailing\tboom\r\n""#,
+            r#""b\tfailing\tboom\n""#,
         ),
         (
             "# header\na\tpassing\t\nb\tfailing\tboom".to_owned(),
-            "line 3, the last, lacks the final newline",
+            3,
+            r#""b\tfailing\tboom""#,
+            r#""b\tfailing\tboom\n""#,
         ),
         (
             "# header\nb\tfailing\tboom\na\tpassing\t\n".to_owned(),
-            "line 2 differs\n    committed:       \"b\\tfailing\\tboom\\n\"\n    \
-             `--update` writes: \"a\\tpassing\\t\\n\"",
+            2,
+            r#""b\tfailing\tboom\n""#,
+            r#""a\tpassing\t\n""#,
         ),
         (
             format!("{written}# a stray comment\n"),
-            "line 4 is past the end of the file `--update` writes\n    \
-             committed: \"# a stray comment\\n\"",
+            4,
+            r##""# a stray comment\n""##,
+            "none",
         ),
         (
             "# header\na\tpassing\t\n".to_owned(),
-            "the committed file ends before line 3\n    \
-             `--update` writes: \"b\\tfailing\\tboom\\n\"",
+            3,
+            "none",
+            r#""b\tfailing\tboom\n""#,
         ),
-        (written.replace("# header", "# Header"), "line 1 differs"),
+        (
+            written.replace("# header", "# Header"),
+            1,
+            r##""# Header\n""##,
+            r##""# header\n""##,
+        ),
     ] {
-        let failure = not_regenerated("data/engine/cases.txt", &committed, written, UPDATE)
-            .unwrap_or_else(|| panic!("{committed:?} must fail"));
-        assert!(
-            failure.starts_with(
-                "data/engine/cases.txt is not the file `--update` writes from this run: "
-            ),
-            "{failure}"
+        let failure = not_regenerated("cases.txt", &committed, written, UPDATE);
+        let want = format!(
+            "cases.txt is not the file `--update` writes from this run: line {number} differs\n    \
+             committed:         {ours}\n    `--update` writes: {theirs}\n\
+             Regenerate it and review the diff:\n  {UPDATE}\n"
         );
-        assert!(failure.contains(want), "want {want:?} in:\n{failure}");
-        assert!(
-            failure.ends_with("\n  cargo run -p a-scoring-crate -- --update\n"),
-            "{failure}"
-        );
+        assert_eq!(failure, Some(want));
     }
 }

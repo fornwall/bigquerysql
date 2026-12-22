@@ -4,24 +4,24 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use crate::feature::FeatureSet;
 
+/// The lines of `text` in groups, which the lines `sep` separate.
 pub fn split_on_line<'a>(text: &'a str, sep: &str) -> Vec<Vec<&'a str>> {
-    split_sections(text.split('\n'), sep)
+    let lines: Vec<_> = text.split('\n').collect();
+    lines
+        .split(|line| *line == sep)
+        .map(<[_]>::to_vec)
+        .collect()
 }
 
-pub fn test_files(dir: &Path) -> Vec<PathBuf> {
-    try_test_files(dir).unwrap_or_else(|why| panic!("{why}"))
-}
-
-pub fn try_test_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let entries = std::fs::read_dir(dir)
-        .map_err(|e| format!("corpus not readable at {}: {e}", dir.display()))?;
-    let mut paths: Vec<PathBuf> = entries
-        .map(|e| {
-            e.map(|e| e.path())
-                .map_err(|e| format!("corpus entry not readable under {}: {e}", dir.display()))
-        })
-        .collect::<Result<Vec<PathBuf>, String>>()?;
-    paths.retain(|p| p.extension().is_some_and(|x| x == "test"));
+/// The `.test` files in `dir`, sorted.
+pub fn test_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = std::fs::read_dir(dir).and_then(Iterator::collect::<Result<Vec<_>, _>>);
+    let entries = entries.map_err(|e| format!("corpus not readable at {}: {e}", dir.display()))?;
+    let mut paths: Vec<_> = entries.iter().map(std::fs::DirEntry::path).collect();
+    paths.retain(|path| {
+        path.extension()
+            .is_some_and(|extension| extension == "test")
+    });
     paths.sort();
     Ok(paths)
 }
@@ -31,18 +31,6 @@ pub fn file_name(path: &Path) -> String {
         .and_then(|n| n.to_str())
         .unwrap_or("?")
         .to_string()
-}
-
-fn split_sections<'a>(lines: impl Iterator<Item = &'a str>, sep: &str) -> Vec<Vec<&'a str>> {
-    let mut groups = vec![Vec::new()];
-    for line in lines {
-        if line == sep {
-            groups.push(Vec::new());
-        } else {
-            groups.last_mut().expect("non-empty").push(line);
-        }
-    }
-    groups
 }
 
 pub fn head_line<'a>(section: &[&'a str]) -> Option<&'a str> {
@@ -193,7 +181,7 @@ pub trait CaseConfig: Clone + Default {
     }
 
     /// What the output `sections` recorded for a case expect of it.
-    fn expected(&self, sections: &[Vec<&str>]) -> Option<Expected>;
+    fn expected(&self, sections: &[&[&str]]) -> Option<Expected>;
 }
 
 fn apply_directive<S: CaseConfig>(body: &str, effective: &mut S, defaults: &mut S) {
@@ -303,7 +291,7 @@ pub fn read_cases<C: CaseConfig>(file: &str, text: &str) -> Vec<Case<C>> {
         if raw_case.iter().all(|l| l.trim().is_empty()) {
             continue;
         }
-        let sections = split_sections(raw_case.iter().copied(), "--");
+        let sections: Vec<_> = raw_case.split(|line| *line == "--").collect();
         let (input_lines, outputs) = sections.split_first().expect("at least one section");
         let input_text = strip_trailing_comments(strip_leading_comments(input_lines)).join("\n");
         let case_defaults = defaults.clone();
@@ -332,9 +320,9 @@ pub fn read_cases<C: CaseConfig>(file: &str, text: &str) -> Vec<Case<C>> {
 /// The output sections of the variant made by `substitution`: all of them, unless the file
 /// groups them by substitution.
 fn recorded_sections<'a, 's>(
-    outputs: &'a [Vec<&'s str>],
+    outputs: &'a [&'s [&'s str]],
     substitution: Option<&str>,
-) -> Option<&'a [Vec<&'s str>]> {
+) -> Option<&'a [&'s [&'s str]]> {
     let is_grouped = outputs
         .first()
         .is_some_and(|section| is_group_header(section));
@@ -343,7 +331,7 @@ fn recorded_sections<'a, 's>(
     };
     outputs
         .chunk_by(|_, next| !is_group_header(next))
-        .rfind(|group| group_has(&group[0], substitution))
+        .rfind(|group| group_has(group[0], substitution))
         .map(|group| &group[1..])
 }
 
@@ -406,100 +394,49 @@ const MAX_EXPANSIONS: usize = 8192;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Variant {
-    pub text: String,
-    pub substitution: Option<String>,
+    text: String,
+    substitution: Option<String>,
 }
 
+/// The variants of `input` with one alternative of each `{{a|b}}` in it.
 fn expand_alternations(input: &str) -> Vec<Variant> {
-    enum Seg<'a> {
-        Lit(&'a str),
-        Group(Vec<String>),
-    }
-
-    let mut segs = Vec::new();
-    let bytes = input.as_bytes();
-    let mut i = 0;
-    let mut lit_start = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'{'
-            && bytes.get(i + 1) == Some(&b'{')
-            && let Some(rel) = input[i + 2..].find("}}")
-        {
-            let end = i + 2 + rel;
-            if lit_start < i {
-                segs.push(Seg::Lit(&input[lit_start..i]));
-            }
-            segs.push(Seg::Group(split_alternatives(&input[i + 2..end])));
-            i = end + 2;
-            lit_start = i;
-            continue;
-        }
-        i += 1;
-    }
-    if lit_start < input.len() {
-        segs.push(Seg::Lit(&input[lit_start..]));
-    }
-
-    let group_sizes: Vec<usize> = segs
-        .iter()
-        .filter_map(|s| match s {
-            Seg::Group(alts) => Some(alts.len()),
-            Seg::Lit(_) => None,
-        })
-        .collect();
-    if group_sizes.is_empty() {
-        return vec![Variant {
-            text: input.to_string(),
-            substitution: None,
-        }];
-    }
-
-    let total = group_sizes
-        .iter()
-        .fold(1usize, |total, &size| total.saturating_mul(size));
-    assert!(
-        total <= MAX_EXPANSIONS,
-        "alternation template expands to {total} variants, over the {MAX_EXPANSIONS} cap",
-    );
-    let mut out = Vec::with_capacity(total);
-    let mut choice = vec![0usize; group_sizes.len()];
-    loop {
-        let mut text = String::with_capacity(input.len());
-        let mut chosen: Vec<&str> = Vec::with_capacity(group_sizes.len());
-        let mut g = 0;
-        for seg in &segs {
-            match seg {
-                Seg::Lit(t) => text.push_str(t),
-                Seg::Group(alts) => {
-                    let alt = alts[choice[g]].as_str();
-                    text.push_str(alt);
-                    chosen.push(alt);
-                    g += 1;
-                }
-            }
-        }
-        let first_non_empty = chosen
+    let mut variants = vec![(String::new(), Vec::new())];
+    let mut rest = input;
+    while let Some((before, group)) = rest.split_once("{{")
+        && let Some((group, after)) = group.split_once("}}")
+    {
+        let alternatives = split_alternatives(group);
+        let total = variants.len() * alternatives.len();
+        assert!(
+            total <= MAX_EXPANSIONS,
+            "alternation template expands to {total} variants, over the {MAX_EXPANSIONS} cap",
+        );
+        let with_alternative = |(text, chosen): &(String, Vec<String>), alternative: &String| {
+            let chosen = [&chosen[..], std::slice::from_ref(alternative)].concat();
+            (format!("{text}{before}{alternative}"), chosen)
+        };
+        variants = variants
             .iter()
-            .position(|a| !a.is_empty())
-            .unwrap_or(chosen.len());
-        out.push(Variant {
-            text,
-            substitution: Some(chosen[first_non_empty..].join(",")),
-        });
-
-        let mut k = choice.len();
-        loop {
-            if k == 0 {
-                return out;
-            }
-            k -= 1;
-            choice[k] += 1;
-            if choice[k] < group_sizes[k] {
-                break;
-            }
-            choice[k] = 0;
-        }
+            .flat_map(|variant| {
+                alternatives
+                    .iter()
+                    .map(move |a| with_alternative(variant, a))
+            })
+            .collect();
+        rest = after;
     }
+    let variant = |(text, chosen): (String, Vec<String>)| {
+        let names: Vec<_> = chosen
+            .iter()
+            .map(String::as_str)
+            .skip_while(|a| a.is_empty())
+            .collect();
+        Variant {
+            text: text + rest,
+            substitution: (!chosen.is_empty()).then(|| names.join(",")),
+        }
+    };
+    variants.into_iter().map(variant).collect()
 }
 
 fn split_alternatives(group: &str) -> Vec<String> {
@@ -536,55 +473,63 @@ fn alternation_product_overflow_cannot_bypass_the_expansion_limit() {
 }
 
 #[test]
-fn expand_alternations_semantics() {
-    let texts =
-        |s: &str| -> Vec<String> { expand_alternations(s).into_iter().map(|v| v.text).collect() };
-    let names = |s: &str| -> Vec<Option<String>> {
-        expand_alternations(s)
-            .into_iter()
-            .map(|v| v.substitution)
-            .collect()
-    };
-
-    assert_eq!(texts("plain sql"), vec!["plain sql"]);
-    assert_eq!(names("plain sql"), vec![None]);
-
-    assert_eq!(texts("a{{1|2}}b"), vec!["a1b", "a2b"]);
-    assert_eq!(names("a{{1|2}}b"), vec![Some("1".into()), Some("2".into())],);
-
-    assert_eq!(
-        texts("a{{1|2}}b{{x|y}}c"),
-        vec!["a1bxc", "a1byc", "a2bxc", "a2byc"],
-    );
-
-    assert_eq!(texts("sel{{|ect}}"), vec!["sel", "select"]);
-    assert_eq!(
-        names("{{or replace|}} t {{|if not exists}}"),
-        vec![
-            Some("or replace,".into()),
-            Some("or replace,if not exists".into()),
-            Some(String::new()),
-            Some("if not exists".into()),
-        ],
-    );
-
-    assert_eq!(
-        texts("select {{cast|safe_cast}}(1 as int64)"),
-        vec!["select cast(1 as int64)", "select safe_cast(1 as int64)"],
-    );
-
-    assert_eq!(texts("select {{a"), vec!["select {{a"]);
-
-    assert_eq!(
-        texts("FROM t {{|()|(\\|> WHERE true)}}"),
-        vec!["FROM t ", "FROM t ()", "FROM t (|> WHERE true)"],
-    );
-    assert_eq!(
-        names("t{{|\\|> x}}"),
-        vec![Some(String::new()), Some("|> x".into())],
-    );
-    assert_eq!(texts("{{a\\b|c\\}}"), vec!["a\\b", "c\\"]);
-    assert_eq!(texts("a \\| b{{x}}"), vec!["a \\| bx"]);
+fn a_template_has_a_variant_for_each_choice_of_alternatives() {
+    for (input, variants) in [
+        ("a{{1|2}}b", &[("a1b", "1"), ("a2b", "2")][..]),
+        (
+            "a{{1|2}}b{{x|y}}c",
+            &[
+                ("a1bxc", "1,x"),
+                ("a1byc", "1,y"),
+                ("a2bxc", "2,x"),
+                ("a2byc", "2,y"),
+            ],
+        ),
+        ("sel{{|ect}}", &[("sel", ""), ("select", "ect")]),
+        (
+            "{{or replace|}} t {{|if not exists}}",
+            &[
+                ("or replace t ", "or replace,"),
+                ("or replace t if not exists", "or replace,if not exists"),
+                (" t ", ""),
+                (" t if not exists", "if not exists"),
+            ],
+        ),
+        (
+            "select {{cast|safe_cast}}(1 as int64)",
+            &[
+                ("select cast(1 as int64)", "cast"),
+                ("select safe_cast(1 as int64)", "safe_cast"),
+            ],
+        ),
+        (
+            "FROM t {{|()|(\\|> WHERE true)}}",
+            &[
+                ("FROM t ", ""),
+                ("FROM t ()", "()"),
+                ("FROM t (|> WHERE true)", "(|> WHERE true)"),
+            ],
+        ),
+        ("t{{|\\|> x}}", &[("t", ""), ("t|> x", "|> x")]),
+        ("{{a\\b|c\\}}", &[("a\\b", "a\\b"), ("c\\", "c\\")]),
+        ("a \\| b{{x}}", &[("a \\| bx", "x")]),
+    ] {
+        let expanded = expand_alternations(input);
+        let expanded = expanded.iter().map(|variant| {
+            (
+                &*variant.text,
+                variant.substitution.as_deref().expect(input),
+            )
+        });
+        assert!(expanded.eq(variants.iter().copied()), "{input}");
+    }
+    for input in ["plain sql", "select {{a"] {
+        let only = Variant {
+            text: input.to_owned(),
+            substitution: None,
+        };
+        assert_eq!(expand_alternations(input), [only]);
+    }
 }
 
 #[test]
@@ -727,7 +672,7 @@ fn a_directive_line_may_be_padded_capitalized_or_trailed_by_input() {
         fn apply(&mut self, name: &str, value: &str) {
             self.0.push((name.to_string(), value.to_string()));
         }
-        fn expected(&self, _sections: &[Vec<&str>]) -> Option<Expected> {
+        fn expected(&self, _sections: &[&[&str]]) -> Option<Expected> {
             None
         }
     }

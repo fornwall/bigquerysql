@@ -92,8 +92,8 @@ for adding evidence.
 These environment variables refine a run's report:
 
 - `PARSER_GOLDEN_DETAIL`, `ANALYZER_GOLDEN_DETAIL`: print expected and actual
-  output for failing cases whose reason contains the value; `*_DETAIL_LIMIT`
-  caps the count, `0` lifts the cap.
+  output for failing cases whose reason contains the value, 20 or
+  `*_DETAIL_LIMIT` of them.
 - `PARSER_GOLDEN_BY_BUCKET`: list the overridden parser cases whose cause contains the
   value.
 - `PARSER_GOLDEN_VERIFY_SQL`, `ANALYZER_GOLDEN_VERIFY_SQL`,

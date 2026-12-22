@@ -91,7 +91,7 @@ pub struct UnreadableFile {
 pub fn read(dir: &Path) -> (Vec<Case>, Vec<UnreadableFile>) {
     let mut cases = Vec::new();
     let mut unreadable = Vec::new();
-    for path in test_files(dir) {
+    for path in test_files(dir).expect("a corpus") {
         let file = format::file_name(&path);
         match String::from_utf8(std::fs::read(&path).expect("read test file")) {
             Ok(text) => cases.extend(read_cases(&file, &text)),
@@ -153,7 +153,7 @@ impl CaseConfig for Config {
         self.strip_trailing_newline
     }
 
-    fn expected(&self, sections: &[Vec<&str>]) -> Option<Expected> {
+    fn expected(&self, sections: &[&[&str]]) -> Option<Expected> {
         let mut own = sections.iter().filter(|s| !is_foreign_newline_section(s));
         if self.parse_multiple {
             joined_sections(own.filter_map(|s| expected_from_section(s)).collect())

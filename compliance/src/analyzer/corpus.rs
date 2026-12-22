@@ -74,7 +74,7 @@ pub type Case = format::Case<Config>;
 
 pub fn read(dir: &Path) -> Vec<Case> {
     let mut cases = Vec::new();
-    for path in test_files(dir) {
+    for path in test_files(dir).expect("a corpus") {
         let file = format::file_name(&path);
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{file} is not readable as UTF-8: {e}"));
@@ -188,7 +188,7 @@ impl CaseConfig for Config {
         }
     }
 
-    fn expected(&self, sections: &[Vec<&str>]) -> Option<Expected> {
+    fn expected(&self, sections: &[&[&str]]) -> Option<Expected> {
         if self.parse_multiple || self.mode == Mode::Type {
             let parts = sections
                 .iter()
