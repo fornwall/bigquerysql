@@ -81,6 +81,9 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     if let ast::StatementKind::NotSupported(statement) = &stmt.kind {
         return Err(crate::bigquery::statement_not_supported(statement));
     }
+    if let Some(error) = crate::bigquery::clauses::clause_error(stmt) {
+        return Err(error);
+    }
     let recursion_error = crate::bigquery::with_recursive::check_placement(
         stmt,
         analyzer.src,

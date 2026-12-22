@@ -131,7 +131,7 @@ impl Analyzer<'_> {
                 )
             };
             let value = if let Some(ty) = ty {
-                let value = self.resolve_option_value(&entry.value, mode.option_clause(), true)?;
+                let value = self.resolve_option_value(&entry.value, mode.option_clause())?;
                 self.coerce_expr_to_type(value, &ty, Some(entry.value.span()), &coercion_message)?
             } else {
                 let value = entry.value.unparenthesized();

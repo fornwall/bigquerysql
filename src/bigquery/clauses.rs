@@ -1,0 +1,117 @@
+//! What BigQuery refuses in the clauses of a statement from their text alone, ahead of the names in
+//! the statement.
+
+use super::model;
+use crate::ascii::EqIgnoreCase as _;
+use crate::ast::{
+    ConnectionClause, CreateTableStatement, Expr, Statement, StatementKind, WithConnectionClause,
+};
+use crate::error::Error;
+
+fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
+    let clause = match &statement.unhinted().kind {
+        StatementKind::CreateTable(create) => &create.with_connection,
+        StatementKind::CreateExternalTable(create) => &create.with_connection,
+        StatementKind::CreateExternalSchema(create) => &create.with_connection,
+        StatementKind::CreateModel(create) if create.is_remote => &create.with_connection,
+        StatementKind::CreateFunction(create) => &create.connection,
+        StatementKind::CreateTableFunction(create) => &create.with_connection,
+        StatementKind::CreateProcedure(create) => &create.connection,
+        StatementKind::ExportData(export) => &export.with_connection,
+        StatementKind::LoadData(load) => &load.with_connection,
+        _ => return None,
+    };
+    clause.as_ref()
+}
+
+/// The error of a `WITH CONNECTION` clause that writes the connection out.
+pub(crate) fn unnamed_connection(statement: &Statement) -> Option<Error> {
+    let clause = with_connection(statement)?;
+    let is_python = matches!(&statement.unhinted().kind, StatementKind::CreateFunction(create)
+        if create.language.as_ref().is_some_and(|name| name.as_str().eq_ignore_case("python")));
+    if is_python {
+        return None;
+    }
+    connection_name(&clause.connection).err()
+}
+
+/// The name in a connection clause, or the error of one that writes the connection out.
+pub(crate) fn connection_name(clause: &ConnectionClause) -> Result<&Expr, Error> {
+    clause.name().ok_or_else(|| {
+        invalid!(
+            clause.span,
+            "Multiple connections in CONNECTION clause is not supported"
+        )
+    })
+}
+
+/// The error of the clauses of `statement`, which BigQuery reads once it has set the options.
+pub(crate) fn clause_error(statement: &Statement) -> Option<Error> {
+    match &statement.unhinted().kind {
+        StatementKind::CreateTable(create) => IcebergTable::of(create)?.config_error(),
+        StatementKind::CreateModel(create) => model::clause_error(create),
+        _ => None,
+    }
+}
+
+/// The error of a `CREATE TABLE` with a storage URI alone, which BigQuery reports once it has
+/// checked the name of the table.
+pub(crate) fn missing_connection(create: &CreateTableStatement) -> Option<Error> {
+    let table = IcebergTable::of(create)?;
+    (table.has_storage_uri && !table.has_connection).then(|| {
+        invalid!(
+            "BigQuery tables for Apache Iceberg requires one connection specified by WITH \
+             CONNECTION clause."
+        )
+    })
+}
+
+/// What `CREATE TABLE` says of a table for Apache Iceberg, which has a connection and a storage
+/// URI.
+struct IcebergTable<'a> {
+    has_connection: bool,
+    has_storage_uri: bool,
+    managed_type: &'a str,
+}
+
+impl<'a> IcebergTable<'a> {
+    /// `None` if an option is set to an expression.
+    fn of(create: &'a CreateTableStatement) -> Option<Self> {
+        let mut table = IcebergTable {
+            has_connection: create.with_connection.is_some(),
+            has_storage_uri: false,
+            managed_type: "",
+        };
+        for option in create.options.iter().flatten() {
+            let name = option.name.as_str();
+            let is_storage_uri = name.eq_ignore_case("storage_uri");
+            if !is_storage_uri && !name.eq_ignore_case("managed_table_type") {
+                continue;
+            }
+            match &option.value {
+                Expr::StringLiteral { value, .. } if is_storage_uri => {
+                    table.has_storage_uri = !value.is_empty();
+                }
+                Expr::StringLiteral { value, .. } => table.managed_type = value,
+                Expr::NullLiteral { .. } => {}
+                _ => return None,
+            }
+        }
+        Some(table)
+    }
+
+    fn config_error(&self) -> Option<Error> {
+        let is_biglake = self.managed_type.eq_ignore_case("BIGLAKE") || self.has_connection;
+        if self.managed_type.eq_ignore_case("NATIVE") && (is_biglake || self.has_storage_uri) {
+            return Some(invalid!(
+                "Managed table type NATIVE is not supported when BigLake config is present."
+            ));
+        }
+        (is_biglake && !self.has_storage_uri).then(|| {
+            invalid!(
+                "BigLake config must have storage_uri specified when specifying \
+                 managed_table_type='BIGLAKE' or WITH CONNECTION clause."
+            )
+        })
+    }
+}

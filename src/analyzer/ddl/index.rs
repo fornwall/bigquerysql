@@ -6,7 +6,6 @@ use crate::analyzer::{Analyzer, ColumnIdSet};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::DdlVerb;
-use crate::bigquery::option_setting::failed_to_set;
 use crate::catalog::TableKind;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
@@ -14,30 +13,12 @@ use crate::resolved as r;
 /// The types of vector index, each with the option that only it has.
 const VECTOR_INDEX_TYPES: [(&str, &str); 2] =
     [("IVF", "ivf_options"), ("TREE_AH", "tree_ah_options")];
-const DISTANCE_TYPES: [&str; 3] = ["COSINE", "DOT_PRODUCT", "EUCLIDEAN"];
 
 fn written_string(option: &r::ResolvedOption) -> Option<&str> {
     match option.value.as_literal()? {
         r::Value::String(written) => Some(written),
         _ => None,
     }
-}
-
-fn check_vector_index_value(option: &r::ResolvedOption, name_span: Span) -> Result<()> {
-    let Some(written) = written_string(option) else {
-        return Ok(());
-    };
-    let name = option.name.to_ascii_lowercase();
-    let is_valid = match name.as_str() {
-        "index_type" => (VECTOR_INDEX_TYPES.iter()).any(|(ty, _)| ty.eq_ignore_case(written)),
-        "distance_type" => DISTANCE_TYPES.iter().any(|ty| ty.eq_ignore_case(written)),
-        _ => true,
-    };
-    if is_valid {
-        return Ok(());
-    }
-    let message = format!("'{written}' is not a valid value; {}", failed_to_set(&name));
-    Err(invalid!(name_span, "{message}"))
 }
 
 /// The error of an option that the type of the vector index does not have.
@@ -150,15 +131,12 @@ impl Analyzer<'_> {
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
         let resolved = self.resolve_options_list(options, Some(kind.option_target()))?;
-        if kind == r::IndexType::Vector {
-            for (entry, option) in entries.iter().zip(&resolved) {
-                check_vector_index_value(option, entry.name.span)?;
-            }
-            if !resolved.iter().any(|option| {
+        if kind == r::IndexType::Vector
+            && !resolved.iter().any(|option| {
                 option.name.eq_ignore_case("index_type") && !option.value.is_null_literal()
-            }) {
-                reject!("Index type is required.");
-            }
+            })
+        {
+            reject!("Index type is required.");
         }
         Ok(resolved)
     }

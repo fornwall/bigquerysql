@@ -94,9 +94,9 @@ pub(crate) fn failed_to_set(option: &str) -> String {
     format!("failed to set '{}' in OPTIONS()", option.as_str())
 }
 
-pub(crate) fn constant_value_set_before_analysis(option: &r::ResolvedOption) -> Result<()> {
-    match not_constant(&option.value, ConstantEvaluator::Request) {
-        Some(problem) => Err(invalid!("{problem}; {}", failed_to_set(&option.name))),
+pub(crate) fn constant_value_set_before_analysis(option: &str, value: &r::Expr) -> Result<()> {
+    match not_constant(value, ConstantEvaluator::Request) {
+        Some(problem) => Err(invalid!("{problem}; {}", failed_to_set(option))),
         None => Ok(()),
     }
 }

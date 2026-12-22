@@ -362,8 +362,19 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', strict_mode = 1) LAN
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = (SELECT true)) LANGUAGE python AS 'x'
   Expected constant expression but found unsupported statement or clause; failed to set 'strict_mode' in OPTIONS()
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = @x) LANGUAGE python AS 'x'
-  Parameters are not supported at [1:59]
-  BigQuery: Query parameter 'x' not found; failed to set 'strict_mode' in OPTIONS() at [1:59]
+  Query parameter 'x' not found; failed to set 'strict_mode' in OPTIONS() at [1:59]
+CREATE PROCEDURE sq_scratch.p() OPTIONS(strict_mode = ((FALSE))) BEGIN SELECT 1; END
+CREATE PROCEDURE sq_scratch.p() OPTIONS(strict_mode = NOT TRUE) BEGIN SELECT 1; END
+  strict_mode must be literal true or false at [1:55]
+CREATE PROCEDURE sq_scratch.p() OPTIONS(strict_mode = (NULL)) BEGIN SELECT 1; END
+  strict_mode must be literal true or false at [1:56]
+CREATE PROCEDURE sq_scratch.p() OPTIONS(strict_mode = NOSUCHF(1)) BEGIN SELECT 1; END
+  Function not found: NOSUCHF; failed to set 'strict_mode' in OPTIONS() at [1:55]
+CREATE PROCEDURE sq_scratch.p() OPTIONS(STRICT_MODE = CAST('true' AS BOOL)) BEGIN SELECT 1; END
+CREATE PROCEDURE sq_scratch.p() OPTIONS(STRICT_MODE = NOT TRUE) BEGIN SELECT 1; END
+  Function not found: `$not` at [1:55]
+CREATE PROCEDURE sq_scratch.p() OPTIONS(strict_mode = ?) BEGIN SELECT 1; END
+  Positional parameters are not supported at [1:55]
 
 # A procedure option value cannot call a function: BigQuery looks up the outermost first
 # Dry runs, 2026-12-21.
@@ -962,6 +973,7 @@ CREATE FUNCTION sq_scratch.f(x GEOGRAPHY) RETURNS INT64 LANGUAGE js AS ''
 
 # A custom masking routine maps one value to another of its type
 CREATE FUNCTION sq_scratch.f() RETURNS INT64 OPTIONS(data_governance_type = 'data_masking') AS (CASE WHEN CURRENT_DATE() > '2020-01-01' THEN 1 END)
+CREATE FUNCTION sq_scratch.f(s STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (CASE WHEN s IN ('a', 'b') OR s IS NULL AND NOT STARTS_WITH(s, 'c') THEN CONCAT(TO_HEX(MD5(s)), TO_HEX(SHA1(s)), TO_HEX(SHA256(s)), TO_HEX(SHA512(s)), TO_BASE32(FROM_BASE32(s)), TO_BASE64(FROM_BASE64(s)), TO_HEX(FROM_HEX(s)), LOWER(s), UPPER(s), TRIM(s), LTRIM(s), RTRIM(s), LPAD(s, 9), RPAD(s, 9), REPLACE(s, 'a', 'b'), REGEXP_REPLACE(s, 'a', 'b'), REGEXP_EXTRACT(s, 'a')) || SUBSTR(s, 1) || GENERATE_UUID() ELSE CASE WHEN LENGTH(s) > 1 AND LENGTH(s) >= 2 OR LENGTH(s) < 3 OR LENGTH(s) <= 4 OR LENGTH(s) != 5 THEN s WHEN FARM_FINGERPRINT(s) = 1 THEN s WHEN (s = 'a') IS TRUE THEN s WHEN (s = 'b') IS FALSE THEN s WHEN CURRENT_DATE() = '2020-01-01' THEN s WHEN CURRENT_DATETIME() = '2020-01-01' THEN s WHEN CURRENT_TIME() = '00:00:00' THEN s WHEN CURRENT_TIMESTAMP() = '2020-01-01' THEN s ELSE CASE s WHEN 'a' THEN 'b' END END END)
 CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (CONCAT(LOWER(TRIM(SAFE.SUBSTR(x, 1, 2))), '@', TO_HEX(SHA256(x)), REGEXP_REPLACE(x, 'a', 'b'), CAST(LENGTH(x) AS STRING)))
 CREATE FUNCTION sq_scratch.f(x BOOL) RETURNS BOOL OPTIONS(data_governance_type = 'DATA_MASKING') AS (NOT (x IS NULL OR x IN (TRUE, FALSE) AND x IS NOT TRUE))
 CREATE AGGREGATE FUNCTION sq_scratch.f(x STRING, y STRING) RETURNS STRING OPTIONS(data_governance_type = 'DATA_MASKING') AS (ANY_VALUE(x))

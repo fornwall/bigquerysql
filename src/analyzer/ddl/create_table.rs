@@ -10,6 +10,7 @@ use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::option_entries;
 use crate::ascii::AsciiCase as _;
 use crate::ast;
+use crate::bigquery::clauses::missing_connection;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::temporary_table::{
     SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
@@ -27,6 +28,9 @@ impl Analyzer<'_> {
         reject_malformed_created_name("table", &stmt.name, stmt.scope)?;
         if stmt.scope != ast::CreateScope::Temporary && is_session_path(&stmt.name) {
             reject!(stmt.name.span, "{SESSION_NOT_ALLOWED}");
+        }
+        if let Some(error) = missing_connection(stmt) {
+            return Err(error);
         }
         let source = CloneOrCopySource::of(stmt);
         let snapshot = match source {

@@ -36,7 +36,7 @@ pub(super) fn options(
     let list = OptionTarget::ExternalTable.into();
     check_options(&create.base.option_list, &list, |option| {
         let value = values.value(option, &list)?.map(Cow::into_owned);
-        files.push(&option.name, value, None)
+        files.push(&option.name, value)
     })?;
     files.check(
         !create.base.column_definition_list.is_empty(),

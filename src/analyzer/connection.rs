@@ -1,5 +1,6 @@
 use super::Analyzer;
 use crate::ast;
+use crate::bigquery::clauses::connection_name;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
 
@@ -7,15 +8,6 @@ use crate::resolved as r;
 pub(super) enum DefaultConnection {
     Allowed,
     Rejected,
-}
-
-pub(super) fn connection_name(clause: &ast::ConnectionClause) -> Result<&ast::Expr> {
-    clause.name().ok_or_else(|| {
-        invalid!(
-            clause.span,
-            "Multiple connections in CONNECTION clause is not supported"
-        )
-    })
 }
 
 impl Analyzer<'_> {

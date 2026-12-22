@@ -1,23 +1,18 @@
+use super::Analyzer;
 use super::expr::{binary_operator_function, unary_operator_function};
-use super::hint_or_option::{
-    OPTION_CLAUSE, expected_type_failed_to_set, option_entries, unknown_option_message,
-};
-use super::{Analyzer, Scope, types};
+use super::hint_or_option::{OPTION_CLAUSE, option_entries, unknown_option_message};
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::bigquery::object_name::{ObjectKind, created_routine_error, qualifier_error};
 use crate::bigquery::option_setting::{
-    NOT_A_CONSTANT_EXPRESSION, failed_to_evaluate, failed_to_set, invalid_option_value,
-    specified_more_than_once,
+    NOT_A_CONSTANT_EXPRESSION, failed_to_evaluate, invalid_option_value, specified_more_than_once,
 };
 use crate::bigquery::routine_language;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::types::Type;
-use std::fmt::Write as _;
 
 const STRICT_MODE: &str = "strict_mode";
 
@@ -30,24 +25,14 @@ impl Analyzer<'_> {
         runs_sql: bool,
     ) -> Result<Vec<r::ResolvedOption>> {
         let entries = option_entries(list);
-        if runs_sql
-            && let Some(entry) = entries
-                .iter()
-                .find(|entry| entry.name.name == STRICT_MODE && !may_be_literal(&entry.value))
-        {
-            reject!(
-                entry.value.span(),
-                "strict_mode must be literal true or false"
-            );
-        }
         entries
             .iter()
             .map(|entry| {
                 let value = if entry.name.name.eq_ignore_case(STRICT_MODE) {
-                    self.resolve_strict_mode(&entry.value)?
+                    self.resolve_strict_mode(entry, runs_sql)?
                 } else {
                     reject_call_or_parameter(&entry.value)?;
-                    self.resolve_option_value(&entry.value, OPTION_CLAUSE, true)?
+                    self.resolve_option_value(&entry.value, OPTION_CLAUSE)?
                 };
                 Ok(r::ResolvedOption {
                     qualifier: None,
@@ -59,31 +44,23 @@ impl Analyzer<'_> {
             .collect()
     }
 
-    fn resolve_strict_mode(&mut self, value: &ast::Expr) -> Result<r::Expr> {
-        reject_call_or_parameter(value)?;
-        let resolved = self
-            .resolve_expr_in(OPTION_CLAUSE, value, &Scope::default())
-            .map_err(|mut error| {
-                if error.analysis_kind().is_some() {
-                    let _ = write!(error.message_mut(), "; {}", failed_to_set(STRICT_MODE));
-                }
-                error
-            })?;
-        let resolved = types::coerce_null(resolved, &Type::Bool, self.fold_env());
-        let resolved = self.coerce_expr_to_type(
-            resolved,
-            &Type::Bool,
-            Some(value.span()),
-            &|expected, found| expected_type_failed_to_set(expected, found, STRICT_MODE),
-        );
-        let resolved = resolved.map_err(|error| error.reclassified_as(AnalysisKind::Invalid))?;
-        if reads_subquery(&resolved) {
-            reject!(
-                "{NOT_A_CONSTANT_EXPRESSION}; {}",
-                failed_to_set(STRICT_MODE)
-            );
+    fn resolve_strict_mode(
+        &mut self,
+        entry: &ast::OptionsEntry,
+        runs_sql: bool,
+    ) -> Result<r::Expr> {
+        let target = OptionTarget::Procedure;
+        let option = ddl_option::lookup(target, STRICT_MODE).expect("a procedure has strict_mode");
+        let (value, _) = self.set_option(entry, target, &option)?;
+        if runs_sql {
+            let written = entry.value.unparenthesized();
+            let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });
+            if entry.name.name == STRICT_MODE && !is_literal {
+                reject!(written.span(), "strict_mode must be literal true or false");
+            }
+            reject_call_or_parameter(written)?;
         }
-        Ok(resolved)
+        Ok(value)
     }
 
     /// Rejects `stmt`'s name and options as BigQuery does once it has resolved the statement: it
@@ -235,22 +212,6 @@ fn option_value_error(
         }
         _ => None,
     })
-}
-
-fn may_be_literal(value: &ast::Expr) -> bool {
-    let value = value.unparenthesized();
-    if matches!(value, ast::Expr::NullLiteral { .. }) {
-        return false;
-    }
-    is_literal_value(value)
-        || matches!(
-            value,
-            ast::Expr::Path(_)
-                | ast::Expr::NamedParameter { .. }
-                | ast::Expr::PositionalParameter { .. }
-                | ast::Expr::SystemVariable { .. }
-                | ast::Expr::ExpressionSubquery { .. }
-        )
 }
 
 fn reads_subquery(value: &r::Expr) -> bool {

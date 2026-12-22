@@ -17,9 +17,7 @@ EXECUTE IMMEDIATE 'select 1' INTO a USING 1 AS x
   unsupported: resolving EXECUTE IMMEDIATE
 
 # Create table with connection records the connection
-# BigQuery's resolver accepts the clause, which fails later with `BigLake config must have
-# storage_uri specified`.
-CREATE TABLE t1 (x INT64) WITH CONNECTION sq_scratch.conn
+CREATE TABLE t1 (x INT64) WITH CONNECTION sq_scratch.conn OPTIONS(storage_uri = 'gs://bucket/')
   tree: connection=sq_scratch.conn
 
 # Call reports a missing procedure

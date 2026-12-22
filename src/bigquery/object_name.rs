@@ -1,7 +1,7 @@
 //! The paths by which a statement names tables and other objects, and the errors BigQuery
 //! reports for a name that no object can have, before it looks any object up.
 
-use super::model::repeated_alias;
+use super::clauses::{clause_error, missing_connection};
 use super::temporary_table::{is_empty_path, is_temporary_table_path, path_segments};
 use super::unicode::valid_table_id_char;
 use crate::TemporaryTableHolder;
@@ -209,7 +209,9 @@ pub fn name_error(node: Node<'_>, holder: TemporaryTableHolder) -> Option<Error>
         if let Some(error) = target_error(statement, holder) {
             return Some(error);
         }
-        if precedes_names(statement, holder) {
+        let lacks_connection = matches!(&statement.unhinted().kind,
+            StatementKind::CreateTable(create) if missing_connection(create).is_some());
+        if precedes_names(statement, holder) || lacks_connection {
             return None;
         }
     }
@@ -309,9 +311,11 @@ fn precedes_names(statement: &Statement, holder: TemporaryTableHolder) -> bool {
         StatementKind::Alter(alter) => crate::analyzer::alter::statement_error(alter).is_some(),
         StatementKind::CreateSchema(create) => create.is_or_replace,
         StatementKind::CreateExternalSchema(create) => create.is_or_replace,
-        StatementKind::CreateTable(create) => created(&create.name, create.scope),
+        StatementKind::CreateTable(create) => {
+            created(&create.name, create.scope) || clause_error(statement).is_some()
+        }
         StatementKind::CreateModel(create) => {
-            created(&create.name, create.scope) || repeated_alias(create).is_some()
+            created(&create.name, create.scope) || clause_error(statement).is_some()
         }
         StatementKind::LoadData(load) if load.is_temp => {
             holder == TemporaryTableHolder::None || created(&load.name, CreateScope::Temporary)

@@ -24,7 +24,10 @@ use super::functions::named::{
     tvf_argument_slots,
 };
 use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
-use super::{Analyzer, NamedColumn, Scope, SharedNames, columns_of, shared_names, types};
+use super::{
+    Analyzer, NamedColumn, POSITIONAL_PARAMETERS, Scope, SharedNames, columns_of, shared_names,
+    types,
+};
 
 mod arguments;
 mod builtins;
@@ -272,7 +275,7 @@ impl Analyzer<'_> {
                 PassedValue::Unfit("MODEL")
             }
             ast::TvfArgumentValue::Connection(clause) => {
-                let name = super::connection::connection_name(clause)?;
+                let name = crate::bigquery::clauses::connection_name(clause)?;
                 self.find_connection(name, DefaultConnection::Rejected)?;
                 PassedValue::Unfit("CONNECTION")
             }

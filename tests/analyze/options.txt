@@ -352,9 +352,7 @@ CREATE TABLE sq_scratch.ff_x (a STRING OPTIONS(file_format = 'x')) OPTIONS(table
 # With connection tables allow iceberg format options
 # WITH CONNECTION moves the table onto BigQuery's BigLake path, which rejects neither option.
 CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(file_format = 'PARQUET', table_format = 'ICEBERG', storage_uri = 'gs://b/')
-CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(file_format = 'PARQUET')
-CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(table_format = 'ICEBERG')
-CREATE TABLE sq_scratch.ice WITH CONNECTION sq_scratch.conn OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a
+CREATE TABLE sq_scratch.ice WITH CONNECTION sq_scratch.conn OPTIONS(storage_uri = 'gs://b/', table_format = 'ICEBERG') AS SELECT 1 AS a
 
 # Duplicate option names are rejected
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(DeScRiPtIoN='x', DESCRIPTION='y')
@@ -509,3 +507,162 @@ CREATE MATERIALIZED VIEW sq_scratch.zz_mv OPTIONS(kms_key_name = 'x', labels = [
   InvalidValue: Label key "A" has invalid characters.
 CREATE MATERIALIZED VIEW sq_scratch.zz_mv CLUSTER BY Key, Key OPTIONS(kms_key_name = 'x') AS SELECT Key FROM KeyValue
   InvalidValue: KMS key should be in the following format: projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key], projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]/cryptoKeyVersions/[version]
+
+# An option set before analysis finds no name
+# Where another option takes an identifier as a string, such an option reports it.
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = nosuch)
+  Unrecognized name: nosuch; failed to set 'kms_key_name' in OPTIONS() at [1:60]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = @p)
+  Query parameter 'p' not found; failed to set 'kms_key_name' in OPTIONS() at [1:60]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(kms_key_name = CONCAT(?, 'a'))
+  Positional parameters are not supported at [1:67]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(STORAGE_URI = nosuch)
+  Unrecognized name: nosuch; failed to set 'storage_uri' in OPTIONS() at [1:59]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(file_format = CONCAT(nosuch, 'x'))
+  Unrecognized name: nosuch; failed to set 'file_format' in OPTIONS() at [1:66]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(table_format = a.b)
+  Unrecognized name: a; failed to set 'table_format' in OPTIONS() at [1:60]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = @@time_zone)
+  Unrecognized name: @@time_zone; failed to set 'managed_table_type' in OPTIONS() at [1:66]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = SUM(1))
+  Aggregate function SUM not allowed in standalone expression; failed to set 'storage_uri' in OPTIONS() at [1:59]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = CAST('x' AS NOSUCH))
+  Type not found: NOSUCH; failed to set 'storage_uri' in OPTIONS() at [1:71]
+ALTER TABLE sq_scratch.sweep SET OPTIONS(expiration_timestamp = nosuch)
+  Unrecognized name: nosuch; failed to set 'expiration_timestamp' in OPTIONS() at [1:65]
+ALTER TABLE sq_scratch.sweep SET OPTIONS(partition_expiration_days = @@project_id)
+  Unrecognized name: @@project_id; failed to set 'partition_expiration_days' in OPTIONS() at [1:70]
+ALTER VIEW sq_scratch.sweep SET OPTIONS(expiration_timestamp = 'x')
+  Could not cast literal "x" to type TIMESTAMP; failed to set 'expiration_timestamp' in OPTIONS() at [1:64]
+CREATE VIEW sq_scratch.v OPTIONS(expiration_timestamp = 'x') AS SELECT 1 a
+  Could not cast literal "x" to type TIMESTAMP at [1:57]
+ALTER MATERIALIZED VIEW sq_scratch.sweep SET OPTIONS(kms_key_name = nosuch)
+  Unrecognized name: nosuch; failed to set 'kms_key_name' in OPTIONS() at [1:69]
+ALTER MODEL sq_scratch.m SET OPTIONS(expiration_timestamp = nosuch)
+  Unrecognized name: nosuch; failed to set 'expiration_timestamp' in OPTIONS() at [1:61]
+CREATE SNAPSHOT TABLE sq_scratch.t CLONE sq_scratch.sweep OPTIONS(expiration_timestamp = nosuch)
+  Unrecognized name: nosuch; failed to set 'expiration_timestamp' in OPTIONS() at [1:90]
+CREATE SCHEMA sq_new OPTIONS(default_kms_key_name = nosuch)
+  Unrecognized name: nosuch; failed to set 'default_kms_key_name' in OPTIONS() at [1:53]
+ALTER SCHEMA sq_scratch SET OPTIONS(location = nosuch)
+  Unrecognized name: nosuch; failed to set 'location' in OPTIONS() at [1:48]
+CREATE EXTERNAL SCHEMA sq_new WITH CONNECTION `us.nosuch` OPTIONS(location = nosuch)
+  Unrecognized name: nosuch; failed to set 'location' in OPTIONS() at [1:78]
+EXPORT DATA OPTIONS(uri = @@time_zone) AS SELECT 1 a
+  Unrecognized name: @@time_zone; failed to set 'uri' in OPTIONS() at [1:27]
+EXPORT MODEL sq_scratch.m OPTIONS(trial_id = nosuch)
+  Unrecognized name: nosuch; failed to set 'trial_id' in OPTIONS() at [1:46]
+LOAD DATA INTO sq_scratch.t (a INT64) FROM FILES(skip_leading_rows = @@time_zone)
+  Unrecognized name: @@time_zone; failed to set 'skip_leading_rows' in OPTIONS() at [1:70]
+CREATE VECTOR INDEX i ON sq_scratch.sweep(a) OPTIONS(ivf_options = nosuch)
+  Unrecognized name: nosuch; failed to set 'ivf_options' in OPTIONS() at [1:68]
+CREATE PROCEDURE sq_scratch.p() OPTIONS(strict_mode = @@time_zone) BEGIN SELECT 1; END
+  Unrecognized name: @@time_zone; failed to set 'strict_mode' in OPTIONS() at [1:55]
+
+# An option set before analysis takes one of a few values
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(file_format = 'AVRO')
+  'AVRO' is not a valid value; failed to set 'file_format' in OPTIONS() at [1:45]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(table_format = '')
+  '' is not a valid value; failed to set 'table_format' in OPTIONS() at [1:45]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = 'ICEBERG')
+  'ICEBERG' is not a valid value; failed to set 'managed_table_type' in OPTIONS() at [1:45]
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(file_format = NULL, table_format = NULL, managed_table_type = NULL)
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(file_format = 'parquet', managed_table_type = 'native')
+  managed_table_type is not supported
+EXPORT MODEL sq_scratch.m OPTIONS(uri = 'gs://b/m', format = 'CSV')
+  'CSV' is not a valid value; failed to set 'format' in OPTIONS() at [1:53]
+
+# Options are set in written order ahead of the rest of the statement
+CREATE TABLE sq_scratch.t OPTIONS(storage_uri = nosuch, kms_key_name = 1) AS SELECT 1 a
+  Unrecognized name: nosuch; failed to set 'storage_uri' in OPTIONS() at [1:49]
+CREATE TABLE sq_scratch.t OPTIONS(file_format = 'x', storage_uri = nosuch) AS SELECT 1 a
+  'x' is not a valid value; failed to set 'file_format' in OPTIONS() at [1:35]
+CREATE TABLE sq_scratch.t OPTIONS(zz = 1, description = 1, kms_key_name = 1) AS SELECT 1 a
+  Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at [1:75]
+CREATE TABLE sq_scratch.`a$b` (a INT64) OPTIONS(kms_key_name = 1)
+  Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at [1:64]
+CREATE TABLE sq_scratch.t (a NOSUCH) OPTIONS(kms_key_name = 1)
+  Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at [1:61]
+CREATE OR REPLACE TABLE IF NOT EXISTS sq_scratch.t (a INT64) OPTIONS(kms_key_name = 1)
+  Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at [1:85]
+CREATE TEMP TABLE t (a INT64) OPTIONS(kms_key_name = nosuch)
+  Unrecognized name: nosuch; failed to set 'kms_key_name' in OPTIONS() at [1:54]
+CREATE TEMP TABLE a.t (a INT64) OPTIONS(kms_key_name = nosuch)
+  Temporary tables may not be qualified at [1:19]
+CREATE TABLE sq_scratch.t OPTIONS(file_format = 1) AS SELECT * FROM 'x'
+  String literal table references are not supported at [1:69]
+ALTER TABLE sq_scratch.sweep ADD COLUMN x NOSUCH, SET OPTIONS(partition_expiration_days = 'x')
+  Expected type FLOAT64; found STRING; failed to set 'partition_expiration_days' in OPTIONS() at [1:91]
+ALTER TABLE IF EXISTS sq_scratch.sweep ADD COLUMN x INT64, SET OPTIONS(partition_expiration_days = 'x')
+  Expected type FLOAT64; found STRING; failed to set 'partition_expiration_days' in OPTIONS() at [1:100]
+ALTER VIEW sq_scratch.sweep ADD COLUMN x INT64, SET OPTIONS(expiration_timestamp = nosuch)
+  ADD COLUMN not supported in ALTER VIEW at [1:29]
+CREATE SCHEMA `a b` OPTIONS(location = nosuch)
+  Unrecognized name: nosuch; failed to set 'location' in OPTIONS() at [1:40]
+CREATE SCHEMA sq_new OPTIONS(location = 'nope', default_kms_key_name = nosuch)
+  Unrecognized name: nosuch; failed to set 'default_kms_key_name' in OPTIONS() at [1:72]
+CREATE OR REPLACE SCHEMA sq_new OPTIONS(location = nosuch)
+  OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]
+CREATE OR REPLACE SNAPSHOT TABLE sq_scratch.t CLONE sq_scratch.sweep OPTIONS(expiration_timestamp = 1)
+  OR REPLACE is not allowed with CREATE SNAPSHOT TABLE. at [1:1]
+CREATE OR REPLACE VECTOR INDEX IF NOT EXISTS i ON sq_scratch.sweep(a) OPTIONS(index_type = nosuch, zz = 1)
+  unsupported option zz
+EXPORT MODEL sq_scratch.m WITH CONNECTION `us.x` OPTIONS(uri = 1)
+  EXPORT MODEL statement does not support WITH CONNECTION clause.
+LOAD DATA INTO sq_scratch.`a$b` FROM FILES(format = 1)
+  Expected type STRING; found INT64; failed to set 'format' in OPTIONS() at [1:53]
+LOAD DATA INTO sq_scratch.t OPTIONS(table_format = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
+  Expected type STRING; found INT64; failed to set 'table_format' in OPTIONS() at [1:52]
+
+# A table for Apache Iceberg needs a connection and a storage URI
+CREATE TABLE sq_scratch.t (a INT64) WITH CONNECTION `us.conn`
+  BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.
+CREATE TABLE sq_scratch.t (a INT64) WITH CONNECTION `us.conn` OPTIONS(file_format = 'PARQUET', storage_uri = '')
+  BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = 'biglake')
+  BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = 'NATIVE')
+  managed_table_type is not supported
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(managed_table_type = 'NATIVE', storage_uri = 'gs://bucket/')
+  Managed table type NATIVE is not supported when BigLake config is present.
+CREATE TABLE sq_scratch.t (a INT64) WITH CONNECTION `us.conn` OPTIONS(managed_table_type = 'NATIVE')
+  Managed table type NATIVE is not supported when BigLake config is present.
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = 'gs://bucket/')
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = 'gs://bucket/', storage_uri = NULL)
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE sq_scratch.t (a INT64) OPTIONS(storage_uri = NULL)
+CREATE TABLE sq_scratch.t CLONE sq_scratch.sweep OPTIONS(storage_uri = 'gs://bucket/')
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+
+# What a table for Apache Iceberg lacks is reported around its name
+CREATE TABLE sq_scratch.`a$b` (a INT64) WITH CONNECTION `us.conn` OPTIONS(zz = 1)
+  BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.
+CREATE TABLE sq_scratch.t (a NOSUCH) WITH CONNECTION `us.conn`
+  BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.
+CREATE TABLE sq_scratch.`a$b` (a INT64) OPTIONS(storage_uri = 'gs://bucket/')
+  InvalidValue: Invalid table ID "a$b". Table IDs must be alphanumeric (plus underscores) and must be at most 1024 characters long. Also, Table decorators cannot be used.
+CREATE TABLE _SESSION.t (a INT64) OPTIONS(storage_uri = 'gs://bucket/')
+  Use of _SESSION is not allowed here at [1:14]
+CREATE TABLE sq_scratch.t OPTIONS(storage_uri = 'gs://bucket/', zz = 1) AS SELECT * FROM `a b`.t
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+CREATE TABLE sq_scratch.t (a INT64, a INT64) OPTIONS(storage_uri = 'gs://bucket/')
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+
+# A statement takes a connection by its name only
+CREATE TABLE sq_scratch.`a$b` (a NOSUCH) WITH CONNECTION (k1 = 'v1') OPTIONS(kms_key_name = 1)
+  Multiple connections in CONNECTION clause is not supported at [1:47]
+CREATE TEMP TABLE a.b (a INT64) WITH CONNECTION (k1 = 'v1')
+  Temporary tables may not be qualified at [1:19]
+CREATE TABLE sq_scratch.t WITH CONNECTION (k1 = 'v1') AS SELECT * FROM 'x'
+  String literal table references are not supported at [1:72]
+CREATE TABLE sq_scratch.t WITH CONNECTION (k1 = 'v1') AS SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF 'x'
+  Multiple connections in CONNECTION clause is not supported at [1:32]
+CREATE MODEL sq_scratch.m TRANSFORM(SUM(c) AS a) REMOTE WITH CONNECTION (k1 = 'v1') OPTIONS(endpoint = 'x')
+  Multiple connections in CONNECTION clause is not supported at [1:62]
+CREATE MODEL sq_scratch.m WITH CONNECTION (k1 = 'v1') OPTIONS(model_type = 'linear_reg') AS SELECT 1 a
+  WITH CONNECTION clause can be specified only for remote models at [1:27]
+CREATE FUNCTION sq_scratch.f() RETURNS INT64 LANGUAGE js WITH CONNECTION (k1 = 'v1') AS 'x'
+  Multiple connections in CONNECTION clause is not supported at [1:63]
+EXPORT DATA WITH CONNECTION (k1 = 'v1') OPTIONS(uri = 'gs://a/*.csv', format = 'CSV') AS SELECT * FROM `a b`.t
+  Multiple connections in CONNECTION clause is not supported at [1:18]

@@ -1,4 +1,4 @@
-use crate::analyzer::Analyzer;
+use crate::analyzer::{Analyzer, POSITIONAL_PARAMETERS};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::options::QueryParameters;
 use crate::resolved::{self as r, ParameterBinding};
@@ -55,7 +55,7 @@ impl Analyzer<'_> {
                 None
             }
             (_, ParameterBinding::Position(_)) => {
-                return not_allowed("Positional parameters are not supported");
+                return not_allowed(POSITIONAL_PARAMETERS);
             }
             (_, ParameterBinding::Name(_)) => {
                 return not_allowed("Named parameters are not supported");

@@ -5,7 +5,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::ddl_option::{OptionTarget, lookup};
 use crate::bigquery::option_setting::{invalid_option_value, null_elements};
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Result};
 use crate::resolved::Value;
 use crate::{TimeZoneOffsets, ZoneOffset};
 
@@ -28,11 +28,15 @@ pub(crate) const OBJECT_TABLE_FORMAT: &str = "UNKNOWN_FORMAT";
 /// The formats a table can be defined over but not loaded from.
 const NOT_LOADED: [&str; 3] = ["CLOUD_BIGTABLE", "DATASTORE_BACKUP", "GOOGLE_SHEETS"];
 
+/// The formats of the files that `EXPORT MODEL` writes.
+const MODEL_FORMATS: [&str; 2] = ["ML_TF_SAVED_MODEL", "ML_XGBOOST_BOOSTER"];
+
 /// The options besides `format` that name one of a few values, matched without case.
-const VALUES: [(&str, &[&str]); 9] = [
+const VALUES: [(&str, &[&str]); 14] = [
     ("column_name_character_map", &["STRICT", "V1", "V2"]),
     ("compression", &["GZIP"]),
     ("decimal_target_types", &["BIGNUMERIC", "NUMERIC", "STRING"]),
+    ("distance_type", &["COSINE", "DOT_PRODUCT", "EUCLIDEAN"]),
     (
         "encoding",
         &[
@@ -50,14 +54,18 @@ const VALUES: [(&str, &[&str]); 9] = [
             "UTF8",
         ],
     ),
+    ("file_format", &["PARQUET"]),
     (
         "file_set_spec_type",
         &["FILE_SYSTEM_MATCH", "NEW_LINE_DELIMITED_MANIFEST"],
     ),
+    ("index_type", &["IVF", "TREE_AH"]),
     ("json_extension", &["GEOJSON"]),
+    ("managed_table_type", &["BIGLAKE", "NATIVE"]),
     ("metadata_cache_mode", &["AUTOMATIC", "MANUAL"]),
     ("object_metadata", &["DIRECTORY", "SIMPLE"]),
     ("source_column_match", &["NAME", "POSITION"]),
+    ("table_format", &["ICEBERG"]),
 ];
 
 /// The options for how a file writes dates and times. BigQuery's errors call each `date_format`.
@@ -107,7 +115,13 @@ pub(crate) fn file_format(written: &str) -> Option<&'static str> {
 
 /// What is wrong with the `value` of `option`, written as `name` in `list`, whatever the other
 /// options are.
-fn value_error(option: &str, value: &Value, name: &str, list: &str) -> Option<String> {
+pub(crate) fn value_error(
+    target: OptionTarget,
+    option: &str,
+    value: &Value,
+    name: &str,
+    list: &str,
+) -> Option<String> {
     let (elements, is_list) = match value {
         Value::Array(elements) => (&elements[..], true),
         value => (std::slice::from_ref(value), false),
@@ -116,16 +130,23 @@ fn value_error(option: &str, value: &Value, name: &str, list: &str) -> Option<St
         Value::Null if is_list && option != "decimal_target_types" => {
             Some(null_elements(name, list))
         }
-        Value::String(written) if !is_accepted(option, written) => {
+        Value::String(written) if !is_accepted(target, option, written) => {
             Some(invalid_option_value(written, name, list))
         }
         _ => None,
     })
 }
 
-fn is_accepted(option: &str, written: &str) -> bool {
-    if option == "format" {
-        return file_format(written).is_some();
+fn is_accepted(target: OptionTarget, option: &str, written: &str) -> bool {
+    match (option, target) {
+        ("format", OptionTarget::ExportModel) => {
+            return MODEL_FORMATS
+                .iter()
+                .any(|format| format.eq_ignore_case(written));
+        }
+        ("format", _) => return file_format(written).is_some(),
+        ("model_type", _) => return super::model::is_model_type(written),
+        _ => {}
     }
     let values = VALUES.iter().find(|(name, _)| *name == option);
     values.is_none_or(|(_, values)| values.iter().any(|value| value.eq_ignore_case(written)))
@@ -150,13 +171,8 @@ impl FileOptions {
     }
 
     /// Adds the value of the option that errors call `name`, or `None` if the catalog did not
-    /// evaluate it. An error is at `span`.
-    pub(crate) fn push(
-        &mut self,
-        name: &str,
-        value: Option<Value>,
-        span: Option<Span>,
-    ) -> Result<()> {
+    /// evaluate it.
+    pub(crate) fn push(&mut self, name: &str, value: Option<Value>) -> Result<()> {
         let option = lookup(self.target, name)
             .expect("a list with an undeclared option is rejected by its names")
             .name;
@@ -166,8 +182,8 @@ impl FileOptions {
             Some(Value::Array(elements)) if elements.is_empty() => {}
             Some(value) => {
                 let list = self.target.list_name();
-                if let Some(message) = value_error(option, &value, name, list) {
-                    return self.unless_skipped(invalid!(span, "{message}"));
+                if let Some(message) = value_error(self.target, option, &value, name, list) {
+                    return self.unless_skipped(invalid!("{message}"));
                 }
                 self.values.push((option, value));
             }
@@ -360,13 +376,19 @@ mod tests {
 
     #[test]
     fn the_rules_name_declared_options_and_formats() {
-        let names = VALUES.map(|(name, _)| name);
-        for name in names
-            .into_iter()
-            .chain(FORMAT_OPTIONS.map(|(name, _)| name))
-        {
-            let declared = lookup(OptionTarget::ExternalTable, name);
-            assert_eq!(declared.map(|option| option.name), Some(name));
+        use OptionTarget::{ExternalTable, Table, VectorIndex};
+        let is_declared = |targets: &[OptionTarget], name| {
+            let mut declared = targets.iter().filter_map(|target| lookup(*target, name));
+            declared.any(|option| option.name == name)
+        };
+        for (name, _) in VALUES {
+            assert!(
+                is_declared(&[ExternalTable, Table, VectorIndex], name),
+                "{name}"
+            );
+        }
+        for (name, _) in FORMAT_OPTIONS {
+            assert!(is_declared(&[ExternalTable], name), "{name}");
         }
         for format in FORMAT_OPTIONS.iter().flat_map(|(_, formats)| *formats) {
             assert!(FORMATS.contains(format), "{format}");

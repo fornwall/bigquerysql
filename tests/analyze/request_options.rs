@@ -113,8 +113,9 @@ fn successful_request_keeps_the_evaluated_key_as_a_literal() {
 #[test]
 fn a_location_that_is_no_literal_is_evaluated_before_analysis() {
     let sql = "CREATE SCHEMA s OPTIONS(location=LOWER('NOWHERE'), description=1)";
-    let location = r::Value::String("nowhere".to_owned());
-    let error = request(sql, &RequestCatalog::answering(vec![Ok(location)], false)).unwrap_err();
+    // A failing request evaluates it once more, to tell which of its errors comes first.
+    let locations = vec![Ok(r::Value::String("nowhere".to_owned())); 2];
+    let error = request(sql, &RequestCatalog::answering(locations, false)).unwrap_err();
     assert_eq!(error.to_string(), "Invalid location 'nowhere' at [1:1]");
     let error = request(sql, &SimpleCatalog::new()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);

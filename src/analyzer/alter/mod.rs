@@ -32,6 +32,24 @@ pub(crate) fn statement_error(stmt: &ast::AlterStatement) -> Option<Error> {
         .or_else(|| if_exists_error(stmt))
 }
 
+/// The options that the actions of `stmt` set, unless BigQuery refuses one of the actions first.
+pub(super) fn option_lists(
+    stmt: &ast::AlterStatement,
+) -> Vec<(OptionTarget, &[ast::OptionsEntry])> {
+    let object = stmt.object;
+    let mut actions = stmt.actions.iter();
+    if actions.any(|action| unsupported_action(object, action).is_some()) {
+        return Vec::new();
+    }
+    let lists = stmt.actions.iter().filter_map(|action| match action {
+        ast::AlterAction::SetOptions { options, .. } => {
+            Some((OptionTarget::altered(object), &**options))
+        }
+        _ => None,
+    });
+    lists.collect()
+}
+
 fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
     if stmt.object != ast::AlterObject::Table || !stmt.is_if_exists {
         return None;

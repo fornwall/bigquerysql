@@ -121,8 +121,13 @@ pub(crate) fn graphs_read_by(query: &ast::Query) -> impl Iterator<Item = &ast::P
         })
 }
 
-/// Rejects what BigQuery finds in the text of a TRANSFORM clause, before it reads the query.
-pub(crate) fn check_transform(transform: &ast::TransformClause) -> Result<()> {
+/// The error of the clauses that BigQuery checks before it reads the training query.
+pub(crate) fn clause_error(stmt: &ast::CreateModelStatement) -> Option<Error> {
+    let transform = stmt.transform.as_ref().map_or(Ok(()), check_transform);
+    transform.err().or_else(|| repeated_alias(stmt))
+}
+
+fn check_transform(transform: &ast::TransformClause) -> Result<()> {
     let mut has_subquery = false;
     let mut unsupported = Vec::new();
     let mut pending = vec![Node::TransformClause(transform)];
@@ -227,7 +232,7 @@ fn is_transform(path: &ast::PathExpression) -> bool {
     }
 }
 
-pub(crate) fn repeated_alias(stmt: &ast::CreateModelStatement) -> Option<Error> {
+fn repeated_alias(stmt: &ast::CreateModelStatement) -> Option<Error> {
     let mut aliases = NameSet::default();
     let mut names = stmt.queries.iter().flatten().map(|aliased| &aliased.name);
     let repeated = names.find(|alias| !aliases.insert(&alias.name))?;

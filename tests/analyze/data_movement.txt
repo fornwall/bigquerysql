@@ -279,8 +279,7 @@ LOAD DATA INTO ds.t OPTIONS(file_format = 'PARQUET') FROM FILES(uris = ['gs://b/
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO ds.t OPTIONS(storage_uri = 'gs://b/x') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
-LOAD DATA INTO ds.t OPTIONS(table_format = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
-  Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
+LOAD DATA INTO ds.t OPTIONS(table_format = NULL, managed_table_type = 'NATIVE') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(format = 'CSV')
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', zz_not_an_option = 1)

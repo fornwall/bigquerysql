@@ -125,14 +125,3 @@ pub(crate) fn location_read_before_analysis(
 pub(crate) fn invalid_location(text: &str) -> String {
     format!("Invalid location '{text}'")
 }
-
-pub(crate) fn unrecognized_location_name(name: &str) -> String {
-    failed_to_set_location(&format!("Unrecognized name: {name}"))
-}
-
-pub(crate) fn failed_to_set_location(error: &str) -> String {
-    format!(
-        "{error}; {}",
-        crate::bigquery::option_setting::failed_to_set("location")
-    )
-}

@@ -1,5 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
-use crate::ast;
+use crate::ast::{self, OptionsEntry};
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ pub(crate) enum OptionTarget {
     TableConstraint,
     AlterTableSetOptions,
     View,
+    AlterView,
     ViewColumn,
     MaterializedView,
     AlterMaterializedView,
@@ -52,7 +53,7 @@ impl OptionTarget {
     pub(crate) fn altered(object: ast::AlterObject) -> Self {
         match object {
             ast::AlterObject::Table => OptionTarget::AlterTableSetOptions,
-            ast::AlterObject::View => OptionTarget::View,
+            ast::AlterObject::View => OptionTarget::AlterView,
             ast::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
             ast::AlterObject::Schema => OptionTarget::Schema,
             ast::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
@@ -62,19 +63,23 @@ impl OptionTarget {
     }
 
     /// What errors about its values call the list, the options it declares, and those of them that
-    /// report a value of the wrong type as `failed to set '<name>' in OPTIONS()`.
+    /// BigQuery sets before it analyzes the statement.
     const fn definition(self) -> (&'static str, &'static [Options], &'static str) {
         use OptionTarget as O;
-        const STORED: &str = "file_format kms_key_name storage_uri table_format";
+        const STORED: &str = "file_format kms_key_name managed_table_type storage_uri table_format";
         match self {
-            O::Table => ("table OPTIONS", &[RESOURCE, TABLE], STORED),
+            O::Table => ("table OPTIONS", &[RESOURCE, TABLE, CREATE_TABLE], STORED),
             O::AlterTableSetOptions => (
                 "table OPTIONS",
                 &[RESOURCE, TABLE],
                 "expiration_timestamp file_format kms_key_name partition_expiration_days \
                  storage_uri table_format",
             ),
-            O::LoadDataTable => ("table OPTIONS", &[RESOURCE, TABLE, FILES], STORED),
+            O::LoadDataTable => (
+                "table OPTIONS",
+                &[RESOURCE, TABLE, CREATE_TABLE, FILES],
+                STORED,
+            ),
             O::LoadDataColumn => ("table OPTIONS", &[RESOURCE, TABLE, FILES], ""),
             O::TableConstraint => ("table OPTIONS", &[RESOURCE, TABLE], ""),
             O::Column => ("ALTER COLUMN options", &[RESOURCE, TABLE], ""),
@@ -86,6 +91,7 @@ impl OptionTarget {
             O::ExternalTable => ("external table OPTIONS", &[FILES, EXTERNAL_TABLE], ""),
             O::ExternalTableColumn => ("table OPTIONS", &[FILES, EXTERNAL_TABLE], ""),
             O::View => ("table OPTIONS", &[RESOURCE, VIEW], ""),
+            O::AlterView => ("table OPTIONS", &[RESOURCE, VIEW], "expiration_timestamp"),
             O::ViewColumn => ("ALTER COLUMN options", &[RESOURCE, VIEW], ""),
             O::MaterializedView => (
                 "materialized view OPTIONS",
@@ -208,19 +214,26 @@ impl OptionType {
 pub(crate) struct DdlOption {
     pub(crate) name: &'static str,
     pub(crate) ty: OptionType,
-    /// Whether a value of the wrong type is reported as `failed to set '<name>' in OPTIONS()`.
-    pub(crate) fails_to_set: bool,
+    /// Whether BigQuery sets it before it analyzes the statement, with no name in scope, and
+    /// reports a failure as `failed to set '<name>' in OPTIONS()`.
+    pub(crate) is_set_before_analysis: bool,
 }
 
 pub(crate) fn lookup(target: OptionTarget, name: &str) -> Option<DdlOption> {
-    let (_, options, failing_to_set) = target.definition();
+    let (_, options, set_before_analysis) = target.definition();
     let (ty, name) = declared(options).find(|(_, declared)| declared.eq_ignore_case(name))?;
     Some(DdlOption {
         name,
         ty,
-        fails_to_set: target.is_set_before_analysis()
-            || failing_to_set.split(' ').any(|failing| failing == name),
+        is_set_before_analysis: target.is_set_before_analysis()
+            || set_before_analysis.split(' ').any(|early| early == name),
     })
+}
+
+/// The option that `entry` sets before analysis, if `target` declares it as one that BigQuery
+/// sets then.
+pub(crate) fn set_before_analysis(target: OptionTarget, entry: &OptionsEntry) -> Option<DdlOption> {
+    lookup(target, &entry.name.name).filter(|option| option.is_set_before_analysis)
 }
 
 fn declared(options: &[Options]) -> impl Iterator<Item = (OptionType, &'static str)> {
@@ -255,6 +268,8 @@ const TABLE: Options = &[
     (T::StringArray, "data_policies"),
     (T::StringPairArray, "data_governance_tags"),
 ];
+
+const CREATE_TABLE: Options = &[(T::String, "managed_table_type")];
 
 const SNAPSHOT_TABLE: Options = &[(T::Timestamp, "expiration_timestamp")];
 
@@ -465,8 +480,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_option_fails_to_set_in_some_of_the_lists_that_declare_it() {
-        for (name, target, fails_to_set) in [
+    fn an_option_is_set_before_analysis_in_some_of_the_lists_that_declare_it() {
+        for (name, target, is_early) in [
             ("description", OptionTarget::LoadDataTable, false),
             ("kms_key_name", OptionTarget::LoadDataTable, true),
             ("kms_key_name", OptionTarget::LoadDataColumn, false),
@@ -482,7 +497,7 @@ mod tests {
             ),
         ] {
             let option = lookup(target, name).unwrap();
-            assert_eq!(option.fails_to_set, fails_to_set, "{target:?} {name}");
+            assert_eq!(option.is_set_before_analysis, is_early, "{target:?} {name}");
         }
     }
 

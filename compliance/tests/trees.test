@@ -3028,11 +3028,14 @@ CreateTableStmt
         +-sql="rand()"
 ==
 # WITH CONNECTION
-# create_table.test records the list for `create table t (a int64) with connection default;`.
-CREATE TABLE t (a INT64) WITH CONNECTION DEFAULT
+# create_table.test records the list for `create table t (a int64) with connection default;`,
+# which BigQuery refuses without a storage URI.
+CREATE TABLE t (a INT64) WITH CONNECTION DEFAULT OPTIONS(storage_uri = 'gs://bucket/')
 --
 CreateTableStmt
 +-name_path=t
++-option_list=
+| +-storage_uri := Literal(type=STRING, value="gs://bucket/")
 +-column_definition_list=
 | +-ColumnDefinition(name="a", type=INT64, column=t.a#1)
 +-connection_list=

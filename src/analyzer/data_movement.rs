@@ -4,22 +4,14 @@ use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::output_columns;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
 use crate::bigquery::file_options::FileOptions;
-use crate::bigquery::option_setting::failed_to_set;
-use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
 const ICEBERG_TABLE_OPTIONS: [&str; 3] = ["file_format", "storage_uri", "table_format"];
 
 const EXPORT_DATA_PRODUCER: &str = "$export_data";
-
-fn sets_option(entries: &[ast::OptionsEntry], name: &str) -> bool {
-    entries
-        .iter()
-        .any(|entry| entry.name.name.eq_ignore_case(name))
-}
 
 /// Checks the last `uri` that `EXPORT DATA` sets.
 fn check_export_uri(uri: &r::Value) -> Result<()> {
@@ -46,12 +38,10 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entries = option_entries(stmt.options.as_ref());
         let mut uri = Some(r::Value::Null);
-        for entry in entries
-            .iter()
-            .filter(|entry| entry.name.name.eq_ignore_case("uri"))
-        {
-            let option = self.resolve_request_option(entry, OptionTarget::ExportData)?;
-            uri = self.value_set("uri", &option.value)?;
+        for entry in entries {
+            if let Some(option) = set_before_analysis(OptionTarget::ExportData, entry) {
+                (_, uri) = self.set_option(entry, OptionTarget::ExportData, &option)?;
+            }
         }
         reject_connection(
             stmt.with_connection.as_ref(),
@@ -122,19 +112,21 @@ impl Analyzer<'_> {
         let from_files = &stmt.from_files.options;
         reject_unpositioned_option_names(OptionTarget::LoadDataFromFiles, from_files)?;
         let mut files = FileOptions::new(OptionTarget::LoadDataFromFiles);
-        let mut from_files_option_list = Vec::with_capacity(from_files.len());
-        for entry in from_files {
-            let option = self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles)?;
-            let name = option.name.to_ascii_lowercase();
-            let value = self.value_set(&name, &option.value)?;
-            files.push(&name, value, Some(entry.name.span))?;
-            from_files_option_list.push(option);
+        let from_files_option_list =
+            self.resolve_options_list(Some(from_files), Some(OptionTarget::LoadDataFromFiles))?;
+        for option in &from_files_option_list {
+            files.push(
+                &option.name,
+                self.evaluated_option(&option.name, &option.value)?,
+            )?;
         }
         let options = option_entries(stmt.options.as_ref());
-        if ICEBERG_TABLE_OPTIONS
-            .iter()
-            .any(|name| sets_option(options, name))
-        {
+        let is_iceberg_option = |entry: &ast::OptionsEntry| {
+            let mut names = ICEBERG_TABLE_OPTIONS.iter();
+            names.any(|name| entry.name.name.eq_ignore_case(name))
+                && !matches!(entry.value, ast::Expr::NullLiteral { .. })
+        };
+        if options.iter().any(is_iceberg_option) {
             reject!("Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.");
         }
         if stmt.is_temp {
@@ -187,21 +179,6 @@ impl Analyzer<'_> {
             cluster_by_list,
             from_files_option_list,
         }))
-    }
-
-    /// The value that the option `name` is set to, or `None` if the catalog does not evaluate it.
-    pub(super) fn value_set(&self, name: &str, value: &r::Expr) -> Result<Option<r::Value>> {
-        if let r::Expr::Literal { value, .. } = value {
-            return Ok(Some(value.clone()));
-        }
-        match crate::catalog::evaluated_constant(self.catalog, value, ConstantEvaluator::Statement)?
-        {
-            ConstantEvaluation::Evaluated(value) => Ok(Some(value)),
-            ConstantEvaluation::EvaluationError(error) => {
-                Err(invalid!("{error}; {}", failed_to_set(name)))
-            }
-            ConstantEvaluation::NotEvaluated => Ok(None),
-        }
     }
 }
 

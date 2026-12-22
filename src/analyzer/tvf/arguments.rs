@@ -49,7 +49,7 @@ impl Analyzer<'_> {
             (
                 ast::Expr::PositionalParameter { span, .. },
                 QueryParameters::UndeclaredPositional,
-            ) => Err(invalid!(*span, "Positional parameters are not supported")),
+            ) => Err(invalid!(*span, "{POSITIONAL_PARAMETERS}")),
             // Resolving the parameter reports that the query takes none of its kind.
             (ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. }, _) => {
                 Ok(None)

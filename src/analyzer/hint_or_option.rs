@@ -1,11 +1,15 @@
-use super::{Analyzer, Scope, types};
+use super::{Analyzer, POSITIONAL_PARAMETERS, Scope, types};
+use crate::AnalyzeOptions;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::ddl_option::{self, DdlOption, OptionTarget};
+use crate::ast::visit::Node;
+use crate::bigquery::ddl_option::{DdlOption, OptionTarget, lookup};
 use crate::bigquery::deferred_errors::Before;
-use crate::bigquery::option_setting::failed_to_set;
+use crate::bigquery::file_options::value_error;
+use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::bigquery::routine_language::library_type_error;
-use crate::error::Result;
+use crate::catalog::{ConstantEvaluation, ConstantEvaluator};
+use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
@@ -29,12 +33,10 @@ impl Analyzer<'_> {
         option_entries(list)
             .iter()
             .map(|entry| {
-                if target
-                    .is_some_and(|target| ddl_option::lookup(target, &entry.name.name).is_none())
-                {
+                if target.is_some_and(|target| lookup(target, &entry.name.name).is_none()) {
                     reject!(entry.name.span, "{}", unknown_option_message(&entry.name));
                 }
-                self.resolve_option(entry, target, true)
+                self.resolve_option(entry, target)
             })
             .collect()
     }
@@ -59,51 +61,96 @@ impl Analyzer<'_> {
         option_entries(list)
             .iter()
             .map(|entry| {
-                if ddl_option::lookup(target, &entry.name.name).is_none() {
+                if lookup(target, &entry.name.name).is_none() {
                     self.deferred_errors.defer(
                         Before::Declaration,
                         invalid!(entry.name.span, "{}", unknown_option_message(&entry.name)),
                     );
                 }
-                self.resolve_option(entry, Some(target), true)
+                self.resolve_option(entry, Some(target))
             })
             .collect()
     }
 
-    pub(super) fn resolve_evaluated_option(
+    /// Resolves an option that BigQuery [sets before analysis](DdlOption::is_set_before_analysis),
+    /// where no name is in scope, and evaluates its value: `None` if the catalog does not.
+    pub(super) fn set_option(
         &mut self,
         entry: &ast::OptionsEntry,
         target: OptionTarget,
-    ) -> Result<r::ResolvedOption> {
-        self.enclosed(
-            |enclosing| enclosing.request_option = true,
-            |analyzer| analyzer.resolve_option(entry, Some(target), false),
-        )
+        option: &DdlOption,
+    ) -> Result<(r::Expr, Option<r::Value>)> {
+        if target == OptionTarget::CreateModel
+            && let Some(space) = self.resolve_search_space(entry)?
+        {
+            return Ok((space, None));
+        }
+        let resolved = self.enclosed(
+            |enclosing| enclosing.option_set_before_analysis = true,
+            |analyzer| {
+                let scope = Scope::default();
+                let value =
+                    analyzer.resolve_expr_in("standalone expression", &entry.value, &scope)?;
+                analyzer.coerce_option_value(value, &entry.name, &entry.value, option)
+            },
+        );
+        let resolved = resolved
+            .map_err(|error| failure_to_set(error, entry, option.name, self.analyze_options))?;
+        constant_value_set_before_analysis(option.name, &resolved)?;
+        let value = match option.name {
+            // The request or the rule on the option evaluates it.
+            "kms_key_name" | "location" => None,
+            name => self.evaluated_option(name, &resolved)?,
+        };
+        if let Some(value) = &value
+            && let Some(message) = value_error(target, option.name, value, option.name, "OPTIONS()")
+        {
+            reject!(entry.name.span, "{message}");
+        }
+        Ok((resolved, value))
+    }
+
+    /// The value of the option `name`, or `None` if the catalog does not evaluate it.
+    pub(super) fn evaluated_option(&self, name: &str, value: &r::Expr) -> Result<Option<r::Value>> {
+        if let r::Expr::Literal { value, .. } = value {
+            return Ok(Some(value.clone()));
+        }
+        match crate::catalog::evaluated_constant(self.catalog, value, ConstantEvaluator::Request)? {
+            ConstantEvaluation::Evaluated(value) => Ok(Some(value)),
+            ConstantEvaluation::EvaluationError(error) => {
+                Err(invalid!("{error}; {}", failed_to_set(name)))
+            }
+            ConstantEvaluation::NotEvaluated => Ok(None),
+        }
     }
 
     /// Resolves one option, coerced to the type that `target` declares for it.
-    fn resolve_option(
+    pub(super) fn resolve_option(
         &mut self,
         entry: &ast::OptionsEntry,
         target: Option<OptionTarget>,
-        identifiers_are_strings: bool,
     ) -> Result<r::ResolvedOption> {
         let name = &entry.name;
-        let mut value =
-            self.resolve_option_value(&entry.value, OPTION_CLAUSE, identifiers_are_strings)?;
-        if let Some(target) = target
-            && let Some(option) = ddl_option::lookup(target, &name.name)
-        {
-            value = self.coerce_option_value(value, name, &entry.value, &option)?;
-            if entry.op != ast::AssignmentOp::Assign
-                && !(self.enclosing.altered_option && name.name.eq_ignore_case("tags"))
-            {
-                reject!(
-                    name.span,
-                    "Operators '+=' and '-=' are not allowed for option {}",
-                    name.name
-                );
+        let option = target.and_then(|target| Some((target, lookup(target, &name.name)?)));
+        let value = match &option {
+            Some((target, option)) if option.is_set_before_analysis => {
+                self.set_option(entry, *target, option)?.0
             }
+            Some((_, option)) => {
+                let value = self.resolve_option_value(&entry.value, OPTION_CLAUSE)?;
+                self.coerce_option_value(value, name, &entry.value, option)?
+            }
+            None => self.resolve_option_value(&entry.value, OPTION_CLAUSE)?,
+        };
+        if option.is_some()
+            && entry.op != ast::AssignmentOp::Assign
+            && !(self.enclosing.altered_option && name.name.eq_ignore_case("tags"))
+        {
+            reject!(
+                name.span,
+                "Operators '+=' and '-=' are not allowed for option {}",
+                name.name
+            );
         }
         Ok(r::ResolvedOption {
             qualifier: None,
@@ -121,7 +168,7 @@ impl Analyzer<'_> {
             if !entry.name.name.eq_ignore_case("library") {
                 continue;
             }
-            let option = self.resolve_option(entry, Some(OptionTarget::Function), true)?;
+            let option = self.resolve_option(entry, Some(OptionTarget::Function))?;
             if let Some(error) = library_type_error(&option.value)? {
                 reject!(entry.name.span, "{error}; {}", failed_to_set("library"));
             }
@@ -153,24 +200,22 @@ impl Analyzer<'_> {
                     .as_ref()
                     .map(|qualifier| qualifier.name.clone()),
                 name: entry.name.name.clone(),
-                value: self.resolve_option_value(&entry.value, HINT_CLAUSE, true)?,
+                value: self.resolve_option_value(&entry.value, HINT_CLAUSE)?,
                 assignment_op: ast::AssignmentOp::Assign,
             });
         }
         Ok(options)
     }
 
-    /// Resolves an option or hint value in `clause`. Where `identifiers_are_strings`, a bare
-    /// identifier is the string it spells, and is rejected as ambiguous if a constant shares
-    /// its name.
+    /// Resolves an option or hint value in `clause`. A bare identifier is the string it spells,
+    /// and is rejected as ambiguous if a constant shares its name.
     pub(super) fn resolve_option_value(
         &mut self,
         value: &ast::Expr,
         clause: &'static str,
-        identifiers_are_strings: bool,
     ) -> Result<r::Expr> {
         match value {
-            ast::Expr::Path(path) if path.names.len() == 1 && identifiers_are_strings => {
+            ast::Expr::Path(path) if path.names.len() == 1 => {
                 let name = &path.names[0].name;
                 if self.catalog.find_constant(name).is_ok() {
                     reject!(
@@ -200,9 +245,10 @@ impl Analyzer<'_> {
             return Ok(value);
         };
         let value = types::coerce_null(value, &ty, self.fold_env());
-        self.coerce_expr_to_type(value, &ty, Some(ast_value.span()), &|expected, found| {
-            if option.fails_to_set {
-                expected_type_failed_to_set(expected, found, option.name)
+        let mismatch = |expected: &str, found: &str| {
+            if option.is_set_before_analysis {
+                let problem = types::expected_type_found(expected, found);
+                format!("{problem}; {}", failed_to_set(option.name))
             } else {
                 format!(
                     "Option {} value has type {found} which cannot be coerced to expected type \
@@ -210,16 +256,47 @@ impl Analyzer<'_> {
                     name.name
                 )
             }
-        })
+        };
+        self.coerce_expr_to_type(value, &ty, Some(ast_value.span()), &mismatch)
+            .map_err(|error| error.reclassified_as(AnalysisKind::Invalid))
     }
 }
 
-pub(super) fn expected_type_failed_to_set(expected: &str, found: &str, option: &str) -> String {
-    format!(
-        "{}; {}",
-        types::expected_type_found(expected, found),
-        failed_to_set(option)
-    )
+/// `error` of the option `name`, set before analysis to the value of `entry`, as BigQuery says it.
+fn failure_to_set(
+    mut error: Error,
+    entry: &ast::OptionsEntry,
+    name: &str,
+    analyze_options: &AnalyzeOptions,
+) -> Error {
+    if error.analysis_kind() == Some(AnalysisKind::ParameterNotFound)
+        && let crate::QueryParameters::Positional(declared) = analyze_options.query_parameters()
+    {
+        let mut missing = None;
+        let mut provided = 0;
+        for node in Node::Expr(&entry.value).descendants() {
+            if let Some(ast::Expr::PositionalParameter { position, span }) = node.as_expr() {
+                if Some(*span) == error.span() {
+                    missing = Some(position);
+                }
+                if *position as usize <= declared.len() {
+                    provided = provided.max(*position);
+                }
+            }
+        }
+        if let Some(position) = missing {
+            *error.message_mut() =
+                format!("Query parameter number {position} is not defined ({provided} provided)");
+        }
+    }
+    if error.message() == POSITIONAL_PARAMETERS {
+        return error;
+    }
+    let suffix = format!("; {}", failed_to_set(name));
+    if error.analysis_kind().is_some() && !error.message().contains(&suffix) {
+        error.message_mut().push_str(&suffix);
+    }
+    error
 }
 
 pub(super) fn reject_unpositioned_option_names(
@@ -227,7 +304,7 @@ pub(super) fn reject_unpositioned_option_names(
     entries: &[ast::OptionsEntry],
 ) -> Result<()> {
     let mut names = entries.iter().map(|entry| &entry.name.name);
-    match names.find(|name| ddl_option::lookup(target, name).is_none()) {
+    match names.find(|name| lookup(target, name).is_none()) {
         Some(name) if target.is_set_before_analysis() => Err(invalid!("unsupported option {name}")),
         _ => Ok(()),
     }

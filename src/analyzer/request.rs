@@ -1,5 +1,6 @@
 //! What BigQuery reads and evaluates for a request before it analyzes the statement.
 
+use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::table_prefetch::{sort_tables_in_path_order, statement_catalog_tables};
 use super::{Analyzer, known_value, statement};
 use crate::analysis::Analysis;
@@ -7,14 +8,15 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
-use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::clauses::{clause_error, unnamed_connection};
+use crate::bigquery::ddl_option::{OptionTarget, set_before_analysis};
 use crate::bigquery::object_name::name_error;
-use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
+use crate::bigquery::option_setting::failed_to_set;
 use crate::bigquery::post_resolver::AnalysisRoot;
 use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::tables_before_analysis::{
-    TableLookup, failed_to_set_location, invalid_location, kms_keys_read_before_analysis,
-    location_read_before_analysis, tables_looked_up_before_analysis, unrecognized_location_name,
+    TableLookup, invalid_location, kms_keys_read_before_analysis, location_read_before_analysis,
+    tables_looked_up_before_analysis,
 };
 use crate::catalog::{Catalog, SnapshotChecks, evaluated_request_option};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -44,14 +46,13 @@ impl<'a> Request<'a> {
     }
 
     pub(crate) fn analyze(&self) -> Result<Analysis> {
-        self.check_location()
-            .map_err(|error| error.with_source(self.sql))?;
         let keys = if kms_keys_read_before_analysis(self.statement).is_empty() {
             Vec::new()
         } else {
             self.evaluate_before_routing()?
         };
-        self.analyze_after_reads(keys)
+        self.check_location()
+            .and_then(|()| self.analyze_after_reads(keys))
             .map_err(|error| self.error_before_analysis_or(error))
     }
 
@@ -59,17 +60,37 @@ impl<'a> Request<'a> {
     ///
     /// BigQuery first extracts the tables that a statement reads, which one that is
     /// [not supported](Node::first_unsupported_table) ends, then evaluates the snapshot times,
-    /// then checks the names. The resolver rejects each such table and finds no object of an
-    /// invalid name, so only a failing statement can have one of these errors.
+    /// sets some options, and checks the clauses and the names. The analysis rejects each of
+    /// these too, so only a failing statement can have one of these errors.
     pub(crate) fn error_before_analysis_or(&self, failure: Error) -> Error {
         self.unsupported_table()
             .or_else(|| {
-                let holder = self.options.temporary_table_holder;
-                let refused = name_error(Node::Statement(self.statement), holder)?;
+                let refused = unnamed_connection(self.statement)
+                    .or_else(|| self.set_options().err())
+                    .or_else(|| clause_error(self.statement))
+                    .or_else(|| self.check_location().err())
+                    .or_else(|| {
+                        let holder = self.options.temporary_table_holder;
+                        name_error(Node::Statement(self.statement), holder)
+                    })?;
                 Some(self.evaluate_snapshot_times().err().unwrap_or(refused))
             })
             .unwrap_or(failure)
             .with_source(self.sql)
+    }
+
+    /// Sets the options that BigQuery sets before it analyzes the statement.
+    fn set_options(&self) -> Result<()> {
+        let mut analyzer = self.analyzer();
+        for (target, entries) in lists_set_before_analysis(self.statement.unhinted()) {
+            reject_unpositioned_option_names(target, entries)?;
+            for entry in entries {
+                if let Some(option) = set_before_analysis(target, entry) {
+                    analyzer.set_option(entry, target, &option)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn unsupported_table(&self) -> Option<Error> {
@@ -113,10 +134,11 @@ impl<'a> Request<'a> {
         )
     }
 
-    /// Evaluates the snapshot times of the statement, then its `kms_key_name` options through the
-    /// catalog's request option hook.
+    /// Evaluates the snapshot times of the statement and the options that BigQuery sets before
+    /// analysis, its `kms_key_name` through the catalog's request option hook.
     pub(crate) fn evaluate_before_routing(&self) -> Result<Vec<r::Value>> {
         self.evaluate_snapshot_times()
+            .and_then(|()| self.set_options())
             .and_then(|()| self.evaluate_kms_keys())
             .map_err(|error| self.unsupported_table_or(error))
     }
@@ -142,20 +164,28 @@ impl<'a> Request<'a> {
             .map(|entry| {
                 let option = request
                     .analyzer()
-                    .resolve_request_option(entry, OptionTarget::Table)?;
+                    .resolve_option(entry, Some(OptionTarget::Table))?;
                 let failed = failed_to_set("kms_key_name");
                 evaluated_request_option(self.catalog, &option.value, &failed)
             })
             .collect()
     }
 
+    /// Evaluates the snapshot times of the statement, once BigQuery has read the clauses that it
+    /// reads first.
     fn evaluate_snapshot_times(&self) -> Result<()> {
         match &self.statement.kind {
             ast::StatementKind::CreateProcedure(_) => return Ok(()),
             ast::StatementKind::CreateTable(create) => {
                 super::ddl::reject_malformed_created_name("table", &create.name, create.scope)?;
             }
+            ast::StatementKind::CreateModel(create) => {
+                super::ddl::reject_malformed_model(create)?;
+            }
             _ => {}
+        }
+        if let Some(error) = unnamed_connection(self.statement) {
+            return Err(error);
         }
         evaluate_snapshot_times(
             &mut self.analyzer(),
@@ -214,22 +244,7 @@ impl<'a> Request<'a> {
         let Some((entry, target)) = location_read_before_analysis(self.statement) else {
             return Ok(());
         };
-        if let ast::Expr::Path(path) = &entry.value {
-            return Err(Error::name_not_found(
-                entry.value.span(),
-                unrecognized_location_name(&path.names[0].name),
-            ));
-        }
-        let option = self
-            .analyzer()
-            .resolve_evaluated_option(entry, target)
-            .map_err(|error| match error.analysis_kind() {
-                Some(AnalysisKind::NameNotFound) => {
-                    Error::name_not_found(error.span(), failed_to_set_location(error.message()))
-                }
-                _ => error,
-            })?;
-        constant_value_set_before_analysis(&option)?;
+        let option = self.analyzer().resolve_option(entry, Some(target))?;
         let value = match known_value(&option.value, self.options) {
             Some(value) => value.clone(),
             None => {
@@ -251,6 +266,42 @@ impl<'a> Request<'a> {
             _ => Ok(()),
         }
     }
+}
+
+/// The lists of `statement` with options that BigQuery sets before it analyzes the statement.
+fn lists_set_before_analysis(
+    statement: &ast::Statement,
+) -> Vec<(OptionTarget, &[ast::OptionsEntry])> {
+    use OptionTarget as O;
+    use ast::StatementKind as S;
+    let (target, list) = match &statement.kind {
+        S::CreateTable(create) => (O::Table, create.options.as_ref()),
+        S::CreateSnapshotTable(create) if !create.is_or_replace => {
+            (O::SnapshotTable, create.options.as_ref())
+        }
+        S::CreateView(create) if create.kind == ast::ViewKind::Materialized => {
+            (O::MaterializedView, create.options.as_ref())
+        }
+        S::CreateSchema(create) if !create.is_or_replace => (O::Schema, create.options.as_ref()),
+        S::CreateExternalSchema(create) if !create.is_or_replace => {
+            (O::ExternalSchema, Some(&create.options))
+        }
+        S::CreateIndex(create) if create.index_type == ast::IndexType::Vector => {
+            (O::VectorIndex, create.options.as_ref())
+        }
+        S::CreateModel(create) => (O::CreateModel, create.options.as_ref()),
+        S::Undrop(undrop) => (O::UndropSchema, undrop.options.as_ref()),
+        S::ExportData(export) => (O::ExportData, export.options.as_ref()),
+        S::LoadData(load) => {
+            return vec![
+                (O::LoadDataFromFiles, &load.from_files.options),
+                (O::LoadDataTable, option_entries(load.options.as_ref())),
+            ];
+        }
+        S::Alter(alter) => return super::alter::option_lists(alter),
+        _ => return Vec::new(),
+    };
+    vec![(target, option_entries(list))]
 }
 
 pub(crate) fn read_snapshot_times(
@@ -299,52 +350,6 @@ fn evaluate_snapshot_times(
         analyzer.evaluate_query_snapshot_time(path, clause)?;
     }
     Ok(())
-}
-
-impl Analyzer<'_> {
-    pub(super) fn resolve_request_option(
-        &mut self,
-        entry: &ast::OptionsEntry,
-        target: OptionTarget,
-    ) -> Result<r::ResolvedOption> {
-        let option = self
-            .resolve_evaluated_option(entry, target)
-            .map_err(|error| request_option_error(error, entry, self.analyze_options))?;
-        constant_value_set_before_analysis(&option)?;
-        Ok(option)
-    }
-}
-
-fn request_option_error(
-    mut error: Error,
-    entry: &ast::OptionsEntry,
-    analyze_options: &AnalyzeOptions,
-) -> Error {
-    if error.analysis_kind() == Some(AnalysisKind::ParameterNotFound)
-        && let crate::QueryParameters::Positional(declared) = analyze_options.query_parameters()
-    {
-        let mut missing = None;
-        let mut provided = 0;
-        for node in Node::Expr(&entry.value).descendants() {
-            if let Some(ast::Expr::PositionalParameter { position, span }) = node.as_expr() {
-                if Some(*span) == error.span() {
-                    missing = Some(position);
-                }
-                if *position as usize <= declared.len() {
-                    provided = provided.max(*position);
-                }
-            }
-        }
-        if let Some(position) = missing {
-            *error.message_mut() =
-                format!("Query parameter number {position} is not defined ({provided} provided)");
-        }
-    }
-    let suffix = format!("; {}", failed_to_set(&entry.name.name));
-    if error.analysis_kind().is_some() && !error.message().contains(&suffix) {
-        error.message_mut().push_str(&suffix);
-    }
-    error
 }
 
 fn validate_kms_keys(values: &[r::Value]) -> Result<()> {

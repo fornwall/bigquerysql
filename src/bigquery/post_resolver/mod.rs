@@ -336,7 +336,7 @@ fn declaration(
             };
             option_values::table_option_values(created, table, values)?;
             partition_by::partition_only_table_options(created, table)?;
-            if table.connection.is_none() {
+            if table.connection.is_none() && !matches!(stmt, S::LoadData(_)) {
                 unsupported_format_option(&table.option_list)?;
             }
             let (_, target) = created.option_targets();
@@ -371,9 +371,15 @@ fn altered_object(
 
 /// The options of an Iceberg table that BigQuery names only to reject them.
 fn unsupported_format_option(options: &[r::ResolvedOption]) -> Result<()> {
-    let mut names = ["file_format", "table_format"].into_iter();
-    let unsupported = names.find(|name| has_option(options, name));
-    reject_if(unsupported.map(|name| format!("{name} is not supported")))
+    let mut names = ["managed_table_type", "file_format", "table_format"].into_iter();
+    let is_set = |name: &&str| {
+        named_option(options, name).is_some_and(|option| !option.value.is_null_literal())
+    };
+    reject_if(
+        names
+            .find(is_set)
+            .map(|name| format!("{name} is not supported")),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

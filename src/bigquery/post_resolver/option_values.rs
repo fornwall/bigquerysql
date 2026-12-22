@@ -430,7 +430,9 @@ impl OptionsClause<'_> {
         }
         Some(match lookup(self.target, option) {
             // `EXPORT DATA` set its `uri` before analysis, and evaluates it again here.
-            Some(declared) if declared.fails_to_set && self.target != OptionTarget::ExportData => {
+            Some(declared)
+                if declared.is_set_before_analysis && self.target != OptionTarget::ExportData =>
+            {
                 failed_to_set(option)
             }
             _ => failed_to_evaluate(option, &self.name),

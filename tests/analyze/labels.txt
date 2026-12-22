@@ -142,5 +142,4 @@ CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')], privacy_policy='x') AS SELECT 1 A
   InvalidValue: Label key "A" has invalid characters.
   BigQuery: Privacy Policy JSON is malformed.
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], storage_uri='gs://x/y')
-  InvalidValue: Label key "A" has invalid characters.
-  BigQuery: BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
+  BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.

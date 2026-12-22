@@ -408,7 +408,7 @@ impl Analyzer<'_> {
         span: Span,
     ) -> Result<Option<Function>> {
         if let Some(function) = BuiltinFunction::lookup(names) {
-            if self.enclosing.request_option
+            if self.enclosing.option_set_before_analysis
                 && function.definition().constant_expression
                     == crate::bigquery::option_setting::OptionConstantExpressionSupport::Unavailable
             {

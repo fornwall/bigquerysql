@@ -104,8 +104,9 @@ struct EnclosingConstruct {
     /// A FOR SYSTEM_TIME AS OF expression, which may read declared query parameters even inside
     /// a stored body.
     query_snapshot: bool,
-    /// A request option's value, where a builtin unavailable to options is not found.
-    request_option: bool,
+    /// The value of an option that BigQuery sets before analysis, which finds neither a system
+    /// variable nor a builtin that is unavailable to options.
+    option_set_before_analysis: bool,
     /// An option that an `ALTER` statement sets, where `tags` takes `+=` and `-=`.
     altered_option: bool,
     /// The innermost query that [ends in a projection](ast::Query::ends_in_projection), where
@@ -369,6 +370,8 @@ impl Recursion {
         depth < MAX_EXPR_DEPTH && self.stack.has_room()
     }
 }
+
+const POSITIONAL_PARAMETERS: &str = "Positional parameters are not supported";
 
 const QUERY_PRODUCER: &str = "$query";
 

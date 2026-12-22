@@ -9,13 +9,11 @@ use crate::analyzer::hint_or_option::{
 use crate::analyzer::scope::{NamedColumn, shared_names};
 use crate::analyzer::select::{SelectInput, SelectKind};
 use crate::analyzer::{Analyzer, Scope, output_columns};
-use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::model::{self, Hyperparameter};
-use crate::bigquery::option_setting::invalid_option_value;
 use crate::bigquery::tables_before_analysis::TableLookup;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
@@ -28,16 +26,10 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateModelStatement,
     ) -> Result<r::Statement> {
-        let options = option_entries(stmt.options.as_ref());
-        reject_unpositioned_option_names(OptionTarget::CreateModel, options)?;
-        reject_malformed_created_name("model", &stmt.name, stmt.scope)?;
-        let option_list = (options.iter())
-            .map(|entry| self.resolve_model_option(entry))
-            .collect::<Result<Vec<_>>>()?;
-        if let Some(transform) = &stmt.transform {
-            model::check_transform(transform)?;
-        }
-        if let Some(error) = model::repeated_alias(stmt) {
+        reject_malformed_model(stmt)?;
+        let option_list =
+            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::CreateModel))?;
+        if let Some(error) = model::clause_error(stmt) {
             return Err(error);
         }
         if let Some(error) = model::training_error(stmt, &option_list) {
@@ -106,49 +98,28 @@ impl Analyzer<'_> {
         }))
     }
 
-    fn resolve_model_option(&mut self, entry: &ast::OptionsEntry) -> Result<r::ResolvedOption> {
-        let name = &entry.name;
-        if let ast::Expr::FunctionCall {
-            name: function,
-            args,
-            span,
-            ..
-        } = entry.value.unparenthesized()
-            && let [function] = &*function.names
-        {
-            let function = function.name.to_ascii_uppercase();
-            if let "HPARAM_RANGE" | "HPARAM_CANDIDATES" = function.as_str() {
-                return Ok(r::ResolvedOption {
-                    qualifier: None,
-                    name: name.name.clone(),
-                    value: self.resolve_search_space(name, &function, args, *span)?,
-                    assignment_op: entry.op,
-                });
-            }
-        }
-        let option = self.resolve_request_option(entry, OptionTarget::CreateModel)?;
-        if name.name.eq_ignore_case("model_type")
-            && let Some(r::Value::String(written)) = self.value_set("model_type", &option.value)?
-            && !model::is_model_type(&written)
-        {
-            let message = invalid_option_value(&written, "model_type", "OPTIONS()");
-            reject!(name.span, "{message}");
-        }
-        Ok(option)
-    }
-
-    /// Resolves what hyperparameter tuning is to try for `option` to the bounds of the range, as
-    /// a STRUCT, or to the ARRAY of candidates.
-    fn resolve_search_space(
+    /// Resolves what hyperparameter tuning is to try for an option, if its value calls for that, to
+    /// the bounds of the range, as a STRUCT, or to the ARRAY of candidates.
+    pub(crate) fn resolve_search_space(
         &mut self,
-        option: &ast::Identifier,
-        function: &str,
-        args: &[ast::Expr],
-        call: Span,
-    ) -> Result<r::Expr> {
-        let Some(hyperparameter) = Hyperparameter::of_option(&option.name) else {
+        entry: &ast::OptionsEntry,
+    ) -> Result<Option<r::Expr>> {
+        let ast::Expr::FunctionCall {
+            name, args, span, ..
+        } = entry.value.unparenthesized()
+        else {
+            return Ok(None);
+        };
+        let function = match &*name.names {
+            [function] => function.name.to_ascii_uppercase(),
+            _ => return Ok(None),
+        };
+        if !matches!(function.as_str(), "HPARAM_RANGE" | "HPARAM_CANDIDATES") {
+            return Ok(None);
+        }
+        let Some(hyperparameter) = Hyperparameter::of_option(&entry.name.name) else {
             reject!(
-                option.span,
+                entry.name.span,
                 "Function {function} is not supported for the option"
             );
         };
@@ -164,7 +135,7 @@ impl Analyzer<'_> {
         };
         if args.len() != arity {
             reject!(
-                call,
+                *span,
                 "No matching signature for function {function}. Supported signatures: {signatures}"
             );
         }
@@ -191,7 +162,7 @@ impl Analyzer<'_> {
             }
             values.push(value);
         }
-        Ok(if is_range {
+        Ok(Some(if is_range {
             let fields = values
                 .iter()
                 .map(|value| StructField::unnamed(value.ty().clone()));
@@ -201,7 +172,7 @@ impl Analyzer<'_> {
             }
         } else {
             values.swap_remove(0)
-        })
+        }))
     }
 
     fn resolve_model_query(&mut self, query: &ast::Query, producer: &str) -> Result<QueryOutput> {
@@ -256,6 +227,13 @@ impl Analyzer<'_> {
         reject_generated_columns(&columns, "INPUT and OUTPUT of a model")?;
         Ok(resolved)
     }
+}
+
+/// Rejects the names of the options and of the model, ahead of the values of the options.
+pub(crate) fn reject_malformed_model(stmt: &ast::CreateModelStatement) -> Result<()> {
+    let options = option_entries(stmt.options.as_ref());
+    reject_unpositioned_option_names(OptionTarget::CreateModel, options)?;
+    reject_malformed_created_name("model", &stmt.name, stmt.scope)
 }
 
 fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<()> {
