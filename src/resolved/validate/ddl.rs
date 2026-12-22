@@ -240,15 +240,7 @@ impl Validator<'_> {
     }
 
     pub(super) fn check_create_procedure(&mut self, c: &CreateProcedureStmt) {
-        let (has_body, has_language) = (!c.procedure_body.is_empty(), !c.language.is_empty());
-        let presence = if has_body { "present" } else { "absent" };
-        report! { self,
-            if has_body == has_language =>
-                "procedure_body is {presence} and language is {presence}; exactly one is required";
-            if !c.code.is_empty() && !has_language => "code is present where language is absent";
-            if has_body && c.external_security != SqlSecurity::Unspecified =>
-                "external_security is set on a procedure with a BEGIN...END body";
-        }
+        report! { self, if c.procedure_body.is_empty() => "procedure_body is absent" }
     }
 
     pub(super) fn check_alter_actions(

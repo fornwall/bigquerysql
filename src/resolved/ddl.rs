@@ -266,13 +266,8 @@ tree_types! {
         pub create_mode: CreateMode,
         pub signature: ProcedureSignature,
         pub option_list: Vec<ResolvedOption>,
-        /// The `BEGIN ... END` body text of a SQL procedure; empty otherwise.
+        /// The `BEGIN ... END` body text.
         pub procedure_body: String,
-        /// The `LANGUAGE` of a non-SQL procedure; empty for SQL.
-        pub language: String,
-        /// The code of a non-SQL procedure.
-        pub code: String,
-        pub external_security: SqlSecurity,
     }
 
     /// A `CREATE ROW ACCESS POLICY` statement.

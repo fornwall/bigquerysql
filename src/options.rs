@@ -29,7 +29,6 @@ pub struct AnalyzeOptions {
     pub(crate) time_zone_offsets: Option<Arc<dyn TimeZoneOffsets>>,
     pub(crate) temporary_table_holder: TemporaryTableHolder,
     pub(crate) stored_bodies: StoredBodies,
-    pub(crate) deferred_procedure_options: bool,
 }
 
 /// Which checks analysis applies to the query of a `CREATE VIEW`, the body of a
@@ -72,28 +71,11 @@ impl Default for AnalyzeOptions {
             time_zone_offsets: None,
             temporary_table_holder: TemporaryTableHolder::None,
             stored_bodies: StoredBodies::AsCreated,
-            deferred_procedure_options: false,
         }
     }
 }
 
 impl AnalyzeOptions {
-    /// Sets whether analysis of a `CREATE PROCEDURE` statement leaves the checks of its
-    /// `OPTIONS` out, for the caller to apply later with
-    /// [`service::validate_procedure_options`](crate::service::validate_procedure_options).
-    ///
-    /// BigQuery checks a procedure's options when it runs the `CREATE PROCEDURE` statement,
-    /// after it has checked the statements of the procedure's body, so an error in the body is
-    /// reported ahead of an error in the options. Analysis does not resolve the body's
-    /// statements; a program that does, such as an emulator, defers the option checks with
-    /// this setting, checks the body, and then validates the options, to report the same
-    /// error BigQuery would. Off by default.
-    #[must_use]
-    pub fn with_deferred_procedure_options(mut self, deferred: bool) -> Self {
-        self.deferred_procedure_options = deferred;
-        self
-    }
-
     /// Sets which query parameters a statement may reference and their types.
     #[must_use]
     pub fn with_query_parameters(mut self, parameters: QueryParameters) -> Self {

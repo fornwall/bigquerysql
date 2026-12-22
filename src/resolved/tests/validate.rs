@@ -470,8 +470,8 @@ violations! {
             NodeMut::PrimaryKey(key) => key.column_offset_list = vec![7],
             ["CreateTableStmt: PRIMARY KEY names column offset 7, past the end of the 1 column(s)"];
         PROCEDURE,
-            NodeMut::CreateProcedureStmt(procedure) => procedure.language = "python".to_owned(),
-            ["CreateProcedureStmt: procedure_body is present and language is present; exactly one is required"];
+            NodeMut::CreateProcedureStmt(procedure) => procedure.procedure_body.clear(),
+            ["CreateProcedureStmt: procedure_body is absent"];
         "CALL BQ.ABORT_SESSION()",
             NodeMut::CallStmt(call) => call.procedure_name_path = vec!["other".to_owned()],
             ["CallStmt: system procedure identity, signature and arguments disagree"];

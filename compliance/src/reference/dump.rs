@@ -506,9 +506,6 @@ impl Tree for r::Statement {
                     signature = Text(procedure_signature_string(&s.signature)),
                     option_list,
                     procedure_body?,
-                    language?,
-                    code?,
-                    external_security?,
                 )
             }
             r::Statement::CreateSnapshotTable(s) => {

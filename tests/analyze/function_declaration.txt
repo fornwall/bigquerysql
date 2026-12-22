@@ -362,7 +362,8 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', strict_mode = 1) LAN
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = (SELECT true)) LANGUAGE python AS 'x'
   Expected constant expression but found unsupported statement or clause; failed to set 'strict_mode' in OPTIONS()
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = @x) LANGUAGE python AS 'x'
-  Query parameter 'x' not found; failed to set 'strict_mode' in OPTIONS() at [1:59]
+  Parameters are not supported at [1:59]
+  BigQuery: Query parameter 'x' not found; failed to set 'strict_mode' in OPTIONS() at [1:59]
 
 # A procedure option value cannot call a function: BigQuery looks up the outermost first
 # Dry runs, 2026-12-21.

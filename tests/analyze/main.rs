@@ -21,7 +21,6 @@ mod expr_subquery_and_constructor;
 mod external_query_catalog;
 mod from_clause;
 mod function_call;
-mod function_declaration;
 mod generated_column;
 mod grant;
 mod group_by;

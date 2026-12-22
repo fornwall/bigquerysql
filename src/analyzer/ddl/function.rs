@@ -485,8 +485,7 @@ impl Analyzer<'_> {
         let arguments =
             self.resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?;
 
-        let external_security = stmt.external_security;
-        if external_security != ast::SqlSecurity::Unspecified && stmt.body.is_some() {
+        if stmt.external_security != ast::SqlSecurity::Unspecified && stmt.body.is_some() {
             reject!(
                 stmt.span,
                 "EXTERNAL SECURITY clause cannot be used with BEGIN END statement"
@@ -507,7 +506,6 @@ impl Analyzer<'_> {
             }
         };
 
-        let mut language_string = String::new();
         if let Some(language) = &stmt.language {
             if language.name.eq_ignore_case("SQL") {
                 reject!(
@@ -522,13 +520,7 @@ impl Analyzer<'_> {
                     language.name
                 );
             }
-            language_string.clone_from(&language.name);
         }
-        let code = match &stmt.code {
-            Some(code) => code.string_literal_text().to_owned(),
-            None => String::new(),
-        };
-
         let mut option_list =
             self.resolve_procedure_options(stmt.options.as_ref(), stmt.body.is_some())?;
         if stmt.body.is_some() && !crate::bigquery::procedure_strict_mode_is_off(&option_list) {
@@ -548,12 +540,7 @@ impl Analyzer<'_> {
                 );
             }
         }
-        // BigQuery checks the body only of a procedure without a table parameter, so no error of
-        // the body comes before that parameter's.
-        let takes_table = arguments.iter().any(|argument| argument.kind.is_relation());
-        if takes_table || !self.analyze_options.deferred_procedure_options {
-            self.reject_procedure_options(stmt, &code, &mut option_list)?;
-        }
+        self.reject_procedure_options(stmt, &mut option_list)?;
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
             hint_list: Vec::new(),
@@ -571,9 +558,6 @@ impl Analyzer<'_> {
             },
             option_list,
             procedure_body,
-            language: language_string,
-            code,
-            external_security,
         }))
     }
 

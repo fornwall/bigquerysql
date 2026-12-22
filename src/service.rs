@@ -79,25 +79,6 @@ pub fn rejects_alter_before_names(statement: &ast::Statement) -> bool {
     }
 }
 
-/// Checks the options of a `CREATE PROCEDURE` statement, `statement` as parsed from `sql` and
-/// `resolved` as analyzed with
-/// [`AnalyzeOptions::with_deferred_procedure_options`], which leaves these checks out.
-///
-/// BigQuery checks a procedure's options after the statements of its body, which analysis
-/// does not resolve; a program that checks the body itself calls this afterwards, so that it
-/// reports an error in the body ahead of one in the options, as BigQuery does.
-pub fn validate_procedure_options(
-    statement: &ast::CreateProcedureStatement,
-    sql: &str,
-    resolved: &crate::resolved::CreateProcedureStmt,
-    catalog: &dyn Catalog,
-    options: &AnalyzeOptions,
-) -> Result<()> {
-    analyzer::procedure_options::validate_procedure_options(
-        statement, sql, resolved, catalog, options,
-    )
-}
-
 /// Stored bodies: the queries of views and the statements of routines that a statement reads,
 /// which BigQuery analyzes again when they are read, and the errors a
 /// reading statement reports for them.

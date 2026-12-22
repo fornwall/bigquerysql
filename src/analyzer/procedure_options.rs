@@ -59,9 +59,6 @@ impl Analyzer<'_> {
     }
 
     fn resolve_strict_mode(&mut self, value: &ast::Expr) -> Result<r::Expr> {
-        if let Some(error) = self.strict_mode_parameter_error(value) {
-            return Err(error);
-        }
         reject_call_or_parameter(value)?;
         let resolved = self
             .resolve_expr_in(OPTION_CLAUSE, value, &Scope::default())
@@ -88,51 +85,19 @@ impl Analyzer<'_> {
         Ok(resolved)
     }
 
-    fn strict_mode_parameter_error(&self, value: &ast::Expr) -> Option<Error> {
-        ast::visit::Node::Expr(value)
-            .descendants()
-            .find_map(|node| match node.as_expr()? {
-                ast::Expr::NamedParameter { name, span } => Some(
-                    if let crate::QueryParameters::Named(declared)
-                    | crate::QueryParameters::UndeclaredNamed(declared) =
-                        self.analyze_options.query_parameters()
-                        && declared.get(&name.name).is_some()
-                    {
-                        Error::unsupported(
-                            "a declared query parameter as a procedure's strict_mode, whose \
-                             BigQuery error is not known",
-                        )
-                    } else {
-                        Error::analysis_of(
-                            AnalysisKind::ParameterNotFound,
-                            *span,
-                            format!(
-                                "Query parameter '{}' not found; {}",
-                                name.name,
-                                failed_to_set(STRICT_MODE)
-                            ),
-                        )
-                    },
-                ),
-                ast::Expr::PositionalParameter { span, .. } => {
-                    Some(invalid!(*span, "Positional parameters are not supported"))
-                }
-                _ => None,
-            })
-    }
-
     /// Rejects `stmt`'s options as BigQuery does once it has resolved the statement: it reads
     /// each option's name and type in written order, then the parameters, sets each option in
     /// written order, rejecting a repeat, a value that is not a constant and a value its option
-    /// does not take, and then checks the options against the procedure's language and `code`,
-    /// its `AS` string.
+    /// does not take, and then checks the options against the procedure's language and code.
     pub(super) fn reject_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
-        code: &str,
         options: &mut [r::ResolvedOption],
     ) -> Result<()> {
-        let statement = stmt.span;
+        let reject = |message| {
+            let kind = AnalysisKind::ScriptStepRestriction;
+            Err(Error::analysis_of(kind, stmt.span, message))
+        };
         let entries = option_entries(stmt.options.as_ref());
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
@@ -166,11 +131,7 @@ impl Analyzer<'_> {
                     None => continue,
                 }
             };
-            return Err(Error::analysis_of(
-                AnalysisKind::ScriptStepRestriction,
-                statement,
-                message,
-            ));
+            return reject(message);
         }
         let is_set = |name: &str| {
             options
@@ -179,27 +140,18 @@ impl Analyzer<'_> {
         };
         let Some(language) = &stmt.language else {
             return match routine_language::spark_option_of_sql_procedure_error(is_set) {
-                Some(message) => Err(Error::analysis_of(
-                    AnalysisKind::ScriptStepRestriction,
-                    statement,
-                    message,
-                )),
+                Some(message) => reject(message),
                 None => Ok(()),
             };
         };
         if !is_set(ENGINE) {
-            return Err(Error::analysis_of(
-                AnalysisKind::ScriptStepRestriction,
-                statement,
-                format!(
-                    "Missing engine option for language {}",
-                    language.name.to_upper()
-                ),
-            ));
+            let language = language.name.to_upper();
+            return reject(format!("Missing engine option for language {language}"));
         }
         // `resolve_create_procedure` rejects a connection as unsupported before this check.
         debug_assert!(stmt.connection.is_none());
-        let has_body = !code.is_empty();
+        let code = stmt.code.as_ref().map(ast::Expr::string_literal_text);
+        let has_body = code.is_some_and(|code| !code.is_empty());
         match routine_language::missing_spark_connection_error(&language.name, has_body, is_set) {
             Some(message) => Err(Error::analysis(AnalysisKind::InvalidValue, message)),
             None => Err(Error::unsupported(
@@ -411,21 +363,4 @@ fn is_literal_value(value: &ast::Expr) -> bool {
                 | ast::Expr::RangeLiteral { .. }
         ),
     }
-}
-
-pub(crate) fn validate_procedure_options(
-    statement: &ast::CreateProcedureStatement,
-    sql: &str,
-    resolved: &r::CreateProcedureStmt,
-    catalog: &dyn crate::Catalog,
-    options: &crate::AnalyzeOptions,
-) -> Result<()> {
-    Analyzer::new(
-        catalog,
-        sql,
-        ast::visit::Node::CreateProcedureStatement(statement),
-        options,
-    )
-    .reject_procedure_options(statement, &resolved.code, &mut resolved.option_list.clone())
-    .map_err(|error| error.with_source(sql))
 }

@@ -174,6 +174,9 @@ experimental: any release may change its API.
   they added.
 - `ScalarType::is_sql_type` and `ColumnType::unwritable_scalar`: every type can be
   written in SQL now.
+- `AnalyzeOptions::with_deferred_procedure_options` and `service::validate_procedure_options`:
+  the options of a procedure are checked where it is created. `CreateProcedureStmt` has no
+  `language`, `code` or `external_security`: only a SQL procedure is accepted.
 - The parts of the resolved tree that the analyzer never filled or that had one
   possible value, such as `InsertMode`, `AssertRowsModified`, and the enforcement
   and actions of a key.
