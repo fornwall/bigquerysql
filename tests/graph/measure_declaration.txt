@@ -19,3 +19,65 @@ CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, MEASURE(MAX(
   unsupported: collation metadata on graph properties in a graph with measures
 CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, CAST(quantity AS STRING) AS q, MEASURE(COLLATE(MAX(q), 'und:ci')) AS metric))
   unsupported: collation metadata on graph properties in a graph with measures
+
+# A measure reads the properties of its table, declared before or after it, and keeps their columns
+CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(MEASURE(SUM(q) / SUM(price)) AS ratio, quantity AS q, price))
+  tree: CreatePropertyGraphStmt
+    name_path: g
+    node_table_list:
+      GraphElementTable
+        alias: nodes
+        input_scan:
+          TableScan(nodes) [nodes.key#1, nodes.quantity#2, nodes.price#3] column_index_list=[0, 1, 2]
+        key_list:
+          ColumnRef(nodes.key#1) [INT64]
+        label_name_list: [nodes]
+        property_definition_list:
+          GraphPropertyDefinition
+            expr: ColumnRef(nodes.quantity#2) [INT64]
+            sql: quantity
+            property_declaration_name: q
+          GraphPropertyDefinition
+            expr: ColumnRef(nodes.price#3) [INT64]
+            sql: price
+            property_declaration_name: price
+          GraphPropertyDefinition
+            is_measure: true
+            expr: $divide(Cast(sum(CatalogColumnRef(q) [INT64]) [INT64]) [FLOAT64], Cast(sum(CatalogColumnRef(price) [INT64]) [INT64]) [FLOAT64]) [FLOAT64]
+            sql: SUM(q) / SUM(price)
+            property_declaration_name: ratio
+    label_list:
+      GraphElementLabel(name="nodes", property_declaration_name_list=[q, price, ratio])
+    property_declaration_list:
+      GraphPropertyDeclaration(name="q", type=INT64)
+      GraphPropertyDeclaration(name="price", type=INT64)
+      GraphPropertyDeclaration(name="ratio", type=FLOAT64)
+CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(quantity * price AS extended, MEASURE(STRUCT(SUM(extended) AS total)) AS total))
+  tree: CreatePropertyGraphStmt
+    name_path: g
+    node_table_list:
+      GraphElementTable
+        alias: nodes
+        input_scan:
+          TableScan(nodes) [nodes.key#1, nodes.quantity#2, nodes.price#3] column_index_list=[0, 1, 2]
+        key_list:
+          ColumnRef(nodes.key#1) [INT64]
+        label_name_list: [nodes]
+        property_definition_list:
+          GraphPropertyDefinition
+            expr: $multiply(ColumnRef(nodes.quantity#2) [INT64], ColumnRef(nodes.price#3) [INT64]) [INT64]
+            sql: quantity * price
+            property_declaration_name: extended
+          GraphPropertyDefinition
+            is_measure: true
+            expr: MakeStruct(sum(CatalogColumnRef(extended) [INT64]) [INT64]) [STRUCT<total INT64>]
+            sql: STRUCT(SUM(extended) AS total)
+            property_declaration_name: total
+    label_list:
+      GraphElementLabel(name="nodes", property_declaration_name_list=[extended, total])
+    property_declaration_list:
+      GraphPropertyDeclaration(name="extended", type=INT64)
+      GraphPropertyDeclaration(name="total", type=STRUCT<total INT64>)
+CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, quantity AS q, MEASURE(COUNT(DISTINCT q)) AS metric))
+CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, quantity AS q, MEASURE(MIN(q)) AS smallest, MEASURE(MAX(q)) AS largest, MEASURE(AVG(q)) AS average, MEASURE(COUNT(IF(q > 0, q, NULL))) AS num))
+CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, CAST(quantity AS STRING) AS q, MEASURE(MAX(q)) AS metric))

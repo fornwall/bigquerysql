@@ -29,9 +29,11 @@ GRAPH g MATCH ANY CHEAPEST ((a)-[e COST 1]->(b) WHERE 3 > 0) RETURN 1 AS x
             GraphPathScan [$element_table.a#4, $element_table.e#5, $element_table.b#6]
               head: $element_table.a#4, tail: $element_table.b#6
               search: Cheapest
+              cost_type: INT64
               GraphPathScan [$element_table.a#4, $element_table.e#5, $element_table.b#6]
                 head: $element_table.a#4, tail: $element_table.b#6
                 filter: $greater(Literal(Int64(3)) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+                cost_type: INT64
                 GraphNodeScan [$element_table.a#4]
                   label: (% | !%)
                 GraphEdgeScan(Right) [$element_table.e#5]
@@ -72,3 +74,7 @@ GRAPH g MATCH -[e COST 1]->-[e]-> RETURN 1 AS x
   Cannot multiply declare variable that previously defined a cost expression in the same path pattern: e at [1:28]
 GRAPH g MATCH -[e]->-[e COST 1]-> RETURN 1 AS x
   Edge cost expression cannot be redefined for variable: e at [1:21]
+
+# The lookup of the graph precedes the checks of the pattern
+GRAPH missing MATCH ((a)){1, 3} RETURN 1 AS x
+  PropertyGraphNotFound: Not found: Property graph missing

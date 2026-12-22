@@ -55,3 +55,189 @@ SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', TRUE)
     Argument types: STRING, STRING, BOOL
     Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])
       Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]
+
+# A catalog function returns the columns that are read, and all of them to a graph
+SELECT value, label FROM emit(1)
+  tree: TvfScan(emit) [emit.value#1, emit.label#2] column_index_list=[0, 1]
+SELECT label FROM emit(1) AS e
+  tree: TvfScan(emit AS e) [emit.label#2] column_index_list=[1]
+SELECT 1 FROM emit(1)
+  tree: TvfScan(emit) [] column_index_list=[]
+# The signature of the call holds the NaN of its argument, which equals itself there
+SELECT result FROM takes_float64(CAST('nan' AS FLOAT64))
+GRAPH ds.g LET x = 1 CALL emit(x) YIELD value AS y RETURN y AS result
+  tree: QueryStmt
+    output_columns:
+      result := $graph_table.result#4 [INT64]
+    GraphTableScan(ds.g) [$graph_table.result#4]
+      GraphLinearScan [$graph_table.result#4]
+        GraphLinearScan [$graph_table.result#4]
+          ProjectScan [$graph_table.x#1]
+            x#1 := Literal(Int64(1)) [INT64]
+            SingleRowScan
+          GraphCallScan [$graph_table.x#1, emit.value#2, emit.label#3]
+            parameters: [$graph_table.x#1]
+            subquery:
+              TvfScan(emit) [emit.value#2, emit.label#3] column_index_list=[0, 1]
+                argument: ColumnRef($graph_table.x#1, correlated) [INT64]
+            input:
+              GraphRefScan [$graph_table.x#1]
+          ProjectScan [$graph_table.result#4]
+            result#4 := ColumnRef(emit.value#2) [INT64]
+            GraphRefScan [$graph_table.x#1, emit.value#2]
+GRAPH ds.g MATCH (n) CALL twice(n.id) YIELD `a b` RETURN 1 AS x
+  Ambiguous name: `a b` at [1:45]
+# BigQuery answers 400 invalidQuery for a missing function and 404 notFound for a missing table
+SELECT * FROM missing_tvf(no_such_column)
+  TableValuedFunctionNotFound: Table-valued function not found: missing_tvf at [1:15]
+
+# A subquery in an argument of a graph call receives its variables as correlated columns
+GRAPH ds.g LET x = 1 CALL emit((SELECT (SELECT z + x) FROM UNNEST([1]) AS z)) YIELD value AS y RETURN y AS result
+  tree: parameters: [$graph_table.x#1]
+  tree: parameter_list: $graph_table.x#1 (correlated)
+  tree: parameter_list: $graph_table.x#1 (correlated), $array.z#2
+GRAPH ds.g MATCH (n) CALL emit((SELECT n.id)) YIELD value AS y RETURN y AS result
+  tree: parameters: [$element_table.n#1]
+  tree: parameter_list: $element_table.n#1 (correlated)
+GRAPH ds.g LET x = 1 CALL emit(VALUE { MATCH (m) WHERE m.id = x RETURN m.id }) YIELD value AS y RETURN y AS result
+  tree: parameters: [$graph_table.x#1]
+  tree: parameter_list: $graph_table.x#1 (correlated)
+# The column SUM(a) aggregates is no parameter of the call
+GRAPH ds.g LET x = 1 CALL emit(x + (SELECT z FROM GRAPH_TABLE(ds.g LET a = [1, 2] LET z = SUM(a) RETURN z))) YIELD value AS y RETURN y AS result
+  tree: parameters: [$graph_table.x#1]
+
+# CALL PER () passes the working table, whose names its other arguments cannot use
+GRAPH ds.g LET id=1, old=2 CALL PER() whole_table(delta=>3) YIELD value AS id RETURN id
+  tree: QueryStmt
+    output_columns:
+      id := $graph_table.id#5 [INT64]
+    GraphTableScan(ds.g) [$graph_table.id#5]
+      GraphLinearScan [$graph_table.id#5]
+        GraphLinearScan [$graph_table.id#5]
+          ProjectScan [$graph_table.id#1, $graph_table.old#2]
+            id#1 := Literal(Int64(1)) [INT64]
+            old#2 := Literal(Int64(2)) [INT64]
+            SingleRowScan
+          TvfScan(whole_table) [whole_table.value#3, whole_table.label#4] column_index_list=[0, 1]
+            argument: relation [$graph_table.id#1, $graph_table.old#2]
+            argument: Literal(Int64(3)) [INT64]
+              GraphRefScan [$graph_table.id#1, $graph_table.old#2]
+          ProjectScan [$graph_table.id#5]
+            id#5 := ColumnRef(whole_table.value#3) [INT64]
+            GraphRefScan [whole_table.value#3]
+GRAPH ds.g LET ID=1 CALL PER() whole_table(id) RETURN value
+  Name 'ID', defined in the current scope, cannot be used as a TVF argument in a CALL PER() with an empty list at [1:44]
+GRAPH ds.g LET id=1 CALL PER() whole_table((SELECT id)) RETURN value
+  Name 'id', defined in the current scope, cannot be used as a TVF argument in a CALL PER() with an empty list at [1:52]
+SELECT (SELECT value FROM GRAPH_TABLE(ds.g LET id=1 CALL PER() whole_table(delta) RETURN value)) FROM UNNEST([2]) delta
+  Unrecognized name: delta at [1:76]
+GRAPH ds.g LET id=1, old=2 CALL PER() whole_table(2) RETURN old
+  Unrecognized name: old at [1:61]
+GRAPH ds.g LET id=1 CALL PER() whole_table((SELECT id FROM UNNEST([2]) id)) RETURN value
+# Only the columns it yields need a name of their own
+GRAPH ds.g LET id=1 CALL PER() unnamed_output(2) RETURN 1 AS x
+  Anonymous column name in CALL PER() TVF output at [1:32]
+GRAPH ds.g LET id=1 CALL PER() unnamed_output(2) YIELD value RETURN value
+GRAPH ds.g LET id=1 CALL PER() repeated_output(2) RETURN 1 AS x
+  Duplicate column name in CALL PER() TVF output: Label at [1:32]
+GRAPH ds.g LET id=1 CALL PER() repeated_output(2) YIELD value RETURN value
+
+# GRAPH_EXPAND returns the properties of each table by name and then the keys no property renames
+# BigQuery's answers are in smallquery-spectests' gql/graphs-within-sql/graph-expand.yml
+SELECT * FROM GRAPH_EXPAND('ds.g')
+  tree: QueryStmt
+    output_columns:
+      PersonTable_id := GRAPH_EXPAND.PersonTable_id#1 [INT64]
+      PersonTable_person_id := GRAPH_EXPAND.PersonTable_person_id#2 [INT64]
+    ProjectScan [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
+      TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2] column_index_list=[0, 1]
+        expands: PersonTable [InputColumn(0), InputColumn(0)]
+        argument: Literal(String("ds.g")) [STRING]
+        argument: Literal(Null, has_explicit_type) [STRING]
+        argument: Literal(Null, has_explicit_type) [BOOL]
+SELECT * FROM GRAPH_EXPAND('ds.unsorted')
+  tree: TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_Bravo#1, GRAPH_EXPAND.PersonTable_Zeta#2, GRAPH_EXPAND.PersonTable_apple#3] column_index_list=[0, 1, 2]
+  tree: expands: PersonTable [InputColumn(2), InputColumn(0), InputColumn(1)]
+SELECT * FROM GRAPH_EXPAND('ds.looped')
+  tree: TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_id#1] column_index_list=[0]
+SELECT * FROM GRAPH_EXPAND('ds.joined')
+  tree: QueryStmt
+    output_columns:
+      PersonTable_id := GRAPH_EXPAND.PersonTable_id#1 [INT64]
+      LinkTable_since := GRAPH_EXPAND.LinkTable_since#2 [INT64]
+      LinkTable_source_id := GRAPH_EXPAND.LinkTable_source_id#3 [INT64]
+      OtherTable_id := GRAPH_EXPAND.OtherTable_id#4 [INT64]
+    ProjectScan [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
+      TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4] column_index_list=[0, 1, 2, 3]
+        expands: PersonTable [InputColumn(0)]
+        over: LinkTable [InputColumn(0), InputColumn(1)]
+        to: OtherTable [InputColumn(0)]
+        argument: Literal(String("ds.joined")) [STRING]
+        argument: Literal(Null, has_explicit_type) [STRING]
+        argument: Literal(Null, has_explicit_type) [BOOL]
+SELECT Person_id FROM GRAPH_EXPAND('ds.g')
+  BigQuery: Unrecognized name: Person_id; Did you mean PersonTable_id? at [1:8]
+  Unrecognized name: Person_id at [1:8]
+SELECT * FROM GRAPH_EXPAND('ds.unjoined')
+  Invalid table-valued function GRAPH_EXPAND⏎Graph must have at least one valid edge if there are multiple node tables. at [1:15]
+SELECT * FROM GRAPH_EXPAND('ds.ambiguous')
+  Invalid table-valued function GRAPH_EXPAND⏎Graph must have at least one valid edge if there are multiple node tables. All edges were ignored because they are ambiguous (not clearly many-to-one or one-to-one). at [1:15]
+SELECT * FROM GRAPH_EXPAND('ds.retyped')
+  unsupported: GRAPH_EXPAND is implemented for one node table, or two joined by one edge; a property renames a join column to another type, and what that join answers is not measured
+SELECT * FROM GRAPH_EXPAND('ds.joined', flatten_results => FALSE)
+  unsupported: GRAPH_EXPAND is implemented for one node table, or two joined by one edge; flatten_results => FALSE over a join answers a ROW-typed column, which has no resolved type yet
+SELECT * FROM GRAPH_EXPAND('ds.measured')
+  unsupported: GRAPH_EXPAND is implemented for one node table, or two joined by one edge; the catalog graph declares a measure property whose definition and source keys are not yet bound to an expanded result column
+
+# GRAPH_EXPAND takes a query parameter but no system variable, and then wants a literal
+# The checks of the literals follow signature matching, the reference's first
+SELECT * FROM GRAPH_EXPAND(@s)
+  Invalid table-valued function GRAPH_EXPAND⏎The 'property_graph' argument in GRAPH_EXPAND TVF must be a STRING literal. at [1:15]
+SELECT * FROM GRAPH_EXPAND('ds.g', start_node => @s)
+  Invalid table-valued function GRAPH_EXPAND⏎The 'start_node' argument in GRAPH_EXPAND TVF must be a STRING literal. at [1:15]
+SELECT * FROM GRAPH_EXPAND('ds.g', flatten_results => @b)
+  Invalid table-valued function GRAPH_EXPAND⏎The 'flatten_results' argument in GRAPH_EXPAND TVF must be a BOOL literal. at [1:15]
+SELECT * FROM GRAPH_EXPAND(@s, start_node => CONCAT('a', 'b'))
+  Invalid table-valued function GRAPH_EXPAND⏎The 'property_graph' argument in GRAPH_EXPAND TVF must be a STRING literal. at [1:15]
+SELECT * FROM GRAPH_EXPAND(@s, flatten_results => 1)
+  No matching signature for GRAPH_EXPAND
+    Argument types: STRING, STRING, INT64
+    Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])
+      Named argument `flatten_results`: Unable to coerce type INT64 to expected type BOOL at [1:15]
+SELECT * FROM GRAPH_EXPAND(@@project_id)
+  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:28]
+SELECT * FROM graph_expand('ds.g', 'ds.g')
+  No matching signature for graph_expand
+    Argument types: STRING, STRING
+    Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])
+      Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]
+
+# A pipe CALL of GRAPH_EXPAND is refused once its graph has been found, before the graph's shape
+# and the other arguments are checked
+SELECT 1 AS a |> CALL GRAPH_EXPAND()
+  GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:23]
+SELECT 1 AS a |> CALL GRAPH_EXPAND('g', 'g', 'g', 'g')
+  GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:23]
+SELECT 1 AS a |> CALL GRAPH_EXPAND(1)
+  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
+SELECT 1 AS a |> CALL GRAPH_EXPAND(use_row_type => TRUE)
+  Unexpected TVF argument type found, expecting literal, query parameter, or variable of type STRING at [1:36]
+SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.absent')
+  PropertyGraphNotFound: Not found: Property graph ds.absent
+SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g')
+  Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.unjoined')
+  Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', use_row_type => TRUE)
+  Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x', TRUE)
+  Table-valued function cannot be called with pipe CALL syntax because its signature does not include a table-typed argument; Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]
+
+# A graph that is not found is named as it is written, without a position
+# BigQuery dry runs on 2026-08-15 and 2026-09-10
+SELECT * FROM GRAPH_TABLE(d.absent MATCH (n) COLUMNS(1 AS x))
+  PropertyGraphNotFound: Not found: Property graph d.absent
+SELECT * FROM GRAPH_EXPAND('g')
+  PropertyGraphNotFound: Not found: Property graph g
+SELECT * FROM GRAPH_EXPAND('..')
+  InvalidClause: property_graph name cannot be empty

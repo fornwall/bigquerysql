@@ -164,3 +164,310 @@ GRAPH g MATCH (a:Person)-[e:Knows COST 'abc']->(b:Person) RETURN 1 AS x
   Cost expression must be a numerical type at [1:40]
 GRAPH g MATCH (a:Person)-[e:Knows COST NULL]->(b:Person) RETURN 1 AS x
   COST expression cannot be NULL literal at [1:40]
+
+# Graph types nested in arrays and structs are rejected in output order
+# BigQuery dry runs on 2026-10-21, sq_scratch.ggraph_20261021_audit, scripts/bq_oracle.py; graph
+# name replaced with this catalog's
+GRAPH g MATCH (n) RETURN n
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+⏎GRAPH g MATCH (n) RETURN [STRUCT(n)] AS a
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [2:1]
+@{unknown=1} SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:14]
+GRAPH g MATCH p=(n) RETURN STRUCT(p,n) AS s
+  Returning expressions of type GRAPH_PATH is not allowed at [1:1]
+GRAPH g MATCH p=(n) RETURN STRUCT(n,p) AS s
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+GRAPH g MATCH p=(n) RETURN [p] AS a
+  Returning expressions of type GRAPH_PATH is not allowed at [1:1]
+SELECT AS VALUE n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+SELECT AS STRUCT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
+  Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
+
+# A labeled path reads the tables with its labels and its hints stay where they are written
+GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.key=left_side} -[@{key=edge} e:Knows COST 7]-> @{key=right_side} (b:Person), @{key=path} (c) RETURN 1 AS x
+  tree: QueryStmt
+    output_columns:
+      x := $graph_table.x#8 [INT64]
+    GraphTableScan(g) [$graph_table.x#8]
+      GraphLinearScan [$graph_table.x#8]
+        GraphLinearScan [$graph_table.x#8]
+          GraphPatternScan [$element_table.a#4, $element_table.e#5, $element_table.b#6, $element_table.c#7]
+            hints: key = Literal(String("match")) [STRING]
+            GraphPathScan [$element_table.a#4, $element_table.e#5, $element_table.b#6]
+              head: $element_table.a#4, tail: $element_table.b#6
+              cost_type: INT64
+              GraphNodeScan [$element_table.a#4]
+                label: Person
+                targets: [g.PersonTable]
+                hints: key = Literal(String("node")) [STRING]
+              GraphEdgeScan(Right) [$element_table.e#5]
+                label: Knows
+                targets: [g.KnowsTable]
+                cost: Literal(Int64(7)) [INT64]
+                lhs_hints: num_shards = Literal(Int64(7)) [INT64]
+                lhs_hints: engine.key = Literal(String("left_side")) [STRING]
+                rhs_hints: key = Literal(String("right_side")) [STRING]
+                hints: key = Literal(String("edge")) [STRING]
+              GraphNodeScan [$element_table.b#6]
+                label: Person
+                targets: [g.PersonTable]
+            GraphPathScan [$element_table.c#7]
+              head: $element_table.c#7, tail: $element_table.c#7
+              path_hints: key = Literal(String("path")) [STRING]
+              GraphNodeScan [$element_table.c#7]
+                label: (% | !%)
+                targets: [g.PersonTable, g.UnlabeledTable]
+            input:
+              SingleRowScan
+          ProjectScan [$graph_table.x#8]
+            x#8 := Literal(Int64(1)) [INT64]
+            GraphRefScan [$element_table.a#4, $element_table.e#5, $element_table.b#6, $element_table.c#7]
+
+# Tables are read in the order of their names, and their types name them without regard to case
+GRAPH h MATCH (a)-[e]-(b) RETURN ELEMENT_ID(a) AS x
+  tree: GraphEdgeScan(Any) [$element_table.e#2]
+  tree: targets: [h.Mike, h.Zulu, h.alpha]
+  tree: targets: [h.Bravo, h.Yankee]
+  tree: ColumnRef($element_table.a#1) [GRAPH_NODE(h)<apple INT64, Zeta INT64>]
+
+# Path functions keep the types of the nodes and edges
+GRAPH g MATCH p = (a:Person)-[e:Knows]->(b:Person) RETURN PATH_LENGTH(p) AS len, NODES(p)[0].id AS node, EDGES(p)[0].since AS edge, ELEMENT_ID(PATH_FIRST(p)) AS first_id, ELEMENT_ID(PATH_LAST(p)) AS last_id, IS_ACYCLIC(p) AS acyclic, IS_TRAIL(p) AS trail, IS_SIMPLE(p) AS simple, LABELS(a) AS labels, PROPERTY_NAMES(a) AS property_names, SOURCE_NODE_ID(e) AS source_id, DESTINATION_NODE_ID(e) AS destination_id, ELEMENT_DEFINITION_NAME(a) AS definition_name
+  tree: QueryStmt
+    output_columns:
+      len := $graph_table.len#5 [INT64]
+      node := $graph_table.node#6 [INT64]
+      edge := $graph_table.edge#7 [DATE]
+      first_id := $graph_table.first_id#8 [STRING]
+      last_id := $graph_table.last_id#9 [STRING]
+      acyclic := $graph_table.acyclic#10 [BOOL]
+      trail := $graph_table.trail#11 [BOOL]
+      simple := $graph_table.simple#12 [BOOL]
+      labels := $graph_table.labels#13 [ARRAY<STRING>]
+      property_names := $graph_table.property_names#14 [ARRAY<STRING>]
+      source_id := $graph_table.source_id#15 [STRING]
+      destination_id := $graph_table.destination_id#16 [STRING]
+      definition_name := $graph_table.definition_name#17 [STRING]
+    GraphTableScan(g) [$graph_table.len#5, $graph_table.node#6, $graph_table.edge#7, $graph_table.first_id#8, $graph_table.last_id#9, $graph_table.acyclic#10, $graph_table.trail#11, $graph_table.simple#12, $graph_table.labels#13, $graph_table.property_names#14, $graph_table.source_id#15, $graph_table.destination_id#16, $graph_table.definition_name#17]
+      GraphLinearScan [$graph_table.len#5, $graph_table.node#6, $graph_table.edge#7, $graph_table.first_id#8, $graph_table.last_id#9, $graph_table.acyclic#10, $graph_table.trail#11, $graph_table.simple#12, $graph_table.labels#13, $graph_table.property_names#14, $graph_table.source_id#15, $graph_table.destination_id#16, $graph_table.definition_name#17]
+        GraphLinearScan [$graph_table.len#5, $graph_table.node#6, $graph_table.edge#7, $graph_table.first_id#8, $graph_table.last_id#9, $graph_table.acyclic#10, $graph_table.trail#11, $graph_table.simple#12, $graph_table.labels#13, $graph_table.property_names#14, $graph_table.source_id#15, $graph_table.destination_id#16, $graph_table.definition_name#17]
+          GraphPatternScan [$element_table.a#1, $element_table.e#2, $element_table.b#3, $graph_table.p#4]
+            GraphPathScan [$element_table.a#1, $element_table.e#2, $element_table.b#3, $graph_table.p#4]
+              head: $element_table.a#1, tail: $element_table.b#3
+              path: $graph_table.p#4
+              GraphNodeScan [$element_table.a#1]
+                label: Person
+                targets: [g.PersonTable]
+              GraphEdgeScan(Right) [$element_table.e#2]
+                label: Knows
+                targets: [g.KnowsTable]
+              GraphNodeScan [$element_table.b#3]
+                label: Person
+                targets: [g.PersonTable]
+            input:
+              SingleRowScan
+          ProjectScan [$graph_table.len#5, $graph_table.node#6, $graph_table.edge#7, $graph_table.first_id#8, $graph_table.last_id#9, $graph_table.acyclic#10, $graph_table.trail#11, $graph_table.simple#12, $graph_table.labels#13, $graph_table.property_names#14, $graph_table.source_id#15, $graph_table.destination_id#16, $graph_table.definition_name#17]
+            len#5 := path_length(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [INT64]
+            node#6 := GraphGetElementProperty($array_at_offset(nodes(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [ARRAY<GRAPH_NODE(g)<id INT64>>], Literal(Int64(0)) [INT64]) [GRAPH_NODE(g)<id INT64>], id) [INT64]
+            edge#7 := GraphGetElementProperty($array_at_offset(edges(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [ARRAY<GRAPH_EDGE(g)<since DATE>>], Literal(Int64(0)) [INT64]) [GRAPH_EDGE(g)<since DATE>], since) [DATE]
+            first_id#8 := element_id(path_first(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [GRAPH_NODE(g)<id INT64>]) [STRING]
+            last_id#9 := element_id(path_last(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [GRAPH_NODE(g)<id INT64>]) [STRING]
+            acyclic#10 := is_acyclic(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [BOOL]
+            trail#11 := is_trail(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [BOOL]
+            simple#12 := is_simple(ColumnRef($graph_table.p#4) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]) [BOOL]
+            labels#13 := labels(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>]) [ARRAY<STRING>]
+            property_names#14 := property_names(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>]) [ARRAY<STRING>]
+            source_id#15 := source_node_id(ColumnRef($element_table.e#2) [GRAPH_EDGE(g)<since DATE>]) [STRING]
+            destination_id#16 := destination_node_id(ColumnRef($element_table.e#2) [GRAPH_EDGE(g)<since DATE>]) [STRING]
+            definition_name#17 := element_definition_name(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>]) [STRING]
+            GraphRefScan [$element_table.a#1, $element_table.e#2, $element_table.b#3, $graph_table.p#4]
+SELECT * FROM GRAPH_TABLE(g MATCH p = (a:Person)-[e:Knows]->(b:Person) COLUMNS(PATH_LENGTH(p) AS n))
+GRAPH g MATCH (a:Person)-[e]->(b:Person) LET p = PATH(a, e, b), q = PATH(a) RETURN PATH_LENGTH(p) + PATH_LENGTH(q) AS n
+  tree: [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>]
+  tree: q#5 := path(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>]) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<>>]
+GRAPH g MATCH p = (a:Person) RETURN PATH_LENGTH(p) AS n
+  tree: ColumnRef($graph_table.p#2) [PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<>>]
+
+# PROPERTY_EXISTS reads its second argument as the written property name
+# BigQuery dry runs on 2026-12-08: the bare, parenthesized and chained spellings are accepted and
+# the name is checked against the graph's declarations whatever its case
+GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a, id) AS p
+  tree: p#2 := property_exists(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>], Literal(String("id")) [STRING]) [BOOL]
+GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a, (ID)) AS p
+  tree: Literal(String("ID")) [STRING]
+GRAPH g MATCH (a:Person) RETURN (a).PROPERTY_EXISTS(`id`) AS p
+  tree: Literal(String("id")) [STRING]
+
+# Label kind and property errors precede operator resolution
+GRAPH g MATCH (n:UnknownLabel) RETURN 1 AS x
+  Label UnknownLabel not found in property graph g at [1:18]
+GRAPH g MATCH (n:Knows) RETURN 1 AS x
+  Label Knows is only valid for edges, but used here on a node at [1:18]
+GRAPH g MATCH (n:Person {missing: 1}) RETURN 1 AS x
+  Property missing is not exposed by element type GRAPH_NODE(g)<id INT64> at [1:26]
+GRAPH g MATCH (n:Person) RETURN n.missing AS x
+  Property missing is not exposed by element type GRAPH_NODE(g)<id INT64> at [1:35]
+
+# Path modes and uncounted search prefixes
+GRAPH g MATCH TRAIL (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
+  tree: path_mode: TRAIL
+GRAPH g MATCH ANY SHORTEST (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
+  tree: search: Shortest
+GRAPH g MATCH ALL (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
+GRAPH g MATCH ALL SHORTEST (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
+  ALL SHORTEST search is unimplemented at [1:15]
+# BigQuery dry runs on 2026-12-08 over sq_scratch.g4, whose name is one byte longer
+GRAPH g MATCH ANY 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
+  Path search prefix with path count is not supported at [1:19]
+GRAPH g MATCH SHORTEST 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
+  Path search prefix with path count is not supported at [1:24]
+GRAPH g MATCH CHEAPEST 4 (a:Person)-[e:Knows COST 1]->(b:Person) RETURN 1 AS x
+  Path search prefix with path count is not supported at [1:24]
+
+# A parenthesized path is no scan of its own, and a quantified one has array variables
+GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)) RETURN 1 AS x
+  tree: QueryStmt
+    output_columns:
+      x := $graph_table.x#4 [INT64]
+    GraphTableScan(g) [$graph_table.x#4]
+      GraphLinearScan [$graph_table.x#4]
+        GraphLinearScan [$graph_table.x#4]
+          GraphPatternScan [$element_table.a#1, $element_table.e#2, $element_table.b#3]
+            GraphPathScan [$element_table.a#1, $element_table.e#2, $element_table.b#3]
+              head: $element_table.a#1, tail: $element_table.b#3
+              GraphNodeScan [$element_table.a#1]
+                label: Person
+                targets: [g.PersonTable]
+              GraphEdgeScan(Right) [$element_table.e#2]
+                label: Knows
+                targets: [g.KnowsTable]
+              GraphNodeScan [$element_table.b#3]
+                label: Person
+                targets: [g.PersonTable]
+            input:
+              SingleRowScan
+          ProjectScan [$graph_table.x#4]
+            x#4 := Literal(Int64(1)) [INT64]
+            GraphRefScan [$element_table.a#1, $element_table.e#2, $element_table.b#3]
+GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1, 3} RETURN ARRAY_LENGTH(a) AS nodes
+  tree: QueryStmt
+    output_columns:
+      nodes := $graph_table.nodes#9 [INT64]
+    GraphTableScan(g) [$graph_table.nodes#9]
+      GraphLinearScan [$graph_table.nodes#9]
+        GraphLinearScan [$graph_table.nodes#9]
+          GraphPatternScan [$path_scan.$head#7, $element_table.a#4, $path_scan.$tail#8]
+            GraphPathScan [$path_scan.$head#7, $element_table.a#4, $path_scan.$tail#8]
+              head: $path_scan.$head#7, tail: $path_scan.$tail#8
+              lower_bound: Literal(Int64(1)) [INT64]
+              upper_bound: Literal(Int64(3)) [INT64]
+              group: $element_table.a#4 of $element_table.a#1
+              group: $element_table.e#5 of $element_table.e#2
+              group: $element_table.b#6 of $element_table.b#3
+              GraphNodeScan [$element_table.a#1]
+                label: Person
+                targets: [g.PersonTable]
+              GraphEdgeScan(Right) [$element_table.e#2]
+                label: Knows
+                targets: [g.KnowsTable]
+              GraphNodeScan [$element_table.b#3]
+                label: Person
+                targets: [g.PersonTable]
+            input:
+              SingleRowScan
+          ProjectScan [$graph_table.nodes#9]
+            nodes#9 := array_length(ColumnRef($element_table.a#4) [ARRAY<GRAPH_NODE(g)<id INT64>>]) [INT64]
+            GraphRefScan [$element_table.a#4]
+GRAPH g MATCH (a:Person)-[e:Knows]->{1, 3}(b:Person) RETURN 1 AS x
+  tree: QueryStmt
+    output_columns:
+      x := $graph_table.x#11 [INT64]
+    GraphTableScan(g) [$graph_table.x#11]
+      GraphLinearScan [$graph_table.x#11]
+        GraphLinearScan [$graph_table.x#11]
+          GraphPatternScan [$element_table.a#1, $path_scan.$head#8, $path_scan.$tail#9, $element_table.b#10]
+            GraphPathScan [$element_table.a#1, $path_scan.$head#8, $path_scan.$tail#9, $element_table.b#10]
+              head: $element_table.a#1, tail: $element_table.b#10
+              GraphNodeScan [$element_table.a#1]
+                label: Person
+                targets: [g.PersonTable]
+              GraphPathScan [$path_scan.$head#8, $path_scan.$tail#9]
+                head: $path_scan.$head#8, tail: $path_scan.$tail#9
+                lower_bound: Literal(Int64(1)) [INT64]
+                upper_bound: Literal(Int64(3)) [INT64]
+                group: $element_table.$element1#5 of $element_table.$element1#2
+                group: $element_table.e#6 of $element_table.e#3
+                group: $element_table.$element2#7 of $element_table.$element2#4
+                GraphNodeScan [$element_table.$element1#2]
+                  label: (% | !%)
+                  targets: [g.PersonTable, g.UnlabeledTable]
+                GraphEdgeScan(Right) [$element_table.e#3]
+                  label: Knows
+                  targets: [g.KnowsTable]
+                GraphNodeScan [$element_table.$element2#4]
+                  label: (% | !%)
+                  targets: [g.PersonTable, g.UnlabeledTable]
+              GraphNodeScan [$element_table.b#10]
+                label: Person
+                targets: [g.PersonTable]
+            input:
+              SingleRowScan
+          ProjectScan [$graph_table.x#11]
+            x#11 := Literal(Int64(1)) [INT64]
+            GraphRefScan [$element_table.a#1, $element_table.b#10]
+GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1} MATCH ((x:Person)-[f:Knows]->(y:Person)){1} RETURN 1 AS value
+
+# A hint value is a string, a constant or an error that names the hint clause
+GRAPH g MATCH (@{key=(node_hint)} a:Person) RETURN 1 AS x
+  Unrecognized name: node_hint at [1:23]
+GRAPH g MATCH (@{key=((node_hint))} a:Person) RETURN 1 AS x
+  Unrecognized name: node_hint at [1:24]
+GRAPH g MATCH (@{key=TestConstantString} a:Person) RETURN 1 AS x
+  Unable to determine if TestConstantString is a string or expression.  If a string is intended, please enclose it with quotation marks.  If an expression is intended, please enclose it with parentheses. at [1:22]
+GRAPH g MATCH (@{key=COUNT(*)} a:Person) RETURN 1 AS x
+  Aggregate function COUNT(*) not allowed in hint at [1:22]
+GRAPH g MATCH (@{key=ROW_NUMBER() OVER ()} a:Person) RETURN 1 AS x
+  Analytic function not allowed in hint at [1:22]
+GRAPH g MATCH (@{key=(TestConstantString)} a:Person) RETURN 1 AS x
+  tree: hints: key = Constant(TestConstantString) [STRING]
+
+# A condition filters the scan of the level it is written at
+GRAPH g MATCH ((a:Person {id: 7} )-[e:Knows]->(b:Person WHERE b.id > 1) WHERE b.id > 2) WHERE b.id > 3 RETURN a.id
+  tree: QueryStmt
+    output_columns:
+      id := $graph_table.id#4 [INT64]
+    GraphTableScan(g) [$graph_table.id#4]
+      GraphLinearScan [$graph_table.id#4]
+        GraphLinearScan [$graph_table.id#4]
+          GraphPatternScan [$element_table.a#1, $element_table.e#2, $element_table.b#3]
+            filter: $greater(GraphGetElementProperty(ColumnRef($element_table.b#3) [GRAPH_NODE(g)<id INT64>], id) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
+            GraphPathScan [$element_table.a#1, $element_table.e#2, $element_table.b#3]
+              head: $element_table.a#1, tail: $element_table.b#3
+              filter: $greater(GraphGetElementProperty(ColumnRef($element_table.b#3) [GRAPH_NODE(g)<id INT64>], id) [INT64], Literal(Int64(2)) [INT64]) [BOOL]
+              GraphNodeScan [$element_table.a#1]
+                label: Person
+                targets: [g.PersonTable]
+                filter: $equal(GraphGetElementProperty(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>], id) [INT64], Literal(Int64(7)) [INT64]) [BOOL]
+              GraphEdgeScan(Right) [$element_table.e#2]
+                label: Knows
+                targets: [g.KnowsTable]
+              GraphNodeScan [$element_table.b#3]
+                label: Person
+                targets: [g.PersonTable]
+                filter: $greater(GraphGetElementProperty(ColumnRef($element_table.b#3) [GRAPH_NODE(g)<id INT64>], id) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+            input:
+              SingleRowScan
+          ProjectScan [$graph_table.id#4]
+            id#4 := GraphGetElementProperty(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>], id) [INT64]
+            GraphRefScan [$element_table.a#1, $element_table.e#2, $element_table.b#3]
+
+# An element named again must be equal, which is checked before the written condition
+GRAPH g MATCH ((a:Person)-[e:Knows]->(a:Person) WHERE a.id > 0) RETURN 1 AS x
+  tree: filter: $and($equal(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>], ColumnRef($element_table.a#3) [GRAPH_NODE(g)<id INT64>]) [BOOL], $greater(
+GRAPH g MATCH (a:Person), (a:Person) RETURN 1 AS x
+  tree: filter: $equal(ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>], ColumnRef($element_table.a#2) [GRAPH_NODE(g)<id INT64>]) [BOOL]
+GRAPH g MATCH (a:Person) MATCH (a:Person)-[e:Knows]->(b:Person) RETURN e.since
+  tree: filter: $equal(ColumnRef($element_table.a#2) [GRAPH_NODE(g)<id INT64>], ColumnRef($element_table.a#1) [GRAPH_NODE(g)<id INT64>]) [BOOL]
+GRAPH g MATCH (a:Person)-[a:Knows]->(b:Person) RETURN 1 AS x
+  Cannot multiply declare an element as both a node and an edge pattern: `a` at [1:15]

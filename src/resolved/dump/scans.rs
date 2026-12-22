@@ -340,6 +340,16 @@ impl Scan {
                 if let Some(search) = &scan.search_prefix {
                     line!(d, "search: {search:?}");
                 }
+                let cost = scan.path_cost.as_ref();
+                d.optional("cost_type", cost.map(|cost| &cost.cost_supertype));
+                if let Some(quantifier) = &scan.quantifier {
+                    d.expr("lower_bound", &quantifier.lower_bound);
+                    d.exprs("upper_bound", &quantifier.upper_bound);
+                }
+                for group in &scan.group_variable_list {
+                    let (array, element) = (column(&group.array), column(&group.element));
+                    line!(d, "group: {array} of {element}");
+                }
                 d.hints("path_hints", &scan.path_hint_list);
                 for input in &scan.input_scan_list {
                     inputs.scan(depth, input);
@@ -404,6 +414,14 @@ impl TvfScan {
                 bounds.input.label(),
                 bounds.evaluation.label()
             );
+        }
+        if let TableValuedFunctionIdentity::GraphExpand(call) = &self.tvf {
+            line!(d, "expands: {} {:?}", call.node_table.name(), call.values);
+            if let Some(joined) = &call.joined {
+                let (edge, node) = (joined.edge_table.name(), joined.node_table.name());
+                line!(d, "over: {edge} {:?}", joined.edge_values);
+                line!(d, "to: {node} {:?}", joined.values);
+            }
         }
         for argument in &self.argument_list {
             match argument {

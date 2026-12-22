@@ -1510,6 +1510,11 @@ GRAPH g LET k = 1 MATCH ->{1,2}-> RETURN k
               head: $path_scan.$head#8, tail: $element_table.$element5#11
               GraphPathScan [$path_scan.$head#8, $path_scan.$tail#9]
                 head: $path_scan.$head#8, tail: $path_scan.$tail#9
+                lower_bound: Literal(Int64(1)) [INT64]
+                upper_bound: Literal(Int64(2)) [INT64]
+                group: $element_table.$element1#5 of $element_table.$element1#2
+                group: $element_table.$element2#6 of $element_table.$element2#3
+                group: $element_table.$element3#7 of $element_table.$element3#4
                 GraphNodeScan [$element_table.$element1#2]
                   label: (% | !%)
                 GraphEdgeScan(Right) [$element_table.$element2#3]
@@ -2252,6 +2257,11 @@ GRAPH graph_properties MATCH ((n:Person)-[]->(m:Person)){1,3} CALL (n) { LET z=S
           GraphPatternScan [$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
             GraphPathScan [$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
               head: $path_scan.$head#7, tail: $path_scan.$tail#8
+              lower_bound: Literal(Int64(1)) [INT64]
+              upper_bound: Literal(Int64(3)) [INT64]
+              group: $element_table.n#4 of $element_table.n#1
+              group: $element_table.$element1#5 of $element_table.$element1#2
+              group: $element_table.m#6 of $element_table.m#3
               GraphNodeScan [$element_table.n#1]
                 label: Person
                 targets: [graph_properties.Person]
@@ -2291,6 +2301,11 @@ SELECT * FROM GRAPH_TABLE(graph_properties MATCH ((n:Person)-[]->(m:Person)){1,3
         GraphPatternScan [$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
           GraphPathScan [$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
             head: $path_scan.$head#7, tail: $path_scan.$tail#8
+            lower_bound: Literal(Int64(1)) [INT64]
+            upper_bound: Literal(Int64(3)) [INT64]
+            group: $element_table.n#4 of $element_table.n#1
+            group: $element_table.$element1#5 of $element_table.$element1#2
+            group: $element_table.m#6 of $element_table.m#3
             GraphNodeScan [$element_table.n#1]
               label: Person
               targets: [graph_properties.Person]

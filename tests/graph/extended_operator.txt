@@ -67,3 +67,85 @@ GRAPH g RETURN 1 AS x UNION ALL RETURN 2 AS y
   GQL set operation requires all input queries to have identical column names, but the first query has [x] and query 2 has [y] at [1:23]
 GRAPH g RETURN 1 AS x UNION ALL RETURN 's' AS x
   Column x in UNION ALL has incompatible types: INT64, STRING at [1:33]
+
+# WITH and FOR make a new working table
+GRAPH g LET xs = [COLLATE('a','und:ci')] WITH xs AS ys FOR y IN ys WITH OFFSET AS off RETURN y = 'A' AS same, off
+  tree: QueryStmt
+    output_columns:
+      same := $graph_table.same#5 [BOOL]
+      off := $graph_table.off#6 [INT64]
+    GraphTableScan(g) [$graph_table.same#5, $graph_table.off#6]
+      GraphLinearScan [$graph_table.same#5, $graph_table.off#6]
+        GraphLinearScan [$graph_table.same#5, $graph_table.off#6]
+          ProjectScan [$graph_table.xs#1]
+            xs#1 := $make_array(collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [ARRAY<STRING>]
+            SingleRowScan
+          ProjectScan [$graph_table.ys#2]
+            ys#2 := ColumnRef($graph_table.xs#1) [ARRAY<STRING>]
+            GraphRefScan [$graph_table.xs#1]
+          ArrayScan [$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
+            element: y#3 := ColumnRef($graph_table.ys#2) [ARRAY<STRING>]
+            offset: off#4
+            GraphRefScan [$graph_table.ys#2]
+          ProjectScan [$graph_table.same#5, $graph_table.off#6]
+            same#5 := $equal(ColumnRef($graph_table.y#3) [STRING], Literal(String("A")) [STRING]) [BOOL]
+            off#6 := ColumnRef($graph_table.off#4) [INT64]
+            GraphRefScan [$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
+
+# A sample operand that is a parameter is type checked rather than coerced
+# BigQuery has no BERNOULLI, so a well-typed operand gets as far as the unpositioned method check
+GRAPH g TABLESAMPLE BERNOULLI (@i PERCENT) RETURN 1 AS x
+  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+GRAPH g TABLESAMPLE BERNOULLI (@f PERCENT) RETURN 1 AS x
+  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+GRAPH g TABLESAMPLE BERNOULLI (@i ROWS) RETURN 1 AS x
+  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+GRAPH g TABLESAMPLE BERNOULLI (@s PERCENT) RETURN 1 AS x
+  PERCENT expects either a double or an integer literal or parameter at [1:32]
+GRAPH g TABLESAMPLE BERNOULLI (@f ROWS) RETURN 1 AS x
+  ROWS expects an integer literal or parameter at [1:32]
+GRAPH g TABLESAMPLE BERNOULLI (5 PERCENT) REPEATABLE(@f) RETURN 1
+  REPEATABLE expects an integer literal or parameter at [1:54]
+
+# The names a sample clause declares and reads
+GRAPH g LET a = [1, 2] TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY a) RETURN 1 AS x
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+GRAPH g LET weight = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT RETURN *
+  Ambiguous name: weight at [1:77]
+GRAPH g LET n = 1 CALL (n) { LET x = 1 TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS n RETURN x } RETURN x
+  Variable name: n already exists at [1:40]
+GRAPH g LET n = 1 CALL (n) { LET x = 1 TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT RETURN x } RETURN x
+  WITH WEIGHT is unsupported with TABLESAMPLE.
+SELECT (SELECT COUNT(*) FROM GRAPH_TABLE(g LET y = 1 RETURN y) gt TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY x)) FROM t
+  Unrecognized name: x at [1:110]
+
+# A set operation matches columns by name and casts them to their common supertype
+GRAPH g RETURN 1 AS x, 2 AS y UNION ALL RETURN 3 AS y, 4.5 AS x
+  tree: QueryStmt
+    output_columns:
+      x := $graph_set_op.x#5 [FLOAT64]
+      y := $graph_set_op.y#6 [INT64]
+    GraphTableScan(g) [$graph_set_op.x#5, $graph_set_op.y#6]
+      GraphLinearScan [$graph_set_op.x#5, $graph_set_op.y#6]
+        SetOperationScan(UNION_ALL) [$graph_set_op.x#5, $graph_set_op.y#6]
+          column_match_mode: CORRESPONDING
+          input: [$graph_set_op1_cast.x#7, $graph_table.y#2]
+            GraphLinearScan [$graph_set_op1_cast.x#7, $graph_table.y#2]
+              ProjectScan [$graph_set_op1_cast.x#7, $graph_table.y#2]
+                x#7 := Literal(Float64(1.0)) [FLOAT64]
+                ProjectScan [$graph_table.x#1, $graph_table.y#2]
+                  x#1 := Literal(Int64(1)) [INT64]
+                  y#2 := Literal(Int64(2)) [INT64]
+                  SingleRowScan
+          input: [$graph_table.x#4, $graph_table.y#3]
+            GraphLinearScan [$graph_table.x#4, $graph_table.y#3]
+              ProjectScan [$graph_table.y#3, $graph_table.x#4]
+                y#3 := Literal(Int64(3)) [INT64]
+                x#4 := Literal(Float64(4.5)) [FLOAT64]
+                SingleRowScan
+GRAPH g RETURN 1 AS x FULL UNION ALL RETURN 2 AS x
+  Gql set operation does not support column propagation mode at [1:23]
+GRAPH g RETURN 1 AS x LEFT UNION ALL RETURN 2 AS x
+  Gql set operation does not support column propagation mode at [1:23]
+GRAPH g RETURN 1 AS x INNER UNION ALL RETURN 2 AS x
+  Gql set operation does not support column propagation mode at [1:23]

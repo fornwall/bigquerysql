@@ -9,3 +9,33 @@ SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(n.* EXCEPT(id)))
   Dot-star is only supported in SELECT expression at [1:47]
 SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(* EXCEPT(n)))
   Unhandled select-list expression for node kind StarWithModifiers at [1:47]
+
+# COLUMNS computes its columns in the graph table
+SELECT one, id FROM GRAPH_TABLE(g MATCH (n:Person) COLUMNS(1 AS one, n.*))
+  tree: QueryStmt
+    output_columns:
+      one := $graph_table.one#2 [INT64]
+      id := $graph_table.id#3 [INT64]
+    ProjectScan [$graph_table.one#2, $graph_table.id#3]
+      GraphTableScan(g) [$graph_table.one#2, $graph_table.id#3]
+        shape: one#2 := Literal(Int64(1)) [INT64]
+        shape: id#3 := GraphGetElementProperty(ColumnRef($element_table.n#1) [GRAPH_NODE(g)<id INT64>], id) [INT64]
+        GraphPatternScan [$element_table.n#1]
+          GraphPathScan [$element_table.n#1]
+            head: $element_table.n#1, tail: $element_table.n#1
+            GraphNodeScan [$element_table.n#1]
+              label: Person
+              targets: [g.PersonTable]
+SELECT n.id FROM GRAPH_TABLE(g MATCH (n:Person))
+  tree: QueryStmt
+    output_columns:
+      id := $query.id#2 [INT64]
+    ProjectScan [$query.id#2]
+      id#2 := GraphGetElementProperty(ColumnRef($element_table.n#1) [GRAPH_NODE(g)<id INT64>], id) [INT64]
+      GraphTableScan(g) [$element_table.n#1]
+        GraphPatternScan [$element_table.n#1]
+          GraphPathScan [$element_table.n#1]
+            head: $element_table.n#1, tail: $element_table.n#1
+            GraphNodeScan [$element_table.n#1]
+              label: Person
+              targets: [g.PersonTable]
