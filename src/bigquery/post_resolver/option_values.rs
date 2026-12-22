@@ -408,7 +408,8 @@ pub(super) fn check_options(
         if list.is_unsupported(name.as_str()) {
             reject!("{}", unsupported_option(&option.name, &list.name));
         }
-        if !seen.insert(&option.name) && list.target != OptionTarget::UndropSchema {
+        let may_repeat = list.target == OptionTarget::UndropSchema || name.as_str() == "library";
+        if !seen.insert(&option.name) && !may_repeat {
             reject!("{}", specified_more_than_once(name.as_str(), &list.name));
         }
         list.constant_value(option)?;

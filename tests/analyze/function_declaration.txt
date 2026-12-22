@@ -632,6 +632,12 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE JS OPTIONS(library = NULL
   Language "JS" is unsupported
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE JS OPTIONS(library = 1) AS 'return 1'
   Expected STRING or ARRAY<STRING>; got INT64; failed to set 'library' in function OPTIONS
+# Only a library may be given twice
+CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = 'gs://a/b.js', Library = ['gs://a/c.js']) AS 'return 1'
+CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL, library = ['a']) AS ('x')
+  Invalid library option for language SQL
+CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(description = 'a', description = 'a') AS ('x')
+  'description' is specified more than once in function OPTIONS
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = IF(true, NULL, 'x')) AS ('x')
   unsupported: a library option computed by an expression on a SQL function (BigQuery rejects it unless the expression evaluates to NULL or to an empty array)
 CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = CONCAT('a', 'b')) AS ('x')
