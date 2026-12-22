@@ -303,7 +303,7 @@ impl Analyzer<'_> {
             return column.clone();
         }
         let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
-        self.add_group_key(producer, name, key, None)
+        self.add_group_key(producer, name, key)
     }
 
     /// Groups by `expr`, returning the column of its key. Without a select list, `expr` names an
@@ -355,12 +355,11 @@ impl Analyzer<'_> {
         }
 
         let aggregation = self.aggregation();
-        let (key, name, definition) = if let Some((index, item)) = selected {
+        let (key, name) = if let Some((index, item)) = selected {
             if let Some(key) = aggregation.select_item_keys.get(&index) {
                 return Ok(key.clone());
             }
-            let definition = aggregation.precomputed_definition(&item.resolved).cloned();
-            (item.resolved.clone(), Arc::clone(&item.name), definition)
+            (item.resolved.clone(), Arc::clone(&item.name))
         } else {
             let value = value.expect("an item that selects none has a value");
             let name = output_alias
@@ -369,13 +368,8 @@ impl Analyzer<'_> {
                     || format!("$groupbycol{}", aggregation.group_by_list.len() + 1).into(),
                     Arc::from,
                 );
-            match aggregation.precomputed_column_of(&value) {
-                Some(column) => {
-                    let key = r::Expr::local_column_ref(column.clone());
-                    (key, name, Some(value))
-                }
-                None => (value, name, None),
-            }
+            let column = aggregation.precomputed_column_of(&value).cloned();
+            (column.map_or(value, r::Expr::local_column_ref), name)
         };
 
         if let Some(description) = types::ungroupable_description(key.ty()) {
@@ -398,7 +392,7 @@ impl Analyzer<'_> {
             Some(column) => column,
             None => {
                 let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
-                self.add_group_key(producer, name, key, definition)
+                self.add_group_key(producer, name, key)
             }
         };
         if let Some((index, _)) = selected {

@@ -204,7 +204,7 @@ impl Analyzer<'_> {
     pub(super) fn add_aggregate_group_key(&mut self, key: r::Expr) {
         if self.aggregation().field_path_key(&key).is_none() {
             self.aggregation_mut().has_group_by = true;
-            self.add_group_key("$group_by_list", "$groupbymod".into(), key, None);
+            self.add_group_key("$group_by_list", "$groupbymod".into(), key);
         }
     }
 

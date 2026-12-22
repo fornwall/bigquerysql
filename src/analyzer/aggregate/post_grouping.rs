@@ -154,7 +154,7 @@ impl Analyzer<'_> {
             ..Aggregation::default()
         };
         for (source, named) in sources.into_iter().zip(columns.iter()) {
-            distinct.push_group_key(named.column.clone(), source, None);
+            distinct.push_group_key(named.column.clone(), source);
         }
         let saved = self.block.aggregation.replace(distinct);
         let context = ExprContext {
@@ -188,12 +188,8 @@ impl Analyzer<'_> {
                 r::Expr::local_column_ref(column.clone()),
             );
             self.recorded_column_access.insert(column.id);
-            let agg = self.aggregation_mut();
-            if let Some((base, names)) = field_path(&expr) {
-                agg.select_list_paths.push((base.id, names, column.clone()));
-            }
-            agg.pre_aggregate_list
-                .push(r::ComputedColumn { column, expr });
+            let computed = r::ComputedColumn { column, expr };
+            self.aggregation_mut().pre_aggregate_list.push(computed);
         }
     }
 

@@ -117,11 +117,8 @@ pub(super) struct Aggregation {
     resolved_calls: FastMap<Span, r::ResolvedColumn>,
     grouped: FastMap<usize, r::ResolvedColumn>,
     grouped_paths: Vec<(usize, Vec<String>, r::ResolvedColumn)>,
-    select_list_paths: Vec<(usize, Vec<String>, r::ResolvedColumn)>,
     /// The keys that are select list items, by the index of the item.
     select_item_keys: FastMap<usize, r::ResolvedColumn>,
-    /// What each key that reads a precomputed column stands for.
-    key_definitions: Vec<Option<r::Expr>>,
     /// The columns computed before aggregation, whose ids ascend.
     pre_aggregate_list: Vec<r::ComputedColumn>,
     has_group_by: bool,
@@ -155,10 +152,8 @@ impl Aggregation {
     /// The key whose definition, or else expression, `expr` repeats.
     fn definition_key(&self, expr: &r::Expr) -> Option<&r::ResolvedColumn> {
         self.group_key(expr, |at| {
-            let key = self.key_definitions[at]
-                .as_ref()
-                .unwrap_or(&self.group_by_list[at].expr);
-            same_expression_for_group_by(key, expr)
+            let key = &self.group_by_list[at].expr;
+            same_expression_for_group_by(self.precomputed_definition(key).unwrap_or(key), expr)
         })
     }
 
@@ -174,21 +169,16 @@ impl Aggregation {
         Some(&self.group_by_list[at].column)
     }
 
-    fn push_group_key(
-        &mut self,
-        column: r::ResolvedColumn,
-        expr: r::Expr,
-        definition: Option<r::Expr>,
-    ) {
-        self.record_grouped_path(&expr, column.clone());
+    fn push_group_key(&mut self, column: r::ResolvedColumn, expr: r::Expr) {
+        let definition = self.precomputed_definition(&expr).cloned();
         for expr in [Some(&expr), definition.as_ref()].into_iter().flatten() {
+            self.record_grouped_path(expr, column.clone());
             if let Some(hash) = group_key_hash(expr) {
                 self.group_key_index.insert(hash, self.group_by_list.len());
             }
         }
         self.column_ids.insert(column.id);
         self.group_by_list.push(r::ComputedColumn { column, expr });
-        self.key_definitions.push(definition);
     }
 
     fn precomputed(&self, id: usize) -> Option<&r::ComputedColumn> {
@@ -235,7 +225,7 @@ impl Aggregation {
         let Some((base, names)) = field_path(key) else {
             return;
         };
-        let (base, names) = self.rebase_through_select_list(base.id, names);
+        let base = base.id;
         if names.is_empty() {
             self.grouped.entry(base).or_insert(column);
         } else if !self
@@ -245,19 +235,6 @@ impl Aggregation {
         {
             self.grouped_paths.push((base, names, column));
         }
-    }
-
-    fn rebase_through_select_list(&self, base: usize, names: Vec<String>) -> (usize, Vec<String>) {
-        let Some((source, prefix, _)) = self
-            .select_list_paths
-            .iter()
-            .find(|(_, _, target)| target.id == base)
-        else {
-            return (base, names);
-        };
-        let mut merged = prefix.clone();
-        merged.extend(names);
-        (*source, merged)
     }
 
     /// Where the aggregate call that computes `column` was written.
@@ -380,11 +357,9 @@ impl Analyzer<'_> {
         producer: &'static str,
         name: Arc<str>,
         key: r::Expr,
-        definition: Option<r::Expr>,
     ) -> r::ResolvedColumn {
         let column = self.new_column_for_expr(producer, name, &key);
-        self.aggregation_mut()
-            .push_group_key(column.clone(), key, definition);
+        self.aggregation_mut().push_group_key(column.clone(), key);
         column
     }
 

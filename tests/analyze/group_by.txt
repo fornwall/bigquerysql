@@ -279,6 +279,12 @@ SELECT a, z FROM (SELECT STRUCT(1 AS b) a, 2 z) GROUP BY z
 # Grouping by a select alias keeps the items field path
 SELECT a.b AS c FROM (SELECT STRUCT(1 AS b) a) GROUP BY 1 ORDER BY a.b
   tree: items: column=$groupby.c#3 INT64
+SELECT x + 1 AS y, COUNT(*) AS n FROM t GROUP BY 1 ORDER BY x + 1
+SELECT x + 1 AS y, COUNT(*) AS n FROM t GROUP BY ALL ORDER BY x + 1
+SELECT x + 1 AS y, COUNT(*) AS n FROM t GROUP BY ALL ORDER BY x + 2
+  ORDER BY clause expression references column x which is neither grouped nor aggregated at [1:63]
+SELECT x + 1 AS y, COUNT(*) AS n FROM t GROUP BY ALL HAVING x + 1 > 1
+  HAVING clause expression references column x which is neither grouped nor aggregated at [1:61]
 SELECT (SELECT o.s.a AS c FROM t GROUP BY c ORDER BY o.s.a LIMIT 1) FROM (SELECT STRUCT(1 AS a) s) o
   tree: $orderbycol1#6 INT64 expr=GetStructField(ColumnRef(o.s#1 STRUCT<a INT64>, is_correlated), 0, INT64)
 
