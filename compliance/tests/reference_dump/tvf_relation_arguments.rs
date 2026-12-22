@@ -138,7 +138,7 @@ fn a_forwarding_tvfs_catalog_signature_declares_no_result_schema() {
         let statement = analyzed(sql);
         let scan = tvf_scan(&statement);
         assert_eq!(
-            upstream_dump::catalog_signature_string(&scan.function_call_signature),
+            upstream_dump::call_signature_string(&scan.function_call_signature),
             "(ANY TABLE) -> ANY TABLE",
             "a signature that forwards its input schema declares no result, which is what \
              `+-function_call_signature=(ANY TABLE) -> ANY TABLE` says in every upstream \

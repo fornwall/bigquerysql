@@ -256,7 +256,7 @@ macro_rules! statements {
             }
 
             /// GoogleSQL's name of the statement's node, such as `QueryStmt`.
-            pub(super) fn node_name(&self) -> &'static str {
+            pub fn node_name(&self) -> &'static str {
                 if let Statement::AlterObject(alter) = self {
                     return alter.object.node_name();
                 }

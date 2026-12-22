@@ -1,209 +1,157 @@
-use bigquerysql::ast;
-use bigquerysql::encoding::literal::to_identifier_literal;
-use bigquerysql::encoding::literal::{to_bytes_literal, to_string_literal};
-use bigquerysql::encoding::{double, interval, temporal};
-use bigquerysql::resolved as r;
-use bigquerysql::{
-    Column, Type,
-    catalog::{
-        TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
-    },
-    resolved::ArgumentCardinality,
-    types::{Collation, CollationName, StructField},
-};
+//! Renders a resolved tree as upstream's `ResolvedNode::DebugString` does.
+//!
+//! `fields!` lists what a node prints, in upstream's order.
+
 use std::fmt::Write;
 
+use bigquerysql::ast;
+use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to_string_literal};
+use bigquerysql::encoding::{double, interval, temporal};
+use bigquerysql::resolved::{self as r, ArgumentCardinality, BuiltinFunction, Function};
+use bigquerysql::types::{Collation, CollationName, StructField, TypeParameters};
+use bigquerysql::{Column, Span, Type, catalog as c};
+
+use crate::reference::catalog::SampleFunction;
+
 pub fn upstream_debug_string(stmt: &r::Statement) -> String {
-    let mut out = String::new();
-    let node = hint_list_first(statement_node(stmt), stmt.hint_list());
-    write_node(&node, "", "", &mut out);
-    out
+    printed(&stmt.node())
 }
 
 pub fn upstream_expression_debug_string(expression: &r::Expr) -> String {
-    let mut out = String::new();
-    write_node(&expr_node(expression), "", "", &mut out);
-    out
-}
-
-fn hint_list_first(node: Node, hints: &[r::ResolvedOption]) -> Node {
-    if hints.is_empty() {
-        return node;
-    }
-    node.prepend_children("hint_list", hints.iter().map(option_node).collect())
+    printed(&expression.node())
 }
 
 struct Node {
     name: String,
-    fields: Vec<Field>,
+    fields: Vec<(&'static str, Content)>,
 }
 
-struct Field {
-    name: &'static str,
-    value: String,
-    nodes: Vec<Node>,
+/// What a field prints. A field without nodes prints nothing, not even its name.
+enum Content {
+    Text(String),
+    Nodes(Vec<Node>),
+}
+
+/// A resolved type that is a node of its own.
+trait Tree {
+    fn node(&self) -> Node;
+}
+
+/// A value that a field of a node can hold.
+trait Value: Sized {
+    fn content(self) -> Content;
+
+    /// Whether upstream leaves out the field if it prints it only when set.
+    fn is_default(&self) -> bool {
+        false
+    }
 }
 
 impl Node {
-    fn new(name: impl Into<String>) -> Self {
+    fn new(name: impl Into<String>) -> Node {
         Node {
             name: name.into(),
             fields: Vec::new(),
         }
     }
 
-    fn scalar(mut self, name: &'static str, value: impl Into<String>) -> Self {
-        self.fields.push(Field {
-            name,
-            value: value.into(),
-            nodes: Vec::new(),
-        });
-        self
-    }
-
-    fn prepend_children(mut self, name: &'static str, nodes: Vec<Node>) -> Self {
-        self.fields.insert(
-            0,
-            Field {
-                name,
-                value: String::new(),
-                nodes,
-            },
-        );
-        self
-    }
-
-    fn prepend_scalar(mut self, name: &'static str, value: impl Into<String>) -> Self {
-        self.fields.insert(
-            0,
-            Field {
-                name,
-                value: value.into(),
-                nodes: Vec::new(),
-            },
-        );
-        self
-    }
-
-    fn child(self, name: &'static str, node: Node) -> Self {
-        self.children(name, vec![node])
-    }
-
-    fn option_list(self, name: &'static str, options: &[r::ResolvedOption]) -> Self {
-        self.children(name, options.iter().map(option_node).collect())
-    }
-
-    fn opt_child(self, name: &'static str, node: Option<Node>) -> Self {
-        self.children(name, node.into_iter().collect())
-    }
-
-    fn opt_expr(self, name: &'static str, expr: Option<&r::Expr>) -> Self {
-        self.opt_child(name, expr.map(expr_node))
-    }
-
-    fn opt_scan(self, name: &'static str, scan: Option<&r::Scan>) -> Self {
-        self.opt_child(name, scan.map(scan_node))
-    }
-
-    fn opt_scalar(self, name: &'static str, value: Option<impl Into<String>>) -> Self {
-        match value {
-            Some(value) => self.scalar(name, value),
-            None => self,
-        }
-    }
-
-    fn nonempty_columns(self, name: &'static str, list: &[r::ResolvedColumn]) -> Self {
-        self.opt_scalar(name, (!list.is_empty()).then(|| column_list_string(list)))
-    }
-
-    fn nonempty_indexes(self, name: &'static str, list: &[usize]) -> Self {
-        self.opt_scalar(name, (!list.is_empty()).then(|| int_list(list)))
-    }
-
-    fn nonempty_text(self, name: &'static str, value: &str) -> Self {
-        self.opt_scalar(name, (!value.is_empty()).then(|| to_string_literal(value)))
-    }
-
-    fn flag(self, name: &'static str, set: bool) -> Self {
-        if set { self.scalar(name, "TRUE") } else { self }
-    }
-
-    fn create_header(self, name_path: &[String], is_temp: bool, mode: r::CreateMode) -> Self {
-        let node = self.scalar("name_path", identifier_path(name_path));
-        let node = node.opt_scalar("create_scope", is_temp.then_some("CREATE_TEMP"));
-        match mode {
-            r::CreateMode::CreateDefault => node,
-            mode => node.scalar("create_mode", mode.label()),
-        }
-    }
-
-    fn children(mut self, name: &'static str, nodes: Vec<Node>) -> Self {
-        if !nodes.is_empty() {
-            self.fields.push(Field {
-                name,
-                value: String::new(),
-                nodes,
-            });
+    fn field(mut self, name: &'static str, value: impl Value) -> Node {
+        let content = value.content();
+        if !matches!(&content, Content::Nodes(nodes) if nodes.is_empty()) {
+            self.fields.push((name, content));
         }
         self
     }
 
-    fn has_node_fields(&self) -> bool {
-        self.fields.iter().any(|f| !f.nodes.is_empty())
+    fn field_if_set(self, name: &'static str, value: impl Value) -> Node {
+        if value.is_default() {
+            return self;
+        }
+        self.field(name, value)
     }
+
+    fn has_child(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|(_, content)| matches!(content, Content::Nodes(_)))
+    }
+}
+
+/// Adds fields to a node: `name` for the field of that name of `$of`, or for the variable of that
+/// name, and `name = value` for any other. `name?` is a field that upstream prints only when set.
+macro_rules! fields {
+    (@add $node:expr, $of:tt) => { $node };
+    (@add $node:expr, $of:tt $name:ident? = $value:expr $(, $($rest:tt)*)?) => {
+        fields!(@add $node.field_if_set(stringify!($name), $value), $of $($($rest)*)?)
+    };
+    (@add $node:expr, $of:tt $name:ident = $value:expr $(, $($rest:tt)*)?) => {
+        fields!(@add $node.field(stringify!($name), $value), $of $($($rest)*)?)
+    };
+    (@add $node:expr, $of:tt $name:ident? $(, $($rest:tt)*)?) => {
+        fields!(@add $node, $of $name? = fields!(@value $of $name) $(, $($rest)*)?)
+    };
+    (@add $node:expr, $of:tt $name:ident $(, $($rest:tt)*)?) => {
+        fields!(@add $node, $of $name = fields!(@value $of $name) $(, $($rest)*)?)
+    };
+    (@value [] $name:ident) => { $name };
+    (@value [$of:tt] $name:ident) => { &$of.$name };
+    ($node:expr $(, $of:tt)?; $($fields:tt)*) => {
+        fields!(@add $node, [$($of)?] $($fields)*)
+    };
+}
+
+/// A new node with the given `fields!`.
+macro_rules! node {
+    ($name:expr $(, $of:tt)?; $($fields:tt)*) => {
+        fields!(Node::new($name) $(, $of)?; $($fields)*)
+    };
+}
+
+fn printed(node: &Node) -> String {
+    let mut out = String::new();
+    write_node(node, "", "", &mut out);
+    out
 }
 
 fn write_node(node: &Node, prefix1: &str, prefix2: &str, out: &mut String) {
     out.push_str(prefix2);
     out.push_str(&node.name);
-
     if node.fields.is_empty() {
         out.push('\n');
         return;
     }
-    if !node.has_node_fields() {
-        out.push('(');
-        for (i, field) in node.fields.iter().enumerate() {
-            if i > 0 {
-                out.push_str(", ");
-            }
-            if !field.name.is_empty() {
-                let _ = write!(out, "{}=", field.name);
-            }
-            out.push_str(&field.value);
-        }
-        out.push_str(")\n");
+    if !node.has_child() {
+        let fields = joined(", ", &node.fields, |(name, content)| match content {
+            Content::Text(text) if name.is_empty() => text.clone(),
+            Content::Text(text) => format!("{name}={text}"),
+            Content::Nodes(_) => unreachable!("the node has no child"),
+        });
+        let _ = writeln!(out, "({fields})");
         return;
     }
 
     out.push('\n');
-    for (i, field) in node.fields.iter().enumerate() {
+    for (i, (name, content)) in node.fields.iter().enumerate() {
         let is_last_field = i + 1 == node.fields.len();
-        let field_indent = if is_last_field { "  " } else { "| " };
-        let print_field_name = !field.name.is_empty();
-        let print_one_line = field.nodes.is_empty();
-
-        if print_field_name {
-            let _ = write!(out, "{prefix1}+-{}=", field.name);
-            if print_one_line {
-                out.push_str(&field.value);
+        let nodes = match content {
+            Content::Text(text) => {
+                let equals = if name.is_empty() { "" } else { "=" };
+                let _ = writeln!(out, "{prefix1}+-{name}{equals}{text}");
+                continue;
             }
-            out.push('\n');
-        } else if print_one_line {
-            let _ = writeln!(out, "{prefix1}+-{}", field.value);
+            Content::Nodes(nodes) => nodes,
+        };
+        let name_indent = match (name.is_empty(), is_last_field) {
+            (true, _) => "",
+            (false, true) => "  ",
+            (false, false) => "| ",
+        };
+        if !name.is_empty() {
+            let _ = writeln!(out, "{prefix1}+-{name}=");
         }
-        if print_one_line {
-            continue;
-        }
-
-        for (j, child) in field.nodes.iter().enumerate() {
-            let is_last_node = j + 1 == field.nodes.len();
-            let name_indent = if print_field_name { field_indent } else { "" };
-            let value_indent = if !is_last_node || (!print_field_name && !is_last_field) {
-                "| "
-            } else {
-                "  "
-            };
+        for (j, child) in nodes.iter().enumerate() {
+            let more_follow = j + 1 < nodes.len() || (name.is_empty() && !is_last_field);
+            let value_indent = if more_follow { "| " } else { "  " };
             write_node(
                 child,
                 &format!("{prefix1}{name_indent}{value_indent}"),
@@ -214,2139 +162,1278 @@ fn write_node(node: &Node, prefix1: &str, prefix2: &str, out: &mut String) {
     }
 }
 
-fn statement_node(stmt: &r::Statement) -> Node {
-    match stmt {
-        r::Statement::Call(c) => Node::new("CallStmt").children(
-            "argument_list",
-            c.argument_list
-                .iter()
-                .map(|argument| expr_node(&argument.expr))
-                .collect(),
-        ),
-        r::Statement::Query(q) => Node::new("QueryStmt")
-            .children(
-                "output_column_list",
-                q.output_columns.iter().map(output_column_node).collect(),
-            )
-            .flag("is_value_table", q.is_value_table)
-            .child("query", scan_node(&q.query)),
-        r::Statement::Insert(i) => {
-            let mut node =
-                Node::new("InsertStmt").child("table_scan", table_scan_node(&i.table_scan));
-            node = node.nonempty_columns("insert_column_list", &i.insert_column_list);
-            node = node.opt_scan("query", i.source.query());
-            node = node.nonempty_columns("query_output_column_list", i.source.output_column_list());
-            let node = node.children(
-                "row_list",
-                i.source.row_list().iter().map(insert_row_node).collect(),
-            );
-            access_list_field(node, &i.column_access_list)
-        }
-        r::Statement::Delete(d) => {
-            let node = Node::new("DeleteStmt").child("table_scan", table_scan_node(&d.table_scan));
-            access_list_field(node, &d.column_access_list)
-                .child("where_expr", expr_node(&d.where_expr))
-        }
-        r::Statement::Truncate(t) => {
-            Node::new("TruncateStmt").child("table_scan", table_scan_node(&t.table_scan))
-        }
-        r::Statement::Update(u) => {
-            let node = Node::new("UpdateStmt").child("table_scan", table_scan_node(&u.table_scan));
-            let node = access_list_field(node, &u.column_access_list)
-                .child("where_expr", expr_node(&u.where_expr))
-                .children(
-                    "update_item_list",
-                    u.update_item_list.iter().map(update_item_node).collect(),
-                );
-            node.opt_scan("from_scan", u.from_scan.as_ref())
-        }
-        r::Statement::Merge(m) => {
-            let node = Node::new("MergeStmt").child("table_scan", table_scan_node(&m.table_scan));
-            let node = access_list_field(node, &m.column_access_list)
-                .child("from_scan", scan_node(&m.from_scan))
-                .child("merge_expr", expr_node(&m.merge_expr));
-            node.children(
-                "when_clause_list",
-                m.when_clause_list.iter().map(merge_when_node).collect(),
-            )
-        }
-        r::Statement::CreateTable(c) => {
-            let node = create_table_base_fields(Node::new("CreateTableStmt"), &c.base);
-            let node = node.opt_scan("clone_from", c.clone_from.as_deref());
-            let node = node.opt_scan("copy_from", c.copy_from.as_deref());
-            let node = expr_list_field(node, "partition_by_list", &c.partition_by_list);
-            expr_list_field(node, "cluster_by_list", &c.cluster_by_list)
-        }
-        r::Statement::CreateTableAsSelect(c) => {
-            let node = create_table_base_fields(Node::new("CreateTableAsSelectStmt"), &c.base);
-            let node = expr_list_field(node, "partition_by_list", &c.partition_by_list);
-            let node = expr_list_field(node, "cluster_by_list", &c.cluster_by_list);
-            node.children(
-                "output_column_list",
-                c.output_column_list
-                    .iter()
-                    .map(output_column_node)
-                    .collect(),
-            )
-            .child("query", scan_node(&c.query))
-        }
-        r::Statement::CreateExternalTable(c) => {
-            let node = create_table_base_fields(Node::new("CreateExternalTableStmt"), &c.base);
-            node.opt_child(
-                "with_partition_columns",
-                c.with_partition_columns.as_ref().map(|with| {
-                    Node::new("WithPartitionColumns").children(
-                        "column_definition_list",
-                        with.column_definition_list
-                            .iter()
-                            .map(column_definition_node)
-                            .collect(),
-                    )
-                }),
-            )
-        }
-        r::Statement::CreateModel(c) => create_model_node(c),
-        r::Statement::CreateView(c) => {
-            create_view_base_fields(Node::new("CreateViewStmt"), &c.base)
-        }
-        r::Statement::CreateMaterializedView(c) => {
-            let node = create_view_base_fields(Node::new("CreateMaterializedViewStmt"), &c.base);
-            let node = expr_list_field(node, "partition_by_list", &c.partition_by_list);
-            let node = expr_list_field(node, "cluster_by_list", &c.cluster_by_list);
-            node.opt_child(
-                "replica_source",
-                c.replica_source.as_ref().map(table_scan_node),
-            )
-        }
-        r::Statement::CreateFunction(c) => {
-            let mut node = Node::new("CreateFunctionStmt").create_header(
-                &c.name_path,
-                c.is_temp,
-                c.create_mode,
-            );
-            node = node
-                .flag("has_explicit_return_type", c.has_explicit_return_type)
-                .scalar("return_type", c.return_type.debug_string());
-            if !c.signature.arguments.is_empty() {
-                node = node.scalar(
-                    "argument_name_list",
-                    name_list(c.signature.arguments.iter().map(|a| a.name.as_str())),
-                );
-            }
-            node = node.scalar("signature", scalar_signature_string(&c.signature));
-            node = node.flag("is_aggregate", c.is_aggregate);
-            node = node
-                .nonempty_text("language", &c.language)
-                .nonempty_text("code", &c.code);
-            node = node.children(
-                "aggregate_expression_list",
-                c.aggregate_expression_list
-                    .iter()
-                    .map(computed_column_node)
-                    .collect(),
-            );
-            node = node.opt_expr("function_expression", c.function_expression.as_ref());
-            let mut node = node.option_list("option_list", &c.option_list);
-            node = node.opt_scalar("sql_security", c.sql_security.label().map(enum_name));
-            node = node.opt_scalar(
-                "determinism_level",
-                c.determinism_level
-                    .label()
-                    .map(|label| format!("DETERMINISM_{}", enum_name(label))),
-            );
-            node
-        }
-        r::Statement::CreatePropertyGraph(c) => Node::new("CreatePropertyGraphStmt")
-            .create_header(&c.name_path, c.is_temp, c.create_mode)
-            .children(
-                "node_table_list",
-                c.node_table_list.iter().map(element_table_node).collect(),
-            )
-            .children(
-                "edge_table_list",
-                c.edge_table_list.iter().map(element_table_node).collect(),
-            )
-            .children(
-                "label_list",
-                c.label_list
-                    .iter()
-                    .map(|label| {
-                        Node::new("GraphElementLabel")
-                            .scalar("name", to_string_literal(&label.name))
-                            .opt_scalar(
-                                "property_declaration_name_list",
-                                (!label.property_declaration_name_list.is_empty()).then(|| {
-                                    name_list(
-                                        label
-                                            .property_declaration_name_list
-                                            .iter()
-                                            .map(String::as_str),
-                                    )
-                                }),
-                            )
-                    })
-                    .collect(),
-            )
-            .children(
-                "property_declaration_list",
-                c.property_declaration_list
-                    .iter()
-                    .map(|declaration| {
-                        Node::new("GraphPropertyDeclaration")
-                            .scalar("name", to_string_literal(&declaration.name))
-                            .scalar("type", declaration.ty.debug_string())
-                    })
-                    .collect(),
-            ),
-        r::Statement::CreateTableFunction(c) => {
-            let mut node = Node::new("CreateTableFunctionStmt").create_header(
-                &c.name_path,
-                c.is_temp,
-                c.create_mode,
-            );
-            if !c.argument_name_list.is_empty() {
-                node = node.scalar(
-                    "argument_name_list",
-                    name_list(c.argument_name_list.iter().map(String::as_str)),
-                );
-            }
-            node = node.scalar("signature", catalog_signature_string(&c.signature));
-            node = node.flag("has_explicit_return_schema", c.has_explicit_return_schema);
-            let mut node = node.option_list("option_list", &c.option_list);
-            node = node
-                .nonempty_text("language", &c.language)
-                .nonempty_text("code", &c.code);
-            node = node.opt_scan("query", c.query.as_ref());
-            let mut node = node.children(
-                "output_column_list",
-                c.output_column_list
-                    .iter()
-                    .map(output_column_node)
-                    .collect(),
-            );
-            node = node.flag("is_value_table", c.is_value_table);
-            node = node.opt_scalar("sql_security", c.sql_security.label().map(enum_name));
-            node
-        }
-        r::Statement::CreateProcedure(c) => {
-            let mut node =
-                Node::new("CreateProcedureStmt").create_header(&c.name_path, false, c.create_mode);
-            node = node.scalar("argument_name_list", identifier_list(&c.argument_name_list));
-            node = node.scalar("signature", procedure_signature_string(&c.signature));
-            let mut node = node.option_list("option_list", &c.option_list);
-            node = node
-                .nonempty_text("procedure_body", &c.procedure_body)
-                .nonempty_text("language", &c.language)
-                .nonempty_text("code", &c.code);
-            node = node.opt_scalar(
-                "external_security",
-                c.external_security.label().map(enum_name),
-            );
-            node
-        }
-        r::Statement::CreateSnapshotTable(c) => Node::new("CreateSnapshotTableStmt")
-            .create_header(&c.name_path, false, c.create_mode)
-            .child("clone_from", scan_node(&c.clone_from))
-            .option_list("option_list", &c.option_list),
-        r::Statement::CreateSchema(c) => {
-            let node =
-                Node::new("CreateSchemaStmt").create_header(&c.name_path, false, c.create_mode);
-            let node = node.option_list("option_list", &c.option_list);
-            collation_name_field(node, "collation_name", &c.collation_name)
-        }
-        r::Statement::CreateRowAccessPolicy(c) => {
-            let mut node = Node::new("CreateRowAccessPolicyStmt");
-            if c.create_mode != r::CreateMode::CreateDefault {
-                node = node.scalar("create_mode", c.create_mode.label());
-            }
-            node = node.nonempty_text("name", &c.name);
-            node = node.scalar("target_name_path", identifier_path(&c.target_name_path));
-            node.children(
-                "grantee_expr_list",
-                c.grantee_expr_list.iter().map(expr_node).collect(),
-            )
-            .child("table_scan", table_scan_node(&c.table_scan))
-            .child("predicate", expr_node(&c.predicate))
-            .scalar("predicate_str", to_string_literal(&c.predicate_str))
-        }
-        r::Statement::Grant(g) => dcl_node("GrantStmt", g),
-        r::Statement::Revoke(r) => dcl_node("RevokeStmt", r),
-        r::Statement::DropRowAccessPolicy(d) => {
-            let mut node = Node::new("DropRowAccessPolicyStmt");
-            node = node.flag("is_drop_all", d.is_drop_all);
-            node = node.flag("is_if_exists", d.is_if_exists);
-            node = node.nonempty_text("name", &d.name);
-            node.scalar("target_name_path", identifier_path(&d.target_name_path))
-        }
-        r::Statement::Drop(d) => Node::new("DropStmt")
-            .scalar("object_type", to_string_literal(&d.object_type))
-            .scalar("is_if_exists", bool_label(d.is_if_exists))
-            .scalar("name_path", identifier_path(&d.name_path))
-            .opt_scalar("drop_mode", d.drop_mode.label()),
-        r::Statement::DropFunction(d) => {
-            let node = Node::new("DropFunctionStmt")
-                .scalar("is_if_exists", bool_label(d.is_if_exists))
-                .scalar("name_path", identifier_path(&d.name_path));
-            let Some(types) = &d.argument_types else {
-                return node;
-            };
-            node.child(
-                "arguments",
-                Node::new("ArgumentList").children(
-                    "arg_list",
-                    types
-                        .iter()
-                        .map(|ty| Node::new(format!("ArgumentDef(type={})", ty.debug_string())))
-                        .collect(),
-                ),
-            )
-            .child(
-                "signature",
-                Node::new(format!(
-                    "FunctionSignatureHolder(signature=({}) -> <void>)",
-                    types
-                        .iter()
-                        .map(Type::debug_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )),
-            )
-        }
-        r::Statement::DropTableFunction(d) => Node::new("DropTableFunctionStmt")
-            .scalar("is_if_exists", bool_label(d.is_if_exists))
-            .scalar("name_path", identifier_path(&d.name_path)),
-        r::Statement::DropMaterializedView(d) => Node::new("DropMaterializedViewStmt")
-            .scalar("is_if_exists", bool_label(d.is_if_exists))
-            .scalar("name_path", identifier_path(&d.name_path)),
-        r::Statement::DropSnapshotTable(d) => Node::new("DropSnapshotTableStmt")
-            .scalar("is_if_exists", bool_label(d.is_if_exists))
-            .scalar("name_path", identifier_path(&d.name_path)),
-        r::Statement::AlterObject(a) => {
-            let node = Node::new(a.object.node_name())
-                .scalar("name_path", identifier_path(&a.name_path))
-                .children(
-                    "alter_action_list",
-                    a.alter_action_list.iter().map(alter_action_node).collect(),
-                );
-            node.flag("is_if_exists", a.is_if_exists)
-        }
-        r::Statement::CreateEntity(c) => {
-            let node =
-                Node::new("CreateEntityStmt").create_header(&c.name_path, false, c.create_mode);
-            let node = node.scalar("entity_type", to_string_literal(&c.entity_type));
-            let node = match (&c.entity_body_json, &c.entity_body_text) {
-                (Some(json), _) => node.scalar("entity_body_json", to_string_literal(json)),
-                (None, Some(text)) => node.scalar("entity_body_text", to_string_literal(text)),
-                (None, None) => node,
-            };
-            node.option_list("option_list", &c.option_list)
-        }
-        r::Statement::AlterEntity(a) => {
-            let node = Node::new("AlterEntityStmt");
-            let node = if a.name_path.is_empty() {
-                node
-            } else {
-                node.scalar("name_path", identifier_path(&a.name_path))
-            };
-            let node = node
-                .children(
-                    "alter_action_list",
-                    a.alter_action_list.iter().map(alter_action_node).collect(),
-                )
-                .scalar("entity_type", to_string_literal(&a.entity_type));
-            node.flag("is_if_exists", a.is_if_exists)
-        }
-        r::Statement::CreateIndex(c) => {
-            let node = Node::new("CreateIndexStmt")
-                .create_header(&c.name_path, false, c.create_mode)
-                .scalar("table_name_path", identifier_path(&c.table_name_path))
-                .child("table_scan", table_scan_node(&c.table_scan))
-                .scalar("is_unique", bool_label(false));
-            let node = match c.index_type {
-                r::IndexType::Search => node.flag("is_search", true),
-                r::IndexType::Vector => node.flag("is_vector", true),
-            };
-            let node = node
-                .flag("index_all_columns", c.index_all_columns)
-                .children(
-                    "index_item_list",
-                    c.index_item_list.iter().map(index_item_node).collect(),
-                )
-                .children(
-                    "storing_expression_list",
-                    c.storing_expression_list.iter().map(expr_node).collect(),
-                );
-            node.option_list("option_list", &c.option_list)
-        }
-        r::Statement::AlterIndex(a) => {
-            let node = Node::new("AlterIndexStmt")
-                .scalar("name_path", identifier_path(&a.name_path))
-                .children(
-                    "alter_action_list",
-                    a.alter_action_list.iter().map(alter_action_node).collect(),
-                );
-            let node = node.flag("is_if_exists", a.is_if_exists);
-            let node = node
-                .scalar("table_name_path", identifier_path(&a.table_name_path))
-                .scalar("index_type", index_type_label(a.index_type));
-            node.opt_child("table_scan", a.table_scan.as_ref().map(table_scan_node))
-        }
-        r::Statement::DropIndex(d) => Node::new("DropIndexStmt")
-            .scalar("is_if_exists", bool_label(d.is_if_exists))
-            .scalar("name", to_string_literal(&d.name))
-            .scalar("table_name_path", identifier_path(&d.table_name_path))
-            .scalar("index_type", index_type_label(d.index_type)),
-        r::Statement::ExportData(e) => {
-            let node = Node::new("ExportDataStmt").option_list("option_list", &e.option_list);
-            let node = node.children(
-                "output_column_list",
-                e.output_column_list
-                    .iter()
-                    .map(output_column_node)
-                    .collect(),
-            );
-            let node = node.flag("is_value_table", e.is_value_table);
-            node.child("query", scan_node(&e.query))
-        }
-        r::Statement::ExportModel(e) => {
-            let node = Node::new("ExportModelStmt")
-                .scalar("model_name_path", identifier_path(&e.model_name_path));
-            node.option_list("option_list", &e.option_list)
-        }
-        r::Statement::LoadData(load) => {
-            let node =
-                Node::new("AuxLoadDataStmt").scalar("insertion_mode", load.insertion_mode.label());
-            let node = create_table_base_fields(node, &load.base);
-            let node = expr_list_field(node, "partition_by_list", &load.partition_by_list);
-            let node = expr_list_field(node, "cluster_by_list", &load.cluster_by_list);
-            node.option_list("from_files_option_list", &load.from_files_option_list)
-        }
-        r::Statement::CreateConnection(c) => {
-            let node =
-                Node::new("CreateConnectionStmt").create_header(&c.name_path, false, c.create_mode);
-            node.option_list("option_list", &c.option_list)
-        }
-        r::Statement::CreateExternalSchema(c) => {
-            let node = Node::new("CreateExternalSchemaStmt").create_header(
-                &c.name_path,
-                c.is_temp,
-                c.create_mode,
-            );
-            let node = node.option_list("option_list", &c.option_list);
-            connection_field(node, c.connection.as_ref())
-        }
-        r::Statement::Undrop(u) => {
-            let node = Node::new("UndropStmt")
-                .scalar("schema_object_kind", u.schema_object_kind.clone())
-                .scalar("name_path", identifier_path(&u.name_path))
-                .flag("is_if_not_exists", u.is_if_not_exists)
-                .opt_expr("for_system_time_expr", u.for_system_time_expr.as_ref());
-            node.option_list("option_list", &u.option_list)
-        }
-        r::Statement::Assert(a) => {
-            let node = Node::new("AssertStmt").child("expression", expr_node(&a.expression));
-            if a.description.is_empty() {
-                node
-            } else {
-                node.scalar("description", to_string_literal(&a.description))
-            }
-        }
-        r::Statement::AlterTableSetOptions(a) => {
-            let node = Node::new("AlterTableSetOptionsStmt")
-                .scalar("name_path", identifier_path(&a.name_path));
-            let node = node.option_list("option_list", &a.option_list);
-            node.flag("is_if_exists", a.is_if_exists)
-        }
-        r::Statement::Begin(_) => Node::new("BeginStmt"),
-        r::Statement::Commit(_) => Node::new("CommitStmt"),
-        r::Statement::Rollback(_) => Node::new("RollbackStmt"),
-    }
-}
-
-fn index_item_node(item: &r::IndexItem) -> Node {
-    Node::new("IndexItem")
-        .child("column_ref", expr_node(&item.column_ref))
-        .scalar("descending", bool_label(false))
-}
-
-fn index_type_label(index_type: r::IndexType) -> &'static str {
-    match index_type {
-        r::IndexType::Search => "INDEX_SEARCH",
-        r::IndexType::Vector => "INDEX_VECTOR",
-    }
-}
-
-fn alter_action_node(action: &r::AlterAction) -> Node {
-    match action {
-        r::AlterAction::SetOptions { option_list } => {
-            Node::new("SetOptionsAction").option_list("option_list", option_list)
-        }
-        r::AlterAction::AddConstraint(a) => {
-            let node = Node::new("AddConstraintAction")
-                .scalar("is_if_not_exists", bool_label(a.is_if_not_exists))
-                .child(
-                    "constraint",
-                    match &a.constraint {
-                        r::Constraint::PrimaryKey(pk) => primary_key_node(pk),
-                        r::Constraint::ForeignKey(fk) => foreign_key_node(fk),
-                    },
-                );
-            node.opt_scalar("table", a.table.as_ref().map(|t| t.name().to_string()))
-        }
-        r::AlterAction::DropConstraint { is_if_exists, name } => Node::new("DropConstraintAction")
-            .scalar("is_if_exists", bool_label(*is_if_exists))
-            .scalar("name", to_string_literal(name)),
-        r::AlterAction::DropPrimaryKey { is_if_exists } => {
-            Node::new("DropPrimaryKeyAction").scalar("is_if_exists", bool_label(*is_if_exists))
-        }
-        r::AlterAction::AddColumn(a) => Node::new("AddColumnAction")
-            .scalar("is_if_not_exists", bool_label(a.is_if_not_exists))
-            .child(
-                "column_definition",
-                column_definition_node(&a.column_definition),
-            ),
-        r::AlterAction::DropColumn { is_if_exists, name } => Node::new("DropColumnAction")
-            .scalar("is_if_exists", bool_label(*is_if_exists))
-            .scalar("name", to_string_literal(name)),
-        r::AlterAction::RenameColumn {
-            is_if_exists,
-            name,
-            new_name,
-        } => Node::new("RenameColumnAction")
-            .flag("is_if_exists", *is_if_exists)
-            .scalar("name", to_string_literal(name))
-            .scalar("new_name", to_string_literal(new_name)),
-        r::AlterAction::RenameTo { new_path } => {
-            Node::new("RenameToAction").scalar("new_path", identifier_path(new_path))
-        }
-        r::AlterAction::Rebuild => Node::new("RebuildAction"),
-        r::AlterAction::SetCollate { collation_name } => collation_name_field(
-            Node::new("SetCollateClause"),
-            "collation_name",
-            collation_name,
-        ),
-        r::AlterAction::AlterColumnOptions {
-            is_if_exists,
-            column,
-            option_list,
-        } => alter_column_node("AlterColumnOptionsAction", *is_if_exists, column)
-            .option_list("option_list", option_list),
-        r::AlterAction::AlterColumnDropNotNull {
-            is_if_exists,
-            column,
-        } => alter_column_node("AlterColumnDropNotNullAction", *is_if_exists, column),
-        r::AlterAction::AlterColumnDropGenerated {
-            is_if_exists,
-            column,
-        } => alter_column_node("AlterColumnDropGeneratedAction", *is_if_exists, column),
-        r::AlterAction::AlterColumnDropDefault {
-            is_if_exists,
-            column,
-        } => alter_column_node("AlterColumnDropDefaultAction", *is_if_exists, column),
-        r::AlterAction::AlterColumnSetDefault(a) => {
-            alter_column_node("AlterColumnSetDefaultAction", a.is_if_exists, &a.column)
-                .child("default_value", column_default_value_node(&a.default_value))
-        }
-        r::AlterAction::AlterColumnSetDataType(a) => {
-            let node = alter_column_node("AlterColumnSetDataTypeAction", a.is_if_exists, &a.column)
-                .scalar("updated_type", a.updated_type.debug_string());
-            node.opt_scalar(
-                "updated_type_parameters",
-                a.updated_type_parameters.debug_string(),
-            )
-            .opt_child(
-                "updated_annotations",
-                a.updated_annotations.as_ref().map(column_annotations_node),
-            )
-        }
-    }
-}
-
-fn alter_column_node(name: &'static str, is_if_exists: bool, column: &str) -> Node {
-    Node::new(name)
-        .flag("is_if_exists", is_if_exists)
-        .scalar("column", to_string_literal(column))
-}
-
-fn bool_label(value: bool) -> &'static str {
-    if value { "TRUE" } else { "FALSE" }
-}
-
-fn collation_name_field(node: Node, field: &'static str, name: &CollationName) -> Node {
-    let value = match name {
-        CollationName::Unspecified => return node,
-        CollationName::Empty => "",
-        CollationName::UndCi => "und:ci",
-        CollationName::Other(spec) => spec,
-    };
-    node.child(
-        field,
-        Node::new("Literal")
-            .scalar("type", "STRING")
-            .scalar("value", to_string_literal(value)),
-    )
-}
-
-fn scalar_collation_name(collation: &Collation) -> &str {
-    match collation {
-        Collation::Named(spec) => spec,
-        Collation::UndCi => "und:ci",
-        Collation::Unspecified | Collation::Children(_) => {
-            unreachable!("only a scalar leaf carries a collation name")
-        }
-    }
-}
-
-fn collation_string(collation: &Collation) -> String {
-    match collation {
-        Collation::Unspecified => "_".to_string(),
-        Collation::Named(_) | Collation::UndCi => {
-            format!(r#"{{Collation:"{}"}}"#, scalar_collation_name(collation))
-        }
-        Collation::Children(children) => format!(
-            "<{}>",
-            children
-                .iter()
-                .map(collation_string)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    }
-}
-
-fn type_annotation_field(node: Node, collation: &Collation) -> Node {
-    if collation.is_specified() {
-        node.scalar("type_annotation_map", collation_string(collation))
-    } else {
-        node
-    }
-}
-
-pub(crate) fn collation_debug_string(collation: &Collation) -> String {
-    match collation {
-        Collation::Unspecified => "_".to_string(),
-        Collation::Named(_) | Collation::UndCi => scalar_collation_name(collation).to_string(),
-        Collation::Children(children) => format!(
-            "[{}]",
-            children
-                .iter()
-                .map(collation_debug_string)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    }
-}
-
-fn collation_field(node: Node, field: &'static str, collation: &Collation) -> Node {
-    if collation.is_specified() {
-        node.scalar(field, collation_debug_string(collation))
-    } else {
-        node
-    }
-}
-
-fn collation_list_field<'a>(
-    node: Node,
-    collations: impl ExactSizeIterator<Item = &'a Collation>,
-) -> Node {
-    if collations.len() == 0 {
-        return node;
-    }
-    node.scalar(
-        "collation_list",
-        format!(
-            "[{}]",
-            collations
-                .map(collation_debug_string)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    )
-}
-
-fn create_model_node(c: &r::CreateModelStmt) -> Node {
-    let node = Node::new("CreateModelStmt").create_header(&c.name_path, c.is_temp, c.create_mode);
-    let node = node.option_list("option_list", &c.option_list).children(
-        "output_column_list",
-        c.output_column_list
-            .iter()
-            .map(output_column_node)
-            .collect(),
-    );
-    let node = node.opt_scan("query", c.query.as_ref());
-    let node = node
-        .children(
-            "aliased_query_list",
-            c.aliased_query_list
-                .iter()
-                .map(create_model_aliased_query_node)
-                .collect(),
-        )
-        .children(
-            "input_column_definition_list",
-            c.input_column_definition_list
-                .iter()
-                .map(column_definition_node)
-                .collect(),
-        )
-        .children(
-            "output_column_definition_list",
-            c.output_column_definition_list
-                .iter()
-                .map(column_definition_node)
-                .collect(),
-        );
-    let node = node.flag("is_remote", c.is_remote);
-    connection_field(node, c.connection.as_ref())
-}
-
-fn create_model_aliased_query_node(q: &r::CreateModelAliasedQuery) -> Node {
-    Node::new("CreateModelAliasedQuery")
-        .scalar("alias", to_string_literal(&q.alias))
-        .child("query", scan_node(&q.query))
-        .children(
-            "output_column_list",
-            q.output_column_list
-                .iter()
-                .map(output_column_node)
-                .collect(),
-        )
-}
-
-fn connection_field(node: Node, connection: Option<&r::Connection>) -> Node {
-    node.opt_child(
-        "connection_list",
-        connection.map(|c| connection_list_node(c.connection.name())),
-    )
-}
-
-fn connection_list_node(name: impl Into<String>) -> Node {
-    Node::new("ConnectionList").child(
-        "connection",
-        Node::new("Connection").scalar("connection", name),
-    )
-}
-
-fn create_view_base_fields(node: Node, base: &r::CreateViewBase) -> Node {
-    let node = node.create_header(&base.name_path, base.is_temp, base.create_mode);
-    let mut node = node.option_list("option_list", &base.option_list).children(
-        "output_column_list",
-        base.output_column_list
-            .iter()
-            .map(output_column_node)
-            .collect(),
-    );
-    node = node.flag("has_explicit_columns", base.has_explicit_columns);
-    if let Some(query) = &base.query {
-        node = node
-            .child("query", scan_node(query))
-            .scalar("sql", to_string_literal(&base.sql));
-    }
-    node = node.opt_scalar("sql_security", base.sql_security.label().map(enum_name));
-    node = node.flag("is_value_table", base.is_value_table);
-    node = node.flag("recursive", base.recursive);
-    node.children(
-        "column_definition_list",
-        base.column_definition_list
-            .iter()
-            .map(column_definition_node)
-            .collect(),
-    )
-}
-
-fn create_table_base_fields(node: Node, base: &r::CreateTableBase) -> Node {
-    let node = node.create_header(&base.name_path, base.is_temp, base.create_mode);
-    let node = node.option_list("option_list", &base.option_list).children(
-        "column_definition_list",
-        base.column_definition_list
-            .iter()
-            .map(column_definition_node)
-            .collect(),
-    );
-    let node = node.nonempty_columns("pseudo_column_list", &base.pseudo_column_list);
-    let node = node.opt_child(
-        "primary_key",
-        base.primary_key.as_ref().map(primary_key_node),
-    );
-    let node = node.children(
-        "foreign_key_list",
-        base.foreign_key_list.iter().map(foreign_key_node).collect(),
-    );
-    let node = node.opt_scalar(
-        "like_table",
-        base.like_table
-            .as_ref()
-            .map(|like| like.table.name().to_string()),
-    );
-    let node = collation_name_field(node, "collation_name", &base.collation_name);
-    connection_field(node, base.connection.as_ref())
-}
-
-fn column_definition_node(cd: &r::ColumnDefinition) -> Node {
-    let node = Node::new("ColumnDefinition")
-        .scalar("name", to_string_literal(&cd.name))
-        .scalar("type", cd.ty.debug_string());
-    let node = node.opt_child(
-        "annotations",
-        cd.annotations.as_ref().map(column_annotations_node),
-    );
-    let node = node.scalar("column", column_full(&cd.column));
-    node.opt_child(
-        "default_value",
-        cd.default_value.as_ref().map(column_default_value_node),
-    )
-}
-
-fn column_default_value_node(default_value: &r::ColumnDefaultValue) -> Node {
-    Node::new("ColumnDefaultValue")
-        .child("expression", expr_node(&default_value.expression))
-        .scalar("sql", to_string_literal(&default_value.sql))
-}
-
-fn column_annotations_node(a: &r::ColumnAnnotations) -> Node {
-    let node = collation_name_field(
-        Node::new("ColumnAnnotations"),
-        "collation_name",
-        &a.collation_name,
-    );
-    let node = node.flag("not_null", a.not_null);
-    let node = node.option_list("option_list", &a.option_list);
-    let node = node.children(
-        "child_list",
-        a.child_list.iter().map(column_annotations_node).collect(),
-    );
-    node.opt_scalar("type_parameters", a.type_parameters.debug_string())
-}
-
-fn primary_key_node(pk: &r::PrimaryKey) -> Node {
-    let node =
-        Node::new("PrimaryKey").scalar("column_offset_list", int_list(&pk.column_offset_list));
-    let mut node = node.option_list("option_list", &pk.option_list);
-    node = node.flag("unenforced", pk.unenforced);
-    node = node.nonempty_text("constraint_name", &pk.constraint_name);
-    if pk.column_name_list.is_empty() {
-        node
-    } else {
-        node.scalar("column_name_list", identifier_list(&pk.column_name_list))
-    }
-}
-
-fn foreign_key_node(fk: &r::ForeignKey) -> Node {
-    let node = Node::new("ForeignKey")
-        .scalar("constraint_name", to_string_literal(&fk.constraint_name))
-        .scalar(
-            "referencing_column_offset_list",
-            int_list(&fk.referencing_column_offset_list),
-        )
-        .scalar("referenced_table", fk.referenced_table.name().to_string())
-        .scalar(
-            "referenced_column_offset_list",
-            int_list(&fk.referenced_column_offset_list),
-        )
-        .scalar("match_mode", enum_name(fk.match_mode.label()))
-        .scalar("update_action", enum_name(fk.update_action.label()))
-        .scalar("delete_action", enum_name(fk.delete_action.label()))
-        .scalar("enforced", bool_label(fk.enforced));
-    let node = node.option_list("option_list", &fk.option_list);
-    if fk.referencing_column_list.is_empty() {
-        node
-    } else {
-        node.scalar(
-            "referencing_column_list",
-            identifier_path(&fk.referencing_column_list),
-        )
-    }
-}
-
-fn option_node(option: &r::ResolvedOption) -> Node {
-    let name = match &option.qualifier {
-        None => to_identifier_literal(&option.name),
-        Some(qualifier) => format!(
-            "{}.{}",
-            to_identifier_literal(qualifier),
-            to_identifier_literal(&option.name)
-        ),
-    };
-    let value = expr_node(&option.value);
-    match option.assignment_op {
-        ast::AssignmentOp::Assign => named_value_node(name, value),
-        op => Node::new(format!("{name}{}", op.label())).child("", value),
-    }
-}
-
-fn expr_list_field(node: Node, name: &'static str, exprs: &[r::Expr]) -> Node {
-    node.children(name, exprs.iter().map(expr_node).collect())
-}
-
-fn dcl_node(node_name: &'static str, stmt: &r::GrantOrRevokeStmt) -> Node {
-    Node::new(node_name)
-        .children(
-            "privilege_list",
-            stmt.privilege_list.iter().map(privilege_node).collect(),
-        )
-        .scalar("object_type_list", identifier_path(&stmt.object_type_list))
-        .scalar("name_path", identifier_path(&stmt.name_path))
-        .children(
-            "grantee_expr_list",
-            stmt.grantee_expr_list.iter().map(expr_node).collect(),
-        )
-}
-
-/// GoogleSQL's name of the enum value whose SQL is `label`.
-fn enum_name(label: &str) -> String {
-    label.replace(' ', "_")
-}
-
-fn privilege_node(privilege: &r::Privilege) -> Node {
-    Node::new("Privilege")
-        .scalar("action_type", to_string_literal(&privilege.action_type))
-        .children(
-            "unit_list",
-            privilege
-                .unit_list
-                .iter()
-                .map(|unit| {
-                    Node::new("ObjectUnit").scalar("name_path", identifier_path(&unit.name_path))
-                })
-                .collect(),
-        )
-}
-
-fn identifier_path(names: &[String]) -> String {
-    names
-        .iter()
-        .map(|n| to_identifier_literal(n))
+fn joined<T>(
+    separator: &str,
+    items: impl IntoIterator<Item = T>,
+    text: impl FnMut(T) -> String,
+) -> String {
+    items
+        .into_iter()
+        .map(text)
         .collect::<Vec<_>>()
-        .join(".")
+        .join(separator)
 }
 
-fn identifier_list(names: &[String]) -> String {
-    format!(
-        "[{}]",
-        names
-            .iter()
-            .map(|n| to_identifier_literal(n))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
-}
+/// Text that a field prints as it is.
+struct Text(String);
 
-fn element_table_node(table: &r::GraphElementTable) -> Node {
-    let node = Node::new("GraphElementTable")
-        .scalar("alias", to_string_literal(&table.alias))
-        .child("input_scan", table_scan_node(&table.input_scan))
-        .children("key_list", table.key_list.iter().map(expr_node).collect());
-    let node = node
-        .opt_child(
-            "source_node_reference",
-            table
-                .source_node_reference
-                .as_ref()
-                .map(node_reference_node),
-        )
-        .opt_child(
-            "dest_node_reference",
-            table.dest_node_reference.as_ref().map(node_reference_node),
-        );
-    node.opt_scalar(
-        "label_name_list",
-        (!table.label_name_list.is_empty())
-            .then(|| name_list(table.label_name_list.iter().map(String::as_str))),
-    )
-    .children(
-        "property_definition_list",
-        table
-            .property_definition_list
-            .iter()
-            .map(|definition| {
-                let node = Node::new("GraphPropertyDefinition")
-                    .child("expr", expr_node(&definition.expr))
-                    .scalar("sql", to_string_literal(&definition.sql))
-                    .scalar(
-                        "property_declaration_name",
-                        to_string_literal(&definition.property_declaration_name),
-                    );
-                node.option_list("options_list", &definition.option_list)
-                    .flag("is_measure", definition.is_measure)
-            })
-            .collect(),
-    )
-}
-
-fn node_reference_node(reference: &r::GraphNodeTableReference) -> Node {
-    Node::new("GraphNodeTableReference")
-        .scalar(
-            "node_table_identifier",
-            to_string_literal(&reference.node_table_identifier),
-        )
-        .children(
-            "edge_table_column_list",
-            reference
-                .edge_table_column_list
-                .iter()
-                .map(expr_node)
-                .collect(),
-        )
-        .children(
-            "node_table_column_list",
-            reference
-                .node_table_column_list
-                .iter()
-                .map(expr_node)
-                .collect(),
-        )
-}
-
-fn table_scan_node(t: &r::TableScan) -> Node {
-    scan_node(&r::Scan::Table(Box::new(t.clone())))
-}
-
-fn access_list_field(node: Node, list: &[r::ObjectAccess]) -> Node {
-    if list.is_empty() {
-        return node;
+impl Value for Text {
+    fn content(self) -> Content {
+        Content::Text(self.0)
     }
-    node.scalar(
-        "column_access_list",
-        list.iter().map(|a| a.label()).collect::<Vec<_>>().join(","),
-    )
 }
 
-fn name_list<'a>(names: impl Iterator<Item = &'a str>) -> String {
-    format!("[{}]", names.collect::<Vec<_>>().join(", "))
+fn text(value: impl ToString) -> Text {
+    Text(value.to_string())
 }
 
-fn insert_row_node(row: &r::InsertRow) -> Node {
-    Node::new("InsertRow").children(
-        "value_list",
-        row.value_list.iter().map(dml_value_node).collect(),
-    )
+/// The names in brackets, unquoted.
+fn names(names: &[String]) -> Text {
+    Text(format!("[{}]", names.join(", ")))
 }
 
-fn dml_value_node(value: &r::DmlValue) -> Node {
-    let inner = match value {
-        r::DmlValue::Value(e) => expr_node(e),
-        r::DmlValue::Default(ty) => Node::new("DMLDefault").scalar("type", ty.debug_string()),
+impl Value for Node {
+    fn content(self) -> Content {
+        Content::Nodes(vec![self])
+    }
+}
+
+impl Value for Vec<Node> {
+    fn content(self) -> Content {
+        Content::Nodes(self)
+    }
+}
+
+impl<T: Value> Value for Option<T> {
+    fn content(self) -> Content {
+        self.map_or(Content::Nodes(Vec::new()), T::content)
+    }
+}
+
+impl<'a, T> Value for &'a Option<T>
+where
+    &'a T: Value,
+{
+    fn content(self) -> Content {
+        self.as_ref().content()
+    }
+}
+
+impl<T: Tree> Tree for Box<T> {
+    fn node(&self) -> Node {
+        (**self).node()
+    }
+}
+
+impl<T: Tree> Value for &T {
+    fn content(self) -> Content {
+        self.node().content()
+    }
+}
+
+impl<T: Tree> Value for &[T] {
+    fn content(self) -> Content {
+        Content::Nodes(self.iter().map(T::node).collect())
+    }
+}
+
+impl<T: Tree> Value for &Vec<T> {
+    fn content(self) -> Content {
+        self.as_slice().content()
+    }
+}
+
+/// Implements [`Value`] for types that print text, with the values that count as not set.
+macro_rules! text_values {
+    ($($ty:ty: |$value:ident| $text:expr $(, unset if $unset:expr)?;)*) => {$(
+        impl Value for &$ty {
+            fn content(self) -> Content {
+                let $value = self;
+                Content::Text($text.into())
+            }
+
+            $(fn is_default(&self) -> bool {
+                let $value = *self;
+                $unset
+            })?
+        }
+    )*};
+}
+
+text_values! {
+    bool: |set| if *set { "TRUE" } else { "FALSE" }, unset if !set;
+    usize: |number| number.to_string();
+    str: |string| to_string_literal(string), unset if string.is_empty();
+    String: |string| to_string_literal(string), unset if string.is_empty();
+    Vec<String>: |path| joined(".", path, |name| to_identifier_literal(name)), unset if path.is_empty();
+    Vec<usize>: |numbers| format!("[{}]", joined(", ", numbers, usize::to_string)),
+        unset if numbers.is_empty();
+    Span: |span| format!("{}-{}", span.start, span.end);
+    Type: |ty| ty.debug_string();
+    Collation: |collation| collation_debug_string(collation), unset if !collation.is_specified();
+    r::ResolvedColumn: |column| column_full(column);
+    [r::ResolvedColumn]: |columns| column_list_string(columns), unset if columns.is_empty();
+    Vec<r::ResolvedColumn>: |columns| column_list_string(columns), unset if columns.is_empty();
+    Vec<r::ObjectAccess>: |list| joined(",", list, |access| access.label().to_owned()),
+        unset if list.is_empty();
+
+    r::CreateMode: |mode| mode.label(), unset if *mode == r::CreateMode::CreateDefault;
+    r::JoinType: |ty| ty.label(), unset if *ty == r::JoinType::Inner;
+    r::ArgumentKind: |kind| kind.label(), unset if *kind == r::ArgumentKind::Scalar;
+    ast::ColumnPropagationMode: |mode| mode.label(),
+        unset if *mode == ast::ColumnPropagationMode::Strict;
+    r::IndexType: |ty| format!("INDEX_{}", ty.label());
+    r::NodeSource: |source| to_string_literal(source.label());
+
+    ast::DeterminismLevel:
+        |level| format!("DETERMINISM_{}", enum_name(level.label()).unwrap_or_default()),
+        unset if level.label().is_none();
+    r::AfterMatchSkipMode: |mode| match mode {
+        r::AfterMatchSkipMode::EndOfMatch => "END_OF_MATCH",
+        r::AfterMatchSkipMode::NextRow => "NEXT_ROW",
     };
-    Node::new("DMLValue").child("value", inner)
+    ast::RowPatternAnchor: |anchor| match anchor {
+        ast::RowPatternAnchor::Start => "START",
+        ast::RowPatternAnchor::End => "END",
+    };
+    ast::RowPatternOp: |op| match op {
+        ast::RowPatternOp::Concat => "CONCAT",
+        ast::RowPatternOp::Alternate => "ALTERNATE",
+    };
 }
 
-fn update_item_node(item: &r::UpdateItem) -> Node {
-    Node::new("UpdateItem")
-        .child("target", expr_node(&item.target))
-        .child("set_value", dml_value_node(&item.set_value))
+/// GoogleSQL's name of the enum value whose SQL is `label`. No label is a value that is not set.
+fn enum_name(label: impl Into<Option<&'static str>>) -> Option<String> {
+    Some(label.into()?.replace(' ', "_"))
 }
 
-fn merge_when_node(when: &r::MergeWhen) -> Node {
-    let mut node = Node::new("MergeWhen").scalar("match_type", when.match_type.label());
-    node = node.opt_expr("match_expr", when.match_expr.as_ref());
-    node = node.scalar("action_type", when.action_type.label());
-    node = node.nonempty_columns("insert_column_list", &when.insert_column_list);
-    node = node.opt_child("insert_row", when.insert_row.as_ref().map(insert_row_node));
-    node.children(
-        "update_item_list",
-        when.update_item_list.iter().map(update_item_node).collect(),
+macro_rules! enum_values {
+    ($($ty:ty,)*) => {
+        text_values! {$(
+            $ty: |value| enum_name(value.label()).unwrap_or_default(),
+                unset if enum_name(value.label()).is_none();
+        )*}
+    };
+}
+
+enum_values! {
+    ast::DropMode, ast::EdgeOrientation, ast::ForeignKeyAction, ast::ForeignKeyMatch,
+    ast::GraphLabelOp, ast::GraphPathModeKind, ast::HavingModifierKind, ast::LoadInsertionMode,
+    ast::MergeMatchType, ast::SampleUnit, ast::SqlSecurity, r::GraphPathSearchPrefix,
+    r::MergeActionType, r::NullOrderMode, r::RecursiveSetOperationType,
+    r::SetOperationColumnMatchMode, r::SetOperationType, r::SubqueryType,
+}
+
+impl Value for &r::SharedColumns {
+    fn content(self) -> Content {
+        (**self).content()
+    }
+}
+
+impl Value for &TypeParameters {
+    fn content(self) -> Content {
+        self.debug_string().map(Text).content()
+    }
+}
+
+impl Value for &CollationName {
+    fn content(self) -> Content {
+        let name = match self {
+            CollationName::Unspecified => return Content::Nodes(Vec::new()),
+            CollationName::Empty => "",
+            CollationName::UndCi => "und:ci",
+            CollationName::Other(name) => name,
+        };
+        node!("Literal"; type = text("STRING"), value = name).content()
+    }
+}
+
+impl Tree for r::Statement {
+    fn node(&self) -> Node {
+        let node = node!(self.node_name(); hint_list = self.hint_list());
+        match self {
+            r::Statement::Call(s) => {
+                let arguments = s.argument_list.iter().map(|argument| argument.expr.node());
+                fields!(node; argument_list = arguments.collect::<Vec<_>>())
+            }
+            r::Statement::Query(s) => {
+                fields!(node, s; output_column_list = &s.output_columns, is_value_table?, query)
+            }
+            r::Statement::Insert(s) => fields!(
+                node, s;
+                table_scan,
+                insert_column_list?,
+                query = s.source.query(),
+                query_output_column_list? = s.source.output_column_list(),
+                row_list = s.source.row_list(),
+                column_access_list?,
+            ),
+            r::Statement::Delete(s) => {
+                fields!(node, s; table_scan, column_access_list?, where_expr)
+            }
+            r::Statement::Truncate(s) => fields!(node, s; table_scan),
+            r::Statement::Update(s) => fields!(
+                node, s;
+                table_scan,
+                column_access_list?,
+                where_expr,
+                update_item_list,
+                from_scan,
+            ),
+            r::Statement::Merge(s) => fields!(
+                node, s;
+                table_scan, column_access_list?, from_scan, merge_expr, when_clause_list,
+            ),
+            r::Statement::CreateTable(s) => fields!(
+                create_table_base(node, &s.base), s;
+                clone_from, copy_from, partition_by_list, cluster_by_list,
+            ),
+            r::Statement::CreateTableAsSelect(s) => fields!(
+                create_table_base(node, &s.base), s;
+                partition_by_list, cluster_by_list, output_column_list, query,
+            ),
+            r::Statement::CreateExternalTable(s) => {
+                fields!(create_table_base(node, &s.base), s; with_partition_columns)
+            }
+            r::Statement::CreateModel(s) => fields!(
+                create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
+                option_list,
+                output_column_list,
+                query,
+                aliased_query_list,
+                input_column_definition_list,
+                output_column_definition_list,
+                is_remote?,
+                connection_list = &s.connection,
+            ),
+            r::Statement::CreateView(s) => create_view_base(node, &s.base),
+            r::Statement::CreateMaterializedView(s) => fields!(
+                create_view_base(node, &s.base), s;
+                partition_by_list, cluster_by_list, replica_source,
+            ),
+            r::Statement::CreateFunction(s) => {
+                let argument_names = s.signature.arguments.iter().map(|argument| &argument.name);
+                let argument_names: Vec<_> = argument_names.cloned().collect();
+                fields!(
+                    create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
+                    has_explicit_return_type?,
+                    return_type,
+                    argument_name_list = (!argument_names.is_empty()).then(|| names(&argument_names)),
+                    signature = Text(scalar_signature_string(&s.signature)),
+                    is_aggregate?,
+                    language?,
+                    code?,
+                    aggregate_expression_list,
+                    function_expression,
+                    option_list,
+                    sql_security?,
+                    determinism_level?,
+                )
+            }
+            r::Statement::CreatePropertyGraph(s) => fields!(
+                create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
+                node_table_list,
+                edge_table_list,
+                label_list,
+                property_declaration_list,
+            ),
+            r::Statement::CreateTableFunction(s) => fields!(
+                create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
+                argument_name_list =
+                    (!s.argument_name_list.is_empty()).then(|| names(&s.argument_name_list)),
+                signature = Text(tvf_signature_string(&s.signature, "ANY DESCRIPTOR")),
+                has_explicit_return_schema?,
+                option_list,
+                language?,
+                code?,
+                query,
+                output_column_list,
+                is_value_table?,
+                sql_security?,
+            ),
+            r::Statement::CreateProcedure(s) => fields!(
+                create_header(node, &s.name_path, false, s.create_mode), s;
+                argument_name_list = Text(identifier_list(&s.argument_name_list)),
+                signature = Text(procedure_signature_string(&s.signature)),
+                option_list,
+                procedure_body?,
+                language?,
+                code?,
+                external_security?,
+            ),
+            r::Statement::CreateSnapshotTable(s) => {
+                fields!(create_header(node, &s.name_path, false, s.create_mode), s; clone_from, option_list)
+            }
+            r::Statement::CreateSchema(s) => fields!(
+                create_header(node, &s.name_path, false, s.create_mode), s;
+                option_list, collation_name,
+            ),
+            r::Statement::CreateRowAccessPolicy(s) => fields!(
+                node, s;
+                create_mode?,
+                name?,
+                target_name_path,
+                grantee_expr_list,
+                table_scan,
+                predicate,
+                predicate_str,
+            ),
+            r::Statement::Grant(s) | r::Statement::Revoke(s) => {
+                fields!(node, s; privilege_list, object_type_list, name_path, grantee_expr_list)
+            }
+            r::Statement::DropRowAccessPolicy(s) => {
+                fields!(node, s; is_drop_all?, is_if_exists?, name?, target_name_path)
+            }
+            r::Statement::Drop(s) => {
+                fields!(node, s; object_type, is_if_exists, name_path, drop_mode?)
+            }
+            r::Statement::DropFunction(s) => {
+                let argument =
+                    |ty: &Type| Node::new(format!("ArgumentDef(type={})", ty.debug_string()));
+                let arguments = |types: &Vec<Type>| {
+                    let arguments: Vec<_> = types.iter().map(argument).collect();
+                    node!("ArgumentList"; arg_list = arguments)
+                };
+                let signature = |types: &Vec<Type>| {
+                    let types = joined(", ", types, Type::debug_string);
+                    Node::new(format!(
+                        "FunctionSignatureHolder(signature=({types}) -> <void>)"
+                    ))
+                };
+                fields!(
+                    node, s;
+                    is_if_exists,
+                    name_path,
+                    arguments = s.argument_types.as_ref().map(arguments),
+                    signature = s.argument_types.as_ref().map(signature),
+                )
+            }
+            r::Statement::DropTableFunction(s) => fields!(node, s; is_if_exists, name_path),
+            r::Statement::DropMaterializedView(s) => fields!(node, s; is_if_exists, name_path),
+            r::Statement::DropSnapshotTable(s) => fields!(node, s; is_if_exists, name_path),
+            r::Statement::AlterObject(s) => {
+                fields!(node, s; name_path, alter_action_list, is_if_exists?)
+            }
+            r::Statement::CreateEntity(s) => fields!(
+                create_header(node, &s.name_path, false, s.create_mode), s;
+                entity_type,
+                entity_body_json,
+                entity_body_text,
+                option_list,
+            ),
+            r::Statement::AlterEntity(s) => {
+                fields!(node, s; name_path?, alter_action_list, entity_type, is_if_exists?)
+            }
+            r::Statement::CreateIndex(s) => fields!(
+                create_header(node, &s.name_path, false, s.create_mode), s;
+                table_name_path,
+                table_scan,
+                is_unique = &false,
+                is_search? = &(s.index_type == r::IndexType::Search),
+                is_vector? = &(s.index_type == r::IndexType::Vector),
+                index_all_columns?,
+                index_item_list,
+                storing_expression_list,
+                option_list,
+            ),
+            r::Statement::AlterIndex(s) => fields!(
+                node, s;
+                name_path, alter_action_list, is_if_exists?, table_name_path, index_type, table_scan,
+            ),
+            r::Statement::DropIndex(s) => {
+                fields!(node, s; is_if_exists, name, table_name_path, index_type)
+            }
+            r::Statement::ExportData(s) => {
+                fields!(node, s; option_list, output_column_list, is_value_table?, query)
+            }
+            r::Statement::ExportModel(s) => fields!(node, s; model_name_path, option_list),
+            r::Statement::LoadData(s) => fields!(
+                create_table_base(fields!(node, s; insertion_mode), &s.base), s;
+                partition_by_list, cluster_by_list, from_files_option_list,
+            ),
+            r::Statement::CreateConnection(s) => {
+                fields!(create_header(node, &s.name_path, false, s.create_mode), s; option_list)
+            }
+            r::Statement::CreateExternalSchema(s) => fields!(
+                create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
+                option_list, connection_list = &s.connection,
+            ),
+            r::Statement::Undrop(s) => fields!(
+                node, s;
+                schema_object_kind = text(&s.schema_object_kind),
+                name_path,
+                is_if_not_exists?,
+                for_system_time_expr,
+                option_list,
+            ),
+            r::Statement::Assert(s) => fields!(node, s; expression, description?),
+            r::Statement::AlterTableSetOptions(s) => {
+                fields!(node, s; name_path, option_list, is_if_exists?)
+            }
+            r::Statement::Begin(_) | r::Statement::Commit(_) | r::Statement::Rollback(_) => node,
+        }
+    }
+}
+
+fn create_header(node: Node, name_path: &Vec<String>, is_temp: bool, mode: r::CreateMode) -> Node {
+    let create_scope = is_temp.then(|| text("CREATE_TEMP"));
+    fields!(node; name_path, create_scope, create_mode? = &mode)
+}
+
+fn create_view_base(node: Node, base: &r::CreateViewBase) -> Node {
+    fields!(
+        create_header(node, &base.name_path, base.is_temp, base.create_mode), base;
+        option_list,
+        output_column_list,
+        has_explicit_columns?,
+        query,
+        sql = base.query.as_ref().map(|_| &base.sql),
+        sql_security?,
+        is_value_table?,
+        recursive?,
+        column_definition_list,
     )
 }
 
-fn output_column_node(oc: &r::OutputColumn) -> Node {
-    Node::new(format!(
-        "{} AS {} [{}]",
-        column_full(&oc.column),
-        to_identifier_literal(&oc.name),
-        oc.column.ty.debug_string()
+fn create_table_base(node: Node, base: &r::CreateTableBase) -> Node {
+    fields!(
+        create_header(node, &base.name_path, base.is_temp, base.create_mode), base;
+        option_list,
+        column_definition_list,
+        pseudo_column_list?,
+        primary_key,
+        foreign_key_list,
+        like_table = base.like_table.as_ref().map(|like| text(like.table.name())),
+        collation_name,
+        connection_list = &base.connection,
+    )
+}
+
+/// Implements [`Tree`] for structs by the name and the `fields!` of their node.
+macro_rules! trees {
+    ($($ty:ident($name:literal) |$of:ident| { $($fields:tt)* })*) => {$(
+        impl Tree for r::$ty {
+            fn node(&self) -> Node {
+                let $of = self;
+                node!($name, $of; $($fields)*)
+            }
+        }
+    )*};
+}
+
+trees! {
+    IndexItem("IndexItem") |item| { column_ref, descending = &false }
+    CreateModelAliasedQuery("CreateModelAliasedQuery") |query| { alias, query, output_column_list }
+    WithPartitionColumns("WithPartitionColumns") |with| { column_definition_list }
+    Connection("ConnectionList") |connection| {
+        connection = connection_node(&*connection.connection)
+    }
+    ColumnDefinition("ColumnDefinition") |definition| {
+        name, type = &definition.ty, annotations, column, default_value
+    }
+    ColumnDefaultValue("ColumnDefaultValue") |default| { expression, sql }
+    ColumnAnnotations("ColumnAnnotations") |annotations| {
+        collation_name, not_null?, option_list, child_list, type_parameters
+    }
+    PrimaryKey("PrimaryKey") |key| {
+        column_offset_list,
+        option_list,
+        unenforced?,
+        constraint_name?,
+        column_name_list = (!key.column_name_list.is_empty())
+            .then(|| Text(identifier_list(&key.column_name_list))),
+    }
+    ForeignKey("ForeignKey") |key| {
+        constraint_name,
+        referencing_column_offset_list,
+        referenced_table = text(key.referenced_table.name()),
+        referenced_column_offset_list,
+        match_mode,
+        update_action,
+        delete_action,
+        enforced,
+        option_list,
+        referencing_column_list?,
+    }
+    Privilege("Privilege") |privilege| { action_type, unit_list }
+    ObjectUnit("ObjectUnit") |unit| { name_path }
+    GraphElementTable("GraphElementTable") |table| {
+        alias,
+        input_scan,
+        key_list,
+        source_node_reference,
+        dest_node_reference,
+        label_name_list =
+            (!table.label_name_list.is_empty()).then(|| names(&table.label_name_list)),
+        property_definition_list,
+    }
+    GraphPropertyDefinition("GraphPropertyDefinition") |definition| {
+        expr,
+        sql,
+        property_declaration_name,
+        options_list = &definition.option_list,
+        is_measure?,
+    }
+    GraphElementLabel("GraphElementLabel") |label| {
+        name,
+        property_declaration_name_list = (!label.property_declaration_name_list.is_empty())
+            .then(|| names(&label.property_declaration_name_list)),
+    }
+    GraphPropertyDeclaration("GraphPropertyDeclaration") |declaration| {
+        name, type = &declaration.ty
+    }
+    GraphNodeTableReference("GraphNodeTableReference") |reference| {
+        node_table_identifier, edge_table_column_list, node_table_column_list
+    }
+    InsertRow("InsertRow") |row| { value_list }
+    UpdateItem("UpdateItem") |item| { target, set_value }
+    MergeWhen("MergeWhen") |when| {
+        match_type, match_expr, action_type, insert_column_list?, insert_row, update_item_list
+    }
+    PivotColumn("PivotColumn") |column| { column, pivot_expr_index, pivot_value_index }
+    UnpivotArg("UnpivotArg") |argument| { column_list }
+    MatchRecognizeVariableDefinition("MatchRecognizeVariableDefinition") |definition| {
+        name, predicate
+    }
+    MeasureGroup("MeasureGroup") |group| {
+        pattern_variable_ref = group.pattern_variable_ref.as_ref().map(pattern_variable_ref),
+        aggregate_list,
+    }
+    SetOperationItem("SetOperationItem") |item| { scan, output_column_list }
+    WithEntry("WithEntry") |entry| { with_query_name = &entry.name, with_subquery = &entry.subquery }
+    GraphPathPatternQuantifier("GraphPathPatternQuantifier") |quantifier| {
+        lower_bound, upper_bound
+    }
+    GraphMakeArrayVariable("GraphMakeArrayVariable") |variable| { element, array }
+    GraphPathCost("GraphPathCost") |cost| { cost_supertype }
+    AnalyticFunctionGroup("AnalyticFunctionGroup") |group| {
+        partition_by, order_by, analytic_function_list
+    }
+    WindowPartitioning("WindowPartitioning") |partitioning| {
+        partition_by_list, hint_list, collation_list = collation_list(partitioning.key_collations())
+    }
+    WindowOrdering("WindowOrdering") |ordering| { order_by_item_list, hint_list }
+    OrderByItem("OrderByItem") |item| { column_ref, is_descending?, null_order?, collation? }
+    GroupingSetMultiColumn("GroupingSetMultiColumn") |columns| { column_list }
+    AggregateHavingModifier("AggregateHavingModifier") |modifier| {
+        kind, having_expr = &modifier.expr
+    }
+    MakeProtoField("MakeProtoField") |field| { field_descriptor = text(field.field.name()), expr }
+}
+
+impl Tree for r::AlterAction {
+    fn node(&self) -> Node {
+        use r::AlterAction as A;
+        match self {
+            A::SetOptions { option_list } => node!("SetOptionsAction"; option_list),
+            A::AddConstraint(a) => {
+                let constraint = match &a.constraint {
+                    r::Constraint::PrimaryKey(key) => key.node(),
+                    r::Constraint::ForeignKey(key) => key.node(),
+                };
+                let table = a.table.as_ref().map(|table| text(table.name()));
+                node!("AddConstraintAction", a; is_if_not_exists, constraint = constraint, table = table)
+            }
+            A::DropConstraint { is_if_exists, name } => {
+                node!("DropConstraintAction"; is_if_exists, name)
+            }
+            A::DropPrimaryKey { is_if_exists } => node!("DropPrimaryKeyAction"; is_if_exists),
+            A::AddColumn(a) => node!("AddColumnAction", a; is_if_not_exists, column_definition),
+            A::DropColumn { is_if_exists, name } => node!("DropColumnAction"; is_if_exists, name),
+            A::RenameColumn {
+                is_if_exists,
+                name,
+                new_name,
+            } => node!("RenameColumnAction"; is_if_exists?, name, new_name),
+            A::RenameTo { new_path } => node!("RenameToAction"; new_path),
+            A::Rebuild => Node::new("RebuildAction"),
+            A::SetCollate { collation_name } => node!("SetCollateClause"; collation_name),
+            A::AlterColumnOptions {
+                is_if_exists,
+                column,
+                option_list,
+            } => node!("AlterColumnOptionsAction"; is_if_exists?, column, option_list),
+            A::AlterColumnDropNotNull {
+                is_if_exists,
+                column,
+            } => node!("AlterColumnDropNotNullAction"; is_if_exists?, column),
+            A::AlterColumnDropGenerated {
+                is_if_exists,
+                column,
+            } => node!("AlterColumnDropGeneratedAction"; is_if_exists?, column),
+            A::AlterColumnDropDefault {
+                is_if_exists,
+                column,
+            } => node!("AlterColumnDropDefaultAction"; is_if_exists?, column),
+            A::AlterColumnSetDefault(a) => {
+                node!("AlterColumnSetDefaultAction", a; is_if_exists?, column, default_value)
+            }
+            A::AlterColumnSetDataType(a) => node!(
+                "AlterColumnSetDataTypeAction", a;
+                is_if_exists?, column, updated_type, updated_type_parameters, updated_annotations,
+            ),
+        }
+    }
+}
+
+fn connection_node(connection: &dyn c::Connection) -> Node {
+    node!("Connection"; connection = text(connection.name()))
+}
+
+impl Tree for r::ResolvedOption {
+    fn node(&self) -> Node {
+        let path = self.qualifier.iter().chain([&self.name]);
+        let name = joined(".", path, |name| to_identifier_literal(name));
+        match self.assignment_op {
+            ast::AssignmentOp::Assign => assignment(name, &self.value),
+            op => Node::new(format!("{name}{}", op.label())).field("", &self.value),
+        }
+    }
+}
+
+impl Tree for r::ComputedColumn {
+    fn node(&self) -> Node {
+        assignment(column_short(&self.column), &self.expr)
+    }
+}
+
+fn assignment(name: String, value: &r::Expr) -> Node {
+    let mut value = value.node();
+    if value.has_child() {
+        return Node::new(format!("{name} :=")).field("", value);
+    }
+    value.name.insert_str(0, &format!("{name} := "));
+    value
+}
+
+impl Tree for r::DmlValue {
+    fn node(&self) -> Node {
+        let value = match self {
+            r::DmlValue::Value(value) => value.node(),
+            r::DmlValue::Default(ty) => node!("DMLDefault"; type = ty),
+        };
+        node!("DMLValue"; value = value)
+    }
+}
+
+impl Tree for r::OutputColumn {
+    fn node(&self) -> Node {
+        Node::new(format!(
+            "{} AS {} [{}]",
+            column_full(&self.column),
+            to_identifier_literal(&self.name),
+            self.column.ty.debug_string()
+        ))
+    }
+}
+
+impl Tree for r::ScanSpine {
+    fn node(&self) -> Node {
+        (**self).node()
+    }
+}
+
+impl Tree for r::TableScan {
+    fn node(&self) -> Node {
+        node!(
+            "TableScan", self;
+            column_list?,
+            hint_list,
+            node_source,
+            table = text(self.table.name()),
+            for_system_time_expr,
+            column_index_list?,
+            alias,
+        )
+    }
+}
+
+impl Tree for r::Scan {
+    fn node(&self) -> Node {
+        let node = |name| {
+            node!(
+                name;
+                column_list? = self.column_list(),
+                hint_list = self.hint_list(),
+                is_ordered? = &self.is_ordered(),
+                node_source = &self.node_source(),
+            )
+        };
+        match self {
+            r::Scan::SingleRow => node("SingleRowScan"),
+            r::Scan::RelationArgument(s) => {
+                fields!(node("RelationArgumentScan"), s; name, is_value_table?)
+            }
+            r::Scan::Table(s) => s.node(),
+            r::Scan::Tvf(s) => {
+                let tvf = match &s.tvf {
+                    r::TableValuedFunctionIdentity::Builtin(builtin) => builtin.name().to_owned(),
+                    r::TableValuedFunctionIdentity::GraphExpand(_) => "GRAPH_EXPAND".to_owned(),
+                    r::TableValuedFunctionIdentity::Catalog(function) => {
+                        function.name_path().join(".")
+                    }
+                };
+                let argument = |(index, argument): (usize, &r::TvfArgument)| match argument {
+                    r::TvfArgument::Omitted if omits_relation(s, index) => {
+                        node!("FunctionArgument"; scan = Node::new("UnsetArgumentScan"))
+                    }
+                    argument => argument.node(),
+                };
+                let arguments: Vec<_> = s.argument_list.iter().enumerate().map(argument).collect();
+                fields!(
+                    node("TVFScan"), s;
+                    tvf = Text(tvf),
+                    signature = Text(concrete_signature_string(s)),
+                    argument_list = arguments,
+                    column_index_list?,
+                    alias,
+                    function_call_signature = Text(resolved_tvf_signature_string(s)),
+                )
+            }
+            r::Scan::Array(s) => fields!(
+                node("ArrayScan"), s;
+                input_scan = &s.input,
+                array_expr_list,
+                element_column_list,
+                array_offset_column = s.array_offset_column.as_ref().map(column_holder),
+                join_expr,
+                is_outer?,
+            ),
+            r::Scan::Sample(s) => fields!(
+                node("SampleScan"), s;
+                input_scan,
+                method,
+                size,
+                unit,
+                repeatable_argument,
+                weight_column = s.weight_column.as_ref().map(column_holder),
+            ),
+            r::Scan::Filter(s) => {
+                fields!(node("FilterScan"); input_scan = &s.input, filter_expr = &s.predicate)
+            }
+            r::Scan::Project(s) => {
+                fields!(node("ProjectScan"); expr_list = &s.exprs, input_scan = &s.input)
+            }
+            r::Scan::Aggregate(s) => aggregate_base(node("AggregateScan"), &s.input, &s.base),
+            r::Scan::DifferentialPrivacyAggregate(s) => {
+                let node = node("DifferentialPrivacyAggregateScan");
+                fields!(aggregate_base(node, &s.input, &s.base), s; option_list)
+            }
+            r::Scan::AggregationThresholdAggregate(s) => {
+                let node = node("AggregationThresholdAggregateScan");
+                fields!(aggregate_base(node, &s.input, &s.base), s; option_list)
+            }
+            r::Scan::Pivot(s) => {
+                let located = |expr: &r::Expr, location: &Span| {
+                    let mut node = expr.node();
+                    node.fields
+                        .insert(0, ("parse_location", location.content()));
+                    node
+                };
+                let exprs = s.pivot_expr_list.iter();
+                let exprs = exprs.map(|pivot| located(&pivot.expr, &pivot.parse_location));
+                let values = s
+                    .pivot_value_list
+                    .iter()
+                    .map(|value| fields!(value.expr.node(), value; preserve_in_literal_remover?));
+                fields!(
+                    node("PivotScan"), s;
+                    input_scan = &s.input,
+                    group_by_list,
+                    pivot_expr_list = exprs.collect::<Vec<_>>(),
+                    for_expr = located(&s.for_expr.expr, &s.for_expr.parse_location),
+                    pivot_value_list = values.collect::<Vec<_>>(),
+                    pivot_column_list,
+                )
+            }
+            r::Scan::Unpivot(s) => fields!(
+                node("UnpivotScan"), s;
+                input_scan = &s.input,
+                value_column_list,
+                label_column,
+                label_list,
+                unpivot_arg_list,
+                projected_input_column_list,
+                include_nulls,
+            ),
+            r::Scan::Analytic(s) => {
+                fields!(node("AnalyticScan"), s; input_scan = &s.input, function_group_list)
+            }
+            r::Scan::MatchRecognize(s) => fields!(
+                node("MatchRecognizeScan"), s;
+                input_scan = &s.input,
+                option_list,
+                analytic_function_group_list,
+                pattern_variable_definition_list,
+                pattern,
+                after_match_skip_mode,
+                measure_group_list,
+                match_number_column,
+                match_row_number_column,
+                classifier_column,
+            ),
+            r::Scan::OrderBy(s) => {
+                fields!(node("OrderByScan"); input_scan = &s.input, order_by_item_list = &s.items)
+            }
+            r::Scan::LimitOffset(s) => {
+                fields!(node("LimitOffsetScan"), s; input_scan = &s.input, limit, offset)
+            }
+            r::Scan::Join(s) => fields!(
+                node("JoinScan"), s;
+                join_type?, left_scan = &s.left, right_scan = &s.right, join_expr, has_using?,
+            ),
+            r::Scan::With(s) => {
+                fields!(node("WithScan"), s; with_entry_list = &s.entries, query, recursive?)
+            }
+            r::Scan::WithRef(s) => fields!(node("WithRefScan"), s; with_query_name),
+            r::Scan::SetOperation(s) => fields!(
+                node("SetOperationScan"), s;
+                op_type, input_item_list, column_match_mode?, column_propagation_mode?,
+            ),
+            r::Scan::Recursive(s) => {
+                fields!(node("RecursiveScan"), s; op_type, non_recursive_term, recursive_term)
+            }
+            r::Scan::RecursiveRef(_) => node("RecursiveRefScan"),
+            r::Scan::GraphRef(_) => node("GraphRefScan"),
+            r::Scan::GraphPattern(s) => {
+                fields!(node("GraphScan"), s; input_scan_list, filter_expr, input_scan, optional?)
+            }
+            r::Scan::GraphNode(s) => fields!(
+                node("GraphNodeScan"), s;
+                filter_expr,
+                label_expr = graph_label_node(&s.label_expr, &s.column_list[0].ty),
+                target_element_table_list =
+                    names_of(s.target_element_table_list.iter().map(|table| table.element())),
+            ),
+            r::Scan::GraphEdge(s) => fields!(
+                node("GraphEdgeScan"), s;
+                filter_expr,
+                label_expr = graph_label_node(&s.label_expr, &s.column_list[0].ty),
+                target_element_table_list =
+                    names_of(s.target_element_table_list.iter().map(|table| table.element())),
+                orientation,
+                lhs_hint_list,
+                rhs_hint_list,
+                cost_expr,
+            ),
+            r::Scan::GraphPath(s) => fields!(
+                node("GraphPathScan"), s;
+                input_scan_list,
+                filter_expr,
+                path = s.path.as_ref().map(column_holder),
+                head,
+                tail,
+                path_hint_list,
+                quantifier,
+                group_variable_list,
+                path_mode = s.path_mode.map(|mode| node!("GraphPathMode"; path_mode = &mode)),
+                search_prefix =
+                    s.search_prefix.map(|prefix| node!("GraphPathSearchPrefix"; type = &prefix)),
+                path_cost,
+            ),
+            r::Scan::GraphLinear(s) => fields!(node("GraphLinearScan"), s; scan_list),
+            r::Scan::GraphTable(s) => fields!(
+                node("GraphTableScan"), s;
+                property_graph = text(s.property_graph.full_name()), input_scan, shape_expr_list,
+            ),
+            r::Scan::GraphCall(s) => {
+                fields!(node("GraphCallScan"), s; optional, subquery, input_scan, parameter_list)
+            }
+        }
+    }
+}
+
+fn names_of<'a>(tables: impl Iterator<Item = &'a c::GraphElementTable>) -> Text {
+    Text(format!(
+        "[{}]",
+        joined(",", tables, c::GraphElementTable::full_name)
     ))
 }
 
-fn scan_node(scan: &r::Scan) -> Node {
-    let mut node = Node::new(scan_kind(scan));
-    node = node.nonempty_columns("column_list", scan.column_list());
-    node = node.option_list("hint_list", scan.hint_list());
-    node = node.flag("is_ordered", scan.is_ordered());
-    if let Some(source) = scan.node_source() {
-        node = node.scalar("node_source", to_string_literal(source.label()));
-    }
-
-    match scan {
-        r::Scan::SingleRow => node,
-        r::Scan::RelationArgument(argument) => {
-            node = node.scalar("name", to_string_literal(&argument.name));
-            node = node.flag("is_value_table", argument.is_value_table);
-            node
-        }
-        r::Scan::Table(t) => {
-            node = node.scalar("table", t.table.name().to_string());
-            node = node.opt_expr("for_system_time_expr", t.for_system_time_expr.as_deref());
-            node = node.nonempty_indexes("column_index_list", &t.column_index_list);
-            node.opt_scalar("alias", t.alias.as_deref().map(to_string_literal))
-        }
-        r::Scan::Tvf(tvf) => {
-            let catalog = match &tvf.tvf {
-                r::TableValuedFunctionIdentity::Builtin(builtin) => builtin.name().to_owned(),
-                r::TableValuedFunctionIdentity::GraphExpand(_) => "GRAPH_EXPAND".to_owned(),
-                r::TableValuedFunctionIdentity::Catalog(function) => function.name_path().join("."),
-            };
-            node = node
-                .scalar("tvf", catalog)
-                .scalar("signature", concrete_signature_string(tvf))
-                .children(
-                    "argument_list",
-                    tvf.argument_list
-                        .iter()
-                        .enumerate()
-                        .map(|(index, argument)| {
-                            if matches!(argument, r::TvfArgument::Omitted)
-                                && tvf
-                                    .function_call_signature
-                                    .arguments
-                                    .get(index)
-                                    .is_some_and(|argument| argument.kind.is_relation())
-                            {
-                                Node::new("FunctionArgument")
-                                    .child("scan", Node::new("UnsetArgumentScan"))
-                            } else {
-                                tvf_argument_node(argument)
-                            }
-                        })
-                        .collect(),
-                );
-            node = node.nonempty_indexes("column_index_list", &tvf.column_index_list);
-            if let Some(alias) = &tvf.alias {
-                node = node.scalar("alias", to_string_literal(alias));
-            }
-            node.scalar(
-                "function_call_signature",
-                resolved_tvf_signature_string(tvf),
-            )
-        }
-        r::Scan::Array(a) => {
-            node = node.opt_scan("input_scan", a.input.as_deref());
-            node = node
-                .children(
-                    "array_expr_list",
-                    a.array_expr_list.iter().map(expr_node).collect(),
-                )
-                .scalar(
-                    "element_column_list",
-                    column_list_string(&a.element_column_list),
-                );
-            node = node.opt_child(
-                "array_offset_column",
-                a.array_offset_column.as_ref().map(column_holder),
-            );
-            node = node.opt_expr("join_expr", a.join_expr.as_ref());
-            node = node.flag("is_outer", a.is_outer);
-            node
-        }
-        r::Scan::Sample(sample) => {
-            node = node
-                .child("input_scan", scan_node(&sample.input_scan))
-                .scalar("method", to_string_literal(&sample.method))
-                .child("size", expr_node(&sample.size))
-                .scalar("unit", sample.unit.label());
-            node = node.opt_expr("repeatable_argument", sample.repeatable_argument.as_ref());
-            node = node.opt_child(
-                "weight_column",
-                sample.weight_column.as_ref().map(column_holder),
-            );
-            node
-        }
-        r::Scan::Filter(f) => node
-            .child("input_scan", scan_node(&f.input))
-            .child("filter_expr", expr_node(&f.predicate)),
-        r::Scan::Project(p) => node
-            .children(
-                "expr_list",
-                p.exprs.iter().map(computed_column_node).collect(),
-            )
-            .child("input_scan", scan_node(&p.input)),
-        r::Scan::Aggregate(a) => aggregate_base_node(node, &a.input, &a.base),
-        r::Scan::DifferentialPrivacyAggregate(a) => {
-            let node = aggregate_base_node(node, &a.input, &a.base);
-            node.option_list("option_list", &a.option_list)
-        }
-        r::Scan::AggregationThresholdAggregate(a) => {
-            let node = aggregate_base_node(node, &a.input, &a.base);
-            node.option_list("option_list", &a.option_list)
-        }
-        r::Scan::Pivot(p) => node
-            .child("input_scan", scan_node(&p.input))
-            .children(
-                "group_by_list",
-                p.group_by_list.iter().map(computed_column_node).collect(),
-            )
-            .children(
-                "pivot_expr_list",
-                p.pivot_expr_list
-                    .iter()
-                    .map(|expr| {
-                        expr_node(&expr.expr).prepend_scalar(
-                            "parse_location",
-                            format!("{}-{}", expr.parse_location.start, expr.parse_location.end),
-                        )
-                    })
-                    .collect(),
-            )
-            .child(
-                "for_expr",
-                expr_node(&p.for_expr.expr).prepend_scalar(
-                    "parse_location",
-                    format!(
-                        "{}-{}",
-                        p.for_expr.parse_location.start, p.for_expr.parse_location.end
-                    ),
-                ),
-            )
-            .children(
-                "pivot_value_list",
-                p.pivot_value_list
-                    .iter()
-                    .map(|value| {
-                        let node = expr_node(&value.expr);
-                        node.flag(
-                            "preserve_in_literal_remover",
-                            value.preserve_in_literal_remover,
-                        )
-                    })
-                    .collect(),
-            )
-            .children(
-                "pivot_column_list",
-                p.pivot_column_list
-                    .iter()
-                    .map(|column| {
-                        Node::new("PivotColumn")
-                            .scalar("column", column_full(&column.column))
-                            .scalar("pivot_expr_index", column.pivot_expr_index.to_string())
-                            .scalar("pivot_value_index", column.pivot_value_index.to_string())
-                    })
-                    .collect(),
-            ),
-        r::Scan::Unpivot(u) => node
-            .child("input_scan", scan_node(&u.input))
-            .scalar(
-                "value_column_list",
-                column_list_string(&u.value_column_list),
-            )
-            .scalar("label_column", column_full(&u.label_column))
-            .children("label_list", u.label_list.iter().map(expr_node).collect())
-            .children(
-                "unpivot_arg_list",
-                u.unpivot_arg_list
-                    .iter()
-                    .map(|arg| {
-                        Node::new("UnpivotArg").children(
-                            "column_list",
-                            arg.column_list.iter().map(expr_node).collect(),
-                        )
-                    })
-                    .collect(),
-            )
-            .children(
-                "projected_input_column_list",
-                u.projected_input_column_list
-                    .iter()
-                    .map(computed_column_node)
-                    .collect(),
-            )
-            .scalar("include_nulls", bool_label(u.include_nulls)),
-        r::Scan::Analytic(a) => node.child("input_scan", scan_node(&a.input)).children(
-            "function_group_list",
-            a.function_group_list
-                .iter()
-                .map(analytic_group_node)
-                .collect(),
-        ),
-        r::Scan::MatchRecognize(m) => {
-            node = node
-                .child("input_scan", scan_node(&m.input))
-                .option_list("option_list", &m.option_list)
-                .children(
-                    "analytic_function_group_list",
-                    m.analytic_function_group_list
-                        .iter()
-                        .map(analytic_group_node)
-                        .collect(),
-                )
-                .children(
-                    "pattern_variable_definition_list",
-                    m.pattern_variable_definition_list
-                        .iter()
-                        .map(|d| {
-                            Node::new("MatchRecognizeVariableDefinition")
-                                .scalar("name", to_string_literal(&d.name))
-                                .child("predicate", expr_node(&d.predicate))
-                        })
-                        .collect(),
-                )
-                .child("pattern", match_pattern_node(&m.pattern));
-            node = node.scalar(
-                "after_match_skip_mode",
-                match m.after_match_skip_mode {
-                    r::AfterMatchSkipMode::EndOfMatch => "END_OF_MATCH",
-                    r::AfterMatchSkipMode::NextRow => "NEXT_ROW",
-                },
-            );
-            node = node.children(
-                "measure_group_list",
-                m.measure_group_list
-                    .iter()
-                    .map(|group| {
-                        let mut group_node = Node::new("MeasureGroup");
-                        if let Some(variable) = &group.pattern_variable_ref {
-                            group_node = group_node.child(
-                                "pattern_variable_ref",
-                                Node::new("MatchRecognizePatternVariableRef")
-                                    .scalar("name", to_string_literal(variable)),
-                            );
-                        }
-                        group_node.children(
-                            "aggregate_list",
-                            group
-                                .aggregate_list
-                                .iter()
-                                .map(computed_column_node)
-                                .collect(),
-                        )
-                    })
-                    .collect(),
-            );
-            for (field, column) in [
-                ("match_number_column", &m.match_number_column),
-                ("match_row_number_column", &m.match_row_number_column),
-                ("classifier_column", &m.classifier_column),
-            ] {
-                node = node.scalar(field, column_full(column));
-            }
-            node
-        }
-        r::Scan::OrderBy(o) => node.child("input_scan", scan_node(&o.input)).children(
-            "order_by_item_list",
-            o.items.iter().map(order_by_item_node).collect(),
-        ),
-        r::Scan::LimitOffset(l) => {
-            node = node
-                .child("input_scan", scan_node(&l.input))
-                .child("limit", expr_node(&l.limit));
-            node.opt_expr("offset", l.offset.as_ref())
-        }
-        r::Scan::Join(j) => {
-            if j.join_type != r::JoinType::Inner {
-                node = node.scalar("join_type", j.join_type.label());
-            }
-            node = node
-                .child("left_scan", scan_node(&j.left))
-                .child("right_scan", scan_node(&j.right));
-            node = node.opt_expr("join_expr", j.join_expr.as_ref());
-            node.flag("has_using", j.has_using)
-        }
-        r::Scan::With(w) => {
-            node = node
-                .children(
-                    "with_entry_list",
-                    w.entries.iter().map(with_entry_node).collect(),
-                )
-                .child("query", scan_node(&w.query));
-            node.flag("recursive", w.recursive)
-        }
-        r::Scan::WithRef(w) => {
-            node.scalar("with_query_name", to_string_literal(&w.with_query_name))
-        }
-        r::Scan::SetOperation(so) => {
-            node = node.scalar("op_type", so.op_type.label()).children(
-                "input_item_list",
-                so.input_item_list
-                    .iter()
-                    .map(set_operation_item_node)
-                    .collect(),
-            );
-            node = node.opt_scalar("column_match_mode", so.column_match_mode.label());
-            if so.column_propagation_mode != ast::ColumnPropagationMode::Strict {
-                node = node.scalar(
-                    "column_propagation_mode",
-                    so.column_propagation_mode.label(),
-                );
-            }
-            node
-        }
-        r::Scan::Recursive(recursive) => node
-            .scalar("op_type", recursive.op_type.label())
-            .child(
-                "non_recursive_term",
-                set_operation_item_node(&recursive.non_recursive_term),
-            )
-            .child(
-                "recursive_term",
-                set_operation_item_node(&recursive.recursive_term),
-            ),
-        r::Scan::RecursiveRef(_) => node,
-        r::Scan::GraphRef(_) => node,
-        r::Scan::GraphPattern(pattern) => {
-            node = node.children(
-                "input_scan_list",
-                pattern.input_scan_list.iter().map(scan_node).collect(),
-            );
-            node = node.opt_child("filter_expr", pattern.filter_expr.as_ref().map(expr_node));
-            node = node.opt_child(
-                "input_scan",
-                pattern.input_scan.as_ref().map(|input| scan_node(input)),
-            );
-            node = node.flag("optional", pattern.optional);
-            node
-        }
-        r::Scan::GraphNode(element) => {
-            node = node.opt_child("filter_expr", element.filter_expr.as_ref().map(expr_node));
-            node.child(
-                "label_expr",
-                graph_label_node(&element.label_expr, &element.column_list[0].ty),
-            )
-            .scalar(
-                "target_element_table_list",
-                format!(
-                    "[{}]",
-                    element
-                        .target_element_table_list
-                        .iter()
-                        .map(|table| table.element().full_name())
-                        .collect::<Vec<_>>()
-                        .join(",")
-                ),
-            )
-        }
-        r::Scan::GraphEdge(element) => {
-            node = node.opt_child("filter_expr", element.filter_expr.as_ref().map(expr_node));
-            node = node
-                .child(
-                    "label_expr",
-                    graph_label_node(&element.label_expr, &element.column_list[0].ty),
-                )
-                .scalar(
-                    "target_element_table_list",
-                    format!(
-                        "[{}]",
-                        element
-                            .target_element_table_list
-                            .iter()
-                            .map(|table| table.element().full_name())
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    ),
-                )
-                .scalar("orientation", element.orientation.label())
-                .option_list("lhs_hint_list", &element.lhs_hint_list)
-                .option_list("rhs_hint_list", &element.rhs_hint_list);
-            node = node.opt_child("cost_expr", element.cost_expr.as_ref().map(expr_node));
-            node
-        }
-        r::Scan::GraphPath(path) => {
-            node = node.children(
-                "input_scan_list",
-                path.input_scan_list.iter().map(scan_node).collect(),
-            );
-            node = node.opt_expr("filter_expr", path.filter_expr.as_ref());
-            node = node.opt_child("path", path.path.as_ref().map(column_holder));
-            node = node
-                .scalar("head", column_full(&path.head))
-                .scalar("tail", column_full(&path.tail))
-                .option_list("path_hint_list", &path.path_hint_list);
-            if let Some(quantifier) = &path.quantifier {
-                let mut quantifier_node = Node::new("GraphPathPatternQuantifier")
-                    .child("lower_bound", expr_node(&quantifier.lower_bound));
-                if let Some(upper) = &quantifier.upper_bound {
-                    quantifier_node = quantifier_node.child("upper_bound", expr_node(upper));
-                }
-                node = node.child("quantifier", quantifier_node);
-            }
-            node = node.children(
-                "group_variable_list",
-                path.group_variable_list
-                    .iter()
-                    .map(|variable| {
-                        Node::new("GraphMakeArrayVariable")
-                            .scalar("element", column_full(&variable.element))
-                            .scalar("array", column_full(&variable.array))
-                    })
-                    .collect(),
-            );
-            if let Some(mode) = path.path_mode {
-                node = node.child(
-                    "path_mode",
-                    Node::new("GraphPathMode").scalar("path_mode", mode.label()),
-                );
-            }
-            if let Some(search) = &path.search_prefix {
-                let search = Node::new("GraphPathSearchPrefix").scalar("type", search.label());
-                node = node.child("search_prefix", search);
-            }
-            if let Some(cost) = &path.path_cost {
-                node = node.child(
-                    "path_cost",
-                    Node::new("GraphPathCost")
-                        .scalar("cost_supertype", cost.cost_supertype.debug_string()),
-                );
-            }
-            node
-        }
-        r::Scan::GraphLinear(linear) => node.children(
-            "scan_list",
-            linear.scan_list.iter().map(scan_node).collect(),
-        ),
-        r::Scan::GraphTable(table) => node
-            .scalar("property_graph", table.property_graph.full_name())
-            .child("input_scan", scan_node(&table.input_scan))
-            .children(
-                "shape_expr_list",
-                table
-                    .shape_expr_list
-                    .iter()
-                    .map(computed_column_node)
-                    .collect(),
-            ),
-        r::Scan::GraphCall(call) => node
-            .scalar("optional", bool_label(call.optional))
-            .child("subquery", scan_node(&call.subquery))
-            .child("input_scan", scan_node(&call.input_scan))
-            .children(
-                "parameter_list",
-                call.parameter_list
-                    .iter()
-                    .map(key_column_ref_node)
-                    .collect(),
-            ),
-    }
-}
-
-fn key_column_ref_node(key: &r::KeyColumnRef) -> Node {
-    column_ref_node(&key.column, key.is_correlated)
-}
-
-fn set_operation_item_node(item: &r::SetOperationItem) -> Node {
-    Node::new("SetOperationItem")
-        .child("scan", scan_node(&item.scan))
-        .scalar(
-            "output_column_list",
-            column_list_string(&item.output_column_list),
-        )
-}
-
-fn with_entry_node(entry: &r::WithEntry) -> Node {
-    Node::new("WithEntry")
-        .scalar("with_query_name", to_string_literal(&entry.name))
-        .child("with_subquery", scan_node(&entry.subquery))
-}
-
-fn aggregate_base_node(node: Node, input: &r::Scan, base: &r::AggregateBase) -> Node {
-    let node = node.child("input_scan", scan_node(input)).children(
-        "group_by_list",
-        base.group_by_list
-            .iter()
-            .map(computed_column_node)
-            .collect(),
-    );
-    collation_list_field(node, base.key_collations())
-        .children(
-            "aggregate_list",
-            base.aggregate_list
-                .iter()
-                .map(computed_column_node)
-                .collect(),
-        )
-        .children(
-            "grouping_set_list",
-            base.grouping_set_list
-                .iter()
-                .map(grouping_set_node)
-                .collect(),
-        )
-        .children(
-            "grouping_call_list",
-            base.grouping_call_list
-                .iter()
-                .map(grouping_call_node)
-                .collect(),
-        )
-}
-
-fn scan_kind(scan: &r::Scan) -> &'static str {
-    match scan {
-        r::Scan::SingleRow => "SingleRowScan",
-        r::Scan::Table(_) => "TableScan",
-        r::Scan::RelationArgument(_) => "RelationArgumentScan",
-        r::Scan::Tvf(_) => "TVFScan",
-        r::Scan::Array(_) => "ArrayScan",
-        r::Scan::Sample(_) => "SampleScan",
-        r::Scan::Filter(_) => "FilterScan",
-        r::Scan::Project(_) => "ProjectScan",
-        r::Scan::Aggregate(_) => "AggregateScan",
-        r::Scan::DifferentialPrivacyAggregate(_) => "DifferentialPrivacyAggregateScan",
-        r::Scan::AggregationThresholdAggregate(_) => "AggregationThresholdAggregateScan",
-        r::Scan::Pivot(_) => "PivotScan",
-        r::Scan::Unpivot(_) => "UnpivotScan",
-        r::Scan::Analytic(_) => "AnalyticScan",
-        r::Scan::MatchRecognize(_) => "MatchRecognizeScan",
-        r::Scan::OrderBy(_) => "OrderByScan",
-        r::Scan::LimitOffset(_) => "LimitOffsetScan",
-        r::Scan::Join(_) => "JoinScan",
-        r::Scan::With(_) => "WithScan",
-        r::Scan::WithRef(_) => "WithRefScan",
-        r::Scan::SetOperation(_) => "SetOperationScan",
-        r::Scan::Recursive(_) => "RecursiveScan",
-        r::Scan::RecursiveRef(_) => "RecursiveRefScan",
-        r::Scan::GraphRef(_) => "GraphRefScan",
-        r::Scan::GraphPattern(_) => "GraphScan",
-        r::Scan::GraphNode(_) => "GraphNodeScan",
-        r::Scan::GraphEdge(_) => "GraphEdgeScan",
-        r::Scan::GraphPath(_) => "GraphPathScan",
-        r::Scan::GraphLinear(_) => "GraphLinearScan",
-        r::Scan::GraphTable(_) => "GraphTableScan",
-        r::Scan::GraphCall(_) => "GraphCallScan",
-    }
-}
-
-fn match_pattern_node(pattern: &r::MatchRecognizePatternExpr) -> Node {
-    match pattern {
-        r::MatchRecognizePatternExpr::Empty => Node::new("MatchRecognizePatternEmpty"),
-        r::MatchRecognizePatternExpr::Anchor(anchor) => Node::new("MatchRecognizePatternAnchor")
-            .scalar(
-                "mode",
-                match anchor {
-                    ast::RowPatternAnchor::Start => "START",
-                    ast::RowPatternAnchor::End => "END",
-                },
-            ),
-        r::MatchRecognizePatternExpr::VariableRef(name) => {
-            Node::new("MatchRecognizePatternVariableRef").scalar("name", to_string_literal(name))
-        }
-        r::MatchRecognizePatternExpr::Operation {
-            op_type,
-            operand_list,
-        } => Node::new("MatchRecognizePatternOperation")
-            .scalar(
-                "op_type",
-                match op_type {
-                    ast::RowPatternOp::Concat => "CONCAT",
-                    ast::RowPatternOp::Alternate => "ALTERNATE",
-                },
-            )
-            .children(
-                "operand_list",
-                operand_list.iter().map(match_pattern_node).collect(),
-            ),
-        r::MatchRecognizePatternExpr::Quantification {
-            operand,
-            lower_bound,
-            upper_bound,
-            is_reluctant,
-        } => {
-            let mut node = Node::new("MatchRecognizePatternQuantification")
-                .child("operand", match_pattern_node(operand))
-                .child("lower_bound", expr_node(lower_bound));
-            node = node.opt_expr("upper_bound", upper_bound.as_deref());
-            node.scalar("is_reluctant", bool_label(*is_reluctant))
-        }
-    }
-}
-
-fn computed_column_node(cc: &r::ComputedColumn) -> Node {
-    named_value_node(column_short(&cc.column), expr_node(&cc.expr))
-}
-
-fn named_value_node(name: String, expr: Node) -> Node {
-    if expr.has_node_fields() {
-        Node::new(format!("{name} :=")).child("", expr)
-    } else {
-        Node {
-            name: format!("{name} := {}", expr.name),
-            fields: expr.fields,
-        }
-    }
-}
-
-fn analytic_group_node(group: &r::AnalyticFunctionGroup) -> Node {
-    let mut node = Node::new("AnalyticFunctionGroup");
-    if let Some(p) = &group.partition_by {
-        node = node.child(
-            "partition_by",
-            collation_list_field(
-                Node::new("WindowPartitioning")
-                    .children(
-                        "partition_by_list",
-                        p.partition_by_list
-                            .iter()
-                            .map(key_column_ref_node)
-                            .collect(),
-                    )
-                    .option_list("hint_list", &p.hint_list),
-                p.key_collations(),
-            ),
-        );
-    }
-    if let Some(o) = &group.order_by {
-        node = node.child(
-            "order_by",
-            Node::new("WindowOrdering")
-                .children(
-                    "order_by_item_list",
-                    o.order_by_item_list
-                        .iter()
-                        .map(order_by_item_node)
-                        .collect(),
-                )
-                .option_list("hint_list", &o.hint_list),
-        );
-    }
-    node.children(
-        "analytic_function_list",
-        group
-            .analytic_function_list
-            .iter()
-            .map(computed_column_node)
-            .collect(),
+fn aggregate_base(node: Node, input: &r::Scan, base: &r::AggregateBase) -> Node {
+    fields!(
+        node, base;
+        input_scan = input,
+        group_by_list,
+        collation_list = collation_list(base.key_collations()),
+        aggregate_list,
+        grouping_set_list,
+        grouping_call_list,
     )
 }
 
-fn window_frame_node(frame: &r::WindowFrame) -> Node {
-    Node::new(format!("WindowFrame(frame_unit={})", frame.unit.label()))
-        .child("start_expr", window_frame_expr_node(&frame.start))
-        .child("end_expr", window_frame_expr_node(&frame.end))
-}
-
-fn window_frame_expr_node(boundary: &r::WindowFrameExpr) -> Node {
-    let node = Node::new(format!(
-        "WindowFrameExpr(boundary_type={})",
-        boundary.boundary_type().label()
-    ));
-    node.opt_child("", boundary.offset().map(expr_node))
-}
-
-fn order_by_item_node(item: &r::OrderByItem) -> Node {
-    let mut node =
-        Node::new("OrderByItem").child("column_ref", key_column_ref_node(&item.column_ref));
-    node = node.flag("is_descending", item.is_descending);
-    node = node.opt_scalar("null_order", item.null_order.label().map(enum_name));
-    collation_field(node, "collation", &item.collation)
-}
-
-fn grouping_set_multi_column_node(item: &r::GroupingSetMultiColumn) -> Node {
-    Node::new("GroupingSetMultiColumn").children(
-        "column_list",
-        item.column_list.iter().map(expr_node).collect(),
-    )
-}
-
-const UPSTREAM_BUILDS_A_GROUPING_ARGUMENT_UNCORRELATED: bool = false;
-
-fn grouping_call_node(call: &r::GroupingCall) -> Node {
-    Node::new("GroupingCall")
-        .child(
-            "group_by_column",
-            column_ref_node(
-                &call.group_by_column,
-                UPSTREAM_BUILDS_A_GROUPING_ARGUMENT_UNCORRELATED,
-            ),
-        )
-        .scalar("output_column", column_full(&call.output_column))
-}
-
-fn grouping_set_node(set: &r::GroupingSet) -> Node {
-    match set {
-        r::GroupingSet::Set(columns) => Node::new("GroupingSet").children(
-            "group_by_column_list",
-            columns.iter().map(expr_node).collect(),
-        ),
-        r::GroupingSet::Rollup(items) => Node::new("Rollup").children(
-            "rollup_column_list",
-            items.iter().map(grouping_set_multi_column_node).collect(),
-        ),
-        r::GroupingSet::Cube(items) => Node::new("Cube").children(
-            "cube_column_list",
-            items.iter().map(grouping_set_multi_column_node).collect(),
-        ),
+impl Tree for r::GroupingSet {
+    fn node(&self) -> Node {
+        match self {
+            r::GroupingSet::Set(columns) => node!("GroupingSet"; group_by_column_list = columns),
+            r::GroupingSet::Rollup(columns) => node!("Rollup"; rollup_column_list = columns),
+            r::GroupingSet::Cube(columns) => node!("Cube"; cube_column_list = columns),
+        }
     }
 }
 
-fn expr_node(expr: &r::Expr) -> Node {
-    match expr {
-        r::Expr::Literal {
-            value,
-            ty,
-            has_explicit_type,
-            float_literal_id: _,
-        } => {
-            let node = Node::new("Literal")
-                .scalar("type", ty.debug_string())
-                .scalar("value", value_string(value, ty));
-            node.flag("has_explicit_type", *has_explicit_type)
+impl Tree for r::GroupingCall {
+    fn node(&self) -> Node {
+        // Upstream builds the reference as uncorrelated, even to a column of an outer query.
+        let group_by_column = column_ref_node(&self.group_by_column, false);
+        node!("GroupingCall", self; group_by_column = group_by_column, output_column)
+    }
+}
+
+impl Tree for r::MatchRecognizePatternExpr {
+    fn node(&self) -> Node {
+        use r::MatchRecognizePatternExpr as P;
+        match self {
+            P::Empty => Node::new("MatchRecognizePatternEmpty"),
+            P::Anchor(anchor) => node!("MatchRecognizePatternAnchor"; mode = anchor),
+            P::VariableRef(name) => pattern_variable_ref(name),
+            P::Operation {
+                op_type,
+                operand_list,
+            } => node!("MatchRecognizePatternOperation"; op_type, operand_list),
+            P::Quantification {
+                operand,
+                lower_bound,
+                upper_bound,
+                is_reluctant,
+            } => node!(
+                "MatchRecognizePatternQuantification";
+                operand, lower_bound, upper_bound, is_reluctant,
+            ),
         }
-        r::Expr::ColumnRef {
-            column,
-            is_correlated,
-        } => column_ref_node(column, *is_correlated),
-        r::Expr::CatalogColumnRef { name, ty } => Node::new("CatalogColumnRef")
-            .scalar("type", ty.debug_string())
-            .scalar("name", to_string_literal(name)),
-        r::Expr::ArgumentRef {
-            name,
-            ty,
-            argument_kind,
-            parse_location,
-        } => {
-            let node = Node::new("ArgumentRef");
-            let node = match parse_location {
-                Some(span) => node.scalar("parse_location", format!("{}-{}", span.start, span.end)),
-                None => node,
-            };
-            let node = node
-                .scalar("type", ty.debug_string())
-                .scalar("name", to_string_literal(name));
-            match argument_kind {
-                r::ArgumentKind::Scalar => node,
-                kind => node.scalar("argument_kind", kind.label()),
+    }
+}
+
+fn pattern_variable_ref(name: &String) -> Node {
+    node!("MatchRecognizePatternVariableRef"; name)
+}
+
+impl Tree for r::WindowFrame {
+    fn node(&self) -> Node {
+        let name = format!("WindowFrame(frame_unit={})", self.unit.label());
+        node!(name; start_expr = &self.start, end_expr = &self.end)
+    }
+}
+
+impl Tree for r::WindowFrameExpr {
+    fn node(&self) -> Node {
+        let boundary = self.boundary_type().label();
+        Node::new(format!("WindowFrameExpr(boundary_type={boundary})")).field("", self.offset())
+    }
+}
+
+impl Tree for r::KeyColumnRef {
+    fn node(&self) -> Node {
+        column_ref_node(&self.column, self.is_correlated)
+    }
+}
+
+fn column_ref_node(column: &r::ResolvedColumn, is_correlated: bool) -> Node {
+    node!(
+        "ColumnRef";
+        type = &column.ty,
+        type_annotation_map = type_annotation_map(&column.collation),
+        column,
+        is_correlated? = &is_correlated,
+    )
+}
+
+fn column_holder(column: &r::ResolvedColumn) -> Node {
+    node!("ColumnHolder"; column)
+}
+
+impl Tree for r::Expr {
+    fn node(&self) -> Node {
+        match self {
+            r::Expr::Literal {
+                value,
+                ty,
+                has_explicit_type,
+                float_literal_id: _,
+            } => {
+                let value = Text(value_string(value, ty));
+                node!("Literal"; type = ty, value = value, has_explicit_type?)
             }
-        }
-        r::Expr::FunctionCall {
-            hint_list,
-            function,
-            alias: _,
-            args,
-            ty,
-            error_mode,
-            signature,
-            collation_list,
-        } => {
-            let node = type_annotation_field(
-                Node::new(format!(
-                    "FunctionCall({}{}({}) -> {})",
-                    error_mode_prefix(*error_mode),
-                    qualified_function_name(function),
-                    signature_string(&signature.arguments(args)),
-                    ty.debug_string()
-                )),
-                collation_list.result(),
-            )
-            .children("", scalar_function_arguments(function, args))
-            .option_list("hint_list", hint_list);
-            collation_list_field(node, collation_list.operation().into_iter())
-        }
-        r::Expr::AggregateFunctionCall(call) => {
-            let r::AggregateCall {
+            r::Expr::ColumnRef {
+                column,
+                is_correlated,
+            } => column_ref_node(column, *is_correlated),
+            r::Expr::CatalogColumnRef { name, ty } => {
+                node!("CatalogColumnRef"; type = ty, name = &**name)
+            }
+            r::Expr::ArgumentRef {
+                name,
+                ty,
+                argument_kind,
+                parse_location,
+            } => node!("ArgumentRef"; parse_location, type = ty, name, argument_kind?),
+            r::Expr::FunctionCall {
                 hint_list,
                 function,
                 alias: _,
                 args,
-                distinct,
-                null_handling,
-                where_expr,
-                having_modifier,
-                multi_level,
-                order_by_item_list,
-                limit,
                 ty,
                 error_mode,
                 signature,
                 collation_list,
-            } = &**call;
-            let mut node = type_annotation_field(
-                Node::new(format!(
-                    "AggregateFunctionCall({}{}({}) -> {})",
-                    error_mode_prefix(*error_mode),
-                    qualified_function_name(function),
-                    signature_string(&signature.arguments(args)),
-                    ty.debug_string()
-                )),
-                collation_list.result(),
-            )
-            .children("", args.iter().map(expr_node).collect())
-            .option_list("hint_list", hint_list);
-            node = collation_list_field(node, collation_list.operation().into_iter());
-            node = node.flag("distinct", *distinct);
-            if let Some(label) = null_handling.label() {
-                node = node.scalar("null_handling_modifier", label);
+            } => {
+                let call = Call {
+                    node_name: "FunctionCall",
+                    hint_list,
+                    function,
+                    args,
+                    ty,
+                    error_mode: *error_mode,
+                    signature,
+                    collation: collation_list,
+                };
+                call.node()
             }
-            node = node.opt_expr("where_expr", where_expr.as_deref());
-            if let Some(having) = having_modifier {
-                node = node.child(
-                    "having_modifier",
-                    Node::new("AggregateHavingModifier")
-                        .scalar("kind", having.kind.label())
-                        .child("having_expr", expr_node(&having.expr)),
-                );
-            }
-            node = node.children(
-                "order_by_item_list",
-                order_by_item_list.iter().map(order_by_item_node).collect(),
-            );
-            node = node.opt_expr("limit", limit.as_deref());
-            if let Some(grouping) = multi_level {
-                node = node.children(
-                    "group_by_list",
-                    grouping
-                        .group_by_list
-                        .iter()
-                        .map(computed_column_node)
-                        .collect(),
-                );
-                node = node.option_list("group_by_hint_list", &grouping.hint_list);
-                node = node.children(
-                    "group_by_aggregate_list",
-                    grouping
-                        .aggregate_list
-                        .iter()
-                        .map(computed_column_node)
-                        .collect(),
-                );
-                node = node.opt_expr("having_expr", grouping.having_expr.as_deref());
-            }
-            node
-        }
-        r::Expr::ArrayAggregate(array) => type_annotation_field(
-            Node::new("ArrayAggregate"),
-            &array.aggregate.value_collation(),
-        )
-        .scalar("type", array.aggregate.ty().debug_string())
-        .child("array", expr_node(&array.array))
-        .scalar("element_column", column_full(&array.element_column))
-        .children(
-            "pre_aggregate_computed_column_list",
-            array
-                .pre_aggregate_computed_column_list
-                .iter()
-                .map(computed_column_node)
-                .collect(),
-        )
-        .child("aggregate", expr_node(&array.aggregate)),
-        r::Expr::AnalyticFunctionCall(call) => {
-            let r::AnalyticCall {
-                hint_list,
-                function,
-                alias: _,
-                args,
-                distinct,
-                null_handling,
-                where_expr,
-                window_frame,
-                ty,
-                error_mode,
-                signature,
-                collation_list,
-            } = &**call;
-            let mut node = type_annotation_field(
-                Node::new(format!(
-                    "AnalyticFunctionCall({}{}({}) -> {})",
-                    error_mode_prefix(*error_mode),
-                    qualified_function_name(function),
-                    signature_string(&signature.arguments(args)),
-                    ty.debug_string()
-                )),
-                collation_list.result(),
-            )
-            .children("", args.iter().map(expr_node).collect())
-            .option_list("hint_list", hint_list);
-            node = collation_list_field(node, collation_list.operation().into_iter());
-            node = node.flag("distinct", *distinct);
-            if let Some(label) = null_handling.label() {
-                node = node.scalar("null_handling_modifier", label);
-            }
-            node = node.opt_expr("where_expr", where_expr.as_deref());
-            node.opt_child(
-                "window_frame",
-                window_frame.as_ref().map(|f| window_frame_node(f)),
-            )
-        }
-        r::Expr::Parameter {
-            binding,
-            ty,
-            declaration,
-        } => {
-            let node = Node::new("Parameter");
-            let node = node.opt_scalar(
-                "parse_location",
-                declaration.span().map(|s| format!("{}-{}", s.start, s.end)),
-            );
-            let node = node.scalar("type", ty.debug_string());
-            let node = match binding {
-                r::ParameterBinding::Name(name) => node.scalar("name", to_string_literal(name)),
-                r::ParameterBinding::Position(position) => {
-                    node.scalar("position", position.to_string())
-                }
-            };
-            node.flag("is_untyped", declaration.is_untyped())
-        }
-        r::Expr::Constant { constant, ty } => {
-            let node = Node::new("Constant")
-                .scalar("", constant.full_name())
-                .scalar("type", ty.debug_string());
-            node.opt_scalar("value", constant.value().map(|v| value_string(v, ty)))
-        }
-        r::Expr::SystemVariable { name_path, ty } => Node::new("SystemVariable")
-            .scalar("", name_path.join("."))
-            .scalar("type", ty.debug_string()),
-        r::Expr::Cast {
-            collation,
-            expr,
-            ty,
-            return_null_on_error,
-            format,
-        } => {
-            let node = Node::new(format!(
-                "Cast({} -> {})",
-                expr.ty().debug_string(),
-                ty.debug_string()
-            ));
-            let node = type_annotation_field(node, collation).children("", vec![expr_node(expr)]);
-            let node = node.flag("return_null_on_error", *return_null_on_error);
-            let node = node.opt_child("format", format.as_ref().map(|f| expr_node(&f.format)));
-            let node = node.opt_child(
-                "time_zone",
-                format
-                    .as_ref()
-                    .and_then(|f| f.time_zone.as_ref())
-                    .map(expr_node),
-            );
-            if collation.is_specified() {
-                node.scalar(
-                    "type_modifiers",
-                    format!("collation:{}", collation_debug_string(collation)),
+            r::Expr::AggregateFunctionCall(call) => {
+                let node = Call {
+                    node_name: "AggregateFunctionCall",
+                    hint_list: &call.hint_list,
+                    function: &call.function,
+                    args: &call.args,
+                    ty: &call.ty,
+                    error_mode: call.error_mode,
+                    signature: &call.signature,
+                    collation: &call.collation_list,
+                };
+                let grouping = call.multi_level.as_deref();
+                fields!(
+                    node.node(), call;
+                    distinct?,
+                    null_handling_modifier = call.null_handling.label().map(text),
+                    where_expr,
+                    having_modifier,
+                    order_by_item_list = &*call.order_by_item_list,
+                    limit,
+                    group_by_list = grouping.map(|grouping| &grouping.group_by_list),
+                    group_by_hint_list = grouping.map(|grouping| &grouping.hint_list),
+                    group_by_aggregate_list = grouping.map(|grouping| &grouping.aggregate_list),
+                    having_expr = grouping.map(|grouping| &grouping.having_expr),
                 )
-            } else {
-                node
             }
-        }
-        r::Expr::MakeStruct { fields, ty } => Node::new("MakeStruct")
-            .scalar("type", ty.debug_string())
-            .children("field_list", fields.iter().map(expr_node).collect()),
-        r::Expr::MakeProto { fields, ty } => Node::new("MakeProto")
-            .scalar("type", ty.debug_string())
-            .children(
-                "field_list",
-                fields
-                    .iter()
-                    .map(|field| {
-                        Node::new("MakeProtoField")
-                            .scalar("field_descriptor", field.field.name())
-                            .child("expr", expr_node(&field.expr))
-                    })
-                    .collect(),
+            r::Expr::ArrayAggregate(array) => node!(
+                "ArrayAggregate", array;
+                type_annotation_map = type_annotation_map(&array.aggregate.value_collation()),
+                type = array.aggregate.ty(),
+                array,
+                element_column,
+                pre_aggregate_computed_column_list,
+                aggregate,
             ),
-        r::Expr::GetStructField {
-            expr,
-            field_idx,
-            ty,
-            field_expr_is_positional,
-        } => {
-            let node = Node::new("GetStructField")
-                .scalar("type", ty.debug_string())
-                .child("expr", expr_node(expr))
-                .scalar("field_idx", field_idx.to_string());
-            node.flag("field_expr_is_positional", *field_expr_is_positional)
-        }
-        r::Expr::GetProtoField {
-            expr,
-            field,
-            get_has_bit,
-            ty,
-        } => {
-            let node = Node::new("GetProtoField")
-                .scalar("type", ty.debug_string())
-                .child("expr", expr_node(expr))
-                .scalar("field_descriptor", field.name());
-            node.flag("get_has_bit", *get_has_bit)
-        }
-        r::Expr::GetJsonField {
-            expr,
-            field_name,
-            ty,
-        } => Node::new("GetJsonField")
-            .scalar("type", ty.debug_string())
-            .child("expr", expr_node(expr))
-            .scalar("field_name", to_string_literal(field_name)),
-        r::Expr::GraphGetElementProperty(property) => Node::new("GraphGetElementProperty")
-            .scalar("type", property.ty.debug_string())
-            .child("expr", expr_node(&property.expr))
-            .scalar("property", property_declaration_string(&property.property)),
-        r::Expr::WithExpr(with_expr) => Node::new("WithExpr")
-            .scalar("type", with_expr.ty.debug_string())
-            .children(
-                "assignment_list",
-                with_expr
-                    .assignment_list
-                    .iter()
-                    .map(computed_column_node)
-                    .collect(),
-            )
-            .child("expr", expr_node(&with_expr.expr)),
-        r::Expr::SubqueryExpr(s) => {
-            let node = Node::new("SubqueryExpr")
-                .scalar("type", s.ty.debug_string())
-                .scalar("subquery_type", s.subquery_type.label())
-                .children(
-                    "parameter_list",
-                    s.parameter_list.iter().map(key_column_ref_node).collect(),
+            r::Expr::AnalyticFunctionCall(call) => {
+                let node = Call {
+                    node_name: "AnalyticFunctionCall",
+                    hint_list: &call.hint_list,
+                    function: &call.function,
+                    args: &call.args,
+                    ty: &call.ty,
+                    error_mode: call.error_mode,
+                    signature: &call.signature,
+                    collation: &call.collation_list,
+                };
+                fields!(
+                    node.node(), call;
+                    distinct?,
+                    null_handling_modifier = call.null_handling.label().map(text),
+                    where_expr,
+                    window_frame,
+                )
+            }
+            r::Expr::Parameter {
+                binding,
+                ty,
+                declaration,
+            } => {
+                let node = node!("Parameter"; parse_location = &declaration.span(), type = ty);
+                let node = match binding {
+                    r::ParameterBinding::Name(name) => fields!(node; name),
+                    r::ParameterBinding::Position(position) => {
+                        fields!(node; position = text(position))
+                    }
+                };
+                fields!(node; is_untyped? = &declaration.is_untyped())
+            }
+            r::Expr::Constant { constant, ty } => {
+                let value = constant.value().map(|value| Text(value_string(value, ty)));
+                let node = Node::new("Constant").field("", text(constant.full_name()));
+                fields!(node; type = ty, value = value)
+            }
+            r::Expr::SystemVariable { name_path, ty } => {
+                let node = Node::new("SystemVariable").field("", Text(name_path.join(".")));
+                fields!(node; type = ty)
+            }
+            r::Expr::Cast {
+                collation,
+                expr,
+                ty,
+                return_null_on_error,
+                format,
+            } => {
+                let (from, to) = (expr.ty().debug_string(), ty.debug_string());
+                let node = node!(
+                    format!("Cast({from} -> {to})");
+                    type_annotation_map = type_annotation_map(collation)
                 );
-            let node = node.opt_expr("in_expr", s.in_expr.as_deref());
-            collation_field(node, "in_collation", &s.in_collation)
-                .child("subquery", scan_node(&s.subquery))
-                .option_list("hint_list", &s.hint_list)
+                let modifiers = || Text(format!("collation:{}", collation_debug_string(collation)));
+                fields!(
+                    node.field("", expr);
+                    return_null_on_error?,
+                    format = format.as_ref().map(|format| &format.format),
+                    time_zone = format.as_ref().map(|format| &format.time_zone),
+                    type_modifiers = collation.is_specified().then(modifiers),
+                )
+            }
+            r::Expr::MakeStruct { fields, ty } => {
+                node!("MakeStruct"; type = ty, field_list = fields)
+            }
+            r::Expr::MakeProto { fields, ty } => node!("MakeProto"; type = ty, field_list = fields),
+            r::Expr::GetStructField {
+                expr,
+                field_idx,
+                ty,
+                field_expr_is_positional,
+            } => node!("GetStructField"; type = ty, expr, field_idx, field_expr_is_positional?),
+            r::Expr::GetProtoField {
+                expr,
+                field,
+                get_has_bit,
+                ty,
+            } => {
+                let field = text(field.name());
+                node!("GetProtoField"; type = ty, expr, field_descriptor = field, get_has_bit?)
+            }
+            r::Expr::GetJsonField {
+                expr,
+                field_name,
+                ty,
+            } => node!("GetJsonField"; type = ty, expr, field_name),
+            r::Expr::GraphGetElementProperty(get) => {
+                let property = &get.property;
+                let property = format!("{}({})", property.name(), property.ty().debug_string());
+                node!("GraphGetElementProperty", get; type = &get.ty, expr, property = Text(property))
+            }
+            r::Expr::WithExpr(with) => {
+                node!("WithExpr", with; type = &with.ty, assignment_list, expr)
+            }
+            r::Expr::SubqueryExpr(s) => node!(
+                "SubqueryExpr", s;
+                type = &s.ty,
+                subquery_type,
+                parameter_list,
+                in_expr,
+                in_collation?,
+                subquery,
+                hint_list,
+            ),
         }
+    }
+}
+
+/// What the three kinds of function call have in common.
+struct Call<'a> {
+    node_name: &'static str,
+    hint_list: &'a Vec<r::ResolvedOption>,
+    function: &'a Function,
+    args: &'a [r::Expr],
+    ty: &'a Type,
+    error_mode: r::ErrorMode,
+    signature: &'a r::CallSignature,
+    collation: &'a r::OperationCollation,
+}
+
+impl Call<'_> {
+    fn node(&self) -> Node {
+        let error_mode = match self.error_mode {
+            r::ErrorMode::SafeErrorMode => "{SAFE_ERROR_MODE} ",
+            r::ErrorMode::DefaultErrorMode => "",
+        };
+        let name = format!(
+            "{}({error_mode}{}({}) -> {})",
+            self.node_name,
+            qualified_function_name(self.function),
+            signature_string(&self.signature.arguments(self.args)),
+            self.ty.debug_string()
+        );
+        let mut args: Vec<_> = self.args.iter().map(Tree::node).collect();
+        if matches!(self.function, Function::Builtin(BuiltinFunction::Collate))
+            && let Some(r::Expr::Literal { .. }) = self.args.get(1)
+        {
+            let collation = args.remove(1);
+            args.insert(1, fields!(collation; preserve_in_literal_remover = &true));
+        }
+        let node = node!(name; type_annotation_map = type_annotation_map(self.collation.result()));
+        fields!(
+            node.field("", args), self;
+            hint_list = self.hint_list,
+            collation_list = collation_list(self.collation.operation().into_iter()),
+        )
     }
 }
 
 fn graph_label_node(expr: &r::GraphLabelExpr, element_type: &Type) -> Node {
-    let node = match expr {
-        r::GraphLabelExpr::Wildcard { .. } => Node::new("GraphWildCardLabel"),
+    let node = |name| node!(name; parse_location = &expr.parse_location());
+    match expr {
+        r::GraphLabelExpr::Wildcard { .. } => node("GraphWildCardLabel"),
         r::GraphLabelExpr::Label { label, .. } => {
             let Type::GraphElement(element) = element_type else {
                 panic!("a graph label belongs to a graph element type");
             };
             let graph = element.graph_reference().join(".");
-            Node::new("GraphLabel").scalar("label", format!("{graph}.{}", label.name()))
+            fields!(node("GraphLabel"); label = Text(format!("{graph}.{}", label.name())))
         }
         r::GraphLabelExpr::Nary {
             op, operand_list, ..
-        } => Node::new("GraphLabelNaryExpr")
-            .scalar("op", op.label())
-            .children(
-                "operand_list",
-                operand_list
-                    .iter()
-                    .map(|operand| graph_label_node(operand, element_type))
-                    .collect(),
-            ),
-    };
-    match expr.parse_location() {
-        Some(span) => node.prepend_scalar("parse_location", format!("{}-{}", span.start, span.end)),
-        None => node,
+        } => {
+            let operands = operand_list
+                .iter()
+                .map(|operand| graph_label_node(operand, element_type));
+            fields!(node("GraphLabelNaryExpr"); op, operand_list = operands.collect::<Vec<_>>())
+        }
     }
 }
 
-fn column_ref_node(column: &r::ResolvedColumn, is_correlated: bool) -> Node {
-    let node = type_annotation_field(
-        Node::new("ColumnRef").scalar("type", column.ty.debug_string()),
-        &column.collation,
+impl Tree for r::TvfArgument {
+    fn node(&self) -> Node {
+        let node = Node::new("FunctionArgument");
+        match self {
+            r::TvfArgument::Omitted => node,
+            r::TvfArgument::Expr(expr) => fields!(node; expr),
+            r::TvfArgument::Relation(relation) => {
+                fields!(node, relation; scan, argument_column_list)
+            }
+            r::TvfArgument::Model(model) => {
+                fields!(node; model = node!("Model"; model = text(model.name())))
+            }
+            r::TvfArgument::Connection(connection) => {
+                let connection = connection_node(&**connection);
+                fields!(node; connection_list = node!("ConnectionList"; connection = connection))
+            }
+            r::TvfArgument::Descriptor(descriptor) => {
+                let columns = names(&descriptor.descriptor_column_name_list);
+                let descriptor = node!(
+                    "Descriptor", descriptor;
+                    descriptor_column_list?, descriptor_column_name_list = columns,
+                );
+                fields!(node; descriptor_arg = descriptor)
+            }
+        }
+    }
+}
+
+fn identifier_list(names: &[String]) -> String {
+    format!(
+        "[{}]",
+        joined(", ", names, |name| to_identifier_literal(name))
     )
-    .scalar("column", column_full(column));
-    node.flag("is_correlated", is_correlated)
-}
-
-fn column_holder(column: &r::ResolvedColumn) -> Node {
-    Node::new("ColumnHolder").scalar("column", column_full(column))
-}
-
-fn annotation_map_string(collation: &Collation) -> String {
-    if collation.is_specified() {
-        collation_string(collation)
-    } else {
-        String::new()
-    }
 }
 
 fn column_full(c: &r::ResolvedColumn) -> String {
-    format!(
-        "{}.{}#{}{}",
-        c.table_name,
-        c.name,
-        c.id,
-        annotation_map_string(&c.collation)
-    )
+    let collation = annotation_map_string(&c.collation);
+    format!("{}.{}#{}{collation}", c.table_name, c.name, c.id)
 }
 
 fn column_short(c: &r::ResolvedColumn) -> String {
@@ -2354,391 +1441,238 @@ fn column_short(c: &r::ResolvedColumn) -> String {
 }
 
 fn column_list_string(list: &[r::ResolvedColumn]) -> String {
-    if list.is_empty() {
-        return "[]".to_string();
-    }
-    let common = &list[0].table_name;
-    let factor = list.len() > 1 && list.iter().all(|c| &c.table_name == common);
-    let render = if factor { column_short } else { column_full };
-    let body = list.iter().map(render).collect::<Vec<_>>().join(", ");
-    if factor {
-        format!("{common}.[{body}]")
-    } else {
-        format!("[{body}]")
-    }
-}
-
-fn int_list(values: &[usize]) -> String {
-    format!(
-        "[{}]",
-        values
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
-}
-
-fn signature_string(signature: &[r::SignatureArgument]) -> String {
-    signature
-        .iter()
-        .map(|argument| {
-            let word = match argument.cardinality {
-                ArgumentCardinality::Required => "",
-                ArgumentCardinality::Optional => "optional",
-                ArgumentCardinality::Repeated => "repeated",
-            };
-            let occurrences = match (word, argument.has_concrete_type()) {
-                ("", _) => String::new(),
-                (_, true) => format!("({})", argument.occurrences),
-                (_, false) => String::new(),
-            };
-            let spelled = match &argument.ty {
-                Some(ty) => ty.debug_string(),
-                None => "ANY TYPE".to_string(),
-            };
-            let separator = if word.is_empty() { "" } else { " " };
-            let named = match argument.name() {
-                Some(name) => format!(" {name}"),
-                None => String::new(),
-            };
-            format!("{word}{occurrences}{separator}{spelled}{named}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn tvf_argument_node(argument: &r::TvfArgument) -> Node {
-    let node = Node::new("FunctionArgument");
-    match argument {
-        r::TvfArgument::Omitted => node,
-        r::TvfArgument::Expr(expr) => node.child("expr", expr_node(expr)),
-        r::TvfArgument::Relation(relation) => node.child("scan", scan_node(&relation.scan)).scalar(
-            "argument_column_list",
-            column_list_string(&relation.argument_column_list),
-        ),
-        r::TvfArgument::Model(model) => node.child(
-            "model",
-            Node::new("Model").scalar("model", model.name().to_string()),
-        ),
-        r::TvfArgument::Connection(connection) => node.child(
-            "connection_list",
-            connection_list_node(connection.name().to_string()),
-        ),
-        r::TvfArgument::Descriptor(descriptor) => {
-            let inner = Node::new("Descriptor")
-                .nonempty_columns("descriptor_column_list", &descriptor.descriptor_column_list);
-            node.child(
-                "descriptor_arg",
-                inner.scalar(
-                    "descriptor_column_name_list",
-                    format!("[{}]", descriptor.descriptor_column_name_list.join(", ")),
-                ),
+    match list {
+        [first, _, ..] if list.iter().all(|c| c.table_name == first.table_name) => {
+            format!(
+                "{}.[{}]",
+                first.table_name,
+                joined(", ", list, column_short)
             )
+        }
+        _ => format!("[{}]", joined(", ", list, column_full)),
+    }
+}
+
+/// The collation of a type, as in `_` for none and `[und:ci,_]` for the fields of a struct.
+pub(crate) fn collation_debug_string(collation: &Collation) -> String {
+    match collation {
+        Collation::Unspecified => "_".to_owned(),
+        Collation::UndCi => "und:ci".to_owned(),
+        Collation::Named(name) => name.to_string(),
+        Collation::Children(children) => {
+            format!("[{}]", joined(",", children.iter(), collation_debug_string))
         }
     }
 }
 
-fn scalar_signature_type_string(ty: &r::ScalarFunctionSignatureType) -> String {
-    match ty {
-        r::ScalarFunctionSignatureType::Concrete(ty) => ty.debug_string(),
-        r::ScalarFunctionSignatureType::AnyType => "ANY TYPE".to_owned(),
+/// The collation of a type as an annotation map, which nests in `<>`; empty for none.
+fn annotation_map_string(collation: &Collation) -> String {
+    fn nested(collation: &Collation) -> String {
+        match collation {
+            Collation::Children(children) => format!("<{}>", joined(",", children.iter(), nested)),
+            Collation::Unspecified => "_".to_owned(),
+            name => format!(r#"{{Collation:"{}"}}"#, collation_debug_string(name)),
+        }
+    }
+    if collation.is_specified() {
+        nested(collation)
+    } else {
+        String::new()
     }
 }
 
+fn type_annotation_map(collation: &Collation) -> Option<Text> {
+    collation
+        .is_specified()
+        .then(|| Text(annotation_map_string(collation)))
+}
+
+fn collation_list<'a>(collations: impl ExactSizeIterator<Item = &'a Collation>) -> Option<Text> {
+    (collations.len() > 0).then(|| {
+        Text(format!(
+            "[{}]",
+            joined(",", collations, collation_debug_string)
+        ))
+    })
+}
+
+fn signature_string(signature: &[r::SignatureArgument]) -> String {
+    joined(", ", signature, |argument| {
+        let occurrences = if argument.has_concrete_type() {
+            format!("({})", argument.occurrences)
+        } else {
+            String::new()
+        };
+        let cardinality = match argument.cardinality {
+            ArgumentCardinality::Required => String::new(),
+            ArgumentCardinality::Optional => format!("optional{occurrences} "),
+            ArgumentCardinality::Repeated => format!("repeated{occurrences} "),
+        };
+        let ty = argument
+            .ty
+            .as_ref()
+            .map_or_else(|| "ANY TYPE".to_owned(), Type::debug_string);
+        let name = argument
+            .name()
+            .map_or(String::new(), |name| format!(" {name}"));
+        format!("{cardinality}{ty}{name}")
+    })
+}
+
 fn scalar_signature_string(signature: &r::ScalarFunctionSignature) -> String {
-    let arguments = signature
-        .arguments
-        .iter()
-        .map(|argument| {
-            let not_aggregate = if argument.is_not_aggregate {
-                "{is_not_aggregate: true} "
-            } else {
-                ""
-            };
-            format!(
-                "{} {not_aggregate}{}",
-                scalar_signature_type_string(&argument.ty),
-                argument.name
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!(
-        "({arguments}) -> {}",
-        scalar_signature_type_string(&signature.result)
-    )
+    let type_string = |ty: &r::ScalarFunctionSignatureType| match ty {
+        r::ScalarFunctionSignatureType::Concrete(ty) => ty.debug_string(),
+        r::ScalarFunctionSignatureType::AnyType => "ANY TYPE".to_owned(),
+    };
+    let arguments = joined(", ", &signature.arguments, |argument| {
+        let ty = type_string(&argument.ty);
+        let option = if argument.is_not_aggregate {
+            "{is_not_aggregate: true} "
+        } else {
+            ""
+        };
+        format!("{ty} {option}{}", argument.name)
+    });
+    format!("({arguments}) -> {}", type_string(&signature.result))
 }
 
 fn procedure_signature_string(signature: &r::ProcedureSignature) -> String {
-    let arguments = signature
-        .arguments
-        .iter()
-        .map(|argument| {
-            let ty = match &argument.kind {
-                r::ProcedureArgumentKind::Scalar(ty) => ty.debug_string(),
-                r::ProcedureArgumentKind::AnyType => "ANY TYPE".to_owned(),
-                r::ProcedureArgumentKind::AnyTable => "ANY TABLE".to_owned(),
-                r::ProcedureArgumentKind::Relation(columns) => relation_schema_string(columns),
-            };
-            let mode = match argument.mode.label() {
-                Some(mode) => format!("{{procedure_argument_mode: {mode}}} "),
-                None => String::new(),
-            };
-            format!("{ty} {mode}{}", argument.name)
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
+    let arguments = joined(", ", &signature.arguments, |argument| {
+        let ty = match &argument.kind {
+            r::ProcedureArgumentKind::Scalar(ty) => ty.debug_string(),
+            r::ProcedureArgumentKind::AnyType => "ANY TYPE".to_owned(),
+            r::ProcedureArgumentKind::AnyTable => "ANY TABLE".to_owned(),
+            r::ProcedureArgumentKind::Relation(columns) => relation_schema_string(columns),
+        };
+        let mode = argument.mode.label();
+        let mode = mode.map(|mode| format!("{{procedure_argument_mode: {mode}}} "));
+        format!("{ty} {}{}", mode.unwrap_or_default(), argument.name)
+    });
     format!("({arguments}) -> <void>")
 }
 
 fn relation_schema_string(columns: &[Column]) -> String {
-    format!(
-        "TABLE<{}>",
-        columns
-            .iter()
-            .map(|column| {
-                let named = if column.name().is_empty() {
-                    String::new()
-                } else {
-                    format!("{} ", column.name())
-                };
-                format!(
-                    "{named}{}{}",
-                    column.ty().debug_string(),
-                    annotation_map_string(column.collation())
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+    let columns = joined(", ", columns, |column| {
+        let separator = if column.name().is_empty() { "" } else { " " };
+        let ty = column.ty().debug_string();
+        let collation = annotation_map_string(column.collation());
+        format!("{}{separator}{ty}{collation}", column.name())
+    });
+    format!("TABLE<{columns}>")
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum SignatureSite {
-    Catalog,
-    Call,
+/// The signature of a call, in which upstream replaces a descriptor's type.
+pub fn call_signature_string(signature: &c::TableValuedFunctionSignature) -> String {
+    tvf_signature_string(signature, "INT64")
 }
 
-pub fn catalog_signature_string(signature: &TableValuedFunctionSignature) -> String {
-    tvf_signature_string(signature, SignatureSite::Catalog)
-}
-
-pub fn call_signature_string(signature: &TableValuedFunctionSignature) -> String {
-    tvf_signature_string(signature, SignatureSite::Call)
+fn tvf_signature_string(signature: &c::TableValuedFunctionSignature, descriptor: &str) -> String {
+    let arguments = joined(", ", &signature.arguments, |argument| {
+        tvf_argument_string(argument, &argument.kind, descriptor)
+    });
+    format!("({arguments}) -> {}", tvf_result_string(&signature.result))
 }
 
 fn resolved_tvf_signature_string(tvf: &r::TvfScan) -> String {
+    use c::TableValuedFunctionArgumentKind as Kind;
     let signature = &tvf.function_call_signature;
     if !matches!(tvf.tvf, r::TableValuedFunctionIdentity::Catalog(_)) {
         return call_signature_string(signature);
     }
-    let arguments = signature
-        .arguments
-        .iter()
-        .enumerate()
-        .map(|(index, argument)| {
+    let arguments = joined(
+        ", ",
+        signature.arguments.iter().enumerate(),
+        |(index, argument)| {
             let actual = tvf.argument_list.get(index);
-            let mut declared = argument.clone();
-            if matches!(declared.kind, TableValuedFunctionArgumentKind::AnyScalar)
-                && let Some(r::TvfArgument::Expr(expr)) = actual
-            {
-                declared.kind = TableValuedFunctionArgumentKind::Scalar(expr.ty().clone());
-            }
-            let text = tvf_argument_type_string(&declared, SignatureSite::Call);
-            if !argument.optional {
-                return text;
-            }
-            let occurrence = if actual.is_some() {
-                "(1)"
-            } else if matches!(argument.kind, TableValuedFunctionArgumentKind::AnyScalar) {
-                ""
-            } else {
-                "(0)"
+            let resolved = match (&argument.kind, actual) {
+                (Kind::AnyScalar, Some(r::TvfArgument::Expr(expr))) => {
+                    Kind::Scalar(expr.ty().clone())
+                }
+                (kind, _) => kind.clone(),
             };
-            format!("optional{occurrence} {text}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
+            let occurrences = match (argument.optional, actual, &argument.kind) {
+                (false, ..) => "",
+                (true, Some(_), _) => "optional(1) ",
+                (true, None, Kind::AnyScalar) => "optional ",
+                (true, None, _) => "optional(0) ",
+            };
+            format!(
+                "{occurrences}{}",
+                tvf_argument_string(argument, &resolved, "INT64")
+            )
+        },
+    );
     format!("({arguments}) -> {}", tvf_result_string(&signature.result))
 }
 
-fn tvf_signature_string(signature: &TableValuedFunctionSignature, site: SignatureSite) -> String {
-    let arguments = signature
-        .arguments
-        .iter()
-        .map(|argument| tvf_argument_type_string(argument, site))
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!("({arguments}) -> {}", tvf_result_string(&signature.result))
-}
-
-fn tvf_argument_type_string(
-    argument: &bigquerysql::catalog::TableValuedFunctionArgument,
-    site: SignatureSite,
+fn tvf_argument_string(
+    argument: &c::TableValuedFunctionArgument,
+    kind: &c::TableValuedFunctionArgumentKind,
+    descriptor: &str,
 ) -> String {
-    let text = match &argument.kind {
-        TableValuedFunctionArgumentKind::Scalar(ty) => ty.debug_string(),
-        TableValuedFunctionArgumentKind::AnyScalar => "ANY TYPE".to_owned(),
-        TableValuedFunctionArgumentKind::AnyRelation => "ANY TABLE".to_owned(),
-        TableValuedFunctionArgumentKind::RelationWithSchema { columns, .. } => {
+    use c::TableValuedFunctionArgumentKind as Kind;
+    let ty = match kind {
+        Kind::Scalar(ty) => ty.debug_string(),
+        Kind::AnyScalar => "ANY TYPE".to_owned(),
+        Kind::AnyRelation => "ANY TABLE".to_owned(),
+        Kind::RelationWithSchema { columns, .. } => relation_schema_string(columns),
+        Kind::AnyModel => "ANY MODEL".to_owned(),
+        Kind::AnyConnection => "ANY CONNECTION".to_owned(),
+        Kind::AnyDescriptor { .. } => descriptor.to_owned(),
+    };
+    let name = argument.name.as_ref();
+    ty + &name.map_or(String::new(), |name| format!(" {name}"))
+}
+
+fn tvf_result_string(result: &c::TableValuedFunctionResult) -> String {
+    match result {
+        c::TableValuedFunctionResult::AnyRelation => "ANY TABLE".to_owned(),
+        c::TableValuedFunctionResult::RelationWithSchema(columns) => {
             relation_schema_string(columns)
         }
-        TableValuedFunctionArgumentKind::AnyModel => "ANY MODEL".to_owned(),
-        TableValuedFunctionArgumentKind::AnyConnection => "ANY CONNECTION".to_owned(),
-        TableValuedFunctionArgumentKind::AnyDescriptor { .. } => match site {
-            SignatureSite::Catalog => "ANY DESCRIPTOR".to_owned(),
-            SignatureSite::Call => "INT64".to_owned(),
-        },
-    };
-    match &argument.name {
-        Some(name) => format!("{text} {name}"),
-        None => text,
     }
 }
 
-fn tvf_result_string(result: &TableValuedFunctionResult) -> String {
-    match result {
-        TableValuedFunctionResult::AnyRelation => "ANY TABLE".to_owned(),
-        TableValuedFunctionResult::RelationWithSchema(columns) => relation_schema_string(columns),
-    }
+fn omits_relation(tvf: &r::TvfScan, index: usize) -> bool {
+    let argument = tvf.function_call_signature.arguments.get(index);
+    argument.is_some_and(|argument| argument.kind.is_relation())
 }
 
 fn concrete_signature_string(tvf: &r::TvfScan) -> String {
     let signature = &tvf.signature;
-    let arguments = signature
-        .arguments
-        .iter()
-        .enumerate()
-        .map(|(index, argument)| match argument {
-            r::ConcreteTvfArgument::Omitted => {
-                if tvf
-                    .function_call_signature
-                    .arguments
-                    .get(index)
-                    .is_some_and(|argument| argument.kind.is_relation())
-                {
-                    "TABLE<>".to_owned()
-                } else {
-                    "OMITTED".to_owned()
-                }
-            }
-            r::ConcreteTvfArgument::Scalar { ty, literal_value } => {
-                format!(
-                    "{}{}",
-                    scalar_argument_value_prefix(ty, literal_value.as_ref()),
-                    ty.debug_string()
-                )
-            }
-            r::ConcreteTvfArgument::Relation(columns) => relation_schema_string(columns),
-            r::ConcreteTvfArgument::Model => "ANY MODEL".to_owned(),
-            r::ConcreteTvfArgument::Connection => "ANY CONNECTION".to_owned(),
-            r::ConcreteTvfArgument::Descriptor => "ANY DESCRIPTOR".to_owned(),
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
+    let arguments = signature.arguments.iter().enumerate();
+    let arguments = joined(", ", arguments, |(index, argument)| match argument {
+        r::ConcreteTvfArgument::Omitted if omits_relation(tvf, index) => "TABLE<>".to_owned(),
+        r::ConcreteTvfArgument::Omitted => "OMITTED".to_owned(),
+        r::ConcreteTvfArgument::Scalar { ty, literal_value } => {
+            let literal = match literal_value {
+                Some(r::Value::Null) => "null ",
+                Some(_) if ty.is_simple_type() => "literal ",
+                Some(_) | None => "",
+            };
+            format!("{literal}{}", ty.debug_string())
+        }
+        r::ConcreteTvfArgument::Relation(columns) => relation_schema_string(columns),
+        r::ConcreteTvfArgument::Model => "ANY MODEL".to_owned(),
+        r::ConcreteTvfArgument::Connection => "ANY CONNECTION".to_owned(),
+        r::ConcreteTvfArgument::Descriptor => "ANY DESCRIPTOR".to_owned(),
+    });
     format!(
         "({arguments}) -> {}",
         relation_schema_string(&signature.result_schema)
     )
 }
 
-fn scalar_argument_value_prefix(ty: &Type, literal_value: Option<&r::Value>) -> &'static str {
-    match literal_value {
-        None => "",
-        Some(r::Value::Null) => "null ",
-        Some(_) if type_is_simple(ty) => "literal ",
-        Some(_) => "",
-    }
-}
-
-fn type_is_simple(ty: &Type) -> bool {
-    match ty {
-        Type::Int32
-        | Type::Int64
-        | Type::Uint32
-        | Type::Uint64
-        | Type::Bool
-        | Type::Float32
-        | Type::Float64
-        | Type::String
-        | Type::Bytes
-        | Type::Date
-        | Type::Timestamp
-        | Type::Time
-        | Type::Datetime
-        | Type::Geography
-        | Type::Numeric
-        | Type::BigNumeric
-        | Type::Json
-        | Type::Interval
-        | Type::Uuid => true,
-        Type::DatePart
-        | Type::NormalizeMode
-        | Type::Enum(_)
-        | Type::Array(_)
-        | Type::Struct(_)
-        | Type::Proto(_)
-        | Type::Range(_)
-        | Type::GraphElement(_)
-        | Type::GraphPath(_)
-        | Type::Measure(_) => false,
-    }
-}
-
-fn property_declaration_string(
-    declaration: &bigquerysql::catalog::GraphPropertyDeclaration,
-) -> String {
-    format!(
-        "{}({})",
-        declaration.name(),
-        declaration.ty().debug_string()
-    )
-}
-
-fn scalar_function_arguments(
-    function: &bigquerysql::resolved::Function,
-    args: &[r::Expr],
-) -> Vec<Node> {
-    let collate = matches!(
-        function,
-        bigquerysql::resolved::Function::Builtin(bigquerysql::resolved::BuiltinFunction::Collate)
-    );
-    args.iter()
-        .enumerate()
-        .map(|(index, arg)| {
-            let node = expr_node(arg);
-            if collate && index == 1 && matches!(arg, r::Expr::Literal { .. }) {
-                node.flag("preserve_in_literal_remover", true)
-            } else {
-                node
-            }
-        })
-        .collect()
-}
-
-fn qualified_function_name(function: &bigquerysql::resolved::Function) -> String {
+fn qualified_function_name(function: &Function) -> String {
     match function {
-        bigquerysql::resolved::Function::Builtin(_) => format!("GoogleSQL:{function}"),
-        bigquerysql::resolved::Function::UserDefined(catalogued) => {
-            let sample = catalogued
-                .as_any()
-                .downcast_ref::<crate::reference::catalog::SampleFunction>()
-                .unwrap_or_else(|| {
-                    panic!(
-                        "no upstream function group is recorded for catalog function `{}`",
-                        catalogued.name_path().join("."),
-                    )
-                });
+        Function::Builtin(_) => format!("GoogleSQL:{function}"),
+        Function::UserDefined(definition) => {
+            let sample = definition.as_any().downcast_ref::<SampleFunction>();
+            let sample = sample.unwrap_or_else(|| {
+                panic!("no upstream function group is recorded for `{function}`")
+            });
             format!("{}:{function}", sample.group())
         }
-    }
-}
-
-fn error_mode_prefix(mode: r::ErrorMode) -> &'static str {
-    match mode {
-        r::ErrorMode::SafeErrorMode => "{SAFE_ERROR_MODE} ",
-        r::ErrorMode::DefaultErrorMode => "",
     }
 }
 
@@ -2793,39 +1727,26 @@ pub fn value_string(value: &r::Value, ty: &Type) -> String {
         },
         r::Value::Array(elements) => {
             let element_ty = match ty {
-                Type::Array(inner) => inner.as_ref(),
+                Type::Array(element) => element,
                 other => other,
             };
-            format!(
-                "[{}]",
-                elements
-                    .iter()
-                    .map(|e| value_string(e, element_ty))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
+            let elements = joined(", ", elements, |element| value_string(element, element_ty));
+            format!("[{elements}]")
         }
         r::Value::Struct(values) => {
             let fields: &[StructField] = match ty {
                 Type::Struct(fields) => fields,
                 _ => &[],
             };
-            format!(
-                "{{{}}}",
-                values
-                    .iter()
-                    .enumerate()
-                    .map(|(i, v)| {
-                        let field = fields.get(i);
-                        let field_ty = field.map_or(ty, |f| &f.ty);
-                        match field.and_then(|f| f.name.as_deref()) {
-                            Some(name) => format!("{name}:{}", value_string(v, field_ty)),
-                            None => value_string(v, field_ty),
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
+            let values = joined(", ", values.iter().enumerate(), |(i, value)| {
+                let field = fields.get(i);
+                let value = value_string(value, field.map_or(ty, |field| &field.ty));
+                match field.and_then(|field| field.name.as_deref()) {
+                    Some(name) => format!("{name}:{value}"),
+                    None => value,
+                }
+            });
+            format!("{{{values}}}")
         }
     }
 }

@@ -1108,7 +1108,8 @@ impl Type {
         }
     }
 
-    pub(crate) fn is_simple_type(&self) -> bool {
+    /// Whether GoogleSQL calls the type simple: a scalar other than an enum or a range.
+    pub fn is_simple_type(&self) -> bool {
         !matches!(
             self,
             Type::DatePart
