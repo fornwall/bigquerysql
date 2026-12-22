@@ -55,6 +55,8 @@ mod range;
 mod request_options;
 mod row_access_policy;
 mod safe_prefix;
+#[path = "../support/schema.rs"]
+mod schema;
 mod script;
 mod set_operation;
 #[path = "../support/sink.rs"]

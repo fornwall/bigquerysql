@@ -1,9 +1,9 @@
 use super::{analyzed_against, assert_cases, tree, tree_with, udf_stub::StubFunction};
+use crate::schema::table;
 use bigquerysql::ErrorKind;
 
 use bigquerysql::{
-    AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
-    analyze,
+    AnalyzeOptions, NamedParameters, QueryParameters, SimpleCatalog, Type, analyze,
     catalog::{
         CatalogFunctionOptions, UserDefinedArgument, UserDefinedFunctionSignature, WindowOrdering,
         WindowSupport,
@@ -20,7 +20,7 @@ fn argument(name: &str, ty: Type, is_not_aggregate: bool) -> UserDefinedArgument
 
 pub(crate) fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
-        .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
+        .with_table(table("t", "x INT64"))
         .with_function(
             StubFunction::new(
                 ["f"],

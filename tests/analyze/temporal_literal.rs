@@ -1,6 +1,7 @@
 use super::{assert_cases, catalog, resolved, tree_with};
+use crate::schema::table;
 use bigquerysql::ErrorKind;
-use bigquerysql::{AnalyzeOptions, Column, SimpleCatalog, SimpleTable, TimeZone, Type, ZoneOffset};
+use bigquerysql::{AnalyzeOptions, SimpleCatalog, TimeZone, ZoneOffset};
 use std::sync::Arc;
 
 fn los_angeles() -> AnalyzeOptions {
@@ -138,10 +139,7 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
     }
 
     // The implicit STRING-literal coercion reaches the same zone refusal as a written CAST.
-    let instants = SimpleCatalog::new().with_table(SimpleTable::new(
-        "instants",
-        vec![Column::new("ts", Type::Timestamp)],
-    ));
+    let instants = SimpleCatalog::new().with_table(table("instants", "ts TIMESTAMP"));
     let sql = "SELECT ts = '2020-01-01' FROM instants";
     assert_cases(
         |sql| tree_with(&instants, &la, sql),

@@ -1,5 +1,6 @@
 use super::{assert_cases, resolved, tree_with};
-use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type};
+use crate::schema::table;
+use bigquerysql::{AnalyzeOptions, QueryParameters, SimpleCatalog, Type};
 
 #[test]
 fn all_literal_array_constructor_folds_into_an_array_literal() {
@@ -15,10 +16,7 @@ fn array_type_diagnostics_keep_a_parameter_apart_from_a_column() {
         "test_param_string",
         Type::String,
     )]));
-    let simple_types = SimpleCatalog::new().with_table(SimpleTable::new(
-        "SimpleTypes",
-        vec![Column::new("string", Type::String)],
-    ));
+    let simple_types = SimpleCatalog::new().with_table(table("SimpleTypes", "string STRING"));
     assert_cases(
         |sql| tree_with(&simple_types, &options, sql),
         "

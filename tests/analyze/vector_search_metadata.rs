@@ -1,4 +1,5 @@
 use super::{assert_cases, tree};
+use crate::schema::{columns, table};
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
 
 fn embedding_result() -> Type {
@@ -36,16 +37,8 @@ fn vector_search_resolves_generated_embedding_query_shapes() {
 
 #[test]
 fn external_object_metadata_resolves_the_original_schema_and_signed_url() {
-    let catalog = SimpleCatalog::new().with_table(
-        SimpleTable::new(
-            "objects",
-            vec![
-                Column::new("uri", Type::String),
-                Column::new("size", Type::Int64),
-            ],
-        )
-        .external_object_table(),
-    );
+    let catalog = SimpleCatalog::new()
+        .with_table(table("objects", "uri STRING, size INT64").external_object_table());
     assert_cases(
         |sql| tree(&catalog, sql),
         "
@@ -105,7 +98,7 @@ impl bigquerysql::Catalog for InconsistentCatalog {
 fn embedding_metadata_must_name_an_embedding_result_column() {
     for target in ["missing", "text"] {
         let table = InconsistentGeneration {
-            columns: vec![Column::new("text", Type::String)],
+            columns: columns("text STRING"),
             target: target.to_owned(),
         };
         let catalog = InconsistentCatalog(std::sync::Arc::new(table));

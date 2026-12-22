@@ -1,8 +1,9 @@
 use super::{catalog, udf_stub::StubFunction};
+use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Column, QueryParameters, SimpleCatalog, SimpleTable, Type,
+    AnalyzeOptions, Catalog, QueryParameters, SimpleCatalog, Type,
     catalog::{UserDefinedArgument, UserDefinedFunctionSignature},
     resolved as r,
 };
@@ -23,10 +24,7 @@ fn the_predicate_breaks_a_long_line_after_a_name_ending_in_by() {
     // googlesql-frontend breaks a line past 100 columns after a token whose trailing word is AND,
     // OR, ON, IN or BY, and prints each name component and `.` as its own token.
     let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new(
-            "CREATED_BY",
-            vec![Column::new("x", Type::Int64)],
-        ))
+        .with_table(table("CREATED_BY", "x INT64"))
         .with_function(StubFunction::new(
             ["CREATED_BY", "f"],
             UserDefinedFunctionSignature {

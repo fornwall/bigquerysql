@@ -1,6 +1,7 @@
+use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, Catalog, Column, SimpleTable, Type,
+    AnalysisKind, Catalog,
     catalog::{
         CatalogError, CatalogFailure, DdlOptionEvaluation, MaterializedViewPredicate, Table,
         TableSnapshot,
@@ -49,10 +50,7 @@ impl FailingCatalog {
 impl Catalog for FailingCatalog {
     fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         self.check(CallSite::Table)?;
-        Ok(Arc::new(SimpleTable::new(
-            "t",
-            vec![Column::new("x", Type::Int64)],
-        )))
+        Ok(Arc::new(table("t", "x INT64")))
     }
 
     fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {

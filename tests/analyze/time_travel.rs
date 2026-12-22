@@ -1,8 +1,7 @@
 use super::{analyzed, assert_cases, catalog, tree, tree_with};
+use crate::schema::table;
 use bigquerysql::resolved::visit::{Node, Visitable};
-use bigquerysql::{
-    AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleTable, Type, resolved as r,
-};
+use bigquerysql::{AnalyzeOptions, NamedParameters, QueryParameters, Type, resolved as r};
 
 pub(super) const INT64: &str = "'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be \
     evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP";
@@ -12,15 +11,9 @@ const DATE: &str = "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of t
 #[test]
 fn snapshot_scope_follows_ctes_arrays_and_table_arguments() {
     let catalog = catalog()
-        .with_table(SimpleTable::new(
-            "lcc_plain",
-            vec![Column::new("x", Type::Int64)],
-        ))
-        .with_table(SimpleTable::new(
-            "p.arr",
-            vec![Column::new("x", Type::Int64)],
-        ))
-        .with_table(SimpleTable::new("tab", vec![Column::new("x", Type::Int64)]));
+        .with_table(table("lcc_plain", "x INT64"))
+        .with_table(table("p.arr", "x INT64"))
+        .with_table(table("tab", "x INT64"));
     assert_cases(
         |sql| tree(&catalog, sql),
         "
@@ -142,7 +135,7 @@ struct SnapshotReadingCatalog {
 impl SnapshotReadingCatalog {
     fn answering(reading: Result<(), bigquerysql::catalog::CatalogError>) -> Self {
         SnapshotReadingCatalog {
-            table: std::sync::Arc::new(SimpleTable::new("t", vec![Column::new("x", Type::Int64)])),
+            table: std::sync::Arc::new(table("t", "x INT64")),
             reading,
             read: std::cell::RefCell::new(Vec::new()),
         }

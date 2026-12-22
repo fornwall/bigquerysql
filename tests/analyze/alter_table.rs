@@ -1,4 +1,5 @@
 use super::{analyzed_against, assert_cases, catalog, resolved, tree};
+use crate::schema::table;
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     types::{StructField, TypeParameterTree, TypeParameters},
@@ -190,10 +191,7 @@ fn set_data_type_parameters_may_only_become_less_restrictive() {
           Narrowing type parameters is not compatible
         ",
     );
-    let qualified = SimpleCatalog::new().with_table(SimpleTable::new(
-        "params",
-        vec![Column::new("n", Type::Numeric)],
-    ));
+    let qualified = SimpleCatalog::new().with_table(table("params", "n NUMERIC"));
     let error = tree(
         &qualified,
         "ALTER TABLE project.dataset.params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",

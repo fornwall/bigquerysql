@@ -1,17 +1,24 @@
-use bigquerysql::resolved as r;
-use bigquerysql::{
-    Column, SimpleCatalog, SimpleTable, Type,
-    catalog::{
-        SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph,
-        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
-        TableValuedFunctionResult, TableValuedFunctionSignature,
-    },
-    types::StructField,
+use crate::schema::{columns, table};
+use bigquerysql::catalog::{
+    GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
+    GraphPropertyDefinition, SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph,
+    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+    TableValuedFunctionResult, TableValuedFunctionSignature,
 };
+use bigquerysql::resolved::Value;
+use bigquerysql::types::StructField;
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 use std::sync::Arc;
 
 pub(crate) fn catalog() -> SimpleCatalog {
-    SimpleCatalog::new()
+    let int32_and_string = || {
+        vec![
+            Column::pseudo("Key", Type::Int32),
+            Column::pseudo("Value", Type::String),
+        ]
+    };
+    let strings = Type::Array(Type::String.into());
+    let mut catalog = SimpleCatalog::new()
         .with_property_graph(SimplePropertyGraph::new(["g"]))
         .with_property_graph(graph_properties())
         .with_model(SimpleModel::new(["ds", "m"]))
@@ -21,232 +28,91 @@ pub(crate) fn catalog() -> SimpleCatalog {
             ["pipe_relation"],
             TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::relation_with_schema(
-                    vec![
-                        Column::new("x", Type::Int64),
-                        Column::new("label", Type::String),
-                    ],
+                    columns("x INT64, label STRING"),
                     false,
                 )],
-                result: TableValuedFunctionResult::RelationWithSchema(vec![Column::new(
-                    "found",
-                    Type::Bool,
-                )]),
+                result: TableValuedFunctionResult::RelationWithSchema(columns("found BOOL")),
             },
-            TableValuedFunctionOutput::Fixed(vec![Column::new("found", Type::Bool)]),
-        ))
-        .with_table(SimpleTable::new(
-            "t",
-            vec![
-                Column::new("x", Type::Int64),
-                Column::new("label", Type::String),
-            ],
-        ))
-        .with_table(
-            SimpleTable::new("PartitionedTable", vec![Column::new("d", Type::Date)]).partitioned(),
-        )
-        .with_table(SimpleTable::new(
-            "nested",
-            vec![
-                Column::new("arr", Type::Array(Arc::new(Type::Int64))),
-                Column::new(
-                    "st",
-                    Type::Struct(
-                        vec![
-                            StructField::named("a", Type::Int64),
-                            StructField::named("b", Type::String),
-                        ]
-                        .into(),
-                    ),
-                ),
-            ],
-        ))
-        .with_table(SimpleTable::new(
+            TableValuedFunctionOutput::Fixed(columns("found BOOL")),
+        ));
+    for (name, value) in [
+        (&["TestConstantInt64"][..], 1),
+        (&["ns", "answer"], 42),
+        (&["label"], -1),
+    ] {
+        let name = name.iter().copied();
+        let constant = SimpleConstant::new(name, Type::Int64, Value::Int64(value));
+        catalog = catalog.with_constant(constant);
+    }
+    let fields = vec![
+        StructField::named("a", Type::Int64),
+        StructField::named("b", Type::String),
+    ];
+    let value = Value::Struct(vec![Value::Int64(7), Value::String("s".to_string())]);
+    catalog = catalog.with_constant(SimpleConstant::new(
+        ["cs"],
+        Type::Struct(fields.into()),
+        value,
+    ));
+    for table in [
+        table("t", "x INT64, label STRING"),
+        table("PartitionedTable", "d DATE").partitioned(),
+        table("nested", "arr ARRAY<INT64>, st STRUCT<a INT64, b STRING>"),
+        table(
             "deep",
-            vec![
-                Column::new("n", Type::Int64),
-                Column::new(
-                    "st",
-                    Type::Struct(
-                        vec![
-                            StructField::named("a", Type::Int64),
-                            StructField::named(
-                                "b",
-                                Type::Struct(
-                                    vec![
-                                        StructField::named("c", Type::Int64),
-                                        StructField::named("d", Type::String),
-                                    ]
-                                    .into(),
-                                ),
-                            ),
-                        ]
-                        .into(),
-                    ),
-                ),
-                Column::new(
-                    "sarr",
-                    Type::Array(Arc::new(Type::Struct(
-                        vec![StructField::named("e", Type::Int64)].into(),
-                    ))),
-                ),
-                Column::new("j", Type::Json),
-            ],
-        ))
-        .with_table(SimpleTable::new(
+            "n INT64, st STRUCT<a INT64, b STRUCT<c INT64, d STRING>>, \
+             sarr ARRAY<STRUCT<e INT64>>, j JSON",
+        ),
+        table(
             "collated_insert",
-            vec![
-                Column::new("v", Type::Float64),
-                Column::new("s", Type::String).with_collation(bigquerysql::types::Collation::UndCi),
-                Column::new("arr", Type::Array(Arc::new(Type::String))).with_collation(
-                    bigquerysql::types::Collation::Children(
-                        vec![bigquerysql::types::Collation::UndCi].into(),
-                    ),
-                ),
-            ],
-        ))
-        .with_table(SimpleTable::new(
-            "measured",
-            vec![Column::new("v", Type::Float64)],
-        ))
-        .with_table(SimpleTable::new(
-            "dated",
-            vec![Column::new("d", Type::Date), Column::new("s", Type::String)],
-        ))
-        .with_table(SimpleTable::new(
-            "KeyValue",
-            vec![
-                Column::new("Key", Type::Int64),
-                Column::new("Value", Type::String),
-            ],
-        ))
-        .with_table(SimpleTable::new(
-            "dup",
-            vec![
-                Column::new("c", Type::Int64),
-                Column::new("c", Type::String),
-            ],
-        ))
-        .with_table(SimpleTable::new(
+            "v FLOAT64, s STRING COLLATE 'und:ci', arr ARRAY<STRING COLLATE 'und:ci'>",
+        ),
+        table("measured", "v FLOAT64"),
+        table("dated", "d DATE, s STRING"),
+        table("KeyValue", "Key INT64, Value STRING"),
+        table("dup", "c INT64, c STRING"),
+        table(
             "GeographyTable",
-            vec![
-                Column::new("key", Type::Int64),
-                Column::new("text", Type::String),
-                Column::new("geo1", Type::Geography),
-                Column::new("geo2", Type::Geography),
-            ],
-        ))
-        .with_table(SimpleTable::new(
-            "JSONTable",
-            vec![Column::new("json_col", Type::Json)],
-        ))
-        .with_table(SimpleTable::new(
-            "RangeArrayTable",
-            vec![Column::new(
-                "range_arr",
-                Type::Array(Arc::new(Type::Range(Arc::new(Type::Date)))),
-            )],
-        ))
-        .with_table(
-            SimpleTable::new(
-                "sq_scratch.pk_t",
-                vec![
-                    Column::new("id", Type::Int64),
-                    Column::new("sub", Type::String),
-                    Column::new("other", Type::Int64),
-                ],
-            )
+            "key INT64, text STRING, geo1 GEOGRAPHY, geo2 GEOGRAPHY",
+        ),
+        table("JSONTable", "json_col JSON"),
+        table("RangeArrayTable", "range_arr ARRAY<RANGE<DATE>>"),
+        table("sq_scratch.pk_t", "id INT64, sub STRING, other INT64").with_primary_key(vec![0, 1]),
+        table("sq_scratch.pk_one", "k INT64, x INT64, y INT64").with_primary_key(vec![0]),
+        table("sq_scratch.pk_two", "a INT64, b INT64, c INT64, d INT64")
             .with_primary_key(vec![0, 1]),
-        )
-        .with_table(
-            SimpleTable::new(
-                "sq_scratch.pk_one",
-                vec![
-                    Column::new("k", Type::Int64),
-                    Column::new("x", Type::Int64),
-                    Column::new("y", Type::Int64),
-                ],
-            )
-            .with_primary_key(vec![0]),
-        )
-        .with_table(
-            SimpleTable::new(
-                "sq_scratch.pk_two",
-                vec![
-                    Column::new("a", Type::Int64),
-                    Column::new("b", Type::Int64),
-                    Column::new("c", Type::Int64),
-                    Column::new("d", Type::Int64),
-                ],
-            )
-            .with_primary_key(vec![0, 1]),
-        )
-        .with_table(SimpleTable::new(
-            "gt_person",
-            vec![
-                Column::new("id", Type::Int64),
-                Column::new("name", Type::String),
-            ],
-        ))
-        .with_table(SimpleTable::new("NoColumns", vec![]))
-        .with_table(SimpleTable::new(
+        table("gt_person", "id INT64, name STRING"),
+        table("NoColumns", ""),
+        SimpleTable::new(
             "PassthroughTableWithPseudoColumn",
             vec![
                 Column::new("b", Type::Int64),
                 Column::pseudo("_PSEUDO", Type::Int64),
             ],
-        ))
-        .with_table(SimpleTable::new(
-            "AllPseudoColumns",
-            vec![
-                Column::pseudo("Key", Type::Int32),
-                Column::pseudo("Value", Type::String),
-            ],
-        ))
-        .with_table(SimpleTable::new(
+        ),
+        SimpleTable::new("AllPseudoColumns", int32_and_string()),
+        SimpleTable::new(
             "AllPseudoColumnsWithRepeated",
-            vec![
-                Column::pseudo("Key", Type::Int32),
-                Column::pseudo("Value", Type::String),
-                Column::pseudo("RepeatedValue", Type::Array(Arc::new(Type::String))),
-            ],
-        ))
-        .with_table(SimpleTable::new(
+            [
+                int32_and_string(),
+                vec![Column::pseudo("RepeatedValue", strings)],
+            ]
+            .concat(),
+        ),
+        SimpleTable::new(
             "DuplicateColumns",
             vec![
                 Column::new("DuplicateColumn", Type::Int32),
                 Column::new("DuplicateColumn", Type::String),
             ],
-        ))
-        .with_constant(SimpleConstant::new(
-            ["TestConstantInt64"],
-            Type::Int64,
-            r::Value::Int64(1),
-        ))
-        .with_constant(SimpleConstant::new(
-            ["ns", "answer"],
-            Type::Int64,
-            r::Value::Int64(42),
-        ))
-        .with_constant(SimpleConstant::new(
-            ["cs"],
-            Type::Struct(Arc::new(vec![
-                StructField::named("a", Type::Int64),
-                StructField::named("b", Type::String),
-            ])),
-            r::Value::Struct(vec![r::Value::Int64(7), r::Value::String("s".to_string())]),
-        ))
-        .with_constant(SimpleConstant::new(
-            ["label"],
-            Type::Int64,
-            r::Value::Int64(-1),
-        ))
+        ),
+    ] {
+        catalog = catalog.with_table(table);
+    }
+    catalog
 }
 
 fn graph_properties() -> SimplePropertyGraph {
-    use bigquerysql::catalog::{
-        GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
-        GraphPropertyDefinition,
-    };
     let properties: Vec<_> = [
         ("id", Type::Int64),
         ("name", Type::String),

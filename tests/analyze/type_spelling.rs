@@ -1,3 +1,4 @@
+use crate::schema::table;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
 use std::sync::Arc;
 
@@ -5,7 +6,7 @@ use std::sync::Arc;
 
 pub(crate) fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
-        .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
+        .with_table(table("t", "x INT64"))
         .with_table(SimpleTable::new(
             "structured",
             vec![Column::new(
@@ -19,10 +20,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
                 ),
             )],
         ))
-        .with_table(SimpleTable::new(
-            "measured",
-            vec![Column::new("v", Type::Float64)],
-        ))
+        .with_table(table("measured", "v FLOAT64"))
 }
 
 #[test]

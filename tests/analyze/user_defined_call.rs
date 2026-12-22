@@ -1,5 +1,6 @@
 use super::analyzed_against;
 use super::{assert_cases, tree, udf_stub::StubFunction};
+use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
     FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument, UserDefinedFunction,
@@ -11,7 +12,7 @@ use bigquerysql::resolved::{
     self as r, BuiltinFunction, ErrorMode, Function, FunctionKind, SignatureArgument,
 };
 use bigquerysql::types::StructField;
-use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type, analyze};
+use bigquerysql::{Catalog, SimpleCatalog, Type, analyze};
 use std::sync::Arc;
 
 fn udf(name_path: &[&str], arguments: Vec<UserDefinedArgument>, result_type: Type) -> StubFunction {
@@ -148,14 +149,7 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
             Type::Int64,
         ));
     }
-    catalog = catalog.with_table(SimpleTable::new(
-        "t",
-        vec![
-            Column::new("a", Type::Int64),
-            Column::new("b", Type::Int64),
-            Column::new("c", Type::Int64),
-        ],
-    ));
+    catalog = catalog.with_table(table("t", "a INT64, b INT64, c INT64"));
     assert_cases(
         |sql| tree(&catalog, sql),
         "
@@ -190,13 +184,7 @@ fn udf_arguments_coerce_implicitly_before_the_tree_adds_a_cast() {
     let catalog = SimpleCatalog::new()
         .with_shared_function(Arc::clone(&date))
         .with_shared_function(Arc::clone(&numeric))
-        .with_table(SimpleTable::new(
-            "coercions",
-            vec![
-                Column::new("s", Type::String),
-                Column::new("n", Type::Int64),
-            ],
-        ));
+        .with_table(table("coercions", "s STRING, n INT64"));
 
     // A STRING literal converts to a DATE literal rather than being wrapped in a Cast.
     let (function, _, args, _) = only_call(&catalog, "SELECT dataset.as_date('2024-01-02')");

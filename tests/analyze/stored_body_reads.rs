@@ -1,5 +1,6 @@
 use super::{analyzed_against, tree_with};
 use super::{assert_cases, tree};
+use crate::schema::columns;
 use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
@@ -50,7 +51,7 @@ struct FailingView {
 impl Catalog for FailingView {
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         match path {
-            ["v"] => Ok(Arc::new(View(vec![Column::new("a", Type::Int64)]))),
+            ["v"] => Ok(Arc::new(View(columns("a INT64")))),
             _ => Err(CatalogError::NotFound),
         }
     }

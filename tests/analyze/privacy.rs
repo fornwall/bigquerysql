@@ -1,17 +1,11 @@
 use super::{assert_cases, catalog, tree, tree_with};
-use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type};
+use crate::schema::{columns, table};
+use bigquerysql::{AnalyzeOptions, QueryParameters, SimpleCatalog, SimpleTable, Type};
 
 #[test]
 fn aggregation_threshold_may_take_privacy_configuration_from_table_metadata() {
     let private = SimpleCatalog::new().with_table(
-        SimpleTable::new(
-            "private",
-            vec![
-                Column::new("uid", Type::Int64),
-                Column::new("value", Type::Int64),
-            ],
-        )
-        .with_anonymization_user_id_column("uid"),
+        table("private", "uid INT64, value INT64").with_anonymization_user_id_column("uid"),
     );
     assert_cases(
         |sql| tree(&private, sql),
@@ -60,13 +54,7 @@ fn a_query_parameter_is_not_a_literal_privacy_option_value() {
 }
 
 pub(crate) fn catalog_with_a_privacy_policy() -> SimpleCatalog {
-    let columns = || {
-        vec![
-            Column::new("uid", Type::Int64),
-            Column::new("int64", Type::Int64),
-            Column::new("string", Type::String),
-        ]
-    };
+    let columns = || columns("uid INT64, int64 INT64, string STRING");
     SimpleCatalog::new()
         .with_table(SimpleTable::new("dp_v", columns()).with_anonymization_user_id_column("uid"))
         .with_table(SimpleTable::new("t", columns()))

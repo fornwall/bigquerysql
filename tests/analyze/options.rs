@@ -1,18 +1,13 @@
 use super::{assert_cases, catalog, tree};
+use crate::schema::table;
 use bigquerysql::ErrorKind;
-use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Span, Type};
+use bigquerysql::{AnalysisKind, SimpleCatalog, Span};
 
 #[test]
 fn an_object_type_rejects_options_declared_for_other_object_types() {
     let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new(
-            "lcc_data",
-            vec![Column::new("a", Type::Int64)],
-        ))
-        .with_table(SimpleTable::new(
-            "sweep",
-            vec![Column::new("c_int64", Type::Int64)],
-        ));
+        .with_table(table("lcc_data", "a INT64"))
+        .with_table(table("sweep", "c_int64 INT64"));
     assert_cases(
         |sql| tree(&catalog, sql),
         "

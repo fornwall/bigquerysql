@@ -1,7 +1,8 @@
 use super::request;
+use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    Catalog, Column, SimpleCatalog, SimpleTable, Type,
+    Catalog, SimpleCatalog, Type,
     catalog::{CatalogError, SnapshotChecks, Table, TableSnapshot},
     resolved as r,
 };
@@ -33,10 +34,7 @@ impl Catalog for RequestCatalog {
         if path == ["missing"] {
             return Err(CatalogError::NotFound);
         }
-        Ok(Arc::new(SimpleTable::new(
-            path.join("."),
-            vec![Column::new("x", Type::Int64)],
-        )))
+        Ok(Arc::new(table(&path.join("."), "x INT64")))
     }
 
     fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
@@ -348,10 +346,7 @@ fn an_evaluated_option_must_keep_its_composite_type() {
     struct TypedCatalog(r::Value);
     impl Catalog for TypedCatalog {
         fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-            Ok(Arc::new(SimpleTable::new(
-                "source",
-                vec![Column::new("x", Type::Int64)],
-            )))
+            Ok(Arc::new(table("source", "x INT64")))
         }
         fn evaluate_request_option(
             &self,

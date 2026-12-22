@@ -1,3 +1,4 @@
+use crate::schema::columns;
 use bigquerysql::Catalog;
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
@@ -25,7 +26,7 @@ impl Catalog for ExternalSchema {
             options.map(string_value),
             Some("{\"default_type_for_decimal_columns\":\"numeric\"}")
         );
-        Ok(vec![Column::new("remote_integer", Type::Int64)])
+        Ok(columns("remote_integer INT64"))
     }
 }
 
@@ -60,7 +61,7 @@ fn the_external_schema_provider_receives_the_arguments_and_owns_the_schema() {
     );
     assert_eq!(
         scan.signature.result_schema,
-        vec![Column::new("remote_integer", Type::Int64)]
+        columns("remote_integer INT64")
     );
     assert_eq!(scan.column_list[0].ty, Type::Int64);
 }
@@ -77,7 +78,7 @@ impl Catalog for ParameterSchema {
         assert!(matches!(connection_id, r::Expr::Parameter { .. }));
         assert!(matches!(query, r::Expr::Parameter { .. }));
         assert!(options.is_none());
-        Ok(vec![Column::new("remote_parameter_result", Type::Bytes)])
+        Ok(columns("remote_parameter_result BYTES"))
     }
 }
 

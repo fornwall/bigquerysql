@@ -1,4 +1,5 @@
 use super::analyzed_against;
+use crate::schema::{columns, table};
 
 use bigquerysql::resolved::Value;
 use bigquerysql::resolved::visit::{Node, Visitable};
@@ -183,7 +184,7 @@ impl HostCatalog {
     fn new() -> Self {
         HostCatalog {
             table: Arc::new(HostTable {
-                columns: vec![Column::new("entry", Type::Int64)],
+                columns: columns("entry INT64"),
             }),
             constant: Arc::new(HostConstant {
                 name_path: vec!["ledger_epoch".to_owned()],
@@ -205,10 +206,7 @@ impl HostCatalog {
                         TableValuedFunctionArgument::any_model(),
                         TableValuedFunctionArgument::any_connection(),
                     ],
-                    result: TableValuedFunctionResult::RelationWithSchema(vec![Column::new(
-                        "out",
-                        Type::Int64,
-                    )]),
+                    result: TableValuedFunctionResult::RelationWithSchema(columns("out INT64")),
                 },
             }),
             user_defined_function: Arc::new(HostUserDefinedFunction {
@@ -367,7 +365,7 @@ fn a_function_call_holds_the_hosts_function() {
 #[test]
 fn the_simple_catalog_objects_downcast_to_their_own_types() {
     let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
+        .with_table(table("t", "x INT64"))
         .with_constant(SimpleConstant::new(["c"], Type::Int64, Value::Int64(1)))
         .with_property_graph(SimplePropertyGraph::new(["g"]))
         .with_model(SimpleModel::new(["m"]))
@@ -376,12 +374,9 @@ fn the_simple_catalog_objects_downcast_to_their_own_types() {
             ["tvf"],
             TableValuedFunctionSignature {
                 arguments: vec![TableValuedFunctionArgument::any_relation()],
-                result: TableValuedFunctionResult::RelationWithSchema(vec![Column::new(
-                    "out",
-                    Type::Int64,
-                )]),
+                result: TableValuedFunctionResult::RelationWithSchema(columns("out INT64")),
             },
-            TableValuedFunctionOutput::Fixed(vec![Column::new("out", Type::Int64)]),
+            TableValuedFunctionOutput::Fixed(columns("out INT64")),
         ));
 
     let table = catalog.find_table(&["t"]).unwrap();

@@ -1,19 +1,20 @@
 use super::{analyzed, assert_cases, catalog, resolved, tree};
+use crate::schema::{columns, table};
 use crate::sink::Sink;
 use bigquerysql::analyze;
 
 #[test]
 fn pipe_call_written_arguments_cannot_resolve_input_columns() {
     use bigquerysql::{
-        Column, SimpleCatalog, SimpleTable, Type,
+        SimpleCatalog, Type,
         catalog::{
             SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
             TableValuedFunctionResult, TableValuedFunctionSignature,
         },
     };
-    let out = || vec![Column::new("out", Type::Int64)];
+    let out = || columns("out INT64");
     let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
+        .with_table(table("t", "x INT64"))
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["relation_and_scalar"],
             TableValuedFunctionSignature {

@@ -1,4 +1,5 @@
 use super::{assert_cases, catalog, tree, udf_stub::StubFunction};
+use crate::schema::table;
 use bigquerysql::analyze;
 use bigquerysql::{
     Analysis, Column, SimpleCatalog, SimpleTable, Span, Type,
@@ -525,8 +526,7 @@ fn a_using_collation_conflict_is_worded_as_an_equality_failure() {
 
 #[test]
 fn a_null_order_resolves_and_collate_beside_it_is_refused() {
-    let catalog =
-        SimpleCatalog::new().with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
+    let catalog = SimpleCatalog::new().with_table(table("t", "x INT64"));
     assert_cases(
         |sql| tree(&catalog, sql),
         "

@@ -1,4 +1,5 @@
 use super::{analyzed, catalog, resolved, tree_with};
+use crate::schema::table;
 use bigquerysql::DeprecationKind;
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
@@ -79,7 +80,7 @@ fn grouping_makes_select_passes_revisit_a_subquery() {
 
 fn table_resolutions(sql: &str) -> usize {
     use bigquerysql::{
-        Catalog, Column, SimpleTable, Type,
+        Catalog,
         catalog::{CatalogError, Table},
     };
     use std::cell::Cell;
@@ -91,10 +92,7 @@ fn table_resolutions(sql: &str) -> usize {
         fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
             assert_eq!(path, ["t"]);
             self.0.set(self.0.get() + 1);
-            Ok(Arc::new(SimpleTable::new(
-                "t",
-                vec![Column::new("x", Type::Int64)],
-            )))
+            Ok(Arc::new(table("t", "x INT64")))
         }
     }
 

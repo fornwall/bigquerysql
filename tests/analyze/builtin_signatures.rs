@@ -1,6 +1,7 @@
+use crate::schema::table;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::resolved::{BuiltinFunction, Function};
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r};
+use bigquerysql::{SimpleCatalog, Type, resolved as r};
 
 mod aggregate;
 mod array;
@@ -13,26 +14,13 @@ mod string;
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
-        .with_table(SimpleTable::new(
+        .with_table(table(
             "t",
-            vec![
-                Column::new("i", Type::Int64),
-                Column::new("f", Type::Float64),
-                Column::new("n", Type::Numeric),
-                Column::new("s", Type::String),
-                Column::new("b", Type::Bytes),
-                Column::new("flag", Type::Bool),
-                Column::new("j", Type::Json),
-            ],
+            "i INT64, f FLOAT64, n NUMERIC, s STRING, b BYTES, flag BOOL, j JSON",
         ))
-        .with_table(SimpleTable::new(
+        .with_table(table(
             "temporal",
-            vec![
-                Column::new("d", Type::Date),
-                Column::new("ts", Type::Timestamp),
-                Column::new("dt", Type::Datetime),
-                Column::new("tm", Type::Time),
-            ],
+            "d DATE, ts TIMESTAMP, dt DATETIME, tm TIME",
         ))
 }
 

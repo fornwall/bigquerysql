@@ -1,5 +1,6 @@
 use super::analyzed_against;
 use super::{assert_cases, tree};
+use crate::schema::{columns, table};
 use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
@@ -45,7 +46,7 @@ fn a_primary_key_breaking_the_contract_stands_the_rule_down() {
     }
     for key in [vec![], vec![7], vec![0, 0]] {
         let catalog = Only(Arc::new(Odd {
-            columns: vec![Column::new("k", Type::Int64), Column::new("j", Type::Int64)],
+            columns: columns("k INT64, j INT64"),
             key,
         }));
         analyzed_against(
@@ -63,19 +64,19 @@ fn a_primary_key_breaking_the_contract_stands_the_rule_down() {
 #[test]
 #[should_panic(expected = "a stated primary key has at least one column")]
 fn simple_table_refuses_an_empty_primary_key() {
-    let _ = SimpleTable::new("t", vec![Column::new("a", Type::Int64)]).with_primary_key(vec![]);
+    let _ = table("t", "a INT64").with_primary_key(vec![]);
 }
 
 #[test]
 #[should_panic(expected = "primary key offset out of range")]
 fn simple_table_refuses_a_primary_key_offset_past_its_columns() {
-    let _ = SimpleTable::new("t", vec![Column::new("a", Type::Int64)]).with_primary_key(vec![1]);
+    let _ = table("t", "a INT64").with_primary_key(vec![1]);
 }
 
 #[test]
 #[should_panic(expected = "primary key names a column twice")]
 fn simple_table_refuses_a_primary_key_naming_a_column_twice() {
-    let _ = SimpleTable::new("t", vec![Column::new("a", Type::Int64)]).with_primary_key(vec![0, 0]);
+    let _ = table("t", "a INT64").with_primary_key(vec![0, 0]);
 }
 
 #[test]
@@ -101,14 +102,8 @@ fn an_alter_foreign_key_cannot_reference_its_own_table() {
     const SELF_REFERENCE: &str =
         "ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED";
     let catalog = SimpleCatalog::new()
-        .with_table(
-            SimpleTable::new("self_ref", vec![Column::new("x", Type::Int64)])
-                .with_primary_key(vec![0]),
-        )
-        .with_table(SimpleTable::new(
-            "no_stated_key",
-            vec![Column::new("x", Type::Int64)],
-        ));
+        .with_table(table("self_ref", "x INT64").with_primary_key(vec![0]))
+        .with_table(table("no_stated_key", "x INT64"));
     assert_eq!(
         tree(&catalog, SELF_REFERENCE).unwrap_err().kind(),
         ErrorKind::Analysis(AnalysisKind::BigQueryRestriction)

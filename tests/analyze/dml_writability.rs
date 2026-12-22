@@ -1,4 +1,5 @@
 use super::{analyzed_against, assert_cases, tree};
+use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r, types::StructField};
 
@@ -11,10 +12,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
                 Column::pseudo("_PARTITIONTIME", Type::Timestamp).with_writable(false),
             ],
         ))
-        .with_table(SimpleTable::new(
-            "source",
-            vec![Column::new("a", Type::Int64)],
-        ))
+        .with_table(table("source", "a INT64"))
         .with_table(SimpleTable::new(
             "generated",
             vec![
@@ -23,10 +21,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
                 Column::new("b", Type::Int64),
             ],
         ))
-        .with_table(SimpleTable::new(
-            "source_pair",
-            vec![Column::new("a", Type::Int64), Column::new("b", Type::Int64)],
-        ))
+        .with_table(table("source_pair", "a INT64, b INT64"))
         .with_table(SimpleTable::new(
             "locked",
             vec![Column::new("computed", Type::Int64).with_writable(false)],

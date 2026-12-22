@@ -1,4 +1,5 @@
 use super::{assert_cases, catalog, tree};
+use crate::schema::table;
 use bigquerysql::AnalysisKind;
 use bigquerysql::ErrorKind;
 
@@ -150,29 +151,11 @@ fn implicitness_survives_rename_set_operations_and_with() {
 // value table names no column.
 #[test]
 fn a_catalog_value_tables_range_variable_is_the_value_itself() {
-    use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
+    use bigquerysql::SimpleCatalog;
     let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new("ints", vec![Column::new("value", Type::Int64)]).value_table())
-        .with_table(
-            SimpleTable::new(
-                "pairs",
-                vec![Column::new(
-                    "value",
-                    Type::Struct(
-                        vec![
-                            StructField::named("a", Type::Int64),
-                            StructField::named("b", Type::String),
-                        ]
-                        .into(),
-                    ),
-                )],
-            )
-            .value_table(),
-        )
-        .with_table(SimpleTable::new(
-            "plain",
-            vec![Column::new("a", Type::Int64)],
-        ));
+        .with_table(table("ints", "value INT64").value_table())
+        .with_table(table("pairs", "value STRUCT<a INT64, b STRING>").value_table())
+        .with_table(table("plain", "a INT64"));
     assert_cases(
         |sql| tree(&catalog, sql),
         "

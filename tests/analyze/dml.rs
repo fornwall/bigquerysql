@@ -1,4 +1,5 @@
 use super::{analyzed, analyzed_against, assert_cases, catalog, resolved, tree};
+use crate::schema::table;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, ast, resolved as r};
 
@@ -87,7 +88,7 @@ MergeStmt
 }
 
 fn merge_catalog() -> SimpleCatalog {
-    SimpleCatalog::new().with_table(SimpleTable::new("m", vec![Column::new("a", Type::Int64)]))
+    SimpleCatalog::new().with_table(table("m", "a INT64"))
 }
 
 #[test]
@@ -228,13 +229,7 @@ fn insert_query_undeclared_parameters_default_before_assignment() {
 fn insert_query_casts_apply_target_collation_to_literals_and_columns() {
     use bigquerysql::types::Collation;
     let catalog = SimpleCatalog::new()
-        .with_table(SimpleTable::new(
-            "plain",
-            vec![
-                Column::new("v", Type::Float64),
-                Column::new("s", Type::String),
-            ],
-        ))
+        .with_table(table("plain", "v FLOAT64, s STRING"))
         .with_table(SimpleTable::new(
             "ci",
             vec![
