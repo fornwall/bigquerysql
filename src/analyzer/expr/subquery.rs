@@ -126,18 +126,7 @@ impl Analyzer<'_> {
             ast::SubqueryModifier::Exists => r::SubqueryType::Exists,
             ast::SubqueryModifier::Array => r::SubqueryType::Array,
         };
-        let (subquery, namelist) = self.resolve_subquery(query, scope)?;
-        self.finish_expression_subquery(subquery_type, hint_list, span, subquery, namelist)
-    }
-
-    fn finish_expression_subquery(
-        &mut self,
-        subquery_type: r::SubqueryType,
-        hint_list: Vec<r::ResolvedOption>,
-        span: crate::Span,
-        mut subquery: r::Scan,
-        namelist: SharedNames,
-    ) -> Result<r::Expr> {
+        let (mut subquery, namelist) = self.resolve_subquery(query, scope)?;
         let ty = if subquery_type == r::SubqueryType::Exists {
             Type::Bool
         } else {
@@ -147,22 +136,19 @@ impl Analyzer<'_> {
                     format!(
                         "{} subquery cannot have more than one column unless using SELECT AS \
                          STRUCT to build STRUCT values",
-                        if subquery_type == r::SubqueryType::Array {
-                            "ARRAY"
-                        } else {
-                            "Scalar"
+                        match subquery_type {
+                            r::SubqueryType::Array => "ARRAY",
+                            _ => "Scalar",
                         }
                     ),
                 ));
             };
-            let ty = only.column.ty.clone();
             self.prune_subquery_to_namelist(&mut subquery, &namelist);
-            ty
-        };
-
-        let ty = match subquery_type {
-            r::SubqueryType::Array => Type::Array(Arc::new(array_element_type(ty, span)?)),
-            _ => ty,
+            let ty = only.column.ty.clone();
+            match subquery_type {
+                r::SubqueryType::Array => Type::Array(Arc::new(array_element_type(ty, span)?)),
+                _ => ty,
+            }
         };
 
         Ok(r::Expr::SubqueryExpr(Box::new(r::SubqueryExpr {
