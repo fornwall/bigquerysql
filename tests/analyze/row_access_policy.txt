@@ -36,11 +36,22 @@ CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
   tree: CreateRowAccessPolicyStmt target_name_path=[KeyValue] grantee_expr_list=[Literal(String("a"), STRING)] predicate=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL) predicate_str="Key = 1"
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
-# A predicate the unparser cannot render is unsupported
-CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key BETWEEN 1 AND 2)
-  unsupported: rendering `Key BETWEEN 1 AND 2` back to SQL (only the expression kinds `parser/unparser.cc` reaches for a row access policy predicate are ported)
-CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key IN (1, 2))
-  unsupported: rendering `Key IN (1, 2)` back to SQL (only the expression kinds `parser/unparser.cc` reaches for a row access policy predicate are ported)
+# The predicate reads as BigQuery stores it in filterPredicate, but a CASE, a subquery, an array
+# and an EXTRACT stay as written
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (key   =  +321 and not /* c */ (((Value))) = 'abc' or key between 1 and 2)
+  tree: predicate_str="key = +321 AND NOT(Value) = 'abc' OR key BETWEEN 1 AND 2"
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key in (1 ,2) and value not in ('a','b'))
+  tree: predicate_str="Key IN (1, 2) AND value NOT IN ('a', 'b')"
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (key not between 1 and (2) or (key between 3 and 4))
+  tree: predicate_str="key NOT BETWEEN 1 AND 2 OR (key BETWEEN 3 AND 4)"
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (cast(key as string)='1' and safe_cast(value as int64)=1)
+  tree: predicate_str="CAST(key AS string) = '1' AND SAFE_CAST(value AS int64) = 1"
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (value is not null and value like 'a%' and value is distinct from 'b')
+  tree: predicate_str="value IS NOT null AND value LIKE 'a%' AND value IS DISTINCT FROM 'b'"
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (date '2020-01-01' < current_date() and value = "it's")
+  tree: predicate_str="DATE '2020-01-01' < `current_date`() AND value = \"it's\""
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (case when key=1 then true else false end)
+  tree: predicate_str="case when key=1 then true else false end"
 
 # Alter row access policy is rejected at the statement
 ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL

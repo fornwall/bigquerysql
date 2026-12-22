@@ -31,7 +31,7 @@ impl Analyzer<'_> {
             &target_scope,
         )?;
         let predicate_expr = self.coerce_to_bool(resolved, "USING clause", predicate.span())?;
-        let predicate_str = expression_sql(self.src, predicate)?;
+        let predicate_str = expression_sql(self.src, predicate);
         let grantee_expr_list = match &stmt.grant_to {
             Some(grant_to) => self.resolve_grantees(&grant_to.grantees)?,
             None => Vec::new(),

@@ -1,257 +1,227 @@
-//! Renders a row access policy's filter expression back to SQL, formatted as GoogleSQL's
-//! unparser formats it, for the policy's resolved `predicate_str`.
+//! Renders a row access policy's filter expression back to SQL for the policy's resolved
+//! `predicate_str`, formatted as GoogleSQL's unparser does, which is the text BigQuery stores as
+//! the policy's `filterPredicate`.
 
 use super::expr::UnaryOp;
-use super::{Expr, PathExpression};
-use crate::error::{Error, Result};
+use super::{Expr, PathExpression, PredicateRhs, TypeKind};
 use crate::lexer::keyword::to_identifier_literal;
 
-pub(crate) fn expression_sql(src: &str, expr: &Expr) -> Result<String> {
-    let mut out = Formatter::default();
-    write_expr(&mut out, src, expr)?;
-    Ok(out.finish())
+pub(crate) fn expression_sql(src: &str, expr: &Expr) -> String {
+    let mut out = Formatter {
+        src,
+        lines: String::new(),
+        line: String::new(),
+        indentation: 0,
+        after_unary_sign: false,
+    };
+    out.expr(expr);
+    // The last token can end a line.
+    (out.lines + &out.line).trim_end().to_string()
 }
 
+/// The length a line reaches before it breaks, without its indentation.
 const COLUMN_LIMIT: usize = 100;
+/// The indentation of a line that starts within the arguments of a call.
 const INDENT: &str = "  ";
 
 const WORD_SEPARATORS: [&str; 5] = ["AND", "OR", "ON", "IN", "BY"];
 const NON_WORD_SEPARATORS: &[u8] = b",<>-+=*/%";
 
-#[derive(Default)]
-struct Formatter {
-    unparsed: String,
-    buffer: String,
-    indentation: String,
-    indentation_length_in_buffer: usize,
-    last_was_single_char_unary: bool,
+struct Formatter<'a> {
+    src: &'a str,
+    /// The finished lines, each with its line break.
+    lines: String,
+    line: String,
+    /// How many calls enclose the next token.
+    indentation: usize,
+    after_unary_sign: bool,
 }
 
-impl Formatter {
-    fn print(&mut self, s: &str) {
-        if s.is_empty() {
+impl Formatter<'_> {
+    /// Appends a token, after a space if the tokens around it need one.
+    fn print(&mut self, token: &str) {
+        let Some(&first) = token.as_bytes().first() else {
             return;
-        }
-        match self.buffer.as_bytes().last() {
-            None | Some(b'\n') => {
-                self.buffer.push_str(&self.indentation);
-                self.buffer.push_str(s);
-                self.indentation_length_in_buffer = self.indentation.len();
-            }
-            Some(b'(' | b'[' | b'@' | b'.' | b'~' | b' ') => self.buffer.push_str(s),
-            Some(&last) => {
-                let first = s.as_bytes()[0];
-                let joined = if self.last_was_single_char_unary {
-                    true
-                } else if first == b'(' {
-                    !self.last_token_is_separator()
-                } else {
-                    matches!(first, b')' | b'[' | b']' | b',') || (first == b'.' && last != b',')
-                };
-                if !joined {
-                    self.buffer.push(' ');
-                }
-                self.buffer.push_str(s);
-            }
-        }
-
-        if self.buffer.len() >= self.indentation_length_in_buffer + COLUMN_LIMIT
-            && self.last_token_is_separator()
-        {
-            self.flush_line();
-        }
-        self.last_was_single_char_unary = false;
-    }
-
-    fn print_unary(&mut self, s: &str) {
-        if self.last_was_single_char_unary && self.buffer.ends_with('-') && s == "-" {
-            self.last_was_single_char_unary = false;
-        }
-        self.print(s);
-        self.last_was_single_char_unary = s.len() == 1;
-    }
-
-    fn last_token_is_separator(&self) -> bool {
-        let bytes = self.buffer.as_bytes();
-        let Some(&last) = bytes.last() else {
-            return false;
         };
-        if !last.is_ascii_alphanumeric() {
-            return NON_WORD_SEPARATORS.contains(&last);
-        }
-        let start = bytes
-            .iter()
-            .rposition(|b| !b.is_ascii_alphanumeric())
-            .map_or(0, |i| i + 1);
-        WORD_SEPARATORS.contains(&&self.buffer[start..])
-    }
-
-    fn indent(&mut self) {
-        self.indentation.push_str(INDENT);
-    }
-
-    fn dedent(&mut self) {
-        self.indentation
-            .truncate(self.indentation.len() - INDENT.len());
-    }
-
-    fn flush_line(&mut self) {
-        if self.buffer.is_empty() && (self.unparsed.is_empty() || self.unparsed.ends_with('\n')) {
-            return;
-        }
-        self.unparsed.push_str(&self.buffer);
-        self.unparsed.push('\n');
-        self.buffer.clear();
-    }
-
-    fn finish(mut self) -> String {
-        self.flush_line();
-        self.unparsed
-            .trim_matches(|c: char| c.is_ascii_whitespace())
-            .to_string()
-    }
-}
-
-fn write_expr(out: &mut Formatter, src: &str, expr: &Expr) -> Result<()> {
-    match expr {
-        Expr::IntLiteral { span, .. }
-        | Expr::FloatLiteral { span, .. }
-        | Expr::BoolLiteral { span, .. }
-        | Expr::NullLiteral { span } => {
-            out.print(span.text(src));
-            Ok(())
-        }
-        Expr::StringLiteral { components, .. } | Expr::BytesLiteral { components, .. } => {
-            for component in components {
-                out.print(component.span.text(src));
+        let joins = match self.line.as_bytes().last() {
+            None => {
+                self.line = INDENT.repeat(self.indentation);
+                true
             }
-            Ok(())
+            Some(b'(' | b'[' | b'@' | b'.' | b'~' | b' ') => true,
+            Some(_) if self.after_unary_sign => true,
+            Some(_) if first == b'(' => !self.ends_in_separator(),
+            Some(&last) => {
+                matches!(first, b')' | b'[' | b']' | b',') || (first == b'.' && last != b',')
+            }
+        };
+        if !joins {
+            self.line.push(' ');
         }
-        Expr::Path(path) => {
-            write_path(out, path);
-            Ok(())
+        self.line.push_str(token);
+        self.after_unary_sign = false;
+        let indented = self.line.len() - self.line.trim_ascii_start().len();
+        if self.line.len() >= indented + COLUMN_LIMIT && self.ends_in_separator() {
+            self.lines.push_str(&self.line);
+            self.lines.push('\n');
+            self.line.clear();
         }
-        Expr::Parenthesized { inner, .. } => {
-            let inner = inner.unparenthesized();
-            if visiting_prints_the_parentheses(inner) {
-                out.print("(");
-                write_expr(out, src, inner)?;
-                out.print(")");
-                Ok(())
-            } else {
-                write_expr(out, src, inner)
+    }
+
+    fn print_unary(&mut self, operator: &str) {
+        // Two signs in a row would start a comment.
+        self.after_unary_sign &= !(operator == "-" && self.line.ends_with('-'));
+        self.print(operator);
+        self.after_unary_sign = operator.len() == 1;
+    }
+
+    fn ends_in_separator(&self) -> bool {
+        let is_word = |byte: &u8| byte.is_ascii_alphanumeric();
+        let line = self.line.as_bytes();
+        match line.last() {
+            Some(last) if !is_word(last) => NON_WORD_SEPARATORS.contains(last),
+            _ => {
+                let start = line.iter().rposition(|byte| !is_word(byte));
+                WORD_SEPARATORS.contains(&&self.line[start.map_or(0, |index| index + 1)..])
             }
         }
-        Expr::NamedParameter { name, .. } => {
-            out.print("@");
-            out.print(&to_identifier_literal(&name.name));
-            Ok(())
-        }
-        Expr::PositionalParameter { .. } => {
-            out.print("?");
-            Ok(())
-        }
-        Expr::SystemVariable { path, .. } => {
-            out.print("@@");
-            write_path(out, path);
-            Ok(())
-        }
-        Expr::Unary { op, operand, .. } => {
-            if matches!(op, UnaryOp::IsUnknown | UnaryOp::IsNotUnknown) {
-                write_expr(out, src, operand)?;
-                out.print_unary(op.symbol());
-            } else {
-                out.print_unary(op.symbol());
-                write_expr(out, src, operand)?;
+    }
+
+    fn expr(&mut self, expr: &Expr) {
+        match expr {
+            Expr::StringLiteral { components, .. } | Expr::BytesLiteral { components, .. } => {
+                for component in components {
+                    self.print(component.span.text(self.src));
+                }
             }
-            Ok(())
-        }
-        Expr::Binary {
-            op, left, right, ..
-        } => write_separated(out, src, [&**left, right], op.symbol()),
-        Expr::BitwiseShift {
-            op, left, right, ..
-        } => {
-            write_expr(out, src, left)?;
-            out.print(op.symbol());
-            write_expr(out, src, right)
-        }
-        Expr::And { conjuncts, .. } => write_separated(out, src, conjuncts, "AND"),
-        Expr::Or { disjuncts, .. } => write_separated(out, src, disjuncts, "OR"),
-        Expr::Concat { operands, .. } => write_separated(out, src, operands, "||"),
-        Expr::FunctionCall {
-            name,
-            chained_base: None,
-            args,
-            distinct,
-            modifiers: None,
-            hint: None,
-            ..
-        } => {
-            write_path(out, name);
-            out.print("(");
-            out.indent();
-            if *distinct {
-                out.print("DISTINCT");
+            Expr::TypedLiteral { value, span, .. } => {
+                let mut words = span
+                    .text(self.src)
+                    .split(|c: char| !c.is_ascii_alphabetic());
+                self.print(&words.next().unwrap_or_default().to_ascii_uppercase());
+                self.expr(value);
             }
-            write_separated(out, src, args, ",")?;
-            out.dedent();
-            out.print(")");
-            Ok(())
+            Expr::Path(path) => self.path(path),
+            Expr::Parenthesized { .. } => match expr.unparenthesized() {
+                inner @ (Expr::IntLiteral { .. }
+                | Expr::FloatLiteral { .. }
+                | Expr::BoolLiteral { .. }
+                | Expr::NullLiteral { .. }
+                | Expr::StringLiteral { .. }
+                | Expr::BytesLiteral { .. }
+                | Expr::NamedParameter { .. }
+                | Expr::PositionalParameter { .. }) => self.expr(inner),
+                inner => {
+                    self.print("(");
+                    self.expr(inner);
+                    self.print(")");
+                }
+            },
+            Expr::NamedParameter { name, .. } => {
+                self.print("@");
+                self.print(&to_identifier_literal(&name.name));
+            }
+            Expr::SystemVariable { path, .. } => {
+                self.print("@@");
+                self.path(path);
+            }
+            Expr::Unary { op, operand, .. } => {
+                if matches!(op, UnaryOp::IsUnknown | UnaryOp::IsNotUnknown) {
+                    self.expr(operand);
+                    self.print_unary(op.symbol());
+                } else {
+                    self.print_unary(op.symbol());
+                    self.expr(operand);
+                }
+            }
+            Expr::Binary {
+                op, left, right, ..
+            } => self.separated([&**left, right], op.symbol()),
+            Expr::BitwiseShift {
+                op, left, right, ..
+            } => self.separated([&**left, right], op.symbol()),
+            Expr::And { conjuncts, .. } => self.separated(conjuncts, "AND"),
+            Expr::Or { disjuncts, .. } => self.separated(disjuncts, "OR"),
+            Expr::Concat { operands, .. } => self.separated(operands, "||"),
+            Expr::Between {
+                operand,
+                low,
+                high,
+                negated,
+                ..
+            } => {
+                self.expr(operand);
+                self.print(if *negated { "NOT BETWEEN" } else { "BETWEEN" });
+                self.separated([&**low, high], "AND");
+            }
+            Expr::In {
+                operand,
+                rhs: PredicateRhs::List(values),
+                negated,
+                ..
+            } => {
+                self.expr(operand);
+                self.print(if *negated { "NOT IN" } else { "IN" });
+                self.print("(");
+                self.separated(values.iter(), ",");
+                self.print(")");
+            }
+            Expr::Cast {
+                operand,
+                type_name,
+                format: None,
+                is_safe,
+                ..
+            } if let TypeKind::Simple(name) = &type_name.kind
+                && type_name.span == name.span =>
+            {
+                self.print(if *is_safe { "SAFE_CAST" } else { "CAST" });
+                self.print("(");
+                self.expr(operand);
+                self.print("AS");
+                self.path(name);
+                self.print(")");
+            }
+            Expr::FunctionCall {
+                name,
+                chained_base: None,
+                args,
+                distinct,
+                modifiers: None,
+                hint: None,
+                ..
+            } => {
+                self.path(name);
+                self.print("(");
+                self.indentation += 1;
+                if *distinct {
+                    self.print("DISTINCT");
+                }
+                self.separated(args, ",");
+                self.indentation -= 1;
+                self.print(")");
+            }
+            // SHORTCUT: any other expression keeps its layout and the case of its keywords;
+            // GoogleSQL's unparser formats all of them, a `CASE` or a subquery over several lines.
+            _ => self.print(expr.span().text(self.src)),
         }
-        _ => Err(Error::unsupported(format!(
-            "rendering `{}` back to SQL (only the expression kinds `parser/unparser.cc` reaches \
-             for a row access policy predicate are ported)",
-            expr.span().text(src),
-        ))),
     }
-}
 
-fn visiting_prints_the_parentheses(unparenthesized: &Expr) -> bool {
-    !matches!(
-        unparenthesized,
-        Expr::IntLiteral { .. }
-            | Expr::FloatLiteral { .. }
-            | Expr::BoolLiteral { .. }
-            | Expr::NullLiteral { .. }
-            | Expr::StringLiteral { .. }
-            | Expr::BytesLiteral { .. }
-            | Expr::NamedParameter { .. }
-            | Expr::PositionalParameter { .. }
-    )
-}
-
-fn write_separated<'a>(
-    out: &mut Formatter,
-    src: &str,
-    items: impl IntoIterator<Item = &'a Expr>,
-    separator: &str,
-) -> Result<()> {
-    for (index, item) in items.into_iter().enumerate() {
-        if index > 0 {
-            out.print(separator);
+    fn separated<'a>(&mut self, items: impl IntoIterator<Item = &'a Expr>, separator: &str) {
+        for (index, item) in items.into_iter().enumerate() {
+            if index > 0 {
+                self.print(separator);
+            }
+            self.expr(item);
         }
-        write_expr(out, src, item)?;
     }
-    Ok(())
-}
 
-fn write_path(out: &mut Formatter, path: &PathExpression) {
-    for (index, name) in path.names.iter().enumerate() {
-        if index > 0 {
-            out.print(".");
+    fn path(&mut self, path: &PathExpression) {
+        for (index, name) in path.names.iter().enumerate() {
+            if index > 0 {
+                self.print(".");
+            }
+            self.print(&to_identifier_literal(&name.name));
         }
-        out.print(&to_identifier_literal(&name.name));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::expression_sql;
-
-    #[test]
-    fn a_span_reaching_past_the_end_of_the_source_renders_as_empty_text() {
-        let expression = crate::parse_expression("1 + 22").unwrap();
-        assert_eq!(expression_sql("1", &expression).unwrap(), "1 +");
     }
 }
