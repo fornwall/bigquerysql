@@ -139,8 +139,7 @@ impl Analyzer<'_> {
             column.clone()
         } else {
             let context = ExprContext {
-                top_level_alias: Some(Arc::clone(&source.column.name)),
-                top_level_expr: Some(source.ast.span()),
+                select_item: Some((source.ast.span(), Arc::clone(&source.column.name))),
                 ..self.expr_context.clone()
             };
             let expr = self.resolve_expr_in(context, source.ast, scope)?;

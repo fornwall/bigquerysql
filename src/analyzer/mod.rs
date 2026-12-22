@@ -267,8 +267,9 @@ struct ExprContext {
     is_post_distinct: bool,
     /// Whether its OVER clauses may not name a window.
     refuses_named_windows: bool,
-    top_level_alias: Option<Arc<str>>,
-    top_level_expr: Option<crate::Span>,
+    /// The expression of the select item being resolved, and the item's name, which a call that is
+    /// the whole expression gives its column.
+    select_item: Option<(Span, Arc<str>)>,
 }
 
 impl From<&'static str> for ExprContext {
@@ -297,10 +298,8 @@ impl ExprContext {
         span: Span,
         fallback: impl FnOnce() -> String,
     ) -> Arc<str> {
-        match &self.top_level_alias {
-            Some(alias) if self.top_level_expr == Some(span) && !is_internal_alias(alias) => {
-                Arc::clone(alias)
-            }
+        match &self.select_item {
+            Some((at, alias)) if *at == span && !is_internal_alias(alias) => Arc::clone(alias),
             _ => fallback().into(),
         }
     }

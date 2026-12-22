@@ -450,8 +450,7 @@ impl Analyzer<'_> {
                 _ => AnalyticContext::Allowed,
             },
             post_group_by: self.expr_context.is_post_distinct,
-            top_level_alias: None,
-            top_level_expr: None,
+            select_item: None,
             ..self.expr_context
         };
         self.match_recognize.enter_aggregate_arguments();

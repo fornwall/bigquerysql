@@ -180,8 +180,7 @@ impl SelectKind {
 
     fn item_context(self, name: &Arc<str>, top_level: Option<&ast::Expr>) -> ExprContext {
         ExprContext {
-            top_level_alias: Some(Arc::clone(name)),
-            top_level_expr: top_level.map(ast::Expr::span),
+            select_item: top_level.map(|expr| (expr.span(), Arc::clone(name))),
             ..self.expr_context()
         }
     }

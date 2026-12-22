@@ -847,7 +847,6 @@ impl Analyzer<'_> {
                     allows_aggregation: true,
                     analytic: AnalyticContext::Forbidden,
                     post_group_by: true,
-                    top_level_expr: Some(expr.span()),
                     ..ExprContext::default()
                 },
                 expr,
