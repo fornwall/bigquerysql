@@ -1,4 +1,5 @@
-use crate::encoding::{hex, rfc4648, text};
+use crate::encoding::rfc4648::Base;
+use crate::encoding::{hex, text};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::resolved::Value as V;
@@ -220,18 +221,28 @@ fn fold_strict_call<'a>(
         }
         (B::ToBase32 | B::ToBase64, [V::Bytes(input)]) => {
             let mut out = String::new();
-            rfc4648::to_rfc4648(&mut out, input, function == B::ToBase32);
+            let base = if function == B::ToBase32 {
+                Base::Base32
+            } else {
+                Base::Base64
+            };
+            base.encode(&mut out, input);
             Some(V::String(out))
         }
         (B::FromHex, [V::String(input)]) => {
             let mut out = Vec::new();
-            let decoded = hex::from_hex(&mut out, input).is_ok();
-            decoded.then_some(V::Bytes(out))
+            hex::from_hex(&mut out, input).ok()?;
+            Some(V::Bytes(out))
         }
         (B::FromBase32 | B::FromBase64, [V::String(input)]) => {
             let mut out = Vec::new();
-            let decoded = rfc4648::from_rfc4648(&mut out, input, function == B::FromBase32).is_ok();
-            decoded.then_some(V::Bytes(out))
+            let base = if function == B::FromBase32 {
+                Base::Base32
+            } else {
+                Base::Base64
+            };
+            base.decode(&mut out, input).ok()?;
+            Some(V::Bytes(out))
         }
         (B::Trim | B::Ltrim | B::Rtrim, [V::String(input), rest @ ..]) => {
             let set = match rest {
