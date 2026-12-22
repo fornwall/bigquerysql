@@ -173,15 +173,11 @@ impl Analyzer<'_> {
 
         let (input_scan, names) = self.scan_table(&ast_table.name, None)?;
         let alias = match &ast_table.alias {
-            Some(alias) => alias.name.name.clone(),
-            None => ast_table
-                .name
-                .names
-                .last()
-                .expect("a path expression names at least one identifier")
-                .name
-                .clone(),
+            Some(alias) => &alias.name,
+            None => (ast_table.name.names.last())
+                .expect("a path expression names at least one identifier"),
         };
+        let alias = alias.name.clone();
 
         let key_list = match (&ast_table.key, input_scan.table.primary_key()) {
             (Some(key), _) => named_column_refs(key, &input_scan)?,
@@ -343,14 +339,11 @@ impl Analyzer<'_> {
             ast::GraphPropertiesKind::Derived(list) => {
                 let (measures, others): (Vec<_>, Vec<_>) = list
                     .iter()
-                    .partition(|property| is_measure_property(&property.expr));
-                let mut resolved = Vec::with_capacity(list.len());
-                for property in others {
-                    resolved.push((
-                        self.resolve_derived_property(property, scope)?,
-                        property.expr.span(),
-                    ));
-                }
+                    .partition(|property| measured_expr(&property.expr).is_some());
+                let mut resolved = others
+                    .into_iter()
+                    .map(|property| self.resolve_derived_property(property, scope))
+                    .collect::<Result<Vec<_>>>()?;
                 let context = GraphMeasureContext {
                     properties: resolved
                         .iter()
@@ -374,10 +367,7 @@ impl Analyzer<'_> {
                 let saved = self.graph_measure.replace(context);
                 let measures = measures
                     .into_iter()
-                    .map(|property| {
-                        self.resolve_derived_property(property, scope)
-                            .map(|definition| (definition, property.expr.span()))
-                    })
+                    .map(|property| self.resolve_derived_property(property, scope))
                     .collect::<Result<Vec<_>>>();
                 self.graph_measure = saved;
                 resolved.extend(measures?);
@@ -390,17 +380,11 @@ impl Analyzer<'_> {
         &mut self,
         property: &ast::GraphDerivedProperty,
         scope: &Scope,
-    ) -> Result<r::GraphPropertyDefinition> {
+    ) -> Result<(r::GraphPropertyDefinition, Span)> {
         let name = property_name(property)?;
-        let is_measure = is_measure_property(&property.expr);
-        let input = if is_measure {
-            let ast::Expr::FunctionCall { args, .. } = property.expr.unparenthesized() else {
-                unreachable!("a measure property is a single-argument function call");
-            };
-            &args[0]
-        } else {
-            &property.expr
-        };
+        let measured = measured_expr(&property.expr);
+        let is_measure = measured.is_some();
+        let input = measured.unwrap_or(&property.expr);
         let expr = self.resolve_expr_in(
             ExprContext {
                 allows_aggregation: is_measure,
@@ -415,13 +399,14 @@ impl Analyzer<'_> {
             validate_measure_property_value(&expr, input.span().text(self.src), property.span)?;
         }
         let option_list = self.resolve_options_list(property.options.as_ref(), None)?;
-        Ok(r::GraphPropertyDefinition {
+        let definition = r::GraphPropertyDefinition {
             is_measure,
             sql: input.span().text(self.src).to_string(),
             expr,
             property_declaration_name: name,
             option_list,
-        })
+        };
+        Ok((definition, property.expr.span()))
     }
 }
 
@@ -429,45 +414,27 @@ fn resolve_all_columns_properties(
     except: Option<&ast::ColumnList>,
     input_scan: &r::TableScan,
 ) -> Result<Vec<r::GraphPropertyDefinition>> {
-    let mut excluded: Vec<&str> = Vec::new();
-    if let Some(except) = except {
-        for name in except {
-            if !input_scan
-                .column_list
-                .iter()
-                .any(|column| column.name.eq_ignore_case(&name.name))
-            {
-                return Err(Error::name_not_found(
-                    Some(name.span),
-                    format!(
-                        "Column '{}' in the EXCEPT list is not found in the input table",
-                        name.name
-                    ),
-                ));
-            }
-            if excluded
-                .iter()
-                .any(|earlier| earlier.eq_ignore_case(&name.name))
-            {
-                return Err(Error::duplicate_name(
-                    Some(name.span),
-                    format!(
-                        "Duplicate column '{}' is used in the property definition EXCEPT list.",
-                        name.name
-                    ),
-                ));
-            }
-            excluded.push(&name.name);
+    let mut excluded = NameSet::default();
+    for ast::Identifier { name, span, .. } in except.into_iter().flat_map(|except| except.iter()) {
+        if find_column(input_scan, name).is_none() {
+            return Err(Error::name_not_found(
+                Some(*span),
+                format!("Column '{name}' in the EXCEPT list is not found in the input table"),
+            ));
+        }
+        if !excluded.insert(name) {
+            return Err(Error::duplicate_name(
+                Some(*span),
+                format!(
+                    "Duplicate column '{name}' is used in the property definition EXCEPT list."
+                ),
+            ));
         }
     }
     Ok(input_scan
         .column_list
         .iter()
-        .filter(|column| {
-            !excluded
-                .iter()
-                .any(|name| name.eq_ignore_case(&column.name))
-        })
+        .filter(|column| !excluded.contains(&column.name))
         .map(|column| r::GraphPropertyDefinition {
             is_measure: false,
             expr: r::Expr::local_column_ref(column.clone()),
@@ -574,14 +541,19 @@ fn validate_measure_property_value(expr: &r::Expr, sql: &str, span: Span) -> Res
     Ok(())
 }
 
-fn is_measure_property(expr: &ast::Expr) -> bool {
-    let ast::Expr::FunctionCall { name, args, .. } = expr.unparenthesized() else {
-        return false;
-    };
-    let [only] = &name.names[..] else {
-        return false;
-    };
-    only.name.eq_ignore_case("MEASURE") && args.len() == 1
+/// The argument of `MEASURE(...)`, if that is what a property is.
+fn measured_expr(expr: &ast::Expr) -> Option<&ast::Expr> {
+    match expr.unparenthesized() {
+        ast::Expr::FunctionCall { name, args, .. } => match (&name.names[..], &args[..]) {
+            ([only], [arg]) if only.name.eq_ignore_case("MEASURE") => Some(arg),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn find_column<'s>(scan: &'s r::TableScan, name: &str) -> Option<&'s r::ResolvedColumn> {
+    (scan.column_list.iter()).find(|column| column.name.eq_ignore_case(name))
 }
 
 fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::Expr>> {
@@ -598,9 +570,7 @@ fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<V
     columns
         .iter()
         .map(|name| {
-            scan.column_list
-                .iter()
-                .find(|column| column.name.eq_ignore_case(&name.name))
+            find_column(scan, &name.name)
                 .map(|column| r::Expr::local_column_ref(column.clone()))
                 .ok_or_else(|| {
                     Error::name_not_found(
@@ -697,41 +667,36 @@ fn unique_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::Gra
             unique.push(label);
             continue;
         };
-        if earlier.property_declaration_name_list.len()
-            != label.property_declaration_name_list.len()
-        {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                format!(
-                    "The label '{}' is defined with different properties. One definition of the \
-                     label has {} property declarations: '[{}]'. Another definition has  {} \
-                     property declarations: '[{}]'. You need to use the same set of property \
-                     declarations under the same label",
-                    label.name,
-                    label.property_declaration_name_list.len(),
-                    label.property_declaration_name_list.join(", "),
-                    earlier.property_declaration_name_list.len(),
-                    earlier.property_declaration_name_list.join(", ")
-                ),
-            ));
-        }
-        if !same_names(
-            &earlier.property_declaration_name_list,
+        let (names, others) = (
             &label.property_declaration_name_list,
-        ) {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                format!(
-                    "The label '{}' is defined with different property declarations. There is one \
-                     instance of this label defined with properties of '[{}]'. Another instance \
-                     is defined with properties of '[{}]'. You need to use the same set of \
-                     property names under the same label",
-                    label.name,
-                    label.property_declaration_name_list.join(", "),
-                    earlier.property_declaration_name_list.join(", ")
-                ),
-            ));
-        }
+            &earlier.property_declaration_name_list,
+        );
+        let message = if names.len() != others.len() {
+            format!(
+                "The label '{}' is defined with different properties. One definition of the \
+                 label has {} property declarations: '[{}]'. Another definition has  {} \
+                 property declarations: '[{}]'. You need to use the same set of property \
+                 declarations under the same label",
+                label.name,
+                names.len(),
+                names.join(", "),
+                others.len(),
+                others.join(", ")
+            )
+        } else if !same_names(others, names) {
+            format!(
+                "The label '{}' is defined with different property declarations. There is one \
+                 instance of this label defined with properties of '[{}]'. Another instance \
+                 is defined with properties of '[{}]'. You need to use the same set of \
+                 property names under the same label",
+                label.name,
+                names.join(", "),
+                others.join(", ")
+            )
+        } else {
+            continue;
+        };
+        return Err(Error::invalid_clause_argument(Some(span), message));
     }
     Ok(unique)
 }
