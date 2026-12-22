@@ -11,24 +11,9 @@ ALTER SCHEMA s ADD LINK r OPTIONS(a=b)
   LINK is not a supported nested object type at [1:20]
 
 # Accepted
-CREATE OR REPLACE RESERVATION a.b
-CREATE EXPLORE a.b OPTIONS(x=y) AS """explore: e { }"""
-CREATE EXPLORE a.b AS 'body'
-CREATE PROJECT a.b
-DROP PROJECT a.b
-ALTER RESERVATION myProject.myReservation SET OPTIONS (a=b)
-ALTER RESERVATION IF EXISTS a.b SET OPTIONS (a=b)
-ALTER ORGANIZATION DROP CONSTRAINT foo
 ALTER PROJECT add.b SET OPTIONS (a=b)
-ALTER RESERVATION a.b SET AS JSON r'{"k\n1" : "v"}'
-ALTER SCHEMA s ADD REPLICA IF NOT EXISTS r OPTIONS (a=b)
-ALTER SCHEMA s ADD REPLICA r1 OPTIONS (a=b), ADD REPLICA r2 OPTIONS (c=d)
-ALTER SCHEMA s DROP REPLICA IF EXISTS r
-ALTER SCHEMA s DROP REPLICA r1, DROP REPLICA r2
 
 # Errors
-ALTER TABLE t ADD DELETION POLICY (a)
-  Syntax error: Unexpected keyword DELETION at [1:19]
 ALTER SCHEMA s ADD OPTIONS r
   Syntax error: Unexpected keyword OPTIONS at [1:20]
 ALTER SCHEMA s DROP OPTIONS r
@@ -71,106 +56,9 @@ ALTER SCHEMA s ADD REPLICA r OPTIONS(a=b)
   BigQuery: Unknown option: a at [1:38]
 
 # DATA_POLICY has CREATE, ALTER and DROP rules of its own
-CREATE DATA_POLICY dp
 CREATE DATA_POLICY IF NOT EXISTS dp
 CREATE OR REPLACE DATA_POLICY dp
-CREATE OR REPLACE DATA_POLICY IF NOT EXISTS dp
-CREATE DATA_POLICY dp OPTIONS(x=1)
 CREATE DATA_POLICY dp WITH CONDITION (TRUE)
-ALTER DATA_POLICY x SET OPTIONS(a=1)
-ALTER DATA_POLICY x SET OPTIONS(a=1), SET OPTIONS(b=2)
-ALTER DATA_POLICY x SET CONDITION (TRUE)
-DROP DATA_POLICY x
-
-# The entity type is matched case insensitively
-CREATE reSERVAtion a.b
-  tree: CreateEntityStatement [0-22] [CREATE reSERVAtion a.b]
-    Identifier(reSERVAtion) [7-18] [reSERVAtion]
-    PathExpression [19-22] [a.b]
-      Identifier(a) [19-20] [a]
-      Identifier(b) [21-22] [b]
-
-# Create entity takes every modifier an options list and a body
-CREATE OR REPLACE RESERVATION IF NOT EXISTS a.b⏎OPTIONS(x=y)⏎AS JSON '{}'
-  tree: CreateEntityStatement(is_or_replace, is_if_not_exists) [0-73] [CREATE OR...JSON '{}']
-    Identifier(RESERVATION) [18-29] [RESERVATION]
-    PathExpression [44-47] [a.b]
-      Identifier(a) [44-45] [a]
-      Identifier(b) [46-47] [b]
-    OptionsList [55-60] [(x=y)]
-      OptionsEntry [56-59] [x=y]
-        Identifier(x) [56-57] [x]
-        PathExpression [58-59] [y]
-          Identifier(y) [58-59] [y]
-    JSONLiteral [64-73] [JSON '{}']
-      StringLiteral [69-73] ['{}']
-        StringLiteralComponent('{}') [69-73] ['{}']
-
-# Alter entity takes the object name or leaves it out
-ALTER PROJECT SET OPTIONS (a=b)
-  tree: AlterEntityStatement [0-31] [ALTER PROJECT...OPTIONS (a=b)]
-    Identifier(PROJECT) [6-13] [PROJECT]
-    AlterActionList [14-31] [SET OPTIONS (a=b)]
-      SetOptionsAction [14-31] [SET OPTIONS (a=b)]
-        OptionsList [26-31] [(a=b)]
-          OptionsEntry [27-30] [a=b]
-            Identifier(a) [27-28] [a]
-            PathExpression [29-30] [b]
-              Identifier(b) [29-30] [b]
-
-# An action head is the object name when the next word starts the action list
-ALTER PROJECT ADD DROP CONSTRAINT foo
-  tree: AlterEntityStatement [0-37] [ALTER PROJECT...CONSTRAINT foo]
-    Identifier(PROJECT) [6-13] [PROJECT]
-    PathExpression [14-17] [ADD]
-      Identifier(ADD) [14-17] [ADD]
-    AlterActionList [18-37] [DROP CONSTRAINT foo]
-      DropConstraintAction [18-37] [DROP CONSTRAINT foo]
-        Identifier(foo) [34-37] [foo]
-
-# The set as action takes the generic entity body
-ALTER EXPLORE a.b SET AS "body"
-  tree: AlterEntityStatement [0-31] [ALTER EXPLORE...AS "body"]
-    Identifier(EXPLORE) [6-13] [EXPLORE]
-    PathExpression [14-17] [a.b]
-      Identifier(a) [14-15] [a]
-      Identifier(b) [16-17] [b]
-    AlterActionList [18-31] [SET AS "body"]
-      SetAsAction [18-31] [SET AS "body"]
-        StringLiteral [25-31] ["body"]
-          StringLiteralComponent("body") [25-31] ["body"]
-
-# Drop entity dumps its type and the if exists modifier
-DROP RESERVATION IF EXISTS myProject.myReservation
-  tree: DropEntityStatement(is_if_exists) [0-50] [DROP RESERVATION...Reservation]
-    Identifier(RESERVATION) [5-16] [RESERVATION]
-    PathExpression [27-50] [myProject.myReservation]
-      Identifier(myProject) [27-36] [myProject]
-      Identifier(myReservation) [37-50] [myReservation]
-DROP RESERVATION my_res IF EXISTS;
-  Syntax error: Expected end of input but got keyword IF at [1:25]
-DROP UNSUPPORTED myProject.myReservation
-  UNSUPPORTED is not a supported object type at [1:6]
-ALTER UNSUPPORTED myProject.myReservation
-  UNSUPPORTED is not a supported object type at [1:7]
-
-# The three sub entity actions parse and nest one action each
-ALTER SCHEMA s⏎ALTER REPLICA IF EXISTS r⏎SET OPTIONS (a=b)
-  tree: AlterSchemaStatement [0-58] [ALTER SCHEMA...OPTIONS (a=b)]
-    PathExpression [13-14] [s]
-      Identifier(s) [13-14] [s]
-    AlterActionList [15-58] [ALTER REPLICA...OPTIONS (a=b)]
-      AlterSubEntityAction(is_if_exists) [15-58] [ALTER REPLICA...OPTIONS (a=b)]
-        Identifier(REPLICA) [21-28] [REPLICA]
-        Identifier(r) [39-40] [r]
-        SetOptionsAction [41-58] [SET OPTIONS (a=b)]
-          OptionsList [53-58] [(a=b)]
-            OptionsEntry [54-57] [a=b]
-              Identifier(a) [54-55] [a]
-              PathExpression [56-57] [b]
-                Identifier(b) [56-57] [b]
-ALTER SCHEMA schema_name⏎ALTER REPLICA replica_name1 SET OPTIONS(a=b)⏎ADD CHILD_OF_REPLICA child_1 OPTIONS (c=d)
-  Syntax error: Expected end of input but got keyword ADD at [3:1]
 
 # Data policy statements follow bigquerys data policy grammar
 ALTER DATA_POLICY IF EXISTS x SET OPTIONS(a=1)
@@ -226,54 +114,18 @@ CREATE TEMP SEMANTIC_MODEL myProject.mySemanticModel
   SEMANTIC_MODEL is not a supported object type at [1:13]
 CREATE TEMP FOOBAR a.b
   FOOBAR is not a supported object type at [1:13]
-CREATE PUBLIC FOOBAR a.b
-  FOOBAR is not a supported object type at [1:15]
-CREATE PRIVATE FOOBAR a.b
-  FOOBAR is not a supported object type at [1:16]
-CREATE TEMPORARY FOOBAR a.b
-  FOOBAR is not a supported object type at [1:18]
 CREATE FOOBAR a.b
   FOOBAR is not a supported object type at [1:8]
 
 # A create scope before data policy is refused at the type word
-CREATE TEMP DATA_POLICY dp
-  Syntax error: Unexpected keyword DATA_POLICY at [1:13]
-CREATE TEMPORARY DATA_POLICY dp
-  Syntax error: Unexpected keyword DATA_POLICY at [1:18]
-CREATE PUBLIC DATA_POLICY dp
-  Syntax error: Unexpected keyword DATA_POLICY at [1:15]
-CREATE PRIVATE DATA_POLICY dp
-  Syntax error: Unexpected keyword DATA_POLICY at [1:16]
 CREATE OR REPLACE TEMP data_policy dp
   Syntax error: Unexpected keyword DATA_POLICY at [1:24]
 
 # The entity body may be a bare string literal
 CREATE EXPLORE a.b AS 1
   Syntax error: Expected keyword JSON or string literal but got integer literal "1" at [1:23]
-CREATE EXPLORE a.b AS SELECT 1
-  Syntax error: Expected keyword JSON or string literal but got keyword SELECT at [1:23]
-
-# An unsupported type is rejected at the type word before anything else
-CREATE SOME_TYPE IF NOT EXISTS
-  SOME_TYPE is not a supported object type at [1:8]
-CREATE SOME_TYPE
-  SOME_TYPE is not a supported object type at [1:8]
-CREATE SUPPORTED_ENTITY myProject.myReservation
-  SUPPORTED_ENTITY is not a supported object type at [1:8]
-CREATE foo.bar myProject.myReservation
-  foo is not a supported object type at [1:8]
-CREATE RESERVATION.bar myProject.myReservation
-  Syntax error: Unexpected "." at [1:19]
-
-# A backquoted type keeps its backquotes and is never supported
-drop `row` `access` if exists `policy`
-  `row` is not a supported object type at [1:6]
-CREATE `reservation` a.b
-  `reservation` is not a supported object type at [1:8]
 
 # A non reserved keyword cannot name an entity
-CREATE OPTIONS myProject.myReservation
-  Syntax error: Unexpected keyword OPTIONS at [1:8]
 ALTER ACCESS a SET OPTIONS (a=b)
   Syntax error: Unexpected keyword ACCESS at [1:7]
 

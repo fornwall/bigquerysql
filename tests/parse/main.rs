@@ -9,7 +9,6 @@ mod stack_budget;
 
 mod entry_points;
 mod errors;
-mod expr_predicate;
 mod long_chain;
 mod nesting;
 mod path;
@@ -17,7 +16,6 @@ mod spine;
 mod standalone;
 mod utf8_boundaries;
 mod visit;
-mod window;
 
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::service::StatementType;

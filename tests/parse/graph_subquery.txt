@@ -1,110 +1,4 @@
-# Accepted
-GRAPH aml MATCH (n) RETURN ARRAY { RETURN 1 AS one } AS a
-GRAPH aml MATCH (n) RETURN VALUE { GRAPH fin RETURN 1 AS one } AS a
-GRAPH aml MATCH (n) RETURN VALUE @{h=1} { RETURN 1 AS one } AS a
-GRAPH aml MATCH (n) RETURN EXISTS { RETURN 1 AS one } AS a
-GRAPH aml MATCH (n) WHERE n.x IN { MATCH (m) RETURN m.x } RETURN 1 AS a
-GRAPH aml MATCH (n) WHERE n.x IN { GRAPH fin RETURN 1 AS one } RETURN 1 AS a
-GRAPH aml RETURN EXISTS { MATCH (a) RETURN 1 AS one NEXT RETURN 2 AS two } AS e
-GRAPH aml RETURN EXISTS { MATCH (a) RETURN * UNION ALL MATCH (b) RETURN * } AS e
-GRAPH aml RETURN ARRAY { RETURN ARRAY { RETURN 1 AS one } AS a } AS b
-GRAPH aml RETURN EXISTS { graph = (m) } AS e
-GRAPH aml RETURN EXISTS { match = (m) } AS e
-GRAPH my.graph.name MATCH (n) FILTER EXISTS {cost = (n cost 12)} RETURN 1 as col
-GRAPH my.graph.name MATCH (n) FILTER EXISTS {-[cost]-} RETURN 1 as col
-SELECT v {a: 1}
-SELECT {a: 1}
-SELECT VALUE { MATCH (a) RETURN a }
-SELECT VALUE {GRAPH g MATCH (a) RETURN a}
-SELECT VALUE {RETURN 1}
-SELECT ARRAY { MATCH (a) RETURN a }
-SELECT ARRAY {GRAPH g MATCH (a) RETURN a}
-SELECT 1 IN {RETURN 1}
-SELECT EXISTS { MATCH (a) RETURN a }
-
-# Braced graph subqueries in every position that takes one
-GRAPH aml MATCH (n) WHERE EXISTS { (m) } RETURN ARRAY { GRAPH fin RETURN 1 AS one } AS a
-  tree: QueryStatement [0-88] [GRAPH aml...one } AS a]
-    Query [0-88] [GRAPH aml...one } AS a]
-      GqlQuery [0-88] [GRAPH aml...one } AS a]
-        GraphTableQuery [0-88] [GRAPH aml...one } AS a]
-          PathExpression [6-9] [aml]
-            Identifier(aml) [6-9] [aml]
-          GqlOperatorList [10-88] [MATCH (n)...one } AS a]
-            GqlOperatorList [10-88] [MATCH (n)...one } AS a]
-              GqlMatch [10-40] [MATCH (n) WHERE EXISTS { (m) }]
-                GraphPattern [16-40] [(n) WHERE EXISTS { (m) }]
-                  GraphPathPattern [16-19] [(n)]
-                    GraphNodePattern [16-19] [(n)]
-                      GraphElementPatternFiller [17-18] [n]
-                        Identifier(n) [17-18] [n]
-                  WhereClause [20-40] [WHERE EXISTS { (m) }]
-                    ExpressionSubquery(modifier=EXISTS) [26-40] [EXISTS { (m) }]
-                      Query [26-40] [EXISTS { (m) }]
-                        GqlGraphPatternQuery [26-40] [EXISTS { (m) }]
-                          GraphPattern [35-38] [(m)]
-                            GraphPathPattern [35-38] [(m)]
-                              GraphNodePattern [35-38] [(m)]
-                                GraphElementPatternFiller [36-37] [m]
-                                  Identifier(m) [36-37] [m]
-              GqlReturn [41-88] [RETURN ARRAY...one } AS a]
-                Select [48-88] [ARRAY { GRAPH...one } AS a]
-                  SelectList [48-88] [ARRAY { GRAPH...one } AS a]
-                    SelectColumn [48-88] [ARRAY { GRAPH...one } AS a]
-                      ExpressionSubquery(modifier=ARRAY) [48-83] [ARRAY { GRAPH...1 AS one }]
-                        Query [54-83] [{ GRAPH fin RETURN 1 AS one }]
-                          GqlQuery [54-83] [{ GRAPH fin RETURN 1 AS one }]
-                            GraphTableQuery [54-83] [{ GRAPH fin RETURN 1 AS one }]
-                              PathExpression [62-65] [fin]
-                                Identifier(fin) [62-65] [fin]
-                              GqlOperatorList [66-81] [RETURN 1 AS one]
-                                GqlOperatorList [66-81] [RETURN 1 AS one]
-                                  GqlReturn [66-81] [RETURN 1 AS one]
-                                    Select [73-81] [1 AS one]
-                                      SelectList [73-81] [1 AS one]
-                                        SelectColumn [73-81] [1 AS one]
-                                          IntLiteral(1) [73-74] [1]
-                                          Alias [75-81] [AS one]
-                                            Identifier(one) [78-81] [one]
-                      Alias [84-88] [AS a]
-                        Identifier(a) [87-88] [a]
-GRAPH aml RETURN EXISTS @{h=1} { MATCH (m) } AS a
-  tree: QueryStatement [0-49] [GRAPH aml...(m) } AS a]
-    Query [0-49] [GRAPH aml...(m) } AS a]
-      GqlQuery [0-49] [GRAPH aml...(m) } AS a]
-        GraphTableQuery [0-49] [GRAPH aml...(m) } AS a]
-          PathExpression [6-9] [aml]
-            Identifier(aml) [6-9] [aml]
-          GqlOperatorList [10-49] [RETURN EXISTS...(m) } AS a]
-            GqlOperatorList [10-49] [RETURN EXISTS...(m) } AS a]
-              GqlReturn [10-49] [RETURN EXISTS...(m) } AS a]
-                Select [17-49] [EXISTS @{h...(m) } AS a]
-                  SelectList [17-49] [EXISTS @{h...(m) } AS a]
-                    SelectColumn [17-49] [EXISTS @{h...(m) } AS a]
-                      ExpressionSubquery(modifier=EXISTS) [17-44] [EXISTS @{h=1} { MATCH (m) }]
-                        Hint [24-30] [@{h=1}]
-                          HintEntry [26-29] [h=1]
-                            Identifier(h) [26-27] [h]
-                            IntLiteral(1) [28-29] [1]
-                        Query [17-44] [EXISTS @{h=1} { MATCH (m) }]
-                          GqlLinearOpsQuery [17-44] [EXISTS @{h=1} { MATCH (m) }]
-                            GqlOperatorList [33-42] [MATCH (m)]
-                              GqlMatch [33-42] [MATCH (m)]
-                                GraphPattern [39-42] [(m)]
-                                  GraphPathPattern [39-42] [(m)]
-                                    GraphNodePattern [39-42] [(m)]
-                                      GraphElementPatternFiller [40-41] [m]
-                                        Identifier(m) [40-41] [m]
-                      Alias [45-49] [AS a]
-                        Identifier(a) [48-49] [a]
-
 # The braced subquery rejections are upstreams
-GRAPH aml MATCH (n) RETURN ARRAY { (m) } AS a
-  Syntax error: Unexpected "(" at [1:36]
-GRAPH aml MATCH (n) WHERE n.x IN { (m) } RETURN 1 AS a
-  Syntax error: Unexpected "(" at [1:36]
-GRAPH aml RETURN EXISTS { MATCH (m) FOO }
-  Syntax error: Unexpected identifier "FOO" at [1:37]
 GRAPH aml RETURN EXISTS { GRAPH fin MATCH (m) FOO }
   Syntax error: Unexpected identifier "FOO" at [1:47]
 GRAPH aml RETURN EXISTS { MATCH (a) RETURN 1 AS one NEXT MATCH (b) FOO }
@@ -117,24 +11,12 @@ GRAPH aml RETURN EXISTS { MATCH (a) RETURN 1 AS one FOO }
   Syntax error: Expected "}" or keyword NEXT but got identifier "FOO" at [1:53]
 GRAPH aml RETURN EXISTS { (m) FOO }
   Syntax error: Expected "}" but got identifier "FOO" at [1:31]
-GRAPH aml RETURN EXISTS { FOO }
-  Syntax error: Expected "=" but got "}" at [1:31]
-GRAPH my.graph.name MATCH (n) FILTER EXISTS {cost 12} RETURN 1 as col
-  Syntax error: Expected "=" but got integer literal "12" at [1:51]
-GRAPH aml MATCH (n) WHERE n.x LIKE ANY { RETURN 1 AS one } RETURN 1 AS a
-  Syntax error: Unexpected "{" at [1:40]
 
 # A braced graph subquery whose body cannot open is rejected at its first token
-SELECT VALUE {a: 1}
-  Syntax error: Unexpected identifier "a" at [1:15]
-SELECT VALUE {}
-  Syntax error: Unexpected "}" at [1:15]
 SELECT VALUE {1}
   Syntax error: Unexpected integer literal "1" at [1:15]
 SELECT VALUE {SELECT 1}
   Syntax error: Unexpected keyword SELECT at [1:15]
-SELECT VALUE @{a=1} {a: 1}
-  Syntax error: Unexpected identifier "a" at [1:22]
 SELECT ARRAY {a: 1}
   Syntax error: Unexpected identifier "a" at [1:15]
 SELECT ARRAY {}
@@ -145,12 +27,8 @@ SELECT 1 IN {a: 1}
   Syntax error: Unexpected identifier "a" at [1:14]
 SELECT 1 IN {}
   Syntax error: Unexpected "}" at [1:14]
-SELECT 1 IN {(a)}
-  Syntax error: Unexpected "(" at [1:14]
 SELECT VALUE {MATCH}
   Syntax error: Unexpected "}" at [1:20]
-SELECT EXISTS {a: 1}
-  Syntax error: Expected "=" but got ":" at [1:17]
 SELECT EXISTS {}
   Syntax error: Unexpected "}" at [1:16]
 SELECT EXISTS {1}

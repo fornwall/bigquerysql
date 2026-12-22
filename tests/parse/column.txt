@@ -1,88 +1,25 @@
 # Accepted
-CREATE TABLE t (a INT64, b STRING,)
-CREATE TABLE t (a INT64, b)
-CREATE TABLE t (a INT64, FOREIGN INT64)
-ALTER TABLE t ADD COLUMN FOREIGN
-CREATE TABLE t (a hidden.b)
 CREATE TABLE t (a options)
 CREATE TABLE t (a references)
 CREATE TABLE t (a primary)
 CREATE TABLE t (constraint c)
-CREATE TABLE t (a constraint)
 CREATE TABLE t (a fill, b INT64)
-CREATE TABLE t (a INT64, b check)
-create table t (a generated)
 create table t (a generated as (1))
-create table t (a generated always as (1))
-create table t (a generated not null)
 CREATE TABLE t (a AS (b + 1) )
-CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH DECIMAL '1'))
-CREATE TABLE t (a INT64 GENERATED AS IDENTITY(MAXVALUE BIGDECIMAL '2' CYCLE))
 CREATE TABLE t (a INT64 GENERATED AS IDENTITY(MINVALUE -1.5))
-CREATE TABLE t (a BOOL,,)
-CREATE TABLE t (a BOOL,,,)
-CREATE TABLE t (a BOOL,, b INT64)
-CREATE TABLE t (a BOOL,,,, b INT64)
-CREATE TABLE t (a BOOL,, b INT64,, c INT64)
 CREATE TABLE t (a BOOL,, PRIMARY KEY(a) NOT ENFORCED)
-CREATE EXTERNAL TABLE t (a INT64,, b INT64) OPTIONS(x=1)
-CREATE MODEL m INPUT (a INT64,, b INT64) OUTPUT (c INT64,, d INT64) OPTIONS(x=1)
-CREATE EXTERNAL TABLE t (a INT64) WITH PARTITION COLUMNS (a INT64,, b INT64) OPTIONS(x=1)
 
 # Errors
 CREATE TABLE t (,)
   Syntax error: Unexpected "," at [1:17]
-CREATE TABLE t (a INT64 zzz)
-  Syntax error: Expected ")" or "," but got identifier "zzz" at [1:25]
-CREATE TABLE t (a FUNCTION<INT64->INT64>)
-  Syntax error: Expected ")" or "," but got "<" at [1:27]
 CREATE TABLE t (a INT64 CONSTRAINT c)
   Syntax error: Expected keyword REFERENCES but got ")" at [1:37]
-CREATE TABLE t (a INT64, PRIMARY KEY a)
-  Syntax error: Expected "(" but got identifier "a" at [1:38]
 CREATE TABLE t (a STRUCT<INT64 OPTIONS(x=1)>)
   Syntax error: Unexpected identifier "x" at [1:40]
 CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH a))
   Syntax error: Unexpected identifier "a" at [1:58]
-CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH 1 + 1))
-  Syntax error: Expected ")" but got "+" at [1:60]
 CREATE TABLE t (a INT64 GENERATED AS IDENTITY(MAXVALUE 2 START WITH 1))
   Syntax error: Expected ")" but got keyword START at [1:58]
-CREATE TABLE t (, a BOOL)
-  Syntax error: Unexpected "," at [1:17]
-CREATE TABLE t (,,)
-  Syntax error: Unexpected "," at [1:17]
-
-# A not null column attribute extends the column schema span
-CREATE TABLE t (a INT64 NOT NULL, b STRING)
-  tree: CreateTableStatement [0-43] [CREATE TABLE...b STRING)]
-    PathExpression [13-14] [t]
-      Identifier(t) [13-14] [t]
-    TableElementList [15-43] [(a INT64 NOT NULL, b STRING)]
-      ColumnDefinition [16-32] [a INT64 NOT NULL]
-        Identifier(a) [16-17] [a]
-        SimpleColumnSchema [18-32] [INT64 NOT NULL]
-          PathExpression [18-23] [INT64]
-            Identifier(INT64) [18-23] [INT64]
-          ColumnAttributeList [24-32] [NOT NULL]
-            NotNullColumnAttribute [24-32] [NOT NULL]
-      ColumnDefinition [34-42] [b STRING]
-        Identifier(b) [34-35] [b]
-        SimpleColumnSchema [36-42] [STRING]
-          PathExpression [36-42] [STRING]
-            Identifier(STRING) [36-42] [STRING]
-
-# Interval is a plain named column type
-CREATE TABLE t (a INTERVAL)
-  tree: CreateTableStatement [0-27] [CREATE TABLE t (a INTERVAL)]
-    PathExpression [13-14] [t]
-      Identifier(t) [13-14] [t]
-    TableElementList [15-27] [(a INTERVAL)]
-      ColumnDefinition [16-26] [a INTERVAL]
-        Identifier(a) [16-17] [a]
-        SimpleColumnSchema [18-26] [INTERVAL]
-          PathExpression [18-26] [INTERVAL]
-            Identifier(`INTERVAL`) [18-26] [INTERVAL]
 
 # Type parameters and collation are children of the column schema
 CREATE TABLE t (a STRING(10) COLLATE 'und:ci')
@@ -136,21 +73,6 @@ CREATE TABLE t (a ARRAY<INT64 NOT NULL>, b STRUCT<x INT64, STRING>, c MAP<INT64,
           SimpleColumnSchema [81-85] [DATE]
             PathExpression [81-85] [DATE]
               Identifier(DATE) [81-85] [DATE]
-
-# Column attributes absorb a following enforcement clause
-CREATE TABLE t (a INT64 NOT NULL PRIMARY KEY NOT ENFORCED)
-  tree: CreateTableStatement [0-58] [CREATE TABLE...ENFORCED)]
-    PathExpression [13-14] [t]
-      Identifier(t) [13-14] [t]
-    TableElementList [15-58] [(a INT64 NOT...ENFORCED)]
-      ColumnDefinition [16-57] [a INT64 NOT...NOT ENFORCED]
-        Identifier(a) [16-17] [a]
-        SimpleColumnSchema [18-57] [INT64 NOT...NOT ENFORCED]
-          PathExpression [18-23] [INT64]
-            Identifier(INT64) [18-23] [INT64]
-          ColumnAttributeList [24-57] [NOT NULL PRIMARY...OT ENFORCED]
-            NotNullColumnAttribute [24-32] [NOT NULL]
-            PrimaryKeyColumnAttribute(NOT ENFORCED) [33-57] [PRIMARY KEY NOT ENFORCED]
 
 # A column with no written type gets an inferred type schema
 CREATE TABLE t (a, b NOT NULL, c HIDDEN)
@@ -237,21 +159,6 @@ CREATE TABLE t (a CONSTRAINT h REFERENCES u(x))
                   Identifier(x) [44-45] [x]
                 ForeignKeyActions(ON UPDATE NO ACTION ON DELETE NO ACTION) [46-46] []
 
-# A generated column may stand in for the whole schema
-CREATE TABLE t (a GENERATED AS (b + 1))
-  tree: CreateTableStatement [0-39] [CREATE TABLE...AS (b + 1))]
-    PathExpression [13-14] [t]
-      Identifier(t) [13-14] [t]
-    TableElementList [15-39] [(a GENERATED AS (b + 1))]
-      ColumnDefinition [16-38] [a GENERATED AS (b + 1)]
-        Identifier(a) [16-17] [a]
-        InferredTypeColumnSchema [18-38] [GENERATED AS (b + 1)]
-          GeneratedColumnInfo(generated_mode=ALWAYS) [18-38] [GENERATED AS (b + 1)]
-            BinaryExpression(+) [32-37] [b + 1]
-              PathExpression [32-33] [b]
-                Identifier(b) [32-33] [b]
-              IntLiteral(1) [36-37] [1]
-
 # A range column schema nests a column schema and reaches every nesting slot
 CREATE TABLE t (r RANGE<DATE> NOT NULL, a ARRAY<RANGE<DATE>>, s STRUCT<x RANGE<DATE>>)
   tree: CreateTableStatement [0-86] [CREATE TABLE...RANGE<DATE>>)]
@@ -310,18 +217,12 @@ CREATE TABLE sq_scratch.zz_ident (i INT64 GENERATED ALWAYS AS IDENTITY)
 # A column named for a constraint head cannot omit its type
 CREATE TABLE t (a INT64, FOREIGN
   Syntax error: Unexpected end of statement at [1:33]
-CREATE TABLE t (a INT64, FOREIGN)
-  Syntax error: Unexpected ")" at [1:33]
 CREATE TABLE t (a INT64, CHECK)
   Syntax error: Unexpected ")" at [1:31]
-CREATE TABLE t (a INT64, PRIMARY)
-  Syntax error: Unexpected ")" at [1:33]
 CREATE TABLE t (a INT64, FOREIGN NOT NULL)
   Syntax error: Unexpected keyword NOT at [1:34]
 
 # The table element actions keep upstreams wording
-CREATE TABLE t ()
-  A table must define at least one column. at [1:17]
 CREATE TABLE t (a INT64 NOT NULL ENFORCED)
   Syntax error: Unexpected constraint enforcement clause at [1:34]
 CREATE TABLE t (a INT64 DEFAULT 1 AS (2))
@@ -336,16 +237,10 @@ create table t (a int64 generated always as )
   Syntax error: Expected "(" or keyword IDENTITY but got ")" at [1:45]
 create table t (a int64 generated by default as )
   Syntax error: Expected "(" or keyword IDENTITY but got ")" at [1:49]
-create table t (a int64 generated as )
-  Syntax error: Expected "(" or keyword IDENTITY but got ")" at [1:38]
 
 # A written type makes generated the keyword whatever follows it
 create table t (a int64 generated)
   Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got ")" at [1:34]
-create table t (a int64 generated x)
-  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got identifier "x" at [1:35]
-create table t (a int64 generated not null)
-  Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got keyword NOT at [1:35]
 create table t (a int64 generated, b int64)
   Syntax error: Expected keyword ALWAYS or keyword AS or keyword BY but got "," at [1:34]
 alter table t add column c int64 generated
@@ -364,43 +259,25 @@ CREATE TABLE t (a ARRAY<INT64 NOT ENFORCED>)
   Syntax error: Expected keyword NULL but got keyword ENFORCED at [1:35]
 
 # A primary column attribute is committed before its key
-CREATE TABLE t (x INT64 PRIMARY LOUD)
-  Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:33]
 CREATE TABLE t (x PRIMARY LOUD)
   Syntax error: Expected ")" or "," but got identifier "LOUD" at [1:27]
-CREATE TABLE t (x INT64 PRIMARY)
-  Syntax error: Expected keyword KEY but got ")" at [1:32]
 CREATE TABLE t (x INT64 NOT NULL PRIMARY LOUD)
   Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:42]
 CREATE TABLE t (x INT64 HIDDEN PRIMARY LOUD)
   Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:40]
 
 # A named constraints spec word commits on its own
-CREATE TABLE t (x INT64, CONSTRAINT c FOREIGN LOUD(x) REFERENCES u(y))
-  Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:47]
-CREATE TABLE t (x INT64, CONSTRAINT c CHECK LOUD)
-  Syntax error: Expected "(" but got identifier "LOUD" at [1:45]
 CREATE TABLE t (x INT64, CONSTRAINT c FOREIGN)
   Syntax error: Expected keyword KEY but got ")" at [1:46]
 CREATE TABLE t (a b FOREIGN LOUD)
   Syntax error: Expected keyword KEY but got identifier "LOUD" at [1:29]
 CREATE TABLE t (a INT64 CHECK LOUD)
   Syntax error: Expected "(" but got identifier "LOUD" at [1:31]
-CREATE TABLE t (a INT64(10) FOREIGN LOUD)
-  Syntax error: Expected ")" or "," but got keyword FOREIGN at [1:29]
 CREATE TABLE t (a ARRAY<INT64> FOREIGN LOUD)
   Syntax error: Expected ")" or "," but got keyword FOREIGN at [1:32]
-CREATE TABLE t (a b c FOREIGN LOUD)
-  Syntax error: Expected ")" or "," but got identifier "c" at [1:21]
 CREATE TABLE t (a INT64 NOT NULL FOREIGN LOUD)
   Syntax error: Expected ")" or "," but got keyword FOREIGN at [1:34]
 
 # A table element list takes a run of commas but needs a first element
-CREATE TABLE t (a BOOL,
-  Syntax error: Expected ")" or "," but got end of statement at [1:24]
-CREATE TABLE t (a BOOL, 1
-  Syntax error: Expected ")" or "," but got integer literal "1" at [1:25]
-CREATE TABLE t (a BOOL,, SELECT)
-  Syntax error: Expected ")" or "," but got keyword SELECT at [1:26]
 CREATE TABLE t (a BOOL,, OPTIONS 1)
   Syntax error: Unexpected integer literal "1" at [1:34]

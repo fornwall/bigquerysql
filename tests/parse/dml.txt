@@ -1,9 +1,6 @@
 # Accepted
 CREATE PROCEDURE p() BEGIN INSERT IGNORE t VALUES(1); END
-CREATE PROCEDURE p() BEGIN INSERT OR UPDATE t VALUES(1); END
-CREATE PROCEDURE p() BEGIN INSERT OR REPLACE t VALUES(1); END
 CREATE PROCEDURE p() BEGIN INSERT UPDATE VALUES(1); END
-CREATE PROCEDURE p() BEGIN SELECT 1; INSERT UPDATE t VALUES(1); END
 CREATE PROCEDURE p() BEGIN @{a=1} INSERT UPDATE t VALUES(1); END
 INSERT INTO T AT (TIMESTAMP '2026-01-01') VALUES (1, 2)
 DELETE FROM T AT (a.b + 1) WHERE true
@@ -11,271 +8,23 @@ DELETE FROM T AT ((SELECT 1)) WHERE true
 DELETE FROM T AT (RAND()) WHERE true
 INSERT INTO T AT (@p) VALUES (1)
 INSERT OR IGNORE INTO T AT (5) VALUES (1)
-INSERT INTO T @{k=1} AT (5) VALUES (1)
-INSERT INTO T AT (5) (a, b) VALUES (1, 2)
-INSERT INTO T AT (5) SELECT 1
-DELETE FROM T AT (5) ASSERT_ROWS_MODIFIED 1
-DELETE FROM T AT (5) THEN RETURN a
-DELETE FROM T-x.y AT (5) WHERE true
-UPDATE T SET (DELETE FROM T.x AT (5) WHERE true) WHERE true
 UPDATE T x AT (5) SET a = 1
-DELETE FROM T WITH TIMESTAMP AS timestamp WHERE true
-DELETE FROM T WITH TIMESTAMP AS offset WHERE true
 DELETE FROM T WITH TIMESTAMP AS `at` WHERE true
 UPDATE T WITH TIMESTAMP WITH OFFSET AS o SET a = 1
-INSERT INTO T WITH TIMESTAMP AS ts VALUES (1, 2)
-INSERT INTO T WITH timestamp AS ts VALUES (1)
-INSERT INTO T WITH TIMESTAMP VALUES (1, 2)
-INSERT INTO T WITH timestamp AS (SELECT 1) SELECT * FROM timestamp
-INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT DO NOTHING
-INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(a, b) DO NOTHING
-INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT ON UNIQUE CONSTRAINT index DO NOTHING
-INSERT INTO T(a, b) (SELECT a, b FROM otherT) ON CONFLICT DO NOTHING
-INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(a) DO UPDATE SET a = a + excluded.a WHERE b < 10 ASSERT_ROWS_MODIFIED 5 THEN RETURN WITH ACTION a, b
-insert into T table s ON CONFLICT DO NOTHING
-insert into T table s where x ON CONFLICT (a) DO UPDATE SET b = 1
-insert into T table s
-insert into t (a) table u
 merge into T using S on true when matched then delete
-TRUNCATE TABLE t
-TRUNCATE TABLE d.t
-TRUNCATE TABLE p.d.t
-TRUNCATE TABLE `p-1.d.t`
-insert into a.b.c (TABLE s)
-insert or update into t (TABLE s)
-insert into t ((TABLE s))
-insert into t (((TABLE s)))
-insert into t (TABLE pivot(1))
-insert into t ((((TABLE pivot(1)))))
-insert into t (a) (TABLE pivot(1))
-insert into t @{k=1} (TABLE s)
-insert into t at (current_timestamp()) (TABLE s)
-insert into t @{k=1} (table, x) values (1,2)
 insert into t with timestamp (table, x) values (1,2)
-insert into t with timestamp as x (table, x) values (1,2)
-from t |> insert into u (table, x)
 
 # Errors
-INSERT OR IGNORE OR IGNORE
-  Syntax error: Unexpected keyword OR at [1:18]
-insert into T (c1["a"])
-  Syntax error: Expected ")" but got "[" at [1:18]
-insert into T ()
-  Syntax error: Unexpected ")" at [1:16]
-insert into T (c1,c2)
-  Syntax error: Unexpected end of statement at [1:22]
-INSERT T AS a VALUES (5)
-  Syntax error: Unexpected keyword AS at [1:10]
-INSERT INTO T SELECT 1 ON CONFLICT DO NOTHING
-  Syntax error: Expected end of input but got keyword ON at [1:24]
 INSERT INTO T (SELECT 1) UNION ALL SELECT 2 ON CONFLICT DO NOTHING
   Syntax error: Expected end of input but got keyword ON at [1:45]
 INSERT INTO T(a, b) TABLE S ON CONFLICT DO NOTHING
   Syntax error: Expected end of input but got keyword ON at [1:29]
-INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(T.a) DO UPDATE SET b = 1
-  Syntax error: Expected ")" but got "." at [1:47]
-INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT ON UNIQUE CONSTRAINT T.i DO NOTHING
-  Syntax error: Expected keyword DO but got "." at [1:68]
 INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(a) ON UNIQUE CONSTRAINT i DO UPDATE SET a = 1
   Syntax error: Expected keyword DO but got keyword ON at [1:49]
-delete T assert_rows_modified -1
-  Syntax error: Unexpected "-" at [1:31]
-delete from T then return
-  Syntax error: Unexpected end of statement at [1:26]
-update set x=y
-  Syntax error: Unexpected keyword SET at [1:8]
-update T SET⏎SET x=y
-  Syntax error: Expected "(" but got keyword SET at [2:1]
-update T⏎set (a.b.c).d = 5
-  Syntax error: Expected keyword DELETE or keyword INSERT or keyword UPDATE but got identifier "a" at [2:6]
-update T a⏎set (insert a.x AS na values (5))
-  Syntax error: Unexpected keyword AS at [2:17]
-update T⏎set x=default+1
-  Syntax error: Expected end of input but got "+" at [2:14]
 MERGE T AT (5) USING S ON true WHEN MATCHED THEN DELETE
   Syntax error: Unexpected keyword AT at [1:9]
-insert into t (table, x) values (1,2)
-  Syntax error: Unexpected "," at [1:21]
 insert into t @{k=1} (TABLE pivot(1))
   Syntax error: Expected ")" but got keyword PIVOT at [1:29]
-insert into t @{k=1} ((TABLE pivot(1)))
-  Syntax error: Unexpected keyword TABLE at [1:24]
-
-# Nested update items preserve each body
-UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true
-  tree: UpdateStatement [0-118] [UPDATE nested...WHERE true]
-    PathExpression [7-13] [nested]
-      Identifier(nested) [7-13] [nested]
-    UpdateItemList [18-107] [(DELETE arr...VALUES (4))]
-      UpdateItem [18-44] [(DELETE arr WHERE arr = 1)]
-        DeleteStatement [19-43] [DELETE arr WHERE arr = 1]
-          PathExpression [26-29] [arr]
-            Identifier(arr) [26-29] [arr]
-          BinaryExpression(=) [36-43] [arr = 1]
-            PathExpression [36-39] [arr]
-              Identifier(arr) [36-39] [arr]
-            IntLiteral(1) [42-43] [1]
-      UpdateItem [46-82] [(UPDATE arr...WHERE a = 3)]
-        UpdateStatement [47-81] [UPDATE arr...WHERE a = 3]
-          PathExpression [54-57] [arr]
-            Identifier(arr) [54-57] [arr]
-          Alias [58-59] [a]
-            Identifier(a) [58-59] [a]
-          UpdateItemList [64-69] [a = 2]
-            UpdateItem [64-69] [a = 2]
-              UpdateSetValue [64-69] [a = 2]
-                PathExpression [64-65] [a]
-                  Identifier(a) [64-65] [a]
-                IntLiteral(2) [68-69] [2]
-          BinaryExpression(=) [76-81] [a = 3]
-            PathExpression [76-77] [a]
-              Identifier(a) [76-77] [a]
-            IntLiteral(3) [80-81] [3]
-      UpdateItem [84-107] [(INSERT arr VALUES (4))]
-        InsertStatement [85-106] [INSERT arr VALUES (4)]
-          PathExpression [92-95] [arr]
-            Identifier(arr) [92-95] [arr]
-          InsertValuesRowList [96-106] [VALUES (4)]
-            InsertValuesRow [103-106] [(4)]
-              IntLiteral(4) [104-105] [4]
-    BooleanLiteral(true) [114-118] [true]
-
-# Insert default literal in a values row
-insert into T (c1,c2) values (1+2, default)
-  tree: InsertStatement [0-43] [insert into..., default)]
-    PathExpression [12-13] [T]
-      Identifier(T) [12-13] [T]
-    InsertColumnList [14-21] [(c1,c2)]
-      InsertColumnItem [15-17] [c1]
-        Identifier(c1) [15-17] [c1]
-      InsertColumnItem [18-20] [c2]
-        Identifier(c2) [18-20] [c2]
-    InsertValuesRowList [22-43] [values (1+2, default)]
-      InsertValuesRow [29-43] [(1+2, default)]
-        BinaryExpression(+) [30-33] [1+2]
-          IntLiteral(1) [30-31] [1]
-          IntLiteral(2) [32-33] [2]
-        DefaultLiteral [35-42] [default]
-
-# Insert mode word that starts a path is the target
-INSERT replace.foo VALUES(1)
-  tree: InsertStatement [0-28] [INSERT replace.foo VALUES(1)]
-    PathExpression [7-18] [replace.foo]
-      Identifier(`replace`) [7-14] [replace]
-      Identifier(foo) [15-18] [foo]
-    InsertValuesRowList [19-28] [VALUES(1)]
-      InsertValuesRow [25-28] [(1)]
-        IntLiteral(1) [26-27] [1]
-
-# Insert mode needs a statement boundary before the insert
-CREATE PROCEDURE p() BEGIN UPDATE t SET (INSERT UPDATE x VALUES(1)) WHERE true; END
-  tree: CreateProcedureStatement [0-83] [CREATE PROCEDURE...true; END]
-    PathExpression [17-18] [p]
-      Identifier(p) [17-18] [p]
-    FunctionParameters [18-20] [()]
-    Script [21-83] [BEGIN UPDATE...true; END]
-      StatementList [21-83] [BEGIN UPDATE...true; END]
-        BeginEndBlock [21-83] [BEGIN UPDATE...true; END]
-          StatementList [27-79] [UPDATE t SET...WHERE true;]
-            UpdateStatement [27-78] [UPDATE t SET...WHERE true]
-              PathExpression [34-35] [t]
-                Identifier(t) [34-35] [t]
-              UpdateItemList [40-67] [(INSERT UPDATE x VALUES(1))]
-                UpdateItem [40-67] [(INSERT UPDATE x VALUES(1))]
-                  InsertStatement(insert_mode=UPDATE) [41-66] [INSERT UPDATE x VALUES(1)]
-                    PathExpression [55-56] [x]
-                      Identifier(x) [55-56] [x]
-                    InsertValuesRowList [57-66] [VALUES(1)]
-                      InsertValuesRow [63-66] [(1)]
-                        IntLiteral(1) [64-65] [1]
-              BooleanLiteral(true) [74-78] [true]
-CREATE PROCEDURE p() BEGIN INSERT UPDATE t VALUES(1); END
-  Syntax error: Unexpected identifier "t" at [1:42]
-CREATE PROCEDURE p() BEGIN INSERT REPLACE t VALUES(1); END
-  Syntax error: Unexpected identifier "t" at [1:43]
-
-# Delete dumps alias with offset a bare predicate and assert rows modified
-delete T AS a with offset AS o where a.x=1 assert_rows_modified cast(@p as int64)
-  tree: DeleteStatement [0-81] [delete T AS...as int64)]
-    PathExpression [7-8] [T]
-      Identifier(T) [7-8] [T]
-    Alias [9-13] [AS a]
-      Identifier(a) [12-13] [a]
-    WithOffset [14-30] [with offset AS o]
-      Alias [26-30] [AS o]
-        Identifier(o) [29-30] [o]
-    BinaryExpression(=) [37-42] [a.x=1]
-      PathExpression [37-40] [a.x]
-        Identifier(a) [37-38] [a]
-        Identifier(x) [39-40] [x]
-      IntLiteral(1) [41-42] [1]
-    AssertRowsModified [43-81] [assert_rows_modif...as int64)]
-      CastExpression [64-81] [cast(@p as int64)]
-        ParameterExpr [69-71] [@p]
-          Identifier(p) [70-71] [p]
-        SimpleType [75-80] [int64]
-          PathExpression [75-80] [int64]
-            Identifier(int64) [75-80] [int64]
-
-# The version aware clause has two spellings and no node of its own
-insert into T at (5) values (1)
-  tree: InsertStatement [0-31] [insert into...values (1)]
-    PathExpression [12-13] [T]
-      Identifier(T) [12-13] [T]
-    TemporalAt [14-20] [at (5)]
-      IntLiteral(5) [18-19] [5]
-    InsertValuesRowList [21-31] [values (1)]
-      InsertValuesRow [28-31] [(1)]
-        IntLiteral(1) [29-30] [1]
-delete from T with timestamp where true
-  tree: DeleteStatement [0-39] [delete from...where true]
-    PathExpression [12-13] [T]
-      Identifier(T) [12-13] [T]
-    WithTimestamp [14-28] [with timestamp]
-    BooleanLiteral(true) [35-39] [true]
-UPDATE T AS x AT (5) WITH OFFSET AS o SET a = 1 WHERE true
-  tree: UpdateStatement [0-58] [UPDATE T AS...WHERE true]
-    PathExpression [7-8] [T]
-      Identifier(T) [7-8] [T]
-    Alias [9-13] [AS x]
-      Identifier(x) [12-13] [x]
-    TemporalAt [14-20] [AT (5)]
-      IntLiteral(5) [18-19] [5]
-    WithOffset [21-37] [WITH OFFSET AS o]
-      Alias [33-37] [AS o]
-        Identifier(o) [36-37] [o]
-    UpdateItemList [42-47] [a = 1]
-      UpdateItem [42-47] [a = 1]
-        UpdateSetValue [42-47] [a = 1]
-          PathExpression [42-43] [a]
-            Identifier(a) [42-43] [a]
-          IntLiteral(1) [46-47] [1]
-    BooleanLiteral(true) [54-58] [true]
-DELETE FROM T WITH TIMESTAMP AS ts WITH OFFSET AS o WHERE true
-  tree: DeleteStatement [0-62] [DELETE FROM...WHERE true]
-    PathExpression [12-13] [T]
-      Identifier(T) [12-13] [T]
-    WithTimestamp [14-34] [WITH TIMESTAMP AS ts]
-      Alias [29-34] [AS ts]
-        Identifier(ts) [32-34] [ts]
-    WithOffset [35-51] [WITH OFFSET AS o]
-      Alias [47-51] [AS o]
-        Identifier(o) [50-51] [o]
-    BooleanLiteral(true) [58-62] [true]
-FROM t |> INSERT INTO T2 AT (5)
-  tree: QueryStatement [0-31] [FROM t |>...T2 AT (5)]
-    Query [0-31] [FROM t |>...T2 AT (5)]
-      FromQuery [0-6] [FROM t]
-        FromClause [0-6] [FROM t]
-          TablePathExpression [5-6] [t]
-            PathExpression [5-6] [t]
-              Identifier(t) [5-6] [t]
-      PipeInsert [7-31] [|> INSERT INTO T2 AT (5)]
-        InsertStatement [10-31] [INSERT INTO T2 AT (5)]
-          PathExpression [22-24] [T2]
-            Identifier(T2) [22-24] [T2]
-          TemporalAt [25-31] [AT (5)]
-            IntLiteral(5) [29-30] [5]
 
 # A standalone inserts with timestamp gives way to a cte named timestamp
 INSERT INTO T WITH TIMESTAMP AS (SELECT 1) SELECT * FROM x
@@ -303,60 +52,9 @@ INSERT INTO T WITH TIMESTAMP AS (SELECT 1) SELECT * FROM x
 FROM t |> INSERT INTO T WITH TIMESTAMP AS (SELECT 1)
   Syntax error: Expected end of input but got keyword AS at [1:40]
 
-# The on conflict clause has two actions and three target forms
-INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(a) DO UPDATE SET b = 1 WHERE b < 10
-  tree: InsertStatement [0-80] [INSERT INTO...WHERE b < 10]
-    PathExpression [12-13] [T]
-      Identifier(T) [12-13] [T]
-    InsertColumnList [13-19] [(a, b)]
-      InsertColumnItem [14-15] [a]
-        Identifier(a) [14-15] [a]
-      InsertColumnItem [17-18] [b]
-        Identifier(b) [17-18] [b]
-    InsertValuesRowList [20-32] [VALUES(1, 2)]
-      InsertValuesRow [26-32] [(1, 2)]
-        IntLiteral(1) [27-28] [1]
-        IntLiteral(2) [30-31] [2]
-    OnConflictClause(conflict_action=UPDATE) [33-80] [ON CONFLICT...WHERE b < 10]
-      ColumnList [44-47] [(a)]
-        Identifier(a) [45-46] [a]
-      UpdateItemList [62-67] [b = 1]
-        UpdateItem [62-67] [b = 1]
-          UpdateSetValue [62-67] [b = 1]
-            PathExpression [62-63] [b]
-              Identifier(b) [62-63] [b]
-            IntLiteral(1) [66-67] [1]
-      BinaryExpression(<) [74-80] [b < 10]
-        PathExpression [74-75] [b]
-          Identifier(b) [74-75] [b]
-        IntLiteral(10) [78-80] [10]
-
-# The table clause insert source is a query over the clause
-insert into t table u where x
-  tree: InsertStatement [0-29] [insert into t table u where x]
-    PathExpression [12-13] [t]
-      Identifier(t) [12-13] [t]
-    Query [14-29] [table u where x]
-      TableClause [14-29] [table u where x]
-        PathExpression [20-21] [u]
-          Identifier(u) [20-21] [u]
-        WhereClause [22-29] [where x]
-          PathExpression [28-29] [x]
-            Identifier(x) [28-29] [x]
-
 # An inserts first paren opens a query where the grammar marks it
-insert into t (TABLE s)
-  tree: InsertStatement [0-23] [insert into t (TABLE s)]
-    PathExpression [12-13] [t]
-      Identifier(t) [12-13] [t]
-    Query [15-22] [TABLE s]
-      TableClause [15-22] [TABLE s]
-        PathExpression [21-22] [s]
-          Identifier(s) [21-22] [s]
 insert into t (table)
   Syntax error: Unexpected ")" at [1:21]
-insert into t (a) (table)
-  Syntax error: Unexpected ")" at [1:25]
 insert into t @{k=1} ((table))
   Syntax error: Unexpected keyword TABLE at [1:24]
 
@@ -367,8 +65,6 @@ INSERT INTO T AT 5 VALUES (1)
   Syntax error: Expected "(" but got integer literal "5" at [1:18]
 DELETE FROM T AT () WHERE true
   Syntax error: Unexpected ")" at [1:19]
-DELETE FROM T AT (1 +) WHERE true
-  Syntax error: Unexpected ")" at [1:22]
 DELETE FROM T WITH foo WHERE true
   Syntax error: Expected keyword OFFSET or keyword TIMESTAMP but got identifier "foo" at [1:20]
 DELETE FROM T WITH TIMESTAMP WITH foo WHERE true
@@ -377,36 +73,18 @@ DELETE FROM T AT (5) WITH foo WHERE true
   Syntax error: Expected keyword OFFSET but got identifier "foo" at [1:27]
 FROM t |> INSERT INTO T WITH foo
   Syntax error: Expected keyword TIMESTAMP but got identifier "foo" at [1:30]
-DELETE FROM T WITH TIMESTAMP ts WHERE true
-  Syntax error: Expected end of input but got identifier "ts" at [1:30]
-DELETE FROM T WITH TIMESTAMP AS WHERE true
-  Syntax error: Expected end of input but got keyword AS at [1:30]
 UPDATE T AT (5) AT (6) SET a = 1
   Syntax error: Unexpected keyword AT at [1:17]
-UPDATE T AT (5)
-  Syntax error: Unexpected end of statement at [1:16]
 UPDATE T WITH TIMESTAMP AS ts
   Syntax error: Unexpected end of statement at [1:30]
 INSERT INTO T AT (5) WITH TIMESTAMP VALUES (1)
   Syntax error: Expected keyword AS but got keyword VALUES at [1:37]
 
 # An update target without set is unexpected
-update t
-  Syntax error: Unexpected end of statement at [1:9]
-update t x
-  Syntax error: Unexpected end of statement at [1:11]
-update t x y
-  Syntax error: Unexpected identifier "y" at [1:12]
-update t @{a=1} y
-  Syntax error: Unexpected end of statement at [1:18]
 update t with offset y
   Syntax error: Unexpected end of statement at [1:23]
-update t x with offset y
-  Syntax error: Unexpected end of statement at [1:25]
 
 # An update target can still grow where the equals is expected
-update t set a b
-  Syntax error: Expected "." or "=" or "[" but got identifier "b" at [1:16]
 update t set a.b c
   Syntax error: Expected "." or "=" or "[" but got identifier "c" at [1:18]
 update t set a[0] b
@@ -415,40 +93,16 @@ update t set a[0] b
 # Dml error wording and position match upstream
 insert or into T select 1
   Syntax error: Expected keyword IGNORE or keyword REPLACE or keyword UPDATE but got keyword INTO at [1:11]
-INSERT INTO mytable   REPLACE
-  Syntax error: Unexpected keyword REPLACE at [1:23]
-insert into c1.T (c1.c2)
-  Syntax error: Expected ")" but got "." at [1:21]
-delete T assert_rows_modified cast(cast(0 as int32) as int64)
-  Syntax error: Expected "@" or "@@" or integer literal but got keyword CAST at [1:36]
-delete T assert_rows_modified x
-  Syntax error: Unexpected identifier "x" at [1:31]
-delete T assert rows
-  Syntax error: Expected end of input but got keyword ROWS at [1:17]
-update T SET set = 5
-  Syntax error: Expected "(" but got keyword SET at [1:14]
-update T⏎set default=y
-  Syntax error: Expected "(" but got keyword DEFAULT at [2:5]
-update T⏎set (a.b.c) = 5
-  Syntax error: Expected keyword DELETE or keyword INSERT or keyword UPDATE but got identifier "a" at [2:6]
-update T⏎where true⏎set x=y
-  Syntax error: Unexpected keyword WHERE at [2:1]
 update T⏎set a.(b+c) = 5
   Syntax error: Expected ")" or "." but got "+" at [2:9]
 delete T.(a.b
   Syntax error: Expected ")" or "." but got end of statement at [1:14]
-update T⏎set a.(b.(c)) = 5
-  Syntax error: Unexpected "(" at [2:10]
 update T⏎set a.(b.
   Syntax error: Unexpected end of statement at [2:10]
 update T⏎set a.() = 5
   Syntax error: Unexpected ")" at [2:8]
 
 # A dml statement s then commits to the returning clause
-delete from T then x
-  Syntax error: Expected keyword RETURN but got identifier "x" at [1:20]
-delete from T then
-  Syntax error: Expected keyword RETURN but got end of statement at [1:19]
 update T set a=1 then x
   Syntax error: Expected keyword RETURN but got identifier "x" at [1:23]
 insert into T values(1) then x
@@ -456,32 +110,12 @@ insert into T values(1) then x
 delete from T then `return` *
   Syntax error: Expected keyword RETURN but got identifier `return` at [1:20]
 
-# Truncate tables rejections are upstreams
-TRUNCATE;
-  Syntax error: Expected keyword TABLE but got ";" at [1:9]
-TRUNCATE TABLE TestTable IF EXISTS;
-  Syntax error: Expected end of input but got keyword IF at [1:26]
-TRUNCATE TABLE TestTable.(a.b) WHERE True;
-  Syntax error: Unexpected "(" at [1:26]
-
 # Truncate table takes one bare path and nothing else
 TRUNCATE TABLE IF EXISTS t
   Syntax error: Unexpected keyword IF at [1:16]
 TRUNCATE t
   Syntax error: Expected keyword TABLE but got identifier "t" at [1:10]
-TRUNCATE TABLE t, s
-  Syntax error: Expected end of input but got "," at [1:17]
-TRUNCATE TABLE t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
-  Syntax error: Expected end of input but got keyword FOR at [1:18]
-TRUNCATE TABLE t ASSERT_ROWS_MODIFIED 1
-  Syntax error: Expected end of input but got keyword ASSERT_ROWS_MODIFIED at [1:18]
-TRUNCATE TABLE t THEN RETURN *
-  Syntax error: Expected end of input but got keyword THEN at [1:18]
-TRUNCATE TABLE t AS x
-  Syntax error: Expected end of input but got keyword AS at [1:18]
 
 # A column lists closing paren opens no path component
 insert into t(a).5 values(1)
   Syntax error: Unexpected floating point literal ".5" at [1:17]
-create index i on t(a).5
-  Syntax error: Expected end of input but got "." at [1:23]

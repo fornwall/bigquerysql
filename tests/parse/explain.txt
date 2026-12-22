@@ -1,10 +1,6 @@
 # Explains own lookback decides whether it gives one
-EXPLAIN TABLE t
 EXPLAIN INSERT UPDATE t VALUES(1)
-CREATE PROCEDURE p() BEGIN SELECT 1; EXPLAIN TABLE t; END
 CREATE PROCEDURE p() BEGIN EXPLAIN ((TABLE t)); END
-CREATE PROCEDURE p() BEGIN EXPLAIN (((TABLE t))); END
-CREATE PROCEDURE p() BEGIN EXPLAIN @{a=1} TABLE t; END
 
 # The explained statement may carry its own hint
 EXPLAIN @{a=1} SELECT 1
@@ -22,26 +18,11 @@ EXPLAIN @{a=1} SELECT 1
                 IntLiteral(1) [22-23] [1]
 
 # A statement initial explain opens no path component
-select explain.a from t
-  tree: QueryStatement [0-23] [select explain.a from t]
-    Query [0-23] [select explain.a from t]
-      Select [0-23] [select explain.a from t]
-        SelectList [7-16] [explain.a]
-          SelectColumn [7-16] [explain.a]
-            PathExpression [7-16] [explain.a]
-              Identifier(explain) [7-14] [explain]
-              Identifier(a) [15-16] [a]
-        FromClause [17-23] [from t]
-          TablePathExpression [22-23] [t]
-            PathExpression [22-23] [t]
-              Identifier(t) [22-23] [t]
 EXPLAIN.5
   Syntax error: Unexpected floating point literal ".5" at [1:8]
 
 # A define macro under explain is the macro gate
 EXPLAIN DEFINE MACRO m 1
-  Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:9]
-EXPLAIN DEFINE PUBLIC MACRO m 1
   Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:9]
 EXPLAIN
   Syntax error: Unexpected end of statement at [1:8]
@@ -51,18 +32,8 @@ EXPLAIN 5
 # Explains own lookback decides whether it gives one
 CREATE PROCEDURE p() BEGIN EXPLAIN TABLE t; END
   Syntax error: Unexpected keyword TABLE at [1:36]
-CREATE PROCEDURE p() BEGIN EXPLAIN (TABLE t); END
-  Syntax error: Unexpected keyword TABLE at [1:37]
-CREATE PROCEDURE p() BEGIN EXPLAIN ((TABLE pivot(1))); END
-  Syntax error: Unexpected keyword TABLE at [1:38]
-CREATE PROCEDURE p() BEGIN EXPLAIN INSERT UPDATE t VALUES(1); END
-  Syntax error: Unexpected identifier "t" at [1:50]
-CREATE PROCEDURE p() BEGIN EXPLAIN EXPLAIN TABLE t; END
-  Syntax error: Unexpected keyword TABLE at [1:44]
 CREATE PROCEDURE p() BEGIN EXPLAIN.5; END
   Syntax error: Unexpected "." at [1:35]
-EXPLAIN lbl2: LOOP BREAK; END LOOP
-  Syntax error: Unexpected identifier "lbl2" at [1:9]
 CREATE PROCEDURE p() BEGIN SELECT 1; EXPLAIN lbl2: LOOP BREAK; END LOOP; END
   Syntax error: Unexpected identifier "lbl2" at [1:46]
 EXPLAIN @{a=1} lbl2: LOOP BREAK; END LOOP

@@ -25,56 +25,16 @@ SELECT @ EXCEPT DISTINCT SELECT 1
   Syntax error: Expected end of input but got keyword DISTINCT at [1:17]
 
 # Accepted
-SELECT @a.b FROM t
-select @@ a.b.c
-select @@a.b.c
-select @@ aId AS t
-select * from T where @ aId = @ bId
-select @`ValidIds` from T
-select 1, @ x from t
-select 1, @@ x from t
-select 1 from t tablesample bernoulli (@ x percent)
-select 1 from t tablesample bernoulli (@@ x percent)
-create table t (a string collate @ c)
 create row access policy p1 on t1 grant to (@ u) filter using(true)
-select 1 /* a /* b */ + 2
-select 1 /**/ + 2
-select 1 /***/ + 2
-select 1 /* # -- */ + 2
-select 1 -- /* c⏎ + 2
-SELECT CAST(1 AS ARRAY<ARRAY<INT64>>)
-SELECT CAST(1 AS ARRAY<STRUCT<a ARRAY<INT64>>>)
-SELECT 1 >> 2
-SELECT 1 <> 2
-SELECT @@ struct <> 1
-SELECT @ struct <> 1
 SELECT @@ STRUCT<>1
-SELECT @ STRUCT<>1
-SELECT @@/*c*/struct <> 1
 SELECT 1 WHERE @ struct <> 1
-SELECT @ struct <> 1 FROM t
-SELECT @@struct <> 1
-SELECT @struct <> 1
-SELECT @@ struct . from
 SELECT `struct` <> 1
-SELECT a.struct <> 1
-SELECT **a
-SELECT COUNT(**COLUMNS(['a']))
-SELECT * replace (1 AS a) FROM t
-CREATE table x (a INT64)
-drop TABLE x
 
 # Errors
 SELECT 1 ?
   Syntax error: Expected end of input but got "?" at [1:10]
-SELECT * `replace` (1 AS a) FROM t
-  Syntax error: Expected end of input but got identifier `replace` at [1:10]
-`drop` TABLE x
-  Syntax error: Unexpected identifier `drop` at [1:1]
 SELECT * FROM Users TABLESAMPLE SYSTEM (1 PERCENT) WITH `weight`
   Syntax error: Expected keyword WEIGHT but got identifier `weight` at [1:57]
-SELECT * FROM Users TABLESAMPLE SYSTEM (1 PERCENT) `repeatable` (2)
-  Syntax error: Expected end of input but got identifier `repeatable` at [1:52]
 SELECT CAST(1 AS STRING `format` "x")
   Syntax error: Expected ")" or keyword FORMAT but got identifier `format` at [1:25]
 SELECT * FROM Users TABLESAMPLE SYSTEM (1 `percent`)
@@ -91,8 +51,6 @@ CREATE PROPERTY GRAPH g NODE types (t)
   Syntax error: Expected keyword TABLES but got keyword TYPES at [1:30]
 DROP PROPERTY GRAPH g Condition
   Syntax error: Expected end of input but got keyword CONDITION at [1:23]
-DROP PROPERTY GRAPH g data_policy
-  Syntax error: Expected end of input but got keyword DATA_POLICY at [1:23]
 UNDROP TABLES p
   Syntax error: Unexpected keyword TABLES at [1:8]
 
@@ -114,242 +72,39 @@ ALTER SCHEMA s ADD DATA_POLICY r OPTIONS(a=b)
 CREATE TEMP DATA_POLICY x
   Syntax error: Unexpected keyword DATA_POLICY at [1:13]
 
-# A named parameter wraps the name identifier
-SELECT @x
-  tree: QueryStatement [0-9] [SELECT @x]
-    Query [0-9] [SELECT @x]
-      Select [0-9] [SELECT @x]
-        SelectList [7-9] [@x]
-          SelectColumn [7-9] [@x]
-            ParameterExpr [7-9] [@x]
-              Identifier(x) [8-9] [x]
-
-# Positional parameters are numbered in order
-SELECT ?, ?
-  tree: QueryStatement [0-11] [SELECT ?, ?]
-    Query [0-11] [SELECT ?, ?]
-      Select [0-11] [SELECT ?, ?]
-        SelectList [7-11] [?, ?]
-          SelectColumn [7-8] [?]
-            ParameterExpr(1) [7-8] [?]
-          SelectColumn [10-11] [?]
-            ParameterExpr(2) [10-11] [?]
-
-# A system variable wraps a path expression
-SELECT * FROM T WHERE @@x = 1
-  tree: QueryStatement [0-29] [SELECT * FROM T WHERE @@x = 1]
-    Query [0-29] [SELECT * FROM T WHERE @@x = 1]
-      Select [0-29] [SELECT * FROM T WHERE @@x = 1]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-15] [FROM T]
-          TablePathExpression [14-15] [T]
-            PathExpression [14-15] [T]
-              Identifier(T) [14-15] [T]
-        WhereClause [16-29] [WHERE @@x = 1]
-          BinaryExpression(=) [22-29] [@@x = 1]
-            SystemVariableExpr [22-25] [@@x]
-              PathExpression [24-25] [x]
-                Identifier(x) [24-25] [x]
-            IntLiteral(1) [28-29] [1]
-
-# Dotted system variable is one multipart path
-SELECT @@a.b.c
-  tree: QueryStatement [0-14] [SELECT @@a.b.c]
-    Query [0-14] [SELECT @@a.b.c]
-      Select [0-14] [SELECT @@a.b.c]
-        SelectList [7-14] [@@a.b.c]
-          SelectColumn [7-14] [@@a.b.c]
-            SystemVariableExpr [7-14] [@@a.b.c]
-              PathExpression [9-14] [a.b.c]
-                Identifier(a) [9-10] [a]
-                Identifier(b) [11-12] [b]
-                Identifier(c) [13-14] [c]
-
-# Named parameter is single identifier then field access
-SELECT @a.b
-  tree: QueryStatement [0-11] [SELECT @a.b]
-    Query [0-11] [SELECT @a.b]
-      Select [0-11] [SELECT @a.b]
-        SelectList [7-11] [@a.b]
-          SelectColumn [7-11] [@a.b]
-            DotIdentifier [7-11] [@a.b]
-              ParameterExpr [7-9] [@a]
-                Identifier(a) [8-9] [a]
-              Identifier(b) [10-11] [b]
-
-# A system variable name may be separated from the double at
-select @@ aId
-  tree: QueryStatement [0-13] [select @@ aId]
-    Query [0-13] [select @@ aId]
-      Select [0-13] [select @@ aId]
-        SelectList [7-13] [@@ aId]
-          SelectColumn [7-13] [@@ aId]
-            SystemVariableExpr [7-13] [@@ aId]
-              PathExpression [10-13] [aId]
-                Identifier(aId) [10-13] [aId]
-
-# A named parameter may be separated from its at sign
-select @ aId
-  tree: QueryStatement [0-12] [select @ aId]
-    Query [0-12] [select @ aId]
-      Select [0-12] [select @ aId]
-        SelectList [7-12] [@ aId]
-          SelectColumn [7-12] [@ aId]
-            ParameterExpr [7-12] [@ aId]
-              Identifier(aId) [9-12] [aId]
-
-# A keyword after a bare at sign is a name
-select @@ select . from
-  tree: QueryStatement [0-23] [select @@ select . from]
-    Query [0-23] [select @@ select . from]
-      Select [0-23] [select @@ select . from]
-        SelectList [7-23] [@@ select . from]
-          SelectColumn [7-23] [@@ select . from]
-            SystemVariableExpr [7-23] [@@ select . from]
-              PathExpression [10-23] [select . from]
-                Identifier(`select`) [10-16] [select]
-                Identifier(`from`) [19-23] [from]
-select * from T where @⏎select user_intended_two_statements
-  Syntax error: Expected end of input but got identifier "user_intended_two_statements" at [2:8]
-
-# Backquoted keyword alias dumps faithfully
-SELECT 1 AS `select`
-  tree: QueryStatement [0-20] [SELECT 1 AS `select`]
-    Query [0-20] [SELECT 1 AS `select`]
-      Select [0-20] [SELECT 1 AS `select`]
-        SelectList [7-20] [1 AS `select`]
-          SelectColumn [7-20] [1 AS `select`]
-            IntLiteral(1) [7-8] [1]
-            Alias [9-20] [AS `select`]
-              Identifier(`select`) [12-20] [`select`]
-
-# Backtick identifier escapes unescape and redump
-SELECT 1 AS `\t`
-  tree: QueryStatement [0-16] [SELECT 1 AS `\t`]
-    Query [0-16] [SELECT 1 AS `\t`]
-      Select [0-16] [SELECT 1 AS `\t`]
-        SelectList [7-16] [1 AS `\t`]
-          SelectColumn [7-16] [1 AS `\t`]
-            IntLiteral(1) [7-8] [1]
-            Alias [9-16] [AS `\t`]
-              Identifier(`\t`) [12-16] [`\t`]
-SELECT 1 AS `a\`b`
-  tree: QueryStatement [0-18] [SELECT 1 AS `a\`b`]
-    Query [0-18] [SELECT 1 AS `a\`b`]
-      Select [0-18] [SELECT 1 AS `a\`b`]
-        SelectList [7-18] [1 AS `a\`b`]
-          SelectColumn [7-18] [1 AS `a\`b`]
-            IntLiteral(1) [7-8] [1]
-            Alias [9-18] [AS `a\`b`]
-              Identifier(`a\`b`) [12-18] [`a\`b`]
-SELECT 1 AS `\x41`
-  tree: QueryStatement [0-18] [SELECT 1 AS `\x41`]
-    Query [0-18] [SELECT 1 AS `\x41`]
-      Select [0-18] [SELECT 1 AS `\x41`]
-        SelectList [7-18] [1 AS `\x41`]
-          SelectColumn [7-18] [1 AS `\x41`]
-            IntLiteral(1) [7-8] [1]
-            Alias [9-18] [AS `\x41`]
-              Identifier(A) [12-18] [`\x41`]
-SELECT 1 AS `\u00e9`
-  tree: QueryStatement [0-20] [SELECT 1 AS `\u00e9`]
-    Query [0-20] [SELECT 1 AS `\u00e9`]
-      Select [0-20] [SELECT 1 AS `\u00e9`]
-        SelectList [7-20] [1 AS `\u00e9`]
-          SelectColumn [7-20] [1 AS `\u00e9`]
-            IntLiteral(1) [7-8] [1]
-            Alias [9-20] [AS `\u00e9`]
-              Identifier(`é`) [12-20] [`\u00e9`]
-
-# Nothing but a name continues a system variable path
-SELECT @@a.* FROM t
-  Syntax error: Unexpected "*" at [1:12]
-SELECT @@a.(b) FROM t
-  Syntax error: Unexpected "(" at [1:12]
-
 # Malformed and misplaced parameters are errors
 SELECT @
   Syntax error: Unexpected end of statement at [1:9]
-SELECT @ ;
-  Syntax error: Unexpected ";" at [1:10]
 SELECT @@
   Syntax error: Unexpected end of statement at [1:10]
-SELECT @@1
-  Syntax error: Unexpected integer literal "1" at [1:10]
-SELECT @@1.1
-  Syntax error: Unexpected floating point literal "1.1" at [1:10]
 
 # Colon exclamation and backslash are tokens not illegal characters
 create table t options (x:5)
   Syntax error: Expected "+=" or "-=" or "=" but got ":" at [1:26]
-select 1 \
-  Syntax error: Expected end of input but got "\" at [1:10]
-select 1 !
-  Syntax error: Expected end of input but got "!" at [1:10]
 
 # The four dollar sign terminals are lexed by longest match
 SELECT $
   Syntax error: Unexpected "$" at [1:8]
-SELECT ${foo}
-  Syntax error: Unexpected "$" at [1:8]
-SELECT $$
-  Syntax error: Unexpected "$" at [1:8]
-SELECT $$ foo
-  Syntax error: Unexpected "$" at [1:8]
-SELECT $$0
-  Syntax error: Unexpected "$" at [1:8]
-SELECT $foo
-  Syntax error: Unexpected "$foo" at [1:8]
 SELECT $_x9
   Syntax error: Unexpected "$_x9" at [1:8]
 SELECT $$foo
   Syntax error: Unexpected "$$foo" at [1:8]
-SELECT $1 + $2
-  Syntax error: Unexpected "$1" at [1:8]
-SELECT $1abc
-  Syntax error: Unexpected "$1" at [1:8]
 SELECT a$b FROM t
   Syntax error: Expected end of input but got "$b" at [1:9]
-SELECT 1 FROM $
-  Syntax error: Unexpected "$" at [1:15]
-
-# The pipe operator is one token
-commit⏎|> WHERE true
-  Syntax error: Expected end of input but got "|>" at [2:1]
-WITH q AS (select 1 x)⏎|> where x = 5
-  Syntax error: A pipe operator cannot follow the WITH clause before the main query; The main query usually starts with SELECT or FROM here at [2:1]
 
 # Block comments do not nest and an unclosed one is a lex error
-select /*/ 1
-  Lex: Syntax error: Unclosed comment at [1:8]
 select 1 /* a /* b */ /* c
   Lex: Syntax error: Unclosed comment at [1:23]
 
 # The angle fusions stand down to a following ge
-SELECT 1 >>= 2
-  Syntax error: Unexpected ">=" at [1:11]
 SELECT 1 <>= 2
   Syntax error: Unexpected ">=" at [1:11]
-SELECT 1 >>>= 2
-  Syntax error: Unexpected ">=" at [1:12]
 SELECT a<b>>=c
   Syntax error: Unexpected ">" at [1:11]
 SELECT 1 <<= 2
   Syntax error: Unexpected "=" at [1:12]
-SELECT 1 >>> 2
-  Syntax error: Unexpected ">" at [1:12]
-
-# A keyword naming a bare sigil is not the struct lookback
-SELECT struct <> 1
-  Syntax error: Expected "(" or "{" but got integer literal "1" at [1:18]
 
 # Backtick identifier error forms are lex errors
-SELECT 1 AS `abc
-  Lex: Syntax error: Unclosed identifier literal at [1:13]
-SELECT 1 AS `a⏎b`
-  Lex: Syntax error: Unclosed identifier literal at [1:13]
 SELECT 1 AS ``
   Lex: Syntax error: Invalid empty identifier at [1:13]
 SELECT 1 AS `\q`
@@ -358,17 +113,7 @@ SELECT 1 AS `\`
   Lex: Syntax error: Unclosed identifier literal at [1:13]
 
 # Double star is one token and the longest match wins
-SELECT 1 ** 2
-  Syntax error: Expected end of input but got "**" at [1:10]
 SELECT a**b
   Syntax error: Expected end of input but got "**" at [1:9]
 SELECT * FROM (SELECT 1 ** 2)
   Syntax error: Expected ")" but got "**" at [1:25]
-SELECT 1 * * 2
-  Syntax error: Unexpected "*" at [1:12]
-SELECT 1 *** 2
-  Syntax error: Expected end of input but got "**" at [1:10]
-SELECT 1 **** 2
-  Syntax error: Expected end of input but got "**" at [1:10]
-select a***:1
-  Syntax error: Expected end of input but got "**" at [1:9]

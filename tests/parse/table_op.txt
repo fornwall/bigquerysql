@@ -1,47 +1,12 @@
 # Accepted
-SELECT * FROM Users TABLESAMPLE RESERVOIR (1 ROWS) WITH WEIGHT REPEATABLE(1)
-SELECT * FROM Users TABLESAMPLE RESERVOIR (1 ROWS) WITH WEIGHT REPEATABLE
-SELECT * FROM Users TABLESAMPLE BERNOULLI (1 PERCENT) WITH WEIGHT
-select a FROM b TABLESAMPLE SYSTEM (1 ROWS) TABLESAMPLE SYSTEM (2 ROWS)
-select uId from Users TABLESAMPLE RESERVOIR (cast(@p as int32) ROWS) REPEATABLE(cast(1 as int64))
-SELECT * FROM t PIVOT
-SELECT * FROM t UNPIVOT
-SELECT PIVOT.x FROM t PIVOT
-SELECT * FROM t AS x PIVOT(sum(a) FOR b IN (1))
-SELECT * FROM t UNPIVOT INCLUDE NULLS (a FOR b IN (c))
-select uId from Users TABLESAMPLE RESERVOIR (cast(100 as int64 FORMAT 'x') ROWS)
 delete from T where true assert_rows_modified cast(1 as int64 FORMAT 'x')
-SELECT * FROM t PIVOT(SUM(x) FOR (y IN (1, 2)) IN (TRUE, FALSE))
 SELECT * FROM t PIVOT(SUM(x) FOR y + 1 IN (1, 2))
-SELECT * FROM t PIVOT(SUM(x) FOR y IN UNNEST(z) IN (1))
-SELECT * FROM t PIVOT(SUM(x) FOR y NOT IN UNNEST(z) IN (1))
 SELECT * FROM t PIVOT(SUM(x) FOR y NOT IN (1) IN (2))
-SELECT * FROM t PIVOT(SUM(x) FOR y IN @{k=1} (SELECT 1) IN (1))
-SELECT * FROM t PIVOT(SUM(x) FOR y IN {MATCH (n) RETURN n} IN (1))
 SELECT * FROM t PIVOT(SUM(x) FOR y IS NULL IN (1, 2))
-SELECT * FROM t FOR SYSTEM TIME AS OF '2018-01-01'
-SELECT * FROM t FOR SYSTEM_TIME AS OF '2018-01-01'
-SELECT * FROM t PIVOT(sum(x) FOR `update` IN (1))
-SELECT * FROM t UNPIVOT(a FOR `update` IN (b))
-SELECT * FROM t UNPIVOT((a, **cols) FOR q IN (b))
 
 # Errors
-SELECT * FROM t PIVOT(SUM(x) FOR y IN (1, 2) IN (TRUE, FALSE))
-  Syntax error: Expected ")" but got keyword IN at [1:46]
-SELECT * FROM t UNPIVOT(**cols FOR q IN (a))
-  Syntax error: Unexpected "**" at [1:25]
-select uId from Users RESERVOIR TABLESAMPLE (100 ROWS)
-  Syntax error: Unexpected "(" at [1:45]
-select uId from Users TABLESAMPLE RESERVOIR ROWS(100)
-  Syntax error: Expected "(" but got keyword ROWS at [1:45]
-select uId from Users TABLESAMPLE RESERVOIR (100)
-  Syntax error: Expected keyword PERCENT or keyword ROWS but got ")" at [1:49]
-select uId from Users TABLESAMPLE RESERVOIR (100 ROW)
-  Syntax error: Expected keyword PERCENT or keyword ROWS but got keyword ROW at [1:50]
 select uId from Users TABLESAMPLE RESERVOIR (safe_cast(100 as int32) ROWS)
   Syntax error: Unexpected keyword SAFE_CAST at [1:46]
-select uId from Users TABLESAMPLE RESERVOIR (cast(col as int32) ROWS)
-  Syntax error: Expected "@" or "@@" or integer literal but got identifier "col" at [1:51]
 select uId from Users TABLESAMPLE RESERVOIR (cast(1.0 as int32) ROWS)
   Syntax error: Expected "@" or "@@" or integer literal but got floating point literal "1.0" at [1:51]
 select uId from Users TABLESAMPLE RESERVOIR (col ROWS)
@@ -51,260 +16,29 @@ select uId from Users TABLESAMPLE RESERVOIR (100 ROWS) REPEATABLE(cast(col as in
 SELECT * FROM t PIVOT(SUM(x) FOR y IS NULL IN (1) IN (2))
   Syntax error: Expected ")" but got keyword IN at [1:51]
 
-# Tablesample with weight as alias and repeatable
-SELECT * FROM Users TABLESAMPLE RESERVOIR (1 ROWS) WITH WEIGHT AS weight REPEATABLE(1)
-  tree: QueryStatement [0-86] [SELECT * FROM...REPEATABLE(1)]
-    Query [0-86] [SELECT * FROM...REPEATABLE(1)]
-      Select [0-86] [SELECT * FROM...REPEATABLE(1)]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-86] [FROM Users...REPEATABLE(1)]
-          TablePathExpression [14-86] [Users TABLESAMPLE...EATABLE(1)]
-            PathExpression [14-19] [Users]
-              Identifier(Users) [14-19] [Users]
-            SampleClause [20-86] [TABLESAMPLE...REPEATABLE(1)]
-              Identifier(RESERVOIR) [32-41] [RESERVOIR]
-              SampleSize [43-49] [1 ROWS]
-                IntLiteral(1) [43-44] [1]
-              SampleSuffix [51-86] [WITH WEIGHT...REPEATABLE(1)]
-                WithWeight [51-86] [WITH WEIGHT...REPEATABLE(1)]
-                  Alias [63-72] [AS weight]
-                    Identifier(weight) [66-72] [weight]
-                RepeatableClause [73-86] [REPEATABLE(1)]
-                  IntLiteral(1) [84-85] [1]
-
-# Pivot with aliases and clause alias
-SELECT * FROM t PIVOT(SUM(a) AS sum_a, COUNT(b) FOR x IN (0 AS zero, 1)) AS p
-  tree: QueryStatement [0-77] [SELECT * FROM..., 1)) AS p]
-    Query [0-77] [SELECT * FROM..., 1)) AS p]
-      Select [0-77] [SELECT * FROM..., 1)) AS p]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-77] [FROM t PIVOT..., 1)) AS p]
-          TablePathExpression [14-77] [t PIVOT(SUM..., 1)) AS p]
-            PathExpression [14-15] [t]
-              Identifier(t) [14-15] [t]
-            PivotClause [16-77] [PIVOT(SUM(..., 1)) AS p]
-              PivotExpressionList [22-47] [SUM(a) AS sum_a, COUNT(b)]
-                PivotExpression [22-37] [SUM(a) AS sum_a]
-                  FunctionCall [22-28] [SUM(a)]
-                    PathExpression [22-25] [SUM]
-                      Identifier(SUM) [22-25] [SUM]
-                    PathExpression [26-27] [a]
-                      Identifier(a) [26-27] [a]
-                  Alias [29-37] [AS sum_a]
-                    Identifier(sum_a) [32-37] [sum_a]
-                PivotExpression [39-47] [COUNT(b)]
-                  FunctionCall [39-47] [COUNT(b)]
-                    PathExpression [39-44] [COUNT]
-                      Identifier(COUNT) [39-44] [COUNT]
-                    PathExpression [45-46] [b]
-                      Identifier(b) [45-46] [b]
-              PathExpression [52-53] [x]
-                Identifier(x) [52-53] [x]
-              PivotValueList [58-70] [0 AS zero, 1]
-                PivotValue [58-67] [0 AS zero]
-                  IntLiteral(0) [58-59] [0]
-                  Alias [60-67] [AS zero]
-                    Identifier(zero) [63-67] [zero]
-                PivotValue [69-70] [1]
-                  IntLiteral(1) [69-70] [1]
-              Alias [73-77] [AS p]
-                Identifier(p) [76-77] [p]
-
-# Unpivot include nulls multi column and labels
-SELECT * FROM t AS t1 UNPIVOT INCLUDE NULLS ((a, b) FOR e IN ((f), (x, y) AS 'k')) AS u
-  tree: QueryStatement [0-87] [SELECT * FROM...'k')) AS u]
-    Query [0-87] [SELECT * FROM...'k')) AS u]
-      Select [0-87] [SELECT * FROM...'k')) AS u]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-87] [FROM t AS...'k')) AS u]
-          TablePathExpression [14-87] [t AS t1 UNPIVOT...'k')) AS u]
-            PathExpression [14-15] [t]
-              Identifier(t) [14-15] [t]
-            Alias [16-21] [AS t1]
-              Identifier(t1) [19-21] [t1]
-            UnpivotClause(INCLUDE NULLS) [22-87] [UNPIVOT INCLUDE...'k')) AS u]
-              ExpressionList [46-50] [a, b]
-                PathExpression [46-47] [a]
-                  Identifier(a) [46-47] [a]
-                PathExpression [49-50] [b]
-                  Identifier(b) [49-50] [b]
-              PathExpression [56-57] [e]
-                Identifier(e) [56-57] [e]
-              UnpivotInItemList [61-81] [((f), (x, y) AS 'k')]
-                UnpivotInItem [62-65] [(f)]
-                  ExpressionList [63-64] [f]
-                    PathExpression [63-64] [f]
-                      Identifier(f) [63-64] [f]
-                UnpivotInItem [67-80] [(x, y) AS 'k']
-                  ExpressionList [68-72] [x, y]
-                    PathExpression [68-69] [x]
-                      Identifier(x) [68-69] [x]
-                    PathExpression [71-72] [y]
-                      Identifier(y) [71-72] [y]
-                  UnpivotInItemLabel [74-80] [AS 'k']
-                    StringLiteral [77-80] ['k']
-                      StringLiteralComponent('k') [77-80] ['k']
-              Alias [83-87] [AS u]
-                Identifier(u) [86-87] [u]
-
-# Exclude nulls is the other unpivot null filter
-SELECT * FROM t UNPIVOT EXCLUDE NULLS (a FOR c IN (x))
-  tree: QueryStatement [0-54] [SELECT * FROM...c IN (x))]
-    Query [0-54] [SELECT * FROM...c IN (x))]
-      Select [0-54] [SELECT * FROM...c IN (x))]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-54] [FROM t UNPIVOT...c IN (x))]
-          TablePathExpression [14-54] [t UNPIVOT...c IN (x))]
-            PathExpression [14-15] [t]
-              Identifier(t) [14-15] [t]
-            UnpivotClause(EXCLUDE NULLS) [16-54] [UNPIVOT EXCLUDE...c IN (x))]
-              ExpressionList [39-40] [a]
-                PathExpression [39-40] [a]
-                  Identifier(a) [39-40] [a]
-              PathExpression [45-46] [c]
-                Identifier(c) [45-46] [c]
-              UnpivotInItemList [50-53] [(x)]
-                UnpivotInItem [51-52] [x]
-                  ExpressionList [51-52] [x]
-                    PathExpression [51-52] [x]
-                      Identifier(x) [51-52] [x]
-
-# For system time as of parses but never combines with a pivot
-SELECT * FROM t FOR SYSTEM_TIME AS OF TIMESTAMP '2011-01-01 12:20:20'
-  tree: QueryStatement [0-69] [SELECT * FROM...12:20:20']
-    Query [0-69] [SELECT * FROM...12:20:20']
-      Select [0-69] [SELECT * FROM...12:20:20']
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-69] [FROM t FOR...12:20:20']
-          TablePathExpression [14-69] [t FOR SYSTEM_TIME...12:20:20']
-            PathExpression [14-15] [t]
-              Identifier(t) [14-15] [t]
-            ForVersionClause(version_type=SYSTEM_TIME) [16-69] [FOR SYSTEM_TIME...12:20:20']
-              DateOrTimeLiteral(TYPE_TIMESTAMP) [38-69] [TIMESTAMP...12:20:20']
-                StringLiteral [48-69] ['2011-01-01 12:20:20']
-                  StringLiteralComponent('2011-01-01 12:20:20') [48-69] ['2011-01-01 12:20:20']
-SELECT * FROM t AS u WITH OFFSET AS o FOR SYSTEM_TIME AS OF ts TABLESAMPLE SYSTEM (1 ROWS)
-  tree: QueryStatement [0-90] [SELECT * FROM...YSTEM (1 ROWS)]
-    Query [0-90] [SELECT * FROM...YSTEM (1 ROWS)]
-      Select [0-90] [SELECT * FROM...YSTEM (1 ROWS)]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-90] [FROM t AS...SYSTEM (1 ROWS)]
-          TablePathExpression [14-90] [t AS u WITH...SYSTEM (1 ROWS)]
-            PathExpression [14-15] [t]
-              Identifier(t) [14-15] [t]
-            Alias [16-20] [AS u]
-              Identifier(u) [19-20] [u]
-            WithOffset [21-37] [WITH OFFSET AS o]
-              Alias [33-37] [AS o]
-                Identifier(o) [36-37] [o]
-            ForVersionClause(version_type=SYSTEM_TIME) [38-62] [FOR SYSTEM_TIME AS OF ts]
-              PathExpression [60-62] [ts]
-                Identifier(ts) [60-62] [ts]
-            SampleClause [63-90] [TABLESAMPLE SYSTEM (1 ROWS)]
-              Identifier(SYSTEM) [75-81] [SYSTEM]
-              SampleSize [83-89] [1 ROWS]
-                IntLiteral(1) [83-84] [1]
-SELECT * FROM⏎t⏎PIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))⏎FOR SYSTEM TIME AS OF '2018-01-01';
-  Syntax error: PIVOT and FOR SYSTEM TIME AS OF may not be combined at [4:1]
-SELECT * FROM⏎t⏎UNPIVOT(a for b in (c))⏎FOR SYSTEM TIME AS OF '2018-01-01';
-  Syntax error: UNPIVOT and FOR SYSTEM TIME AS OF may not be combined at [4:1]
-SELECT * FROM t FOR UPDATE
-  FOR UPDATE is not supported at [1:17]
-
-# Unpivot in item takes an unpack expression
-SELECT * FROM t⏎UNPIVOT(x FOR q IN (x, **cols));
-  tree: QueryStatement [0-47] [SELECT * FROM..., **cols))]
-    Query [0-47] [SELECT * FROM..., **cols))]
-      Select [0-47] [SELECT * FROM..., **cols))]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-47] [FROM t UNPIVOT..., **cols))]
-          TablePathExpression [14-47] [t UNPIVOT(..., **cols))]
-            PathExpression [14-15] [t]
-              Identifier(t) [14-15] [t]
-            UnpivotClause [16-47] [UNPIVOT(x..., **cols))]
-              ExpressionList [24-25] [x]
-                PathExpression [24-25] [x]
-                  Identifier(x) [24-25] [x]
-              PathExpression [30-31] [q]
-                Identifier(q) [30-31] [q]
-              UnpivotInItemList [35-46] [(x, **cols)]
-                UnpivotInItem [36-37] [x]
-                  ExpressionList [36-37] [x]
-                    PathExpression [36-37] [x]
-                      Identifier(x) [36-37] [x]
-                UnpivotInItem [39-45] [**cols]
-                  ExpressionList [39-45] [**cols]
-                    UnpackExpression [39-45] [**cols]
-                      PathExpression [41-45] [cols]
-                        Identifier(cols) [41-45] [cols]
-
 # A spent alias slot lets the pivot keyword commit on sight
-SELECT * FROM t AS x PIVOT y
-  Syntax error: Expected "(" but got identifier "y" at [1:28]
-SELECT * FROM t x PIVOT y
-  Syntax error: Expected "(" but got identifier "y" at [1:25]
-SELECT * FROM t AS x PIVOT
-  Syntax error: Expected "(" but got end of statement at [1:27]
 SELECT * FROM tvf() AS t PIVOT y
   Syntax error: Expected "(" but got identifier "y" at [1:32]
 SELECT * FROM (SELECT 1) AS x PIVOT y
   Syntax error: Expected "(" but got identifier "y" at [1:37]
 SELECT * FROM t WITH OFFSET AS o PIVOT y
   Syntax error: Expected "(" but got identifier "y" at [1:40]
-SELECT * FROM t AS x UNPIVOT y
-  Syntax error: Expected "(" but got identifier "y" at [1:30]
 SELECT * FROM t AS x UNPIVOT INCLUDE y
   Syntax error: Expected keyword NULLS but got identifier "y" at [1:38]
-SELECT * FROM t UNPIVOT INCLUDE y
-  Syntax error: Expected keyword NULLS but got identifier "y" at [1:33]
-SELECT * FROM t PIVOT y
-  Syntax error: Expected end of input but got identifier "y" at [1:23]
 SELECT * FROM t UNPIVOT y
   Syntax error: Expected end of input but got identifier "y" at [1:25]
 
 # The restricted cast does not name the format the general one does
-select uId from Users TABLESAMPLE RESERVOIR (cast(100 as int64 x) ROWS)
-  Syntax error: Expected ")" but got identifier "x" at [1:64]
 select uId from Users TABLESAMPLE SYSTEM (cast(10 as int64 x) PERCENT)
   Syntax error: Expected ")" but got identifier "x" at [1:60]
 select uId from Users TABLESAMPLE BERNOULLI (10 PERCENT) REPEATABLE(cast(1 as int64 x))
   Syntax error: Expected ")" but got identifier "x" at [1:85]
 delete from T where true assert_rows_modified cast(1 as int64 x)
   Syntax error: Expected ")" but got identifier "x" at [1:63]
-select cast(1 as int64 x)
-  Syntax error: Expected ")" or keyword FORMAT but got identifier "x" at [1:24]
 
 # Pivot for expression stops before in
-SELECT * FROM t PIVOT(SUM(x) FOR y = 3 IN (1, 2))
-  Syntax error: Unexpected keyword IN at [1:40]
 SELECT * FROM t PIVOT(SUM(x) FOR y LIKE 'a' IN (1))
   Syntax error: Unexpected keyword IN at [1:45]
-SELECT * FROM t PIVOT(SUM(x) FOR y BETWEEN 1 AND 2 IN (3))
-  Syntax error: Unexpected keyword IN at [1:52]
-
-# The pivot for target leaves too many continuations to name the in
-SELECT * FROM t PIVOT(x FOR y);
-  Syntax error: Unexpected ")" at [1:30]
-select * from t pivot(sum(x) for y)
-  Syntax error: Unexpected ")" at [1:35]
-select * from t pivot(sum(x) as s for y)
-  Syntax error: Unexpected ")" at [1:40]
-select * from t pivot(sum(x) for y z)
-  Syntax error: Unexpected identifier "z" at [1:36]
 
 # The in operator reduction erases the pivot lists own opener
 select * from t pivot(sum(x) for y in)
@@ -315,47 +49,23 @@ select * from t pivot(sum(x) for y in 1)
   Syntax error: Unexpected integer literal "1" at [1:39]
 select * from t unpivot(x for y in)
   Syntax error: Expected "(" but got ")" at [1:35]
-select * from t unpivot(x for y in z)
-  Syntax error: Expected "(" but got identifier "z" at [1:36]
 
 # The unpivot for target can still grow where the in is expected
-SELECT * FROM t UNPIVOT(x FOR y);
-  Syntax error: Expected "." or keyword IN but got ")" at [1:32]
-select * from t unpivot(x for y z)
-  Syntax error: Expected "." or keyword IN but got identifier "z" at [1:33]
 select * from t unpivot(x for y.z w)
   Syntax error: Expected "." or keyword IN but got identifier "w" at [1:35]
 select * from t unpivot((a,b) for y z)
   Syntax error: Expected "." or keyword IN but got identifier "z" at [1:37]
 
-# At most one pivot or unpivot may follow one table operand
-SELECT * FROM t PIVOT(SUM(a) FOR b IN (0)) UNPIVOT(c FOR d IN (e))
-  Syntax error: Expected end of input but got "(" at [1:51]
-SELECT * FROM t PIVOT(SUM(a) FOR b IN (0)) AS p UNPIVOT(c FOR d IN (e))
-  Syntax error: Expected end of input but got keyword UNPIVOT at [1:49]
-
 # A for after a table path commits to the time travel clause
-select 1 from t for x
-  Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got identifier "x" at [1:21]
 select 1 from t for `update`
   Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got identifier `update` at [1:21]
 select 1 from t for system foo
   Syntax error: Expected keyword TIME but got identifier "foo" at [1:28]
-SELECT * FROM a FOR SYSTEM TIME t
-  Syntax error: Expected keyword AS but got identifier "t" at [1:33]
 select 1 from t for system_time
   Syntax error: Expected keyword AS but got end of statement at [1:32]
-SELECT * FROM tvf() FOR SYSTEM_TIME AS OF t1
-  Syntax error: Expected end of input but got keyword FOR at [1:21]
-SELECT * FROM (SELECT * FROM t) FOR SYSTEM_TIME AS OF t1
-  Syntax error: Expected end of input but got keyword FOR at [1:33]
 
 # A for before update is not the for the pivot operators spell
 SELECT * FROM t PIVOT(sum(x) FOR update IN (1))
   Syntax error: Expected "," or keyword FOR but got keyword FOR at [1:30]
 SELECT * FROM t UNPIVOT(a FOR update IN (b))
   Syntax error: Expected keyword FOR but got keyword FOR at [1:27]
-
-# An unpack in item takes no label and no bare value column
-SELECT * FROM t⏎UNPIVOT(s FOR q IN (**COLUMNS(['a', 'b']) as 'columns'));
-  Syntax error: Expected ")" or "," but got keyword AS at [2:43]

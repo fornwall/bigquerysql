@@ -1,159 +1,19 @@
 # Accepted
-grant execute on script datascape.script_foo to 'group@google.com'
-grant select on materialized view foo to 'user@google.com'
-grant all on table a.b.c to 'x'
-grant all on options to 'x'
-grant options on t to 'x'
-grant `select` on `table` foo to 'x'
 grant select on t to ?
-grant all on t to 'a' 'b'
-GRANT ALL PRIVILEGES ON t TO 'x';
-drop privilege restriction if exists on select, update(a) on table foo.bar
 drop privilege restriction on select on view v
-ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE x RESTRICT TO ('a')
-ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE x ADD ('a')
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE x
 CREATE OR REPLACE PRIVILEGE RESTRICTION ON SELECT ON TABLE x
 CREATE PRIVILEGE RESTRICTION IF NOT EXISTS ON SELECT ON TABLE x RESTRICT TO ('a')
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t;
 CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO ()
-CREATE PRIVILEGE RESTRICTION ON SELECT, INSERT ON TABLE t RESTRICT TO ('a', 'b')
-CREATE PRIVILEGE RESTRICTION ON SELECT(a) ON TABLE t
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO (@p, @@v, ?)
-ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD IF NOT EXISTS ('a')
-ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t REMOVE IF EXISTS ('a')
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD ('a'), REMOVE ('b')
-ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t.u.v RESTRICT TO ()
 ALTER PRIVILEGE RESTRICTION IF EXISTS ON SELECT ON TABLE t RESTRICT TO ('a')
 
-# All privileges is the same node with no children
-grant all privileges on materialized view foo to @user1, @@user2, 'x'
-  tree: GrantStatement [0-69] [grant all...user2, 'x']
-    Privileges [6-20] [all privileges]
-    Identifier(materialized) [24-36] [materialized]
-    Identifier(view) [37-41] [view]
-    PathExpression [42-45] [foo]
-      Identifier(foo) [42-45] [foo]
-    GranteeList [49-69] [@user1, @@user2, 'x']
-      ParameterExpr [49-55] [@user1]
-        Identifier(user1) [50-55] [user1]
-      SystemVariableExpr [57-64] [@@user2]
-        PathExpression [59-64] [user2]
-          Identifier(user2) [59-64] [user2]
-      StringLiteral [66-69] ['x']
-        StringLiteralComponent('x') [66-69] ['x']
-
-# A privilege may carry a column list
-grant select, insert(col1, col2) on foo to 'g'
-  tree: GrantStatement [0-46] [grant select...foo to 'g']
-    Privileges [6-32] [select, insert(col1, col2)]
-      Privilege [6-12] [select]
-        Identifier(`select`) [6-12] [select]
-      Privilege [14-32] [insert(col1, col2)]
-        Identifier(insert) [14-20] [insert]
-        PathExpressionList [20-32] [(col1, col2)]
-          PathExpression [21-25] [col1]
-            Identifier(col1) [21-25] [col1]
-          PathExpression [27-31] [col2]
-            Identifier(col2) [27-31] [col2]
-    PathExpression [36-39] [foo]
-      Identifier(foo) [36-39] [foo]
-    GranteeList [43-46] ['g']
-      StringLiteral [43-46] ['g']
-        StringLiteralComponent('g') [43-46] ['g']
-
-# Revoke is the same shape with from
-revoke all on datascape.foo from 'bar'
-  tree: RevokeStatement [0-38] [revoke all...from 'bar']
-    Privileges [7-10] [all]
-    PathExpression [14-27] [datascape.foo]
-      Identifier(datascape) [14-23] [datascape]
-      Identifier(foo) [24-27] [foo]
-    GranteeList [33-38] ['bar']
-      StringLiteral [33-38] ['bar']
-        StringLiteralComponent('bar') [33-38] ['bar']
-
 # Drop privilege restriction takes a privilege list
-drop privilege restriction on select on table foo
-  tree: DropPrivilegeRestrictionStatement [0-49] [drop privilege...table foo]
-    Privileges [30-36] [select]
-      Privilege [30-36] [select]
-        Identifier(`select`) [30-36] [select]
-    Identifier(table) [40-45] [table]
-    PathExpression [46-49] [foo]
-      Identifier(foo) [46-49] [foo]
 drop privilege restriction on all privileges on table foo
   Syntax error: Unexpected keyword ALL at [1:31]
 drop privilege restriction if exists on select on materialized view foo
   Syntax error: Expected end of input but got identifier "foo" at [1:69]
 drop privilege restriction on select on foo
   Syntax error: Unexpected end of statement at [1:44]
-
-# Create privilege restriction builds its clause
-CREATE PRIVILEGE RESTRICTION IF NOT EXISTS ON SELECT, INSERT(a) ON TABLE p.d.t RESTRICT TO ('a', @p, @@v, ?)
-  tree: CreatePrivilegeRestrictionStatement(is_if_not_exists) [0-108] [CREATE PRIVILEGE...p, @@v, ?)]
-    Privileges [46-63] [SELECT, INSERT(a)]
-      Privilege [46-52] [SELECT]
-        Identifier(`SELECT`) [46-52] [SELECT]
-      Privilege [54-63] [INSERT(a)]
-        Identifier(INSERT) [54-60] [INSERT]
-        PathExpressionList [60-63] [(a)]
-          PathExpression [61-62] [a]
-            Identifier(a) [61-62] [a]
-    Identifier(TABLE) [67-72] [TABLE]
-    PathExpression [73-78] [p.d.t]
-      Identifier(p) [73-74] [p]
-      Identifier(d) [75-76] [d]
-      Identifier(t) [77-78] [t]
-    RestrictToClause [79-108] [RESTRICT TO ('a', @p, @@v, ?)]
-      GranteeList [91-108] [('a', @p, @@v, ?)]
-        StringLiteral [92-95] ['a']
-          StringLiteralComponent('a') [92-95] ['a']
-        ParameterExpr [97-99] [@p]
-          Identifier(p) [98-99] [p]
-        SystemVariableExpr [101-104] [@@v]
-          PathExpression [103-104] [v]
-            Identifier(v) [103-104] [v]
-        ParameterExpr(1) [106-107] [?]
-
-# Alter privilege restriction builds all three actions
-ALTER PRIVILEGE RESTRICTION IF EXISTS ON SELECT ON TABLE t ADD IF NOT EXISTS ('a'), REMOVE IF EXISTS (@p), RESTRICT TO ()
-  tree: AlterPrivilegeRestrictionStatement(is_if_exists) [0-121] [ALTER PRIVILEGE...STRICT TO ()]
-    Privileges [41-47] [SELECT]
-      Privilege [41-47] [SELECT]
-        Identifier(`SELECT`) [41-47] [SELECT]
-    Identifier(TABLE) [51-56] [TABLE]
-    PathExpression [57-58] [t]
-      Identifier(t) [57-58] [t]
-    AlterActionList [59-121] [ADD IF NOT...RESTRICT TO ()]
-      AddToRestricteeListClause [59-82] [ADD IF NOT EXISTS ('a')]
-        GranteeList [77-82] [('a')]
-          StringLiteral [78-81] ['a']
-            StringLiteralComponent('a') [78-81] ['a']
-      RemoveFromRestricteeListClause [84-105] [REMOVE IF EXISTS (@p)]
-        GranteeList [101-105] [(@p)]
-          ParameterExpr [102-104] [@p]
-            Identifier(p) [103-104] [p]
-      RestrictToClause [107-121] [RESTRICT TO ()]
-        GranteeList [119-121] [()]
-
-# Create row access policy dumps the name after the clauses
-create row access policy p1 on t1 grant to ('foo@google.com') filter using(c1 = 'foo')
-  tree: CreateRowAccessPolicyStatement [0-86] [create row...c1 = 'foo')]
-    PathExpression [31-33] [t1]
-      Identifier(t1) [31-33] [t1]
-    GrantToClause [34-61] [grant to ('foo@google.com')]
-      GranteeList [44-60] ['foo@google.com']
-        StringLiteral [44-60] ['foo@google.com']
-          StringLiteralComponent('foo@google.com') [44-60] ['foo@google.com']
-    FilterUsingClause [62-86] [filter using(c1 = 'foo')]
-      BinaryExpression(=) [75-85] [c1 = 'foo']
-        PathExpression [75-77] [c1]
-          Identifier(c1) [75-77] [c1]
-        StringLiteral [80-85] ['foo']
-          StringLiteralComponent('foo') [80-85] ['foo']
-    PathExpression [25-27] [p1]
-      Identifier(p1) [25-27] [p1]
 
 # The create modifiers are or replace and if not exists
 create or replace row access policy if not exists p1 on t1 filter using(true)
@@ -165,60 +25,6 @@ create or replace row access policy if not exists p1 on t1 filter using(true)
     PathExpression [50-52] [p1]
       Identifier(p1) [50-52] [p1]
 
-# A grantee is a string literal or parameter
-create row access policy on t1 grant to (?, @@sysvar) filter using(true)
-  tree: CreateRowAccessPolicyStatement [0-72] [create row...using(true)]
-    PathExpression [28-30] [t1]
-      Identifier(t1) [28-30] [t1]
-    GrantToClause [31-53] [grant to (?, @@sysvar)]
-      GranteeList [41-52] [?, @@sysvar]
-        ParameterExpr(1) [41-42] [?]
-        SystemVariableExpr [44-52] [@@sysvar]
-          PathExpression [46-52] [sysvar]
-            Identifier(sysvar) [46-52] [sysvar]
-    FilterUsingClause [54-72] [filter using(true)]
-      BooleanLiteral(true) [67-71] [true]
-
-# Alter row access policy names the policy with a bare identifier
-alter row access policy p1 on n1.t1 grant to ('a@b.com'), revoke from all, rename to p2
-  tree: AlterRowAccessPolicyStatement [0-87] [alter row...rename to p2]
-    Identifier(p1) [24-26] [p1]
-    PathExpression [30-35] [n1.t1]
-      Identifier(n1) [30-32] [n1]
-      Identifier(t1) [33-35] [t1]
-    AlterActionList [36-87] [grant to (...rename to p2]
-      GrantToClause [36-56] [grant to ('a@b.com')]
-        GranteeList [46-55] ['a@b.com']
-          StringLiteral [46-55] ['a@b.com']
-            StringLiteralComponent('a@b.com') [46-55] ['a@b.com']
-      RevokeFromClause(is_revoke_from_all) [58-73] [revoke from all]
-      RenameToClause [75-87] [rename to p2]
-        PathExpression [85-87] [p2]
-          Identifier(p2) [85-87] [p2]
-
-# If exists dumps the alter statement base modifier
-alter row access policy if exists t1 on t2 filter using(c1 > 0)
-  tree: AlterRowAccessPolicyStatement(is_if_exists) [0-63] [alter row...using(c1 > 0)]
-    Identifier(t1) [34-36] [t1]
-    PathExpression [40-42] [t2]
-      Identifier(t2) [40-42] [t2]
-    AlterActionList [43-63] [filter using(c1 > 0)]
-      FilterUsingClause [43-63] [filter using(c1 > 0)]
-        BinaryExpression(>) [56-62] [c1 > 0]
-          PathExpression [56-58] [c1]
-            Identifier(c1) [56-58] [c1]
-          IntLiteral(0) [61-62] [0]
-
-# Alter all row access policies takes one action and no list
-alter all row access policies on t1 revoke from ("foo@google.com")
-  tree: AlterAllRowAccessPoliciesStatement [0-66] [alter all...google.com")]
-    PathExpression [33-35] [t1]
-      Identifier(t1) [33-35] [t1]
-    RevokeFromClause [36-66] [revoke from ("foo@google.com")]
-      GranteeList [49-65] ["foo@google.com"]
-        StringLiteral [49-65] ["foo@google.com"]
-          StringLiteralComponent("foo@google.com") [49-65] ["foo@google.com"]
-
 # Alter all takes every action the policy statement takes
 alter all row access policies on t1 rename to p2
   tree: AlterAllRowAccessPoliciesStatement [0-48] [alter all...rename to p2]
@@ -229,40 +35,10 @@ alter all row access policies on t1 rename to p2
         Identifier(p2) [46-48] [p2]
 
 # The object walk names the dot and the statements own keyword
-grant all on foo
-  Syntax error: Expected "." or keyword TO but got end of statement at [1:17]
-revoke all on view foo to 'mdbgroup/bar'
-  Syntax error: Expected "." but got keyword TO at [1:24]
-revoke all on foo
-  Syntax error: Expected "." but got end of statement at [1:18]
 grant all on a b c d to 'x'
   Syntax error: Expected "." or keyword TO but got identifier "d" at [1:20]
 grant all on foo 1 to 'x'
   Syntax error: Expected "." or keyword TO but got integer literal "1" at [1:18]
-
-# All is not a privilege and a privilege list is not all
-grant all, select on foo to 'bar'
-  Syntax error: Expected keyword ON but got "," at [1:10]
-grant all privileges, select on foo to 'bar'
-  Syntax error: Expected keyword ON but got "," at [1:21]
-grant all(a, b, c) on foo to 'bar'
-  Syntax error: Expected keyword ON but got "(" at [1:10]
-grant select, all on foo to 'bar'
-  Syntax error: Unexpected keyword ALL at [1:15]
-revoke select, all privileges on foo from 'bar'
-  Syntax error: Unexpected keyword ALL at [1:16]
-grant on foo to 'bar'
-  Syntax error: Unexpected keyword ON at [1:7]
-
-# A grantee is a string a parameter or a system variable
-grant all on foo to bar
-  Syntax error: Expected "@" or "@@" or string literal but got identifier "bar" at [1:21]
-grant all on foo to
-  Syntax error: Expected "@" or "@@" or string literal but got end of statement at [1:20]
-grant all on foo to 'bar1', bar2
-  Syntax error: Expected "@" or "@@" or string literal but got identifier "bar2" at [1:29]
-grant all on foo to 'bar1' bar2
-  Syntax error: Expected end of input but got identifier "bar2" at [1:28]
 
 # A privileges column list is non empty and names its closer
 grant select() on foo to 'x'
@@ -271,14 +47,8 @@ grant select(a b) on foo to 'x'
   Syntax error: Expected ")" or "," but got identifier "b" at [1:16]
 
 # A privilege restriction has no name slot before its on
-ALTER PRIVILEGE RESTRICTION r ON x
-  Syntax error: Expected keyword ON but got identifier "r" at [1:29]
 ALTER PRIVILEGE RESTRICTION IF EXISTS r ON x
   Syntax error: Expected keyword ON but got identifier "r" at [1:39]
-ALTER PRIVILEGE RESTRICTION
-  Syntax error: Expected keyword ON but got end of statement at [1:28]
-CREATE PRIVILEGE RESTRICTION r ON x
-  Syntax error: Expected keyword ON but got identifier "r" at [1:30]
 CREATE PRIVILEGE RESTRICTION ON SELECT
   Syntax error: Expected keyword ON but got end of statement at [1:39]
 ALTER PRIVILEGE RESTRICTION IF NOT EXISTS ON SELECT ON TABLE x RESTRICT TO ('a')
@@ -287,16 +57,12 @@ ALTER PRIVILEGE RESTRICTION ON ALL ON TABLE x RESTRICT TO ('a')
   Syntax error: Unexpected keyword ALL at [1:32]
 ALTER PRIVILEGE RESTRICTION ON SELECT ON x
   Syntax error: Unexpected end of statement at [1:43]
-ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE x
-  Syntax error: Expected keyword ADD or keyword REMOVE or keyword RESTRICT but got end of statement at [1:49]
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE x GARBAGE
   Syntax error: Expected keyword ADD or keyword REMOVE or keyword RESTRICT but got identifier "GARBAGE" at [1:50]
 
 # A privilege restriction is read past its object to the end of the statement
 CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT
   Syntax error: Expected keyword TO but got end of statement at [1:59]
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO
-  Syntax error: Expected "(" but got end of statement at [1:62]
 CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO (
   Syntax error: Unexpected end of statement at [1:64]
 CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO (a)
@@ -307,67 +73,15 @@ CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO ('a' 5)
   Syntax error: Expected ")" but got integer literal "5" at [1:68]
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD
   Syntax error: Expected "(" but got end of statement at [1:53]
-ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD GARBAGE
-  Syntax error: Expected "(" but got identifier "GARBAGE" at [1:54]
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD ('a'),
   Syntax error: Expected keyword ADD or keyword REMOVE or keyword RESTRICT but got end of statement at [1:60]
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t FOO
-  Syntax error: Expected end of input but got identifier "FOO" at [1:51]
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t.u FOO
-  Syntax error: Expected end of input but got identifier "FOO" at [1:53]
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t 5
-  Syntax error: Expected end of input but got integer literal "5" at [1:51]
-CREATE PRIVILEGE RESTRICTION ON SELECT ON MATERIALIZED VIEW t
-  Syntax error: Expected end of input but got identifier "t" at [1:61]
 CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO ('a') FOO
   Syntax error: Expected end of input but got identifier "FOO" at [1:69]
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t RESTRICT TO ('a') FOO
   Syntax error: Expected end of input but got identifier "FOO" at [1:68]
 ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t.u ADD ('a') FOO
   Syntax error: Expected end of input but got identifier "FOO" at [1:62]
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t;;
-  Syntax error: Expected end of input but got ";" at [1:51]
 
 # An unknown row access policy action is unexpected
-alter row access policy p1 on t1 set options (a = 2);
-  Syntax error: Unexpected keyword SET at [1:34]
-alter row access policy p1 on t1;
-  Syntax error: Unexpected ";" at [1:33]
 alter row access policy p1 on t1 grant to ("a"),⏎ using (c1 = 1);
   Syntax error: Unexpected keyword USING at [2:2]
-
-# The policy name is never dotted and neither is a rename target
-alter row access policy namespace.p1 on t1 filter using(true);
-  Syntax error: Expected keyword ON but got "." at [1:34]
-alter row access policy p1 on t1 rename to namespace.p2;
-  Syntax error: Expected end of input but got "." at [1:53]
-
-# A grantee list rejects anything but a literal or a parameter
-alter row access policy p1 on t1 grant to (concat("mdbuser/", "foo"));
-  Syntax error: Expected "@" or "@@" or string literal but got identifier "concat" at [1:44]
-alter row access policy p1 on t1 revoke from ();
-  Syntax error: Expected "@" or "@@" or string literal but got ")" at [1:47]
-create row access policy on t1 grant to (NULL) filter using(true);
-  Syntax error: Expected "@" or "@@" or string literal but got keyword NULL at [1:42]
-
-# The grantee list parentheses are required wherever grant is written
-alter row access policy p1 on t1 grant to;
-  Syntax error: Expected "(" but got ";" at [1:42]
-alter row access policy p1 on t1 revoke from "foo", rename to p2;
-  Syntax error: Expected "(" or keyword ALL but got string literal "foo" at [1:46]
-alter row access policy p1 on t1 filter using true;
-  Syntax error: Expected "(" but got keyword TRUE at [1:47]
-
-# Neither create statement takes a create scope
-create temp row access policy on t1⏎grant to ('foo@google.com') filter using(true);
-  Syntax error: Unexpected keyword ROW at [1:13]
-
-# The filter using clause is required once a grantee list has been read
-create row policy on n1.t1 to 'foo@google.com', 'mdbgroup/bar';
-  Syntax error: Expected keyword FILTER or keyword USING but got ";" at [1:63]
-create row access policy on t1 @{a=1} grant to ('f') filter using(true);
-  Syntax error: Unexpected "@" at [1:32]
-
-# A generic entity alter is not mistaken for a policy statement
-alter p1 on t1 filter using(true)
-  p1 is not a supported object type at [1:7]

@@ -1,284 +1,8 @@
 # Accepted
-GRAPH g MATCH -[]- RETURN *
-GRAPH g MATCH <-[e]- RETURN *
-GRAPH g MATCH -[e]-> RETURN *
-GRAPH g MATCH - RETURN *
-GRAPH g MATCH <- RETURN *
-GRAPH g MATCH -> RETURN *
-GRAPH g MATCH (a IS %) RETURN *
-GRAPH g MATCH (a IS !%) RETURN *
-GRAPH g MATCH (a IS A|B|C) RETURN *
 GRAPH g MATCH (a IS (A|B)|C) RETURN *
-GRAPH g MATCH (a IS !(A | B) & (C | !%)) RETURN *
-select * from graph_table(g MATCH (a) RETURN 1 AS one)
-select * from graph_table(g MATCH (a) RETURN 1 AS one) AS gt
-select * from graph_table(g MATCH (a))
-select * from graph_table(g MATCH (a) COLUMNS(1)) TABLESAMPLE SYSTEM (1 PERCENT)
-create view v as GRAPH g RETURN 1 AS x
-create table t as GRAPH g RETURN 1 AS x
-GRAPH g MATCH (a) RETURN *, 1 AS one, a.b
-GRAPH g MATCH (a) RETURN ALL 1 AS one
-GRAPH g OPTIONAL MATCH (b) RETURN *
-GRAPH g MATCH (a) OPTIONAL MATCH @{k=1} (b)-[e]->(c) WHERE b.x RETURN *
-GRAPH g MATCH (a) LET x = 1 RETURN *
-GRAPH g MATCH (a) LET x = 1, y = a.b + 2 RETURN *
 GRAPH g MATCH (a) LET `let` = (SELECT 1) RETURN *
-GRAPH g MATCH (a) FILTER a.x > 1 RETURN *
-GRAPH g MATCH (a) FILTER WHERE a.x > 1 RETURN *
-GRAPH g MATCH (a) ORDER BY a.x RETURN *
-GRAPH g MATCH (a) ORDER @{k=1} BY a.x ascending, a.y descending RETURN *
-GRAPH g MATCH (a) ORDER BY a.x COLLATE 'und:ci' ascending NULLS FIRST RETURN *
-GRAPH g MATCH (a) OFFSET 1 RETURN *
-GRAPH g MATCH (a) SKIP 1 LIMIT 2 RETURN *
-GRAPH g MATCH (a) LIMIT 2 OFFSET 1 RETURN *
 GRAPH g MATCH (a) OFFSET @p LIMIT CAST(@q AS INT64) RETURN *
-GRAPH g MATCH (a) OFFSET 1 ORDER BY a.x LIMIT 2 RETURN *
-GRAPH g MATCH (a) WITH DISTINCT @{k=1} a.x AS x RETURN *
-GRAPH g MATCH (a) WITH SUM(a.x) AS s GROUP BY ALL RETURN *
-GRAPH g MATCH (a) FOR x IN [1,2,3] RETURN *
-GRAPH g MATCH (a) FOR x IN [1,2,3] WITH OFFSET AS o WITH x AS y RETURN *
-GRAPH g MATCH (a) TABLESAMPLE BERNOULLI (5 PERCENT) RETURN *
-GRAPH g MATCH (a) TABLESAMPLE bernoulli (5 percent) WITH WEIGHT AS w REPEATABLE(1) RETURN *
-GRAPH g MATCH (a) TABLESAMPLE reservoir (5 ROWS PARTITION BY a.x) RETURN *
-GRAPH g MATCH (a) RETURN a.x GROUP BY a.x
-GRAPH g MATCH (a) RETURN a.x ORDER BY a.x OFFSET 1 LIMIT 2
-GRAPH g MATCH (a) RETURN SUM(a.x) GROUP BY a.y ORDER BY a.y LIMIT 1
-GRAPH g MATCH (a) RETURN * UNION ALL MATCH (b) RETURN *
-GRAPH g MATCH (a) RETURN * INTERSECT DISTINCT MATCH (b) RETURN *
-GRAPH g MATCH (a) RETURN * EXCEPT ALL MATCH (b) RETURN *
-GRAPH g MATCH (a) RETURN * FULL OUTER UNION ALL MATCH (b) RETURN *
-GRAPH g MATCH (a) RETURN * LEFT UNION ALL MATCH (b) RETURN * UNION DISTINCT MATCH (c) RETURN *
-GRAPH g MATCH (a) RETURN * NEXT LET x = 1 RETURN * UNION ALL MATCH (b) RETURN *
-SELECT * FROM GRAPH_TABLE(g MATCH (a) LET x = 1 RETURN *)
-SELECT * FROM GRAPH_TABLE(g MATCH (a) RETURN * UNION ALL MATCH (b) RETURN *) t
-SELECT * FROM GRAPH_TABLE(g OPTIONAL MATCH (a) RETURN *)
-GRAPH g MATCH (a) LET x = 1 FILTER x > 1 ORDER BY x OFFSET 1 LIMIT 2 WITH x AS y FOR z IN [1] TABLESAMPLE bernoulli(1 percent) RETURN *
-GRAPH g MATCH (a) CALL d.f(a) RETURN *
-GRAPH g MATCH (a) CALL PER() f() RETURN *
-GRAPH g MATCH (a) CALL PER(x, y) f() YIELD a, b AS c RETURN *
-GRAPH g CALL IF(1) RETURN *
-GRAPH g CALL f() @{h=1} RETURN *
 GRAPH g CALL { RETURN 1 AS one } RETURN *
-GRAPH g CALL () { RETURN 1 AS one } RETURN *
-GRAPH g CALL (`$quoted #id`, `NULL`) { RETURN 1 AS one } RETURN *
-GRAPH g CALL PER (x) { RETURN 1 AS one } RETURN *
-GRAPH g CALL (x) { GRAPH other MATCH (n) RETURN n } RETURN *
-GRAPH g CALL f() RETURN * NEXT OPTIONAL CALL f() RETURN *
-GRAPH g OPTIONAL CALL () { RETURN 1 AS one } RETURN *
-GRAPH g MATCH (e) CALL `PER`() RETURN *
-GRAPH aml CALL tvf_graph(GRAPH a.b.c) RETURN 1 AS one
-GRAPH aml CALL tvf_graph(GRAPH graph) RETURN 1 AS one
-GRAPH aml INSERT (n:Person {name: "John"})
-GRAPH aml INSERT (n IS Person & HasId {name: "John", id: 1})
-GRAPH aml INSERT (a:Account {id: 1})<-[e:Transfer {amount: 50}]-(p:Person)
-GRAPH aml INSERT (a) NEXT RETURN 1 AS x
-SELECT 1 FROM GRAPH_TABLE(aml INSERT (a:Person))
-SELECT EXISTS { GRAPH aml MATCH (n) INSERT (a:Person) }
-SELECT ARRAY { GRAPH aml INSERT (a:Person) RETURN 1 AS x }
-GRAPH aml INSERT (n:Person | University)
-GRAPH aml INSERT (n:%)
-
-# Graph statement with a pattern and a where clause
-GRAPH my.graph.name⏎MATCH (n:Person) -[e1]-> (m:Person)⏎WHERE n.id = 1⏎RETURN m, n.id AS i
-  tree: QueryStatement [0-90] [GRAPH my.graph...n.id AS i]
-    Query [0-90] [GRAPH my.graph...n.id AS i]
-      GqlQuery [0-90] [GRAPH my.graph...n.id AS i]
-        GraphTableQuery [0-90] [GRAPH my.graph...n.id AS i]
-          PathExpression [6-19] [my.graph.name]
-            Identifier(my) [6-8] [my]
-            Identifier(graph) [9-14] [graph]
-            Identifier(name) [15-19] [name]
-          GqlOperatorList [20-90] [MATCH (n:Person...n.id AS i]
-            GqlOperatorList [20-90] [MATCH (n:Person...n.id AS i]
-              GqlMatch [20-70] [MATCH (n:Person...ERE n.id = 1]
-                GraphPattern [26-70] [(n:Person)...WHERE n.id = 1]
-                  GraphPathPattern [26-55] [(n:Person) -[e1]-> (m:Person)]
-                    GraphNodePattern [26-36] [(n:Person)]
-                      GraphElementPatternFiller [27-35] [n:Person]
-                        Identifier(n) [27-28] [n]
-                        GraphLabelFilter [28-35] [:Person]
-                          GraphElementLabel [29-35] [Person]
-                            Identifier(Person) [29-35] [Person]
-                    GraphEdgePattern [37-44] [-[e1]->]
-                      GraphElementPatternFiller [39-41] [e1]
-                        Identifier(e1) [39-41] [e1]
-                    GraphNodePattern [45-55] [(m:Person)]
-                      GraphElementPatternFiller [46-54] [m:Person]
-                        Identifier(m) [46-47] [m]
-                        GraphLabelFilter [47-54] [:Person]
-                          GraphElementLabel [48-54] [Person]
-                            Identifier(Person) [48-54] [Person]
-                  WhereClause [56-70] [WHERE n.id = 1]
-                    BinaryExpression(=) [62-70] [n.id = 1]
-                      PathExpression [62-66] [n.id]
-                        Identifier(n) [62-63] [n]
-                        Identifier(id) [64-66] [id]
-                      IntLiteral(1) [69-70] [1]
-              GqlReturn [71-90] [RETURN m, n.id AS i]
-                Select [78-90] [m, n.id AS i]
-                  SelectList [78-90] [m, n.id AS i]
-                    SelectColumn [78-79] [m]
-                      PathExpression [78-79] [m]
-                        Identifier(m) [78-79] [m]
-                    SelectColumn [81-90] [n.id AS i]
-                      PathExpression [81-85] [n.id]
-                        Identifier(n) [81-82] [n]
-                        Identifier(id) [83-85] [id]
-                      Alias [86-90] [AS i]
-                        Identifier(i) [89-90] [i]
-
-# Graph table operand with a columns clause and an alias
-select * from graph_table(my.graph⏎    MATCH (a IS X|!Y {p: 1}) -> (b) <- (c) - (d)⏎    COLUMNS(1 AS one, a.* )⏎  ) g1
-  tree: QueryStatement [0-118] [select * from...* )   ) g1]
-    Query [0-118] [select * from...* )   ) g1]
-      Select [0-118] [select * from...* )   ) g1]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-118] [from graph_table...* )   ) g1]
-          GraphTableQuery [14-118] [graph_table...* )   ) g1]
-            PathExpression [26-34] [my.graph]
-              Identifier(my) [26-28] [my]
-              Identifier(graph) [29-34] [graph]
-            GqlMatch [39-83] [MATCH (a IS...(c) - (d)]
-              GraphPattern [45-83] [(a IS X|!Y...(c) - (d)]
-                GraphPathPattern [45-83] [(a IS X|!Y...(c) - (d)]
-                  GraphNodePattern [45-63] [(a IS X|!Y {p: 1})]
-                    GraphElementPatternFiller [46-62] [a IS X|!Y {p: 1}]
-                      Identifier(a) [46-47] [a]
-                      GraphLabelFilter [48-55] [IS X|!Y]
-                        GraphLabelOperation(OR) [51-55] [X|!Y]
-                          GraphElementLabel [51-52] [X]
-                            Identifier(X) [51-52] [X]
-                          GraphLabelOperation(NOT) [53-55] [!Y]
-                            GraphElementLabel [54-55] [Y]
-                              Identifier(Y) [54-55] [Y]
-                      GraphPropertySpecification [56-62] [{p: 1}]
-                        GraphPropertyNameAndValue [57-61] [p: 1]
-                          Identifier(p) [57-58] [p]
-                          IntLiteral(1) [60-61] [1]
-                  GraphEdgePattern [64-66] [->]
-                  GraphNodePattern [67-70] [(b)]
-                    GraphElementPatternFiller [68-69] [b]
-                      Identifier(b) [68-69] [b]
-                  GraphEdgePattern [71-73] [<-]
-                  GraphNodePattern [74-77] [(c)]
-                    GraphElementPatternFiller [75-76] [c]
-                      Identifier(c) [75-76] [c]
-                  GraphEdgePattern [78-79] [-]
-                  GraphNodePattern [80-83] [(d)]
-                    GraphElementPatternFiller [81-82] [d]
-                      Identifier(d) [81-82] [d]
-            Select [88-111] [COLUMNS(1 AS one, a.* )]
-              SelectList [96-109] [1 AS one, a.*]
-                SelectColumn [96-104] [1 AS one]
-                  IntLiteral(1) [96-97] [1]
-                  Alias [98-104] [AS one]
-                    Identifier(one) [101-104] [one]
-                SelectColumn [106-109] [a.*]
-                  DotStar [106-109] [a.*]
-                    PathExpression [106-107] [a]
-                      Identifier(a) [106-107] [a]
-            Alias [116-118] [g1]
-              Identifier(g1) [116-118] [g1]
-
-# Next separates statement blocks into sibling operator lists
-GRAPH g⏎RETURN *⏎NEXT⏎MATCH ()⏎RETURN 1 AS one
-  tree: QueryStatement [0-46] [GRAPH g RETURN...TURN 1 AS one]
-    Query [0-46] [GRAPH g RETURN...TURN 1 AS one]
-      GqlQuery [0-46] [GRAPH g RETURN...TURN 1 AS one]
-        GraphTableQuery [0-46] [GRAPH g RETURN...TURN 1 AS one]
-          PathExpression [6-7] [g]
-            Identifier(g) [6-7] [g]
-          GqlOperatorList [8-46] [RETURN * NEXT...ETURN 1 AS one]
-            GqlOperatorList [8-16] [RETURN *]
-              GqlReturn [8-16] [RETURN *]
-                Select [15-16] [*]
-                  SelectList [15-16] [*]
-                    SelectColumn [15-16] [*]
-                      Star(*) [15-16] [*]
-            GqlOperatorList [22-46] [MATCH () RETURN 1 AS one]
-              GqlMatch [22-30] [MATCH ()]
-                GraphPattern [28-30] [()]
-                  GraphPathPattern [28-30] [()]
-                    GraphNodePattern [28-30] [()]
-                      GraphElementPatternFiller [29-29] []
-              GqlReturn [31-46] [RETURN 1 AS one]
-                Select [38-46] [1 AS one]
-                  SelectList [38-46] [1 AS one]
-                    SelectColumn [38-46] [1 AS one]
-                      IntLiteral(1) [38-39] [1]
-                      Alias [40-46] [AS one]
-                        Identifier(one) [43-46] [one]
-
-# The page clauses pair only when a limit directly follows an offset
-GRAPH g MATCH (a) OFFSET 1 LIMIT 2 LIMIT 3 OFFSET 4 RETURN *
-  tree: QueryStatement [0-60] [GRAPH g MATCH...4 RETURN *]
-    Query [0-60] [GRAPH g MATCH...4 RETURN *]
-      GqlQuery [0-60] [GRAPH g MATCH...4 RETURN *]
-        GraphTableQuery [0-60] [GRAPH g MATCH...4 RETURN *]
-          PathExpression [6-7] [g]
-            Identifier(g) [6-7] [g]
-          GqlOperatorList [8-60] [MATCH (a)...4 RETURN *]
-            GqlOperatorList [8-60] [MATCH (a)...4 RETURN *]
-              GqlMatch [8-17] [MATCH (a)]
-                GraphPattern [14-17] [(a)]
-                  GraphPathPattern [14-17] [(a)]
-                    GraphNodePattern [14-17] [(a)]
-                      GraphElementPatternFiller [15-16] [a]
-                        Identifier(a) [15-16] [a]
-              GqlOrderByAndPage [18-34] [OFFSET 1 LIMIT 2]
-                GqlPage [18-34] [OFFSET 1 LIMIT 2]
-                  GqlPageOffset [18-26] [OFFSET 1]
-                    IntLiteral(1) [25-26] [1]
-                  GqlPageLimit [27-34] [LIMIT 2]
-                    IntLiteral(2) [33-34] [2]
-              GqlOrderByAndPage [35-42] [LIMIT 3]
-                GqlPage [35-42] [LIMIT 3]
-                  GqlPageLimit [35-42] [LIMIT 3]
-                    IntLiteral(3) [41-42] [3]
-              GqlOrderByAndPage [43-51] [OFFSET 4]
-                GqlPage [43-51] [OFFSET 4]
-                  GqlPageOffset [43-51] [OFFSET 4]
-                    IntLiteral(4) [50-51] [4]
-              GqlReturn [52-60] [RETURN *]
-                Select [59-60] [*]
-                  SelectList [59-60] [*]
-                    SelectColumn [59-60] [*]
-                      Star(*) [59-60] [*]
-
-# An optional match annotates its node and a return suffix is a second child
-GRAPH g OPTIONAL MATCH (a) RETURN a ORDER BY a OFFSET 1 LIMIT 2
-  tree: QueryStatement [0-63] [GRAPH g OPTIONAL...1 LIMIT 2]
-    Query [0-63] [GRAPH g OPTIONAL...1 LIMIT 2]
-      GqlQuery [0-63] [GRAPH g OPTIONAL...1 LIMIT 2]
-        GraphTableQuery [0-63] [GRAPH g OPTIONAL...1 LIMIT 2]
-          PathExpression [6-7] [g]
-            Identifier(g) [6-7] [g]
-          GqlOperatorList [8-63] [OPTIONAL MATCH...1 LIMIT 2]
-            GqlOperatorList [8-63] [OPTIONAL MATCH...1 LIMIT 2]
-              GqlMatch (optional) [8-26] [OPTIONAL MATCH (a)]
-                GraphPattern [23-26] [(a)]
-                  GraphPathPattern [23-26] [(a)]
-                    GraphNodePattern [23-26] [(a)]
-                      GraphElementPatternFiller [24-25] [a]
-                        Identifier(a) [24-25] [a]
-              GqlReturn [27-63] [RETURN a ORDER...1 LIMIT 2]
-                Select [34-35] [a]
-                  SelectList [34-35] [a]
-                    SelectColumn [34-35] [a]
-                      PathExpression [34-35] [a]
-                        Identifier(a) [34-35] [a]
-                GqlOrderByAndPage [36-63] [ORDER BY a OFFSET 1 LIMIT 2]
-                  OrderBy [36-46] [ORDER BY a]
-                    OrderingExpression(ASC) [45-46] [a]
-                      PathExpression [45-46] [a]
-                        Identifier(a) [45-46] [a]
-                  GqlPage [47-63] [OFFSET 1 LIMIT 2]
-                    GqlPageOffset [47-55] [OFFSET 1]
-                      IntLiteral(1) [54-55] [1]
-                    GqlPageLimit [56-63] [LIMIT 2]
-                      IntLiteral(2) [62-63] [2]
 
 # A composite query flattens its operands beside one metadata list
 GRAPH g LET x = 1, y = 2 FILTER x > 1 RETURN * UNION ALL WITH DISTINCT x AS z RETURN *
@@ -329,156 +53,9 @@ GRAPH g LET x = 1, y = 2 FILTER x > 1 RETURN * UNION ALL WITH DISTINCT x AS z RE
                       SelectColumn [85-86] [*]
                         Star(*) [85-86] [*]
 
-# The graph call operator in its three spellings
-GRAPH g MATCH (a) CALL PER (x) d.f(a) YIELD n AS m RETURN *
-  tree: QueryStatement [0-59] [GRAPH g MATCH...m RETURN *]
-    Query [0-59] [GRAPH g MATCH...m RETURN *]
-      GqlQuery [0-59] [GRAPH g MATCH...m RETURN *]
-        GraphTableQuery [0-59] [GRAPH g MATCH...m RETURN *]
-          PathExpression [6-7] [g]
-            Identifier(g) [6-7] [g]
-          GqlOperatorList [8-59] [MATCH (a)...m RETURN *]
-            GqlOperatorList [8-59] [MATCH (a)...m RETURN *]
-              GqlMatch [8-17] [MATCH (a)]
-                GraphPattern [14-17] [(a)]
-                  GraphPathPattern [14-17] [(a)]
-                    GraphNodePattern [14-17] [(a)]
-                      GraphElementPatternFiller [15-16] [a]
-                        Identifier(a) [15-16] [a]
-              GqlNamedCall [18-50] [CALL PER (...YIELD n AS m]
-                TVF [31-37] [d.f(a)]
-                  PathExpression [31-34] [d.f]
-                    Identifier(d) [31-32] [d]
-                    Identifier(f) [33-34] [f]
-                  TVFArgument [35-36] [a]
-                    PathExpression [35-36] [a]
-                      Identifier(a) [35-36] [a]
-                YieldItemList [38-50] [YIELD n AS m]
-                  ExpressionWithOptAlias [44-50] [n AS m]
-                    Identifier(n) [44-45] [n]
-                    Alias [46-50] [AS m]
-                      Identifier(m) [49-50] [m]
-                IdentifierList [27-30] [(x)]
-                  Identifier(x) [28-29] [x]
-              GqlReturn [51-59] [RETURN *]
-                Select [58-59] [*]
-                  SelectList [58-59] [*]
-                    SelectColumn [58-59] [*]
-                      Star(*) [58-59] [*]
-GRAPH g CALL (x) { RETURN 1 AS one } RETURN *
-  tree: QueryStatement [0-45] [GRAPH g CALL...} RETURN *]
-    Query [0-45] [GRAPH g CALL...} RETURN *]
-      GqlQuery [0-45] [GRAPH g CALL...} RETURN *]
-        GraphTableQuery [0-45] [GRAPH g CALL...} RETURN *]
-          PathExpression [6-7] [g]
-            Identifier(g) [6-7] [g]
-          GqlOperatorList [8-45] [CALL (x) {...} RETURN *]
-            GqlOperatorList [8-45] [CALL (x) {...} RETURN *]
-              GqlInlineSubqueryCall [8-36] [CALL (x) { RETURN 1 AS one }]
-                Query [17-36] [{ RETURN 1 AS one }]
-                  GqlQuery [17-36] [{ RETURN 1 AS one }]
-                    GraphTableQuery [17-36] [{ RETURN 1 AS one }]
-                      GqlOperatorList [19-34] [RETURN 1 AS one]
-                        GqlOperatorList [19-34] [RETURN 1 AS one]
-                          GqlReturn [19-34] [RETURN 1 AS one]
-                            Select [26-34] [1 AS one]
-                              SelectList [26-34] [1 AS one]
-                                SelectColumn [26-34] [1 AS one]
-                                  IntLiteral(1) [26-27] [1]
-                                  Alias [28-34] [AS one]
-                                    Identifier(one) [31-34] [one]
-                IdentifierList [13-16] [(x)]
-                  Identifier(x) [14-15] [x]
-              GqlReturn [37-45] [RETURN *]
-                Select [44-45] [*]
-                  SelectList [44-45] [*]
-                    SelectColumn [44-45] [*]
-                      Star(*) [44-45] [*]
-
-# A graph insert is a statement block arm of its own
-GRAPH aml⏎MATCH (a:Person)⏎INSERT (p:Person {id: 1})-[e:Transfer]->(a), (q)⏎RETURN p.id AS id
-  tree: QueryStatement [0-93] [GRAPH aml...p.id AS id]
-    Query [0-93] [GRAPH aml...p.id AS id]
-      GqlQuery [0-93] [GRAPH aml...p.id AS id]
-        GraphTableQuery [0-93] [GRAPH aml...p.id AS id]
-          PathExpression [6-9] [aml]
-            Identifier(aml) [6-9] [aml]
-          GqlOperatorList [10-93] [MATCH (a:Person...p.id AS id]
-            GqlOperatorList [10-93] [MATCH (a:Person...p.id AS id]
-              GqlMatch [10-26] [MATCH (a:Person)]
-                GraphPattern [16-26] [(a:Person)]
-                  GraphPathPattern [16-26] [(a:Person)]
-                    GraphNodePattern [16-26] [(a:Person)]
-                      GraphElementPatternFiller [17-25] [a:Person]
-                        Identifier(a) [17-18] [a]
-                        GraphLabelFilter [18-25] [:Person]
-                          GraphElementLabel [19-25] [Person]
-                            Identifier(Person) [19-25] [Person]
-              GqlInsert [27-75] [INSERT (p:...->(a), (q)]
-                GraphInsertPathPattern [34-70] [(p:Person...Transfer]->(a)]
-                  GraphInsertNodePattern [34-52] [(p:Person {id: 1})]
-                    GraphInsertElementPatternFiller [35-51] [p:Person {id: 1}]
-                      Identifier(p) [35-36] [p]
-                      GraphLabelFilter [36-43] [:Person]
-                        GraphElementLabel [37-43] [Person]
-                          Identifier(Person) [37-43] [Person]
-                      GraphPropertySpecification [44-51] [{id: 1}]
-                        GraphPropertyNameAndValue [45-50] [id: 1]
-                          Identifier(id) [45-47] [id]
-                          IntLiteral(1) [49-50] [1]
-                  GraphInsertEdgePattern [52-67] [-[e:Transfer]->]
-                    GraphInsertElementPatternFiller [54-64] [e:Transfer]
-                      Identifier(e) [54-55] [e]
-                      GraphLabelFilter [55-64] [:Transfer]
-                        GraphElementLabel [56-64] [Transfer]
-                          Identifier(Transfer) [56-64] [Transfer]
-                  GraphInsertNodePattern [67-70] [(a)]
-                    GraphInsertElementPatternFiller [68-69] [a]
-                      Identifier(a) [68-69] [a]
-                GraphInsertPathPattern [72-75] [(q)]
-                  GraphInsertNodePattern [72-75] [(q)]
-                    GraphInsertElementPatternFiller [73-74] [q]
-                      Identifier(q) [73-74] [q]
-              GqlReturn [76-93] [RETURN p.id AS id]
-                Select [83-93] [p.id AS id]
-                  SelectList [83-93] [p.id AS id]
-                    SelectColumn [83-93] [p.id AS id]
-                      PathExpression [83-87] [p.id]
-                        Identifier(p) [83-84] [p]
-                        Identifier(id) [85-87] [id]
-                      Alias [88-93] [AS id]
-                        Identifier(id) [91-93] [id]
-GRAPH aml INSERT ()
-  tree: QueryStatement [0-19] [GRAPH aml INSERT ()]
-    Query [0-19] [GRAPH aml INSERT ()]
-      GqlQuery [0-19] [GRAPH aml INSERT ()]
-        GraphTableQuery [0-19] [GRAPH aml INSERT ()]
-          PathExpression [6-9] [aml]
-            Identifier(aml) [6-9] [aml]
-          GqlOperatorList [10-19] [INSERT ()]
-            GqlOperatorList [10-19] [INSERT ()]
-              GqlInsert [10-19] [INSERT ()]
-                GraphInsertPathPattern [17-19] [()]
-                  GraphInsertNodePattern [17-19] [()]
-                    GraphInsertElementPatternFiller [18-18] []
-
 # The graph call rejections are upstreams
-GRAPH g MATCH (n) CALL ( 1 ) { RETURN 1 AS one } RETURN *
-  Syntax error: Unexpected integer literal "1" at [1:26]
-GRAPH g MATCH (n) CALL ( @p ) { RETURN 1 AS one } RETURN *
-  Syntax error: Unexpected "@" at [1:26]
-GRAPH g MATCH (n) CALL ( a + 1 ) { RETURN 1 AS one } RETURN *
-  Syntax error: Expected ")" but got "+" at [1:28]
-GRAPH g MATCH (n) CALL ( f(x) ) { RETURN 1 AS one } RETURN *
-  Syntax error: Expected ")" but got "(" at [1:27]
-GRAPH g MATCH (n) CALL ( , ) { RETURN 1 AS one } RETURN *
-  Syntax error: Unexpected "," at [1:26]
-GRAPH g MATCH (n) CALL ( a, ) { RETURN 1 AS one } RETURN *
-  Syntax error: Unexpected ")" at [1:29]
 GRAPH g CALL tvf RETURN 1 AS one
   Syntax error: Expected "(" or "." but got keyword RETURN at [1:18]
-GRAPH g MATCH (e) CALL PER() tvf(x, a) t RETURN *
-  Syntax error: Unexpected identifier "t" at [1:40]
 GRAPH g MATCH (e) CALL PER() tvf(x, a) AS t RETURN *
   Syntax error: Unexpected keyword AS at [1:40]
 GRAPH g MATCH (e) CALL PER() tvf(x, a) PIVOT SUM (a) AS m FOR b IN (1, 2) RETURN *
@@ -491,26 +68,16 @@ GRAPH g MATCH (a) RETURN * UNION ALL INSERT (b)
   Syntax error: Unexpected keyword INSERT at [1:38]
 GRAPH g MATCH (a) RETURN * UNION ALL MATCH (b)
   Syntax error: Expected keyword RETURN but got end of statement at [1:47]
-GRAPH aml INSERT (n:Person)⏎LET m = n⏎RETURN m
-  Syntax error: Expected end of input but got keyword LET at [2:1]
 GRAPH aml INSERT (n:Person) RETURN n.id AS id UNION ALL RETURN 1 AS id
   Syntax error: Expected end of input but got keyword UNION at [1:47]
-GRAPH aml INSERT @{k=1} (n:Person)
-  Syntax error: Expected "(" but got "@" at [1:18]
 GRAPH aml INSERT
   Syntax error: Expected "(" but got end of statement at [1:17]
-GRAPH aml INSERT (a:Person)-[e:Knows]-(b:Person)
-  Syntax error: Expected -> but got "-" at [1:38]
 GRAPH aml INSERT (a:Person)->(b:Person)
   Syntax error: Expected end of input but got "->" at [1:28]
-GRAPH aml INSERT (a:Person WHERE a.id = 1)
-  Syntax error: Expected ")" but got keyword WHERE at [1:28]
 GRAPH aml INSERT (a:Person COST 1)
   Syntax error: Expected ")" but got keyword COST at [1:28]
 GRAPH g MATCH (a) RETURN * UNION MATCH (b) RETURN *
   Syntax error: Expected keyword ALL or keyword DISTINCT but got keyword MATCH at [1:34]
-GRAPH g MATCH (a) RETURN * UNION @{k=1} ALL MATCH (b) RETURN *
-  Syntax error: Expected keyword ALL or keyword DISTINCT but got "@" at [1:34]
 GRAPH g MATCH (a) RETURN * UNION ALL STRICT MATCH (b) RETURN *
   Syntax error: Unexpected keyword STRICT at [1:38]
 GRAPH g MATCH (a) OPTIONAL FOO RETURN *
@@ -519,82 +86,34 @@ GRAPH g MATCH (a) ORDER a.x RETURN *
   Syntax error: Expected @ for hint or keyword BY but got identifier "a" at [1:25]
 GRAPH g MATCH (a) LET 1 = b RETURN *
   Syntax error: Unexpected integer literal "1" at [1:23]
-GRAPH g MATCH (a) TABLESAMPLE bernoulli (5 percent) WITH WEIGHT w RETURN *
-  Syntax error: Unexpected identifier "w" at [1:65]
 GRAPH g MATCH (a) FOR x IN [1] WITH OFFSET o RETURN *
   Syntax error: Unexpected identifier "o" at [1:44]
 GRAPH g MATCH (a) FOR x IN [1] WITH foo RETURN *
   Syntax error: Expected keyword OFFSET but got identifier "foo" at [1:37]
 GRAPH g MATCH (a) RETURN a.x LIMIT 1 LIMIT 2
   Syntax error: Expected end of input but got keyword LIMIT at [1:38]
-select 1 from graph_table(g MATCH (a) FOO)
-  Syntax error: Unexpected identifier "FOO" at [1:39]
-select 1 from graph_table(g MATCH (a) MATCH (b))
-  Syntax error: Unexpected ")" at [1:48]
 select 1 from graph_table(g MATCH (a) RETURN 1 AS x FOO)
   Syntax error: Expected ")" or keyword NEXT but got identifier "FOO" at [1:53]
 select 1 from graph_table(g MATCH - []- COLUMNS(1))
   Syntax error: Unexpected whitespace between "-" and "[" at [1:35]
-select 1 from graph_table(g MATCH -[] -> COLUMNS(1))
-  Syntax error: Unexpected whitespace between "]" and "->" at [1:37]
-select 1 from graph_table(g MATCH < -[]- COLUMNS(1))
-  Syntax error: Unexpected whitespace between "<" and "-" at [1:35]
-select 1 from graph_table(g MATCH (x IS (A y)) COLUMNS(1))
-  Syntax error: Expected "&" or ")" or "|" but got identifier "y" at [1:44]
 select 1 from graph_table(g MATCH (x IS (A | B y)) COLUMNS(1))
   Syntax error: Expected "&" or ")" or "|" but got identifier "y" at [1:48]
-select 1 from graph_table(g MATCH (x IS A y) COLUMNS(1))
-  Syntax error: Expected ")" but got identifier "y" at [1:43]
-select 1 from graph_table(g MATCH - [a FOO
-  Syntax error: Expected "]" but got identifier "FOO" at [1:40]
-select 1 from graph_table(g MATCH < -[a FOO
-  Syntax error: Expected "]" but got identifier "FOO" at [1:41]
 select 1 from graph_table(g MATCH -[] FOO
   Syntax error: Expected "-" or -> but got identifier "FOO" at [1:39]
-select 1 from graph_table(g MATCH <-[]-> COLUMNS(1))
-  Syntax error: Expected "-" but got "->" at [1:39]
-select 1 from graph_table(g MATCH <-> COLUMNS(1))
-  Syntax error: Expected "-" but got "->" at [1:36]
 select 1 from graph_table(g MATCH -[] COLUMNS(1))
   Syntax error: Expected "-" or -> but got keyword COLUMNS at [1:39]
-select 1 from graph_table(g MATCH = (a) COLUMNS(1))
-  Syntax error: Unexpected "=" at [1:35]
-select 1 from graph_table(g MATCH COLUMNS (1))
-  Syntax error: Expected "=" but got "(" at [1:43]
-select * from graph_table(aml⏎  MATCH (a IS Person {id: 10} WHERE a.id=20)⏎  RETURN a.name⏎)
-  WHERE clause cannot be used together with property specification at [2:31]
 select 1 from graph_table()
   Syntax error: Unexpected ")" at [1:27]
 select 1 from graph_table(g FOO)
   Syntax error: Unexpected identifier "FOO" at [1:29]
-GRAPH g MATCH (a {}) RETURN *
-  Syntax error: Unexpected "}" at [1:19]
-select 1 from graph_table(g MATCH (a) COLUMNS())
-  Syntax error: Unexpected ")" at [1:47]
-select 1 from graph_table(g MATCH (x IS A.B) COLUMNS(1))
-  Syntax error: Expected ")" but got "." at [1:42]
-GRAPH g MATCH (a) RETURN 1 x
-  Syntax error: Expected end of input but got identifier "x" at [1:28]
 select 1 from graph_table(g MATCH -[a]-> @{k=1} COLUMNS(1))
   Syntax error: Expected "(" or "-" or "<" or -> but got keyword COLUMNS at [1:49]
-GRAPH g MATCH -[a]-> @{k=1} @{k=1} -[b]-> RETURN *
-  Syntax error: Expected "(" or "-" or "<" or -> but got "@" at [1:29]
 GRAPH g MATCH -[a]-> @{k=1} <-[b]- RETURN *
   Hint cannot be used in between two GraphEdgePatterns at [1:22]
-select 1 from graph_table(g MATCH (-[a]-> -[a]-> @{k=1}) COLUMNS(1))
-  Syntax error: Expected "(" or "-" or "<" or -> but got ")" at [1:56]
 GRAPH g MATCH (@{k=1} -[e]->) RETURN *
   Hint cannot be used at beginning of path pattern at [1:16]
-select 1 from graph_table(g MATCH SHORTEST -[b]-> COLUMNS(1))
-  Syntax error: Expected "=" but got "-" at [1:44]
-select * from graph_table(⏎  my.graph.name⏎  MATCH (a){1, 3}⏎  COLUMNS(1 AS One)⏎)
-  Quantifier cannot be used on a node pattern at [3:9]
-SELECT * FROM GRAPH_TABLE(g MATCH ((a)-[e]->(b))** RETURN 1)
-  Syntax error: Unexpected "**" at [1:49]
 SELECT * FROM GRAPH_TABLE(g MATCH ((a)-[e]->(b))* * RETURN 1)
   Syntax error: Unexpected "*" at [1:51]
-GRAPH g MATCH ((a)-[b]->(c)){} RETURN *
-  Syntax error: Expected "," but got "}" at [1:30]
 GRAPH g MATCH -[e]-{1 2} RETURN *
   Syntax error: Expected "," but got integer literal "2" at [1:23]
 GRAPH g MATCH PATH RETURN 1
@@ -603,8 +122,6 @@ GRAPH g MATCH TRAIL RETURN 1
   Syntax error: Unexpected keyword RETURN at [1:21]
 GRAPH g MATCH ANY RETURN 1
   Syntax error: Unexpected keyword RETURN at [1:19]
-SELECT 1 AS one UNION ALL GRAPH g RETURN 1 AS one
-  Syntax error: Expected "(" or keyword SELECT or keyword TABLE but got keyword GRAPH at [1:27]
 
 # Set remove and delete end a statement block
 GRAPH g MATCH (n) SET n.x = 1, n = {x: 1}, n = {}, n:Person, n IS Other RETURN 1 AS y

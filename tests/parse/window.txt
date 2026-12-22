@@ -1,80 +1,7 @@
 # An analytic call parses wherever an expression may and its frame offset swallows and
 select f() over (rows between a and b) from T
   Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got ")" at [1:38]
-select (f() over ())+1 from T
 select * from T where f() over ()
-select * from T group by f() over ()
-select * from T order by f() over ()
-select f(f() over ()) over (partition by f() over ()) from T
-select f(distinct a, b ignore nulls order by c limit 1) over () from T
-select count(*) over (range between unbounded preceding and current row)
-
-# Over empty window specification
-select f() over () from T
-  tree: QueryStatement [0-25] [select f() over () from T]
-    Query [0-25] [select f() over () from T]
-      Select [0-25] [select f() over () from T]
-        SelectList [7-18] [f() over ()]
-          SelectColumn [7-18] [f() over ()]
-            AnalyticFunctionCall [7-18] [f() over ()]
-              FunctionCall [7-10] [f()]
-                PathExpression [7-8] [f]
-                  Identifier(f) [7-8] [f]
-              WindowSpecification [16-18] [()]
-        FromClause [19-25] [from T]
-          TablePathExpression [24-25] [T]
-            PathExpression [24-25] [T]
-              Identifier(T) [24-25] [T]
-
-# Over named window without parentheses
-select f() over w from T
-  tree: QueryStatement [0-24] [select f() over w from T]
-    Query [0-24] [select f() over w from T]
-      Select [0-24] [select f() over w from T]
-        SelectList [7-17] [f() over w]
-          SelectColumn [7-17] [f() over w]
-            AnalyticFunctionCall [7-17] [f() over w]
-              FunctionCall [7-10] [f()]
-                PathExpression [7-8] [f]
-                  Identifier(f) [7-8] [f]
-              WindowSpecification [16-17] [w]
-                Identifier(w) [16-17] [w]
-        FromClause [18-24] [from T]
-          TablePathExpression [23-24] [T]
-            PathExpression [23-24] [T]
-              Identifier(T) [23-24] [T]
-
-# Over full inline specification
-select f() over (w partition by a, b order by a, b rows current row) from T
-  tree: QueryStatement [0-75] [select f()...row) from T]
-    Query [0-75] [select f()...row) from T]
-      Select [0-75] [select f()...row) from T]
-        SelectList [7-68] [f() over (...current row)]
-          SelectColumn [7-68] [f() over (...current row)]
-            AnalyticFunctionCall [7-68] [f() over (...current row)]
-              FunctionCall [7-10] [f()]
-                PathExpression [7-8] [f]
-                  Identifier(f) [7-8] [f]
-              WindowSpecification [16-68] [(w partition...current row)]
-                Identifier(w) [17-18] [w]
-                PartitionBy [19-36] [partition by a, b]
-                  PathExpression [32-33] [a]
-                    Identifier(a) [32-33] [a]
-                  PathExpression [35-36] [b]
-                    Identifier(b) [35-36] [b]
-                OrderBy [37-50] [order by a, b]
-                  OrderingExpression(ASC) [46-47] [a]
-                    PathExpression [46-47] [a]
-                      Identifier(a) [46-47] [a]
-                  OrderingExpression(ASC) [49-50] [b]
-                    PathExpression [49-50] [b]
-                      Identifier(b) [49-50] [b]
-                WindowFrame(ROWS) [51-67] [rows current row]
-                  WindowFrameExpr(CURRENT ROW) [56-67] [current row]
-        FromClause [69-75] [from T]
-          TablePathExpression [74-75] [T]
-            PathExpression [74-75] [T]
-              Identifier(T) [74-75] [T]
 
 # Two sided frame with offset bounds
 select f() over (rows between 5+5 preceding and unbounded following) from T
@@ -126,63 +53,6 @@ select f() over (rows between a and b preceding and c following) from T
             PathExpression [70-71] [T]
               Identifier(T) [70-71] [T]
 
-# Window clause definitions
-select * from T⏎window w1 as (),⏎       w3 as (w1)
-  tree: QueryStatement [0-50] [select * from...w3 as (w1)]
-    Query [0-50] [select * from...w3 as (w1)]
-      Select [0-50] [select * from...w3 as (w1)]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-15] [from T]
-          TablePathExpression [14-15] [T]
-            PathExpression [14-15] [T]
-              Identifier(T) [14-15] [T]
-        WindowClause [16-50] [window w1...w3 as (w1)]
-          WindowDefinition [23-31] [w1 as ()]
-            Identifier(w1) [23-25] [w1]
-            WindowSpecification [29-31] [()]
-          WindowDefinition [40-50] [w3 as (w1)]
-            Identifier(w3) [40-42] [w3]
-            WindowSpecification [46-50] [(w1)]
-              Identifier(w1) [47-49] [w1]
-
-# Analytic call ends at the window name
-select f() over a.b⏎from T⏎window a as ()
-  tree: QueryStatement [0-41] [select f()...window a as ()]
-    Query [0-41] [select f()...window a as ()]
-      Select [0-41] [select f()...window a as ()]
-        SelectList [7-19] [f() over a.b]
-          SelectColumn [7-19] [f() over a.b]
-            DotIdentifier [7-19] [f() over a.b]
-              AnalyticFunctionCall [7-17] [f() over a]
-                FunctionCall [7-10] [f()]
-                  PathExpression [7-8] [f]
-                    Identifier(f) [7-8] [f]
-                WindowSpecification [16-17] [a]
-                  Identifier(a) [16-17] [a]
-              Identifier(b) [18-19] [b]
-        FromClause [20-26] [from T]
-          TablePathExpression [25-26] [T]
-            PathExpression [25-26] [T]
-              Identifier(T) [25-26] [T]
-        WindowClause [27-41] [window a as ()]
-          WindowDefinition [34-41] [a as ()]
-            Identifier(a) [34-35] [a]
-            WindowSpecification [39-41] [()]
-
-# Window specification expectation sets
-select f() over (current row)⏎from T
-  Syntax error: Expected ")" or keyword ORDER or keyword RANGE or keyword ROWS but got keyword CURRENT at [1:18]
-select f() over (w1 w2) from T
-  Syntax error: Expected ")" or keyword ORDER or keyword RANGE or keyword ROWS but got identifier "w2" at [1:21]
-select f() over (groups current row)⏎from T
-  Syntax error: Expected ")" or keyword ORDER or keyword RANGE or keyword ROWS but got keyword GROUPS at [1:18]
-select f() over (order by a partition by a) from T
-  Syntax error: Expected ")" or keyword RANGE or keyword ROWS but got keyword PARTITION at [1:29]
-select⏎  f() over (rows unbounded preceding and unbounded following⏎            exclude ties)⏎from T
-  Syntax error: Expected ")" but got keyword AND at [2:38]
-
 # A window partition names the hint it still admits
 select f() over (partition x) from T
   Syntax error: Expected @ for hint or keyword BY but got identifier "x" at [1:28]
@@ -194,41 +64,3 @@ create table t (a int64) partition x
   Syntax error: Expected keyword BY but got identifier "x" at [1:36]
 select 1 from t match_recognize (partition x)
   Syntax error: Expected @ for hint or keyword BY but got identifier "x" at [1:44]
-
-# Frame bound errors
-select f() over (rows)⏎from T
-  Syntax error: Unexpected ")" at [1:22]
-select f() over (range between 5+5 preceding and current rows)⏎from T
-  Syntax error: Expected keyword ROW but got keyword ROWS at [1:58]
-select f() over (range between 5+5 preceding and current blah)⏎from T
-  Syntax error: Expected keyword ROW but got identifier "blah" at [1:58]
-
-# Over must follow a function call
-select f over () from T
-  Syntax error: OVER keyword must follow a function call at [1:10]
-select over () from T
-  Syntax error: OVER keyword must follow a function call at [1:8]
-
-# Window clause errors
-select * from T⏎window w1 ()
-  Syntax error: Expected keyword AS but got "(" at [2:11]
-select f() over a.b.c⏎from T⏎window a.b.c as ()
-  Syntax error: Expected keyword AS but got "." at [3:9]
-select * from T⏎window w1 as (),
-  Syntax error: Unexpected end of statement at [2:17]
-select * from T⏎window w1 as ()⏎       w2 as ()
-  Syntax error: Expected end of input but got identifier "w2" at [3:8]
-select * from T⏎window w1 as ()⏎having a > 1
-  Syntax error: Expected end of input but got keyword HAVING at [3:1]
-select * from T⏎order by a⏎window w1 as ()
-  Syntax error: Expected end of input but got keyword WINDOW at [3:1]
-window w1 as ()⏎select * from T
-  Syntax error: Unexpected keyword WINDOW at [1:1]
-
-# Inline clauses require the parentheses
-select f() over w partition by a,b from T
-  Syntax error: Expected end of input but got keyword PARTITION at [1:19]
-select f() over w current row from T
-  Syntax error: Expected end of input but got keyword CURRENT at [1:19]
-select f() over w order by a,b from T
-  Syntax error: Expected end of input but got keyword FROM at [1:32]

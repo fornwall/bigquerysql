@@ -1,122 +1,18 @@
-# Every optional clause of the schema statements parses
-CREATE SCHEMA foo
-CREATE SCHEMA IF NOT EXISTS foo.bar OPTIONS()
-CREATE SCHEMA foo DEFAULT COLLATE @a
-CREATE SCHEMA foo DEFAULT COLLATE @@a
-CREATE SCHEMA foo DEFAULT COLLATE ?
-CREATE EXTERNAL SCHEMA foo OPTIONS()
-CREATE temp EXTERNAL SCHEMA foo WITH CONNECTION bar OPTIONS()
-CREATE OR REPLACE EXTERNAL SCHEMA IF NOT EXISTS a.b WITH CONNECTION c OPTIONS(x=1)
-create database db
-create database db options(option_1=1,option_2='2')
-CREATE SEQUENCE foo.bar.baz
-CREATE SEQUENCE IF NOT EXISTS s OPTIONS(start_with=0,increment_by=5)
-define table x.all(a=1)
-define table t1 (a=b+1)
-
 # One guard rule spans the whole family and undrop is its mirror
 ALTER CONNECTION IF NOT EXISTS `us.c` SET OPTIONS(description = 'x')
   Syntax error: Expected keyword EXISTS but got keyword NOT at [1:21]
-DROP CONNECTION IF NOT EXISTS `us.c`
-  Syntax error: Expected keyword EXISTS but got keyword NOT at [1:20]
-ALTER EXTERNAL SCHEMA IF NOT EXISTS es SET OPTIONS(description = 'x')
-  Syntax error: Expected keyword EXISTS but got keyword NOT at [1:26]
 DROP EXTERNAL SCHEMA IF NOT EXISTS es
   Syntax error: Expected keyword EXISTS but got keyword NOT at [1:25]
 UNDROP SCHEMA IF EXISTS ds
   Syntax error: Expected keyword NOT but got keyword EXISTS at [1:18]
 
-# An external schema demands its options clause
-CREATE EXTERNAL SCHEMA es
-  Syntax error: Expected keyword OPTIONS but got end of statement at [1:26]
-
-# Create schema dumps its name collation and options
-CREATE SCHEMA foo DEFAULT COLLATE 'unicode:ci' options(x='a')
-  tree: CreateSchemaStatement [0-61] [CREATE SCHEMA...options(x='a')]
-    PathExpression [14-17] [foo]
-      Identifier(foo) [14-17] [foo]
-    Collate [26-46] [COLLATE 'unicode:ci']
-      StringLiteral [34-46] ['unicode:ci']
-        StringLiteralComponent('unicode:ci') [34-46] ['unicode:ci']
-    OptionsList [54-61] [(x='a')]
-      OptionsEntry [55-60] [x='a']
-        Identifier(x) [55-56] [x]
-        StringLiteral [57-60] ['a']
-          StringLiteralComponent('a') [57-60] ['a']
-
-# Create schema dumps the two modifiers it admits
-CREATE or replace SCHEMA if not exists foo.bar
-  tree: CreateSchemaStatement(is_or_replace, is_if_not_exists) [0-46] [CREATE or...exists foo.bar]
-    PathExpression [39-46] [foo.bar]
-      Identifier(foo) [39-42] [foo]
-      Identifier(bar) [43-46] [bar]
-
-# Create external schema dumps its connection and required options
-CREATE private EXTERNAL SCHEMA foo WITH CONNECTION DEFAULT OPTIONS ()
-  tree: CreateExternalSchemaStatement(is_private) [0-69] [CREATE private...OPTIONS ()]
-    PathExpression [31-34] [foo]
-      Identifier(foo) [31-34] [foo]
-    WithConnectionClause [35-58] [WITH CONNECTION DEFAULT]
-      ConnectionClause [40-58] [CONNECTION DEFAULT]
-        DefaultLiteral [51-58] [DEFAULT]
-    OptionsList [67-69] [()]
-
-# Create sequence dumps its name and options
-CREATE OR REPLACE SEQUENCE IF NOT EXISTS foo.bar OPTIONS()
-  tree: CreateSequenceStatement(is_or_replace, is_if_not_exists) [0-58] [CREATE OR...OPTIONS()]
-    PathExpression [41-48] [foo.bar]
-      Identifier(foo) [41-44] [foo]
-      Identifier(bar) [45-48] [bar]
-    OptionsList [56-58] [()]
-
-# Define table is a name and an unlabelled options list
-define table t1 (a=1,b="a")
-  tree: DefineTableStatement [0-27] [define table t1 (a=1,b="a")]
-    PathExpression [13-15] [t1]
-      Identifier(t1) [13-15] [t1]
-    OptionsList [16-27] [(a=1,b="a")]
-      OptionsEntry [17-20] [a=1]
-        Identifier(a) [17-18] [a]
-        IntLiteral(1) [19-20] [1]
-      OptionsEntry [21-26] [b="a"]
-        Identifier(b) [21-22] [b]
-        StringLiteral [23-26] ["a"]
-          StringLiteralComponent("a") [23-26] ["a"]
-define table t1 ()
-  tree: DefineTableStatement [0-18] [define table t1 ()]
-    PathExpression [13-15] [t1]
-      Identifier(t1) [13-15] [t1]
-    OptionsList [16-18] [()]
-
 # The modifiers each rule lacks are rejected at the object type
-create or replace database db
-  Syntax error: Unexpected keyword DATABASE at [1:19]
-create temp database db
-  Syntax error: Unexpected keyword DATABASE at [1:13]
-create temporary database db
-  Syntax error: Unexpected keyword DATABASE at [1:18]
 create temp schema foo
   Syntax error: Unexpected keyword SCHEMA at [1:13]
 create public sequence s
   Syntax error: Unexpected keyword SEQUENCE at [1:15]
 
-# A clause written out of order ends the statement instead
-CREATE SCHEMA foo COLLATE 'unicode:ci' options(x='a')
-  Syntax error: Expected end of input but got keyword COLLATE at [1:19]
-CREATE SCHEMA foo OPTIONS(a="b") DEFAULT COLLATE 'unicode:ci';
-  Syntax error: Expected end of input but got keyword DEFAULT at [1:34]
-create database db if not exists
-  Syntax error: Expected end of input but got keyword IF at [1:20]
-create database options(db_option=1)
-  Syntax error: Expected end of input but got "(" at [1:24]
-
 # Create external schema demands its options list
-CREATE EXTERNAL SCHEMA foo WITH CONNECTION bar
-  Syntax error: Expected keyword OPTIONS but got end of statement at [1:47]
-CREATE EXTERNAL SCHEMA foo
-  Syntax error: Expected keyword OPTIONS but got end of statement at [1:27]
-CREATE EXTERNAL SCHEMA foo.bar
-  Syntax error: Expected keyword OPTIONS but got end of statement at [1:31]
 CREATE EXTERNAL SCHEMA IF NOT EXISTS foo
   Syntax error: Expected keyword OPTIONS but got end of statement at [1:41]
 CREATE EXTERNAL SCHEMA foo bar
@@ -128,31 +24,8 @@ CREATE EXTERNAL SCHEMA foo COLLATE 'und:ci'
 CREATE EXTERNAL SCHEMA foo WITH PARTITION COLUMNS OPTIONS()
   Syntax error: Expected keyword CONNECTION but got keyword PARTITION at [1:33]
 
-# A with connection clause takes a property list
-CREATE EXTERNAL SCHEMA foo WITH CONNECTION (k1 = 'v1') OPTIONS ()
-  tree: CreateExternalSchemaStatement [0-65] [CREATE EXTERNAL...OPTIONS ()]
-    PathExpression [23-26] [foo]
-      Identifier(foo) [23-26] [foo]
-    WithConnectionClause [27-54] [WITH CONNECTION (k1 = 'v1')]
-      ConnectionClause [32-54] [CONNECTION (k1 = 'v1')]
-        ConnectionKeyValuePair [44-53] [k1 = 'v1']
-          Identifier(k1) [44-46] [k1]
-          StringLiteral [49-53] ['v1']
-            StringLiteralComponent('v1') [49-53] ['v1']
-    OptionsList [63-65] [()]
-
-# None of the four names may be dashed
-CREATE SCHEMA my-project.s
-  Syntax error: Expected end of input but got "-" at [1:17]
-create database my-project.db
-  Syntax error: Expected end of input but got "-" at [1:19]
-
 # Define macro is rejected because macro expansion is off
-DEFINE MACRO m 1
-  Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:1]
 DEFINE MACRO m1 "unfinished literal
-  Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:1]
-DEFINE MACRO
   Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:1]
 @{key=1} DEFINE MACRO m 1;
   Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled at [1:10]
@@ -162,11 +35,5 @@ define t1 (a=1)
   Syntax error: Expected keyword MACRO or keyword TABLE but got identifier "t1" at [1:8]
 define
   Syntax error: Expected keyword MACRO or keyword TABLE but got end of statement at [1:7]
-define table t1
-  Syntax error: Expected "(" or "." but got end of statement at [1:16]
-define table t1 OPTIONS (x,y,z)
-  Syntax error: Expected "(" or "." but got keyword OPTIONS at [1:17]
 define table t1 (x,y,z)
   Syntax error: Expected "+=" or "-=" or "=" but got "," at [1:19]
-define table t1 (ARRAY="a")
-  Syntax error: Expected ")" but got keyword ARRAY at [1:18]

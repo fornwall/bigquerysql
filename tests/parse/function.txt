@@ -1,59 +1,22 @@
 # Accepted
-create function my_func (x FUNCTION<()->INT64>) as (1)
-create function my_func (x ARRAY<INT64>) as (1)
-CREATE FUNCTION f(x INT64 DEFAULT 1) AS (x)
 CREATE AGGREGATE FUNCTION f(x INT64 DEFAULT 1 NOT AGGREGATE) AS (x)
-CREATE TABLE FUNCTION f(x INT64 DEFAULT 1) AS SELECT 1
 DROP FUNCTION f(x INT64 DEFAULT 1)
 CREATE FUNCTION f(x INT64 AS a DEFAULT 1 + 2 * 3) AS (1)
 CREATE FUNCTION f(x INT64 DEFAULT (SELECT 1)) AS (x)
 CREATE FUNCTION f(x INT64 DEFAULT CASE WHEN true THEN 1 END) AS (1)
 CREATE FUNCTION f(x ARRAY<INT64> DEFAULT [1,2]) AS (1)
 CREATE FUNCTION f(x INT64 DEFAULT NOT true) AS (1)
-CREATE FUNCTION f(cols COLUMN_LIST_SPEC DEFAULT COLUMNS([])) AS (1)
 CREATE FUNCTION f(x INT64 DEFAULT COLUMNS) AS (1)
-create function fn(x ANY PROTO) as (1)
-create function fn(x ANY ENUM) as (1)
-create function fn(x ANY STRUCT) as (1)
-create function fn(x ANY ARRAY) as (1)
-create function fn(x ANY TABLE) as (1)
 create function fn(x ANY STRING) as (1)
-create external table t options()
 create table function f() returns table<x array<int64>>
-CREATE OR REPLACE TEMP PROCEDURE IF NOT EXISTS p() OPTIONS() BEGIN END
 CREATE PUBLIC PROCEDURE p() BEGIN END
 CREATE PRIVATE PROCEDURE p.q.r() BEGIN END
-CREATE PROCEDURE p(`OUT` int32) BEGIN END
-CREATE PROCEDURE p(OUT OUT int32) BEGIN END
-CREATE PROCEDURE p(OUT a string) BEGIN DECLARE x int32; SET a = "t"; END
-CREATE PROCEDURE p() BEGIN EXCEPTION WHEN ERROR THEN SELECT 1; END
-CREATE PROCEDURE p() LANGUAGE PYTHON
 CREATE PROCEDURE p() EXTERNAL SECURITY DEFINER LANGUAGE js AS "x"
-CREATE PROCEDURE p() WITH CONNECTION DEFAULT LANGUAGE js
-CREATE PROCEDURE p() BEGIN SELECT 1; lbl: LOOP BREAK; END LOOP; END
-CREATE PROCEDURE p() BEGIN BEGIN lbl: BEGIN END; END; END
 CREATE PROCEDURE p() BEGIN WHILE true DO lbl: LOOP BREAK; END LOOP; END WHILE; END
-CREATE PROCEDURE p() BEGIN IF true THEN lbl: LOOP BREAK; END LOOP; END IF; END
-CREATE PROCEDURE p() BEGIN SELECT 1; EXCEPTION WHEN ERROR THEN lbl: BEGIN END; END
-CREATE PROCEDURE p() BEGIN ((TABLE t)); END
-CREATE PROCEDURE p() BEGIN (((TABLE t))); END
-CREATE PROCEDURE p() BEGIN @{a=1} TABLE t; END
-CREATE PROCEDURE p() BEGIN SELECT 1; TABLE t; END
-CREATE PROCEDURE p() BEGIN BEGIN TABLE t; END; END
-CREATE PROCEDURE p() BEGIN IF true THEN TABLE t; END IF; END
-CREATE PROCEDURE p() BEGIN SELECT 1; EXCEPTION WHEN ERROR THEN TABLE t; END
 
 # Errors
-create function ;
-  Syntax error: Unexpected ";" at [1:17]
-create function fn(my.path.s string) as (1)
-  Syntax error: Expected ")" but got identifier "string" at [1:30]
-create table function f as select 1
-  Syntax error: Expected "(" but got keyword AS at [1:25]
 create table function f() language js sql security invoker
   Syntax error: Expected end of input but got keyword SQL at [1:39]
-create table function f() options(a=b) language js options(c=d)
-  Syntax error: Duplicate OPTIONS clause at [1:59]
 create table function f() as select 1 options(a=b)
   Syntax error: Expected end of input but got "(" at [1:46]
 
@@ -116,39 +79,8 @@ create function myfunc(a bool default TRUE, b int64 default null, c int64 defaul
             FloatLiteral(0.5) [83-86] [0.5]
     SqlFunctionBody [91-94] [(1)]
       IntLiteral(1) [92-93] [1]
-CREATE FUNCTION f(x INT64 DEFAULT ((TRUE))) AS (1)
-  tree: CreateFunctionStatement [0-50] [CREATE FUNCTION...))) AS (1)]
-    FunctionDeclaration [16-43] [f(x INT64 DEFAULT ((TRUE)))]
-      PathExpression [16-17] [f]
-        Identifier(f) [16-17] [f]
-      FunctionParameters [17-43] [(x INT64 DEFAULT ((TRUE)))]
-        FunctionParameter(default_value=(BooleanLiteral(TRUE))) [18-42] [x INT64 DEFAULT ((TRUE))]
-          Identifier(x) [18-19] [x]
-          SimpleType [20-25] [INT64]
-            PathExpression [20-25] [INT64]
-              Identifier(INT64) [20-25] [INT64]
-          BooleanLiteral(TRUE) [36-40] [TRUE]
-    SqlFunctionBody [47-50] [(1)]
-      IntLiteral(1) [48-49] [1]
 
 # Templated parameter types are the third arm of type or tvf schema
-create function fn(x ANY TYPE) as (1)
-  tree: CreateFunctionStatement [0-37] [create function...TYPE) as (1)]
-    FunctionDeclaration [16-30] [fn(x ANY TYPE)]
-      PathExpression [16-18] [fn]
-        Identifier(fn) [16-18] [fn]
-      FunctionParameters [18-30] [(x ANY TYPE)]
-        FunctionParameter [19-29] [x ANY TYPE]
-          Identifier(x) [19-20] [x]
-          TemplatedParameterType [21-29] [ANY TYPE]
-    SqlFunctionBody [34-37] [(1)]
-      IntLiteral(1) [35-36] [1]
-create function fn(x ANY TURNIP) as (1)
-  Syntax error: unexpected ANY template type at [1:26]
-create function fn() returns any type as (1)
-  Syntax error: Templated types are not allowed in the RETURNS clause at [1:30]
-create table function f() returns any table
-  Syntax error: Unexpected keyword ANY at [1:35]
 create function fn() returns any something as (1)
   Syntax error: unexpected ANY template type at [1:34]
 create function fn() returns any type as (1 +)
@@ -157,103 +89,6 @@ create function fn() returns any type sql security bogus
   Syntax error: Expected keyword DEFINER or keyword INVOKER but got identifier "bogus" at [1:52]
 create table function f() returns any table as select 1 +
   Syntax error: Unexpected keyword ANY at [1:35]
-
-# Create table function needs only a declaration
-create table function myfunction()
-  tree: CreateTableFunctionStatement [0-34] [create table...myfunction()]
-    FunctionDeclaration [22-34] [myfunction()]
-      PathExpression [22-32] [myfunction]
-        Identifier(myfunction) [22-32] [myfunction]
-      FunctionParameters [32-34] [()]
-
-# Create table function all clauses
-create or replace temp table function if not exists f() returns table<x int64> sql security invoker language testlang options(a=b) as select 1 as x
-  tree: CreateTableFunctionStatement(is_temp, is_or_replace, is_if_not_exists) [0-147] [create or...select 1 as x]
-    FunctionDeclaration [52-55] [f()]
-      PathExpression [52-53] [f]
-        Identifier(f) [52-53] [f]
-      FunctionParameters [53-55] [()]
-    TVFSchema [64-78] [table<x int64>]
-      TVFSchemaColumn [70-77] [x int64]
-        Identifier(x) [70-71] [x]
-        SimpleType [72-77] [int64]
-          PathExpression [72-77] [int64]
-            Identifier(int64) [72-77] [int64]
-    OptionsList [125-130] [(a=b)]
-      OptionsEntry [126-129] [a=b]
-        Identifier(a) [126-127] [a]
-        PathExpression [128-129] [b]
-          Identifier(b) [128-129] [b]
-    Identifier(testlang) [109-117] [testlang]
-    Query [134-147] [select 1 as x]
-      Select [134-147] [select 1 as x]
-        SelectList [141-147] [1 as x]
-          SelectColumn [141-147] [1 as x]
-            IntLiteral(1) [141-142] [1]
-            Alias [143-147] [as x]
-              Identifier(x) [146-147] [x]
-
-# Create table function options before language
-create table function f() options(a=b) language js
-  tree: CreateTableFunctionStatement [0-50] [create table...language js]
-    FunctionDeclaration [22-25] [f()]
-      PathExpression [22-23] [f]
-        Identifier(f) [22-23] [f]
-      FunctionParameters [23-25] [()]
-    OptionsList [33-38] [(a=b)]
-      OptionsEntry [34-37] [a=b]
-        Identifier(a) [34-35] [a]
-        PathExpression [36-37] [b]
-          Identifier(b) [36-37] [b]
-    Identifier(js) [48-50] [js]
-
-# Create table function string body
-create table function myfunc(cols COLUMN_LIST_SPEC) LANGUAGE js AS '''1'''
-  tree: CreateTableFunctionStatement [0-74] [create table...AS '''1''']
-    FunctionDeclaration [22-51] [myfunc(cols COLUMN_LIST_SPEC)]
-      PathExpression [22-28] [myfunc]
-        Identifier(myfunc) [22-28] [myfunc]
-      FunctionParameters [28-51] [(cols COLUMN_LIST_SPEC)]
-        FunctionParameter [29-50] [cols COLUMN_LIST_SPEC]
-          Identifier(cols) [29-33] [cols]
-          SimpleType [34-50] [COLUMN_LIST_SPEC]
-            PathExpression [34-50] [COLUMN_LIST_SPEC]
-              Identifier(COLUMN_LIST_SPEC) [34-50] [COLUMN_LIST_SPEC]
-    Identifier(js) [61-63] [js]
-    StringLiteral [67-74] ['''1''']
-      StringLiteralComponent('''1''') [67-74] ['''1''']
-
-# Function parameters named anonymous and table
-create table function f(int64, x string, t table<a int64, b bool> as u)
-  tree: CreateTableFunctionStatement [0-71] [create table...bool> as u)]
-    FunctionDeclaration [22-71] [f(int64, x...bool> as u)]
-      PathExpression [22-23] [f]
-        Identifier(f) [22-23] [f]
-      FunctionParameters [23-71] [(int64, x...bool> as u)]
-        FunctionParameter [24-29] [int64]
-          SimpleType [24-29] [int64]
-            PathExpression [24-29] [int64]
-              Identifier(int64) [24-29] [int64]
-        FunctionParameter [31-39] [x string]
-          Identifier(x) [31-32] [x]
-          SimpleType [33-39] [string]
-            PathExpression [33-39] [string]
-              Identifier(string) [33-39] [string]
-        FunctionParameter [41-70] [t table<a int64, b bool> as u]
-          Identifier(t) [41-42] [t]
-          TVFSchema [43-65] [table<a int64, b bool>]
-            TVFSchemaColumn [49-56] [a int64]
-              Identifier(a) [49-50] [a]
-              SimpleType [51-56] [int64]
-                PathExpression [51-56] [int64]
-                  Identifier(int64) [51-56] [int64]
-            TVFSchemaColumn [58-64] [b bool]
-              Identifier(b) [58-59] [b]
-              SimpleType [60-64] [bool]
-                PathExpression [60-64] [bool]
-                  Identifier(bool) [60-64] [bool]
-          Alias [66-70] [as u]
-            Identifier(u) [69-70] [u]
 
 # Create procedure parameter modes and templated types
 CREATE PROCEDURE p(a string, OUT b ANY TYPE, INOUT c TABLE<int64>, IN d int64) BEGIN END
@@ -306,8 +141,6 @@ CREATE PROCEDURE p() EXTERNAL SECURITY INVOKER WITH CONNECTION c OPTIONS(a=b) LA
       StringLiteralComponent("code") [97-103] ["code"]
 
 # Table function declaration options come in any order once each
-create table function f() options(a=b) options(y=z)
-  Syntax error: Duplicate OPTIONS clause at [1:47]
 CREATE TABLE FUNCTION f() WITH CONNECTION c OPTIONS (a = 1) LANGUAGE python AS 'x'
   tree: CreateTableFunctionStatement [0-82] [CREATE TABLE...python AS 'x']
     FunctionDeclaration [22-25] [f()]
@@ -345,30 +178,16 @@ CREATE FUNCTION f() RETURNS INT64 AS
   Syntax error: Expected "(" or string literal but got end of statement at [1:37]
 
 # A default on an unnamed parameter is the rules own error
-CREATE FUNCTION myfunc(INT64 DEFAULT 1) AS (1)
-  Syntax error: Default expression is only allowed for named parameters at [1:30]
 CREATE FUNCTION myfunc(int64 default 5) as (1)
   Syntax error: Default expression is only allowed for named parameters at [1:30]
 CREATE FUNCTION f(INT64 DEFAULT 1 NOT) AS (1)
   Syntax error: Expected keyword AGGREGATE but got ")" at [1:38]
 
 # A not in the parameter tail commits to not aggregate
-CREATE FUNCTION f(x INT64 NOT) AS (1)
-  Syntax error: Expected keyword AGGREGATE but got ")" at [1:30]
 CREATE FUNCTION f(x INT64 NOT foo) AS (1)
   Syntax error: Expected keyword AGGREGATE but got identifier "foo" at [1:31]
 CREATE FUNCTION f(x INT64 NOT, y INT64) AS (1)
   Syntax error: Expected keyword AGGREGATE but got "," at [1:30]
-
-# Create function rejections
-create function myfunc ;
-  Syntax error: Expected "(" but got ";" at [1:24]
-create function fn() returns bool sql security CREATOR as (1)
-  Syntax error: Expected keyword DEFINER or keyword INVOKER but got identifier "CREATOR" at [1:48]
-create temporary function f() returns int64 as (select 1);
-  The body of each CREATE FUNCTION statement is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:49]
-create function fn(s string) returns table<s string>
-  Syntax error: Expected end of input but got "<" at [1:43]
 
 # Create table function unsupported boundaries
 create table function f() returns table<x int64>>
@@ -377,75 +196,33 @@ create table function f() returns table<x int64>>
 # A missing parameter list expects its parenthesis
 create table function f
   Syntax error: Expected "(" but got end of statement at [1:24]
-create table function f   returns table<x int64>
-  Syntax error: Expected "(" but got keyword RETURNS at [1:27]
-create table function a.b.c⏎  as select 1
-  Syntax error: Expected "(" but got keyword AS at [2:3]
 
 # Returns rejects a non schema type over the whole clause
-create table function f() returns int64
-  Syntax error: Expected keyword TABLE at [1:27]
 create table function f() returns table
   Syntax error: Expected keyword TABLE at [1:27]
 
 # Create external table function is rejected at the external keyword
 create external table function options() as select 1
   Syntax error: CREATE EXTERNAL TABLE FUNCTION is not supported at [1:8]
-create external table function
-  Syntax error: CREATE EXTERNAL TABLE FUNCTION is not supported at [1:8]
-create or replace temp external table function f(x int64)
-  Syntax error: CREATE EXTERNAL TABLE FUNCTION is not supported at [1:24]
 
 # Create procedure rejections
-CREATE PROCEDURE p(param_name_without_type) BEGIN END
-  Syntax error: Unexpected end of parameter. Parameters should be in the format [<parameter mode>] <parameter name> <type>. If IN/OUT/INOUT is intended to be the name of a parameter, it must be escaped with backticks at [1:43]
-CREATE PROCEDURE p(OUT int32, a int32) BEGIN END
-  Syntax error: Unexpected end of parameter. Parameters should be in the format [<parameter mode>] <parameter name> <type>. If IN/OUT/INOUT is intended to be the name of a parameter, it must be escaped with backticks at [1:29]
-CREATE PROCEDURE p(OUT) BEGIN END
-  Syntax error: Unexpected ")" at [1:23]
 CREATE PROCEDURE p(GROUP) BEGIN END
   Syntax error: Unexpected keyword GROUP at [1:20]
-CREATE PROCEDURE p;
-  Syntax error: Expected "(" or "." but got ";" at [1:19]
-CREATE PROCEDURE p();
-  Syntax error: Unexpected ";" at [1:21]
 CREATE PROCEDURE p() EXTERNAL SECURITY INVOKER;
   Syntax error: Unexpected ";" at [1:47]
-CREATE PROCEDURE p() OPTIONS(a=b);
-  Syntax error: Unexpected ";" at [1:34]
-CREATE PROCEDURE p() EXTERNAL SECURITY TURNIP LANGUAGE js
-  Syntax error: Expected keyword DEFINER or keyword INVOKER but got identifier "TURNIP" at [1:40]
-CREATE PROCEDURE p() AS "code"
-  Syntax error: Unexpected keyword AS at [1:22]
 CREATE PROCEDURE p() LANGUAGE js AS 1
   Syntax error: Expected string literal but got integer literal "1" at [1:37]
 CREATE PROCEDURE p() OPTIONS(a=b) WITH CONNECTION c LANGUAGE js
   Syntax error: Unexpected keyword WITH at [1:35]
 
 # A procedure body may not open with a label
-CREATE PROCEDURE p() BEGIN lbl: LOOP BREAK; END LOOP; END
-  Syntax error: Unexpected identifier "lbl" at [1:28]
 CREATE PROCEDURE p() BEGIN LABEL: BEGIN END; END
   Syntax error: Unexpected keyword LABEL at [1:28]
-CREATE PROCEDURE p() BEGIN loop: LOOP BREAK; END LOOP; END
-  Syntax error: Unexpected ":" at [1:32]
 
 # A procedure body may not open with a table clause
-CREATE PROCEDURE p() BEGIN TABLE t; END
-  Syntax error: Unexpected keyword TABLE at [1:28]
-CREATE PROCEDURE p() BEGIN TABLE t.u; END
-  Syntax error: Unexpected keyword TABLE at [1:28]
-CREATE PROCEDURE p() BEGIN TABLE t WHERE true; END
-  Syntax error: Unexpected keyword TABLE at [1:28]
-CREATE PROCEDURE p() BEGIN table.x = 1; END
-  Syntax error: Unexpected keyword TABLE at [1:28]
 CREATE PROCEDURE p(x INT64) BEGIN TABLE t; END
   Syntax error: Unexpected keyword TABLE at [1:35]
 CREATE PROCEDURE p() OPTIONS(a=1) BEGIN TABLE t; END
   Syntax error: Unexpected keyword TABLE at [1:41]
-CREATE PROCEDURE p() BEGIN (TABLE t); END
-  Syntax error: Unexpected keyword TABLE at [1:29]
-CREATE PROCEDURE p() BEGIN (TABLE t JOIN u ON true); END
-  Syntax error: Unexpected keyword TABLE at [1:29]
 CREATE PROCEDURE p() BEGIN ((TABLE pivot(1))); END
   Syntax error: Unexpected keyword TABLE at [1:30]

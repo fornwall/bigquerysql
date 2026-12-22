@@ -1,5 +1,3 @@
-# Each entry point that reads whole statements gives the same error for these.
-
 # The first syntax error is reported, however far the text that is no token lies behind it
 SELECT ) FROM t WHERE a=1 AND 'abc
   Syntax error: Unexpected ")" at [1:8]

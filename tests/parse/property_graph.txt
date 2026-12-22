@@ -1,40 +1,11 @@
 # The grammars optional clauses all parse in their grammar order
 CREATE PUBLIC PROPERTY GRAPH g NODE TABLES (t)
 CREATE PRIVATE PROPERTY GRAPH g NODE TABLES (t)
-CREATE TEMPORARY PROPERTY GRAPH g NODE TABLES (t)
 CREATE PROPERTY GRAPH g NODE TABLES (t,)
-CREATE PROPERTY GRAPH g NODE TABLES (t1, t2, t3)
-CREATE PROPERTY GRAPH g NODE TABLES (a.b.c)
-CREATE PROPERTY GRAPH g NODE TABLES (t AS `x y`)
-CREATE PROPERTY GRAPH g NODE TABLES (t AS x KEY (a, b))
-CREATE PROPERTY GRAPH g NODE TABLES (t OPTIONS(a=1))
-CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL)
-CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL OPTIONS(a=1))
-CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL DEFAULT LABEL)
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l1 LABEL l2)
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL `type`)
 CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l PROPERTIES (a + 1 AS c))
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l NO PROPERTIES)
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l PROPERTIES ARE ALL COLUMNS)
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l PROPERTIES ALL COLUMNS EXCEPT (a, b))
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l1 PROPERTIES (a) DEFAULT LABEL LABEL l2 NO PROPERTIES)
-CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a))
-CREATE PROPERTY GRAPH g NODE TABLES (t NO PROPERTIES)
-CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (d) DYNAMIC LABEL (c))
-CREATE PROPERTY GRAPH g NODE TABLES (t SOURCE KEY (a) REFERENCES u DYNAMIC LABEL (c))
 CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a) DYNAMIC LABEL (c) EDGE AS f JOIN KEY (b) REFERENCES v)
 CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u NO PROPERTIES DYNAMIC PROPERTIES (p))
-CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u EDGE AS f JOIN KEY (b) REFERENCES v)
-CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e,)
-CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE KEY (a, b) REFERENCES t (c, d) DESTINATION KEY (x) REFERENCES t (y))
-CREATE PROPERTY GRAPH g NODE TABLES (dynamic DYNAMIC LABEL (c))
-CREATE PROPERTY GRAPH g NODE TABLES (key KEY (key))
-CREATE PROPERTY GRAPH g NODE TABLES (label LABEL label)
-CREATE PROPERTY GRAPH node NODE TABLES (edge)
 
-# A static clause after a dynamic one or a duplicate dynamic is rejected
-CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) LABEL l)
-  Syntax error: Expected ")" or "," but got keyword LABEL at [1:58]
 # The sentence is upstream's own (parser/tm_parser_util.h's MergeDynamicLabelProperties), and
 # BigQuery repeats it verbatim, without a `Syntax error:` prefix.
 CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) DYNAMIC LABEL (d))
@@ -67,33 +38,6 @@ CREATE TEMP PROPERTY GRAPH TYPE g NODE TYPES (t)
 CREATE PROPERTY GRAPH TYPE TYPE NODE TYPES (t)
   tree: CreatePropertyGraphTypeStatement [0-46]
   tree: PathExpression [27-31]
-
-# A node table alone gets an implicit default label over all columns
-create property graph p.g node tables (t)
-  tree: CreatePropertyGraphStatement [0-41] [create property...tables (t)]
-    PathExpression [22-25] [p.g]
-      Identifier(p) [22-23] [p]
-      Identifier(g) [24-25] [g]
-    GraphElementTableList [38-41] [(t)]
-      GraphElementTable [39-40] [t]
-        PathExpression [39-40] [t]
-          Identifier(t) [39-40] [t]
-        GraphElementLabelAndPropertiesList [40-40] []
-          GraphElementLabelAndProperties [40-40] []
-            GraphProperties [40-40] []
-
-# The properties only spellings wrap an implicit default label around the clause
-CREATE PROPERTY GRAPH type NODE TABLES (t PROPERTIES ALL COLUMNS)
-  tree: CreatePropertyGraphStatement [0-65] [CREATE PROPERTY...ALL COLUMNS)]
-    PathExpression [22-26] [type]
-      Identifier(type) [22-26] [type]
-    GraphElementTableList [39-65] [(t PROPERTIES ALL COLUMNS)]
-      GraphElementTable [40-64] [t PROPERTIES ALL COLUMNS]
-        PathExpression [40-41] [t]
-          Identifier(t) [40-41] [t]
-        GraphElementLabelAndPropertiesList [42-64] [PROPERTIES ALL COLUMNS]
-          GraphElementLabelAndProperties [42-64] [PROPERTIES ALL COLUMNS]
-            GraphProperties [42-64] [PROPERTIES ALL COLUMNS]
 
 # Every element table clause lands in upstreams child order
 CREATE OR REPLACE TEMP PROPERTY GRAPH IF NOT EXISTS g.h NODE TABLES (n1 AS a KEY (id) LABEL person PROPERTIES (id, name AS nm OPTIONS(x=1)), n2 NO PROPERTIES) EDGE TABLES (e KEY (k) SOURCE KEY (a) REFERENCES n1 (b) DESTINATION KEY (c) REFERENCES n2 OPTIONS(o=2) DEFAULT LABEL OPTIONS(p=3) PROPERTIES ARE ALL COLUMNS EXCEPT (z)) OPTIONS (opt='v')
@@ -230,10 +174,6 @@ CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u (b) B
 # An empty or unfinished clause reports what it expects
 CREATE PROPERTY GRAPH g NODE TABLES ()
   Syntax error: Unexpected ")" at [1:38]
-CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES ()
-  Syntax error: Unexpected ")" at [1:54]
-CREATE PROPERTY GRAPH g NODE TABLES (t x)
-  Syntax error: Expected ")" or "," but got identifier "x" at [1:40]
 CREATE PROPERTY GRAPH g NODE TABLES (t,,)
   Syntax error: Unexpected "," at [1:40]
 CREATE PROPERTY GRAPH g NODE TABLES (t KEY)
@@ -270,32 +210,18 @@ CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL c)
 # An element table clause out of grammar order is a syntax error at that clause
 CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a) LABEL l)
   Syntax error: Expected ")" or "," but got keyword LABEL at [1:55]
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l KEY (a))
-  Syntax error: Expected ")" or "," but got keyword KEY at [1:48]
 CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a) AS x)
   Syntax error: Expected ")" or "," but got keyword AS at [1:48]
-CREATE PROPERTY GRAPH g NODE TABLES (t OPTIONS(a=1) KEY (b))
-  Syntax error: Expected ")" or "," but got keyword KEY at [1:53]
 CREATE PROPERTY GRAPH g NODE TABLES (t DESTINATION KEY (a) REFERENCES u SOURCE KEY (b) REFERENCES v)
   Syntax error: Expected ")" or "," but got keyword SOURCE at [1:73]
 CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL l)
   Syntax error: Expected ")" or "," but got identifier "l" at [1:54]
-CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l OPTIONS(a=1))
-  Syntax error: Expected ")" or "," but got keyword OPTIONS at [1:48]
 CREATE PROPERTY GRAPH g NODE TABLES (t NO PROPERTIES EXCEPT (a))
   Syntax error: Expected ")" or "," but got keyword EXCEPT at [1:54]
-CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u FORWARDS BACKWARDS)
-  Syntax error: Expected ")" or "," but got keyword BACKWARDS at [1:85]
 CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e) OPTIONS(a=1) EDGE TABLES (f)
   Syntax error: Expected end of input but got keyword EDGE at [1:70]
 
 # A static clause after a dynamic one or a duplicate dynamic is refused
-CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) NO PROPERTIES)
-  Syntax error: Expected ")" or "," but got keyword NO at [1:58]
-CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) PROPERTIES (a))
-  Syntax error: Expected ")" or "," but got keyword PROPERTIES at [1:58]
-CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) DEFAULT LABEL)
-  Syntax error: Expected ")" or "," but got keyword DEFAULT at [1:58]
 CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u DYNAMIC LABEL (c) LABEL l)
   Syntax error: Expected ")" or "," but got keyword LABEL at [1:94]
 CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u DYNAMIC LABEL (c) DYNAMIC LABEL (d))

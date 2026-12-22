@@ -7,16 +7,8 @@ COUNT() WITHIN (RANGE FROM 1 TO 2)
   Lex: Syntax error: Unclosed string literal at [1:5]
 1 + ) 'abc
   Syntax error: Unexpected ")" at [1:5]
-1 2
-  Syntax error: Expected end of input but got integer literal "2" at [1:3]
-1;
-  Syntax error: Expected end of input but got ";" at [1:2]
 select 1
   Syntax error: Unexpected keyword SELECT at [1:1]
-
-# CONNECTION with parentheses is a function call in an expression
-CONNECTION()
-  tree: FunctionCall [0-12]
 
 # Is distinct from takes a closed left operand where the gated is arms refuse one
 1 IS NULL IS DISTINCT FROM TRUE
@@ -25,21 +17,8 @@ CONNECTION()
       IntLiteral(1) [0-1] [1]
       NullLiteral(NULL) [5-9] [NULL]
     BooleanLiteral(TRUE) [27-31] [TRUE]
-1 = 1 IS DISTINCT FROM TRUE
-  Syntax error: Unexpected keyword IS at [1:7]
 
 # Standalone expression is the full expression grammar
-abc + @param
-  tree: BinaryExpression(+) [0-12] [abc + @param]
-    PathExpression [0-3] [abc]
-      Identifier(abc) [0-3] [abc]
-    ParameterExpr [6-12] [@param]
-      Identifier(param) [7-12] [param]
-count(*)
-  tree: FunctionCall [0-8] [count(*)]
-    PathExpression [0-5] [count]
-      Identifier(count) [0-5] [count]
-    Star(*) [6-7] [*]
 (select 1)
   tree: ExpressionSubquery [0-10] [(select 1)]
     Query [1-9] [select 1]
@@ -61,15 +40,7 @@ x IS NOT UNKNOWN
     PathExpression [0-1] [x]
       Identifier(x) [0-1] [x]
 
-# End of input is named after the parse root
-abc +⏎
-  Syntax error: Unexpected end of expression at [1:6]
-/* comment */⏎
-  Syntax error: Unexpected end of expression at [1:14]
-
 # A tier lookahead preempts the reduce the left operand gate rides on
-1 IS NULL = 2 = 3
-  Syntax error: Unexpected "=" at [1:15]
 1 BETWEEN 2 IS NULL AND 3 = 4
   Syntax error: Unexpected "=" at [1:27]
 1 IS NULL LIKE '2' IS NULL

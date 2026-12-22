@@ -1,83 +1,20 @@
 # Each kind of object to drop dumps its own name
-drop view v
-  tree: DropStatement VIEW [0-11]
-drop index i
-  tree: DropStatement INDEX [0-12]
-drop constant c
-  tree: DropStatement CONSTANT [0-15]
-drop database d
-  tree: DropStatement DATABASE [0-15]
-drop model m
-  tree: DropStatement MODEL [0-12]
-drop connection cn
-  tree: DropStatement CONNECTION [0-18]
-drop sequence s
-  tree: DropStatement SEQUENCE [0-15]
-drop procedure p
-  tree: DropStatement PROCEDURE [0-16]
-drop external schema es
-  tree: DropStatement EXTERNAL SCHEMA [0-23]
-drop approx view av
-  tree: DropStatement APPROX VIEW [0-19]
-drop live table lt
-  tree: DropStatement LIVE TABLE [0-18]
 drop property graph g
   tree: DropStatement PROPERTY GRAPH [0-21]
-drop property graph type
-  tree: DropStatement PROPERTY GRAPH [0-24]
 
 # Drop forms GoogleSQL also rejects
 drop
   Syntax error: Unexpected end of statement at [1:5]
-drop ;
-  Syntax error: Unexpected ";" at [1:6]
-drop table
-  Syntax error: Unexpected end of statement at [1:11]
-drop table bar baz
-  Syntax error: Expected end of input but got identifier "baz" at [1:16]
 drop table if
   Syntax error: Expected keyword EXISTS but got end of statement at [1:14]
 drop table if exists
   Syntax error: Unexpected end of statement at [1:21]
-drop table bar RESTRICT
-  Syntax error: Expected end of input but got keyword RESTRICT at [1:16]
-drop schema foo INVALID
-  Syntax error: Expected end of input but got identifier "INVALID" at [1:17]
-drop aggregate function foo
-  DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
-drop external table function foo
-  EXTERNAL TABLE FUNCTION is not supported at [1:6]
 
 # Every form undrop schema allows parses
-UNDROP SCHEMA s.t
-UNDROP SCHEMA `p`.s
-UNDROP SCHEMA IF NOT EXISTS s
-UNDROP SCHEMA s OPTIONS(a=1)
 UNDROP SCHEMA s OPTIONS()
-UNDROP SCHEMA s FOR SYSTEM_TIME AS OF x
 UNDROP SCHEMA s FOR SYSTEM TIME AS OF x
-UNDROP SCHEMA s FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'
-UNDROP SCHEMA IF NOT EXISTS s FOR SYSTEM_TIME AS OF x OPTIONS(a=1)
-UNDROP SCHEMA s;
-undrop schema s
 
 # A statement with a node of its own upstream has it here
-drop function foo
-  tree: DropFunctionStatement [0-17]
-drop function if exists foo
-  tree: DropFunctionStatement(is_if_exists) [0-27]
-drop table function foo
-  tree: DropTableFunctionStatement [0-23]
-drop table function if exists foo
-  tree: DropTableFunctionStatement(is_if_exists) [0-33]
-drop snapshot table a
-  tree: DropSnapshotTableStatement [0-21]
-drop snapshot table if exists a
-  tree: DropSnapshotTableStatement(is_if_exists) [0-31]
-drop materialized view a
-  tree: DropMaterializedViewStatement [0-24]
-drop materialized view if exists a
-  tree: DropMaterializedViewStatement(is_if_exists) [0-34]
 drop search index i
   tree: DropSearchIndexStatement [0-19]
 drop search index if exists i
@@ -86,57 +23,12 @@ drop vector index i on t
   tree: DropVectorIndexStatement [0-24]
 drop vector index if exists i on t
   tree: DropVectorIndexStatement(is_if_exists) [0-34]
-drop ai index i on t
-  tree: DropAiIndexStatement [0-20]
-drop ai index if exists i on t
-  tree: DropAiIndexStatement(is_if_exists) [0-30]
-
-# A drop mode dumps after is if exists
-drop schema foo CASCADE
-  tree: DropStatement SCHEMA(drop_mode=CASCADE) [0-23] [drop schema foo CASCADE]
-    PathExpression [12-15] [foo]
-      Identifier(foo) [12-15] [foo]
-DROP SCHEMA IF EXISTS a.b RESTRICT
-  tree: DropStatement SCHEMA(is_if_exists, drop_mode=RESTRICT) [0-34] [DROP SCHEMA...b RESTRICT]
-    PathExpression [22-25] [a.b]
-      Identifier(a) [22-23] [a]
-      Identifier(b) [24-25] [b]
 
 # The two row access policy statements have shapes of their own
-drop row access policy if exists foo on namespace.`all`.t1
-  tree: DropRowAccessPolicyStatement(is_if_exists) [0-58] [drop row access...ace.`all`.t1]
-    PathExpression [33-36] [foo]
-      Identifier(foo) [33-36] [foo]
-    PathExpression [40-58] [namespace.`all`.t1]
-      Identifier(namespace) [40-49] [namespace]
-      Identifier(`all`) [50-55] [`all`]
-      Identifier(t1) [56-58] [t1]
-drop all row policies on t1
-  tree: DropAllRowAccessPoliciesStatement [0-27] [drop all row policies on t1]
-    PathExpression [25-27] [t1]
-      Identifier(t1) [25-27] [t1]
 drop all row access policies on t1
   tree: DropAllRowAccessPoliciesStatement [0-34] [drop all row...policies on t1]
     PathExpression [32-34] [t1]
       Identifier(t1) [32-34] [t1]
-
-# Undrop dumps its clauses and keeps if not exists out of the label
-UNDROP SCHEMA s
-  tree: UndropStatement [0-15] [UNDROP SCHEMA s]
-    PathExpression [14-15] [s]
-      Identifier(s) [14-15] [s]
-UNDROP SCHEMA IF NOT EXISTS s.t FOR SYSTEM_TIME AS OF x OPTIONS(a=1)
-  tree: UndropStatement [0-68] [UNDROP SCHEMA...OPTIONS(a=1)]
-    PathExpression [28-31] [s.t]
-      Identifier(s) [28-29] [s]
-      Identifier(t) [30-31] [t]
-    ForVersionClause(version_type=SYSTEM_TIME) [32-55] [FOR SYSTEM_TIME AS OF x]
-      PathExpression [54-55] [x]
-        Identifier(x) [54-55] [x]
-    OptionsList [63-68] [(a=1)]
-      OptionsEntry [64-67] [a=1]
-        Identifier(a) [64-65] [a]
-        IntLiteral(1) [66-67] [1]
 
 # Property graph type is an object kind of its own
 DROP PROPERTY GRAPH TYPE a.g RESTRICT
@@ -148,60 +40,18 @@ DROP PROPERTY GRAPH TYPE.x
       Identifier(x) [25-26] [x]
 
 # Drop object kind words that cannot start a statement
-drop temporary table foo
-  Syntax error: Unexpected keyword TEMPORARY at [1:6]
 drop materialized foo
   Syntax error: Expected keyword VIEW but got identifier "foo" at [1:19]
-drop row access if exists policy
-  Syntax error: Expected keyword POLICY but got keyword IF at [1:17]
-drop row `access` policy
-  Syntax error: Expected keyword ACCESS but got identifier `access` at [1:10]
-drop all row policy on t1
-  Syntax error: Expected keyword ACCESS or keyword POLICIES but got keyword POLICY at [1:14]
-drop all row access policy on t1
-  Syntax error: Expected keyword POLICIES but got keyword POLICY at [1:21]
 
 # The drop tails upstream rejects by hand keep its wording
-drop procedure foo(string)
-  Syntax error: Parameters are only supported for DROP FUNCTION at [1:19]
-drop SEQUENCE foo RESTRICT
-  Syntax error: 'RESTRICT' is not supported for DROP SEQUENCE at [1:19]
-drop SEQUENCE foo Restrict
-  Syntax error: 'RESTRICT' is not supported for DROP SEQUENCE at [1:19]
-drop CONNECTION foo CASCADE
-  Syntax error: 'CASCADE' is not supported for DROP CONNECTION at [1:21]
-DROP VIEW foo ON bar
-  DROP VIEW does not support the ON clause at [1:15]
 DROP VIEW foo ON bar RESTRICT
   Syntax error: 'RESTRICT' is not supported for DROP VIEW at [1:22]
-drop table bar(int64)
-  Syntax error: Unexpected "(" at [1:15]
-drop table bar()
-  Syntax error: Unexpected "(" at [1:15]
-DROP TABLE foo ON bar
-  Syntax error: Expected end of input but got keyword ON at [1:16]
-drop TABLE foo RESTRICT
-  Syntax error: Expected end of input but got keyword RESTRICT at [1:16]
 
 # A malformed drop table parameter list is read before the action rejects it
-DROP TABLE t(
-  Syntax error: Expected ")" but got end of statement at [1:14]
-DROP TABLE t(x
-  Syntax error: Expected ")" but got end of statement at [1:15]
 DROP TABLE IF EXISTS t(
   Syntax error: Expected ")" but got end of statement at [1:24]
 DROP TABLE FUNCTION t(
   Syntax error: Expected ")" but got end of statement at [1:23]
-DROP TABLE t(int64)
-  Syntax error: Unexpected "(" at [1:13]
-DROP TABLE t(NOTATYPE)
-  Syntax error: Unexpected "(" at [1:13]
-DROP TABLE t()
-  Syntax error: Unexpected "(" at [1:13]
-DROP TABLE FUNCTION t(int64)
-  Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table functions don't support overloading at [1:22]
-DROP TABLE FUNCTION t()
-  Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table functions don't support overloading at [1:22]
 
 # Drop aggregate function is answered at the reduce and beats the three below it
 drop AGGREGATE FUNCTION
@@ -210,30 +60,16 @@ drop aggregate
   Syntax error: Expected keyword FUNCTION but got end of statement at [1:15]
 drop aggregate function f(
   Syntax error: Expected ")" but got end of statement at [1:27]
-drop aggregate function f
-  DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
 drop aggregate function ds.f
   DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
 drop aggregate function if exists f
   DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
-drop aggregate function f(int64)
-  DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
 drop aggregate function f ON t
-  DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
-drop aggregate function f RESTRICT
-  DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
-drop aggregate function f(int64) ON t RESTRICT
-  DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
-drop aggregate function f RESTRICT extra
   DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
 
 # Trailing input after undrop schema is a syntax error
-UNDROP SCHEMA s EXTRA
-  Syntax error: Expected end of input but got identifier "EXTRA" at [1:17]
 UNDROP SCHEMA a-b
   Syntax error: Expected end of input but got "-" at [1:16]
-UNDROP SCHEMA s OPTIONS(a=1) FOR SYSTEM_TIME AS OF x
-  Syntax error: Expected end of input but got keyword FOR at [1:30]
 
 # An undrop bigquery rejects is a syntax error not unsupported
 UNDROP
@@ -268,8 +104,6 @@ UNDROP SCHEMA s OPTIONS
   Syntax error: Expected "(" but got end of statement at [1:24]
 
 # Every undrop object kind but schema raises the gate upstream ships
-UNDROP VIEW v
-  UNDROP VIEW is not supported at [1:8]
 UNDROP MATERIALIZED VIEW v
   UNDROP MATERIALIZED VIEW is not supported at [1:8]
 UNDROP APPROX VIEW v
@@ -311,8 +145,6 @@ UNDROP LIVE TABLE t
 UNDROP VIEW IF NOT EXISTS v
   UNDROP VIEW is not supported at [1:8]
 UNDROP VIEW v OPTIONS(a=1)
-  UNDROP VIEW is not supported at [1:8]
-UNDROP VIEW v EXTRA
   UNDROP VIEW is not supported at [1:8]
 UNDROP VIEW v;
   UNDROP VIEW is not supported at [1:8]

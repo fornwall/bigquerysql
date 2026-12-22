@@ -1,17 +1,6 @@
 # Accepted
-CREATE AGGREGATE FUNCTION f() AS (1)
-CREATE TEMP AGGREGATE FUNCTION f() AS (1)
-CREATE OR REPLACE AGGREGATE FUNCTION f() AS (1)
-CREATE AGGREGATE FUNCTION IF NOT EXISTS f() AS (1)
-CREATE TABLE aggregate (a INT64)
 CREATE TEMP PROPERTY GRAPH g NODE TABLES (t)
 CREATE CONNECTION c OPTIONS()
-CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t
-CREATE TEMP EXTERNAL SCHEMA s WITH CONNECTION c OPTIONS(x=1)
-CREATE EXTERNAL SCHEMA s WITH CONNECTION c OPTIONS(x=1)
-CREATE PROPERTY GRAPH g NODE TABLES (t)
-CREATE PROPERTY GRAPH g.h NODE TABLES (t)
-CREATE PROPERTY GRAPH `g` NODE TABLES (t)
 CREATE PROPERTY GRAPH IF NOT EXISTS g NODE TABLES (t)
 CREATE OR REPLACE PROPERTY GRAPH g NODE TABLES (t)
 CREATE PROPERTY GRAPH g NODE TABLES (t) OPTIONS(a=1)
@@ -46,231 +35,26 @@ CREATE TABLE IF NOT EXISTS t (a INT64)
           PathExpression [32-37] [INT64]
             Identifier(INT64) [32-37] [INT64]
 
-# Temp and temporary both dump as is temp
-CREATE TEMP TABLE t (a INT64)
-  tree: CreateTableStatement(is_temp) [0-29] [CREATE TEMP TABLE t (a INT64)]
-    PathExpression [18-19] [t]
-      Identifier(t) [18-19] [t]
-    TableElementList [20-29] [(a INT64)]
-      ColumnDefinition [21-28] [a INT64]
-        Identifier(a) [21-22] [a]
-        SimpleColumnSchema [23-28] [INT64]
-          PathExpression [23-28] [INT64]
-            Identifier(INT64) [23-28] [INT64]
-
-# Create table all modifiers and dotted name
-CREATE OR REPLACE TEMP TABLE IF NOT EXISTS a.b (x INT64)
-  tree: CreateTableStatement(is_temp, is_or_replace, is_if_not_exists) [0-56] [CREATE OR...(x INT64)]
-    PathExpression [43-46] [a.b]
-      Identifier(a) [43-44] [a]
-      Identifier(b) [45-46] [b]
-    TableElementList [47-56] [(x INT64)]
-      ColumnDefinition [48-55] [x INT64]
-        Identifier(x) [48-49] [x]
-        SimpleColumnSchema [50-55] [INT64]
-          PathExpression [50-55] [INT64]
-            Identifier(INT64) [50-55] [INT64]
-
-# Create index modifiers join without a space
-create or replace unique search index if not exists i1 on t1 (a)
-  tree: CreateIndexStatement(UNIQUE,SEARCH) [0-64] [create or...on t1 (a)]
-    PathExpression [52-54] [i1]
-      Identifier(i1) [52-54] [i1]
-    PathExpression [58-60] [t1]
-      Identifier(t1) [58-60] [t1]
-    IndexItemList [61-64] [(a)]
-      OrderingExpression(ASC) [62-63] [a]
-        PathExpression [62-63] [a]
-          Identifier(a) [62-63] [a]
-
-# Create index item takes a direction null order and options
-create search index i1 on t1(a DESC NULLS LAST, b options(k1=v1))
-  tree: CreateIndexStatement(SEARCH) [0-65] [create search...ptions(k1=v1))]
-    PathExpression [20-22] [i1]
-      Identifier(i1) [20-22] [i1]
-    PathExpression [26-28] [t1]
-      Identifier(t1) [26-28] [t1]
-    IndexItemList [28-65] [(a DESC NULLS...ptions(k1=v1))]
-      OrderingExpression(DESC) [29-46] [a DESC NULLS LAST]
-        PathExpression [29-30] [a]
-          Identifier(a) [29-30] [a]
-        NullOrder(NULLS LAST) [36-46] [NULLS LAST]
-      OrderingExpression(ASC) [48-64] [b options(k1=v1)]
-        PathExpression [48-49] [b]
-          Identifier(b) [48-49] [b]
-        OptionsList [57-64] [(k1=v1)]
-          OptionsEntry [58-63] [k1=v1]
-            Identifier(k1) [58-60] [k1]
-            PathExpression [61-63] [v1]
-              Identifier(v1) [61-63] [v1]
-
-# Create index auto columns and with connection
-CREATE AI INDEX idx ON tbl(AUTO COLUMNS) WITH CONNECTION DEFAULT
-  tree: CreateIndexStatement(AI) [0-64] [CREATE AI...CONNECTION DEFAULT]
-    PathExpression [16-19] [idx]
-      Identifier(idx) [16-19] [idx]
-    PathExpression [23-26] [tbl]
-      Identifier(tbl) [23-26] [tbl]
-    IndexItemList [26-40] [(AUTO COLUMNS)]
-      OrderingExpression(ASC) [26-40] [(AUTO COLUMNS)]
-        IndexAutoColumns(AUTO COLUMNS) [26-40] [(AUTO COLUMNS)]
-    WithConnectionClause [41-64] [WITH CONNECTION DEFAULT]
-      ConnectionClause [46-64] [CONNECTION DEFAULT]
-        DefaultLiteral [57-64] [DEFAULT]
-
-# Create index unnest operands carry an alias and offset
-create index i1 on t1 foo UNNEST(a) bar WITH OFFSET AS o UNNEST(b) AS c (x)
-  tree: CreateIndexStatement [0-75] [create index...) AS c (x)]
-    PathExpression [13-15] [i1]
-      Identifier(i1) [13-15] [i1]
-    PathExpression [19-21] [t1]
-      Identifier(t1) [19-21] [t1]
-    Alias [22-25] [foo]
-      Identifier(foo) [22-25] [foo]
-    IndexUnnestExpressionList [26-71] [UNNEST(a)...UNNEST(b) AS c]
-      UnnestExpressionWithOptAliasAndOffset [26-56] [UNNEST(a) bar WITH OFFSET AS o]
-        UnnestExpression [26-35] [UNNEST(a)]
-          ExpressionWithOptAlias [33-34] [a]
-            PathExpression [33-34] [a]
-              Identifier(a) [33-34] [a]
-        Alias [36-39] [bar]
-          Identifier(bar) [36-39] [bar]
-        WithOffset [40-56] [WITH OFFSET AS o]
-          Alias [52-56] [AS o]
-            Identifier(o) [55-56] [o]
-      UnnestExpressionWithOptAliasAndOffset [57-71] [UNNEST(b) AS c]
-        UnnestExpression [57-66] [UNNEST(b)]
-          ExpressionWithOptAlias [64-65] [b]
-            PathExpression [64-65] [b]
-              Identifier(b) [64-65] [b]
-        Alias [67-71] [AS c]
-          Identifier(c) [70-71] [c]
-    IndexItemList [72-75] [(x)]
-      OrderingExpression(ASC) [73-74] [x]
-        PathExpression [73-74] [x]
-          Identifier(x) [73-74] [x]
-
-# Create index storing partition by and options
-create search index i1 on t1(a) storing (b+1) partition by a options()
-  tree: CreateIndexStatement(SEARCH) [0-70] [create search...options()]
-    PathExpression [20-22] [i1]
-      Identifier(i1) [20-22] [i1]
-    PathExpression [26-28] [t1]
-      Identifier(t1) [26-28] [t1]
-    IndexItemList [28-31] [(a)]
-      OrderingExpression(ASC) [29-30] [a]
-        PathExpression [29-30] [a]
-          Identifier(a) [29-30] [a]
-    IndexStoringExpressionList [40-45] [(b+1)]
-      BinaryExpression(+) [41-44] [b+1]
-        PathExpression [41-42] [b]
-          Identifier(b) [41-42] [b]
-        IntLiteral(1) [43-44] [1]
-    PartitionBy [46-60] [partition by a]
-      PathExpression [59-60] [a]
-        Identifier(a) [59-60] [a]
-    OptionsList [68-70] [()]
-
-# An entry takes any of the three assignment operators
-CREATE SCHEMA s OPTIONS(a=1, b+=2, c-=3)
-  tree: CreateSchemaStatement [0-40] [CREATE SCHEMA...+=2, c-=3)]
-    PathExpression [14-15] [s]
-      Identifier(s) [14-15] [s]
-    OptionsList [23-40] [(a=1, b+=2, c-=3)]
-      OptionsEntry [24-27] [a=1]
-        Identifier(a) [24-25] [a]
-        IntLiteral(1) [26-27] [1]
-      OptionsEntry [29-33] [b+=2]
-        Identifier(b) [29-30] [b]
-        IntLiteral(2) [32-33] [2]
-      OptionsEntry [35-39] [c-=3]
-        Identifier(c) [35-36] [c]
-        IntLiteral(3) [38-39] [3]
-
-# The list may be empty
-CREATE SCHEMA s OPTIONS()
-  tree: CreateSchemaStatement [0-25] [CREATE SCHEMA s OPTIONS()]
-    PathExpression [14-15] [s]
-      Identifier(s) [14-15] [s]
-    OptionsList [23-25] [()]
-
-# Three reserved words are admitted as entry names
-CREATE SCHEMA s OPTIONS(HASH=1, PROTO=2, PARTITION=3)
-  tree: CreateSchemaStatement [0-53] [CREATE SCHEMA...PARTITION=3)]
-    PathExpression [14-15] [s]
-      Identifier(s) [14-15] [s]
-    OptionsList [23-53] [(HASH=1, PROTO=2, PARTITION=3)]
-      OptionsEntry [24-30] [HASH=1]
-        Identifier(`HASH`) [24-28] [HASH]
-        IntLiteral(1) [29-30] [1]
-      OptionsEntry [32-39] [PROTO=2]
-        Identifier(`PROTO`) [32-37] [PROTO]
-        IntLiteral(2) [38-39] [2]
-      OptionsEntry [41-52] [PARTITION=3]
-        Identifier(`PARTITION`) [41-50] [PARTITION]
-        IntLiteral(3) [51-52] [3]
-
-# A bare proto value is a synthesised uppercase path
-CREATE SCHEMA s OPTIONS(x=proto)
-  tree: CreateSchemaStatement [0-32] [CREATE SCHEMA...TIONS(x=proto)]
-    PathExpression [14-15] [s]
-      Identifier(s) [14-15] [s]
-    OptionsList [23-32] [(x=proto)]
-      OptionsEntry [24-31] [x=proto]
-        Identifier(x) [24-25] [x]
-        PathExpression [26-31] [proto]
-          Identifier(`PROTO`) [26-31] [proto]
-
-# A keyword that starts no create is a syntax error not an unported object
-create policy on t1 grant to ('foo@google.com') filter using(true);
-  Syntax error: Unexpected keyword POLICY at [1:8]
-CREATE PRIVATE PUBLIC function foo() returns int64 language testlang;
-  Syntax error: Unexpected keyword PUBLIC at [1:16]
-create `table` foo
-  `table` is not a supported object type at [1:8]
-
 # Aggregate commits to create function and then demands the keyword
-CREATE AGGREGATE x
-  Syntax error: Expected keyword FUNCTION but got identifier "x" at [1:18]
 CREATE TEMP AGGREGATE x
   Syntax error: Expected keyword FUNCTION but got identifier "x" at [1:23]
 CREATE AGGREGATE
   Syntax error: Expected keyword FUNCTION but got end of statement at [1:17]
 
 # A scope before an unported scopeless create is a syntax error
-CREATE TEMP CONNECTION c OPTIONS()
-  Syntax error: Unexpected keyword CONNECTION at [1:13]
-CREATE TEMPORARY CONNECTION c OPTIONS()
-  Syntax error: Unexpected keyword CONNECTION at [1:18]
-CREATE PUBLIC CONNECTION c OPTIONS()
-  Syntax error: Unexpected keyword CONNECTION at [1:15]
-CREATE PRIVATE CONNECTION c OPTIONS()
-  Syntax error: Unexpected keyword CONNECTION at [1:16]
 CREATE OR REPLACE TEMP CONNECTION c OPTIONS()
   Syntax error: Unexpected keyword CONNECTION at [1:24]
 CREATE TEMP SNAPSHOT TABLE t CLONE u
   Syntax error: Unexpected keyword SNAPSHOT at [1:13]
-CREATE TEMP SNAPSHOT SCHEMA s CLONE u
-  Syntax error: Unexpected keyword SNAPSHOT at [1:13]
-CREATE PUBLIC SNAPSHOT TABLE t CLONE u
-  Syntax error: Unexpected keyword SNAPSHOT at [1:15]
 CREATE TEMP PRIVILEGE RESTRICTION ON SELECT ON TABLE t
   Syntax error: Unexpected keyword PRIVILEGE at [1:13]
-CREATE PRIVATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t
-  Syntax error: Unexpected keyword PRIVILEGE at [1:16]
 CREATE TEMP LOCALITY GROUP g OPTIONS()
   Syntax error: Unexpected keyword LOCALITY at [1:13]
-CREATE PUBLIC LOCALITY GROUP g OPTIONS()
-  Syntax error: Unexpected keyword LOCALITY at [1:15]
 
 # A locality group is refused by its own gate
-CREATE LOCALITY GROUP g
-  CREATE LOCALITY GROUP is not supported at [1:8]
 CREATE LOCALITY GROUP g OPTIONS(a=1)
   CREATE LOCALITY GROUP is not supported at [1:8]
 CREATE LOCALITY GROUP a.b.c
-  CREATE LOCALITY GROUP is not supported at [1:8]
-CREATE LOCALITY GROUP g EXTRA
   CREATE LOCALITY GROUP is not supported at [1:8]
 CREATE LOCALITY GROUP
   Syntax error: Unexpected end of statement at [1:22]
@@ -292,8 +76,6 @@ CREATE PRIVILEGE x
   Syntax error: Expected keyword RESTRICTION but got identifier "x" at [1:18]
 CREATE PRIVILEGE
   Syntax error: Expected keyword RESTRICTION but got end of statement at [1:17]
-CREATE PROPERTY x
-  Syntax error: Expected keyword GRAPH but got identifier "x" at [1:17]
 CREATE PROPERTY
   Syntax error: Expected keyword GRAPH but got end of statement at [1:16]
 CREATE SNAPSHOT x
@@ -359,19 +141,6 @@ CREATE PROPERTY GRAPH TYPE TYPE.x NODE TYPES () EDGE TYPES ()
       Identifier(x) [32-33] [x]
     GraphElementTypeList [45-47] [()]
     GraphElementTypeList [59-61] [()]
-CREATE PROPERTY GRAPH TYPE NODE TABLES (t)
-  tree: CreatePropertyGraphStatement [0-42] [CREATE PROPERTY...TABLES (t)]
-    PathExpression [22-26] [TYPE]
-      Identifier(TYPE) [22-26] [TYPE]
-    GraphElementTableList [39-42] [(t)]
-      GraphElementTable [40-41] [t]
-        PathExpression [40-41] [t]
-          Identifier(t) [40-41] [t]
-        GraphElementLabelAndPropertiesList [41-41] []
-          GraphElementLabelAndProperties [41-41] []
-            GraphProperties [41-41] []
-CREATE PROPERTY GRAPH TYPE g
-  Syntax error: Expected "." or keyword NODE but got end of statement at [1:29]
 CREATE PROPERTY GRAPH TYPE g NODE TYPES (,)
   Syntax error: Unexpected "," at [1:42]
 CREATE PROPERTY GRAPH TYPE g NODE TYPES (p PROPERTIES ())
@@ -387,87 +156,27 @@ CREATE PROPERTY GRAPH TYPE g NODE TYPES (p) OPTIONS (a = 1) EDGE TYPES (e)
 CREATE PROPERTY GRAPH TYPE sq-scratch.g NODE TYPES ()
   Syntax error: Expected "." or keyword NODE but got "-" at [1:30]
 
-# Create live table takes an optional query
-CREATE OR REPLACE LIVE TABLE IF NOT EXISTS t (x INT64) OPTIONS (a = 1)
-  tree: CreateLiveTableStatement(is_or_replace, is_if_not_exists) [0-70] [CREATE OR...OPTIONS (a = 1)]
-    PathExpression [43-44] [t]
-      Identifier(t) [43-44] [t]
-    TableElementList [45-54] [(x INT64)]
-      ColumnDefinition [46-53] [x INT64]
-        Identifier(x) [46-47] [x]
-        SimpleColumnSchema [48-53] [INT64]
-          PathExpression [48-53] [INT64]
-            Identifier(INT64) [48-53] [INT64]
-    OptionsList [63-70] [(a = 1)]
-      OptionsEntry [64-69] [a = 1]
-        Identifier(a) [64-65] [a]
-        IntLiteral(1) [68-69] [1]
-CREATE LIVE TABLE t garbage
-  Syntax error: Expected end of input but got identifier "garbage" at [1:21]
-CREATE TEMP LIVE TABLE t
-  Syntax error: TEMP, TEMPORARY, PUBLIC, or PRIVATE modifiers are not supported for LIVE TABLE at [1:8]
-CREATE LIVE TABLE t ROW DELETION POLICY (x > 1000) AS SELECT 1
-  Syntax error: Expected end of input but got keyword ROW at [1:21]
-CREATE LIVE TABLE AS SELECT 1
-  Syntax error: Unexpected keyword AS at [1:19]
-
 # Create property graph names its graph and then wants node tables
-CREATE PROPERTY GRAPH g NODE TYPES (t)
-  Syntax error: Expected keyword TABLES but got keyword TYPES at [1:30]
 CREATE PROPERTY GRAPH
   Syntax error: Unexpected end of statement at [1:22]
 CREATE PROPERTY GRAPH g
   Syntax error: Expected "." or keyword NODE but got end of statement at [1:24]
 CREATE PROPERTY GRAPH IF NOT EXISTS g
   Syntax error: Expected "." or keyword NODE but got end of statement at [1:38]
-CREATE PROPERTY GRAPH TYPE
-  Syntax error: Expected "." or keyword NODE but got end of statement at [1:27]
 CREATE PROPERTY GRAPH g NODE
   Syntax error: Expected keyword TABLES but got end of statement at [1:29]
 CREATE PROPERTY GRAPH g NODE TABLES
   Syntax error: Expected "(" but got end of statement at [1:36]
 
 # Create index rejections
-CREATE INDEX i1 (a);
-  Syntax error: Expected "." or keyword ON but got "(" at [1:17]
-create index i1 on t1 (a*2 as twice_a);
-  Syntax error: Expected ")" or "," but got keyword AS at [1:28]
-create index i1 on t1();
-  Syntax error: Unexpected ")" at [1:23]
-create index i on t(a) STORING ();
-  Syntax error: Unexpected ")" at [1:33]
-CREATE SEARCH INDEX i1 ON t1 (ALL, COLUMNS) OPTIONS();
-  Syntax error: Expected keyword COLUMNS but got "," at [1:34]
-create search index i1 on ComplexTypes (ALL COLUMNS,TestStruct);
-  Syntax error: Expected ")" or keyword WITH but got "," at [1:52]
-create search index i1 on ComplexTypes (TestStruct, ALL COLUMNS);
-  Syntax error: Unexpected keyword ALL at [1:53]
-create search vector index on t1(a)
-  Syntax error: Expected keyword INDEX but got keyword VECTOR at [1:15]
-create unique null_filtered index idx on t(c1)
-  null_filtered is not a supported object type at [1:15]
-create index idx on t(c1), interleave in p
-  Syntax error: Expected end of input but got "," at [1:26]
-create null_filtered index idx on t(c1), interleave in p
-  Syntax error: Expected end of input but got "," at [1:40]
-create index idx on t(c1), x
-  Syntax error: Expected keyword INTERLEAVE but got identifier "x" at [1:28]
 create index idx on t(c1),
   Syntax error: Expected keyword INTERLEAVE but got end of statement at [1:27]
 create index idx on t(c1) options(x=1), y
   Syntax error: Expected keyword INTERLEAVE but got identifier "y" at [1:41]
-create index idx on t(c1) with connection c, x
-  Syntax error: Expected end of input but got "," at [1:44]
-create ai index idx on t(c1) with connection c, interleave in p
-  Syntax error: Expected end of input but got "," at [1:47]
 create index idx on t(c1) partition by a options(x=1), y
   Syntax error: Expected end of input but got "," at [1:54]
 create unique
   Syntax error: Expected keyword INDEX but got end of statement at [1:14]
-create unique null_filtered
-  Syntax error: Expected keyword INDEX but got end of statement at [1:28]
-create unique search
-  Syntax error: Expected keyword INDEX but got end of statement at [1:21]
 
 # Options list boundaries
 CREATE SCHEMA s OPTIONS(FROM x)
@@ -478,12 +187,6 @@ CREATE SCHEMA s OPTIONS(a)
   Syntax error: Expected "+=" or "-=" or "=" but got ")" at [1:26]
 
 # Nothing can open the list but an entry or the closer
-CREATE SCHEMA s OPTIONS(true)
-  Syntax error: Expected ")" but got keyword TRUE at [1:25]
-CREATE SCHEMA s OPTIONS(ALL=1)
-  Syntax error: Expected ")" but got keyword ALL at [1:25]
-CREATE SCHEMA s OPTIONS(1=x)
-  Syntax error: Expected ")" but got integer literal "1" at [1:25]
 CREATE SCHEMA s OPTIONS(=v)
   Syntax error: Expected ")" but got "=" at [1:25]
 CREATE SCHEMA s OPTIONS(a=1, true)

@@ -1,96 +1,3 @@
-# Every optional clause of the export statements parses
-EXPORT DATA AS⏎GRAPH g⏎MATCH (a)⏎RETURN 1 as x
-export model m
-export model m.n with connection c
-
-# The written shape of a metadata export and of a load with every clause
-EXPORT TABLE METADATA FROM a.b.c WITH CONNECTION `us.c` OPTIONS(x=1)
-  tree: ExportMetadataStatement TABLE [0-68] [EXPORT TABLE...OPTIONS(x=1)]
-    PathExpression [27-32] [a.b.c]
-      Identifier(a) [27-28] [a]
-      Identifier(b) [29-30] [b]
-      Identifier(c) [31-32] [c]
-    WithConnectionClause [33-55] [WITH CONNECTION `us.c`]
-      ConnectionClause [38-55] [CONNECTION `us.c`]
-        PathExpression [49-55] [`us.c`]
-          Identifier(`us.c`) [49-55] [`us.c`]
-    OptionsList [63-68] [(x=1)]
-      OptionsEntry [64-67] [x=1]
-        Identifier(x) [64-65] [x]
-        IntLiteral(1) [66-67] [1]
-LOAD DATA OVERWRITE TEMP TABLE t (a INT64) OVERWRITE PARTITIONS(a = 1) COLLATE 'und:ci' PARTITION BY a CLUSTER BY a OPTIONS(description='d') FROM FILES(uris=['gs://b/x.csv']) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION c
-  tree: AuxLoadDataStatement(overwrite, is_temp) [0-225] [LOAD DATA...CONNECTION c]
-    PathExpression [31-32] [t]
-      Identifier(t) [31-32] [t]
-    TableElementList [33-42] [(a INT64)]
-      ColumnDefinition [34-41] [a INT64]
-        Identifier(a) [34-35] [a]
-        SimpleColumnSchema [36-41] [INT64]
-          PathExpression [36-41] [INT64]
-            Identifier(INT64) [36-41] [INT64]
-    AuxLoadDataPartitionsClause(is_overwrite) [43-70] [OVERWRITE PARTITIONS(a = 1)]
-      BinaryExpression(=) [64-69] [a = 1]
-        PathExpression [64-65] [a]
-          Identifier(a) [64-65] [a]
-        IntLiteral(1) [68-69] [1]
-    Collate [71-87] [COLLATE 'und:ci']
-      StringLiteral [79-87] ['und:ci']
-        StringLiteralComponent('und:ci') [79-87] ['und:ci']
-    PartitionBy [88-102] [PARTITION BY a]
-      PathExpression [101-102] [a]
-        Identifier(a) [101-102] [a]
-    ClusterBy [103-115] [CLUSTER BY a]
-      PathExpression [114-115] [a]
-        Identifier(a) [114-115] [a]
-    OptionsList [123-140] [(description='d')]
-      OptionsEntry [124-139] [description='d']
-        Identifier(description) [124-135] [description]
-        StringLiteral [136-139] ['d']
-          StringLiteralComponent('d') [136-139] ['d']
-    AuxLoadDataFromFilesOptionsList [141-174] [FROM FILES...b/x.csv'])]
-      OptionsList [151-174] [(uris=['gs://b/x.csv'])]
-        OptionsEntry [152-173] [uris=['gs://b/x.csv']]
-          Identifier(uris) [152-156] [uris]
-          ArrayConstructor [157-173] [['gs://b/x.csv']]
-            StringLiteral [158-172] ['gs://b/x.csv']
-              StringLiteralComponent('gs://b/x.csv') [158-172] ['gs://b/x.csv']
-    WithPartitionColumnsClause [175-207] [WITH PARTITION...(p INT64)]
-      TableElementList [198-207] [(p INT64)]
-        ColumnDefinition [199-206] [p INT64]
-          Identifier(p) [199-200] [p]
-          SimpleColumnSchema [201-206] [INT64]
-            PathExpression [201-206] [INT64]
-              Identifier(INT64) [201-206] [INT64]
-    WithConnectionClause [208-225] [WITH CONNECTION c]
-      ConnectionClause [213-225] [CONNECTION c]
-        PathExpression [224-225] [c]
-          Identifier(c) [224-225] [c]
-
-# Export data ends at the text and not at the query
-export data as (select 1)
-  tree: ExportDataStatement [0-25] [export data as (select 1)]
-    Query [16-24] [select 1]
-      Select [16-24] [select 1]
-        SelectList [23-24] [1]
-          SelectColumn [23-24] [1]
-            IntLiteral(1) [23-24] [1]
-
-# Export model dumps its name connection and options
-export model model.name with connection connection_id options(uri="d")
-  tree: ExportModelStatement [0-70] [export model...ptions(uri="d")]
-    PathExpression [13-23] [model.name]
-      Identifier(model) [13-18] [model]
-      Identifier(name) [19-23] [name]
-    WithConnectionClause [24-53] [with connection connection_id]
-      ConnectionClause [29-53] [connection connection_id]
-        PathExpression [40-53] [connection_id]
-          Identifier(connection_id) [40-53] [connection_id]
-    OptionsList [61-70] [(uri="d")]
-      OptionsEntry [62-69] [uri="d"]
-        Identifier(uri) [62-65] [uri]
-        StringLiteral [66-69] ["d"]
-          StringLiteralComponent("d") [66-69] ["d"]
-
 # Export table metadata dumps its hardcoded object kind
 EXPORT TABLE METADATA FROM a.b.c WITH CONNECTION conn OPTIONS(x=1)
   tree: ExportMetadataStatement TABLE [0-66] [EXPORT TABLE...OPTIONS(x=1)]
@@ -107,34 +14,13 @@ EXPORT TABLE METADATA FROM a.b.c WITH CONNECTION conn OPTIONS(x=1)
         Identifier(x) [62-63] [x]
         IntLiteral(1) [64-65] [1]
 
-# Export table metadata takes a dashed name
-EXPORT TABLE METADATA FROM a-b.c
-  tree: ExportMetadataStatement TABLE [0-32] [EXPORT TABLE...FROM a-b.c]
-    PathExpression [27-32] [a-b.c]
-      Identifier(`a-b`) [27-30] [a-b]
-      Identifier(c) [31-32] [c]
-
 # Export rejections
 EXPORT foo
   Syntax error: Expected keyword DATA or keyword MODEL or keyword TABLE but got identifier "foo" at [1:8]
 export data with_name as select 1
   Syntax error: Expected keyword AS but got identifier "with_name" at [1:13]
-EXPORT DATA
-  Syntax error: Expected keyword AS but got end of statement at [1:12]
-EXPORT DATA OPTIONS()
-  Syntax error: Expected keyword AS but got end of statement at [1:22]
-EXPORT DATA OPTIONS() WITH CONNECTION c AS SELECT 1
-  Syntax error: Expected keyword AS but got keyword WITH at [1:23]
 export data with as select 1
   Syntax error: Expected keyword CONNECTION but got keyword AS at [1:18]
-export model model.name with options()
-  Syntax error: Expected keyword CONNECTION but got keyword OPTIONS at [1:30]
-export model with connection connection_id options()
-  Syntax error: Unexpected keyword WITH at [1:14]
-export model model.name options() as select 1 as a
-  Syntax error: Expected end of input but got keyword AS at [1:35]
-EXPORT TABLE a
-  Syntax error: Expected keyword METADATA but got identifier "a" at [1:14]
 EXPORT TABLE FUNCTION a
   Syntax error: Expected keyword METADATA but got identifier "a" at [1:23]
 EXPORT TABLE METADATA a

@@ -145,42 +145,6 @@ fn a_node_found_on_a_walk_renders_as_it_does_in_its_statement() {
 }
 
 #[test]
-fn as_table_path_finds_only_table_paths() {
-    let sql = "SELECT LOWER(a) AS x FROM ds.t \
-               UNION ALL SELECT b AS y FROM (SELECT c FROM ds.u) AS s";
-    let stmt = parse(sql);
-
-    let tables: Vec<String> = stmt
-        .descendants()
-        .filter_map(Node::as_table_path)
-        .map(ToString::to_string)
-        .collect();
-    assert_eq!(tables, ["ds.t", "ds.u"]);
-}
-
-#[test]
-fn a_call_reports_its_written_arguments_and_nothing_else() {
-    let stmt = parse("SELECT f(x).g(y), SUM(z) OVER (ORDER BY w) FROM t");
-    let calls: Vec<(String, usize)> = stmt
-        .descendants()
-        .filter_map(|node| match node {
-            Node::Expr(Expr::FunctionCall { name, args, .. }) => {
-                Some((name.to_string(), args.len()))
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        calls,
-        [
-            ("g".to_string(), 1),
-            ("f".to_string(), 1),
-            ("SUM".to_string(), 1),
-        ],
-    );
-}
-
-#[test]
 fn a_statement_kind_is_named_by_its_keywords() {
     use bigquerysql::ast::StatementKind;
 

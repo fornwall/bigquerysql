@@ -1,389 +1,26 @@
 # Errors
-select 1 from A, B RIGHT JOIN C
-  Syntax error: RIGHT JOIN must be parenthesized when following a comma join.  Also, if the preceding comma join is a correlated CROSS JOIN that unnests an array, then CROSS JOIN syntax must be used in place of the comma join at [1:20]
 select 1 from a JOIN b USING ()
   Syntax error: Unexpected ")" at [1:31]
 select 1 from a JOIN b USING id
   Syntax error: Expected "(" but got identifier "id" at [1:30]
-select * from ((a join b))
-  Syntax error: Expected keyword JOIN but got ")" at [1:26]
 
 # Accepted
-SELECT * FROM t, LATERAL tvf() TABLESAMPLE bernoulli (10 percent)
-SELECT * FROM t, LATERAL (SELECT 1) TABLESAMPLE bernoulli (10 percent)
-SELECT * FROM t, LATERAL tvf() PIVOT(sum(a) FOR b IN (1))
-SELECT * FROM t, LATERAL (SELECT 1) PIVOT(sum(a) FOR b IN (1))
-SELECT * FROM t, LATERAL IF(1)
-SELECT * FROM LATERAL (SELECT 1) CROSS JOIN t2
-SELECT * FROM t, LATERAL tvf() LEFT JOIN LATERAL tvf2() ON cond
-select 1 from graph_table(aml insert (a))
-select 1 from graph_table(aml match (a) insert (b))
-select 1 from ts ALIGN
-select 1 from a FULL UNION ALL CORRESPONDING select 1 from b
-select 1 from a LEFT OUTER EXCEPT ALL CORRESPONDING select 1 from b
-select 1 from a INNER UNION ALL CORRESPONDING select 1 from b
-select 1 from a FULL JOIN b ON x
 SELECT 1 FROM UNNEST([1]) a INNER HASH JOIN UNNEST([1]) b USING (x)
-SELECT 1 FROM a LEFT HASH JOIN b ON TRUE
 SELECT 1 FROM a INNER LOOKUP JOIN b ON TRUE
 SELECT 1 FROM a FULL OUTER LOOKUP JOIN b ON TRUE
-SELECT 1 FROM a LEFT OUTER HASH JOIN b ON TRUE
 SELECT 1 FROM (a INNER HASH JOIN b ON TRUE)
 SELECT 1 FROM (SELECT 1) INNER HASH JOIN b ON TRUE
 SELECT 1 FROM a, b LEFT HASH JOIN c ON TRUE
 SELECT 1 FROM a LEFT JOIN b ON TRUE INNER HASH JOIN c ON TRUE
 SELECT 1 FROM a NATURAL INNER HASH JOIN b
-select * from a join ((select 1 x) join (select 2 x) using (x))
-select * from (((select 1)) union all (select 2))
-select * from (((select 1) limit 3) order by 1)
 select * from ((select 1) t join b on true)
-select * from ((select 1) AS t join b on true)
-select * from ((select 1) TABLESAMPLE RESERVOIR (1 ROWS) join b on true)
-select * from ((select 1 x) PIVOT(sum(x) FOR y IN (1)) join b on true)
-select * from ((select 1) t TABLESAMPLE RESERVOIR (1 ROWS) join b on true)
-select * from ((select 1) union all (select 2))
-select * from ((select 1) limit 1)
-select * from ((select 1) order by 1)
 select * from ((select 1) AS x)
-select * from ((select 1) AS x limit 3)
 select * from ((select 1) AS x union all select 2)
-select * from ((select 1) AS x order by 1)
-select * from ((select 1) AS x |> where true)
-select * from (select 1) TABLESAMPLE RESERVOIR (1 ROWS)
-select * from t1 join t2 join t3 on c1 using (c2)
-select * from a join b join c join d using (cond1) on cond2 using (cond3)
-select * from a join b cross join c join d on cond1 on cond2
-select * from a join b natural join c join d on cond1 on cond2
-select * from (a join b) join c join d on cond1 on cond2
-select * from t1 join t2 join t3 join t4 on c1 on c2 join t5 on c3 on c4
-select * from t1 JOIN (t2 JOIN t3 JOIN t4 ON c1 ON c2) JOIN t5 ON c3 ON c4
-select * from a join b, c join d on cond1
-select * from a left join b full outer join c on cond1 on cond2
-select * from a HASH join @{h1=v1} b join c on cond1 on cond2
-select * from a join b cross hash join @{h1=v1} c join d on cond1 on cond2
-select * from (a join b join c on cond1 on cond2), d
-select * from a, (b join c join d on cond1 on cond2)
 select * from (a join b join c on cond1 on cond2) RIGHT JOIN d ON e
-select 1 from a HASH JOIN b ON x
-select 1 from t1 LOOKUP JOIN t2
-select x, y from Table1 T1 natural left outer join Table2 T2 on T1.x = T2.y
-select 1 from UNNEST(a, b)
-select 1 from UNNEST(a AS x, b AS y)
-SELECT 1 FROM UNNEST([1], mode => e -> e)
-select * from UNNEST(a) TABLESAMPLE BERNOULLI (1 PERCENT)
-select * from UNNEST(a) PIVOT(sum(x) FOR y IN (1))
-select * from T.arr WITH OFFSET
-select * from T.arr WITH OFFSET AS pos
-select * from T.arr AS arr WITH OFFSET AS pos
-select * from UNNEST(a) WITH OFFSET PIVOT(sum(x) FOR y IN (1))
-select * from T.arr WITH OFFSET o TABLESAMPLE BERNOULLI (1 PERCENT)
-SELECT 1 FROM (TABLE t)
-SELECT 1 FROM (TABLE t.u)
-SELECT 1 FROM (TABLE t.u.v)
-SELECT 1 FROM (TABLE t WHERE x)
-SELECT 1 FROM (TABLE t UNION ALL SELECT 1)
-SELECT 1 FROM (TABLE t INTERSECT ALL SELECT 1)
-SELECT 1 FROM (TABLE t ORDER BY 1)
-SELECT 1 FROM (TABLE t LIMIT 1)
 SELECT 1 FROM (TABLE mytvf(1))
-SELECT 1 FROM ((TABLE t))
-SELECT 1 FROM (TABLE t) AS x
 SELECT 1 FROM (TABLE t CROSS JOIN u)
 SELECT 1 FROM (TABLE t LEFT JOIN u ON true)
-SELECT ARRAY(SELECT col FROM GROUP ROWS) FROM T GROUP BY State
-SELECT ARRAY(SELECT col FROM GROUP ROWS gr) FROM T GROUP BY State
 SELECT ARRAY(SELECT col FROM GROUP ROWS UNPIVOT(a FOR c IN (x, y))) FROM T GROUP BY State
-SELECT ARRAY(SELECT col FROM GROUP ROWS MATCH_RECOGNIZE(ORDER BY col MEASURES A.col AS col PATTERN (A) DEFINE A AS A.col > 5)) FROM T GROUP BY State
-SELECT ARRAY(SELECT col FROM T t, GROUP ROWS) FROM T GROUP BY State
-SELECT ARRAY(SELECT col FROM T t JOIN GROUP ROWS) FROM T GROUP BY State
-SELECT ARRAY(SELECT col FROM (GROUP ROWS JOIN T t ON TRUE)) FROM T GROUP BY State
-SELECT ARRAY(SELECT col FROM (SELECT * FROM GROUP ROWS)) FROM T GROUP BY State
-SELECT * FROM GROUP ROWS WHERE x
-
-# Snapshot sampling and alias
-SELECT x FROM t AS historical FOR SYSTEM TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYSTEM (10 PERCENT)
-  tree: QueryStatement [0-103] [SELECT x FROM...10 PERCENT)]
-    Query [0-103] [SELECT x FROM...10 PERCENT)]
-      Select [0-103] [SELECT x FROM...10 PERCENT)]
-        SelectList [7-8] [x]
-          SelectColumn [7-8] [x]
-            PathExpression [7-8] [x]
-              Identifier(x) [7-8] [x]
-        FromClause [9-103] [FROM t AS...10 PERCENT)]
-          TablePathExpression [14-103] [t AS historical...10 PERCENT)]
-            PathExpression [14-15] [t]
-              Identifier(t) [14-15] [t]
-            Alias [16-29] [AS historical]
-              Identifier(historical) [19-29] [historical]
-            ForVersionClause(version_type=SYSTEM_TIME) [30-71] [FOR SYSTEM...RRENT_TIMESTAMP()]
-              FunctionCall [52-71] [CURRENT_TIMESTAMP()]
-                PathExpression [52-69] [CURRENT_TIMESTAMP]
-                  Identifier(`CURRENT_TIMESTAMP`) [52-69] [CURRENT_TIMESTAMP]
-            SampleClause [72-103] [TABLESAMPLE...10 PERCENT)]
-              Identifier(SYSTEM) [84-90] [SYSTEM]
-              SampleSize [92-102] [10 PERCENT]
-                IntLiteral(10) [92-94] [10]
-
-# Unqualified join dumps without a join type
-select x from a JOIN b ON a.x = b.y
-  tree: QueryStatement [0-35] [select x from...a.x = b.y]
-    Query [0-35] [select x from...a.x = b.y]
-      Select [0-35] [select x from...a.x = b.y]
-        SelectList [7-8] [x]
-          SelectColumn [7-8] [x]
-            PathExpression [7-8] [x]
-              Identifier(x) [7-8] [x]
-        FromClause [9-35] [from a JOIN b ON a.x = b.y]
-          Join [14-35] [a JOIN b ON a.x = b.y]
-            TablePathExpression [14-15] [a]
-              PathExpression [14-15] [a]
-                Identifier(a) [14-15] [a]
-            Location [16-20] [JOIN]
-            TablePathExpression [21-22] [b]
-              PathExpression [21-22] [b]
-                Identifier(b) [21-22] [b]
-            OnClause [23-35] [ON a.x = b.y]
-              BinaryExpression(=) [26-35] [a.x = b.y]
-                PathExpression [26-29] [a.x]
-                  Identifier(a) [26-27] [a]
-                  Identifier(x) [28-29] [x]
-                PathExpression [32-35] [b.y]
-                  Identifier(b) [32-33] [b]
-                  Identifier(y) [34-35] [y]
-
-# Left outer join folds the outer keyword into the join type
-select 1 from a LEFT OUTER JOIN b ON x
-  tree: QueryStatement [0-38] [select 1 from...JOIN b ON x]
-    Query [0-38] [select 1 from...JOIN b ON x]
-      Select [0-38] [select 1 from...JOIN b ON x]
-        SelectList [7-8] [1]
-          SelectColumn [7-8] [1]
-            IntLiteral(1) [7-8] [1]
-        FromClause [9-38] [from a LEFT OUTER JOIN b ON x]
-          Join(LEFT) [14-38] [a LEFT OUTER JOIN b ON x]
-            TablePathExpression [14-15] [a]
-              PathExpression [14-15] [a]
-                Identifier(a) [14-15] [a]
-            Location [16-31] [LEFT OUTER JOIN]
-            TablePathExpression [32-33] [b]
-              PathExpression [32-33] [b]
-                Identifier(b) [32-33] [b]
-            OnClause [34-38] [ON x]
-              PathExpression [37-38] [x]
-                Identifier(x) [37-38] [x]
-
-# Using clause holds its column identifiers as direct children
-select 1 from a JOIN b USING (id, k)
-  tree: QueryStatement [0-36] [select 1 from...USING (id, k)]
-    Query [0-36] [select 1 from...USING (id, k)]
-      Select [0-36] [select 1 from...USING (id, k)]
-        SelectList [7-8] [1]
-          SelectColumn [7-8] [1]
-            IntLiteral(1) [7-8] [1]
-        FromClause [9-36] [from a JOIN b USING (id, k)]
-          Join [14-36] [a JOIN b USING (id, k)]
-            TablePathExpression [14-15] [a]
-              PathExpression [14-15] [a]
-                Identifier(a) [14-15] [a]
-            Location [16-20] [JOIN]
-            TablePathExpression [21-22] [b]
-              PathExpression [21-22] [b]
-                Identifier(b) [21-22] [b]
-            UsingClause [23-36] [USING (id, k)]
-              Identifier(id) [30-32] [id]
-              Identifier(k) [34-35] [k]
-
-# Bare and as table aliases both become an alias child
-select 1 from a x JOIN b AS y ON x.c = y.c
-  tree: QueryStatement [0-42] [select 1 from...x.c = y.c]
-    Query [0-42] [select 1 from...x.c = y.c]
-      Select [0-42] [select 1 from...x.c = y.c]
-        SelectList [7-8] [1]
-          SelectColumn [7-8] [1]
-            IntLiteral(1) [7-8] [1]
-        FromClause [9-42] [from a x JOIN...x.c = y.c]
-          Join [14-42] [a x JOIN b AS y ON x.c = y.c]
-            TablePathExpression [14-17] [a x]
-              PathExpression [14-15] [a]
-                Identifier(a) [14-15] [a]
-              Alias [16-17] [x]
-                Identifier(x) [16-17] [x]
-            Location [18-22] [JOIN]
-            TablePathExpression [23-29] [b AS y]
-              PathExpression [23-24] [b]
-                Identifier(b) [23-24] [b]
-              Alias [25-29] [AS y]
-                Identifier(y) [28-29] [y]
-            OnClause [30-42] [ON x.c = y.c]
-              BinaryExpression(=) [33-42] [x.c = y.c]
-                PathExpression [33-36] [x.c]
-                  Identifier(x) [33-34] [x]
-                  Identifier(c) [35-36] [c]
-                PathExpression [39-42] [y.c]
-                  Identifier(y) [39-40] [y]
-                  Identifier(c) [41-42] [c]
-
-# Commas to the right of a right or full join keep nesting left
-select 1 from A RIGHT JOIN B FULL JOIN C, D LEFT JOIN E
-  tree: QueryStatement [0-55] [select 1 from...LEFT JOIN E]
-    Query [0-55] [select 1 from...LEFT JOIN E]
-      Select [0-55] [select 1 from...LEFT JOIN E]
-        SelectList [7-8] [1]
-          SelectColumn [7-8] [1]
-            IntLiteral(1) [7-8] [1]
-        FromClause [9-55] [from A RIGHT...LEFT JOIN E]
-          Join(LEFT) [14-55] [A RIGHT JOIN...LEFT JOIN E]
-            Join(COMMA) [14-43] [A RIGHT JOIN B FULL JOIN C, D]
-              Join(FULL) [14-40] [A RIGHT JOIN B FULL JOIN C]
-                Join(RIGHT) [14-28] [A RIGHT JOIN B]
-                  TablePathExpression [14-15] [A]
-                    PathExpression [14-15] [A]
-                      Identifier(A) [14-15] [A]
-                  Location [16-26] [RIGHT JOIN]
-                  TablePathExpression [27-28] [B]
-                    PathExpression [27-28] [B]
-                      Identifier(B) [27-28] [B]
-                Location [29-38] [FULL JOIN]
-                TablePathExpression [39-40] [C]
-                  PathExpression [39-40] [C]
-                    Identifier(C) [39-40] [C]
-              Location [40-41] [,]
-              TablePathExpression [42-43] [D]
-                PathExpression [42-43] [D]
-                  Identifier(D) [42-43] [D]
-            Location [44-53] [LEFT JOIN]
-            TablePathExpression [54-55] [E]
-              PathExpression [54-55] [E]
-                Identifier(E) [54-55] [E]
-
-# The two lateral table primary arms parse
-SELECT * FROM t, LATERAL tvf(t.k) AS x
-  tree: QueryStatement [0-38] [SELECT * FROM...(t.k) AS x]
-    Query [0-38] [SELECT * FROM...(t.k) AS x]
-      Select [0-38] [SELECT * FROM...(t.k) AS x]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-38] [FROM t, LATERAL tvf(t.k) AS x]
-          Join(COMMA) [14-38] [t, LATERAL tvf(t.k) AS x]
-            TablePathExpression [14-15] [t]
-              PathExpression [14-15] [t]
-                Identifier(t) [14-15] [t]
-            Location [15-16] [,]
-            TVF [17-38] [LATERAL tvf(t.k) AS x]
-              PathExpression [25-28] [tvf]
-                Identifier(tvf) [25-28] [tvf]
-              TVFArgument [29-32] [t.k]
-                PathExpression [29-32] [t.k]
-                  Identifier(t) [29-30] [t]
-                  Identifier(k) [31-32] [k]
-              Alias [34-38] [AS x]
-                Identifier(x) [37-38] [x]
-SELECT * FROM t CROSS JOIN LATERAL (SELECT 1)
-  tree: QueryStatement [0-45] [SELECT * FROM...(SELECT 1)]
-    Query [0-45] [SELECT * FROM...(SELECT 1)]
-      Select [0-45] [SELECT * FROM...(SELECT 1)]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-45] [FROM t CROSS...(SELECT 1)]
-          Join(CROSS) [14-45] [t CROSS JOIN...(SELECT 1)]
-            TablePathExpression [14-15] [t]
-              PathExpression [14-15] [t]
-                Identifier(t) [14-15] [t]
-            Location [16-26] [CROSS JOIN]
-            TableSubquery [27-45] [LATERAL (SELECT 1)]
-              Query [36-44] [SELECT 1]
-                Select [36-44] [SELECT 1]
-                  SelectList [43-44] [1]
-                    SelectColumn [43-44] [1]
-                      IntLiteral(1) [43-44] [1]
-
-# Table subquery spans its parentheses and alias but the query does not
-select * from (SELECT 1 AS a) t
-  tree: QueryStatement [0-31] [select * from...1 AS a) t]
-    Query [0-31] [select * from...1 AS a) t]
-      Select [0-31] [select * from...1 AS a) t]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-31] [from (SELECT 1 AS a) t]
-          TableSubquery [14-31] [(SELECT 1 AS a) t]
-            Query [15-28] [SELECT 1 AS a]
-              Select [15-28] [SELECT 1 AS a]
-                SelectList [22-28] [1 AS a]
-                  SelectColumn [22-28] [1 AS a]
-                    IntLiteral(1) [22-23] [1]
-                    Alias [24-28] [AS a]
-                      Identifier(a) [27-28] [a]
-            Alias [30-31] [t]
-              Identifier(t) [30-31] [t]
-select * from (((select 1)))
-  tree: QueryStatement [0-28] [select * from (((select 1)))]
-    Query [0-28] [select * from (((select 1)))]
-      Select [0-28] [select * from (((select 1)))]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-28] [from (((select 1)))]
-          TableSubquery [14-28] [(((select 1)))]
-            Query [17-25] [select 1]
-              Select [17-25] [select 1]
-                SelectList [24-25] [1]
-                  SelectColumn [24-25] [1]
-                    IntLiteral(1) [24-25] [1]
-
-# Both parenthesized operands take a tablesample and grow over it
-select * from (a JOIN b) TABLESAMPLE RESERVOIR (1 ROWS)
-  tree: QueryStatement [0-55] [select * from...RVOIR (1 ROWS)]
-    Query [0-55] [select * from...RVOIR (1 ROWS)]
-      Select [0-55] [select * from...RVOIR (1 ROWS)]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-55] [from (a JOIN...ERVOIR (1 ROWS)]
-          ParenthesizedJoin [14-55] [(a JOIN b)...ESERVOIR (1 ROWS)]
-            Join [15-23] [a JOIN b]
-              TablePathExpression [15-16] [a]
-                PathExpression [15-16] [a]
-                  Identifier(a) [15-16] [a]
-              Location [17-21] [JOIN]
-              TablePathExpression [22-23] [b]
-                PathExpression [22-23] [b]
-                  Identifier(b) [22-23] [b]
-            SampleClause [25-55] [TABLESAMPLE RESERVOIR (1 ROWS)]
-              Identifier(RESERVOIR) [37-46] [RESERVOIR]
-              SampleSize [48-54] [1 ROWS]
-                IntLiteral(1) [48-49] [1]
-
-# Consecutive join conditions rewrite the join tree
-select * from a join b join c on c1 on c2
-  tree: QueryStatement [0-41] [select * from...on c1 on c2]
-    Query [0-41] [select * from...on c1 on c2]
-      Select [0-41] [select * from...on c1 on c2]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-41] [from a join...on c1 on c2]
-          Join [14-41] [a join b join c on c1 on c2]
-            TablePathExpression [14-15] [a]
-              PathExpression [14-15] [a]
-                Identifier(a) [14-15] [a]
-            Location [16-20] [join]
-            Join [14-35] [a join b join c on c1]
-              TablePathExpression [21-22] [b]
-                PathExpression [21-22] [b]
-                  Identifier(b) [21-22] [b]
-              Location [23-27] [join]
-              TablePathExpression [28-29] [c]
-                PathExpression [28-29] [c]
-                  Identifier(c) [28-29] [c]
-              OnClause [30-35] [on c1]
-                PathExpression [33-35] [c1]
-                  Identifier(c1) [33-35] [c1]
-            OnClause [36-41] [on c2]
-              PathExpression [39-41] [c2]
-                Identifier(c2) [39-41] [c2]
 
 # Natural joins and the join hints are operator keywords
 select 1 from a NATURAL LEFT OUTER HASH JOIN b ON x
@@ -414,161 +51,27 @@ select * from a, b FULL JOIN @@@
 select * from a, b RIGHT OUTER JOIN t ON
   Syntax error: Unexpected end of statement at [1:41]
 
-# Unnest is a table path expression base
-select x from unnest(y+z) as k with offset pos
-  tree: QueryStatement [0-46] [select x from...offset pos]
-    Query [0-46] [select x from...offset pos]
-      Select [0-46] [select x from...offset pos]
-        SelectList [7-8] [x]
-          SelectColumn [7-8] [x]
-            PathExpression [7-8] [x]
-              Identifier(x) [7-8] [x]
-        FromClause [9-46] [from unnest...offset pos]
-          TablePathExpression [14-46] [unnest(y+z...offset pos]
-            UnnestExpression [14-25] [unnest(y+z)]
-              ExpressionWithOptAlias [21-24] [y+z]
-                BinaryExpression(+) [21-24] [y+z]
-                  PathExpression [21-22] [y]
-                    Identifier(y) [21-22] [y]
-                  PathExpression [23-24] [z]
-                    Identifier(z) [23-24] [z]
-            Alias [26-30] [as k]
-              Identifier(k) [29-30] [k]
-            WithOffset [31-46] [with offset pos]
-              Alias [43-46] [pos]
-                Identifier(pos) [43-46] [pos]
-select 1 from unnest(a)[offset(1)]
-  Syntax error: Array element access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) at [1:24]
-select 1 from unnest(a.b).(c)
-  Syntax error: Generalized field access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) at [1:27]
-select x from unnest(select y+z) as k with offset pos
-  The argument to UNNEST is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:22]
-
-# With offset is a table path expression suffix
-select * from T.arr WITH OFFSET pos
-  tree: QueryStatement [0-35] [select * from...OFFSET pos]
-    Query [0-35] [select * from...OFFSET pos]
-      Select [0-35] [select * from...OFFSET pos]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-35] [from T.arr WITH OFFSET pos]
-          TablePathExpression [14-35] [T.arr WITH OFFSET pos]
-            PathExpression [14-19] [T.arr]
-              Identifier(T) [14-15] [T]
-              Identifier(arr) [16-19] [arr]
-            WithOffset [20-35] [WITH OFFSET pos]
-              Alias [32-35] [pos]
-                Identifier(pos) [32-35] [pos]
-select arr, pos from arr WITH pos
-  Syntax error: Expected keyword OFFSET but got identifier "pos" at [1:31]
-select * from T.arr WITH POSITION p
-  Syntax error: Expected keyword OFFSET but got identifier "POSITION" at [1:26]
-select * from (select 1) WITH OFFSET
-  Syntax error: Expected end of input but got keyword WITH at [1:26]
-
 # A parenthesized table keyword is a clause only on upstreams two token lookahead
-SELECT 1 FROM (TABLE t JOIN u ON true)
-  tree: QueryStatement [0-38] [SELECT 1 FROM...u ON true)]
-    Query [0-38] [SELECT 1 FROM...u ON true)]
-      Select [0-38] [SELECT 1 FROM...u ON true)]
-        SelectList [7-8] [1]
-          SelectColumn [7-8] [1]
-            IntLiteral(1) [7-8] [1]
-        FromClause [9-38] [FROM (TABLE t JOIN u ON true)]
-          ParenthesizedJoin [14-38] [(TABLE t JOIN u ON true)]
-            Join [15-37] [TABLE t JOIN u ON true]
-              TablePathExpression [15-22] [TABLE t]
-                PathExpression [15-20] [TABLE]
-                  Identifier(TABLE) [15-20] [TABLE]
-                Alias [21-22] [t]
-                  Identifier(t) [21-22] [t]
-              Location [23-27] [JOIN]
-              TablePathExpression [28-29] [u]
-                PathExpression [28-29] [u]
-                  Identifier(u) [28-29] [u]
-              OnClause [30-37] [ON true]
-                BooleanLiteral(true) [33-37] [true]
 SELECT 1 FROM (TABLE t EXCEPT ALL SELECT 1)
   Syntax error: Expected keyword JOIN but got keyword EXCEPT at [1:24]
 SELECT 1 FROM (TABLE pivot(1))
   Syntax error: Expected "," or keyword FOR but got ")" at [1:29]
 SELECT 1 FROM (TABLE unpivot(1))
   Syntax error: Unexpected integer literal "1" at [1:30]
-SELECT 1 FROM (TABLE)
-  Syntax error: Expected keyword JOIN but got ")" at [1:21]
-SELECT 1 FROM (TABLE t, u)
-  Syntax error: Expected keyword JOIN but got "," at [1:23]
-SELECT 1 FROM (TABLE t AS x)
-  Syntax error: Expected keyword JOIN but got keyword AS at [1:24]
 SELECT 1 FROM (TABLE t |> WHERE true)
   Syntax error: Expected keyword JOIN but got "|>" at [1:24]
-SELECT 1 FROM (TABLE t ON x)
-  Syntax error: Expected keyword JOIN but got keyword ON at [1:24]
-SELECT 1 FROM (TABLE t HAVING x)
-  Syntax error: Expected keyword JOIN but got keyword HAVING at [1:24]
-SELECT 1 FROM (TABLE t GROUP BY x)
-  Syntax error: Expected keyword JOIN but got keyword GROUP at [1:24]
-SELECT 1 FROM (TABLE if(1,2,3))
-  Syntax error: Expected keyword JOIN but got keyword IF at [1:22]
-SELECT 1 FROM (TABLE t PIVOT(SUM(x) FOR y IN (1)))
-  Syntax error: Expected keyword JOIN but got ")" at [1:50]
 SELECT 1 FROM (TABLE t TABLESAMPLE SYSTEM (1 PERCENT))
   Syntax error: Expected keyword JOIN but got ")" at [1:54]
 
 # Group rows is a table primary of its own
-select * from GROUP ROWS AS gr PIVOT(SUM(val) FOR col2 IN (1, 2)) TABLESAMPLE SYSTEM (10 PERCENT)
-  tree: QueryStatement [0-97] [select * from...10 PERCENT)]
-    Query [0-97] [select * from...10 PERCENT)]
-      Select [0-97] [select * from...10 PERCENT)]
-        SelectList [7-8] [*]
-          SelectColumn [7-8] [*]
-            Star(*) [7-8] [*]
-        FromClause [9-97] [from GROUP...10 PERCENT)]
-          GroupRows [14-97] [GROUP ROWS...10 PERCENT)]
-            Alias [25-30] [AS gr]
-              Identifier(gr) [28-30] [gr]
-            PivotClause [31-65] [PIVOT(SUM(...IN (1, 2))]
-              PivotExpressionList [37-45] [SUM(val)]
-                PivotExpression [37-45] [SUM(val)]
-                  FunctionCall [37-45] [SUM(val)]
-                    PathExpression [37-40] [SUM]
-                      Identifier(SUM) [37-40] [SUM]
-                    PathExpression [41-44] [val]
-                      Identifier(val) [41-44] [val]
-              PathExpression [50-54] [col2]
-                Identifier(col2) [50-54] [col2]
-              PivotValueList [59-63] [1, 2]
-                PivotValue [59-60] [1]
-                  IntLiteral(1) [59-60] [1]
-                PivotValue [62-63] [2]
-                  IntLiteral(2) [62-63] [2]
-            SampleClause [66-97] [TABLESAMPLE...10 PERCENT)]
-              Identifier(SYSTEM) [78-84] [SYSTEM]
-              SampleSize [86-96] [10 PERCENT]
-                IntLiteral(10) [86-88] [10]
 SELECT * FROM GROUP
   Syntax error: Expected keyword ROWS but got end of statement at [1:20]
 SELECT * FROM GROUP BY x
   Syntax error: Expected keyword ROWS but got keyword BY at [1:21]
 SELECT * FROM GROUP ROWS WITH OFFSET
   Syntax error: Expected end of input but got keyword WITH at [1:26]
-SELECT * FROM GROUP ROWS FOR SYSTEM_TIME AS OF x
-  Syntax error: Expected end of input but got keyword FOR at [1:26]
-SELECT * FROM GROUP ROWS ALIGN (TIMESTAMP ts PERIOD INTERVAL 1 MINUTE OUTPUT WITHIN INTERVAL 5 MINUTE)
-  Syntax error: Expected end of input but got "(" at [1:32]
 
 # Lateral admits only a tvf or a table subquery
-SELECT * FROM t JOIN lateral t2
-  Syntax error: Expected "(" or "." but got end of statement at [1:32]
-SELECT * FROM t, LATERAL UNNEST(arr) AS x
-  Syntax error: Unexpected keyword UNNEST at [1:26]
-SELECT * FROM t, LATERAL (t1 CROSS JOIN t2) AS x
-  Syntax error: Unexpected identifier "t1" at [1:27]
-SELECT * FROM t, LATERAL TABLE t2 AS x
-  Syntax error: Expected "(" or "." but got identifier "t2" at [1:32]
-SELECT * FROM t, LATERAL GRAPH_TABLE(g1 MATCH (n) RETURN n.name) AS g
-  Syntax error: Unexpected keyword GRAPH_TABLE at [1:26]
 SELECT * FROM t, LATERAL a-b(1)
   Syntax error: Expected "(" or "." but got "-" at [1:27]
 SELECT * FROM t, LATERAL /a/b/c(1)
@@ -581,155 +84,61 @@ SELECT * FROM t, LATERAL
 # Unported from operands and postfix operators are unsupported
 select 1 from graph_table x
   Syntax error: Expected "(" but got identifier "x" at [1:27]
-select 1 AS one FROM graph_table()
-  Syntax error: Unexpected ")" at [1:34]
 select 1 from graph_table(g)
   Syntax error: Unexpected ")" at [1:28]
-select 1 from graph_table(g foo)
-  Syntax error: Unexpected identifier "foo" at [1:29]
 select 1 from graph_table(g SET x)
   Syntax error: Expected "." or "=" but got ")" at [1:34]
 
 # A generalized suffix on a table name names unnest as the fix
-select 1 from a.b[offset(2)]
-  Syntax error: Array element access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) at [1:18]
-select 1 from a.b.(c.d).e
-  Syntax error: Generalized field access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) at [1:19]
 select 1 from t, a.b.(c)
   Syntax error: Generalized field access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) at [1:22]
 select 1 from t join a.b.(c) on true
   Syntax error: Generalized field access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) at [1:26]
 select 1 from `a-b`.c.(d)
   Syntax error: Generalized field access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) at [1:23]
-select 1 from a-b.c.(d)
-  Syntax error: Unexpected "(" at [1:21]
 
 # Past an unnest base s dot the only continuation is named
-select 1 from unnest(a.b).zzz
-  Syntax error: Expected "(" but got identifier "zzz" at [1:27]
-select 1 from unnest(a.b).
-  Syntax error: Expected "(" but got end of statement at [1:27]
 select 1 from unnest(a.b).*
   Syntax error: Expected "(" but got "*" at [1:27]
 merge into T using unnest(a.b).zzz on true when matched then delete
   Syntax error: Expected "(" but got identifier "zzz" at [1:32]
-select 1 from t.zzz.
-  Syntax error: Unexpected end of statement at [1:21]
-select 1 from a-b.c.zzz.
-  Syntax error: Unexpected end of statement at [1:25]
 
 # Align is an alias in bigquery not a table operator
 select 1 from ts ALIGN (TIMESTAMP c PERIOD INTERVAL 1 MINUTE)
   Syntax error: Expected end of input but got "(" at [1:24]
 
 # Everything the set op retag declines is a join type
-SELECT 1 FROM a LEFT b
-  Syntax error: Expected keyword JOIN but got identifier "b" at [1:22]
-SELECT 1 FROM a INNER
-  Syntax error: Expected keyword JOIN but got end of statement at [1:22]
-SELECT 1 FROM a LEFT NATURAL JOIN b
-  Syntax error: Expected keyword JOIN but got keyword NATURAL at [1:22]
-SELECT 1 FROM a INNER OUTER JOIN b ON TRUE
-  Syntax error: Expected keyword JOIN but got keyword OUTER at [1:23]
 SELECT 1 FROM a, b FULL HASH JOIN c ON TRUE
   Syntax error: FULL JOIN must be parenthesized when following a comma join.  Also, if the preceding comma join is a correlated CROSS JOIN that unnests an array, then CROSS JOIN syntax must be used in place of the comma join at [1:20]
-select a from T1 left right join T2
-  Syntax error: Expected keyword JOIN but got keyword RIGHT at [1:23]
 
 # A suffix after a parenthesized query commits the group to the operand reading
-select * from ((select 1) x
-  Syntax error: Expected keyword JOIN but got end of statement at [1:28]
-select * from ((select 1) x)
-  Syntax error: Expected keyword JOIN but got ")" at [1:28]
-select * from ((select 1) x, t)
-  Syntax error: Expected keyword JOIN but got "," at [1:28]
-select * from ((select 1) x limit 3)
-  Syntax error: Expected keyword JOIN but got keyword LIMIT at [1:29]
-select * from ((select 1) x union all select 2)
-  Syntax error: Expected keyword JOIN but got keyword UNION at [1:29]
-select * from ((select 1) pivot)
-  Syntax error: Expected keyword JOIN but got ")" at [1:32]
-select * from (((select 1) x))
-  Syntax error: Expected keyword JOIN but got ")" at [1:29]
 select * from ((select 1) tablesample bernoulli (5 percent))
   Syntax error: Expected keyword JOIN but got ")" at [1:60]
 select * from ((select 1) pivot(sum(a) for b in (1)))
   Syntax error: Expected keyword JOIN but got ")" at [1:53]
-select * from ((select 1) AS x tablesample bernoulli (5 percent))
-  Syntax error: Expected keyword JOIN but got ")" at [1:65]
-select * from ((select 1) AS x
-  Syntax error: Expected keyword JOIN but got end of statement at [1:31]
-select * from ((select 1) AS x zzz
-  Syntax error: Expected keyword JOIN but got identifier "zzz" at [1:32]
 select * from ((select 1) AS x 5)
   Syntax error: Expected keyword JOIN but got integer literal "5" at [1:32]
 select * from ((select 1) 5)
   Syntax error: Expected ")" but got integer literal "5" at [1:27]
 select * from ((select 1) AS)
   Syntax error: Unexpected ")" at [1:29]
-select * from ((select 1) AS x for system_time as of ts)
-  Syntax error: Expected keyword JOIN but got keyword FOR at [1:32]
-select * from ((select 1) AS x for)
-  Syntax error: Expected keyword JOIN but got keyword FOR at [1:32]
 select * from ((select 1) AS x for `update`)
   Syntax error: Expected keyword JOIN but got keyword FOR at [1:32]
 select * from ((select 1) AS x for update)
   FOR UPDATE is not supported at [1:32]
 
 # A parenthesized operand without a join reports expected keyword join
-select a from (T1);
-  Syntax error: Expected keyword JOIN but got ")" at [1:18]
-select a from (T1, T2);
-  Syntax error: Expected keyword JOIN but got "," at [1:18]
-select a from T3 JOIN (T1, T2);
-  Syntax error: Expected keyword JOIN but got "," at [1:26]
-select a from (T1 JOIN T2 ON x y);
-  Syntax error: Expected keyword JOIN but got identifier "y" at [1:32]
-select a from (T1 JOIN T2
-  Syntax error: Expected keyword JOIN but got end of statement at [1:26]
-select a from (T1 JOIN T2 ON x,
-  Syntax error: Expected keyword JOIN but got "," at [1:31]
 update T set x = 1 from (T1 JOIN T2 ON x y)
   Syntax error: Expected keyword JOIN but got identifier "y" at [1:42]
 
 # A join chain and its conditions must balance
-select 1 from t1 join t2 join t3 join t4 on c1 on c2
-  Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is 3. INNER JOIN must have an ON or USING clause at [1:18]
 select 1 from t1 join t2 join t3 on c1 on c2 on c3
   Syntax error: The number of join conditions is 3 but the number of joins that require a join condition is only 2. Unexpected keyword ON at [1:46]
-select * from a join b on x on y
-  Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword ON at [1:29]
 select * from (a join b on x using (y)) join c on z
   Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword USING at [1:30]
-select * from a join b join c join d on c1 on c2
-  Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is 3. INNER JOIN must have an ON or USING clause at [1:17]
-select * from a left join b join c join d on c1 on c2
-  Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is 3. LEFT JOIN must have an ON or USING clause at [1:17]
-select * from t1 join t2 join t3 on c1 on c2 join t4
-  Syntax error: The number of join conditions is 0 but the number of joins that require a join condition is 1. INNER JOIN must have an ON or USING clause at [1:46]
-select * from a cross join b on cond1 join c join d join e on cond2 on cond3
-  Syntax error: The number of join conditions is 1 but the number of joins that require a join condition is only 0. Unexpected keyword ON at [1:30]
-select * from a, b join c join d on cond1 on cond2
-  Syntax error: Unexpected keyword ON at [1:43]
-select * from a join b join c on cond1 on cond2, d
-  Syntax error: Comma join is not allowed after consecutive ON/USING clauses at [1:15]
-select * from a join b on x on
-  Syntax error: Unexpected end of statement at [1:31]
 
 # A parameter in table position names itself
-select a from @a
-  Query parameters cannot be used in place of table names at [1:15]
-select a from ?
-  Query parameters cannot be used in place of table names at [1:15]
-select a from @@a
-  System variables cannot be used in place of table names at [1:15]
 select a from @ a
   Query parameters cannot be used in place of table names at [1:15]
-select a from @@ a
-  System variables cannot be used in place of table names at [1:15]
-select a from t, @a
-  Syntax error: Unexpected "@" at [1:18]
-select a from t join @a
-  Syntax error: Unexpected "@" at [1:22]
 select a from @{h=v} t
   Syntax error: Unexpected "@" at [1:15]

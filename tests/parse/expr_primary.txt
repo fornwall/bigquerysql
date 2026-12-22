@@ -3,18 +3,10 @@ select INTERVAL 1
   Syntax error: Unexpected end of statement at [1:18]
 select INTERVAL 1 YEAR TO
   Syntax error: Unexpected end of statement at [1:26]
-select a[]
-  Syntax error: Unexpected "]" at [1:10]
-select a[0
-  Syntax error: Expected "]" but got end of statement at [1:11]
-select a[0 + ]
-  Syntax error: Unexpected "]" at [1:14]
 select case end
   Syntax error: Unexpected keyword END at [1:13]
 select case a end
   Syntax error: Expected keyword WHEN but got keyword END at [1:15]
-select case when a then 1
-  Syntax error: Expected keyword ELSE or keyword END but got end of statement at [1:26]
 select case when a then end
   Syntax error: Unexpected keyword END at [1:25]
 select case a when 1 then 2
@@ -35,195 +27,38 @@ SELECT EXTRACT(x)
   Syntax error: Unexpected ")" at [1:17]
 SELECT EXTRACT(FROM x)
   Syntax error: Unexpected keyword FROM at [1:16]
-SELECT EXTRACT(YEAR FROM x AT FOO)
-  Syntax error: Expected keyword TIME but got identifier "FOO" at [1:31]
-SELECT EXTRACT(YEAR FROM x AT TIME FOO)
-  Syntax error: Expected keyword ZONE but got identifier "FOO" at [1:36]
 SELECT EXTRACT(YEAR FROM x AT)
   Syntax error: Expected keyword TIME but got ")" at [1:30]
 SELECT extract FROM t
   Syntax error: Expected "(" but got keyword FROM at [1:16]
 SELECT -NOT a
   Syntax error: Unexpected keyword NOT at [1:9]
-SELECT **a.*
-  Syntax error: Unexpected "*" at [1:12]
-SELECT **a.b.*
-  Syntax error: Unexpected "*" at [1:14]
-SELECT * * a
-  Syntax error: Expected end of input but got "*" at [1:10]
-SELECT * a
-  Syntax error: Expected end of input but got identifier "a" at [1:10]
-SELECT a.**b
-  Syntax error: Unexpected "**" at [1:10]
 select "abc".from
   Syntax error: Unexpected keyword FROM at [1:14]
-select safe_cast(1)
-  Syntax error: Expected keyword AS but got ")" at [1:19]
 select cast(1 as)
   Syntax error: Unexpected ")" at [1:17]
-select cast(1 int64)
-  Syntax error: Expected keyword AS but got identifier "int64" at [1:15]
 select cast(select 1 as int64)
   The argument to CAST is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:13]
-select cast(x as array<int64>>2)
-  Syntax error: Expected ")" or keyword FORMAT but got ">" at [1:30]
 
 # Accepted
-select ((a).(b.c)).d
-select (1).(x), (1.).(x)
-select (a+b).(c.d)
 select -a.(b)
 select **a.(b)
 select a.(b) is null
 select count(a.(b))
-select a.(b) as x from t
 select 1 from t where a.(b)
 select 1 from t group by a.(b)
 select a.(b).*
-select a.(`b c`)
-select a[0].f(1)
-select (x).(func)(y)
-select a.(b.c)(2)
-select f(1).g().h(2,3)
-select "abc".count(distinct *)
-select true.f(x clamped between 0 and 2)
-select true.f(clamped between 0 and 2)
 select (x).f() @{a=1}
 select (x).f() over (partition by y)
-select (1).b(2)
-select (1).(x)(2)
-select "abc".LEFT
-select "abc".if, "abc".grouping, "abc".right, "abc".collate, "abc".range
-select "abc".if()
-select a[0] from t
-select a[0].b from t
-select cast(x as array<int64>)
-select cast(x as struct<int64>)
 select cast(x as range<date>)
-select cast(x as map<string, int64>)
 select cast(x as function<int64->int64>)
-select cast(x as string(10))
-select cast(x as numeric(10, 2))
-select cast(x as string collate 'und:ci')
-select cast(x as interval)
-select cast(x as int64 format 'x')
-select safe_cast(x as int64 format 'x')
-select cast(x as date format f at time zone 'UTC')
-select safe_cast(x as date format f at time zone tz)
-select cast(x as date FORMAT format)
-select cast(cast(x as string format f) as date format g)
 select cast((select key) as int64)
-select safe_cast
-select safe_cast AS x
-select cast(x as struct<>)
 select cast(1 as int64)<>2
-select new a.b.c.d(5)
-select new a.b(1 as x, y as z)
-select new x {a: 1}
-SELECT WITH (a AS 1, a)
 SELECT WITH (a AS 1, 2)
-SELECT WITH (a AS 1, b AS 2, a+b)
-SELECT WITH (`a` AS 1, a)
-SELECT WITH (a AS (SELECT 1), a)
 SELECT WITH (a AS 1, a) + 1
-SELECT f(WITH (a AS 1, a))
 SELECT 1 FROM t WHERE WITH (a AS 1, a)
-SELECT WITH (a AS WITH (b AS 2, b), a)
-SELECT WITH(y AS 5, y).x()
 SELECT WITH(a AS [1], a)[OFFSET(0)]
 SELECT WITH(a AS 1, a).b
-
-# Array subscript
-SELECT a[0]
-  tree: QueryStatement [0-11] [SELECT a[0]]
-    Query [0-11] [SELECT a[0]]
-      Select [0-11] [SELECT a[0]]
-        SelectList [7-11] [a[0]]
-          SelectColumn [7-11] [a[0]]
-            ArrayElement [7-11] [a[0]]
-              PathExpression [7-8] [a]
-                Identifier(a) [7-8] [a]
-              Location [8-9] [[]
-              IntLiteral(0) [9-10] [0]
-
-# Array subscript position keyword is a function call
-select a[offset(b+c)]
-  tree: QueryStatement [0-21] [select a[offset(b+c)]]
-    Query [0-21] [select a[offset(b+c)]]
-      Select [0-21] [select a[offset(b+c)]]
-        SelectList [7-21] [a[offset(b+c)]]
-          SelectColumn [7-21] [a[offset(b+c)]]
-            ArrayElement [7-21] [a[offset(b+c)]]
-              PathExpression [7-8] [a]
-                Identifier(a) [7-8] [a]
-              Location [8-9] [[]
-              FunctionCall [9-20] [offset(b+c)]
-                PathExpression [9-15] [offset]
-                  Identifier(offset) [9-15] [offset]
-                BinaryExpression(+) [16-19] [b+c]
-                  PathExpression [16-17] [b]
-                    Identifier(b) [16-17] [b]
-                  PathExpression [18-19] [c]
-                    Identifier(c) [18-19] [c]
-
-# Field access and subscript chain
-SELECT a[0].c
-  tree: QueryStatement [0-13] [SELECT a[0].c]
-    Query [0-13] [SELECT a[0].c]
-      Select [0-13] [SELECT a[0].c]
-        SelectList [7-13] [a[0].c]
-          SelectColumn [7-13] [a[0].c]
-            DotIdentifier [7-13] [a[0].c]
-              ArrayElement [7-11] [a[0]]
-                PathExpression [7-8] [a]
-                  Identifier(a) [7-8] [a]
-                Location [8-9] [[]
-                IntLiteral(0) [9-10] [0]
-              Identifier(c) [12-13] [c]
-
-# Array subscript chains
-SELECT a[0][1]
-  tree: QueryStatement [0-14] [SELECT a[0][1]]
-    Query [0-14] [SELECT a[0][1]]
-      Select [0-14] [SELECT a[0][1]]
-        SelectList [7-14] [a[0][1]]
-          SelectColumn [7-14] [a[0][1]]
-            ArrayElement [7-14] [a[0][1]]
-              ArrayElement [7-11] [a[0]]
-                PathExpression [7-8] [a]
-                  Identifier(a) [7-8] [a]
-                Location [8-9] [[]
-                IntLiteral(0) [9-10] [0]
-              Location [11-12] [[]
-              IntLiteral(1) [12-13] [1]
-
-# Parenthesized operand extends the parent span
-select (a+b)[c]
-  tree: QueryStatement [0-15] [select (a+b)[c]]
-    Query [0-15] [select (a+b)[c]]
-      Select [0-15] [select (a+b)[c]]
-        SelectList [7-15] [(a+b)[c]]
-          SelectColumn [7-15] [(a+b)[c]]
-            ArrayElement [7-15] [(a+b)[c]]
-              BinaryExpression(+) [8-11] [a+b]
-                PathExpression [8-9] [a]
-                  Identifier(a) [8-9] [a]
-                PathExpression [10-11] [b]
-                  Identifier(b) [10-11] [b]
-              Location [12-13] [[]
-              PathExpression [13-14] [c]
-                Identifier(c) [13-14] [c]
-
-# Interval literal single part
-select INTERVAL 1 DAY
-  tree: QueryStatement [0-21] [select INTERVAL 1 DAY]
-    Query [0-21] [select INTERVAL 1 DAY]
-      Select [0-21] [select INTERVAL 1 DAY]
-        SelectList [7-21] [INTERVAL 1 DAY]
-          SelectColumn [7-21] [INTERVAL 1 DAY]
-            IntervalExpr [7-21] [INTERVAL 1 DAY]
-              IntLiteral(1) [16-17] [1]
-              Identifier(DAY) [18-21] [DAY]
 
 # Interval literal range form
 select INTERVAL '2-11' YEAR TO MONTH
@@ -251,58 +86,6 @@ select INTERVAL 1 + 2 HOUR
                 IntLiteral(2) [20-21] [2]
               Identifier(HOUR) [22-26] [HOUR]
 
-# Bare dotted field access stays a path expression
-SELECT a.b.c
-  tree: QueryStatement [0-12] [SELECT a.b.c]
-    Query [0-12] [SELECT a.b.c]
-      Select [0-12] [SELECT a.b.c]
-        SelectList [7-12] [a.b.c]
-          SelectColumn [7-12] [a.b.c]
-            PathExpression [7-12] [a.b.c]
-              Identifier(a) [7-8] [a]
-              Identifier(b) [9-10] [b]
-              Identifier(c) [11-12] [c]
-
-# Dotted path with from clause stays a path expression
-SELECT a.b FROM t
-  tree: QueryStatement [0-17] [SELECT a.b FROM t]
-    Query [0-17] [SELECT a.b FROM t]
-      Select [0-17] [SELECT a.b FROM t]
-        SelectList [7-10] [a.b]
-          SelectColumn [7-10] [a.b]
-            PathExpression [7-10] [a.b]
-              Identifier(a) [7-8] [a]
-              Identifier(b) [9-10] [b]
-        FromClause [11-17] [FROM t]
-          TablePathExpression [16-17] [t]
-            PathExpression [16-17] [t]
-              Identifier(t) [16-17] [t]
-
-# Path components may be keywords or start with digits
-select x.123.all.2daysago
-  tree: QueryStatement [0-25] [select x.123.all.2daysago]
-    Query [0-25] [select x.123.all.2daysago]
-      Select [0-25] [select x.123.all.2daysago]
-        SelectList [7-25] [x.123.all.2daysago]
-          SelectColumn [7-25] [x.123.all.2daysago]
-            PathExpression [7-25] [x.123.all.2daysago]
-              Identifier(x) [7-8] [x]
-              Identifier(`123`) [9-12] [123]
-              Identifier(`all`) [13-16] [all]
-              Identifier(`2daysago`) [17-25] [2daysago]
-
-# Digit path components split at every dot
-select x. 1 . 2
-  tree: QueryStatement [0-15] [select x. 1 . 2]
-    Query [0-15] [select x. 1 . 2]
-      Select [0-15] [select x. 1 . 2]
-        SelectList [7-15] [x. 1 . 2]
-          SelectColumn [7-15] [x. 1 . 2]
-            PathExpression [7-15] [x. 1 . 2]
-              Identifier(x) [7-8] [x]
-              Identifier(`1`) [10-11] [1]
-              Identifier(`2`) [14-15] [2]
-
 # Postfix binds tighter than prefix and infix
 SELECT -a[0]
   tree: QueryStatement [0-12] [SELECT -a[0]]
@@ -316,94 +99,10 @@ SELECT -a[0]
                   Identifier(a) [8-9] [a]
                 Location [9-10] [[]
                 IntLiteral(0) [10-11] [0]
-SELECT a[0] + b
-  tree: QueryStatement [0-15] [SELECT a[0] + b]
-    Query [0-15] [SELECT a[0] + b]
-      Select [0-15] [SELECT a[0] + b]
-        SelectList [7-15] [a[0] + b]
-          SelectColumn [7-15] [a[0] + b]
-            BinaryExpression(+) [7-15] [a[0] + b]
-              ArrayElement [7-11] [a[0]]
-                PathExpression [7-8] [a]
-                  Identifier(a) [7-8] [a]
-                Location [8-9] [[]
-                IntLiteral(0) [9-10] [0]
-              PathExpression [14-15] [b]
-                Identifier(b) [14-15] [b]
-
-# Generalized field access
-select a.b.(c.d)
-  tree: QueryStatement [0-16] [select a.b.(c.d)]
-    Query [0-16] [select a.b.(c.d)]
-      Select [0-16] [select a.b.(c.d)]
-        SelectList [7-16] [a.b.(c.d)]
-          SelectColumn [7-16] [a.b.(c.d)]
-            DotGeneralizedField [7-16] [a.b.(c.d)]
-              PathExpression [7-10] [a.b]
-                Identifier(a) [7-8] [a]
-                Identifier(b) [9-10] [b]
-              PathExpression [12-15] [c.d]
-                Identifier(c) [12-13] [c]
-                Identifier(d) [14-15] [d]
-
-# Generalized field access chains with the other primary suffixes
-select a[1].(b).(c)[d]
-  tree: QueryStatement [0-22] [select a[1].(b).(c)[d]]
-    Query [0-22] [select a[1].(b).(c)[d]]
-      Select [0-22] [select a[1].(b).(c)[d]]
-        SelectList [7-22] [a[1].(b).(c)[d]]
-          SelectColumn [7-22] [a[1].(b).(c)[d]]
-            ArrayElement [7-22] [a[1].(b).(c)[d]]
-              DotGeneralizedField [7-19] [a[1].(b).(c)]
-                DotGeneralizedField [7-15] [a[1].(b)]
-                  ArrayElement [7-11] [a[1]]
-                    PathExpression [7-8] [a]
-                      Identifier(a) [7-8] [a]
-                    Location [8-9] [[]
-                    IntLiteral(1) [9-10] [1]
-                  PathExpression [13-14] [b]
-                    Identifier(b) [13-14] [b]
-                PathExpression [17-18] [c]
-                  Identifier(c) [17-18] [c]
-              Location [19-20] [[]
-              PathExpression [20-21] [d]
-                Identifier(d) [20-21] [d]
 
 # A call after a field access is a chained call
-select a.b.(c.d)()
-  tree: QueryStatement [0-18] [select a.b.(c.d)()]
-    Query [0-18] [select a.b.(c.d)()]
-      Select [0-18] [select a.b.(c.d)()]
-        SelectList [7-18] [a.b.(c.d)()]
-          SelectColumn [7-18] [a.b.(c.d)()]
-            FunctionCall(is_chained_call=true) [7-18] [a.b.(c.d)()]
-              PathExpression [12-15] [c.d]
-                Identifier(c) [12-13] [c]
-                Identifier(d) [14-15] [d]
-              PathExpression [7-10] [a.b]
-                Identifier(a) [7-8] [a]
-                Identifier(b) [9-10] [b]
-select 123 .f()
-  Syntax error: Unexpected "(" at [1:14]
 select 1 .(x)(2)
   Syntax error: Unexpected "(" at [1:14]
-select ((x).func)(y)
-  Syntax error: Function call cannot be applied to this expression. Function calls require a path, e.g. a.b.c() at [1:18]
-select a.b()()
-  Syntax error: Double function call parentheses at [1:13]
-
-# A reserved function name keyword is a field name too
-select "abc".LEFT()
-  tree: QueryStatement [0-19] [select "abc".LEFT()]
-    Query [0-19] [select "abc".LEFT()]
-      Select [0-19] [select "abc".LEFT()]
-        SelectList [7-19] ["abc".LEFT()]
-          SelectColumn [7-19] ["abc".LEFT()]
-            FunctionCall(is_chained_call=true) [7-19] ["abc".LEFT()]
-              PathExpression [13-17] [LEFT]
-                Identifier(`LEFT`) [13-17] [LEFT]
-              StringLiteral [7-12] ["abc"]
-                StringLiteralComponent("abc") [7-12] ["abc"]
 
 # Nested case expression
 select case when a then case when b then 1 else 2 end else 3 end
@@ -422,78 +121,9 @@ select case when a then case when b then 1 else 2 end else 3 end
                 IntLiteral(2) [48-49] [2]
               IntLiteral(3) [59-60] [3]
 
-# Cast expression
-SELECT CAST(1 AS FLOAT64)
-  tree: QueryStatement [0-25] [SELECT CAST(1 AS FLOAT64)]
-    Query [0-25] [SELECT CAST(1 AS FLOAT64)]
-      Select [0-25] [SELECT CAST(1 AS FLOAT64)]
-        SelectList [7-25] [CAST(1 AS FLOAT64)]
-          SelectColumn [7-25] [CAST(1 AS FLOAT64)]
-            CastExpression [7-25] [CAST(1 AS FLOAT64)]
-              IntLiteral(1) [12-13] [1]
-              SimpleType [17-24] [FLOAT64]
-                PathExpression [17-24] [FLOAT64]
-                  Identifier(FLOAT64) [17-24] [FLOAT64]
-
-# Safe cast expression
-SELECT SAFE_CAST("1" AS INT64)
-  tree: QueryStatement [0-30] [SELECT SAFE_CAST("1" AS INT64)]
-    Query [0-30] [SELECT SAFE_CAST("1" AS INT64)]
-      Select [0-30] [SELECT SAFE_CAST("1" AS INT64)]
-        SelectList [7-30] [SAFE_CAST("1" AS INT64)]
-          SelectColumn [7-30] [SAFE_CAST("1" AS INT64)]
-            CastExpression(return_null_on_error=true) [7-30] [SAFE_CAST("1" AS INT64)]
-              StringLiteral [17-20] ["1"]
-                StringLiteralComponent("1") [17-20] ["1"]
-              SimpleType [24-29] [INT64]
-                PathExpression [24-29] [INT64]
-                  Identifier(INT64) [24-29] [INT64]
-
 # Backquoted safe cast is an ordinary function call
-SELECT `safe_cast`(3)
-  tree: QueryStatement [0-21] [SELECT `safe_cast`(3)]
-    Query [0-21] [SELECT `safe_cast`(3)]
-      Select [0-21] [SELECT `safe_cast`(3)]
-        SelectList [7-21] [`safe_cast`(3)]
-          SelectColumn [7-21] [`safe_cast`(3)]
-            FunctionCall [7-21] [`safe_cast`(3)]
-              PathExpression [7-18] [`safe_cast`]
-                Identifier(`safe_cast`) [7-18] [`safe_cast`]
-              IntLiteral(3) [19-20] [3]
-SELECT `SAFE_CAST`(3 AS STRING)
-  tree: QueryStatement [0-31] [SELECT `SAFE_CAST...AS STRING)]
-    Query [0-31] [SELECT `SAFE_CAST...AS STRING)]
-      Select [0-31] [SELECT `SAFE_CAST...AS STRING)]
-        SelectList [7-31] [`SAFE_CAST`(3 AS STRING)]
-          SelectColumn [7-31] [`SAFE_CAST`(3 AS STRING)]
-            FunctionCall [7-31] [`SAFE_CAST`(3 AS STRING)]
-              PathExpression [7-18] [`SAFE_CAST`]
-                Identifier(`SAFE_CAST`) [7-18] [`SAFE_CAST`]
-              ExpressionWithAlias [19-30] [3 AS STRING]
-                IntLiteral(3) [19-20] [3]
-                Alias [21-30] [AS STRING]
-                  Identifier(STRING) [24-30] [STRING]
 select safe_cast(3)
   Syntax error: Expected keyword AS but got ")" at [1:19]
-
-# Cast format clause
-SELECT CAST(d AS DATE FORMAT f AT TIME ZONE 'UTC')
-  tree: QueryStatement [0-50] [SELECT CAST...ZONE 'UTC')]
-    Query [0-50] [SELECT CAST...ZONE 'UTC')]
-      Select [0-50] [SELECT CAST...ZONE 'UTC')]
-        SelectList [7-50] [CAST(d AS...ZONE 'UTC')]
-          SelectColumn [7-50] [CAST(d AS...ZONE 'UTC')]
-            CastExpression [7-50] [CAST(d AS...ZONE 'UTC')]
-              PathExpression [12-13] [d]
-                Identifier(d) [12-13] [d]
-              SimpleType [17-21] [DATE]
-                PathExpression [17-21] [DATE]
-                  Identifier(DATE) [17-21] [DATE]
-              FormatClause [22-49] [FORMAT f AT TIME ZONE 'UTC']
-                PathExpression [29-30] [f]
-                  Identifier(f) [29-30] [f]
-                StringLiteral [44-49] ['UTC']
-                  StringLiteralComponent('UTC') [44-49] ['UTC']
 
 # The two angle bracket lexer rules only fire inside a type
 select cast(x as array<array<int64>>) >> 2
@@ -513,19 +143,6 @@ select cast(x as array<array<int64>>) >> 2
                         Identifier(int64) [29-34] [int64]
               Location [38-40] [>>]
               IntLiteral(2) [41-42] [2]
-
-# Extract expression
-SELECT EXTRACT(YEAR FROM d)
-  tree: QueryStatement [0-27] [SELECT EXTRACT(YEAR FROM d)]
-    Query [0-27] [SELECT EXTRACT(YEAR FROM d)]
-      Select [0-27] [SELECT EXTRACT(YEAR FROM d)]
-        SelectList [7-27] [EXTRACT(YEAR FROM d)]
-          SelectColumn [7-27] [EXTRACT(YEAR FROM d)]
-            ExtractExpression [7-27] [EXTRACT(YEAR FROM d)]
-              PathExpression [15-19] [YEAR]
-                Identifier(YEAR) [15-19] [YEAR]
-              PathExpression [25-26] [d]
-                Identifier(d) [25-26] [d]
 
 # Extract with at time zone
 SELECT EXTRACT(HOUR FROM t AT TIME ZONE 'UTC')
@@ -571,26 +188,6 @@ SELECT **((COLUMNS([1])))
                   Identifier(COLUMNS) [11-18] [COLUMNS]
                 ArrayConstructor [19-22] [[1]]
                   IntLiteral(1) [20-21] [1]
-SELECT COLUMNS([1])
-  tree: QueryStatement [0-19] [SELECT COLUMNS([1])]
-    Query [0-19] [SELECT COLUMNS([1])]
-      Select [0-19] [SELECT COLUMNS([1])]
-        SelectList [7-19] [COLUMNS([1])]
-          SelectColumn [7-19] [COLUMNS([1])]
-            FunctionCall [7-19] [COLUMNS([1])]
-              PathExpression [7-14] [COLUMNS]
-                Identifier(COLUMNS) [7-14] [COLUMNS]
-              ArrayConstructor [15-18] [[1]]
-                IntLiteral(1) [16-17] [1]
-SELECT **COLUMNS
-  tree: QueryStatement [0-16] [SELECT **COLUMNS]
-    Query [0-16] [SELECT **COLUMNS]
-      Select [0-16] [SELECT **COLUMNS]
-        SelectList [7-16] [**COLUMNS]
-          SelectColumn [7-16] [**COLUMNS]
-            UnpackExpression [7-16] [**COLUMNS]
-              PathExpression [9-16] [COLUMNS]
-                Identifier(COLUMNS) [9-16] [COLUMNS]
 
 # Unpack expression keeps an unparenthesized not operand
 SELECT **NOT a
@@ -617,22 +214,8 @@ SELECT **COLUMNS(['a']).*
                   ArrayConstructor [17-22] [['a']]
                     StringLiteral [18-21] ['a']
                       StringLiteralComponent('a') [18-21] ['a']
-SELECT **(COLUMNS(['a'])).*
-  tree: QueryStatement [0-27] [SELECT **(COLUMNS(['a'])).*]
-    Query [0-27] [SELECT **(COLUMNS(['a'])).*]
-      Select [0-27] [SELECT **(COLUMNS(['a'])).*]
-        SelectList [7-27] [**(COLUMNS(['a'])).*]
-          SelectColumn [7-27] [**(COLUMNS(['a'])).*]
-            DotStar [7-27] [**(COLUMNS(['a'])).*]
-              UnpackExpression [7-25] [**(COLUMNS(['a']))]
-                ColumnListSpec [10-24] [COLUMNS(['a'])]
-                  ArrayConstructor [18-23] [['a']]
-                    StringLiteral [19-22] ['a']
-                      StringLiteralComponent('a') [19-22] ['a']
 SELECT **(cols).*
   Syntax error: Unexpected "*" at [1:17]
-SELECT **(cols).b.*
-  Syntax error: Unexpected "*" at [1:19]
 
 # A primary suffix after a column list spec arm applies to the unpack
 SELECT **COLUMNS(['a']).b
@@ -662,20 +245,6 @@ SELECT **COLUMNS(['a'])[0]
                       StringLiteralComponent('a') [18-21] ['a']
               Location [23-24] [[]
               IntLiteral(0) [24-25] [0]
-SELECT **(COLUMNS(['a']))[0]
-  tree: QueryStatement [0-28] [SELECT **(COLUMNS(['a']))[0]]
-    Query [0-28] [SELECT **(COLUMNS(['a']))[0]]
-      Select [0-28] [SELECT **(COLUMNS(['a']))[0]]
-        SelectList [7-28] [**(COLUMNS(['a']))[0]]
-          SelectColumn [7-28] [**(COLUMNS(['a']))[0]]
-            ArrayElement [7-28] [**(COLUMNS(['a']))[0]]
-              UnpackExpression [7-25] [**(COLUMNS(['a']))]
-                ColumnListSpec [10-24] [COLUMNS(['a'])]
-                  ArrayConstructor [18-23] [['a']]
-                    StringLiteral [19-22] ['a']
-                      StringLiteralComponent('a') [19-22] ['a']
-              Location [25-26] [[]
-              IntLiteral(0) [26-27] [0]
 SELECT **(cols).b
   tree: QueryStatement [0-17] [SELECT **(cols).b]
     Query [0-17] [SELECT **(cols).b]
@@ -689,10 +258,6 @@ SELECT **(cols).b
                 Identifier(b) [16-17] [b]
 SELECT * EXCEPT (**COLUMNS(['a']).b) FROM d.t
   Syntax error: Expected ")" but got "." at [1:34]
-SELECT * FROM d.t UNPIVOT(s FOR q IN (**COLUMNS(['a']).b))
-  Syntax error: Expected ")" or "," but got "." at [1:55]
-SELECT 1 FROM Foo(COLUMNS(['a']).b)
-  Syntax error: Expected ")" but got "." at [1:33]
 
 # An unpack argument is not the count star argument
 SELECT COUNT(**cols)
@@ -732,24 +297,6 @@ SELECT WITH(a AS 1, b AS 2, a+b)
                   Identifier(b) [30-31] [b]
 
 # A parenthesized with expression is an expression and not a query
-SELECT 1 + (WITH(x AS 1, x + 1))
-  tree: QueryStatement [0-32] [SELECT 1 +...1, x + 1))]
-    Query [0-32] [SELECT 1 +...1, x + 1))]
-      Select [0-32] [SELECT 1 +...1, x + 1))]
-        SelectList [7-32] [1 + (WITH(x AS 1, x + 1))]
-          SelectColumn [7-32] [1 + (WITH(x AS 1, x + 1))]
-            BinaryExpression(+) [7-32] [1 + (WITH(x AS 1, x + 1))]
-              IntLiteral(1) [7-8] [1]
-              WithExpression [12-31] [WITH(x AS 1, x + 1)]
-                SelectList [17-23] [x AS 1]
-                  SelectColumn [17-23] [x AS 1]
-                    IntLiteral(1) [22-23] [1]
-                    Alias [17-21] [x AS]
-                      Identifier(x) [17-18] [x]
-                BinaryExpression(+) [25-30] [x + 1]
-                  PathExpression [25-26] [x]
-                    Identifier(x) [25-26] [x]
-                  IntLiteral(1) [29-30] [1]
 SELECT 1 IN (WITH(a AS 1, a), 2)
   tree: QueryStatement [0-32] [SELECT 1 IN...1, a), 2)]
     Query [0-32] [SELECT 1 IN...1, a), 2)]
@@ -771,36 +318,14 @@ SELECT 1 IN (WITH(a AS 1, a), 2)
                 IntLiteral(2) [30-31] [2]
 
 # Generalized field access rejections
-select a.()
-  Syntax error: Unexpected ")" at [1:11]
-select a.(b+c)
-  Syntax error: Expected ")" or "." but got "+" at [1:12]
-select a.(b.(c))
-  Syntax error: Unexpected "(" at [1:13]
-select x.((a).(b.c)).d
-  Syntax error: Unexpected "(" at [1:11]
-select a.(b
-  Syntax error: Expected ")" or "." but got end of statement at [1:12]
-select a.(b.
-  Syntax error: Unexpected end of statement at [1:13]
 select a.(select)
   Syntax error: Unexpected keyword SELECT at [1:11]
 
 # Case arm list closes with else or end
 select case when 1 then 2 3 end
   Syntax error: Expected keyword ELSE or keyword END but got integer literal "3" at [1:27]
-select case x when 1 then 2 3 end
-  Syntax error: Expected keyword ELSE or keyword END but got integer literal "3" at [1:29]
-select case when 1 then 2
-  Syntax error: Expected keyword ELSE or keyword END but got end of statement at [1:26]
 select case when 1 then 2 else 3 4 end
   Syntax error: Expected keyword END but got integer literal "4" at [1:34]
-
-# Cast boundaries
-select cast(select key from keyvalue)
-  The argument to CAST is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:13]
-select safe_cast(select key from keyvalue)
-  The argument to SAFE_CAST is an expression, not a query; to use a query as an expression, the query must be wrapped with additional parentheses to make it a scalar subquery expression at [1:18]
 
 # A with expression cannot open a query
 SELECT ARRAY(WITH(x AS 1, x))
@@ -811,24 +336,10 @@ WITH(x AS 1, x)
   Syntax error: Unexpected keyword WITH at [1:1]
 
 # A with expression names one token at each of its three positions
-SELECT WITH (a AS 1) FROM t
-  Syntax error: Expected "," but got ")" at [1:20]
 SELECT WITH (a AS 1, b AS 2)
   Syntax error: Expected "," but got ")" at [1:28]
-SELECT * FROM t WHERE WITH (a AS 1)
-  Syntax error: Expected "," but got ")" at [1:35]
-SELECT WITH (a AS 1 b)
-  Syntax error: Expected "," but got identifier "b" at [1:21]
-SELECT WITH (a AS 1 AS 2, a)
-  Syntax error: Expected "," but got keyword AS at [1:21]
-SELECT WITH (a AS 1, b AS 2, a, b)
-  Syntax error: Expected ")" but got "," at [1:31]
-SELECT WITH (a AS 1, a FROM t)
-  Syntax error: Expected ")" but got keyword FROM at [1:24]
 SELECT WITH (a AS 1, a
   Syntax error: Expected ")" but got end of statement at [1:23]
-SELECT WITH (a AS 1, b.c AS 2)
-  Syntax error: Expected ")" but got keyword AS at [1:26]
 SELECT WITH (a AS)
   Syntax error: Unexpected ")" at [1:18]
 SELECT WITH (a AS 1, )

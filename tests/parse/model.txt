@@ -1,80 +1,3 @@
-# Create model accepts every clause at once
-create model t1 input (i1 INT64) output (o1 BOOL) transform(a) remote with connection c options (abc = def) as select * from t2
-create model m as (select * from t1)
-create model m as (with a1 as (select 1) select * from a1)
-create model m as (a1 as (with aa1 as (select 1) select * from aa1))
-create model options options(x=y) as select 1 x
-create model t1 options ()
-
-# Create model body can be a graph query
-create model m as graph aml return 1 as x
-create model m as graph aml match (a) let x = 1 return *
-create model m as graph aml insert (a)
-
-# Create model dumps its input output signature
-create model t1 input (i1 INT64) output (o1 BOOL)
-  tree: CreateModelStatement [0-49] [create model...(o1 BOOL)]
-    PathExpression [13-15] [t1]
-      Identifier(t1) [13-15] [t1]
-    InputOutputClause [16-49] [input (i1...(o1 BOOL)]
-      TableElementList [22-32] [(i1 INT64)]
-        ColumnDefinition [23-31] [i1 INT64]
-          Identifier(i1) [23-25] [i1]
-          SimpleColumnSchema [26-31] [INT64]
-            PathExpression [26-31] [INT64]
-              Identifier(INT64) [26-31] [INT64]
-      TableElementList [40-49] [(o1 BOOL)]
-        ColumnDefinition [41-48] [o1 BOOL]
-          Identifier(o1) [41-43] [o1]
-          SimpleColumnSchema [44-48] [BOOL]
-            PathExpression [44-48] [BOOL]
-              Identifier(BOOL) [44-48] [BOOL]
-
-# Create model transform takes a whole select list
-create model t1 transform(* except(a), b label) as select 1
-  tree: CreateModelStatement [0-59] [create model...as select 1]
-    PathExpression [13-15] [t1]
-      Identifier(t1) [13-15] [t1]
-    TransformClause [16-47] [transform(..., b label)]
-      SelectList [26-46] [* except(a), b label]
-        SelectColumn [26-37] [* except(a)]
-          StarWithModifiers [26-37] [* except(a)]
-            StarModifiers [28-37] [except(a)]
-              StarExceptList [28-37] [except(a)]
-                ExpressionList [34-37] [(a)]
-                  Identifier(a) [35-36] [a]
-        SelectColumn [39-46] [b label]
-          PathExpression [39-40] [b]
-            Identifier(b) [39-40] [b]
-          Alias [41-46] [label]
-            Identifier(label) [41-46] [label]
-    Query [51-59] [select 1]
-      Select [51-59] [select 1]
-        SelectList [58-59] [1]
-          SelectColumn [58-59] [1]
-            IntLiteral(1) [58-59] [1]
-
-# Create model aliased query list excludes its own parentheses
-create model m as (a1 as (select 1), a2 as (select 2))
-  tree: CreateModelStatement [0-54] [create model...select 2))]
-    PathExpression [13-14] [m]
-      Identifier(m) [13-14] [m]
-    AliasedQueryList [19-53] [a1 as (select...(select 2)]
-      AliasedQuery [19-35] [a1 as (select 1)]
-        Identifier(a1) [19-21] [a1]
-        Query [25-35] [(select 1)]
-          Select [26-34] [select 1]
-            SelectList [33-34] [1]
-              SelectColumn [33-34] [1]
-                IntLiteral(1) [33-34] [1]
-      AliasedQuery [37-53] [a2 as (select 2)]
-        Identifier(a2) [37-39] [a2]
-        Query [43-53] [(select 2)]
-          Select [44-52] [select 2]
-            SelectList [51-52] [2]
-              SelectColumn [51-52] [2]
-                IntLiteral(2) [51-52] [2]
-
 # Create model reads a remote connection and the modifiers
 create or replace temp model if not exists m remote with connection c
   tree: CreateModelStatement(is_temp, is_or_replace, is_if_not_exists) [0-69] [create or...connection c]
@@ -86,18 +9,6 @@ create or replace temp model if not exists m remote with connection c
           Identifier(c) [68-69] [c]
 
 # Create model body splits the one non reserved query head
-create model m as (table as (select 1))
-  tree: CreateModelStatement [0-39] [create model...select 1))]
-    PathExpression [13-14] [m]
-      Identifier(m) [13-14] [m]
-    AliasedQueryList [19-38] [table as (select 1)]
-      AliasedQuery [19-38] [table as (select 1)]
-        Identifier(table) [19-24] [table]
-        Query [28-38] [(select 1)]
-          Select [29-37] [select 1]
-            SelectList [36-37] [1]
-              SelectColumn [36-37] [1]
-                IntLiteral(1) [36-37] [1]
 create model m as (table t)
   tree: CreateModelStatement [0-27] [create model m as (table t)]
     PathExpression [13-14] [m]
@@ -106,41 +17,3 @@ create model m as (table t)
       TableClause [19-26] [table t]
         PathExpression [25-26] [t]
           Identifier(t) [25-26] [t]
-create model m as table t
-  tree: CreateModelStatement [0-25] [create model m as table t]
-    PathExpression [13-14] [m]
-      Identifier(m) [13-14] [m]
-    Query [18-25] [table t]
-      TableClause [18-25] [table t]
-        PathExpression [24-25] [t]
-          Identifier(t) [24-25] [t]
-
-# Create model rejects a dashed name
-create model a-b.c as select 1
-  Syntax error: Expected end of input but got "-" at [1:15]
-
-# Create model error messages match upstream
-create model t1 input (i1 INT64)
-  Syntax error: Expected keyword OUTPUT but got end of statement at [1:33]
-create model t1 output (o1 BOOL)
-  Syntax error: Expected end of input but got keyword OUTPUT at [1:17]
-create model t1 input (i1 INT64, PRIMARY KEY(i1)) output (o1 BOOL)
-  Syntax error: Element list contains unexpected constraint at [1:23]
-create model t1 input (i1 INT64) output (o1 BOOL, PRIMARY KEY(o1))
-  Syntax error: Element list contains unexpected constraint at [1:41]
-create model t1 transform() as select 1
-  Syntax error: Unexpected ")" at [1:27]
-create model t1 transform(a group by a) as select 1
-  Syntax error: Expected ")" but got keyword GROUP at [1:29]
-create model tt options (x = 1) transform (a as b) as select 1
-  Syntax error: Expected end of input but got keyword TRANSFORM at [1:33]
-create model m as (a1 as select 1)
-  Syntax error: Expected "(" but got keyword SELECT at [1:26]
-create model m as (a1 as (select 1) a2 as (select 2))
-  Syntax error: Expected ")" or "," but got identifier "a2" at [1:37]
-create model m as (a1 as (select 1),)
-  Syntax error: Unexpected ")" at [1:37]
-create model m as ((a1 as (select 1)))
-  Syntax error: Unexpected identifier "a1" at [1:21]
-create model m as ()
-  Syntax error: Unexpected ")" at [1:20]

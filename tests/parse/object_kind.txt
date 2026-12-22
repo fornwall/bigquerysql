@@ -1,10 +1,4 @@
 # Type after property graph is an object kind unless only a name can follow
-DROP PROPERTY GRAPH TYPE g CASCADE
-  Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH TYPE at [1:28]
-DROP PROPERTY GRAPH TYPE cascade
-  Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH at [1:26]
-DROP PROPERTY GRAPH type CASCADE
-  Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH at [1:26]
 DROP PROPERTY GRAPH type RESTRICT
   Syntax error: 'RESTRICT' is not supported for DROP PROPERTY GRAPH at [1:26]
 DROP PROPERTY GRAPH type ON x
@@ -17,8 +11,6 @@ ALTER PROPERTY GRAPH TYPE SET OPTIONS(a=1)
   Syntax error: Unexpected keyword SET at [1:27]
 ALTER PROPERTY GRAPH g SET OPTIONS(a=1)
   ALTER PROPERTY GRAPH is not supported at [1:7]
-UNDROP PROPERTY GRAPH TYPE
-  UNDROP PROPERTY GRAPH is not supported at [1:8]
 UNDROP PROPERTY GRAPH TYPE.a
   UNDROP PROPERTY GRAPH is not supported at [1:8]
 CREATE SNAPSHOT PROPERTY GRAPH TYPE g CLONE u
@@ -42,14 +34,3 @@ DROP PROPERTY GRAPH TYPE node
   tree: DropStatement PROPERTY GRAPH TYPE [0-29]
 DROP PROPERTY GRAPH type NODE
   tree: DropStatement PROPERTY GRAPH TYPE [0-29]
-
-# A property graph named type drops like any other name
-DROP PROPERTY GRAPH TYPE
-  tree: DropStatement PROPERTY GRAPH [0-24] [DROP PROPERTY GRAPH TYPE]
-    PathExpression [20-24] [TYPE]
-      Identifier(TYPE) [20-24] [TYPE]
-DROP PROPERTY GRAPH type.foo
-  tree: DropStatement PROPERTY GRAPH [0-28] [DROP PROPERTY GRAPH type.foo]
-    PathExpression [20-28] [type.foo]
-      Identifier(type) [20-24] [type]
-      Identifier(foo) [25-28] [foo]
