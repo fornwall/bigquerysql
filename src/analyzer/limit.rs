@@ -57,7 +57,7 @@ pub(super) fn limit_offset_scan(
     let column_list = input.column_list().to_vec();
     r::Scan::LimitOffset(Box::new(r::LimitOffsetScan {
         is_ordered: input.is_ordered(),
-        input: r::ScanSpine::new(input),
+        input: r::Spine::new(input),
         limit,
         offset,
         column_list,

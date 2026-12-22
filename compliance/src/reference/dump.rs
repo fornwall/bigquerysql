@@ -886,7 +886,7 @@ impl Tree for r::OutputColumn {
     }
 }
 
-impl Tree for r::ScanSpine {
+impl Tree for r::Spine<r::Scan> {
     fn node(&self) -> Node {
         (**self).node()
     }

@@ -7,7 +7,7 @@
 
 use super::dump::Dumper;
 use super::visit::{Node, NodeMut};
-use super::{ResolvedColumn, ScanSpine, SharedColumns};
+use super::{ResolvedColumn, Scan, SharedColumns, Spine};
 
 /// Receives the child nodes and columns in the fields of a node.
 pub(super) trait Visitor<'a> {
@@ -325,5 +325,5 @@ macro_rules! owners {
 owners! {
     [T: Field] Vec<T>;
     [T: Field + ?Sized] Box<T>;
-    [] ScanSpine;
+    [] Spine<Scan>;
 }

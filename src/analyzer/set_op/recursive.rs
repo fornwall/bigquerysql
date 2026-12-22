@@ -135,7 +135,7 @@ impl Analyzer<'_> {
             .extend(columns.iter().map(|column| column.id));
         let scan = set_operation_scan(syntax, Vec::new(), seeds, columns.clone());
         r::SetOperationItem {
-            scan: r::ScanSpine::new(scan),
+            scan: r::Spine::new(scan),
             output_column_list: columns,
         }
     }

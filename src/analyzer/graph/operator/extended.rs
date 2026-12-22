@@ -61,7 +61,7 @@ impl Analyzer<'_> {
         Ok(WorkingTable {
             scan: r::Scan::Array(Box::new(r::ArrayScan {
                 hint_list: Vec::new(),
-                input: Some(r::ScanSpine::new(input.scan)),
+                input: Some(r::Spine::new(input.scan)),
                 array_expr_list: vec![array],
                 element_column_list: vec![element],
                 array_offset_column: offset,
@@ -179,7 +179,7 @@ impl Analyzer<'_> {
             )?;
             attach_graph_projection(&mut branch.scan, casts, columns.clone());
             input_item_list.push(r::SetOperationItem {
-                scan: r::ScanSpine::new(branch.scan),
+                scan: r::Spine::new(branch.scan),
                 output_column_list: columns,
             });
         }

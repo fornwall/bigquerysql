@@ -234,7 +234,7 @@ impl Analyzer<'_> {
                 r::TvfArgument::Relation(Box::new(r::RelationArgument {
                     argument_column_list: columns_of(&names),
                     schema: names.iter().map(column).collect(),
-                    scan: r::ScanSpine::new(scan),
+                    scan: r::Spine::new(scan),
                 }))
             }
             PassedValue::Unfit(name) => unreachable!("{name} matched a declared argument"),

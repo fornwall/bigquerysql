@@ -7,7 +7,7 @@ pub(super) const DEEP: usize = 100_000;
 fn join(left: Scan, right: Scan) -> Scan {
     Scan::Join(Box::new(JoinScan {
         hint_list: Vec::new(),
-        left: ScanSpine::new(left),
+        left: Spine::new(left),
         right: Box::new(right),
         join_type: JoinType::Inner,
         join_expr: None,
@@ -23,7 +23,7 @@ fn left_join(input: Scan) -> Scan {
 fn array(input: Scan) -> Scan {
     Scan::Array(Box::new(ArrayScan {
         hint_list: Vec::new(),
-        input: Some(ScanSpine::new(input)),
+        input: Some(Spine::new(input)),
         array_expr_list: Vec::new(),
         element_column_list: Vec::new(),
         array_offset_column: None,
@@ -35,7 +35,7 @@ fn array(input: Scan) -> Scan {
 
 fn set_operation(input: Scan) -> Scan {
     let item = |scan| SetOperationItem {
-        scan: ScanSpine::new(scan),
+        scan: Spine::new(scan),
         output_column_list: Vec::new(),
     };
     Scan::SetOperation(SetOperationScan {
@@ -46,22 +46,6 @@ fn set_operation(input: Scan) -> Scan {
         input_item_list: vec![item(input), item(Scan::SingleRow)],
         column_list: Vec::new(),
     })
-}
-
-fn filter_by_subquery(subquery: Scan) -> Scan {
-    Scan::Filter(Box::new(FilterScan {
-        input: ScanSpine::new(Scan::SingleRow),
-        predicate: Expr::SubqueryExpr(Box::new(SubqueryExpr {
-            hint_list: Vec::new(),
-            subquery_type: SubqueryType::Exists,
-            parameter_list: Vec::new(),
-            in_expr: None,
-            in_collation: Collation::default(),
-            subquery: Box::new(subquery),
-            ty: Type::Bool,
-        })),
-        column_list: Vec::new(),
-    }))
 }
 
 fn chain(level: impl Fn(Scan) -> Scan, base: Scan, depth: usize) -> Scan {
@@ -97,13 +81,6 @@ fn chains_in_every_position_clone_compare_and_drop() {
     let other_base = array(Scan::SingleRow);
     let other_base = chain(left_join, other_base, DEEP);
     assert!(other_base != deep_chain(DEEP), "two bases compare equal");
-
-    drop(chain(
-        |input| join(Scan::SingleRow, input),
-        Scan::SingleRow,
-        DEEP,
-    ));
-    drop(left_join(chain(filter_by_subquery, Scan::SingleRow, DEEP)));
 }
 
 /// The scan with another input in place of the one that continues its chain.

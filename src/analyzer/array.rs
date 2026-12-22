@@ -208,7 +208,7 @@ impl Analyzer<'_> {
         column_list.push(element.clone());
         column_list.extend(offset.as_ref().map(|(c, ..)| c.clone()));
         column_list.extend(using_fields.iter().map(|field| field.column.clone()));
-        let input = input.map(|scan| r::ScanSpine::new(super::wrap_in_project(scan, using_fields)));
+        let input = input.map(|scan| r::Spine::new(super::wrap_in_project(scan, using_fields)));
 
         let scan = r::Scan::Array(Box::new(r::ArrayScan {
             hint_list,

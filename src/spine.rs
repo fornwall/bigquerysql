@@ -17,11 +17,8 @@ pub trait SpineNode: Sized {
     /// The next node along the chain; `None` for the node that ends it.
     fn spine_child(&self) -> Option<&Self>;
 
-    /// Moves that node out for its chain to be dropped in a loop, leaving a node without children;
-    /// `None` also for a node that drops its chain itself.
-    fn take_spine_child(&mut self) -> Option<Self> {
-        None
-    }
+    /// Moves that node out for its chain to be dropped in a loop, leaving a node without children.
+    fn take_spine_child(&mut self) -> Option<Self>;
 }
 
 thread_local! {
@@ -149,7 +146,7 @@ impl<T: SpineNode + fmt::Debug> fmt::Debug for Spine<T> {
 mod tests {
     use super::*;
 
-    #[derive(Debug, Clone, PartialEq)]
+    #[derive(Debug, Clone, PartialEq, Default)]
     struct Node {
         before: Option<Spine<Node>>,
         link: Option<Spine<Node>>,
@@ -160,6 +157,10 @@ mod tests {
     impl SpineNode for Node {
         fn spine_child(&self) -> Option<&Node> {
             self.link.as_deref()
+        }
+
+        fn take_spine_child(&mut self) -> Option<Node> {
+            self.link.as_deref_mut().map(std::mem::take)
         }
     }
 

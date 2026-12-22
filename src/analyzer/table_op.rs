@@ -134,7 +134,7 @@ impl Analyzer<'_> {
         let output_scope = self.table_op_scope(pivot.alias.as_ref(), &column_list);
         Ok((
             r::Scan::Pivot(Box::new(r::PivotScan {
-                input: r::ScanSpine::new(input),
+                input: r::Spine::new(input),
                 group_by_list,
                 pivot_expr_list,
                 for_expr,
@@ -290,7 +290,7 @@ impl Analyzer<'_> {
         let output_scope = self.table_op_scope(unpivot.alias.as_ref(), &column_list);
         Ok((
             r::Scan::Unpivot(Box::new(r::UnpivotScan {
-                input: r::ScanSpine::new(input),
+                input: r::Spine::new(input),
                 value_column_list,
                 label_column,
                 label_list,

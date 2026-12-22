@@ -91,7 +91,7 @@ pub(super) fn wrap_in_order_by(
 ) -> r::Scan {
     r::Scan::OrderBy(r::OrderByScan {
         hint_list: plan.hints,
-        input: r::ScanSpine::new(wrap_in_project(input, plan.computed)),
+        input: r::Spine::new(wrap_in_project(input, plan.computed)),
         items: plan.items,
         column_list,
         is_ordered: true,

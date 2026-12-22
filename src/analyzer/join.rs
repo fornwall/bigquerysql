@@ -195,7 +195,7 @@ impl Analyzer<'_> {
         let column_list = r::SharedColumns::join(&left_scan, &right_scan);
         let scan = r::Scan::Join(Box::new(r::JoinScan {
             hint_list,
-            left: r::ScanSpine::new(left_scan),
+            left: r::Spine::new(left_scan),
             right: Box::new(right_scan),
             join_type: kind.resolved,
             join_expr,

@@ -1012,7 +1012,7 @@ fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<FastMap<
 }
 
 /// The MEASURES aggregation's input and aggregates.
-fn measure_aggregates(aggregated: r::Scan) -> (r::ScanSpine, Vec<r::ComputedColumn>) {
+fn measure_aggregates(aggregated: r::Scan) -> (r::Spine<r::Scan>, Vec<r::ComputedColumn>) {
     match aggregated {
         r::Scan::Aggregate(aggregate) => {
             let r::AggregateScan { input, base, .. } = *aggregate;
@@ -1031,7 +1031,7 @@ fn measure_aggregates(aggregated: r::Scan) -> (r::ScanSpine, Vec<r::ComputedColu
             );
             (input, aggregate_list)
         }
-        input => (r::ScanSpine::new(input), Vec::new()),
+        input => (r::Spine::new(input), Vec::new()),
     }
 }
 

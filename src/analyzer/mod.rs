@@ -610,7 +610,7 @@ fn produces_untyped_literal(scan: &r::Scan, column: &r::ResolvedColumn) -> bool 
 fn wrap_in_filter(input: r::Scan, predicate: r::Expr) -> r::Scan {
     let column_list = input.column_list().to_vec();
     r::Scan::Filter(Box::new(r::FilterScan {
-        input: r::ScanSpine::new(input),
+        input: r::Spine::new(input),
         predicate,
         column_list,
     }))
@@ -624,7 +624,7 @@ pub(crate) fn project_scan(
     r::Scan::Project(r::ProjectScan {
         hint_list: Vec::new(),
         is_ordered: input.is_ordered(),
-        input: r::ScanSpine::new(input),
+        input: r::Spine::new(input),
         exprs,
         column_list,
         node_source: None,
@@ -644,7 +644,7 @@ fn wrap_in_with(
         entries,
         is_ordered: query.is_ordered(),
         column_list: query.column_list().to_vec(),
-        query: Box::new(query),
+        query: r::Spine::new(query),
         recursive: with.is_some_and(|with| with.recursive),
     })
 }

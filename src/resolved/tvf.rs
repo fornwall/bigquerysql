@@ -1,5 +1,5 @@
 use super::tree_types::tree_types;
-use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, ScanSpine};
+use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, Scan, Spine};
 use crate::catalog::{
     Column, GraphEdgeTable, GraphElementTable, GraphPropertyValue, TableValuedFunction,
 };
@@ -8,7 +8,7 @@ use std::sync::Arc;
 tree_types! {
     /// A table argument of a table-valued function call.
     pub struct RelationArgument {
-        pub scan: ScanSpine,
+        pub scan: Spine<Scan>,
         /// The columns of `scan` passed to the function, in argument order.
         pub argument_column_list: Vec<ResolvedColumn> as read,
         /// The names and types that the function sees `argument_column_list` by.

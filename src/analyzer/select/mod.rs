@@ -951,7 +951,7 @@ impl Analyzer<'_> {
         Ok((
             r::Scan::Aggregate(Box::new(r::AggregateScan {
                 hint_list: Vec::new(),
-                input: r::ScanSpine::new(input),
+                input: r::Spine::new(input),
                 base: r::AggregateBase {
                     group_by_list,
                     aggregate_list: Vec::new(),

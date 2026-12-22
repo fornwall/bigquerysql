@@ -838,7 +838,7 @@ impl<'a> Analyzer<'a> {
             .flat_map(|group| &group.analytic_function_list);
         column_list.extend(calls.map(|call| call.column.clone()));
         Ok(r::Scan::Analytic(r::AnalyticScan {
-            input: r::ScanSpine::new(input),
+            input: r::Spine::new(input),
             function_group_list,
             column_list,
         }))

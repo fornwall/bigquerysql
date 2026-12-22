@@ -274,7 +274,7 @@ impl Aggregation {
         Ok(match self.privacy_mode {
             None => r::Scan::Aggregate(Box::new(r::AggregateScan {
                 hint_list,
-                input: r::ScanSpine::new(input),
+                input: r::Spine::new(input),
                 base,
             })),
             Some(PrivacyMode::DifferentialPrivacy) => r::Scan::DifferentialPrivacyAggregate(

@@ -132,7 +132,7 @@ impl Analyzer<'_> {
 
         Ok((
             r::Scan::Sample(Box::new(r::SampleScan {
-                input_scan: r::ScanSpine::new(input),
+                input_scan: r::Spine::new(input),
                 method: sample.method.name.to_lower(),
                 size,
                 unit,

@@ -415,7 +415,7 @@ pub(super) fn pipe_aggregate_ordering(
     }
     Ok(r::Scan::OrderBy(r::OrderByScan {
         hint_list: Vec::new(),
-        input: r::ScanSpine::new(scan),
+        input: r::Spine::new(scan),
         items,
         column_list: columns_of(output),
         is_ordered: true,

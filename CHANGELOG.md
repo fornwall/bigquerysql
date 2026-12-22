@@ -11,6 +11,8 @@ experimental: any release may change its API.
 - `catalog::Table`, `UserDefinedFunction` and `TableValuedFunction` no longer require
   `Debug`. A handle such as `dyn Table` prints as the name of its object.
 - The nodes of `ast` no longer implement `PartialEq`, `Eq` and `Hash`.
+- `resolved::ScanSpine` is `resolved::Spine<Scan>`, the type that links the chains of `ast`.
+  `WithScan::query` is one too, so `Scan::spine_child` now continues through a `WITH`.
 - In `ast`, a node that is only a list is a type of its own with the field
   `items`, such as `StatementList`, `SelectList`, `InList` or `OptionsList`. It
   dereferences to a slice, and `&list` can be iterated. The `*_span` fields that

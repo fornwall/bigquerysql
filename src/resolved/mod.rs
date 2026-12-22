@@ -11,7 +11,7 @@
 //! A query is a tree of relational [`Scan`]s, read from the root down: a `SELECT` with a
 //! `WHERE` clause is a [`ProjectScan`] over a [`FilterScan`] over a [`TableScan`]. Each scan
 //! lists the columns it produces in its `column_list` ([`Scan::column_list`]), and holds its
-//! input scans in [`ScanSpine`] boxes.
+//! input scans in [`Spine`] boxes.
 //!
 //! A [`ResolvedColumn`] is identified by an id unique within the statement, and keeps that
 //! identity as it passes up through the scans above the one that produces it. An expression
@@ -90,7 +90,6 @@ pub use graph::{
 pub use scans::*;
 pub(crate) use shared_columns::ColumnPruner;
 pub use shared_columns::SharedColumns;
-pub use spine::ScanSpine;
 pub use statements::*;
 pub use tvf::{
     GraphExpandCall, GraphExpandJoin, GraphExpandJoinKey, RelationArgument,
@@ -103,6 +102,7 @@ use crate::ast::{
     LoadInsertionMode, MergeMatchType, ProcedureParameterMode, RowPatternAnchor, RowPatternOp,
     SampleUnit, SqlSecurity,
 };
+pub use crate::spine::Spine;
 use crate::types::{Collation, Type};
 use std::sync::Arc;
 use tree_types::tree_types;

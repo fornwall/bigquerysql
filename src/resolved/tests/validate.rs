@@ -517,6 +517,6 @@ fn a_deep_join_is_validated_without_recursion() {
     let Scan::Project(project) = &mut query.query else {
         unreachable!();
     };
-    project.input = ScanSpine::new(deep_chain(DEEP));
+    project.input = Spine::new(deep_chain(DEEP));
     assert_eq!(validate(&statement), [""; 0]);
 }

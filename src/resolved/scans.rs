@@ -1,4 +1,3 @@
-use super::spine::drop_scans;
 use super::*;
 use crate::Span;
 use crate::catalog::{Column, Table};
@@ -58,7 +57,7 @@ tree_types! {
         pub hint_list: Vec<ResolvedOption>,
         /// The scan each row of which is joined with its unnested arrays; `None`
         /// for an `UNNEST` that starts a `FROM` clause.
-        pub input: Option<ScanSpine>,
+        pub input: Option<Spine<Scan>>,
         pub array_expr_list: Vec<Expr>,
         /// One column per array, holding the current element.
         pub element_column_list: Vec<ResolvedColumn>,
@@ -73,7 +72,7 @@ tree_types! {
 
     /// `TABLESAMPLE` over an input scan.
     pub struct SampleScan {
-        pub input_scan: ScanSpine,
+        pub input_scan: Spine<Scan>,
         /// The sampling method as written, such as `SYSTEM`.
         pub method: String,
         pub size: Expr,
@@ -88,7 +87,7 @@ tree_types! {
     /// The rows of an input scan for which a predicate is true: `WHERE`, `HAVING`
     /// and `QUALIFY`.
     pub struct FilterScan {
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         pub predicate: Expr,
         pub column_list: Vec<ResolvedColumn>,
     }
@@ -112,7 +111,7 @@ tree_types! {
     /// A join of two scans; a comma or `CROSS JOIN` is an inner join without a condition.
     pub struct JoinScan {
         pub hint_list: Vec<ResolvedOption>,
-        pub left: ScanSpine,
+        pub left: Spine<Scan>,
         pub right: Box<Scan>,
         pub join_type: JoinType,
         /// The `ON` condition, or the equalities a `USING` clause implies.
@@ -126,7 +125,7 @@ tree_types! {
     /// and computed columns it outputs.
     pub struct ProjectScan {
         pub hint_list: Vec<ResolvedOption>,
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         pub exprs: Vec<ComputedColumn>,
         pub column_list: Vec<ResolvedColumn>,
         /// Whether the output preserves an order its input established.
@@ -154,7 +153,7 @@ tree_types! {
     /// Aggregation for `GROUP BY`, or for aggregate functions without one.
     pub struct AggregateScan {
         pub hint_list: Vec<ResolvedOption>,
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         pub base: AggregateBase,
     }
 
@@ -178,7 +177,7 @@ tree_types! {
 
     /// `PIVOT`: one output column per pair of pivot expression and `IN` value.
     pub struct PivotScan {
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         /// The input columns not referenced by the pivot, which group the output rows.
         pub group_by_list: Vec<ComputedColumn>,
         pub pivot_expr_list: Vec<PivotExpr>,
@@ -218,7 +217,7 @@ tree_types! {
 
     /// `UNPIVOT`: one output row per input row and column group.
     pub struct UnpivotScan {
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         /// The columns holding each unpivoted group's values.
         pub value_column_list: Vec<ResolvedColumn>,
         /// The column naming which group a row came from.
@@ -259,7 +258,7 @@ tree_types! {
 
     /// Computes window function calls over its input rows.
     pub struct AnalyticScan {
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         pub function_group_list: Vec<AnalyticFunctionGroup>,
         pub column_list: Vec<ResolvedColumn>,
     }
@@ -273,7 +272,7 @@ tree_types! {
 
     /// `MATCH_RECOGNIZE`: row pattern matching over an input scan.
     pub struct MatchRecognizeScan {
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         pub option_list: Vec<ResolvedOption>,
         pub analytic_function_group_list: Vec<AnalyticFunctionGroup>,
         pub pattern_variable_definition_list: Vec<MatchRecognizeVariableDefinition>,
@@ -360,7 +359,7 @@ tree_types! {
     /// `ORDER BY` of a query.
     pub struct OrderByScan {
         pub hint_list: Vec<ResolvedOption>,
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         pub items: Vec<OrderByItem>,
         pub column_list: Vec<ResolvedColumn>,
         pub is_ordered: bool,
@@ -376,7 +375,7 @@ tree_types! {
 
     /// `LIMIT` and `OFFSET` of a query.
     pub struct LimitOffsetScan {
-        pub input: ScanSpine,
+        pub input: Spine<Scan>,
         pub limit: Expr,
         pub offset: Option<Expr>,
         pub column_list: Vec<ResolvedColumn>,
@@ -395,7 +394,7 @@ tree_types! {
 
     /// One input of a set operation or recursive query.
     pub struct SetOperationItem {
-        pub scan: ScanSpine,
+        pub scan: Spine<Scan>,
         /// The input's columns, in the order the operation combines them.
         pub output_column_list: Vec<ResolvedColumn>,
     }
@@ -420,7 +419,7 @@ tree_types! {
     /// A query with a `WITH` clause.
     pub struct WithScan {
         pub entries: Vec<WithEntry>,
-        pub query: Box<Scan>,
+        pub query: Spine<Scan>,
         pub column_list: Vec<ResolvedColumn>,
         pub is_ordered: bool,
         /// Whether the clause was written `WITH RECURSIVE`.
@@ -446,12 +445,6 @@ impl TableScan {
     /// The catalog column behind the `i`th entry of `column_list`.
     pub fn catalog_column(&self, i: usize) -> Option<&Column> {
         self.table.columns.get(*self.column_index_list.get(i)?)
-    }
-}
-
-impl Drop for JoinScan {
-    fn drop(&mut self) {
-        drop_scans(&mut self.right);
     }
 }
 

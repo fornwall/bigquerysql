@@ -279,7 +279,7 @@ impl Analyzer<'_> {
             project_scan(branch.scan, exprs, columns.clone())
         };
         let item = r::SetOperationItem {
-            scan: r::ScanSpine::new(scan),
+            scan: r::Spine::new(scan),
             output_column_list: columns,
         };
         Ok((item, branch.positions))
@@ -331,7 +331,7 @@ impl Analyzer<'_> {
             node_source: Some(r::NodeSource::SetOperationCorresponding),
         });
         r::SetOperationItem {
-            scan: r::ScanSpine::new(scan),
+            scan: r::Spine::new(scan),
             output_column_list,
         }
     }
