@@ -552,8 +552,8 @@ pub trait Table: Any + fmt::Debug + Send + Sync {
     /// queries; `None` when the table has no privacy policy.
     fn anonymization_user_id_column_name_path(&self) -> Option<&[String]>;
 
-    /// Whether the table is partitioned, which decides whether a `CREATE TABLE` that is
-    /// `LIKE`, clones or copies this table may set partitioning options.
+    /// Whether the table is partitioned, which decides whether an `ALTER TABLE` of it, and a
+    /// `CREATE TABLE` that is `LIKE`, clones or copies it, may set partitioning options.
     fn is_partitioned(&self) -> bool;
 
     /// Whether this is an object table over Cloud Storage objects, as

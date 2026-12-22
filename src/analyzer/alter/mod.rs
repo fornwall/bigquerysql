@@ -6,7 +6,9 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::field_name::renamed_column_error;
+use crate::bigquery::option_setting::option_of_unpartitioned_table;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use std::borrow::Cow;
@@ -133,6 +135,14 @@ impl Analyzer<'_> {
                     None,
                     "ALTER TABLE on temporary tables is not supported",
                 ));
+            }
+            if let Ok(table) = &alter.table
+                && !table.is_partitioned()
+                && let Some(error) = (option_list.iter().rev())
+                    .find_map(|option| option_of_unpartitioned_table(option, table.name()))
+            {
+                self.deferred_errors
+                    .defer_error(ErrorPriority::AlteredPartitionOption, error);
             }
             return Ok(r::Statement::AlterTableSetOptions(
                 r::AlterTableSetOptionsStmt {

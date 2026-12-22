@@ -1,4 +1,4 @@
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::error::{Error, Result};
@@ -50,6 +50,27 @@ pub fn option_evaluation_failed(error: &str, option: &str, list: &str) -> String
 /// The error for a table's `partition_expiration_days` option set to zero or less.
 pub const PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE: &str =
     "partition_expiration_days value in table OPTIONS must be positive";
+
+/// The error of `option` when it is set on `table`, which is not partitioned.
+pub(crate) fn option_of_unpartitioned_table(
+    option: &r::ResolvedOption,
+    table: &str,
+) -> Option<Error> {
+    let name = option.name.to_lower();
+    is_partition_option(&name).then(|| {
+        Error::invalid_value(
+            None,
+            format!("Cannot set the {name} option for table {table}, which is not partitioned"),
+        )
+    })
+}
+
+pub(crate) fn is_partition_option(lowercase_name: &str) -> bool {
+    matches!(
+        lowercase_name,
+        "require_partition_filter" | "partition_expiration_days"
+    )
+}
 
 pub(crate) const NOT_A_CONSTANT_EXPRESSION: &str =
     "Expected constant expression but found unsupported statement or clause";

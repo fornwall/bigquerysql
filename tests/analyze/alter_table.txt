@@ -605,3 +605,10 @@ ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY (), ALTER
   InvalidValue: Cannot set default value for column Key, which is an identity column.
 ALTER TABLE KeyValue ALTER COLUMN Key SET DEFAULT 1, ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
   InvalidValue: Cannot set identity column for column Key, which has a default value.
+
+# The last option that only a partitioned table takes, after the labels
+ALTER TABLE KeyValue SET OPTIONS(partition_expiration_days=1, REQUIRE_PARTITION_FILTER=NULL, description='d')
+  InvalidValue: Cannot set the require_partition_filter option for table KeyValue, which is not partitioned
+ALTER TABLE KeyValue SET OPTIONS(partition_expiration_days=1, labels=[('A', 'b')])
+  InvalidValue: Label key "A" has invalid characters.
+ALTER TABLE PartitionedTable SET OPTIONS(partition_expiration_days=1, require_partition_filter=TRUE)

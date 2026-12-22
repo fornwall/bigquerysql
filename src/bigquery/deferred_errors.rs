@@ -18,6 +18,7 @@ pub(crate) enum ErrorPriority {
     AggregateWhereInlining,
     AlteredFieldName,
     PrimaryKeyName,
+    AlteredPartitionOption,
 }
 
 /// The first, by priority and then source offset, of the errors that BigQuery reports only

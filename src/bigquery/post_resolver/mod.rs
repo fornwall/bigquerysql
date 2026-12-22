@@ -260,6 +260,7 @@ fn rules_from_table_option_values(
         labels_then_clustering(stmt, values)?;
     }
     deferred.report(ErrorPriority::PrimaryKeyName)?;
+    deferred.report(ErrorPriority::AlteredPartitionOption)?;
     constraints::foreign_key_columns(stmt)?;
     constraints::empty_primary_key(stmt)?;
     materialized_view::materialized_view_operations(stmt, context.catalog)?;

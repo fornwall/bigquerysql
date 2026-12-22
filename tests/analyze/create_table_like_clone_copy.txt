@@ -59,7 +59,7 @@ CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=true)
 CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=false)
   require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 CREATE TABLE d.t2 CLONE t OPTIONS(require_partition_filter=true)
-  Cannot set the require_partition_filter option for table t, which is not partitioned
+  InvalidValue: Cannot set the require_partition_filter option for table t, which is not partitioned
 
 # A snapshot resolves in an empty scope
 # The source table's columns are not in scope; the engine checks the value.
@@ -258,7 +258,7 @@ CREATE TABLE d.t2 COPY t
 
 # A partition option reads the partitioning the derived table inherits
 CREATE TABLE d.t2 COPY t OPTIONS(partition_expiration_days=NULL)
-  Cannot set the partition_expiration_days option for table t, which is not partitioned
+  InvalidValue: Cannot set the partition_expiration_days option for table t, which is not partitioned
 CREATE TABLE d.t2 CLONE t WHERE x = 1 OPTIONS(require_partition_filter=true)
   CREATE TABLE CLONE from partition not supported
 

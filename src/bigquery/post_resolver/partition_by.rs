@@ -2,6 +2,7 @@ use super::cluster_by::{column_entry, definition_of};
 use super::*;
 use crate::analyzer::is_constant_expression;
 use crate::ascii::AsciiCase as _;
+use crate::bigquery::option_setting::{is_partition_option, option_of_unpartitioned_table};
 use crate::function::{BuiltinFunction, Function};
 use crate::types::DateTimestampPart;
 
@@ -170,13 +171,6 @@ fn date_part_is(expr: &r::Expr, allowed: &[DateTimestampPart]) -> bool {
     )
 }
 
-fn is_partition_option(lowercase_name: &str) -> bool {
-    matches!(
-        lowercase_name,
-        "require_partition_filter" | "partition_expiration_days"
-    )
-}
-
 /// The table a statement creates as a clone or copy.
 fn clone_or_copy_source(stmt: &r::Statement) -> Option<&r::TableScan> {
     let r::Statement::CreateTable(create) = stmt else {
@@ -232,14 +226,7 @@ pub(super) fn clone_or_copy_partition_options(stmt: &r::Statement) -> Result<()>
     if source.table.is_partitioned() {
         return Ok(());
     }
-    for option in &create.base.option_list {
-        let name = option.name.to_lower();
-        if is_partition_option(&name) {
-            return reject(format!(
-                "Cannot set the {name} option for table {}, which is not partitioned",
-                source.table.name()
-            ));
-        }
-    }
-    Ok(())
+    (create.base.option_list.iter())
+        .find_map(|option| option_of_unpartitioned_table(option, source.table.name()))
+        .map_or(Ok(()), Err)
 }
