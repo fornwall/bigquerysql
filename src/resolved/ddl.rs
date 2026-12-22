@@ -547,6 +547,38 @@ tree_types! {
         PrimaryKey(PrimaryKey),
         ForeignKey(ForeignKey),
     }
+
+    /// The signature a `CREATE FUNCTION` declares.
+    pub struct ScalarFunctionSignature {
+        pub arguments: Vec<ScalarFunctionSignatureArgument>,
+        pub result: SignatureType,
+    }
+
+    /// One parameter of a `CREATE FUNCTION`.
+    pub struct ScalarFunctionSignatureArgument {
+        pub name: String,
+        pub ty: SignatureType,
+        /// Whether an aggregate function's parameter was declared `NOT AGGREGATE`.
+        pub is_not_aggregate: bool,
+    }
+
+    /// The type of a parameter or result of a function or procedure: concrete or `ANY TYPE`.
+    pub enum SignatureType {
+        Concrete(Type),
+        AnyType,
+    }
+
+    /// One parameter of a procedure signature.
+    pub struct ProcedureSignatureArgument {
+        pub name: String,
+        pub mode: ProcedureParameterMode,
+        pub ty: SignatureType,
+    }
+
+    /// The parameters of a procedure.
+    pub struct ProcedureSignature {
+        pub arguments: Vec<ProcedureSignatureArgument>,
+    }
 }
 
 labelled_enum! {
@@ -562,32 +594,6 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-/// The signature a `CREATE FUNCTION` declares.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ScalarFunctionSignature {
-    pub arguments: Vec<ScalarFunctionSignatureArgument>,
-    pub result: SignatureType,
-}
-
-/// One parameter of a `CREATE FUNCTION`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ScalarFunctionSignatureArgument {
-    pub name: String,
-    pub ty: SignatureType,
-    /// Whether an aggregate function's parameter was declared `NOT AGGREGATE`.
-    pub is_not_aggregate: bool,
-}
-
-/// The type of a parameter or result of a function or procedure: concrete or `ANY TYPE`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum SignatureType {
-    Concrete(Type),
-    AnyType,
-}
-
 labelled_enum! {
     /// How a routine's body may use an argument: per row (`SCALAR`), aggregated
     /// across rows (`AGGREGATE`), or constant across a group (`NOT_AGGREGATE`).
@@ -600,22 +606,6 @@ labelled_enum! {
         NotAggregate => "NOT_AGGREGATE",
     }
     pub fn label(self) -> &'static str;
-}
-
-/// One parameter of a procedure signature.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ProcedureSignatureArgument {
-    pub name: String,
-    pub mode: ProcedureParameterMode,
-    pub ty: SignatureType,
-}
-
-/// The parameters of a procedure.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ProcedureSignature {
-    pub arguments: Vec<ProcedureSignatureArgument>,
 }
 
 labelled_enum! {

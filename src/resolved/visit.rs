@@ -178,7 +178,10 @@ node_parts! {
     GraphCallScan, WindowPartitioning, WindowOrdering, AggregateCall, AggregateGrouping,
     AnalyticCall, AggregateHavingModifier, WindowFrame, WindowFrameExpr,
     SubqueryExpr, WithExpr, ArrayAggregate, GraphGetElementProperty, KeyColumnRef,
-    GraphLabelExpr, GraphMakeArrayVariable,
+    GraphLabelExpr, GraphMakeArrayVariable, ScalarFunctionSignature,
+    ScalarFunctionSignatureArgument, ProcedureSignature, ProcedureSignatureArgument,
+    SignatureType, TableValuedFunctionIdentity, GraphExpandCall, GraphExpandJoin,
+    GraphExpandJoinKey,
 }
 
 /// Lists the field types that hold neither nodes nor columns.
@@ -198,9 +201,9 @@ leaves! {
     HavingModifierKind, FrameUnit, NodeSource, SampleUnit, JoinType, SetOperationType,
     SetOperationColumnMatchMode, ColumnPropagationMode, RecursiveSetOperationType,
     AfterMatchSkipMode, RowPatternAnchor, RowPatternOp,
-    TableValuedFunctionIdentity, ConcreteTvfSignature, HistoryBounds, GraphLabelOp,
+    BuiltinTableValuedFunction, crate::catalog::GraphPropertyValue, ConcreteTvfSignature, HistoryBounds, GraphLabelOp,
     EdgeOrientation, GraphPathModeKind, GraphPathCost, GraphPathSearchPrefix, ObjectAccess,
-    MergeActionType, CreateMode, ScalarFunctionSignature, ProcedureSignature, IndexType,
+    MergeActionType, CreateMode, IndexType,
     AlterObject, AssignmentOp, MergeMatchType, LoadInsertionMode,
     SqlSecurity, DeterminismLevel, ProcedureParameterMode, DropMode,
 }

@@ -53,56 +53,48 @@ tree_types! {
         pub history_bounds: Option<HistoryBounds>,
         pub column_list: Vec<ResolvedColumn>,
     }
-}
 
-/// The table-valued function a [`TvfScan`] calls.
-///
-/// Equality compares a catalog function by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum TableValuedFunctionIdentity {
-    Builtin(super::BuiltinTableValuedFunction),
-    /// `GRAPH_EXPAND`, with the expansion it resolved to.
-    GraphExpand(GraphExpandCall),
-    Catalog(Arc<dyn TableValuedFunction>),
-}
+    /// The table-valued function a [`TvfScan`] calls.
+    ///
+    /// Equality compares a catalog function by identity (`Arc::ptr_eq`).
+    pub enum TableValuedFunctionIdentity {
+        Builtin(super::BuiltinTableValuedFunction),
+        /// `GRAPH_EXPAND`, with the expansion it resolved to.
+        GraphExpand(GraphExpandCall),
+        Catalog(Arc<dyn TableValuedFunction>),
+    }
 
-/// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
-/// node table, optionally joined over one edge table to a second node table.
-///
-/// The result columns are `values`, then the `edge_values` and `values` of `joined`.
-/// Equality compares element tables by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct GraphExpandCall {
-    pub node_table: Arc<GraphNodeTable>,
-    pub values: Vec<GraphPropertyValue>,
-    pub joined: Option<GraphExpandJoin>,
-}
+    /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
+    /// node table, optionally joined over one edge table to a second node table.
+    ///
+    /// The result columns are `values`, then the `edge_values` and `values` of `joined`.
+    /// Equality compares element tables by identity (`Arc::ptr_eq`).
+    pub struct GraphExpandCall {
+        pub node_table: Arc<GraphNodeTable>,
+        pub values: Vec<GraphPropertyValue>,
+        pub joined: Option<GraphExpandJoin>,
+    }
 
-/// The edge a [`GraphExpandCall`] follows from its node table to a second one.
-///
-/// Equality compares element tables by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct GraphExpandJoin {
-    pub edge_table: Arc<GraphEdgeTable>,
-    pub edge_values: Vec<GraphPropertyValue>,
-    /// The node table the edge leads to.
-    pub node_table: Arc<GraphNodeTable>,
-    pub values: Vec<GraphPropertyValue>,
-    /// The equalities that join the edge to the node table the expansion starts from.
-    pub from_keys: Vec<GraphExpandJoinKey>,
-    /// The equalities that join the edge to `node_table`.
-    pub to_keys: Vec<GraphExpandJoinKey>,
-}
+    /// The edge a [`GraphExpandCall`] follows from its node table to a second one.
+    ///
+    /// Equality compares element tables by identity (`Arc::ptr_eq`).
+    pub struct GraphExpandJoin {
+        pub edge_table: Arc<GraphEdgeTable>,
+        pub edge_values: Vec<GraphPropertyValue>,
+        /// The node table the edge leads to.
+        pub node_table: Arc<GraphNodeTable>,
+        pub values: Vec<GraphPropertyValue>,
+        /// The equalities that join the edge to the node table the expansion starts from.
+        pub from_keys: Vec<GraphExpandJoinKey>,
+        /// The equalities that join the edge to `node_table`.
+        pub to_keys: Vec<GraphExpandJoinKey>,
+    }
 
-/// One equality of a join: a value of a node table against a value of the edge.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct GraphExpandJoinKey {
-    pub node: GraphPropertyValue,
-    pub edge: GraphPropertyValue,
+    /// One equality of a join: a value of a node table against a value of the edge.
+    pub struct GraphExpandJoinKey {
+        pub node: GraphPropertyValue,
+        pub edge: GraphPropertyValue,
+    }
 }
 
 /// One argument of a table-valued function call, as its concrete signature records it.
