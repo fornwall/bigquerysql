@@ -7,25 +7,6 @@ use crate::bigquery::table_schema::schema_type_name;
 
 const ANALYZERS: [&str; 3] = ["LOG_ANALYZER", "NO_OP_ANALYZER", "PATTERN_ANALYZER"];
 const GRANULARITIES: [&str; 2] = ["COLUMN", "GLOBAL"];
-const INDEXED_TYPES: [(&str, Type); 3] = [
-    ("STRING", Type::String),
-    ("INT64", Type::Int64),
-    ("TIMESTAMP", Type::Timestamp),
-];
-const NESTING_TYPES: [&str; 3] = ["ARRAY", "JSON", "STRUCT"];
-const OTHER_TYPES: [&str; 11] = [
-    "BIGNUMERIC",
-    "BOOL",
-    "BYTES",
-    "DATE",
-    "DATETIME",
-    "FLOAT64",
-    "GEOGRAPHY",
-    "INTERVAL",
-    "NUMERIC",
-    "RANGE",
-    "TIME",
-];
 
 /// The rules of the columns and the options of a search or vector index.
 pub(super) fn created_index(
@@ -139,35 +120,47 @@ fn is_in(names: &[&str], name: &str) -> bool {
 }
 
 fn indexed_types(names: &[r::Value], target: OptionTarget) -> Result<Vec<Type>> {
-    let names = names.iter().filter_map(|name| match name {
-        r::Value::String(name) => Some(name.as_str()),
-        _ => None,
-    });
-    let indexed = |name: &str| {
-        let mut types = INDEXED_TYPES.into_iter();
-        types.find_map(|(ty, indexed)| ty.eq_ignore_case(name).then_some(indexed))
-    };
-    for name in names.clone() {
-        if indexed(name).is_none() && !is_in(&NESTING_TYPES, name) && !is_in(&OTHER_TYPES, name) {
-            return reject(invalid_option_value(name, "data_types", target.list_name()));
-        }
-    }
+    let mut types = Vec::with_capacity(names.len());
     let mut seen = crate::ascii::NameSet::default();
-    let problem = if !names.clone().all(|name| seen.insert(name)) {
-        "'data_types' contains duplicates".to_string()
-    } else if let Some(name) = names.clone().find(|name| indexed(name).is_none()) {
-        let name = name.to_ascii_uppercase();
-        if is_in(&NESTING_TYPES, &name) {
-            format!("Data types of subfields for '{name}' columns need to be specified")
-        } else {
-            format!("'{name}' is not supported in search indexes")
-        }
+    let mut repeats = false;
+    for name in names {
+        let r::Value::String(name) = name else {
+            continue;
+        };
+        let Some(ty) = indexed_type(name) else {
+            return reject(invalid_option_value(name, "data_types", target.list_name()));
+        };
+        types.push(ty);
+        repeats |= !seen.insert(name);
+    }
+    let types = if repeats {
+        Err("'data_types' contains duplicates".to_owned())
     } else {
-        return Ok(names.filter_map(indexed).collect());
+        types.into_iter().collect()
     };
-    // BigQuery calls the list of a column the same.
-    let list = OptionTarget::SearchIndex.list_name();
-    reject(format!("{problem}; failed to set 'data_types' in {list}."))
+    types.or_else(|problem| {
+        // BigQuery calls the list of a column the same.
+        let list = OptionTarget::SearchIndex.list_name();
+        reject(format!("{problem}; failed to set 'data_types' in {list}."))
+    })
+}
+
+/// The type called `name`, or why a search index does not take it; `None` if there is no such type.
+fn indexed_type(name: &str) -> Option<std::result::Result<Type, String>> {
+    let name = name.to_ascii_uppercase();
+    Some(match name.as_str() {
+        "STRING" => Ok(Type::String),
+        "INT64" => Ok(Type::Int64),
+        "TIMESTAMP" => Ok(Type::Timestamp),
+        "ARRAY" | "JSON" | "STRUCT" => Err(format!(
+            "Data types of subfields for '{name}' columns need to be specified"
+        )),
+        "BIGNUMERIC" | "BOOL" | "BYTES" | "DATE" | "DATETIME" | "FLOAT64" | "GEOGRAPHY"
+        | "INTERVAL" | "NUMERIC" | "RANGE" | "TIME" => {
+            Err(format!("'{name}' is not supported in search indexes"))
+        }
+        _ => return None,
+    })
 }
 
 /// Checks that each column holds a type that it names itself or, if it names none, one of the
@@ -194,10 +187,7 @@ fn search_index_columns(
         }
         let types: Vec<_> = types.iter().map(schema_type_name).collect();
         let (name, types) = (&column.name, types.join(", "));
-        let ty = match &column.ty {
-            Type::Array(element) => element,
-            ty => ty,
-        };
+        let ty = column.ty.array_element().unwrap_or(&column.ty);
         return reject(match ty {
             _ if has_own => {
                 format!("The column {name} does not contain data types [{types}] to index.")

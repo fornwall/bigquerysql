@@ -12,8 +12,8 @@ fn is_embedding(field: &DeclaredField<'_>, values: &mut OptionValueChecker<'_>) 
     Ok(values.value(option, &list)?.as_deref() == Some(&r::Value::Bool(false)))
 }
 
-/// Rejects a generated embedding column, for `field` is `column` or in it, and no expression
-/// generates it.
+/// Rejects `field`, which is `column` or in it, if it is a generated embedding column: no
+/// expression generates it.
 pub(super) fn embedding_column(
     column: &r::ColumnDefinition,
     field: &DeclaredField<'_>,
@@ -39,14 +39,8 @@ fn embedding_column_error(column: &r::ColumnDefinition, field: &DeclaredField<'_
     let is_not = |field: &StructField, name: &str, ty: Type| {
         field.name.as_deref() != Some(name) || field.ty != ty
     };
-    let subfields = match field.ty {
-        Type::Struct(fields) => &fields[..],
-        Type::Array(element) => match &**element {
-            Type::Struct(fields) => &fields[..],
-            _ => &[],
-        },
-        _ => &[],
-    };
+    let record = field.ty.array_element().unwrap_or(field.ty);
+    let subfields = record.struct_fields().unwrap_or_default();
     match subfields {
         [] => format!(
             "Field {name} is specified as a generated embedding column, but only RECORD type is \

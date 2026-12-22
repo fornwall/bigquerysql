@@ -242,6 +242,8 @@ CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(data_types = ['nope']))
   'nope' is not a valid value; failed to set 'data_types' in SEARCH INDEX COLLUMN OPTIONS
 CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(data_types = ['STRING', 'STRING']))
   'data_types' contains duplicates; failed to set 'data_types' in SEARCH INDEX OPTIONS.
+CREATE SEARCH INDEX i ON sweep(c_string OPTIONS(data_types = ['time', 'array']))
+  'TIME' is not supported in search indexes; failed to set 'data_types' in SEARCH INDEX OPTIONS.
 CREATE SEARCH INDEX i ON sweep(c_string) OPTIONS(index_granularity = 'COLUMN')
   Unsupported option 'index_granularity' in SEARCH INDEX OPTIONS
 CREATE SEARCH INDEX i ON sweep(c_int64) OPTIONS(default_index_column_granularity = 'nope')

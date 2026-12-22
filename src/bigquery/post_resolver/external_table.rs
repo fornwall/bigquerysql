@@ -81,7 +81,7 @@ pub(super) fn declared_schema(
         }))?;
     }
     for column in columns {
-        reserved_column_name_error(&column.name, &column.ty).map_or(Ok(()), reject_value)?;
+        reject_value_if(reserved_column_name_error(&column.name, &column.ty))?;
     }
     let default = columns.iter().find(|column| column.default_value.is_some());
     reject_if(default.map(|column| {

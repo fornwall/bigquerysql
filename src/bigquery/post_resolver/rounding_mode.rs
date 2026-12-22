@@ -10,10 +10,7 @@ pub(super) fn rounding_mode_outside_numeric(
     field: &DeclaredField<'_>,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let element = match field.ty {
-        Type::Array(element) => element,
-        ty => ty,
-    };
+    let element = field.ty.array_element().unwrap_or(field.ty);
     if matches!(element, Type::Numeric | Type::BigNumeric) {
         return Ok(());
     }
