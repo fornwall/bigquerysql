@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::analyzer::types::{
     Arg, Operand, Untyped, add_cast_or_convert_literal, coerces_by_value, coerces_implicitly,
     coercion_cost, folded_cast_value, implicitly_coerces_to, is_literal, is_untyped_argument,
-    is_untyped_empty_array, unify_args,
+    is_untyped_empty_array, lit, unify_args,
 };
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
@@ -534,41 +534,37 @@ pub(super) fn apply(
     arg_span: &dyn Fn(usize) -> Option<Span>,
     env: FoldEnv<'_>,
 ) -> Result<(Vec<r::Expr>, r::CallSignature)> {
-    let coerced: Vec<r::Expr> = matched
-        .layout
-        .bind(args)
-        .into_iter()
-        .enumerate()
-        .map(|(i, arg)| {
-            let param = matched
-                .param(i)
-                .expect("the matched signature has one parameter per argument");
-            let Some(target) = matched.parameter_type(param) else {
-                return Ok(arg);
-            };
-            let untyped = is_untyped_argument(&arg) || is_untyped_empty_array(&arg);
-            let at = matched.input_index(i).and_then(arg_span);
-            if matches!(param.ty, BuiltinArgumentType::RangeAny1)
-                && !untyped
-                && !arg.ty().equals(target)
-            {
-                return Err(Error::type_mismatch(
-                    at,
-                    crate::analyzer::types::expected_type_found(
-                        &target.short_type_name(),
-                        &arg.ty().short_type_name(),
-                    ),
-                ));
-            }
-            if param.concat_coercible && !arg.ty().equals(target) && !untyped {
-                coerce_argument(arg, target, env)
-            } else {
-                add_cast_or_convert_literal(arg, target, env, at)
-            }
-        })
-        .collect::<Result<_>>()?;
-    let signature = matched.concrete_signature(&coerced);
-    Ok((coerced, signature))
+    let mut args = matched.layout.bind(args);
+    for (i, arg) in args.iter_mut().enumerate() {
+        let param = matched
+            .param(i)
+            .expect("the matched signature has one parameter per argument");
+        let Some(target) = matched.parameter_type(param) else {
+            continue;
+        };
+        let untyped = is_untyped_argument(arg) || is_untyped_empty_array(arg);
+        if !untyped && arg.ty().equals(target) {
+            continue;
+        }
+        let at = matched.input_index(i).and_then(arg_span);
+        if matches!(param.ty, BuiltinArgumentType::RangeAny1) && !untyped {
+            return Err(Error::type_mismatch(
+                at,
+                crate::analyzer::types::expected_type_found(
+                    &target.short_type_name(),
+                    &arg.ty().short_type_name(),
+                ),
+            ));
+        }
+        let given = std::mem::replace(arg, lit(r::Value::Null, Type::Int64));
+        *arg = if param.concat_coercible && !untyped {
+            coerce_argument(given, target, env)?
+        } else {
+            add_cast_or_convert_literal(given, target, env, at)?
+        };
+    }
+    let signature = matched.concrete_signature(&args);
+    Ok((args, signature))
 }
 
 pub(super) fn result_type(
