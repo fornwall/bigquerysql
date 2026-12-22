@@ -6,200 +6,147 @@ experimental: any release may change its API.
 
 ## Unreleased
 
+### Changed
+
+- In `ast`, a node that is only a list is a type of its own with the field
+  `items`, such as `StatementList`, `SelectList`, `InList` or `OptionsList`. It
+  dereferences to a slice, and `&list` can be iterated. The `*_span` fields that
+  stood beside a `Vec` are gone.
+- `ast::StatementKind` boxes every statement, and `QueryBody`, `QueryPrimary`,
+  `PipeSetInput` and `TvfArgumentValue` box their `TableClause`. `ast::Expr` and
+  `ast::TableExpr` no longer implement `Drop`, so a `match` can move their fields
+  out.
+- An enum that the syntax tree and the resolved tree share, such as `DropMode`, is
+  in `ast` alone.
+- Every line of a syntax tree's `debug_string` has a node, such as `Location` for
+  `Join::op_loc`.
+- `Scan::is_ordered()` is true only while something reads the scan's order, as in
+  GoogleSQL 2026.12.3.
+- A user-defined function and a table function have one signature, as in BigQuery:
+  `signature()` replaces `signatures()`, `SimpleTableValuedFunction::new` takes
+  one, and `TableValuedFunction::resolve` no longer receives the matched one. An
+  argument has a type and is required; a SQL function with an `ANY TYPE` argument
+  has a `TemplatedFunctionBody`.
+- `resolved::SignatureType` replaces `ScalarFunctionSignatureType` and
+  `ProcedureArgumentKind`.
+- A resolved call has `alias: Option<u8>`, an index into
+  `BuiltinFunction::aliases()`, in place of `written_alias`.
+- `BuiltinFunction::lookup(&[name])` replaces `lookup_by_name_or_alias(name)` and
+  leaves out internal functions such as `$add`.
+- `types::TypeParameters` holds lengths and precisions as `i64`:
+  `StringLength(ParameterBound::Written(5))` is `StringLength(5)`, and `MAX` has the
+  variants `MaxStringLength` and `MaxNumericDigits`. `StoredColumn::type_params` of
+  `column_schema` is a `types::TypeParameterTree`.
+- `types::EnumType` is one of BigQuery's few builtin enums. `Type::Enum` holds a
+  `&'static EnumType`, and `values()` lists names with their numbers.
+- `encoding::interval::Interval` is always within BigQuery's limits. Build one with
+  `Interval::new`, read it with `months()`, `days()` and `nanos()`, and print it
+  with `Display`; the functions `render` and `validate` and the `MAX_*` limits are
+  gone.
+- `AnalysisKind::InvalidValue` replaces `InvalidOptionValue`,
+  `InvalidColumnDefault` and `ExternalQueryConnection`, and is also the kind of
+  the errors in field names, clustering and keys that BigQuery reports as an
+  invalid value.
+- `analyze_type` and `service::script::analyze_variable_type` take no catalog.
+- `Catalog::read_table_snapshot` returns `Result<(), CatalogError>`, and analysis
+  itself rejects a `NULL` snapshot time.
+- `StoredBodies::AsRead` also covers `CREATE PROPERTY GRAPH`, where an edge may
+  have keys of other types than its nodes' keys. It replaces
+  `service::stored_body::analyze_property_graph`.
+- `service::alter_statement_error` replaces `alter_table_if_exists_error` and
+  `alter_view_action_error`.
+- `service::system_variable` checks an assignment with
+  `SystemVariable::check_writable()` and `assigned_text()`, which replace
+  `SystemVariableSupport` and a function for each kind of value.
+- `service::message::invalid_option_value` and `option_evaluation_failed` take the
+  name of the option list as text, such as `table OPTIONS`, instead of an
+  `OptionList`. `options_for_field` gives that text for the options of a field.
+- `service::resource::validate_foreign_key_target` takes the name and the
+  primary key of the referenced table, and is for tables of the REST API alone.
+- `UndeclaredParameters` takes the representation of a type as a parameter, `Type`
+  by default, and converts it with `try_map()`.
+
+### Renamed
+
+| Before | After |
+| --- | --- |
+| `AnalysisKind::ProductRestriction` | `BigQueryRestriction` |
+| `ast::ColumnMatchList`, `PipeDropList` | `IdentifierOrUnpackList` |
+| `ast::ReturningClause::columns` | `select_list` |
+| `ast::AuxLoadDataStatement::is_temp_table` | `is_temp` |
+| `ast::PathExpression::written_path()` | `to_string()` |
+| `catalog::written_path_segments` | `path_segments` |
+| `BuiltinFunction::bigquery_allows_safe_prefix()` | `supports_safe_prefix()` |
+| `BuiltinFunction::allows_distinct()` | `supports_distinct()` |
+| `resolved` `create_scope`, `written_path`, `referenced_written_path` | `is_temp`, `path`, `referenced_path` |
+| `resolved::GrantStmt`, `RevokeStmt` | `GrantOrRevokeStmt` |
+| `resolved::ForeignKeyMatchMode`, `ForeignKeyActionOperation` | `ast::ForeignKeyMatch`, `ForeignKeyAction` |
+| `resolved::ProcedureArgumentMode` | `ast::ProcedureParameterMode` |
+| `resolved::AggregateHavingModifierKind` | `ast::HavingModifierKind` |
+| `resolved::SetOperationColumnPropagationMode` | `ast::ColumnPropagationMode` |
+| `resolved::GraphLabelLogicalOp`, `GraphEdgeOrientation`, `GraphPathMode` | `ast::GraphLabelOp`, `EdgeOrientation`, `GraphPathModeKind` |
+| `resolved::MatchRecognizePatternAnchor`, `MatchRecognizePatternOperationType` | `ast::RowPatternAnchor`, `RowPatternOp` |
+| `resolved::GraphExpandJoin` `entered_keys`, `left_keys` | `from_keys`, `to_keys` |
+| `resolved::AlterObject::written()`, `admits()` | `sql()`, `supports()` |
+| `resolved::SignatureArgument::named_owned()` | `named()` |
+| `resolved::OperationCollation::one()`, `with_result()` | `new()` |
+| `types` `CollationName::Unwritten`, `TypeParameters::Unwritten`, `is_written()` | `Unspecified`, `is_specified()` |
+| `types::CollationName::written()` | `new()` |
+| `types::EnumType::descriptor_name()` | `name()` |
+| `encoding::decimal::numeric_coefficient_image` | `numeric_coefficient_to_string` |
+| `encoding::decimal::bignumeric_coefficient_image` | `bignumeric_coefficient_to_string` |
+| `encoding::decimal::image_to_numeric_coefficient` | `parse_numeric_coefficient` |
+| `encoding::decimal::image_to_bignumeric_coefficient` | `parse_bignumeric_coefficient` |
+| `encoding::decimal::bignumeric_image_to_numeric` | `bignumeric_to_numeric` |
+| `encoding::decimal::image_to_int64` | `to_int64` |
+| `service::RequestShape`, `request_shape` | `RequestKind`, `request_kind` |
+| `service::script::query_behind_temporary_functions` | `query_after_temporary_functions` |
+| `service::script::procedure_statement_analysis`, `ProcedureStatementAnalysis` | `statement_check`, `StatementCheck` |
+| `service::script::reject_unsupplied_placeholders` | `reject_missing_parameters` |
+| `service::script::statement_kind_rejected_by_dynamic_sql` | `unsupported_dynamic_statement` |
+| `service::session::session_reading` | `session_path`, an `Option<SessionPath>` |
+| `service::message::SESSION_IS_NOT_ALLOWED_HERE` | `SESSION_NOT_ALLOWED` |
+
+### Removed
+
+- What GoogleSQL has and BigQuery does not: `Type::Proto` and `Type::Uuid` with the
+  types, functions and resolved nodes that served them, and `Catalog::find_type`
+  and `SimpleCatalog::with_type`. The syntax still parses and is an error in
+  analysis, as in BigQuery.
+- The parts of the resolved tree that the analyzer never filled or that had one
+  possible value, such as `InsertMode`, `AssertRowsModified`, and the enforcement
+  and actions of a key.
+- `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
+- `as_any()` of the catalog object traits; call `downcast_ref()` on the object.
+- `catalog::Table::graph_key`; `primary_key` must give the table's real key.
+- `Analyses`; `analyze_statements` returns an unnamed iterator.
+- `Statements::resume_offset()` and `at_end_of_input()`,
+  `ast::visit::Descendants::depth()`, `Node::as_expr_raw`, `as_identifier` and
+  `as_path`, and `kind_name()` of the syntax tree's enums; match on the variant.
+- `BuiltinFunction::bare_name` and `name_group`; split `name()` at its last `.`.
+- `dialect::is_report_format_error` and
+  `is_unregistered_differential_privacy_function`, `encoding::range::UNBOUNDED`,
+  `encoding::temporal::nanos_of_day` and `TIMESTAMP_PICOS`.
+- `service::resource::ConstraintOrigin` and `ForeignKeyTarget`.
+
 ### Added
 
-- `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
-- `resolved::Statement::node_name()` returns GoogleSQL's name of the statement,
-  and `Type::is_simple_type()` whether GoogleSQL calls the type simple.
-- `ast::InsertColumnItem` has the field `using` for `USING` in an `INSERT` column
-  list, which BigQuery rejects.
-- `ast::PathExpression::name_strs()` returns the names of a path.
-- `resolved::ColumnDefinition::type_parameter_tree()` returns the type parameters
-  of a declared column and of the types nested in it.
-- `types::TypeParameters` has `validate()`, which says why parameters do not fit
-  a type, and `to_sql()`; `types::TypeParameterTree` has `child()` and
-  `is_unparameterized()`.
 - `GENERATED ... AS IDENTITY` in `CREATE TABLE` and `ALTER COLUMN ... SET GENERATED`:
   `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
   `AlterAction` has the variant `AlterColumnSetGenerated`.
+- `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
+- `resolved::Statement::node_name()`, `Type::is_simple_type()`,
+  `ast::PathExpression::name_strs()`,
+  `resolved::ColumnDefinition::type_parameter_tree()`, and `validate()` and
+  `to_sql()` of `types::TypeParameters`.
+
+### Fixed
+
 - A foreign key to a table without a primary key, or to a column of another
   type, is an error, as in BigQuery.
 - `LOAD DATA` rejects the `FROM FILES` options that BigQuery does: a value an
   option does not have, options that exclude each other or that the file format
   does not take, and a missing `format`.
-
-### Changed
-
-- `analyze_type` and `service::script::analyze_variable_type` take no catalog.
-- `Scan::is_ordered()` is true only while something reads the scan's order, as
-  in GoogleSQL 2026.12.3. In `SELECT * FROM (SELECT x FROM t ORDER BY x LIMIT 1)`
-  the sort is still ordered, since the limit reads it, but the limit is not.
-- In `encoding::decimal`, `numeric_coefficient_image` and
-  `bignumeric_coefficient_image` are now `numeric_coefficient_to_string` and
-  `bignumeric_coefficient_to_string`; `image_to_numeric_coefficient` and
-  `image_to_bignumeric_coefficient` are `parse_numeric_coefficient` and
-  `parse_bignumeric_coefficient`; `bignumeric_image_to_numeric` is
-  `bignumeric_to_numeric`; and `image_to_int64` is `to_int64`.
-- In `types`, `CollationName::Unwritten` and `TypeParameters::Unwritten` are now
-  `Unspecified`, their `is_written()` is `is_specified()`, and
-  `CollationName::written()` is `CollationName::new()`.
-- `BuiltinFunction::lookup` leaves out internal functions such as `$add`, and
-  replaces `lookup_by_name_or_alias(name)` as `lookup(&[name])`.
-- In `BuiltinFunction`, `bigquery_allows_safe_prefix()` is now
-  `supports_safe_prefix()` and `allows_distinct()` is `supports_distinct()`.
-- A resolved call has the field `alias: Option<u8>` in place of `written_alias`:
-  an index into the new `BuiltinFunction::aliases()`, or `None` for a call that
-  uses the function's own name. `resolved::WrittenAlias` is removed.
-- The time to analyze `ORDER BY` grows with the number of its expressions, no
-  longer with its square: 3200 expressions take about 5% of the instructions
-  they took.
-- In `ast`, a node that is only a list has the field `items` in place of a name
-  of its own, such as `StatementList::statements` or `OptionsList::entries`. It
-  dereferences to a slice, and `&list` can be iterated.
-- Lists that were a `Vec` beside a span are such nodes too, and their `*_span`
-  fields are gone: `Select::select_list` is a `SelectList`, `PredicateRhs::List`
-  holds an `InList`, `SetOperation::metadata` is a `SetOperationMetadataList`,
-  and `PivotClause`, `UnpivotClause` and `GqlLet` hold their own list nodes.
-- Every line of `debug_string` now has a node: `Location` for fields such as
-  `Join::op_loc`, `Star`, `DotStar` and their `WithModifiers` forms,
-  `AnySomeAllOp`, `SetOperationType`, `SetOperationAllOrDistinct`,
-  `GraphLhsHint`, `GraphRhsHint` and `IndexItem`. `IdentityColumnBound` is now
-  one type per bound, from `IdentityColumnStartWith` to `IdentityColumnMaxValue`.
-- `ast::ColumnMatchList` and `PipeDropList` are now `IdentifierOrUnpackList`,
-  `ReturningClause::columns` is `select_list`, `AuxLoadDataStatement`'s
-  `is_temp_table` is `is_temp`, and the `shape` of `GraphTableBody::Match` is
-  `columns`.
-- `ast::StatementKind` boxes every statement, and `QueryBody`, `QueryPrimary`,
-  `PipeSetInput` and `TvfArgumentValue` box their `TableClause`.
-- `ast::Expr` and `ast::TableExpr` no longer implement `Drop`, so a `match` can
-  move their fields out.
-- An enum that the parse tree and the resolved tree both use is in `ast` alone:
-  `DropMode`, `SqlSecurity`, `DeterminismLevel`, `LoadInsertionMode`,
-  `MergeMatchType`, `SampleUnit`, `FrameUnit`, `BoundaryType`, `AssignmentOp`,
-  and the types that replace these of `resolved`: `ForeignKeyMatchMode`
-  (`ast::ForeignKeyMatch`), `ForeignKeyActionOperation` (`ForeignKeyAction`),
-  `ProcedureArgumentMode` (`ProcedureParameterMode`),
-  `AggregateHavingModifierKind` (`HavingModifierKind`), `GraphLabelLogicalOp`
-  (`GraphLabelOp`), `GraphEdgeOrientation` (`EdgeOrientation`), `GraphPathMode`
-  (`GraphPathModeKind`), `MatchRecognizePatternAnchor` (`RowPatternAnchor`),
-  `MatchRecognizePatternOperationType` (`RowPatternOp`) and
-  `SetOperationColumnPropagationMode` (`ColumnPropagationMode`).
-- In `resolved`, `create_scope` is `is_temp`, `GrantStmt` and `RevokeStmt` are
-  `GrantOrRevokeStmt`, `written_path` is `path`, and `referenced_written_path`
-  is `referenced_path`.
-- `catalog::StoredBodyRead::NamedView` names its path `path`.
-- `resolved::SignatureArgument::named()` takes any `Option<&str>` and replaces
-  `named_owned()`, and `OperationCollation::new()` takes both collations and
-  replaces `one()` and `with_result()`.
-- A user-defined function and a table function have one signature, as in
-  BigQuery: `UserDefinedFunction::signature()` and
-  `TableValuedFunction::signature()` replace `signatures()`,
-  `SimpleTableValuedFunction::new` takes a signature instead of a list, and
-  `TableValuedFunction::resolve` no longer receives the matched one.
-- `catalog::UserDefinedArgument::ty` is a `Type`.
-- `resolved::SignatureType` replaces `ScalarFunctionSignatureType` and
-  `ProcedureArgumentKind`, and a `ProcedureSignatureArgument` has `ty` in place
-  of `kind`: a procedure in BigQuery takes no table.
-- `resolved::GraphExpandCall` and `GraphExpandJoin` have public fields instead
-  of accessors, `entered_keys` is `from_keys`, and `left_keys` is `to_keys`.
-- `AnalysisKind::ProductRestriction` is now `BigQueryRestriction`.
-- `StoredBodies::AsRead` also covers a `CREATE PROPERTY GRAPH`: an edge may have
-  keys of other types than its nodes' keys, which `analyze_with` then accepts.
-- In `service`, `RequestShape` and `request_shape` are now `RequestKind` and
-  `request_kind`. In `service::script`, `query_behind_temporary_functions` is
-  `query_after_temporary_functions`, `reject_unsupplied_placeholders` is
-  `reject_missing_parameters`, and `statement_kind_rejected_by_dynamic_sql` is
-  `unsupported_dynamic_statement`.
-- `service::session::session_reading` is now `session_path` and returns an
-  `Option<SessionPath>`, which is `None` where `SessionReading` was
-  `NotTheSessionDataset`.
-- `catalog::written_path_segments` is now `path_segments`, and
-  `service::message::SESSION_IS_NOT_ALLOWED_HERE` is `SESSION_NOT_ALLOWED`.
-- `service::message::invalid_option_value` and `option_evaluation_failed` take the
-  name of the option list as text, such as `table OPTIONS`. For the options of a
-  field, the new `options_for_field` gives that text.
-- In `resolved`, `AlterObject::written()` and `AlterAction::written()` are now
-  `sql()`, and `AlterObject::admits()` is `supports()`.
-- `types::TypeParameters` holds lengths and precisions as `i64`: replace
-  `StringLength(ParameterBound::Written(5))` with `StringLength(5)`. The `MAX`
-  keyword has the variants `MaxStringLength` and `MaxNumericDigits`.
-- `column_schema::StoredColumn::type_params` is a `types::TypeParameterTree`.
-- `encoding::interval::Interval` is always within BigQuery's limits: build one
-  with `Interval::new`, read it with `months()`, `days()` and `nanos()`, and
-  print it with `Display`.
-- `Catalog::read_table_snapshot` returns `Result<(), CatalogError>`, and
-  analysis itself rejects a `NULL` snapshot time.
-- `UndeclaredParameters` takes the representation of a type as a parameter,
-  `Type` by default, and converts it with `try_map()`.
-- `service::system_variable` checks an assignment with
-  `SystemVariable::check_writable()` and `SystemVariable::assigned_text()`.
-- `AnalysisKind::InvalidValue` replaces `InvalidOptionValue`,
-  `InvalidColumnDefault` and `ExternalQueryConnection`, and is also the kind of
-  the errors in field names, clustering and keys that BigQuery reports as an
-  invalid value.
-- In `service::script`, `procedure_statement_analysis` is `statement_check` and
-  `ProcedureStatementAnalysis` is `StatementCheck`: BigQuery's dry run of a
-  script ends its check at the same statements.
-- `service::resource::validate_foreign_key_target` takes the name and the
-  primary key of the referenced table, and is for tables of the REST API alone.
-- `types::EnumType` is one of a few builtin types, such as `ROUNDING_MODE`:
-  `Type::Enum` holds a `&'static EnumType`, `descriptor_name()` is `name()`, and
-  `values()` lists names with their numbers in place of `EnumValue`.
-
-### Removed
-
-- The PROTO type, which BigQuery does not have: `Type::Proto`,
-  `types::ProtoType`, `ProtoField` and `ProtoFieldCardinality`,
-  `EnumType::from_proto` and `opaque`, and `MakeProto`, `MakeProtoField` and
-  `GetProtoField` in `resolved`. The syntax for it still parses, and is an error
-  in analysis as in BigQuery.
-- `catalog::Table::graph_key`; `primary_key` must give the table's real key.
-- `service::resource::ConstraintOrigin` and `ForeignKeyTarget`.
-- `Type::Uuid`. BigQuery has no UUID type, and analysis never accepted its name.
-- `Catalog::find_type` and `SimpleCatalog::with_type`. A BigQuery catalog has no
-  types, so the name of a type is one of BigQuery's own.
-- `BuiltinFunction::InternalProtoMapAtKey` and `InternalSafeProtoMapAtKey`.
-- `service::message::OptionList`; pass the text of the option list.
-- `service::stored_body::analyze_property_graph`; use `analyze_with` with
-  `StoredBodies::AsRead`.
-- `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
-- `BuiltinFunction::bare_name` and `name_group`; split `name()` at its last `.`
-  instead.
-- `dialect::is_report_format_error` and
-  `dialect::is_unregistered_differential_privacy_function`.
-- `Analyses`; `analyze_statements` returns an unnamed iterator.
-- `Statements::resume_offset()` and `at_end_of_input()`, and
-  `ast::visit::Descendants::depth()`.
-- `ast::visit::Node::as_expr_raw`, `as_identifier` and `as_path`, and
-  `kind_name()` of the syntax tree's enums; match on the variant instead.
-- `ast::PathExpression::written_path()`; use `to_string()`.
-- `catalog::TableSnapshot::written_path`; join `table_path` with dots.
-- The parts of the resolved tree that the analyzer never filled:
-  `CreateScope`, `InsertMode`, `AssertRowsModified`, `is_value_table` of a
-  created table, the hints of a relation argument, the `PARTITION BY` of a
-  sample and the count of a graph path search prefix.
-- `catalog::UserDefinedArgumentType` and `UserDefinedArgument::cardinality`: an
-  argument of a BigQuery function has a type and is required. A SQL function
-  with an `ANY TYPE` argument has a `TemplatedFunctionBody`.
-- The parts of a key in the resolved tree whose only allowed value is the
-  default: `enforced`, `match_mode`, `update_action`, `delete_action` and
-  `option_list` of a `ForeignKey`, and `unenforced`, `option_list` and
-  `constraint_name` of a `PrimaryKey`. A key that says otherwise is an error, as
-  before.
-- `resolved::GraphEdgeDirection`; a `GraphExpandJoin` names the node table that
-  the edge leads to.
-- `as_any()` of the catalog object traits; call `downcast_ref()` on the object.
-- `types::ParameterBound`, and `column_schema::TypeParams` and
-  `StoredTypeParameters`, which `types::TypeParameters` and
-  `TypeParameterTree` replace.
-- `encoding::interval::render`, `validate` and the `MAX_*` limits, which
-  `Interval` replaces.
-- `catalog::SnapshotEvaluation`.
-- `SystemVariableSupport`, and the functions of `service` that check one kind of
-  system variable value.
-
-### Fixed
-
 - More SQL that BigQuery rejects is rejected with BigQuery's error, at its
   position and in its order, among others:
   - an alias on a function's argument, and `SAFE.` or a modifier on a call to a

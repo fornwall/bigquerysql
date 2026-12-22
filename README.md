@@ -99,7 +99,7 @@ sequence does not make its table visible to later statements.
 
 **The catalog** is how analysis finds the objects a statement names. The
 [`Catalog`] trait looks up tables, views, functions, table-valued functions,
-procedures, models, connections, types, constants and property graphs by the
+procedures, models, connections, constants and property graphs by the
 path written in the SQL. [`SimpleCatalog`] is an in-memory implementation for
 tests and small tools. To analyze against your own metadata, implement
 [`Catalog`]; its documentation shows how. The [`catalog`] module holds the

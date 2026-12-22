@@ -1,8 +1,8 @@
 //! The objects analysis resolves names against.
 //!
-//! Analysis asks a [`Catalog`] for each table, function, procedure, model, connection, type,
-//! constant and property graph a statement names. The lookups return the object traits defined
-//! here, such as [`Table`] and [`TableValuedFunction`]. [`SimpleCatalog`] is an in-memory
+//! Analysis asks a [`Catalog`] for each table, function, procedure, model, connection, constant
+//! and property graph a statement names. The lookups return the object traits defined here, such
+//! as [`Table`] and [`TableValuedFunction`]. [`SimpleCatalog`] is an in-memory
 //! implementation for tests and small tools, built from [`SimpleTable`]s and the other
 //! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
 //! as its documentation shows.
