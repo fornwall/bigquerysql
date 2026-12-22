@@ -78,17 +78,17 @@ GRAPH g LET xs = [COLLATE('a','und:ci')] WITH xs AS ys FOR y IN ys WITH OFFSET A
       GraphLinearScan [$graph_table.same#5, $graph_table.off#6]
         GraphLinearScan [$graph_table.same#5, $graph_table.off#6]
           ProjectScan [$graph_table.xs#1]
-            xs#1 := $make_array(collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [ARRAY<STRING>]
+            xs#1 COLLATE [und:ci] := $make_array(collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [ARRAY<STRING>]
             SingleRowScan
           ProjectScan [$graph_table.ys#2]
-            ys#2 := ColumnRef($graph_table.xs#1) [ARRAY<STRING>]
+            ys#2 COLLATE [und:ci] := ColumnRef($graph_table.xs#1) [ARRAY<STRING>]
             GraphRefScan [$graph_table.xs#1]
           ArrayScan [$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
-            element: y#3 := ColumnRef($graph_table.ys#2) [ARRAY<STRING>]
+            element: y#3 COLLATE und:ci := ColumnRef($graph_table.ys#2) [ARRAY<STRING>]
             offset: off#4
             GraphRefScan [$graph_table.ys#2]
           ProjectScan [$graph_table.same#5, $graph_table.off#6]
-            same#5 := $equal(ColumnRef($graph_table.y#3) [STRING], Literal(String("A")) [STRING]) [BOOL]
+            same#5 := $equal(ColumnRef($graph_table.y#3) [STRING], Literal(String("A")) [STRING]) [BOOL] operation_collation=und:ci
             off#6 := ColumnRef($graph_table.off#4) [INT64]
             GraphRefScan [$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
 

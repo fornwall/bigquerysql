@@ -422,7 +422,8 @@ impl Dumper<'_> {
     fn output_columns(&mut self, output_columns: &[OutputColumn]) {
         self.block("output_columns", output_columns, |d, output| {
             let c = &output.column;
-            line!(d, "{} := {} [{}]", output.name, column(c), c.ty);
+            let collate = collate_clause(&c.collation);
+            line!(d, "{} := {} [{}]{collate}", output.name, column(c), c.ty);
         });
     }
 

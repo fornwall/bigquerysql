@@ -242,7 +242,8 @@ fn keys(keys: &[KeyColumnRef]) -> impl fmt::Display {
 
 /// A column where it is computed.
 fn definition(column: &ResolvedColumn) -> impl fmt::Display {
-    fmt::from_fn(|f| write!(f, "{}#{}", column.name, column.id))
+    let collate = collate_clause(&column.collation);
+    fmt::from_fn(move |f| write!(f, "{}#{}{collate}", column.name, column.id))
 }
 
 fn node_source(source: Option<NodeSource>) -> impl fmt::Display {
@@ -259,23 +260,25 @@ fn null_order(mode: NullOrderMode) -> impl fmt::Display {
     })
 }
 
-/// ` COLLATE` and the collation, with `_` for an uncollated part of a nested one.
+/// ` COLLATE` and the collation, if there is one.
 fn collate_clause(collation: &Collation) -> impl fmt::Display {
-    fn write_collation(f: &mut fmt::Formatter<'_>, collation: &Collation) -> fmt::Result {
-        match collation {
-            Collation::Unspecified => f.write_str("_"),
-            Collation::Named(name) => f.write_str(name),
-            Collation::UndCi => f.write_str("und:ci"),
-            Collation::Children(children) => {
-                write!(f, "[{}]", joined(children, ",", write_collation))
-            }
-        }
-    }
     fmt::from_fn(|f| {
-        if !collation.is_specified() {
-            return Ok(());
+        if collation.is_specified() {
+            write!(f, " COLLATE {}", spec(collation))?;
         }
-        f.write_str(" COLLATE ")?;
-        write_collation(f, collation)
+        Ok(())
+    })
+}
+
+/// A collation, with `_` for an uncollated part of a nested one.
+fn spec(collation: &Collation) -> impl fmt::Display {
+    fmt::from_fn(|f| match collation {
+        Collation::Unspecified => f.write_str("_"),
+        Collation::Named(name) => f.write_str(name),
+        Collation::UndCi => f.write_str("und:ci"),
+        Collation::Children(children) => {
+            let children = joined(children, ",", |f, child| write!(f, "{}", spec(child)));
+            write!(f, "[{children}]")
+        }
     })
 }

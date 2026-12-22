@@ -386,14 +386,14 @@ WITH RECURSIVE t AS (SELECT 1 AS a, COLLATE('x', 'und:ci') AS b UNION ALL BY NAM
   tree: QueryStmt
     output_columns:
       a := t.a#8 [INT64]
-      b := t.b#9 [STRING]
+      b := t.b#9 [STRING] COLLATE und:ci
     WithScan(recursive) [t.a#8, t.b#9]
       with_entry: t
         RecursiveScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
           non_recursive_term: [$union_all1.a#1, $union_all1.b#2]
             ProjectScan [$union_all1.a#1, $union_all1.b#2]
               a#1 := Literal(Int64(1)) [INT64]
-              b#2 := collate(Literal(String("x")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
+              b#2 COLLATE und:ci := collate(Literal(String("x")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
               SingleRowScan
           recursive_term: [$union_all2.a#7, t.b#6]
             ProjectScan [$union_all2.a#7, t.b#6] node_source=resolver_set_operation_corresponding

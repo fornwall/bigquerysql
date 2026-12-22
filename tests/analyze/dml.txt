@@ -495,7 +495,7 @@ INSERT INTO collated_insert (v,s) SELECT 1, 'abc'
     query:
       ProjectScan [$insert_cast.$col1#6, $insert_cast.$col2#7]
         $col1#6 := Literal(Float64(1.0)) [FLOAT64]
-        $col2#7 := Cast(Literal(String("abc")) [STRING]) [STRING] COLLATE und:ci
+        $col2#7 COLLATE und:ci := Cast(Literal(String("abc")) [STRING]) [STRING] COLLATE und:ci
         ProjectScan [$insert.$col1#4, $insert.$col2#5]
           $col1#4 := Literal(Int64(1)) [INT64]
           $col2#5 := Literal(String("abc")) [STRING]
@@ -509,8 +509,8 @@ INSERT INTO collated_insert (s,arr) SELECT 'abc', []
     query_output_column_list: $insert_cast.$col1#6, $insert_cast.$col2#7
     query:
       ProjectScan [$insert_cast.$col1#6, $insert_cast.$col2#7]
-        $col1#6 := Cast(Literal(String("abc")) [STRING]) [STRING] COLLATE und:ci
-        $col2#7 := Cast(Literal(Array([])) [ARRAY<STRING>]) [ARRAY<STRING>] COLLATE [und:ci]
+        $col1#6 COLLATE und:ci := Cast(Literal(String("abc")) [STRING]) [STRING] COLLATE und:ci
+        $col2#7 COLLATE [und:ci] := Cast(Literal(Array([])) [ARRAY<STRING>]) [ARRAY<STRING>] COLLATE [und:ci]
         ProjectScan [$insert.$col1#4, $insert.$col2#5]
           $col1#4 := Literal(String("abc")) [STRING]
           $col2#5 := Literal(Array([])) [ARRAY<INT64>]

@@ -424,11 +424,11 @@ CREATE TABLE t (s STRING COLLATE 'und:ci', n NUMERIC) AS SELECT 'a', 1
     ColumnDefinition s [STRING] := t.s#1
     ColumnDefinition n [NUMERIC] := t.n#2
     output_columns:
-      s := $create_as_cast.$col1#5 [STRING]
+      s := $create_as_cast.$col1#5 [STRING] COLLATE und:ci
       n := $create_as_cast.$col2#6 [NUMERIC]
     query:
       ProjectScan [$create_as_cast.$col1#5, $create_as_cast.$col2#6]
-        $col1#5 := Cast(Literal(String("a")) [STRING]) [STRING] COLLATE und:ci
+        $col1#5 COLLATE und:ci := Cast(Literal(String("a")) [STRING]) [STRING] COLLATE und:ci
         $col2#6 := Literal(Decimal("1")) [NUMERIC]
         ProjectScan [$create_as.$col1#3, $create_as.$col2#4]
           $col1#3 := Literal(String("a")) [STRING]
@@ -449,7 +449,7 @@ CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
         $col1#5 := Cast(ColumnRef($create_as.$col1#3) [STRING]) [STRING]
         $col2#6 := Literal(Decimal("1")) [NUMERIC]
         ProjectScan [$create_as.$col1#3, $create_as.$col2#4]
-          $col1#3 := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
+          $col1#3 COLLATE und:ci := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
           $col2#4 := Literal(Int64(1)) [INT64]
           SingleRowScan
 
@@ -461,10 +461,10 @@ CREATE TABLE t (s STRUCT<n FLOAT64, x STRING COLLATE 'und:ci'>) AS SELECT STRUCT
       child 0:
       child 1:
     output_columns:
-      s := $create_as_cast.$col1#3 [STRUCT<n FLOAT64, x STRING>]
+      s := $create_as_cast.$col1#3 [STRUCT<n FLOAT64, x STRING>] COLLATE [_,und:ci]
     query:
       ProjectScan [$create_as_cast.$col1#3]
-        $col1#3 := Cast(Literal(Struct([Float64(1.0), String("a")])) [STRUCT<n FLOAT64, x STRING>]) [STRUCT<n FLOAT64, x STRING>] COLLATE [_,und:ci]
+        $col1#3 COLLATE [_,und:ci] := Cast(Literal(Struct([Float64(1.0), String("a")])) [STRUCT<n FLOAT64, x STRING>]) [STRUCT<n FLOAT64, x STRING>] COLLATE [_,und:ci]
         ProjectScan [$create_as.$col1#2]
           $col1#2 := Literal(Struct([Int64(1), String("a")])) [STRUCT<INT64, STRING>]
           SingleRowScan
@@ -477,11 +477,11 @@ WITH t AS (SELECT STRUCT(1 AS n, COLLATE('a', 'und:ci') AS s) AS x) SELECT IF(TR
     WithScan [$query.$col1#3]
       with_entry: t
         ProjectScan [t.x#1]
-          x#1 := MakeStruct(Literal(Int64(1)) [INT64], collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [STRUCT<n INT64, s STRING>]
+          x#1 COLLATE [_,und:ci] := MakeStruct(Literal(Int64(1)) [INT64], collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [STRUCT<n INT64, s STRING>]
           SingleRowScan
       query:
         ProjectScan [$query.$col1#3]
-          $col1#3 := $equal(GetStructField(if(Literal(Bool(true)) [BOOL], Cast(ColumnRef(t.x#2) [STRUCT<n INT64, s STRING>]) [STRUCT<n FLOAT64, s STRING>] COLLATE [_,und:ci], Literal(Struct([Float64(2.0), String("b")])) [STRUCT<n FLOAT64, s STRING>]) [STRUCT<n FLOAT64, s STRING>], 1) [STRING], Literal(String("A")) [STRING]) [BOOL]
+          $col1#3 := $equal(GetStructField(if(Literal(Bool(true)) [BOOL], Cast(ColumnRef(t.x#2) [STRUCT<n INT64, s STRING>]) [STRUCT<n FLOAT64, s STRING>] COLLATE [_,und:ci], Literal(Struct([Float64(2.0), String("b")])) [STRUCT<n FLOAT64, s STRING>]) [STRUCT<n FLOAT64, s STRING>], 1) [STRING], Literal(String("A")) [STRING]) [BOOL] operation_collation=und:ci
           WithRefScan(t) [t.x#2]
 
 # Bigquery rejects the inline order by collate suffix
@@ -492,20 +492,20 @@ SELECT x FROM UNNEST([1]) AS x ORDER BY x COLLATE 'und:ci'
 SELECT UPPER(foo) AS foo, n FROM (SELECT s.b AS foo, COUNT(*) AS n FROM (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS s FROM UNNEST(['a', 'A', 'b']) AS x) GROUP BY s.b HAVING foo = 'A')
   tree: QueryStmt
     output_columns:
-      foo := $query.foo#6 [STRING]
+      foo := $query.foo#6 [STRING] COLLATE und:ci
       n := $aggregate.n#3 [INT64]
     ProjectScan [$query.foo#6, $aggregate.n#3]
-      foo#6 := upper(ColumnRef($groupby.b#5) [STRING]) [STRING]
+      foo#6 COLLATE und:ci := upper(ColumnRef($groupby.b#5) [STRING]) [STRING]
       ProjectScan [$groupby.b#5, $aggregate.n#3]
         FilterScan
-          predicate: $equal(ColumnRef($groupby.b#5) [STRING], Literal(String("A")) [STRING]) [BOOL]
+          predicate: $equal(ColumnRef($groupby.b#5) [STRING], Literal(String("A")) [STRING]) [BOOL] operation_collation=und:ci
           AggregateScan [$groupby.b#5, $aggregate.n#3]
-            group_by: b#5 := ColumnRef($pre_groupby.foo#4) [STRING]
+            group_by: b#5 COLLATE und:ci := ColumnRef($pre_groupby.foo#4) [STRING]
             aggregate: n#3 := $count_star() [INT64]
             ProjectScan [$subquery2.s#2, $pre_groupby.foo#4]
-              foo#4 := GetStructField(ColumnRef($subquery2.s#2) [STRUCT<b STRING>], 0) [STRING]
+              foo#4 COLLATE und:ci := GetStructField(ColumnRef($subquery2.s#2) [STRUCT<b STRING>], 0) [STRING]
               ProjectScan [$subquery2.s#2]
-                s#2 := MakeStruct(collate(ColumnRef($array.x#1) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [STRUCT<b STRING>]
+                s#2 COLLATE [und:ci] := MakeStruct(collate(ColumnRef($array.x#1) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [STRUCT<b STRING>]
                 ArrayScan [$array.x#1]
                   element: x#1 := Literal(Array([String("a"), String("A"), String("b")])) [ARRAY<STRING>]
 
@@ -513,18 +513,18 @@ SELECT UPPER(foo) AS foo, n FROM (SELECT s.b AS foo, COUNT(*) AS n FROM (SELECT 
 SELECT UPPER(foo) AS foo, n FROM (SELECT COLLATE(x, 'und:ci') AS foo, COUNT(*) AS n FROM UNNEST(['a', 'A', 'b']) AS x GROUP BY foo HAVING foo = 'A')
   tree: QueryStmt
     output_columns:
-      foo := $query.foo#5 [STRING]
+      foo := $query.foo#5 [STRING] COLLATE und:ci
       n := $aggregate.n#2 [INT64]
     ProjectScan [$query.foo#5, $aggregate.n#2]
-      foo#5 := upper(ColumnRef($groupby.foo#4) [STRING]) [STRING]
+      foo#5 COLLATE und:ci := upper(ColumnRef($groupby.foo#4) [STRING]) [STRING]
       ProjectScan [$groupby.foo#4, $aggregate.n#2]
         FilterScan
-          predicate: $equal(ColumnRef($groupby.foo#4) [STRING], Literal(String("A")) [STRING]) [BOOL]
+          predicate: $equal(ColumnRef($groupby.foo#4) [STRING], Literal(String("A")) [STRING]) [BOOL] operation_collation=und:ci
           AggregateScan [$groupby.foo#4, $aggregate.n#2]
-            group_by: foo#4 := ColumnRef($pre_groupby.foo#3) [STRING]
+            group_by: foo#4 COLLATE und:ci := ColumnRef($pre_groupby.foo#3) [STRING]
             aggregate: n#2 := $count_star() [INT64]
             ProjectScan [$array.x#1, $pre_groupby.foo#3]
-              foo#3 := collate(ColumnRef($array.x#1) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
+              foo#3 COLLATE und:ci := collate(ColumnRef($array.x#1) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
               ArrayScan [$array.x#1]
                 element: x#1 := Literal(Array([String("a"), String("A"), String("b")])) [ARRAY<STRING>]
 
@@ -532,17 +532,17 @@ SELECT UPPER(foo) AS foo, n FROM (SELECT COLLATE(x, 'und:ci') AS foo, COUNT(*) A
 SELECT UPPER(foo.b) AS foo, n FROM (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS foo, COUNT(*) AS n FROM UNNEST(['a', 'A', 'b']) AS x GROUP BY ALL HAVING foo.b = 'A')
   tree: QueryStmt
     output_columns:
-      foo := $query.foo#5 [STRING]
+      foo := $query.foo#5 [STRING] COLLATE und:ci
       n := $aggregate.n#2 [INT64]
     ProjectScan [$query.foo#5, $aggregate.n#2]
-      foo#5 := upper(GetStructField(ColumnRef($groupby.foo#4) [STRUCT<b STRING>], 0) [STRING]) [STRING]
+      foo#5 COLLATE und:ci := upper(GetStructField(ColumnRef($groupby.foo#4) [STRUCT<b STRING>], 0) [STRING]) [STRING]
       ProjectScan [$groupby.foo#4, $aggregate.n#2]
         FilterScan
-          predicate: $equal(GetStructField(ColumnRef($groupby.foo#4) [STRUCT<b STRING>], 0) [STRING], Literal(String("A")) [STRING]) [BOOL]
+          predicate: $equal(GetStructField(ColumnRef($groupby.foo#4) [STRUCT<b STRING>], 0) [STRING], Literal(String("A")) [STRING]) [BOOL] operation_collation=und:ci
           AggregateScan [$groupby.foo#4, $aggregate.n#2]
-            group_by: foo#4 := ColumnRef($pre_groupby.foo#3) [STRUCT<b STRING>]
+            group_by: foo#4 COLLATE [und:ci] := ColumnRef($pre_groupby.foo#3) [STRUCT<b STRING>]
             aggregate: n#2 := $count_star() [INT64]
             ProjectScan [$array.x#1, $pre_groupby.foo#3]
-              foo#3 := MakeStruct(collate(ColumnRef($array.x#1) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [STRUCT<b STRING>]
+              foo#3 COLLATE [und:ci] := MakeStruct(collate(ColumnRef($array.x#1) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [STRUCT<b STRING>]
               ArrayScan [$array.x#1]
                 element: x#1 := Literal(Array([String("a"), String("A"), String("b")])) [ARRAY<STRING>]

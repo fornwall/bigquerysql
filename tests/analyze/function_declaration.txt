@@ -935,7 +935,7 @@ CREATE TABLE FUNCTION sq_scratch.collation_extra_result() RETURNS TABLE<y INT64>
       ProjectScan [$query.y#1]
         ProjectScan [$query.y#1, $query.x#2]
           y#1 := Literal(Int64(1)) [INT64]
-          x#2 := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
+          x#2 COLLATE und:ci := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
           SingleRowScan
 
 # A missing required output precedes collation

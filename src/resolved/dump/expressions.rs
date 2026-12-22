@@ -55,9 +55,10 @@ impl Expr {
                 args,
                 ty,
                 error_mode,
+                collation_list,
                 ..
             } => {
-                d.call(function, args, false, *error_mode, ty);
+                d.call(function, args, false, *error_mode, ty, collation_list);
                 d.inline_hints(hint_list);
             }
             Expr::AggregateFunctionCall(call) => call.dump(d),
@@ -80,6 +81,7 @@ impl Expr {
                     call.distinct,
                     call.error_mode,
                     &call.ty,
+                    &call.collation_list,
                 );
                 d.filter_and_null_handling(call.where_expr.as_deref(), call.null_handling);
                 if let Some(frame) = &call.window_frame {
@@ -178,6 +180,9 @@ impl Expr {
                         line!(d, "parameter_list: {}", keys(&s.parameter_list));
                     }
                     d.exprs("in_expr", s.in_expr.as_deref());
+                    if s.in_collation.is_specified() {
+                        line!(d, "in_collation: {}", spec(&s.in_collation));
+                    }
                     d.hints("hints", &s.hint_list);
                     d.scans("subquery", [&*s.subquery]);
                 });
@@ -194,6 +199,7 @@ impl AggregateCall {
             self.distinct,
             self.error_mode,
             &self.ty,
+            &self.collation_list,
         );
         d.filter_and_null_handling(self.where_expr.as_deref(), self.null_handling);
         if let Some(having) = &self.having_modifier {
@@ -241,6 +247,7 @@ impl Dumper<'_> {
         distinct: bool,
         mode: ErrorMode,
         ty: &Type,
+        collation: &OperationCollation,
     ) {
         write!(self, "{function}(");
         if mode == ErrorMode::SafeErrorMode {
@@ -250,6 +257,9 @@ impl Dumper<'_> {
         write!(self, "{}", text_if(distinct, "DISTINCT "));
         self.comma_separated(args);
         write!(self, ") [{ty}]");
+        if let Some(collation) = collation.operation() {
+            write!(self, " operation_collation={}", spec(collation));
+        }
     }
 
     fn filter_and_null_handling(
