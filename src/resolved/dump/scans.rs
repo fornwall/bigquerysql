@@ -168,7 +168,7 @@ impl Scan {
                     }
                     if let Some(ordering) = &group.order_by {
                         write!(d, " ORDER BY ");
-                        ordering.dump(d, false);
+                        ordering.dump(d);
                     }
                     d.depth = depth;
                     d.nest(|d| d.computed_columns("", &group.analytic_function_list));
@@ -185,7 +185,7 @@ impl Scan {
                     }
                     if let Some(ordering) = &group.order_by {
                         line!(d, "order_by: ");
-                        ordering.dump(d, true);
+                        ordering.dump(d);
                     }
                 }
                 line!(d, "pattern: ");
@@ -210,12 +210,11 @@ impl Scan {
                     let key = &item.column_ref;
                     line!(
                         d,
-                        "order_by: ColumnRef({}{}) [{}]{}{}",
+                        "order_by: ColumnRef({}{}) [{}]{}",
                         column(&key.column),
                         text_if(key.is_correlated, ", correlated"),
                         key.column.ty,
-                        direction(item),
-                        null_order(item.null_order)
+                        order(item),
                     );
                 }
                 inputs.scan(depth, &scan.input);
@@ -500,25 +499,20 @@ impl WindowPartitioning {
 }
 
 impl WindowOrdering {
-    fn dump(&self, d: &mut Dumper, with_collation: bool) {
+    fn dump(&self, d: &mut Dumper) {
         d.separated(&self.order_by_item_list, ", ", |d, item| {
-            let null_order = null_order(item.null_order);
-            write!(
-                d,
-                "{}{}{null_order}",
-                key(&item.column_ref),
-                direction(item)
-            );
-            if with_collation {
-                write!(d, "{}", collate_clause(&item.collation));
-            }
+            write!(d, "{}{}", key(&item.column_ref), order(item));
         });
         d.inline_hints(&self.hint_list);
     }
 }
 
-fn direction(item: &OrderByItem) -> &'static str {
-    if item.is_descending { " DESC" } else { " ASC" }
+/// How an item orders its key.
+fn order(item: &OrderByItem) -> impl fmt::Display {
+    let direction = if item.is_descending { "DESC" } else { "ASC" };
+    let null_order = null_order(item.null_order);
+    let collate = collate_clause(&item.collation);
+    fmt::from_fn(move |f| write!(f, " {direction}{null_order}{collate}"))
 }
 
 impl MatchRecognizePatternExpr {

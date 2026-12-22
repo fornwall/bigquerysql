@@ -1,0 +1,123 @@
+# A function is found in any case, quoted as a whole or by part, unless a builtin has its name
+SELECT project.ds.twice(21), PrOjEcT.DS.TWICE(22), `project.ds.twice`(23)
+  tree: $col1#1 := project.ds.twice(Literal(Int64(21)) [INT64]) [INT64]
+  tree: $col2#2 := project.ds.twice(Literal(Int64(22)) [INT64]) [INT64]
+  tree: $col3#3 := project.ds.twice(Literal(Int64(23)) [INT64]) [INT64]
+SELECT ABS(21)
+  tree: := abs(
+SELECT NET.IP_FROM_STRING(1)
+  No matching signature for function NET.IP_FROM_STRING
+    Argument types: INT64
+    Signature: NET.IP_FROM_STRING(STRING)
+      Argument 1: Unable to coerce type INT64 to expected type STRING at [1:8]
+SELECT missing_dataset.missing_function(21)
+  Function not found: missing_dataset.missing_function at [1:8]
+
+# Arguments coerce as a literal or through a cast
+SELECT ds.as_date('2024-01-02')
+  tree: ds.as_date(Literal(Date(19724)) [DATE]) [DATE]
+SELECT ds.as_numeric(a) FROM t
+  tree: ds.as_numeric(Cast(ColumnRef(t.a#1) [INT64]) [NUMERIC]) [NUMERIC]
+SELECT ds.as_date(s) FROM t
+  No matching signature for function ds.as_date
+    Argument types: STRING
+    Signature: ds.as_date(DATE)
+      Argument 1: Unable to coerce type STRING to expected type DATE at [1:8]
+
+# A struct argument needs the fields of the parameter
+SELECT ds.two_fields(STRUCT(a, b)), ds.three_fields(STRUCT(a, b, c)) FROM t
+SELECT ds.three_fields(STRUCT(a, b)) FROM t
+  No matching signature for function ds.three_fields
+    Argument types: STRUCT<a INT64, b INT64>
+    Signature: ds.three_fields(STRUCT<f0 INT64, f1 INT64, f2 INT64>)
+      Argument 1: Unable to coerce type STRUCT<a INT64, b INT64> to expected type STRUCT<f0 INT64, f1 INT64, f2 INT64> at [1:8]
+SELECT ds.two_fields(STRUCT(a, b, c)) FROM t
+  No matching signature for function ds.two_fields
+    Argument types: STRUCT<a INT64, b INT64, c INT64>
+    Signature: ds.two_fields(STRUCT<f0 INT64, f1 INT64>)
+      Argument 1: Unable to coerce type STRUCT<a INT64, b INT64, c INT64> to expected type STRUCT<f0 INT64, f1 INT64> at [1:8]
+
+# Names are checked before the number of arguments
+SELECT ds.pair(x => 1, w => 2, 3)
+  No matching signature for function ds.pair
+    Argument types: x => INT64, w => INT64, INT64
+    Signature: ds.pair([x=>]INT64, [y=>]INT64)
+      Named argument `w` does not exist in signature at [1:8]
+SELECT ds.pair(x => 1, y => 2, 3)
+  No matching signature for function ds.pair
+    Argument types: x => INT64, y => INT64, INT64
+    Signature: ds.pair([x=>]INT64, [y=>]INT64)
+      Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+SELECT ds.pair(1, y => 2, y => 3)
+  No matching signature for function ds.pair
+    Argument types: INT64, y => INT64, y => INT64
+    Signature: ds.pair([x=>]INT64, [y=>]INT64)
+      Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+SELECT ds.pair(x => 1)
+  No matching signature for function ds.pair
+    Argument types: x => INT64
+    Signature: ds.pair([x=>]INT64, [y=>]INT64)
+      Signature requires at least 2 arguments, found 1 argument at [1:8]
+SELECT ds.pair(1, 2, 3)
+  No matching signature for function ds.pair
+    Argument types: INT64, INT64, INT64
+    Signature: ds.pair(INT64, INT64)
+      Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+SELECT ds.pair(y => 1, x => 'a')
+  No matching signature for function ds.pair
+    Argument types: y => INT64, x => STRING
+    Signature: ds.pair([x=>]INT64, [y=>]INT64)
+      Named argument `x`: Unable to coerce type STRING to expected type INT64 at [1:8]
+SELECT ds.pair(1, x => 2)
+  No matching signature for function ds.pair
+    Argument types: INT64, x => INT64
+    Signature: ds.pair([x=>]INT64, [y=>]INT64)
+      Named argument `x` duplicates positional argument 1, which also provides `x` at [1:8]
+# BigQuery names the routine's function group, which varies by language and which the catalog
+# does not carry.
+SELECT ds.pair(x => 1, 2)
+  unsupported: a positional argument after a named one in a call to user-defined function `ds.pair`: BigQuery's error names the routine's function group (`Lazy_resolution_function`, `js` or `Templated_SQL_Function`), which the catalog does not expose
+SELECT ds.pair(x => 1, x => 2)
+  unsupported: a named argument repeated in a call to user-defined function `ds.pair`: BigQuery's error names the routine's function group (`Lazy_resolution_function`, `js` or `Templated_SQL_Function`), which the catalog does not expose
+
+# A catalog may say how errors write a function's name
+SELECT MiXeD(1, 2), As_Is(1, 2), Grouped(1, 2), Shouted(1, 2), Upper_Grouped(1, 2)
+SELECT MiXeD('bad', 2)
+  No matching signature for function MiXeD
+    Argument types: STRING, INT64
+    Signature: MiXeD(INT64, INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
+SELECT As_Is('bad', 2)
+  No matching signature for function As_Is
+    Argument types: STRING, INT64
+    Signature: As_Is(INT64, INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
+SELECT Grouped('bad', 2)
+  No matching signature for function Group:Grouped
+    Argument types: STRING, INT64
+    Signature: Grouped(INT64, INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
+SELECT Shouted('bad', 2)
+  No matching signature for function SHOUTED
+    Argument types: STRING, INT64
+    Signature: SHOUTED(INT64, INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
+SELECT Upper_Grouped('bad', 2)
+  No matching signature for function GROUP:UPPER_GROUPED
+    Argument types: STRING, INT64
+    Signature: UPPER_GROUPED(INT64, INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
+SELECT MiXeD(x => 1, X => 2)
+  unsupported: a named argument repeated in a call to user-defined function `MiXeD`: BigQuery's error names the routine's function group (`Lazy_resolution_function`, `js` or `Templated_SQL_Function`), which the catalog does not expose
+SELECT As_Is(x => 1, X => 2)
+  Duplicate named argument X found in call to function Group:As_Is at [1:22]
+SELECT Upper_Grouped(x => 1, X => 2)
+  Duplicate named argument X found in call to function Group:Upper_Grouped at [1:30]
+
+# Only a SQL function refuses a collated argument, by the name in its body
+SELECT ds.other_language(x => COLLATE('x', 'und:ci'))
+SELECT ds.sql('x'), ds.sql_without_names('x')
+SELECT ds.sql(signature_name => COLLATE('x', 'und:ci'))
+  Annotations on arguments of SQL functions are not supported, but found annotations on argument body_name at [1:15]
+SELECT ds.sql_without_names(x => COLLATE('x', 'und:ci'))
+  unsupported: a collated argument to an unnamed SQL function parameter

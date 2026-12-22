@@ -1,27 +1,5 @@
-use super::{assert_cases, catalog, tree, tree_with};
-use crate::schema::{columns, table};
-use bigquerysql::{AnalyzeOptions, QueryParameters, SimpleCatalog, SimpleTable, Type};
-
-#[test]
-fn aggregation_threshold_may_take_privacy_configuration_from_table_metadata() {
-    let private = SimpleCatalog::new().with_table(
-        table("private", "uid INT64, value INT64").with_anonymization_user_id_column("uid"),
-    );
-    assert_cases(
-        |sql| tree(&private, sql),
-        "
-        SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM private
-        WITH q AS (SELECT uid FROM private) SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM q
-        WITH q AS (SELECT uid FROM private), r AS (SELECT uid FROM q) SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM r
-        SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (WITH q AS (SELECT uid FROM private) SELECT uid FROM q)
-        # An unreferenced WITH entry is not a read of the table.
-        WITH q AS (SELECT uid FROM private) SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (SELECT 1 AS uid)
-          SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
-        SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (WITH q AS (SELECT uid FROM private), r AS (SELECT 1 AS uid) SELECT uid FROM r)
-          SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
-        ",
-    );
-}
+use crate::schema::table;
+use bigquerysql::SimpleCatalog;
 
 /// A statement that makes `call` in a differentially private SELECT list.
 pub(crate) fn call(call: &str) -> String {
@@ -32,30 +10,9 @@ pub(crate) fn call(call: &str) -> String {
     )
 }
 
-#[test]
-fn a_query_parameter_is_not_a_literal_privacy_option_value() {
-    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
-        ("eps", Type::Float64),
-        ("n", Type::Int64),
-    ]));
-    assert_cases(
-        |sql| tree_with(&catalog(), &options, sql),
-        "
-        SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = @eps, delta = 1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
-          Differential privacy option epsilon must be a literal.
-        SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST(@eps AS FLOAT64), delta = 1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
-          Differential privacy option epsilon must be a literal.
-        SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1.0, delta = @eps, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
-          Differential privacy option delta must be a literal.
-        SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = @n, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
-          Aggregation threshold option must be an INT64 literal.
-        ",
-    );
-}
-
 pub(crate) fn catalog_with_a_privacy_policy() -> SimpleCatalog {
-    let columns = || columns("uid INT64, int64 INT64, string STRING");
+    let table = |name| table(name, "uid INT64, int64 INT64, string STRING");
     SimpleCatalog::new()
-        .with_table(SimpleTable::new("dp_v", columns()).with_anonymization_user_id_column("uid"))
-        .with_table(SimpleTable::new("t", columns()))
+        .with_table(table("dp_v").with_anonymization_user_id_column("uid"))
+        .with_table(table("t"))
 }

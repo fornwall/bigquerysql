@@ -1,0 +1,203 @@
+# A declared parameter has its declared type, and a name in any case
+@cutoff INT64, Label STRING: SELECT x FROM t WHERE x = @cutoff
+  tree: Parameter(@cutoff) [INT64]
+  tree: none inferred
+@cutoff INT64, Label STRING: SELECT @LABEL, @ cutoff
+  tree: Parameter(@label) [STRING]
+  tree: Parameter(@cutoff) [INT64]
+?BOOL: SELECT ?
+  tree: Parameter(?1) [BOOL]
+  tree: none inferred
+
+# Each way to give parameters refuses what it cannot bind
+default: SELECT x FROM t WHERE x = @cutoff
+  ParameterNotFound: Query parameter 'cutoff' not found at [1:27]
+default: SELECT x FROM t WHERE x = ?
+  ParameterNotAllowed: Positional parameters are not supported at [1:27]
+@p INT64: SELECT x FROM t WHERE label = ? AND x = @p
+  Positional parameters are not supported at [1:31]
+?STRING, BOOL: SELECT ?, ?, ? FROM t
+  ParameterNotFound: Query parameter number 3 is not defined (2 provided) at [1:14]
+?STRING, BOOL: SELECT x FROM t WHERE x = @p
+  Named parameters are not supported at [1:27]
+none: SELECT x FROM t WHERE x = @p
+  ParameterNotAllowed: Parameters are not supported at [1:27]
+none: SELECT x FROM t WHERE x = ?
+  Parameters are not supported at [1:27]
+@…: SELECT ?
+  Positional parameters are not supported at [1:8]
+?…: SELECT @p
+  Named parameters are not supported at [1:8]
+none: SELECT 1
+  tree: none inferred
+
+# A string parameter casts into a temporal slot
+@p STRING: SELECT ARRAY<DATE>[@p]
+  tree: $make_array(Cast(Parameter(@p) [STRING]) [DATE]) [ARRAY<DATE>]
+@p STRING: SELECT STRUCT<d DATE>(@p)
+  tree: MakeStruct(Cast(Parameter(@p) [STRING]) [DATE]) [STRUCT<d DATE>]
+@p STRING: INSERT INTO dated (d) VALUES (@p)
+  tree: value: Cast(Parameter(@p) [STRING]) [DATE]
+@p STRING: UPDATE dated SET d = @p WHERE true
+  tree: set_value: Cast(Parameter(@p) [STRING]) [DATE]
+@p STRING: SELECT d FROM dated WHERE d = @p
+  tree: $equal(ColumnRef(dated.d#1) [DATE], Cast(Parameter(@p) [STRING]) [DATE])
+@p STRING: SELECT DATE(@p)
+  tree: date(Parameter(@p) [STRING]) [DATE]
+@p STRING: INSERT INTO measured (v) VALUES (@p)
+  Value has type STRING which cannot be inserted into column v, which has type FLOAT64 at [1:34]
+@p BOOL: INSERT INTO dated (d) VALUES (@p)
+  Value has type BOOL which cannot be inserted into column d, which has type DATE at [1:31]
+# The INT64 operand picks `DATE + INT64`; no rule makes a DATE of any STRING.
+@p STRING: SELECT @p + 1
+  tree: $add(Cast(Parameter(@p) [STRING]) [DATE], Literal(Int64(1)) [INT64]) [DATE]
+@p STRING: SELECT @p + @p
+  No matching signature for operator +
+    Argument types: STRING, STRING
+    Signature: INT64 + INT64
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: FLOAT64 + FLOAT64
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: NUMERIC + NUMERIC
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: BIGNUMERIC + BIGNUMERIC
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: DATE + INT64
+      Argument 2: Unable to coerce type STRING to expected type INT64
+    Signature: INT64 + DATE
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: TIMESTAMP + INTERVAL
+      Argument 2: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + TIMESTAMP
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATE + INTERVAL
+      Argument 2: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + DATE
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATETIME + INTERVAL
+      Argument 2: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + DATETIME
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+
+# An undeclared parameter takes the type its use implies
+@…: SELECT 1
+  tree: inferred: {}
+@…: SELECT CONCAT(@p, 'x')
+  tree: Parameter(@p inferred 14-16) [STRING]
+  tree: inferred: {"p": String}
+@…: SELECT @p < 'bar'
+  tree: inferred: {"p": String}
+@…: SELECT CAST(@p AS BYTES)
+  tree: inferred: {"p": Bytes}
+@…: SELECT @p + 1.0
+  tree: inferred: {"p": Float64}
+@…: SELECT 'a' LIKE @p
+  tree: inferred: {"p": String}
+@…: SELECT NOT @p
+  tree: inferred: {"p": Bool}
+@…: SELECT x FROM t WHERE @p
+  tree: inferred: {"p": Bool}
+@…: SELECT COUNT(*) FROM t HAVING @p
+  tree: inferred: {"p": Bool}
+@…: SELECT TIMESTAMP(@p)
+  tree: inferred: {"p": String}
+@…: SELECT @p IN ('a', 'b')
+  tree: inferred: {"p": String}
+@…: SELECT [@p, 'a']
+  tree: inferred: {"p": String}
+@…: SELECT COALESCE(@p, 'a')
+  tree: inferred: {"p": String}
+@…: SELECT 'foo' IN UNNEST(@p)
+  tree: inferred: {"p": Array(String)}
+@…: SELECT ARRAY_LENGTH(@p)
+  tree: inferred: {"p": Array(Int64)}
+@declared STRING, …: SELECT @declared, @other
+  tree: inferred: {"other": Int64}
+
+# Without such a use it is an INT64
+@…: SELECT @p
+  tree: Parameter(@p untyped 7-9) [INT64]
+  tree: inferred: {"p": Int64}
+@…: SELECT @p IS NULL
+  tree: inferred: {"p": Int64}
+@…: SELECT -@p
+  tree: inferred: {"p": Int64}
+@…: SELECT INTERVAL @p DAY
+  tree: inferred: {"p": Int64}
+@…: SELECT STRUCT(@p AS f)
+  tree: inferred: {"p": Int64}
+@…: SELECT [@p]
+  tree: inferred: {"p": Int64}
+@…: SELECT FORMAT('%d', @p)
+  tree: inferred: {"p": Int64}
+
+# Positional parameters are inferred one by one, in order
+?…: SELECT x FROM t WHERE label = ? AND x = ?
+  tree: inferred: [String, Int64]
+?…: SELECT ? = 'a', ? = 'a'
+  tree: inferred: [String, String]
+
+# Conflicting assumptions are refused at the newly assuming use
+@…: SELECT @pArAm < 1 AND @PaRaM > "foo"
+  Undeclared parameter 'param' is used assuming different types (STRING vs INT64) at [1:8]
+@…: SELECT @pArAm < "foo" AND @PaRaM > 1
+  Undeclared parameter 'param' is used assuming different types (STRING vs INT64) at [1:27]
+@…: SELECT CAST(@p AS INT64), CONCAT(@p, 'x')
+  Undeclared parameter 'p' is used assuming different types (INT64 vs STRING) at [1:34]
+@…: SELECT CONCAT(@p, 'x'), @p, @p + 1
+  Undeclared parameter 'p' is used assuming different types (STRING vs INT64) at [1:25]
+@…: SELECT @p + 1, @p, CONCAT(@p, 'x')
+  Undeclared parameter 'p' is used assuming different types (STRING vs INT64) at [1:8]
+@…: SELECT ARRAY_LENGTH(@p), @p + 1
+  Undeclared parameter 'p' is used assuming different types (ARRAY<INT64> vs INT64) at [1:26]
+@…: SELECT x FROM t WHERE @p AND CONCAT(@p, 'x') = 'y'
+  Undeclared parameter 'p' is used assuming different types (STRING vs BOOL) at [1:23]
+@…: SELECT x FROM t WHERE @p AND @p + 1 = 2
+  Undeclared parameter 'p' is used assuming different types (BOOL vs INT64) at [1:30]
+# Only the default sweep types a shift's operand, so the conflict is reported there.
+@…: SELECT @p << 1, CONCAT(@p, 'x')
+  Undeclared parameter 'p' is used assuming different types (STRING vs INT64) at [1:8]
+@…: SELECT @p + 1, @p + 2
+
+# An error names an untyped parameter, or spells it by its placeholder type
+@…: SELECT @p.x.y
+  Cannot access field x on parameter p whose type is unknown at [1:11]
+@…: SELECT CAST(@p AS INT64), @p.x
+  Cannot access field x on parameter p whose type is unknown at [1:30]
+?…: SELECT ?.a
+  Cannot access field a on parameter #1 whose type is unknown at [1:10]
+@…: SELECT * FROM UNNEST(@p)
+  Values referenced in UNNEST must be arrays. UNNEST contains expression of type INT64 at [1:22]
+@…: SELECT @p[OFFSET(0)]
+  Subscript access using [OFFSET()] is not supported on values of type INT64 at [1:10]
+@…: SELECT MOD(@p, 'x')
+  No matching signature for function MOD
+    Argument types: INT64, STRING
+    Signature: MOD(INT64, INT64)
+      Argument 2: Unable to coerce type STRING to expected type INT64
+    Signature: MOD(NUMERIC, NUMERIC)
+      Argument 2: Unable to coerce type STRING to expected type NUMERIC
+    Signature: MOD(BIGNUMERIC, BIGNUMERIC)
+      Argument 2: Unable to coerce type STRING to expected type BIGNUMERIC at [1:8]
+
+# A parameter is no literal privacy option
+@eps FLOAT64: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = @eps, delta = 1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
+  Differential privacy option epsilon must be a literal.
+@eps FLOAT64: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST(@eps AS FLOAT64), delta = 1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
+  Differential privacy option epsilon must be a literal.
+@eps FLOAT64: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1.0, delta = @eps, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
+  Differential privacy option delta must be a literal.
+@n INT64: SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = @n, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)
+  Aggregation threshold option must be an INT64 literal.
+
+# A row access policy takes a parameter as a grantee and in its predicate
+@p INT64: CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO (@p) FILTER USING (Key = 1)
+  Query parameters in the GRANTEE list must be STRING type at [1:51]
+@p BOOL: CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((@p))
+  tree: predicate_str: @p
+
+# A parameter in the bounds of a range partition is accepted
+@p INT64: CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, @p, 10))
+  BigQuery: PARTITION_SHAPE

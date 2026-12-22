@@ -1,171 +1,14 @@
-use super::{analyzed_against, assert_cases, tree, tree_with, udf_stub::StubFunction};
+use super::analyzed_against;
 use crate::schema::table;
-use bigquerysql::ErrorKind;
-
-use bigquerysql::{
-    AnalyzeOptions, NamedParameters, QueryParameters, SimpleCatalog, Type, analyze,
-    catalog::{
-        CatalogFunctionOptions, UserDefinedArgument, UserDefinedFunctionSignature, WindowOrdering,
-        WindowSupport,
-    },
+use crate::stub_function::{StubFunction, function};
+use bigquerysql::SimpleCatalog;
+use bigquerysql::catalog::{
+    CatalogFunctionOptions, SimplePropertyGraph, WindowOrdering, WindowSupport,
 };
-
-fn argument(name: &str, ty: Type, is_not_aggregate: bool) -> UserDefinedArgument {
-    UserDefinedArgument {
-        name: Some(name.to_string()),
-        ty,
-        is_not_aggregate,
-    }
-}
-
-pub(crate) fn catalog() -> SimpleCatalog {
-    SimpleCatalog::new()
-        .with_table(table("t", "x INT64"))
-        .with_function(
-            StubFunction::new(
-                ["f"],
-                UserDefinedFunctionSignature {
-                    arguments: vec![argument("x", Type::Int64, false)],
-                    result_type: Type::Int64,
-                },
-            )
-            .aggregate(),
-        )
-        .with_function(StubFunction::new(
-            ["scalar"],
-            UserDefinedFunctionSignature {
-                arguments: vec![argument("x", Type::Int64, false)],
-                result_type: Type::Int64,
-            },
-        ))
-        .with_function(
-            StubFunction::new(
-                ["h"],
-                UserDefinedFunctionSignature {
-                    arguments: vec![
-                        argument("x", Type::Int64, false),
-                        argument("y", Type::Int64, true),
-                    ],
-                    result_type: Type::Int64,
-                },
-            )
-            .aggregate(),
-        )
-}
-
-#[test]
-fn a_not_aggregate_argument_takes_a_constant_or_parameter() {
-    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::Named(
-        NamedParameters::new([("p", Type::Int64)]),
-    ));
-    assert_cases(
-        |sql| tree_with(&catalog(), &options, sql),
-        "
-        SELECT h(x, 10) AS r FROM t
-        SELECT h(x, NULL) AS r FROM t
-        SELECT h(x, CAST(1 AS INT64)) AS r FROM t
-        SELECT h(x, @p) AS r FROM t
-        ",
-    );
-}
-
-#[test]
-fn a_sql_declaration_refuses_argument_annotations() {
-    use bigquerysql::{catalog::UserDefinedFunction, resolved::FunctionKind};
-
-    #[derive(Debug)]
-    struct SqlDeclaration {
-        function: StubFunction,
-        parameter_name: Option<&'static str>,
-    }
-    impl UserDefinedFunction for SqlDeclaration {
-        fn is_sql_function(&self) -> bool {
-            true
-        }
-        fn sql_parameter_name(&self, _index: usize) -> Option<&str> {
-            self.parameter_name
-        }
-        fn name_path(&self) -> &[String] {
-            self.function.name_path()
-        }
-        fn kind(&self) -> FunctionKind {
-            self.function.kind()
-        }
-        fn signature(&self) -> &UserDefinedFunctionSignature {
-            self.function.signature()
-        }
-    }
-    for aggregate in [false, true] {
-        let function = || {
-            let stub = StubFunction::new(
-                ["declaration"],
-                UserDefinedFunctionSignature {
-                    arguments: vec![argument("signature_name", Type::String, false)],
-                    result_type: Type::Int64,
-                },
-            );
-            if aggregate { stub.aggregate() } else { stub }
-        };
-        let sql = "SELECT declaration(signature_name => COLLATE('x', 'und:ci')) \
-                   FROM UNNEST([1])";
-        let generic = SimpleCatalog::new().with_function(function());
-        assert!(analyze(sql, &generic).is_ok());
-        for parameter_name in [Some("body_parameter"), None] {
-            let catalog = SimpleCatalog::new().with_function(SqlDeclaration {
-                function: function(),
-                parameter_name,
-            });
-            assert!(analyze("SELECT declaration('x') FROM UNNEST([1])", &catalog).is_ok());
-            let error = tree(&catalog, sql).unwrap_err();
-            match parameter_name {
-                Some(_) => {
-                    assert_eq!(
-                        error.message(),
-                        "Annotations on arguments of SQL functions are not supported, but \
-                         found annotations on argument body_parameter"
-                    );
-                    assert_eq!(
-                        error.span().map(|span| span.start),
-                        sql.find("signature_name")
-                    );
-                }
-                None => assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}"),
-            }
-        }
-    }
-}
-
-#[test]
-fn a_horizontal_routine_aggregate_binds_its_array_element() {
-    use bigquerysql::resolved::{
-        Expr,
-        visit::{Node, Visitable},
-    };
-    let catalog =
-        catalog().with_property_graph(bigquerysql::catalog::SimplePropertyGraph::new(["g"]));
-    let statement = analyzed_against(&catalog, "GRAPH g LET x=[1,2,3] LET z=f(x) RETURN z");
-    let array = statement
-        .descendants()
-        .find_map(|node| match node {
-            Node::Expr(Expr::ArrayAggregate(array)) => Some(array),
-            _ => None,
-        })
-        .expect("a horizontal array aggregate");
-    let Expr::AggregateFunctionCall(call) = &array.aggregate else {
-        panic!("aggregate function call")
-    };
-    assert!(matches!(
-        call.function,
-        bigquerysql::resolved::Function::UserDefined(_)
-    ));
-    assert_eq!(
-        array.array.ty(),
-        &Type::Array(std::sync::Arc::new(Type::Int64))
-    );
-    assert!(
-        matches!(&call.args[0], Expr::ColumnRef { column, is_correlated: false } if column.id == array.element_column.id)
-    );
-}
+use bigquerysql::resolved::validate::{ViolationKind, validate};
+use bigquerysql::resolved::visit::{NodeMut, VisitableMut as _};
+use bigquerysql::resolved::{Expr, Function, FunctionKind};
+use std::sync::Arc;
 
 const WINDOWED: CatalogFunctionOptions = CatalogFunctionOptions {
     window: Some(WindowSupport {
@@ -176,96 +19,64 @@ const WINDOWED: CatalogFunctionOptions = CatalogFunctionOptions {
     order_by_and_limit: true,
 };
 
-fn two_int64_arguments() -> UserDefinedFunctionSignature {
-    let int64 = || UserDefinedArgument {
-        name: None,
-        ty: Type::Int64,
-        is_not_aggregate: false,
-    };
-    UserDefinedFunctionSignature {
-        arguments: vec![int64(), int64()],
-        result_type: Type::Int64,
+fn aggregate(declaration: &str) -> StubFunction {
+    StubFunction {
+        kind: FunctionKind::Aggregate,
+        ..function(declaration)
     }
 }
 
-fn catalog_function_catalog() -> SimpleCatalog {
-    catalog()
-        .with_function(
-            StubFunction::new(["g"], two_int64_arguments())
-                .aggregate()
-                .catalog_function(WINDOWED),
-        )
-        .with_function(
-            StubFunction::new(
-                ["nullary_analytic"],
-                UserDefinedFunctionSignature {
-                    arguments: Vec::new(),
-                    result_type: Type::Int64,
-                },
-            )
-            .analytic()
-            .catalog_function(WINDOWED),
-        )
-}
-
-#[test]
-fn a_catalog_function_takes_what_a_routine_is_refused() {
-    assert_cases(
-        |sql| tree(&catalog_function_catalog(), sql),
-        "
-        SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
-        SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t
-        SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
-          Aggregate function f does not support an OVER clause at [1:8]
-        SELECT f(x IGNORE NULLS) AS r FROM t
-          IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function f at [1:8]
-        SELECT f(x ORDER BY x) AS r FROM t
-          Aggregate function f does not support ORDER BY in arguments at [1:12]
-        ",
-    );
+pub(crate) fn catalog() -> SimpleCatalog {
+    let mut with_a_constant = aggregate("h(x INT64, y INT64) INT64");
+    with_a_constant.signature.arguments[1].is_not_aggregate = true;
+    let sql = |function, sql_parameter_name| StubFunction {
+        is_sql: true,
+        sql_parameter_name,
+        ..function
+    };
+    let mut catalog = SimpleCatalog::new()
+        .with_table(table("t", "x INT64"))
+        .with_property_graph(SimplePropertyGraph::new(["graph"]));
+    for function in [
+        aggregate("f(x INT64) INT64"),
+        function("scalar(x INT64) INT64"),
+        with_a_constant,
+        StubFunction {
+            options: Some(WINDOWED),
+            ..aggregate("g(x INT64, y INT64) INT64")
+        },
+        StubFunction {
+            kind: FunctionKind::Analytic,
+            options: Some(WINDOWED),
+            ..function("nullary_analytic() INT64")
+        },
+        aggregate("text(x STRING) INT64"),
+        sql(aggregate("sql_text(x STRING) INT64"), Some("body_name")),
+        sql(aggregate("sql_text_without_names(x STRING) INT64"), None),
+        sql(function("sql_scalar(x STRING) INT64"), Some("body_name")),
+    ] {
+        catalog = catalog.with_function(function);
+    }
+    catalog
 }
 
 #[test]
 fn a_resolved_analytic_call_on_a_routine_is_malformed() {
-    use bigquerysql::resolved::visit::{NodeMut, VisitableMut};
-
-    let mut statement = analyzed_against(
-        &catalog_function_catalog(),
-        "SELECT g(x, x) OVER () AS r FROM t",
-    );
-    let routine: std::sync::Arc<dyn bigquerysql::catalog::UserDefinedFunction> =
-        std::sync::Arc::new(StubFunction::new(["g"], two_int64_arguments()).aggregate());
-    let mut changed = 0;
+    let mut statement = analyzed_against(&catalog(), "SELECT g(x, x) OVER () AS r FROM t");
+    let routine = Arc::new(aggregate("g(x INT64, y INT64) INT64"));
     statement.for_each_node_mut(|node| {
-        if let NodeMut::Expr(bigquerysql::resolved::Expr::AnalyticFunctionCall(call)) = node {
-            call.function =
-                bigquerysql::resolved::Function::UserDefined(std::sync::Arc::clone(&routine));
-            changed += 1;
+        if let NodeMut::Expr(Expr::AnalyticFunctionCall(call)) = node {
+            call.function = Function::UserDefined(routine.clone());
         }
     });
-    assert_eq!(changed, 1);
-    let violations = bigquerysql::resolved::validate::validate(&statement);
+    let violations = validate(&statement);
     assert!(
         violations.iter().any(|violation| {
-            violation.kind == bigquerysql::resolved::validate::ViolationKind::TypeMismatch
+            violation.kind == ViolationKind::TypeMismatch
                 && violation
                     .detail
                     .ends_with("has incompatible kind Aggregate")
         }),
         "{violations:?}"
-    );
-}
-
-#[test]
-fn a_signature_refusal_calls_an_analytic_function_one() {
-    assert_cases(
-        |sql| tree(&catalog_function_catalog(), sql),
-        "
-        SELECT nullary_analytic(x) OVER () AS r FROM t
-          No matching signature for analytic function nullary_analytic
-            Argument types: INT64
-            Signature: nullary_analytic()
-              Signature accepts at most 0 arguments, found 1 argument at [1:8]
-        ",
     );
 }

@@ -75,3 +75,45 @@ CREATE TEMP AGGREGATE FUNCTION f(x ANY TYPE) AS (SUM(x))
 CREATE AGGREGATE FUNCTION d.f(x INT64, y ANY TYPE) AS (SUM(x))
   InvalidClause: ANY TYPE arguments are not supported for aggregate functions
 CREATE FUNCTION d.f(x ANY TYPE) AS (x)
+
+# A NOT AGGREGATE argument takes a constant
+SELECT h(x, 10), h(x, NULL), h(x, CAST(1 AS INT64)) FROM t
+
+# A function that is no routine takes what a routine is refused
+SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
+SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t
+SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t
+  Aggregate function f does not support an OVER clause at [1:8]
+SELECT nullary_analytic(x) OVER () AS r FROM t
+  No matching signature for analytic function nullary_analytic
+    Argument types: INT64
+    Signature: nullary_analytic()
+      Signature accepts at most 0 arguments, found 1 argument at [1:8]
+
+# Only a SQL function refuses a collated argument, by the name in its body
+SELECT text(x => COLLATE('x', 'und:ci')) FROM t
+SELECT sql_text('x'), sql_text_without_names('x') FROM t
+SELECT sql_text(x => COLLATE('x', 'und:ci')) FROM t
+  Annotations on arguments of SQL functions are not supported, but found annotations on argument body_name at [1:17]
+SELECT sql_text_without_names(x => COLLATE('x', 'und:ci')) FROM t
+  unsupported: a collated argument to an unnamed SQL function parameter
+SELECT sql_scalar(x => COLLATE('x', 'und:ci'))
+  Annotations on arguments of SQL functions are not supported, but found annotations on argument body_name at [1:19]
+
+# A horizontal aggregate reads the elements of its array
+GRAPH graph LET x=[1,2,3] LET z=f(x) RETURN z
+  tree: QueryStmt
+    output_columns:
+      z := $graph_table.z#4 [INT64]
+    GraphTableScan(graph) [$graph_table.z#4]
+      GraphLinearScan [$graph_table.z#4]
+        GraphLinearScan [$graph_table.z#4]
+          ProjectScan [$graph_table.x#1]
+            x#1 := Literal(Array([Int64(1), Int64(2), Int64(3)])) [ARRAY<INT64>]
+            SingleRowScan
+          ProjectScan [$graph_table.x#1, $graph_table.z#3]
+            z#3 := ArrayAggregate(element=$horizontal_aggregate.x#2) [ColumnRef($graph_table.x#1) [ARRAY<INT64>]] PRECOMPUTE [] AGGREGATE f(ColumnRef($horizontal_aggregate.x#2) [INT64]) [INT64]
+            GraphRefScan [$graph_table.x#1]
+          ProjectScan [$graph_table.z#4]
+            z#4 := ColumnRef($graph_table.z#3) [INT64]
+            GraphRefScan [$graph_table.x#1, $graph_table.z#3]

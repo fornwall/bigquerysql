@@ -437,21 +437,8 @@ CREATE TABLE t (s STRING COLLATE 'und:ci', n NUMERIC) AS SELECT 'a', 1
 
 # Ctas removes source collation during numeric widening
 CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
-  tree: CreateTableAsSelectStmt
-    name_path: t
-    ColumnDefinition s [STRING] := t.s#1
-    ColumnDefinition n [NUMERIC] := t.n#2
-    output_columns:
-      s := $create_as_cast.$col1#5 [STRING]
-      n := $create_as_cast.$col2#6 [NUMERIC]
-    query:
-      ProjectScan [$create_as_cast.$col1#5, $create_as_cast.$col2#6]
-        $col1#5 := Cast(ColumnRef($create_as.$col1#3) [STRING]) [STRING]
-        $col2#6 := Literal(Decimal("1")) [NUMERIC]
-        ProjectScan [$create_as.$col1#3, $create_as.$col2#4]
-          $col1#3 COLLATE und:ci := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
-          $col2#4 := Literal(Int64(1)) [INT64]
-          SingleRowScan
+  tree: s := $create_as_cast.$col1#5 [STRING]
+  tree: $col1#5 := Cast(ColumnRef($create_as.$col1#3) [STRING]) [STRING]
 
 # Ctas preserves declared nested collation
 CREATE TABLE t (s STRUCT<n FLOAT64, x STRING COLLATE 'und:ci'>) AS SELECT STRUCT(1, 'a')
@@ -546,3 +533,117 @@ SELECT UPPER(foo.b) AS foo, n FROM (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS 
               foo#3 COLLATE [und:ci] := MakeStruct(collate(ColumnRef($array.x#1) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [STRUCT<b STRING>]
               ArrayScan [$array.x#1]
                 element: x#1 := Literal(Array([String("a"), String("A"), String("b")])) [ARRAY<STRING>]
+
+# A value carries its collation through calls, arrays and CASE
+SELECT COLLATE('a', 'und:ci') AS s
+  tree: s := $query.s#1 [STRING] COLLATE und:ci
+SELECT COLLATE(COLLATE('a', 'und:ci'), '') AS s
+  tree: s := $query.s#1 [STRING]
+  tree: s#1 := collate(collate(
+SELECT CONCAT(u, 'x') AS x, [u] AS y, [u][OFFSET(0)] AS z FROM mixed
+  tree: x := $query.x#4 [STRING] COLLATE und:ci
+  tree: y := $query.y#5 [ARRAY<STRING>] COLLATE [und:ci]
+  tree: z := $query.z#6 [STRING] COLLATE und:ci
+SELECT CASE WHEN true THEN u ELSE 'x' END AS x, CASE u WHEN 'X' THEN u ELSE 'x' END AS y FROM mixed
+  tree: x := $query.x#4 [STRING] COLLATE und:ci
+  tree: y#5 COLLATE und:ci := $case_with_value(ColumnRef(mixed.u#1) [STRING], Literal(String("X")) [STRING], ColumnRef(mixed.u#1) [STRING], Literal(String("x")) [STRING]) [STRING] operation_collation=und:ci
+SELECT MIN(u) AS x, ARRAY_AGG(u) AS y FROM mixed
+  tree: x := $aggregate.x#4 [STRING] COLLATE und:ci
+  tree: y := $aggregate.y#5 [ARRAY<STRING>] COLLATE [und:ci]
+SELECT MIN(u) OVER () AS x FROM mixed
+  tree: x := $analytic.x#5 [STRING] COLLATE und:ci
+SELECT u = 'X', u IN (SELECT 'x') FROM mixed
+  tree: $equal(ColumnRef(mixed.u#1) [STRING], Literal(String("X")) [STRING]) [BOOL] operation_collation=und:ci
+  tree: in_collation: und:ci
+SELECT COLLATE('a', 1)
+  The second argument of COLLATE() must be a string literal at [1:8]
+# Upstream sets `rejects_collation` on every non-SQL function signature; BigQuery does not.
+SELECT jsf(COLLATE('a', 'und:ci'))
+
+# An element of a collated array is collated and its offset is not
+SELECT x, o FROM UNNEST([COLLATE('a','und:ci')]) AS x WITH OFFSET o
+  tree: x := $array.x#1 [STRING] COLLATE und:ci
+  tree: o := $array_offset.o#2 [INT64]
+WITH s AS (SELECT STRUCT([COLLATE('a','und:ci')] AS a) AS f) SELECT x FROM s, s.f.a AS x
+  tree: f#1 COLLATE [[und:ci]] := 
+  tree: x := $array.x#3 [STRING] COLLATE und:ci
+
+# Keys and set operations carry the collation of their values
+SELECT 1, u, COUNT(*) FROM mixed GROUP BY 1, u
+  tree: group_by: u#6 COLLATE und:ci := ColumnRef(mixed.u#1) [STRING]
+SELECT u FROM mixed ORDER BY u
+  tree: order_by: ColumnRef(mixed.u#1) [STRING] ASC COLLATE und:ci
+SELECT ROW_NUMBER() OVER (PARTITION BY u ORDER BY u) FROM mixed
+  tree: group PARTITION BY mixed.u#1 ORDER BY mixed.u#1 ASC COLLATE und:ci
+SELECT DISTINCT 'x', u FROM mixed ORDER BY u
+  tree: order_by: ColumnRef($distinct.u#6) [STRING] ASC COLLATE und:ci
+  tree: group_by: $col1#5 := ColumnRef($query.$col1#4) [STRING]
+  tree: group_by: u#6 COLLATE und:ci := ColumnRef(mixed.u#1) [STRING]
+SELECT u AS x FROM mixed UNION ALL SELECT 'x'
+  tree: x := $union_all.x#5 [STRING] COLLATE und:ci
+SELECT u FROM mixed AS a FULL JOIN mixed AS z USING (u)
+  tree: u := $full_join.u#7 [STRING] COLLATE und:ci
+CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1
+  tree: CreateTableAsSelectStmt
+    name_path: t
+    ColumnDefinition s [STRING] := t.s#1
+    ColumnDefinition n [NUMERIC] := t.n#2
+    output_columns:
+      s := $create_as_cast.$col1#5 [STRING]
+      n := $create_as_cast.$col2#6 [NUMERIC]
+    query:
+      ProjectScan [$create_as_cast.$col1#5, $create_as_cast.$col2#6]
+        $col1#5 := Cast(ColumnRef($create_as.$col1#3) [STRING]) [STRING]
+        $col2#6 := Literal(Decimal("1")) [NUMERIC]
+        ProjectScan [$create_as.$col1#3, $create_as.$col2#4]
+          $col1#3 COLLATE und:ci := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
+          $col2#4 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+
+# A MATCH_RECOGNIZE partition key and measure keep their collation
+# BigQuery returns eq = true for both: the comparison is case-insensitive.
+SELECT m = 'a' AS eq FROM (SELECT COLLATE('A','und:ci') AS u, 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES MIN(u) AS m PATTERN (a) DEFINE a AS TRUE)
+  tree: $equal(ColumnRef($match_recognize.m#7) [STRING], Literal(String("a")) [STRING]) [BOOL] operation_collation=und:ci
+SELECT p = 'a' AS eq FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) MATCH_RECOGNIZE(PARTITION BY p ORDER BY x MEASURES MIN(x) AS m PATTERN (a) DEFINE a AS TRUE)
+  tree: $equal(ColumnRef($partitionby.p#3) [STRING], Literal(String("a")) [STRING]) [BOOL] operation_collation=und:ci
+
+# The empty collation of a column conflicts with nothing, unlike `binary`
+# dry runs of 2026-07-31 against `sq_scratch.coll_t (b STRING COLLATE '', u STRING
+# COLLATE 'und:ci')`
+SELECT CONCAT(e, u), CONCAT(u, e), e = u FROM mixed
+SELECT 1 FROM mixed JOIN (SELECT COLLATE('x', 'und:ci') AS e) s USING (e)
+SELECT CONCAT(u, b) FROM mixed
+  Collation conflict: "binary" vs. "und:ci". Collation on argument 2 ("binary") in function CONCAT is not compatible with other arguments at [1:8]
+SELECT u AS x FROM mixed UNION ALL SELECT b FROM mixed
+  Collation conflict: "binary" vs. "und:ci"; in column 1, item 2 of set operation scan at [1:1]
+SELECT b IN (SELECT u FROM mixed) FROM mixed
+  Collation conflict: "binary" vs. "und:ci". Collation for IN operator is different on input expr ("binary") and subquery column ("und:ci") at [1:14]
+# dry runs, 2026-07-31, answered this sentence with `binary` keys from COLLATE subqueries, UNNEST
+# arrays and UNNEST structs alike
+SELECT 1 FROM mixed JOIN binary_u USING(u)
+  Column 'u' in USING has types that do not support equality comparison: STRING at [1:41]
+
+# Only a written collation is refused as unsupported
+# Upstream accepts the catalog's collation; BigQuery has no `binary` column to ask about.
+SELECT b FROM mixed
+CREATE TABLE t2 AS SELECT CONCAT(b, 'x') AS c FROM mixed
+CREATE VIEW v2 AS SELECT b FROM mixed
+CREATE TABLE t2 AS SELECT COLLATE(b, 'binary') AS c FROM mixed
+  Collation 'binary' is unsupported.
+
+# A nested WITH RECURSIVE is refused ahead of a collation conflict inside it
+# also answered for the same subquery inside an outer WITH RECURSIVE (dry runs 2026-07-31)
+SELECT (WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT x FROM r LIMIT 1)
+  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+
+# COLLATE in ORDER BY is refused once every key resolves
+SELECT x FROM t ORDER BY x NULLS FIRST
+SELECT ROW_NUMBER() OVER (ORDER BY x NULLS LAST) FROM t
+SELECT x FROM t ORDER BY x COLLATE 'und:ci' NULLS LAST
+  COLLATE is not supported at [1:28]
+SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci' NULLS LAST) FROM t
+  COLLATE is not supported at [1:38]
+SELECT x FROM t ORDER BY x COLLATE 'und:ci', missing
+  Unrecognized name: missing at [1:46]
+SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci', missing) FROM t
+  Unrecognized name: missing at [1:56]

@@ -1,16 +1,13 @@
-use super::{catalog, udf_stub::StubFunction};
+use super::catalog;
 use crate::schema::table;
+use crate::stub_function::function;
 use bigquerysql::ErrorKind;
+use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
-use bigquerysql::{
-    AnalyzeOptions, Catalog, QueryParameters, SimpleCatalog, Type,
-    catalog::{UserDefinedArgument, UserDefinedFunctionSignature},
-    resolved as r,
-};
-use bigquerysql::{analyze, analyze_with};
+use bigquerysql::{Catalog, SimpleCatalog, resolved as r};
 
-fn predicate_str(sql: &str, catalog: &dyn Catalog, options: &AnalyzeOptions) -> String {
-    match analyze_with(sql, catalog, options)
+fn predicate_str(sql: &str, catalog: &dyn Catalog) -> String {
+    match analyze(sql, catalog)
         .unwrap_or_else(|error| panic!("`{sql}` should analyze: {error:?}"))
         .into_statement()
     {
@@ -25,17 +22,7 @@ fn the_predicate_breaks_a_long_line_after_a_name_ending_in_by() {
     // OR, ON, IN or BY, and prints each name component and `.` as its own token.
     let catalog = SimpleCatalog::new()
         .with_table(table("CREATED_BY", "x INT64"))
-        .with_function(StubFunction::new(
-            ["CREATED_BY", "f"],
-            UserDefinedFunctionSignature {
-                arguments: vec![UserDefinedArgument {
-                    name: None,
-                    ty: Type::Int64,
-                    is_not_aggregate: false,
-                }],
-                result_type: Type::Int64,
-            },
-        ));
+        .with_function(function("CREATED_BY.f(x INT64) INT64"));
     for (padding, name, want_after_padding) in [
         (76, "CREATED_BY.x", "') = CREATED_BY.x"),
         (77, "CREATED_BY.x", "') = CREATED_BY\n.x"),
@@ -50,7 +37,7 @@ fn the_predicate_breaks_a_long_line_after_a_name_ending_in_by() {
              FILTER USING (LENGTH('{padding}') = {name})",
         );
         assert_eq!(
-            predicate_str(&sql, &catalog, &AnalyzeOptions::default()),
+            predicate_str(&sql, &catalog),
             format!("LENGTH('{padding}{want_after_padding}"),
             "for `{sql}`",
         );
@@ -81,22 +68,8 @@ fn the_predicate_prints_at_most_one_pair_of_redundant_parentheses() {
         let sql = format!(
             "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ({predicate})"
         );
-        assert_eq!(
-            predicate_str(&sql, &catalog(), &AnalyzeOptions::default()),
-            want,
-            "for `{sql}`"
-        );
+        assert_eq!(predicate_str(&sql, &catalog()), want, "for `{sql}`");
     }
-    let parameter = AnalyzeOptions::default()
-        .with_query_parameters(QueryParameters::named([("p", Type::Bool)]));
-    assert_eq!(
-        predicate_str(
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((@p))",
-            &catalog(),
-            &parameter,
-        ),
-        "@p",
-    );
 }
 
 #[test]
@@ -134,20 +107,4 @@ fn a_predicate_too_deep_for_the_parser_never_reaches_the_unparser() {
              resolution",
         );
     });
-}
-
-#[test]
-fn a_grantee_parameter_of_a_non_string_type_is_refused() {
-    let declared = AnalyzeOptions::default()
-        .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
-    assert_eq!(
-        analyze_with(
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO (@p) FILTER USING (Key = 1)",
-            &catalog(),
-            &declared,
-        )
-        .unwrap_err()
-        .upstream_string(),
-        "ERROR: Query parameters in the GRANTEE list must be STRING type [at 1:51]",
-    );
 }

@@ -571,3 +571,13 @@ CREATE VIEW zz AS SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=0.1)
   A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:19]
 CREATE VIEW zz AS SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=0) COUNT(*) AS a FROM (SELECT 1 AS i)
   Aggregation threshold option must be non-null and > 0.
+
+# An aggregation threshold may take its privacy unit from the policy of a table it reads
+SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM dp_v
+WITH q AS (SELECT uid FROM dp_v), r AS (SELECT uid FROM q) SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM r
+SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (WITH q AS (SELECT uid FROM dp_v) SELECT uid FROM q)
+# An unreferenced WITH entry is not a read of the table.
+WITH q AS (SELECT uid FROM dp_v) SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (SELECT 1 AS uid)
+  SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
+SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (WITH q AS (SELECT uid FROM dp_v), r AS (SELECT 1 AS uid) SELECT uid FROM r)
+  SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.

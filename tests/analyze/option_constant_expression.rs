@@ -1,21 +1,15 @@
-use super::{assert_cases, catalog, tree, udf_stub::StubFunction};
-use bigquerysql::{SimpleCatalog, Type, catalog::UserDefinedFunctionSignature};
+use super::{assert_cases, catalog, tree};
+use crate::stub_function::{StubFunction, function};
+use bigquerysql::SimpleCatalog;
 
 #[test]
 fn a_udf_call_is_refused_by_name_whatever_its_volatility() {
-    let udf = |name: &str, volatile| {
-        StubFunction::new(
-            [name],
-            UserDefinedFunctionSignature {
-                arguments: Vec::new(),
-                result_type: Type::String,
-            },
-        )
-        .volatile(volatile)
-    };
     let catalog = SimpleCatalog::new()
-        .with_function(udf("sq_option_deterministic", false))
-        .with_function(udf("sq_option_volatile", true));
+        .with_function(function("sq_option_deterministic() STRING"))
+        .with_function(StubFunction {
+            is_volatile: true,
+            ..function("sq_option_volatile() STRING")
+        });
 
     assert_cases(
         |sql| tree(&catalog, sql),

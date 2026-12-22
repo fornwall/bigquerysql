@@ -1,431 +1,72 @@
 use super::analyzed_against;
-use super::{assert_cases, tree, udf_stub::StubFunction};
 use crate::schema::table;
-use bigquerysql::ErrorKind;
-use bigquerysql::catalog::{
-    FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument, UserDefinedFunction,
-    UserDefinedFunctionSignature,
-};
-use bigquerysql::dialect::ErrorExt as _;
-use bigquerysql::resolved::visit::Node;
-use bigquerysql::resolved::{
-    self as r, BuiltinFunction, ErrorMode, Function, FunctionKind, SignatureArgument,
-};
-use bigquerysql::types::StructField;
-use bigquerysql::{Catalog, SimpleCatalog, Type, analyze};
+use crate::stub_function::{StubFunction, function};
+use bigquerysql::SimpleCatalog;
+use bigquerysql::catalog::{FunctionNameInErrors, UserDefinedFunction};
+use bigquerysql::resolved::visit::{Node, Visitable as _};
+use bigquerysql::resolved::{BuiltinFunction, Expr, Function};
 use std::sync::Arc;
 
-fn udf(name_path: &[&str], arguments: Vec<UserDefinedArgument>, result_type: Type) -> StubFunction {
-    StubFunction::new(
-        name_path.iter().copied(),
-        UserDefinedFunctionSignature {
-            arguments,
-            result_type,
-        },
-    )
-}
-
-fn twice() -> StubFunction {
-    udf(
-        &["project", "dataset", "twice"],
-        vec![UserDefinedArgument::new("x", Type::Int64)],
-        Type::Int64,
-    )
-}
-
-/// The only scalar call in `sql`: its function, error mode, arguments and concrete signature.
-fn only_call(
-    catalog: &dyn Catalog,
-    sql: &str,
-) -> (Function, ErrorMode, Vec<r::Expr>, Vec<SignatureArgument>) {
-    let statement = analyzed_against(catalog, sql);
-    let calls: Vec<_> = Node::Statement(&statement)
+pub(crate) fn catalog() -> SimpleCatalog {
+    let body = super::analyzed("CREATE FUNCTION f() AS ('constant')")
         .descendants()
-        .filter_map(|node| match node.as_expr()? {
-            r::Expr::FunctionCall {
-                function,
-                args,
-                error_mode,
-                signature,
-                ..
-            } => Some((
-                function.clone(),
-                *error_mode,
-                args.clone(),
-                signature.arguments(args),
-            )),
-            _ => None,
+        .find_map(|node| node.as_expr().cloned());
+    let mut catalog = SimpleCatalog::new()
+        .with_table(table("t", "a INT64, b INT64, c INT64, s STRING"))
+        .with_function(StubFunction {
+            body: body.clone(),
+            sql_parameter_name: Some("body_name"),
+            ..function("ds.sql(signature_name STRING) STRING")
         })
-        .collect();
-    let [call] = <[_; 1]>::try_from(calls).unwrap_or_else(|calls| {
-        panic!("`{sql}` has {} scalar calls", calls.len());
-    });
-    call
-}
-
-#[test]
-fn udf_equality_is_catalog_handle_identity() {
-    let handle: Arc<dyn UserDefinedFunction> = Arc::new(twice());
-    let same = Function::UserDefined(Arc::clone(&handle));
-    let lookalike = Function::UserDefined(Arc::new(twice()));
-    assert_eq!(same, same.clone());
-    assert_ne!(same, lookalike);
-    assert_ne!(
-        same,
-        Function::Builtin(BuiltinFunction::lookup(&["abs"]).unwrap())
-    );
-    assert_eq!(same.name(), "project.dataset.twice");
-    assert_eq!(same.kind(), FunctionKind::Scalar);
-}
-
-#[test]
-fn a_catalog_udf_resolves_after_builtin_lookup_however_written() {
-    let handle: Arc<dyn UserDefinedFunction> = Arc::new(twice());
-    let catalog = SimpleCatalog::new().with_shared_function(Arc::clone(&handle));
-    for sql in [
-        "SELECT project.dataset.twice(21)",
-        "SELECT PrOjEcT.DATASET.TWICE(21)",
-        "SELECT `project.dataset.twice`(21)",
+        .with_function(StubFunction {
+            body,
+            ..function("ds.sql_without_names(x STRING) STRING")
+        });
+    for declaration in [
+        "project.ds.twice(x INT64) INT64",
+        // BigQuery refuses to create a function named like a builtin, so a builtin always wins.
+        "ABS(x INT64) INT64",
+        "NET.IP_FROM_STRING(x INT64) INT64",
+        "ds.two_fields(x STRUCT<f0 INT64, f1 INT64>) INT64",
+        "ds.three_fields(x STRUCT<f0 INT64, f1 INT64, f2 INT64>) INT64",
+        "ds.as_date(x DATE) DATE",
+        "ds.as_numeric(x NUMERIC) NUMERIC",
+        "ds.pair(x INT64, y INT64) INT64",
+        "ds.other_language(x STRING) STRING",
+        "MiXeD(x INT64, y INT64) BOOL",
     ] {
-        let (function, error_mode, ..) = only_call(&catalog, sql);
-        assert_eq!(
-            function,
-            Function::UserDefined(Arc::clone(&handle)),
-            "for `{sql}`"
-        );
-        assert_eq!(error_mode, ErrorMode::DefaultErrorMode, "for `{sql}`");
+        catalog = catalog.with_function(function(declaration));
     }
-
-    let unqualified: Arc<dyn UserDefinedFunction> = Arc::new(twice().renamed(["twice"]));
-    let catalog = SimpleCatalog::new().with_shared_function(Arc::clone(&unqualified));
-    assert_eq!(
-        only_call(&catalog, "SELECT twice(21)").0,
-        Function::UserDefined(unqualified)
-    );
-
-    // BigQuery refuses to create a UDF named like a builtin, so a builtin always wins.
-    let abs = SimpleCatalog::new().with_function(twice().renamed(["abs"]));
-    assert_eq!(
-        only_call(&abs, "SELECT abs(21)").0,
-        Function::Builtin(BuiltinFunction::lookup(&["abs"]).unwrap())
-    );
-    let net = SimpleCatalog::new().with_function(twice().renamed(["net", "ip_from_string"]));
-    assert_cases(
-        |sql| tree(&net, sql),
-        "
-        SELECT NET.IP_FROM_STRING(1)
-          No matching signature for function NET.IP_FROM_STRING
-            Argument types: INT64
-            Signature: NET.IP_FROM_STRING(STRING)
-              Argument 1: Unable to coerce type INT64 to expected type STRING at [1:8]
-        ",
-    );
-    assert_cases(
-        |sql| tree(&abs, sql),
-        "
-        SELECT missing_dataset.missing_function(21)
-          Function not found: missing_dataset.missing_function at [1:8]
-        ",
-    );
-}
-
-#[test]
-fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
-    let struct_of = |count: usize| {
-        Type::Struct(Arc::new(
-            (0..count)
-                .map(|i| StructField {
-                    name: Some(format!("f{i}")),
-                    ty: Type::Int64,
-                })
-                .collect(),
-        ))
-    };
-    let mut catalog = SimpleCatalog::new();
-    for (name, arity) in [("widen", 3), ("narrow", 2)] {
-        catalog = catalog.with_function(udf(
-            &["dataset", name],
-            vec![UserDefinedArgument::new("x", struct_of(arity))],
-            Type::Int64,
-        ));
-    }
-    catalog = catalog.with_table(table("t", "a INT64, b INT64, c INT64"));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        SELECT dataset.widen(STRUCT(a, b)) FROM t
-          No matching signature for function dataset.widen
-            Argument types: STRUCT<a INT64, b INT64>
-            Signature: dataset.widen(STRUCT<f0 INT64, f1 INT64, f2 INT64>)
-              Argument 1: Unable to coerce type STRUCT<a INT64, b INT64> to expected type STRUCT<f0 INT64, f1 INT64, f2 INT64> at [1:8]
-        SELECT dataset.narrow(STRUCT(a, b, c)) FROM t
-          No matching signature for function dataset.narrow
-            Argument types: STRUCT<a INT64, b INT64, c INT64>
-            Signature: dataset.narrow(STRUCT<f0 INT64, f1 INT64>)
-              Argument 1: Unable to coerce type STRUCT<a INT64, b INT64, c INT64> to expected type STRUCT<f0 INT64, f1 INT64> at [1:8]
-        SELECT dataset.narrow(STRUCT(a, b)) FROM t
-        SELECT dataset.widen(STRUCT(a, b, c)) FROM t
-        ",
-    );
-}
-
-#[test]
-fn udf_arguments_coerce_implicitly_before_the_tree_adds_a_cast() {
-    let date: Arc<dyn UserDefinedFunction> = Arc::new(udf(
-        &["dataset", "as_date"],
-        vec![UserDefinedArgument::new("x", Type::Date)],
-        Type::Date,
-    ));
-    let numeric: Arc<dyn UserDefinedFunction> = Arc::new(udf(
-        &["dataset", "as_numeric"],
-        vec![UserDefinedArgument::new("x", Type::Numeric)],
-        Type::Numeric,
-    ));
-    let catalog = SimpleCatalog::new()
-        .with_shared_function(Arc::clone(&date))
-        .with_shared_function(Arc::clone(&numeric))
-        .with_table(table("coercions", "s STRING, n INT64"));
-
-    // A STRING literal converts to a DATE literal rather than being wrapped in a Cast.
-    let (function, _, args, _) = only_call(&catalog, "SELECT dataset.as_date('2024-01-02')");
-    assert_eq!(function, Function::UserDefined(date));
-    assert!(
-        matches!(
-            args.as_slice(),
-            [r::Expr::Literal {
-                value: r::Value::Date(19_724),
-                ty: Type::Date,
-                has_explicit_type: false,
-                ..
-            }]
-        ),
-        "{args:?}"
-    );
-
-    let (function, _, args, _) = only_call(&catalog, "SELECT dataset.as_numeric(n) FROM coercions");
-    assert_eq!(function, Function::UserDefined(numeric));
-    assert!(
-        matches!(
-            args.as_slice(),
-            [r::Expr::Cast {
-                collation: _,
-                expr,
-                ty: Type::Numeric,
-                return_null_on_error: false,
-                format: None,
-            }] if matches!(
-                expr.as_ref(),
-                r::Expr::ColumnRef { column, .. }
-                    if column.name.as_ref() == "n" && column.ty == Type::Int64
-            )
-        ),
-        "{args:?}"
-    );
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        SELECT dataset.as_date(s) FROM coercions
-          No matching signature for function dataset.as_date
-            Argument types: STRING
-            Signature: dataset.as_date(DATE)
-              Argument 1: Unable to coerce type STRING to expected type DATE at [1:8]
-        ",
-    );
-}
-
-#[test]
-fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
-    #[derive(Debug)]
-    struct NamedFunction {
-        function: StubFunction,
-        options: Option<FunctionNameInErrors<'static>>,
-    }
-    impl UserDefinedFunction for NamedFunction {
-        fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
-            self.options
-        }
-        fn name_path(&self) -> &[String] {
-            self.function.name_path()
-        }
-        fn kind(&self) -> FunctionKind {
-            self.function.kind()
-        }
-        fn signature(&self) -> &UserDefinedFunctionSignature {
-            self.function.signature()
-        }
-    }
-    for (policy, header, signature) in [
-        (None, "MiXeD", "MiXeD"),
-        (Some((false, false)), "MiXeD", "MiXeD"),
-        (Some((false, true)), "Group:MiXeD", "MiXeD"),
-        (Some((true, false)), "MIXED", "MIXED"),
-        (Some((true, true)), "GROUP:MIXED", "MIXED"),
+    for (declaration, upper_case, group_in_every_error) in [
+        ("As_Is(x INT64, y INT64) BOOL", false, false),
+        ("Grouped(x INT64, y INT64) BOOL", false, true),
+        ("Shouted(x INT64, y INT64) BOOL", true, false),
+        ("Upper_Grouped(x INT64, y INT64) BOOL", true, true),
     ] {
-        let catalog = SimpleCatalog::new().with_function(NamedFunction {
-            function: udf(
-                &["MiXeD"],
-                vec![
-                    UserDefinedArgument::new("x", Type::Int64),
-                    UserDefinedArgument::new("y", Type::Int64),
-                ],
-                Type::Bool,
-            ),
-            options: policy.map(|(upper, grouped)| FunctionNameInErrors {
+        catalog = catalog.with_function(StubFunction {
+            name_in_errors: Some(FunctionNameInErrors {
                 group: "Group",
-                upper_case: upper,
-                group_in_every_error: grouped,
+                upper_case,
+                group_in_every_error,
             }),
+            ..function(declaration)
         });
-        let mismatch = format!(
-            "No matching signature for function {header}\n  \
-             Argument types: STRING, INT64\n  Signature: {signature}(INT64, INT64)\n    \
-             Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]"
-        );
-        tree(&catalog, "SELECT MiXeD(1, 2)").unwrap();
-        let error = tree(&catalog, "SELECT MiXeD('bad', 2)").unwrap_err();
-        assert_eq!(error.to_string(), mismatch);
-        let duplicate = analyze("SELECT MiXeD(x => 1, X => 2)", &catalog).unwrap_err();
-        if policy.is_some() {
-            assert_eq!(
-                duplicate.upstream_string(),
-                "ERROR: Duplicate named argument X found in call to function Group:MiXeD \
-                 [at 1:22]"
-            );
-        } else {
-            assert_eq!(duplicate.kind(), ErrorKind::Unsupported, "{duplicate:?}");
-        }
     }
+    catalog
 }
 
 #[test]
-fn a_udf_call_refuses_unknown_names_before_arity() {
-    let catalog = SimpleCatalog::new().with_function(udf(
-        &["sq_scratch", "sq_w2_named_pair_20261014"],
-        vec![
-            UserDefinedArgument::new("x", Type::Int64),
-            UserDefinedArgument::new("y", Type::Int64),
-        ],
-        Type::Int64,
-    ));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, w => 2, 3)
-          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
-            Argument types: x => INT64, w => INT64, INT64
-            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
-              Named argument `w` does not exist in signature at [1:8]
-        SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, y => 2, 3)
-          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
-            Argument types: x => INT64, y => INT64, INT64
-            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
-              Signature accepts at most 2 arguments, found 3 arguments at [1:8]
-        SELECT sq_scratch.sq_w2_named_pair_20261014(1, y => 2, y => 3)
-          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
-            Argument types: INT64, y => INT64, y => INT64
-            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
-              Signature accepts at most 2 arguments, found 3 arguments at [1:8]
-        SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1)
-          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
-            Argument types: x => INT64
-            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
-              Signature requires at least 2 arguments, found 1 argument at [1:8]
-        SELECT sq_scratch.sq_w2_named_pair_20261014(1, 2, 3)
-          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
-            Argument types: INT64, INT64, INT64
-            Signature: sq_scratch.sq_w2_named_pair_20261014(INT64, INT64)
-              Signature accepts at most 2 arguments, found 3 arguments at [1:8]
-        SELECT sq_scratch.sq_w2_named_pair_20261014(y => 1, x => 'a')
-          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
-            Argument types: y => INT64, x => STRING
-            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
-              Named argument `x`: Unable to coerce type STRING to expected type INT64 at [1:8]
-        SELECT sq_scratch.sq_w2_named_pair_20261014(1, x => 2)
-          No matching signature for function sq_scratch.sq_w2_named_pair_20261014
-            Argument types: INT64, x => INT64
-            Signature: sq_scratch.sq_w2_named_pair_20261014([x=>]INT64, [y=>]INT64)
-              Named argument `x` duplicates positional argument 1, which also provides `x` at [1:8]
-        ",
-    );
-    // BigQuery names the routine's function group, which varies by language and which the
-    // catalog does not carry.
-    for misplaced in [
-        "SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, 2)",
-        "SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, x => 2)",
-    ] {
-        let error = analyze(misplaced, &catalog).unwrap_err();
-        assert_eq!(
-            error.kind(),
-            ErrorKind::Unsupported,
-            "for `{misplaced}`: {error:?}"
-        );
-    }
-}
-
-#[test]
-fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
-    #[derive(Debug)]
-    struct SqlBody {
-        function: StubFunction,
-        body: r::Expr,
-        parameter_name: Option<&'static str>,
-    }
-    impl UserDefinedFunction for SqlBody {
-        fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {
-            Some(ResolvedFunctionBody {
-                expr: &self.body,
-                aggregate_expression_list: &[],
-            })
-        }
-        fn sql_parameter_name(&self, _index: usize) -> Option<&str> {
-            self.parameter_name
-        }
-        fn name_path(&self) -> &[String] {
-            self.function.name_path()
-        }
-        fn kind(&self) -> FunctionKind {
-            FunctionKind::Scalar
-        }
-        fn signature(&self) -> &UserDefinedFunctionSignature {
-            self.function.signature()
-        }
-    }
-    let function = || {
-        udf(
-            &["body_sql"],
-            vec![UserDefinedArgument::new("signature_name", Type::String)],
-            Type::String,
-        )
-    };
-    let sql = "SELECT body_sql(signature_name => COLLATE('x', 'und:ci'))";
-    let generic = SimpleCatalog::new().with_function(function());
-    tree(&generic, sql).unwrap();
-    for parameter_name in [Some("body_parameter"), None] {
-        let catalog = SimpleCatalog::new().with_function(SqlBody {
-            function: function(),
-            body: r::Expr::Literal {
-                value: r::Value::String("constant".to_owned()),
-                ty: Type::String,
-                has_explicit_type: false,
-                float_literal_id: Default::default(),
-            },
-            parameter_name,
-        });
-        tree(&catalog, "SELECT body_sql('x')").unwrap();
-        let error = analyze(sql, &catalog).unwrap_err();
-        match parameter_name {
-            Some(_) => {
-                assert_eq!(
-                    error.message(),
-                    "Annotations on arguments of SQL functions are not supported, but found \
-                     annotations on argument body_parameter"
-                );
-                assert_eq!(
-                    error.span().map(|span| span.start),
-                    sql.find("signature_name")
-                );
-            }
-            None => assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}"),
-        }
-    }
+fn a_call_holds_the_function_that_the_catalog_returned() {
+    let handle: Arc<dyn UserDefinedFunction> = Arc::new(function("ds.twice(x INT64) INT64"));
+    let catalog = SimpleCatalog::new().with_shared_function(Arc::clone(&handle));
+    let statement = analyzed_against(&catalog, "SELECT ds.twice(21)");
+    let called = statement.descendants().find_map(|node| match node {
+        Node::Expr(Expr::FunctionCall { function, .. }) => Some(function.clone()),
+        _ => None,
+    });
+    let lookalike = Arc::new(function("ds.twice(x INT64) INT64"));
+    assert_eq!(called, Some(Function::UserDefined(handle)));
+    assert_ne!(called, Some(Function::UserDefined(lookalike)));
+    let abs = BuiltinFunction::lookup(&["abs"]).unwrap();
+    assert_ne!(called, Some(Function::Builtin(abs)));
 }

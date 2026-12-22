@@ -66,6 +66,7 @@ mod stack_budget;
 mod star_and_pseudo_columns;
 mod statement_support;
 mod stored_body_reads;
+mod stub_function;
 mod subscript_array_struct;
 mod table_scan;
 mod table_valued_function;
@@ -92,9 +93,6 @@ mod analysis;
 pub(crate) use analysis::{
     analyzed, analyzed_against, assert_cases, assert_well_formed, tree, tree_with,
 };
-
-#[path = "../support/udf_stub.rs"]
-pub(crate) mod udf_stub;
 
 /// The debug string of the tree `sql` resolves to against the fixture catalog.
 #[track_caller]
@@ -126,18 +124,21 @@ fn case_files_have_their_recorded_outcomes() {
     cases::assert_case_files("tests/analyze", |topic| {
         let catalog = match topic {
             "aggregate_user_defined_call" => aggregate_user_defined_call::catalog(),
+            "collation" => collation::catalog(),
             "dml_nested" => dml_nested::catalog(),
             "dml_writability" => dml_writability::catalog(),
             "generated_column" => generated_column::catalog(),
             "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
             "table_valued_function" => table_valued_function::catalog(),
             "type_spelling" => type_spelling::catalog(),
+            "user_defined_call" => user_defined_call::catalog(),
             _ => catalog(),
         };
         let topic = topic.to_string();
         move |sql: &str| match topic.as_str() {
             "nesting_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
+            "query_parameter" => query_parameter::tree(sql),
             "script_nesting" => validated(&nested(sql)),
             "script_validation" => validated(sql),
             _ => tree(&catalog, sql),

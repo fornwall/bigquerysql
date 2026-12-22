@@ -1,28 +1,9 @@
-use super::{assert_cases, catalog, tree, tree_with, udf_stub::StubFunction};
-use bigquerysql::{AnalyzeOptions, QueryParameters, Type, catalog::UserDefinedFunctionSignature};
-
-#[test]
-fn range_partition_bounds_are_narrower_than_constant_expressions() {
-    let declared = AnalyzeOptions::default()
-        .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
-    assert_cases(
-        |sql| tree_with(&catalog(), &declared, sql),
-        "
-        # BigQuery answers PARTITION_SHAPE.
-        CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, @p, 10))
-        ",
-    );
-}
+use super::{assert_cases, catalog, tree};
+use crate::stub_function::function;
 
 #[test]
 fn a_function_call_is_constant_but_not_a_range_partition_bound() {
-    let catalog = catalog().with_function(StubFunction::new(
-        ["sq_bound"],
-        UserDefinedFunctionSignature {
-            arguments: Vec::new(),
-            result_type: Type::Int64,
-        },
-    ));
+    let catalog = catalog().with_function(function("sq_bound() INT64"));
     assert_cases(
         |sql| tree(&catalog, sql),
         "
