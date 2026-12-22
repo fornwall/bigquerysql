@@ -33,8 +33,8 @@ impl DdlPseudoColumn {
 
 pub(crate) fn is_unwritable_partition_date(column: &Column) -> bool {
     let partition_date = DdlPseudoColumn::PartitionDate;
-    column.is_pseudo_column()
-        && !column.is_writable_column()
-        && column.name().eq_ignore_case(partition_date.name())
-        && *column.ty() == partition_date.ty()
+    column.is_pseudo
+        && !column.is_writable
+        && column.name.eq_ignore_case(partition_date.name())
+        && column.ty == partition_date.ty()
 }

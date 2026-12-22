@@ -855,7 +855,7 @@ impl Analyzer<'_> {
             let name = column.name.as_ref().map_or("", |name| &name.name);
             columns.push(Column::new(name, ty));
         }
-        if columns.len() != 1 && columns.iter().any(|column| column.name().is_empty()) {
+        if columns.len() != 1 && columns.iter().any(|column| column.name.is_empty()) {
             return Err(Error::invalid_clause(
                 Some(schema.span),
                 unnamed_column_error,
@@ -941,7 +941,7 @@ impl Analyzer<'_> {
                 let mut matches = provided
                     .iter()
                     .enumerate()
-                    .filter(|(_, output)| output.name.eq_ignore_case(column.name()));
+                    .filter(|(_, output)| output.name.eq_ignore_case(&column.name));
                 let problem = match (matches.next(), matches.next()) {
                     (Some((index, _)), None) => Ok(index),
                     (Some(_), Some(_)) => Err("returned multiple times"),
@@ -953,7 +953,7 @@ impl Analyzer<'_> {
                         format!(
                             "Required column name {} {problem} from SQL body of CREATE TABLE \
                              FUNCTION statement",
-                            column.name()
+                            column.name
                         ),
                     )
                 })?
@@ -963,7 +963,7 @@ impl Analyzer<'_> {
                 let column_name = if required_is_value_table {
                     "value-table column".to_string()
                 } else {
-                    format!("output column {}", column.name())
+                    format!("output column {}", column.name)
                 };
                 return Err(Error::invalid_clause_argument(
                     Some(at),
@@ -976,19 +976,19 @@ impl Analyzer<'_> {
             }
             if !types::implicitly_coerces_to(
                 &r::Expr::local_column_ref(output.column.clone()),
-                column.ty(),
+                &column.ty,
             ) {
                 let (column_name, role) = if required_is_value_table {
                     ("Value-table column".to_string(), "the value-table column")
                 } else {
-                    (format!("Column {}", column.name()), "this column")
+                    (format!("Column {}", column.name), "this column")
                 };
                 return Err(Error::type_mismatch(
                     Some(at),
                     format!(
                         "{column_name} for the output table of a CREATE TABLE FUNCTION statement \
                          has type {}, but the SQL body provides incompatible type {} for {role}",
-                        column.ty().short_type_name(),
+                        column.ty.short_type_name(),
                         output.column.ty.short_type_name(),
                     ),
                 ));
@@ -1003,7 +1003,7 @@ impl Analyzer<'_> {
                 .enumerate()
                 .any(|(required_index, (provided_index, column))| {
                     required_index != *provided_index
-                        || provided[*provided_index].column.ty != *column.ty()
+                        || provided[*provided_index].column.ty != column.ty
                 });
         if !rearranges {
             return Ok((scan, provided));
@@ -1014,22 +1014,23 @@ impl Analyzer<'_> {
         let mut outputs = Vec::with_capacity(chosen.len());
         for (provided_index, column) in chosen {
             let source = &provided[provided_index].column;
-            let renamed = if !required_is_value_table {
-                column.name()
+            let renamed = if required_is_value_table {
+                &source.name
             } else {
-                source.name.as_ref()
+                &column.name
             };
-            let reused = source.ty == *column.ty() && renamed.eq_ignore_case(&source.name);
+            let reused = source.ty == column.ty && renamed.eq_ignore_case(&source.name);
             let output_column = if reused {
                 source.clone()
             } else {
                 let expr = types::add_cast_or_convert_literal(
                     r::Expr::local_column_ref(source.clone()),
-                    column.ty(),
+                    &column.ty,
                     self.fold_env(),
                     None,
                 )?;
-                let output_column = self.new_column_for_expr(producer.clone(), renamed, &expr);
+                let output_column =
+                    self.new_column_for_expr(producer.clone(), renamed.clone(), &expr);
                 computed.push(r::ComputedColumn {
                     column: output_column.clone(),
                     expr,
@@ -1039,7 +1040,7 @@ impl Analyzer<'_> {
             let name = if required_is_value_table && !is_internal_alias(&output_column.name) {
                 "$value".into()
             } else if !required_is_value_table && provided_is_value_table {
-                required[outputs.len()].name().into()
+                required[outputs.len()].name.clone()
             } else {
                 output_column.name.clone()
             };
@@ -1103,7 +1104,7 @@ fn reject_query_parameter_in_body(
 }
 
 pub(in crate::analyzer) fn is_value_table_schema(columns: &[Column]) -> bool {
-    matches!(columns, [only] if only.name().is_empty())
+    matches!(columns, [only] if only.name.is_empty())
 }
 
 pub(in crate::analyzer) fn relation_argument<'a>(

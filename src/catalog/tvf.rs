@@ -212,10 +212,10 @@ impl SimpleTableValuedFunction {
             ) => &input[..],
             _ => &[],
         };
-        let mut repeats = self.output_columns.iter().map(|output| {
-            let mut names = input.iter().map(Column::name);
-            names.any(|name| name == output.name())
-        });
+        let mut repeats = self
+            .output_columns
+            .iter()
+            .map(|output| input.iter().any(|column| column.name == output.name));
         let is_ambiguous = repeats.any(|repeats| repeats);
         (!is_ambiguous).then(|| [input, &self.output_columns].concat())
     }

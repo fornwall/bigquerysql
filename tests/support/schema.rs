@@ -23,10 +23,10 @@ pub(crate) fn columns(schema: &str) -> Vec<Column> {
     };
     let mut parameters = row.type_parameters.children;
     parameters.resize_with(fields.len(), Default::default);
-    let column = |((field, collation), parameters): ((&StructField, _), _)| {
-        Column::new(field.name.as_deref().expect("a name"), field.ty.clone())
+    let column = |((field, collation), parameters): ((&StructField, _), _)| Column {
+        type_parameters: parameters,
+        ..Column::new(field.name.as_deref().expect("a name"), field.ty.clone())
             .with_collation(collation)
-            .with_type_parameter_tree(parameters)
     };
     let modifiers = fields.iter().zip(collations).zip(parameters);
     modifiers.map(column).collect()

@@ -220,17 +220,14 @@ pub struct StoredColumn {
 
 impl StoredColumn {
     /// The column a [`Table`](crate::catalog::Table) of this schema has, without a collation.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the type parameters are incompatible with the column's type.
     pub fn to_column(&self) -> Column {
-        let column = Column::new(Arc::clone(&self.name), self.ty.to_type());
-        if self.type_params.is_unparameterized() {
-            // A copy of the empty tree of an ARRAY or a STRUCT would allocate for its fields.
-            return column;
+        let mut column = Column::new(Arc::clone(&self.name), self.ty.to_type());
+        // The tree of an ARRAY or a STRUCT without parameters may have empty children, which
+        // would make it differ from the default and allocate.
+        if !self.type_params.is_unparameterized() {
+            column.type_parameters = self.type_params.clone();
         }
-        column.with_type_parameter_tree(self.type_params.clone())
+        column
     }
 }
 

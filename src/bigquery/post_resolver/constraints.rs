@@ -74,7 +74,7 @@ fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
         format!(
             "{name} references the column {} but it is not a Primary Key column in the table \
              {table}",
-            columns[offset].name()
+            columns[offset].name
         )
     }))
 }
@@ -163,14 +163,16 @@ fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
 /// The columns of a created table, a string's collation reduced to whether it has one.
 fn created_columns(table: &r::CreateTableBase) -> Vec<Column> {
     let columns = table.column_definition_list.iter().map(|definition| {
-        let column = Column::new(&*definition.name, definition.ty.clone())
-            .with_type_parameter_tree(definition.type_parameter_tree());
         let is_collated = definition.ty == Type::String
             && definition_has_collation(definition, Some(&table.collation_name));
-        if is_collated {
-            column.with_collation(Collation::UndCi)
-        } else {
-            column
+        Column {
+            type_parameters: definition.type_parameter_tree(),
+            collation: if is_collated {
+                Collation::UndCi
+            } else {
+                Collation::Unspecified
+            },
+            ..Column::new(&*definition.name, definition.ty.clone())
         }
     });
     columns.collect()

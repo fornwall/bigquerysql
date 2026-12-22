@@ -316,9 +316,9 @@ impl Analyzer<'_> {
                 column: action.name.name.clone(),
                 existing_type: existing.map(|column| column.ty.clone()),
                 existing_collation_names: existing
-                    .map_or_default(|column| column.collation_names().clone()),
+                    .map_or_default(|column| column.collation_names.clone()),
                 existing_type_parameters: existing
-                    .map_or_default(|column| column.type_parameter_tree().clone()),
+                    .map_or_default(|column| column.type_parameters.clone()),
                 updated_collation: crate::analyzer::ddl::column_annotations_collation(
                     updated_annotations.as_ref(),
                     &updated_type,
@@ -480,7 +480,7 @@ impl<'a> Alter<'a> {
                 Some(missing_span),
                 format!("{missing}: {}", name.name),
             )),
-            Some(column) if column.is_pseudo_column() => Err(Error::invalid_clause(
+            Some(column) if column.is_pseudo => Err(Error::invalid_clause(
                 Some(name.span),
                 format!("{restriction} pseudo-column {}", name.name),
             )),

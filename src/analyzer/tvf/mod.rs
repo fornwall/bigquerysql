@@ -168,9 +168,9 @@ impl Analyzer<'_> {
             .map(|column| {
                 self.new_column_with_collation(
                     producer,
-                    Arc::<str>::from(column.name()),
-                    column.ty().clone(),
-                    column.collation().clone(),
+                    Arc::clone(&column.name),
+                    column.ty.clone(),
+                    column.collation.clone(),
                 )
             })
             .collect();
@@ -572,8 +572,8 @@ fn match_relation_schema(
         ))
     };
     if required.iter().any(|wanted| {
-        *wanted.collation() != Collation::Unspecified
-            || *wanted.type_parameter_tree() != TypeParameterTree::default()
+        wanted.collation != Collation::Unspecified
+            || wanted.type_parameters != TypeParameterTree::default()
     }) {
         return Err(Error::unsupported(
             "a table argument to a table-valued function whose declared schema gives a column a \
@@ -585,7 +585,7 @@ fn match_relation_schema(
     for (provided_index, column) in provided.iter().enumerate() {
         if !required
             .iter()
-            .any(|wanted| wanted.name().eq_ignore_case(&column.name))
+            .any(|wanted| wanted.name.eq_ignore_case(&column.name))
         {
             if extra_input_columns_allowed || provided_is_value_table {
                 continue;
@@ -612,24 +612,24 @@ fn match_relation_schema(
     for wanted in required {
         let Some(&(_, provided_index)) = supplying
             .iter()
-            .find(|(name, _)| name.eq_ignore_case(wanted.name()))
+            .find(|(name, _)| name.eq_ignore_case(&wanted.name))
         else {
             return mismatch(format!(
                 "Required column \"{}\" not found in table passed as argument {argument}",
-                wanted.name()
+                wanted.name
             ));
         };
         let supplied = &provided[provided_index].column.ty;
-        let cast_to = if supplied.equals(wanted.ty()) {
+        let cast_to = if supplied.equals(&wanted.ty) {
             None
-        } else if types::coerces_implicitly(supplied, wanted.ty()) {
-            Some(wanted.ty().clone())
+        } else if types::coerces_implicitly(supplied, &wanted.ty) {
+            Some(wanted.ty.clone())
         } else {
             return mismatch(format!(
                 "Invalid type {} for column \"{} {}\" of argument {argument}",
                 supplied.short_type_name(),
-                wanted.name(),
-                wanted.ty().short_type_name()
+                wanted.name,
+                wanted.ty.short_type_name()
             ));
         };
         matches.push((provided_index, cast_to));

@@ -476,17 +476,25 @@ pub struct Procedure {
     pub signature: ProcedureSignature,
 }
 
-/// A catalog column with its SQL type, annotations, and write permissions.
+/// A column of a [`SimpleTable`].
+///
+/// The type parameters and the collations are arranged like the type and must fit it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Column {
-    pub(crate) name: Arc<str>,
-    pub(crate) ty: Type,
-    pub(crate) type_parameters: TypeParameterTree,
-    pub(crate) collation: Collation,
-    pub(crate) collation_names: CollationNameTree,
-    pub(crate) is_pseudo_column: bool,
-    pub(crate) is_writable_column: bool,
-    can_update_unwritable_to_default: bool,
+    /// The column's name.
+    pub name: Arc<str>,
+    /// The column's SQL type.
+    pub ty: Type,
+    /// Type parameters such as those of `STRING(10)` or `NUMERIC(10, 2)`.
+    pub type_parameters: TypeParameterTree,
+    /// The collation of the column's values.
+    pub collation: Collation,
+    /// The collation names as written for the column.
+    pub collation_names: CollationNameTree,
+    /// Whether this is a pseudo-column, such as `_PARTITIONTIME`, which `SELECT *` omits.
+    pub is_pseudo: bool,
+    /// Whether DML may write this column.
+    pub is_writable: bool,
 }
 
 impl Column {
@@ -498,119 +506,25 @@ impl Column {
             type_parameters: TypeParameterTree::default(),
             collation: Collation::Unspecified,
             collation_names: CollationNameTree::default(),
-            is_pseudo_column: false,
-            is_writable_column: true,
-            can_update_unwritable_to_default: false,
+            is_pseudo: false,
+            is_writable: true,
         }
     }
 
-    /// Creates a pseudo-column, which is excluded from ordinary star expansion.
+    /// Creates a writable pseudo-column.
     pub fn pseudo(name: impl Into<Arc<str>>, ty: Type) -> Self {
         Column {
-            is_pseudo_column: true,
+            is_pseudo: true,
             ..Column::new(name, ty)
         }
     }
 
-    /// Sets whether DML may write this column.
-    #[must_use]
-    pub fn with_writable(mut self, is_writable: bool) -> Self {
-        self.is_writable_column = is_writable;
-        self
-    }
-
-    /// Allows assignment of `DEFAULT` to an otherwise unwritable column during updates.
-    #[must_use]
-    pub fn with_update_unwritable_to_default(mut self, allowed: bool) -> Self {
-        self.can_update_unwritable_to_default = allowed;
-        self
-    }
-
-    /// Whether an `UPDATE` may set this unwritable column to `DEFAULT`.
-    pub(crate) fn can_update_unwritable_to_default(&self) -> bool {
-        self.can_update_unwritable_to_default
-    }
-
-    /// The column name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The column's SQL type.
-    pub fn ty(&self) -> &Type {
-        &self.ty
-    }
-
-    /// Type parameters such as `STRING(10)` or `NUMERIC(10, 2)`, arranged like the type.
-    pub fn type_parameter_tree(&self) -> &TypeParameterTree {
-        &self.type_parameters
-    }
-
-    /// Sets the type parameters.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the parameter tree is incompatible with this column's type.
-    #[must_use]
-    pub fn with_type_parameter_tree(mut self, type_parameters: TypeParameterTree) -> Self {
-        assert!(
-            type_parameters.is_compatible_with(&self.ty),
-            "type parameter tree {type_parameters:?} cannot annotate column `{}` of type {}",
-            self.name,
-            self.ty,
-        );
-        self.type_parameters = type_parameters;
-        self
-    }
-
-    /// The column's resolved collation.
-    pub fn collation(&self) -> &Collation {
-        &self.collation
-    }
-
-    /// The collation names as written for the column, arranged like the type.
-    pub fn collation_names(&self) -> &CollationNameTree {
-        &self.collation_names
-    }
-
-    /// Sets written collation names.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the name tree is incompatible with this column's type.
-    #[must_use]
-    pub fn with_collation_names(mut self, names: CollationNameTree) -> Self {
-        assert!(names.is_compatible_with(&self.ty));
-        self.collation_names = names;
-        self
-    }
-
-    /// Sets resolved collation and derives written names from it.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the collation is incompatible with this column's type.
+    /// Sets the collation, written with the names of `collation`.
     #[must_use]
     pub fn with_collation(mut self, collation: Collation) -> Self {
-        assert!(
-            collation.is_compatible_with(&self.ty),
-            "collation {collation:?} cannot annotate column `{}` of type {}",
-            self.name,
-            self.ty,
-        );
         self.collation_names = CollationNameTree::from_collation(&collation);
         self.collation = collation;
         self
-    }
-
-    /// Whether this is a pseudo-column, such as `_PARTITIONTIME`, which `SELECT *` omits.
-    pub fn is_pseudo_column(&self) -> bool {
-        self.is_pseudo_column
-    }
-
-    /// Whether DML may write this column.
-    pub fn is_writable_column(&self) -> bool {
-        self.is_writable_column
     }
 }
 
@@ -630,7 +544,7 @@ impl Column {
 ///     vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
 /// ));
 /// let orders = catalog.find_table(&["shop", "Orders"]).unwrap();
-/// assert_eq!(orders.columns[1].name(), "total");
+/// assert_eq!(&*orders.columns[1].name, "total");
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct SimpleCatalog {
@@ -905,7 +819,7 @@ mod tests {
             (["dataset", "Other"], "only"),
         ] {
             let found = catalog.find_table(&path).unwrap();
-            assert_eq!(found.columns[0].name(), column);
+            assert_eq!(&*found.columns[0].name, column);
         }
         assert_eq!(catalog.tables().count(), 3);
     }

@@ -310,11 +310,10 @@ fn columns(list: &str) -> Vec<Column> {
     };
     let column = |(name, ty, collation): (String, Type, Collation)| {
         let is_writable = !matches!(ty, Type::Measure(_)) && !name.starts_with("readonly");
-        let has_writable_default = name == "readonly_settable_to_default";
-        Column::new(name, ty)
-            .with_collation(collation)
-            .with_writable(is_writable)
-            .with_update_unwritable_to_default(has_writable_default)
+        Column {
+            is_writable,
+            ..Column::new(name, ty).with_collation(collation)
+        }
     };
     let pseudo_column = |(name, ty, _)| Column::pseudo(name, ty);
     split_list(list)
@@ -329,7 +328,7 @@ fn column_indexes<'a>(table: &SimpleTable, list: impl Iterator<Item = &'a str>) 
     let index = |name| {
         let mut columns = table.columns.iter();
         columns
-            .position(|column| column.name() == name)
+            .position(|column| &*column.name == name)
             .unwrap_or_else(|| panic!("{} has no column {name}", table.name))
     };
     list.map(index).collect()
@@ -404,8 +403,8 @@ fn table_valued_function_argument(text: &str) -> TableValuedFunctionArgument {
     let mut argument = match kinds.iter().find_map(|kind| text.find(kind)) {
         None => {
             let scalar = &columns(text)[0];
-            let argument = Argument::positional(scalar.ty().clone());
-            match scalar.name() {
+            let argument = Argument::positional(scalar.ty.clone());
+            match &*scalar.name {
                 "" => argument,
                 name => argument.with_name(name),
             }
@@ -460,8 +459,8 @@ impl SampleFunction {
         let argument = |text: &str| {
             let column = &columns(text)[0];
             FunctionSignatureArgument {
-                name: column.name().to_owned(),
-                ty: Some(column.ty().clone()),
+                name: column.name.to_string(),
+                ty: Some(column.ty.clone()),
                 is_not_aggregate: false,
             }
         };
@@ -546,8 +545,8 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> PropertyGraph {
         .iter()
         .map(|column| {
             Arc::new(GraphPropertyDeclaration {
-                name: column.name().to_owned(),
-                ty: column.ty().clone(),
+                name: column.name.to_string(),
+                ty: column.ty.clone(),
                 is_measure: false,
             })
         })

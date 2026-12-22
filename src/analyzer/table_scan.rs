@@ -166,13 +166,13 @@ impl Analyzer<'_> {
             let name: &str = if is_value_table && index == 0 {
                 "$value_column"
             } else {
-                column.name()
+                &column.name
             };
             let column = self.new_column_with_collation(
                 Arc::clone(&producer),
                 name,
-                column.ty().clone(),
-                column.collation().clone(),
+                column.ty.clone(),
+                column.collation.clone(),
             );
             resolved.push(column.clone());
             names.push(if is_value_table && index == 0 {
@@ -236,7 +236,7 @@ impl Analyzer<'_> {
             } else {
                 NamedColumn::implicit_of(column.clone())
             };
-            if catalog_column.is_pseudo_column() {
+            if catalog_column.is_pseudo {
                 pseudo_columns.push(named);
             } else {
                 names.push(named);

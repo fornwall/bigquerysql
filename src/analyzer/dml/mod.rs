@@ -371,10 +371,7 @@ impl Analyzer<'_> {
             && let Some(column) = updated_column(&target)
             && let Some(column) = catalog_column(table_scan, column)
         {
-            let sets_default = matches!(value, Some(ast::Expr::DefaultLiteral { .. }));
-            if !(sets_default && column.can_update_unwritable_to_default()) {
-                verify_writable(column, "UPDATE", target_ast.span())?;
-            }
+            verify_writable(column, "UPDATE", target_ast.span())?;
         }
         let path = generalized_path_string(target_ast);
         nested::verify_update_item_overlap(item, target_ast, &target, &path, nested, earlier)?;
@@ -942,7 +939,7 @@ fn generalized_path_string(path: &ast::Expr) -> String {
 }
 
 fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<()> {
-    if column.is_writable_column()
+    if column.is_writable
         || crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date(column)
     {
         return Ok(());
@@ -951,7 +948,7 @@ fn verify_writable(column: &crate::Column, statement: &str, at: Span) -> Result<
         Some(at),
         format!(
             "Cannot {statement} value on non-writable column: {}",
-            column.name()
+            column.name
         ),
     ))
 }
@@ -963,7 +960,7 @@ fn writable_columns(
 ) -> Result<Vec<r::ResolvedColumn>> {
     let columns: Vec<_> = columns
         .iter()
-        .filter(|named| insert_column(table_scan, &named.column).is_writable_column())
+        .filter(|named| insert_column(table_scan, &named.column).is_writable)
         .map(|named| named.column.clone())
         .collect();
     if columns.is_empty() {

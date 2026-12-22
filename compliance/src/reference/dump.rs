@@ -1603,10 +1603,10 @@ fn procedure_signature_string(signature: &r::ProcedureSignature) -> String {
 
 fn relation_schema_string(columns: &[Column]) -> String {
     let columns = joined(", ", columns, |column| {
-        let separator = if column.name().is_empty() { "" } else { " " };
-        let ty = column.ty().debug_string();
-        let collation = annotation_map_string(column.collation());
-        format!("{}{separator}{ty}{collation}", column.name())
+        let separator = if column.name.is_empty() { "" } else { " " };
+        let ty = column.ty.debug_string();
+        let collation = annotation_map_string(&column.collation);
+        format!("{}{separator}{ty}{collation}", column.name)
     });
     format!("TABLE<{columns}>")
 }

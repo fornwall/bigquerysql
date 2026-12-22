@@ -62,7 +62,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
         .string(TIME_COLUMN)
         .expect("the signature requires a string");
     let time_index = column_index(input, time_name)?;
-    let time_type = input[time_index].ty();
+    let time_type = &input[time_index].ty;
     if !matches!(time_type, Type::Timestamp | Type::Datetime | Type::Date) {
         return Err(format!(
             "Column {time_name} is not of TIMESTAMP, DATE or DATETIME type"
@@ -91,7 +91,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
     let mut used = vec![time_index];
     for name in partitions {
         let index = column_index(input, name)?;
-        let ty = input[index].ty();
+        let ty = &input[index].ty;
         if let Some(description) = types::unpartitionable_description(ty) {
             return Err(format!(
                 "Column {name} ({description}) is not allowed for partitioning"
@@ -107,7 +107,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
     check_duplicates(&names, "value")?;
     for (name, method) in values {
         let index = column_index(input, name)?;
-        let ty = input[index].ty();
+        let ty = &input[index].ty;
         if method.eq_ignore_case("linear") && !ty.is_numeric() {
             return Err(format!(
                 "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
@@ -125,7 +125,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<(), String> {
     let time_name = call
         .string(TIME_COLUMN)
         .expect("the signature requires a string");
-    let time_type = input[column_index(input, time_name)?].ty();
+    let time_type = &input[column_index(input, time_name)?].ty;
     let width = (call.expr(BUCKET_WIDTH).and_then(interval_literal))
         .ok_or("Argument 3 must be a valid INTERVAL literal")?;
     if let Some(reason) = invalid_width(time_type, width) {
@@ -133,7 +133,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<(), String> {
     }
     for name in array(call, PARTITIONING_COLUMNS) {
         if let r::Value::String(name) = name
-            && let ty @ (Type::Array(_) | Type::Struct(_)) = input[column_index(input, name)?].ty()
+            && let ty @ (Type::Array(_) | Type::Struct(_)) = &input[column_index(input, name)?].ty
         {
             return Err(format!(
                 "Column {name} ({}) is not allowed for partitioning",

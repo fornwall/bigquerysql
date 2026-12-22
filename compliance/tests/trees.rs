@@ -51,12 +51,13 @@ fn catalog() -> SimpleCatalog {
         })
         .with_table(SimpleTable::new(
             "ParameterizedValue",
-            vec![
-                Column::new("Value", Type::String).with_type_parameter_tree(TypeParameterTree {
+            vec![Column {
+                type_parameters: TypeParameterTree {
                     parameters: TypeParameters::StringLength(1),
                     ..Default::default()
-                }),
-            ],
+                },
+                ..Column::new("Value", Type::String)
+            }],
         ))
         .with_table(SimpleTable::new(
             "collated",

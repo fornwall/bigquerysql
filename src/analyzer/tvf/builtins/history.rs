@@ -73,7 +73,7 @@ pub(super) fn resolve(
                 }
             }
             let columns = scan.table.columns.iter();
-            columns.filter(|c| !c.is_pseudo_column()).cloned().collect()
+            columns.filter(|c| !c.is_pseudo).cloned().collect()
         }
         None => input.to_vec(),
     };

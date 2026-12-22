@@ -161,7 +161,7 @@ pub(crate) fn signature_text(
 pub fn relation_schema_text(columns: &[Column]) -> String {
     let listed: Vec<String> = columns
         .iter()
-        .map(|column| format!("{} {}", column.name(), column.ty()))
+        .map(|column| format!("{} {}", column.name, column.ty))
         .collect();
     format!("TABLE<{}>", listed.join(", "))
 }

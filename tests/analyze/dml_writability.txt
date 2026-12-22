@@ -66,14 +66,8 @@ MERGE generated t USING source_pair s ON false WHEN NOT MATCHED THEN INSERT ROW
         value_list: Value ColumnRef(source_pair.b#5 INT64)
     from_scan: TableScan table=source_pair path=source_pair alias=s column_list=[source_pair.a#4, source_pair.b#5] column_index_list=[0, 1]
 
-# A column may allow only an update to DEFAULT
-UPDATE to_default SET a = DEFAULT WHERE true
-MERGE to_default t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = DEFAULT
-UPDATE to_default SET a = 1 WHERE true
-  Cannot UPDATE value on non-writable column: a at [1:23]
-UPDATE to_default SET a = NULL WHERE true
-  Cannot UPDATE value on non-writable column: a at [1:23]
-INSERT to_default(a) VALUES(DEFAULT)
-  Cannot INSERT value on non-writable column: a at [1:19]
-MERGE to_default t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = 1
-  Cannot UPDATE value on non-writable column: a at [1:78]
+# DEFAULT is a value like any other
+UPDATE generated SET computed = DEFAULT WHERE true
+  Cannot UPDATE value on non-writable column: computed at [1:22]
+INSERT generated(computed) VALUES(DEFAULT)
+  Cannot INSERT value on non-writable column: computed at [1:18]

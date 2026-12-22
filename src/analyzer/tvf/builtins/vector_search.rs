@@ -100,11 +100,11 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
     let generated = call
         .string(COLUMN_TO_SEARCH)
         .and_then(|name| column_named(base, name))
-        .filter(|column| is_generated_embedding(column.ty()))
+        .filter(|column| is_generated_embedding(&column.ty))
         .map(|column| {
             let table = source_table(&relation.scan)?;
             let mut embedded = table.table.embedded_columns.iter();
-            Some(embedded.any(|name| name.eq_ignore_case(column.name())))
+            Some(embedded.any(|name| name.eq_ignore_case(&column.name)))
         });
     check_arguments(call, generated.flatten())
         .map_err(|reason| Error::bigquery_restriction(None, reason))?;
@@ -131,7 +131,7 @@ pub(super) fn check(call: Arguments<'_>) -> Result<()> {
 fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {
     columns
         .iter()
-        .find(|column| column.name().eq_ignore_case(name))
+        .find(|column| column.name.eq_ignore_case(name))
 }
 
 fn struct_column(name: &str, columns: &[Column]) -> Column {
@@ -140,7 +140,7 @@ fn struct_column(name: &str, columns: &[Column]) -> Column {
         Type::Struct(
             columns
                 .iter()
-                .map(|column| StructField::named(column.name(), column.ty().clone()))
+                .map(|column| StructField::named(&*column.name, column.ty.clone()))
                 .collect::<Vec<_>>()
                 .into(),
         ),
@@ -162,17 +162,17 @@ fn is_query_input(ty: &Type, generated: bool) -> bool {
 fn has_default_query_column(query: &[Column], searched: Option<&str>, generated: bool) -> bool {
     let usable: Vec<_> = query
         .iter()
-        .filter(|column| is_query_input(column.ty(), generated))
+        .filter(|column| is_query_input(&column.ty, generated))
         .collect();
     let is_searched =
-        |column: &&Column| searched.is_some_and(|searched| column.name().eq_ignore_case(searched));
+        |column: &&Column| searched.is_some_and(|searched| column.name.eq_ignore_case(searched));
     usable.len() == 1 || usable.iter().any(is_searched)
 }
 
 fn has_generated_query_input(call: Arguments<'_>) -> bool {
     match (call.query_columns(), call.string(QUERY_COLUMN)) {
         (Some(query), Some(name)) => {
-            column_named(query, name).is_none_or(|column| is_query_input(column.ty(), true))
+            column_named(query, name).is_none_or(|column| is_query_input(&column.ty, true))
         }
         (Some(query), None) => has_default_query_column(query, call.string(COLUMN_TO_SEARCH), true),
         (None, _) => {
@@ -227,8 +227,8 @@ fn check_arguments(
     let (relation, base) = call.input();
     check_base_query(&relation.scan)?;
     for (column, resolved) in base.iter().zip(&relation.argument_column_list) {
-        if column.name() != &*resolved.name {
-            return Err(renamed_base_column(column.name()));
+        if column.name != resolved.name {
+            return Err(renamed_base_column(&column.name));
         }
     }
     call.check_literal_or_parameter(COLUMN_TO_SEARCH, "column_to_search")?;
@@ -245,13 +245,13 @@ fn check_arguments(
         }
         let column = column_named(base, name)
             .ok_or_else(|| format!("{name} should exist in 1st argument of VECTOR_SEARCH."))?;
-        generated = is_generated_embedding(column.ty());
+        generated = is_generated_embedding(&column.ty);
         if generated && is_generated == Some(false) {
             return Err(format!(
                 "No generation expression found for the column_to_search: {name}."
             ));
         }
-        if !generated && !is_vector(column.ty()) {
+        if !generated && !is_vector(&column.ty) {
             return Err(format!(
                 "column_to_search argument of VECTOR_SEARCH: {name} should be of type \
                  ARRAY<FLOAT64>, STRING, or ObjectRef."
@@ -296,7 +296,7 @@ fn check_arguments(
             }
             let column = column_named(query, name)
                 .ok_or_else(|| format!("{name} should exist in 3rd argument of VECTOR_SEARCH."))?;
-            (!is_query_input(column.ty(), generated)).then(|| {
+            (!is_query_input(&column.ty, generated)).then(|| {
                 format!(
                     "query_column_to_search argument of VECTOR_SEARCH: {name} should be of type \
                      ARRAY<FLOAT64>."
@@ -395,11 +395,11 @@ fn check_lexical_columns(call: Arguments<'_>, base: &[Column]) -> std::result::R
             "Columns provided in lexical_search_columns should exist in the 1st argument of \
              VECTOR_SEARCH.",
         )?;
-        if *column.ty() != Type::String {
+        if column.ty != Type::String {
             return Err(format!(
                 "Columns in lexical_search_columns of VECTOR_SEARCH should be of type STRING but \
                  '{name}' is of type {}.",
-                column.ty()
+                column.ty
             ));
         }
     }

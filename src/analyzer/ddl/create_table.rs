@@ -377,13 +377,13 @@ impl Analyzer<'_> {
             .map(|column| {
                 let resolved = self.new_column_with_collation(
                     Arc::clone(&producer),
-                    column.name(),
-                    column.ty().clone(),
-                    column.collation().clone(),
+                    column.name.clone(),
+                    column.ty.clone(),
+                    column.collation.clone(),
                 );
                 r::ColumnDefinition {
-                    name: column.name().to_owned(),
-                    ty: column.ty().clone(),
+                    name: column.name.to_string(),
+                    ty: column.ty.clone(),
                     annotations: annotations_of_copied_collation(&resolved.collation),
                     column: resolved,
                     default_value: None,

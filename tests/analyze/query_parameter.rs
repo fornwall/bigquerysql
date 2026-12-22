@@ -25,7 +25,7 @@ fn given(parameters: &str) -> QueryParameters {
     if let Some(declared) = parameters.strip_prefix('@') {
         let inferring = declared.strip_suffix('…');
         let declared = columns(inferring.unwrap_or(declared).trim_end_matches(", "));
-        let declared = declared.iter().map(|c| (c.name(), c.ty().clone()));
+        let declared = declared.iter().map(|c| (&*c.name, c.ty.clone()));
         return match inferring {
             Some(_) => QueryParameters::undeclared_named(declared),
             None => QueryParameters::named(declared),
@@ -39,7 +39,7 @@ fn given(parameters: &str) -> QueryParameters {
             let types = types.trim_start_matches('?').split(", ");
             let declared: Vec<_> = types.map(|ty| format!("p {ty}")).collect();
             let declared = columns(&declared.join(", "));
-            QueryParameters::positional(declared.iter().map(|c| c.ty().clone()))
+            QueryParameters::positional(declared.iter().map(|c| c.ty.clone()))
         }
     }
 }

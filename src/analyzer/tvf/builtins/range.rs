@@ -43,7 +43,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
             return Err("Partitioning columns array cannot have NULL values".into());
         };
         let index = column_index(input, name)?;
-        let ty = input[index].ty();
+        let ty = &input[index].ty;
         if let Some(description) = types::unpartitionable_description(ty).or_else(|| {
             matches!(ty, Type::Array(_) | Type::Struct(_)).then(|| ty.external_name().into())
         }) {
@@ -54,7 +54,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
         partition_indices.push(index);
     }
     let index = column_index(input, range_name)?;
-    let range_type = input[index].ty();
+    let range_type = &input[index].ty;
     if !matches!(range_type, Type::Range(_)) {
         return Err(format!("Column {range_name} is not of RANGE type"));
     }
@@ -65,7 +65,7 @@ pub(super) fn resolve(call: Arguments<'_>) -> Result<Vec<Column>, String> {
     }
     let mut output: Vec<Column> = input
         .iter()
-        .filter(|column| column.name() != "session_range")
+        .filter(|column| &*column.name != "session_range")
         .cloned()
         .collect();
     output.push(Column::new("session_range", range_type.clone()));
@@ -76,7 +76,7 @@ pub(super) fn column_index(columns: &[Column], name: &str) -> Result<usize, Stri
     let mut matches = columns
         .iter()
         .enumerate()
-        .filter(|(_, column)| column.name().eq_ignore_case(name));
+        .filter(|(_, column)| column.name.eq_ignore_case(name));
     match (matches.next(), matches.next()) {
         (Some((index, _)), None) => Ok(index),
         (None, _) => Err(format!("Unrecognized column {name}")),

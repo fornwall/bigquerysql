@@ -42,6 +42,9 @@ experimental: any release may change its API.
   as a `SimpleTable` or `SimpleTableValuedFunction` with public fields. A handle
   dereferences to it: `table.name`, `table.columns`. Models, connections, procedures,
   property graphs and variables are such structs themselves instead of traits.
+- `Column` has public fields in place of accessors and of all builders but
+  `with_collation`: `Column { is_writable: false, ..Column::new("x", ty) }`. A column
+  that is writable only as `DEFAULT`, which BigQuery does not have, is gone.
 - `types::GraphElementType` and its neighbours have public fields in place of accessors.
 - `TIME`, `DATETIME`, `TIMESTAMP` and `RANGE` values count microseconds, the only
   precision BigQuery has; the functions and variants for nanoseconds are gone.

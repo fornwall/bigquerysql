@@ -26,8 +26,8 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
     let (arguments, result_type) = rest.rsplit_once(") ").expect("a result type");
     let arguments = columns(arguments);
     let argument = |c: &bigquerysql::Column| FunctionSignatureArgument {
-        name: c.name().to_owned(),
-        ty: Some(c.ty().clone()),
+        name: c.name.to_string(),
+        ty: Some(c.ty.clone()),
         is_not_aggregate: false,
     };
     StubFunction {
@@ -35,7 +35,7 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
         kind: FunctionKind::Scalar,
         signature: FunctionSignature {
             arguments: arguments.iter().map(argument).collect(),
-            result: Some(columns(&format!("r {result_type}"))[0].ty().clone()),
+            result: Some(columns(&format!("r {result_type}"))[0].ty.clone()),
         },
         is_volatile: false,
         options: None,

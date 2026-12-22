@@ -173,10 +173,10 @@ impl Validator<'_> {
             report! { self,
                 if *declared.name != *c.name
                     || declared.ty != c.ty
-                    || *declared.collation() != c.collation =>
+                    || declared.collation != c.collation =>
                     "#{} is {}:{} {:?} but its catalog ordinal {at} is {}:{} {:?}",
                     c.id, c.name, c.ty, c.collation,
-                    declared.name, declared.ty, declared.collation();
+                    declared.name, declared.ty, declared.collation;
             }
         }
     }
@@ -273,9 +273,9 @@ impl Validator<'_> {
                     }
                     for (column, expected) in columns.iter().zip(schema) {
                         report! { self,
-                            if column.ty != *expected.ty() =>
+                            if column.ty != expected.ty =>
                                 "relation argument column {} has type {}, the concrete signature \
-                                 says {}", column.name, column.ty, expected.ty();
+                                 says {}", column.name, column.ty, expected.ty;
                         }
                     }
                     let produced = IdSet::of(relation.scan.column_list());
@@ -323,12 +323,12 @@ impl Validator<'_> {
             self.check_type(column);
             match tvf.signature.result_schema.get(index) {
                 Some(expected) => report! { self,
-                    if *expected.ty() != column.ty =>
+                    if expected.ty != column.ty =>
                         "column #{} has type {}, signature column {index} has type {}",
-                        column.id, column.ty, expected.ty();
-                    if *expected.name() != *column.name =>
+                        column.id, column.ty, expected.ty;
+                    if *expected.name != *column.name =>
                         "column #{} is named {}, signature column {index} is named {}",
-                        column.id, column.name, expected.name();
+                        column.id, column.name, expected.name;
                 },
                 None => report! { self, "column index {index} is outside the result schema" },
             }

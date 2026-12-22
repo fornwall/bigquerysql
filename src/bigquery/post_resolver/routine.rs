@@ -162,9 +162,9 @@ pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Res
         && function.query.is_some()
     {
         let mut seen = NameSet::default();
-        let repeated = columns.iter().find(|column| !seen.insert(column.name()));
+        let repeated = columns.iter().find(|column| !seen.insert(&column.name));
         reject_if(repeated.map(|column| {
-            let name = column.name();
+            let name = &column.name;
             format!("Table valued function has a duplicate column: {name}")
         }))?;
     }
@@ -194,13 +194,13 @@ fn unnamed_or_repeated_column(columns: &[Column]) -> Result<()> {
     let mut seen = crate::hash::FastSet::default();
     match columns
         .iter()
-        .find(|column| column.name().is_empty() || !seen.insert(column.name()))
+        .find(|column| column.name.is_empty() || !seen.insert(&*column.name))
     {
         None => Ok(()),
-        Some(column) if column.name().is_empty() => reject("TABLE column name cannot be empty"),
+        Some(column) if column.name.is_empty() => reject("TABLE column name cannot be empty"),
         Some(column) => reject(format!(
             "TABLE has multiple columns named \"{}\"",
-            column.name()
+            column.name
         )),
     }
 }
