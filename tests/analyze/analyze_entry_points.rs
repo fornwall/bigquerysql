@@ -1,4 +1,5 @@
 use super::{assert_well_formed, catalog};
+use bigquerysql::ast::visit::Node;
 use bigquerysql::{
     AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameters, ast,
     resolved as r,
@@ -168,8 +169,13 @@ fn request_entry_points_reject_a_string_literal_table_before_any_lookup() {
     let request =
         bigquerysql::service::analyze_request(&stmt, sql, &catalog(), &options).unwrap_err();
     assert_eq!(request.to_string(), refusal);
-    let routing =
-        bigquerysql::service::read_snapshot_times(&stmt, sql, &catalog(), &options).unwrap_err();
+    let routing = bigquerysql::service::read_snapshot_times(
+        Node::Statement(&stmt),
+        sql,
+        &catalog(),
+        &options,
+    )
+    .unwrap_err();
     assert_eq!(routing.to_string(), refusal);
 }
 

@@ -1,8 +1,5 @@
 use crate::bigquery::unicode::is_lowercase_or_other_letter;
 
-/// The location a dataset gets when its creation names none.
-pub const DEFAULT_DATASET_LOCATION: &str = "US";
-
 /// Checks integer-range partitioning from `start` to `end` in steps of `interval`, which may
 /// make 10,000 whole partitions. `Err` holds BigQuery's error message.
 pub fn validate_range_partitions(start: i64, end: i64, interval: i64) -> Result<(), String> {
@@ -21,16 +18,6 @@ pub fn validate_range_partitions(start: i64, end: i64, interval: i64) -> Result<
         ));
     }
     Ok(())
-}
-
-/// The error BigQuery reports when a load or copy job's schema does not match the
-/// destination table's; `detail` names the difference.
-pub fn provided_schema_mismatch(
-    dataset: impl std::fmt::Display,
-    table: &str,
-    detail: &str,
-) -> String {
-    format!("Provided Schema does not match Table {dataset}.{table}. {detail}")
 }
 
 /// Checks a primary or foreign key constraint name: at most 300 ASCII letters, digits

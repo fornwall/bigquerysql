@@ -3,15 +3,15 @@
 //!
 //! The crate root analyzes SQL as the BigQuery language defines it. A program that also runs
 //! requests needs the rules BigQuery applies around that analysis, with the exact messages it
-//! returns: what it evaluates in a request and looks up before analyzing it, how
-//! it [analyzes again](stored_body) the stored query of a view and the body of a routine when a
-//! statement reads them, which statement type a job reports, how [scripts](script),
-//! [sessions](session), [system variables](system_variable), [locations](location) and
-//! [datasets and tables](resource) behave, and the [messages](message) of errors an executor
-//! detects itself. None of it is needed to parse or analyze SQL.
+//! returns: what it evaluates in a request and looks up before analyzing it, how it
+//! [analyzes again](stored_body) the stored query of a view and the body of a routine when a
+//! statement reads them, which statement type a job reports, and how [scripts](script),
+//! [system variables](system_variable) and the [names and settings](resource) of datasets and
+//! tables behave. None of it is needed to parse or analyze SQL.
 
 use crate::analyzer::{self, Request};
-use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, ast};
+use crate::ast::{self, visit::Node};
+use crate::{Analysis, AnalyzeOptions, Catalog, Result};
 
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::bigquery::statement_type::{StatementCategory, StatementType};
@@ -56,44 +56,27 @@ pub fn evaluate_before_routing(
     .map(drop)
 }
 
-/// Evaluates the statement's `FOR SYSTEM_TIME AS OF` snapshot times through
-/// [`Catalog::read_table_snapshot`], as BigQuery does before it resolves the tables the
-/// statement names.
+/// Evaluates the `FOR SYSTEM_TIME AS OF` snapshot times in a statement or expression through
+/// [`Catalog::read_table_snapshot`], as BigQuery does before it resolves the tables that `node`
+/// names.
 pub fn read_snapshot_times(
-    statement: &ast::Statement,
+    node: Node<'_>,
     sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    Request {
-        statement,
-        sql,
-        catalog,
-        options,
-    }
-    .read_snapshot_times()
+    analyzer::request::read_snapshot_times(node, sql, catalog, options)
 }
 
-/// Evaluates the snapshot times in an expression, as [`read_snapshot_times`] does in a
-/// statement.
-pub fn read_expression_snapshot_times(
-    expression: &ast::Expr,
-    sql: &str,
-    catalog: &dyn Catalog,
-    options: &AnalyzeOptions,
-) -> Result<()> {
-    analyzer::request::read_expression_snapshot_times(expression, sql, catalog, options)
-}
-
-/// The error BigQuery reports for an `ALTER` statement before it checks any name in it: an action
-/// that it does not support for the kind of object, such as `ALTER VIEW ... ADD COLUMN`, or
+/// Whether BigQuery rejects an `ALTER` statement before it checks any name in it: for an action
+/// that it does not support for the kind of object, such as `ALTER VIEW ... ADD COLUMN`, or for
 /// `ALTER TABLE IF EXISTS` with a change of the schema or of a constraint. A program that checks
-/// names before analysis checks this first.
-pub fn alter_statement_error(statement: &ast::Statement, sql: &str) -> Option<Error> {
-    let ast::StatementKind::Alter(alter) = &statement.kind else {
-        return None;
-    };
-    analyzer::alter::statement_error(alter).map(|error| error.with_source(sql))
+/// names before analysis leaves such a statement to the analysis.
+pub fn rejects_alter_before_names(statement: &ast::Statement) -> bool {
+    match &statement.kind {
+        ast::StatementKind::Alter(alter) => analyzer::alter::statement_error(alter).is_some(),
+        _ => false,
+    }
 }
 
 /// Checks the options of a `CREATE PROCEDURE` statement, `statement` as parsed from `sql` and
@@ -123,7 +106,9 @@ pub mod stored_body {
     use crate::ast::StatementKind;
     use crate::{Analysis, AnalyzeOptions, Catalog, Result};
 
-    pub use crate::bigquery::materialized_view_sources::MAX_NESTING_DEPTH;
+    pub use crate::bigquery::materialized_view_sources::{
+        MAX_NESTING_DEPTH, TOO_MANY_NESTED_STORED_BODIES,
+    };
     pub use crate::error::stored_body::{
         function_error, names_the_body, positioned_in_script, table_function_error,
         too_deeply_nested, unpositioned_in_script, view_error,
@@ -205,32 +190,15 @@ pub mod script {
     }
 }
 
-/// Sessions: how paths name the `_SESSION` dataset that holds a session's temporary tables.
-pub mod session {
-    pub use crate::bigquery::temporary_table::{SessionPath, session_path, temporary_table_name};
-}
-
 /// System variables such as `@@time_zone`: their types, which are writable, and how
 /// assignments to them are validated.
 pub mod system_variable {
     pub use crate::system_variable::{SystemVariable, assignment_target, lookup};
 }
 
-/// BigQuery locations: their canonical spellings, the default for datasets, and the location a
-/// script selects.
-pub mod location {
-    pub use crate::bigquery::resource::DEFAULT_DATASET_LOCATION;
-    pub use crate::system_variable::{
-        canonical_location, canonical_or_given_location, initial_script_location,
-    };
-}
-
-/// Datasets, tables and their schemas as DDL statements and the REST API validate them:
-/// clustering, constraints, partitions, labels, encryption keys, field names, options and
-/// grants.
+/// The names and settings of locations, datasets, tables and columns, as DDL statements and the
+/// REST API check them, with the texts of the errors that a program finds itself.
 pub mod resource {
-    pub use crate::bigquery::dcl::{DclObjectKind, dcl_object_kind};
-    pub use crate::bigquery::ddl_pseudo_column::DdlPseudoColumn;
     pub use crate::bigquery::field_name::{
         published_column_name, published_field_names, reserved_column_name_error,
         reserved_field_name_error,
@@ -241,24 +209,13 @@ pub mod resource {
     };
     pub use crate::bigquery::table_schema::{
         ForeignKeyColumn, allocate_derived_names, clusters_by, foreign_key_types, key_columns,
-        repeated_clustering_field, too_many_clustering_fields, validate_clustering,
+        repeated_clustering_field, too_many_clustering_fields, value_over_maximum_length,
     };
-}
-
-/// The exact texts of errors BigQuery returns for conditions an executor detects itself,
-/// such as writing to a table snapshot or a value longer than its column allows.
-pub mod message {
-    pub use crate::bigquery::materialized_view_sources::TOO_MANY_NESTED_STORED_BODIES;
-    pub use crate::bigquery::option_setting::{
-        PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, invalid_option_value, option_evaluation_failed,
-        options_for_field,
+    pub use crate::bigquery::temporary_table::{
+        SESSION_NOT_ALLOWED, SessionPath, session_path, temporary_table_name,
     };
-    pub use crate::bigquery::resource::provided_schema_mismatch;
-    pub use crate::bigquery::table_schema::{
-        CLUSTERING_WITHOUT_FIELDS, snapshot_is_immutable, value_over_maximum_length,
-    };
-    pub use crate::bigquery::temporary_table::SESSION_NOT_ALLOWED;
     pub use crate::bigquery::time_travel::{
         table_snapshot_failed_to_evaluate, table_snapshot_invalid_timestamp, table_snapshot_is_null,
     };
+    pub use crate::system_variable::canonical_location;
 }

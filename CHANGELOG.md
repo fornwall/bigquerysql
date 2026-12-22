@@ -62,8 +62,13 @@ experimental: any release may change its API.
 - `StoredBodies::AsRead` also covers `CREATE PROPERTY GRAPH`, where an edge may
   have keys of other types than its nodes' keys. It replaces
   `service::stored_body::analyze_property_graph`.
-- `service::alter_statement_error` replaces `alter_table_if_exists_error` and
-  `alter_view_action_error`.
+- `service::rejects_alter_before_names` replaces `alter_table_if_exists_error` and
+  `alter_view_action_error`. It only answers whether analysis rejects the statement.
+- `service::read_snapshot_times` takes the `ast::visit::Node` of a statement or an
+  expression, and replaces `read_expression_snapshot_times`.
+- `service::resource` holds what is left of `service::location`, `service::session`
+  and `service::message`, except for `TOO_MANY_NESTED_STORED_BODIES`, which is in
+  `service::stored_body`.
 - The walks of `service::prefetch` are the methods `prefetched_descendants()`,
   `catalog_paths()` and `local_table_paths()` of `ast::visit::Node`. A table parameter
   of a function is a local path in the function's body.
@@ -76,9 +81,6 @@ experimental: any release may change its API.
 - `service::system_variable` checks an assignment with
   `SystemVariable::check_writable()` and `assigned_text()`, which replace
   `SystemVariableSupport` and a function for each kind of value.
-- `service::message::invalid_option_value` and `option_evaluation_failed` take the
-  name of the option list as text, such as `table OPTIONS`, instead of an
-  `OptionList`. `options_for_field` gives that text for the options of a field.
 - `service::resource::validate_range_partitions` replaces `range_partition_count`
   and `MAX_RANGE_PARTITIONS`.
 - `service::resource::foreign_key_types` and `key_columns` check the columns of a
@@ -86,8 +88,7 @@ experimental: any release may change its API.
   `ConstraintError` and `SchemaColumn`. Analysis applies both to `CREATE TABLE` and
   `ALTER TABLE`; the REST API calls them itself.
 - `catalog::Table::primary_key` returns a slice, empty for a table without a key.
-- `service::resource::validate_clustering` returns nothing when the fields are valid,
-  and `too_many_clustering_fields` takes their number.
+- `service::resource::too_many_clustering_fields` takes the number of fields.
 - `UndeclaredParameters` takes the representation of a type as a parameter, `Type`
   by default, and converts it with `try_map()`.
 
@@ -127,8 +128,8 @@ experimental: any release may change its API.
 | `service::script::query_behind_temporary_functions` | `query_after_temporary_functions` |
 | `service::script::procedure_statement_analysis`, `ProcedureStatementAnalysis` | `statement_check`, `StatementCheck` |
 | `service::script::statement_kind_rejected_by_dynamic_sql` | `unsupported_dynamic_statement` |
-| `service::session::session_reading` | `session_path`, an `Option<SessionPath>` |
-| `service::message::SESSION_IS_NOT_ALLOWED_HERE` | `SESSION_NOT_ALLOWED` |
+| `service::session::session_reading` | `service::resource::session_path`, an `Option<SessionPath>` |
+| `service::message::SESSION_IS_NOT_ALLOWED_HERE` | `service::resource::SESSION_NOT_ALLOWED` |
 
 ### Removed
 
@@ -177,10 +178,16 @@ experimental: any release may change its API.
 - What only a program that runs scripts needs: `service::defines_procedure` and, in
   `service::script`, `declared_variable`, the `reject_*` functions for the variables
   and parameters of a statement, and `SuppliedParameters`.
-- `service::resource::validate_query_clustering` with `QueryClusteringError`, and
-  `service::message::TABLE_SNAPSHOT_OF_WILDCARD`, which only running a query needs;
-  `clusters_by` tells the types a table can cluster by.
-- `service::resource::DdlPseudoColumn::named`; compare with `name()`.
+- Rules and texts for the settings of tables that only the REST API or an engine
+  applies: `validate_clustering`, `validate_query_clustering`, `QueryClusteringError`,
+  `DdlPseudoColumn`, `DclObjectKind` and `dcl_object_kind` of `service::resource`,
+  where `clusters_by` tells the types a table can cluster by;
+  `canonical_or_given_location`, `initial_script_location` and
+  `DEFAULT_DATASET_LOCATION` of `service::location`; and `snapshot_is_immutable`,
+  `provided_schema_mismatch`, `CLUSTERING_WITHOUT_FIELDS`,
+  `TABLE_SNAPSHOT_OF_WILDCARD`, `PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE`,
+  `invalid_option_value`, `option_evaluation_failed` and `options_for_field` of
+  `service::message`.
 
 ### Added
 

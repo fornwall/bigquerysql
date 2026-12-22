@@ -35,7 +35,7 @@ fn first_overlong_value(field: &DeclaredField<'_>, value: &r::Value) -> Option<S
         .is_ok_and(|length| length > max)
         .then(|| {
             let violation =
-                crate::service::message::value_over_maximum_length(type_name, max, length);
+                crate::bigquery::table_schema::value_over_maximum_length(type_name, max, length);
             format!("Field {}: {violation}", field.path)
         })
 }

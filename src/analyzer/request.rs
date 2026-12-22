@@ -127,7 +127,7 @@ impl<'a> Request<'a> {
             .collect()
     }
 
-    pub(crate) fn read_snapshot_times(&self) -> Result<()> {
+    fn read_snapshot_times(&self) -> Result<()> {
         let created_name = match &self.statement.kind {
             ast::StatementKind::CreateProcedure(_) => return Ok(()),
             ast::StatementKind::CreateTable(create) => {
@@ -225,7 +225,7 @@ impl<'a> Request<'a> {
         };
         match &*value {
             r::Value::String(text)
-                if crate::service::location::canonical_location(text).is_none() =>
+                if crate::system_variable::canonical_location(text).is_none() =>
             {
                 let start = self.statement.span.start;
                 Err(Error::bigquery_restriction(
@@ -238,13 +238,21 @@ impl<'a> Request<'a> {
     }
 }
 
-pub(crate) fn read_expression_snapshot_times(
-    expression: &ast::Expr,
+pub(crate) fn read_snapshot_times(
+    node: Node<'_>,
     sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    let node = Node::Expr(expression);
+    if let Node::Statement(statement) = node {
+        let request = Request {
+            statement,
+            sql,
+            catalog,
+            options,
+        };
+        return request.read_snapshot_times();
+    }
     let mut analyzer = Analyzer::new(catalog, sql, node, options);
     evaluate_snapshot_times(&mut analyzer, node, &node.catalog_table_paths())
         .map_err(|error| error.with_source(sql))

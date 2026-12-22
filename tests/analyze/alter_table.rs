@@ -1,6 +1,6 @@
 use super::{catalog, tree};
 use crate::schema::table;
-use bigquerysql::service::alter_statement_error;
+use bigquerysql::service::rejects_alter_before_names;
 use bigquerysql::{SimpleCatalog, parse};
 
 pub(crate) fn catalog_with_parameterized_columns() -> SimpleCatalog {
@@ -25,7 +25,7 @@ fn a_refused_data_type_names_the_table_as_written() {
 }
 
 #[test]
-fn the_service_returns_the_alter_errors_analysis_reports_before_names() {
+fn an_alter_is_rejected_before_names_for_its_action_or_if_exists() {
     for (sql, is_early) in [
         ("ALTER TABLE IF EXISTS nope DROP COLUMN c", true),
         ("ALTER VIEW nope ADD COLUMN c INT64", true),
@@ -36,8 +36,7 @@ fn the_service_returns_the_alter_errors_analysis_reports_before_names() {
         ),
         ("SELECT nope", false),
     ] {
-        let error = alter_statement_error(&parse(sql).unwrap(), sql);
-        let analyzed = tree(&catalog(), sql).unwrap_err();
-        assert_eq!(error, is_early.then_some(analyzed), "for `{sql}`");
+        let statement = parse(sql).unwrap();
+        assert_eq!(rejects_alter_before_names(&statement), is_early, "{sql}");
     }
 }

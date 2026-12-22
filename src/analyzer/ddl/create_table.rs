@@ -329,7 +329,7 @@ impl Analyzer<'_> {
         let mut pseudo_column_list = Vec::new();
         if query.is_none() && (ast.partition_by.is_some() || ast.cluster_by.is_some()) {
             let producer: Arc<str> = table_name.as_str().into();
-            for declared in crate::service::resource::DdlPseudoColumn::ALL {
+            for declared in crate::bigquery::ddl_pseudo_column::DdlPseudoColumn::ALL {
                 pseudo_column_list.push(self.new_column(
                     Arc::clone(&producer),
                     declared.name().to_lower(),

@@ -616,7 +616,7 @@ pub(crate) mod stored_body {
     pub fn too_deeply_nested() -> Error {
         let mut error = Error::bigquery_restriction(
             None,
-            crate::service::message::TOO_MANY_NESTED_STORED_BODIES,
+            crate::service::stored_body::TOO_MANY_NESTED_STORED_BODIES,
         );
         error.details_mut().names_its_stored_body = true;
         error

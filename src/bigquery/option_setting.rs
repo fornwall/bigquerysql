@@ -36,18 +36,18 @@ pub(crate) fn is_storage_billing_model(written: &str) -> bool {
 
 /// The error BigQuery reports when option `option` is set to the invalid `value`. `list` names
 /// the options it is set in, such as `table OPTIONS` or what [`options_for_field`] returns.
-pub fn invalid_option_value(value: &str, option: &str, list: &str) -> String {
+pub(crate) fn invalid_option_value(value: &str, option: &str, list: &str) -> String {
     format!("'{value}' is not a valid value; failed to set '{option}' in {list}")
 }
 
 /// The error BigQuery reports when evaluating the value of option `option` fails with `error`;
 /// `list` is as for [`invalid_option_value`].
-pub fn option_evaluation_failed(error: &str, option: &str, list: &str) -> String {
+pub(crate) fn option_evaluation_failed(error: &str, option: &str, list: &str) -> String {
     format!("{error}; {}", failed_to_evaluate(option, list))
 }
 
 /// The error for a table's `partition_expiration_days` option set to zero or less.
-pub const PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE: &str =
+pub(crate) const PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE: &str =
     "partition_expiration_days value in table OPTIONS must be positive";
 
 /// The options that only a partitioned table takes, each with its name in lower case.
@@ -81,7 +81,7 @@ pub(crate) fn unsupported_function_call(name: &str) -> String {
 }
 
 /// How errors name the options of the column or field at the dotted `path`.
-pub fn options_for_field(path: &str) -> String {
+pub(crate) fn options_for_field(path: &str) -> String {
     format!("OPTIONS for field {path}")
 }
 

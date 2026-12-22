@@ -1,13 +1,9 @@
 use std::fmt::Display;
 
-use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::resource::derived_name_index;
 use crate::catalog::Column;
-use crate::column_schema::{ColumnType, ScalarType, StoredColumn, StoredField, StoredForeignKey};
+use crate::column_schema::{ScalarType, StoredForeignKey};
 use crate::types::Type;
-
-/// The error for a clustering specification that lists no fields.
-pub const CLUSTERING_WITHOUT_FIELDS: &str = "Clustering is enabled but no fields were specified.";
 
 const CLUSTERING_FIELD_LIMIT: usize = 4;
 
@@ -34,42 +30,6 @@ pub fn too_many_clustering_fields(count: usize) -> Option<String> {
     })
 }
 
-fn clustering_column<'c>(columns: &'c [StoredColumn], field: &str) -> Option<&'c StoredColumn> {
-    columns.iter().find(|c| c.name.eq_ignore_case(field))
-}
-
-/// The fields below `ty`, through any array.
-fn nested_fields(ty: &ColumnType) -> Option<&[StoredField]> {
-    match ty {
-        ColumnType::Scalar(_) => None,
-        ColumnType::Array(element) => nested_fields(element),
-        ColumnType::Struct(fields) => Some(fields),
-    }
-}
-
-/// Whether the dotted `path` reaches a field inside a column.
-fn names_nested_field(columns: &[StoredColumn], path: &str) -> bool {
-    let mut names = path.split('.');
-    let Some(column) = names
-        .next()
-        .and_then(|name| clustering_column(columns, name))
-    else {
-        return false;
-    };
-    let mut ty = &column.ty;
-    let mut descended = false;
-    for name in names {
-        let found = nested_fields(ty)
-            .and_then(|fields| fields.iter().find(|field| field.name.eq_ignore_case(name)));
-        let Some(field) = found else {
-            return false;
-        };
-        ty = &field.ty;
-        descended = true;
-    }
-    descended
-}
-
 /// Whether a table can cluster by a column of type `ty`.
 pub fn clusters_by(ty: &Type) -> bool {
     matches!(
@@ -85,44 +45,6 @@ pub fn clusters_by(ty: &Type) -> bool {
             | Type::Geography
             | Type::Range(_)
     )
-}
-
-/// Checks a table's clustering as creating the table does: a field named twice, then each
-/// field in order, then how many there are.
-pub fn validate_clustering(columns: &[StoredColumn], fields: &[String]) -> Result<(), String> {
-    if fields.is_empty() {
-        return Err(CLUSTERING_WITHOUT_FIELDS.to_owned());
-    }
-    if let Some(message) = repeated_clustering_field(fields) {
-        return Err(message);
-    }
-    for field in fields {
-        if names_nested_field(columns, field) {
-            return Err(format!(
-                "Fields specified for clustering can only be top-level fields. Invalid field: \
-                 {field}."
-            ));
-        }
-        let Some(column) = clustering_column(columns, field) else {
-            return Err(format!(
-                "The field specified for clustering cannot be found in the schema. Invalid \
-                 field: {field}."
-            ));
-        };
-        if matches!(column.ty, ColumnType::Array(_)) {
-            return Err(format!(
-                "Fields specified for clustering can only be NULLABLE or REQUIRED. Invalid \
-                 field: {field}."
-            ));
-        }
-        if !clusters_by(&column.ty.to_type()) {
-            return Err(format!(
-                "Field {field} has type {}, which is not supported for clustering.",
-                column.ty.schema_type_name()
-            ));
-        }
-    }
-    too_many_clustering_fields(fields.len()).map_or(Ok(()), Err)
 }
 
 /// A column of a foreign key: the name of the referenced table, the column and the column it
@@ -214,11 +136,6 @@ pub fn allocate_derived_names(existing: &[StoredForeignKey], added: &mut [Stored
     for (next, key) in (first..).zip(added.iter_mut().filter(|k| !k.declared)) {
         key.name = format!("fk${next}");
     }
-}
-
-/// The error BigQuery reports for a write to the table snapshot `table`.
-pub fn snapshot_is_immutable(table: impl std::fmt::Display) -> String {
-    format!("Table {table} is a snapshot, and snapshots are immutable.")
 }
 
 /// The error BigQuery reports for a value of `length` characters or bytes written to a

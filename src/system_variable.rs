@@ -259,28 +259,6 @@ pub fn canonical_location(text: &str) -> Option<&'static str> {
         .copied()
 }
 
-/// The location a script selects by starting with `SET @@location = '...'` and a known
-/// location; `None` otherwise.
-pub fn initial_script_location(script: &ast::Script, sql: &str) -> Option<&'static str> {
-    let first = script.statements.first()?;
-    let ast::StatementKind::SystemVariableAssignment(assignment) = &first.kind else {
-        return None;
-    };
-    let variable = assignment_target(&assignment.variable, sql).ok()?;
-    if variable.name_path() != ["location"] {
-        return None;
-    }
-    let ast::Expr::StringLiteral { value, .. } = assignment.value.unparenthesized() else {
-        return None;
-    };
-    canonical_location(value)
-}
-
-/// The [`canonical_location`] of `text`, or `text` itself if it is not a known location.
-pub fn canonical_or_given_location(text: &str) -> &str {
-    canonical_location(text).unwrap_or(text)
-}
-
 const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs \
      and can be separated by a comma. Label keys must start with a letter";
 
