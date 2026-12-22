@@ -216,39 +216,39 @@ CREATE FUNCTION sq_scratch.zz_f(x ANY STRING, y ANY PROTO) AS (1)
 CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) BEGIN SELECT 1; END
   ANY TYPE parameter can only be used with procedure having OPTIONS(strict_mode=false): x at [1:34]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING, y ANY TABLE) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
-  ANY STRING argument type is not supported for SQL functions at [1:1]
+  Query error: ANY STRING argument type is not supported for SQL functions at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(y ANY TABLE, x ANY STRING) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
-  Argument 'y' has an unsupported type at [1:1]
+  Query error: Argument 'y' has an unsupported type at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(`y y` ANY TABLE) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
-  Argument 'y y' has an unsupported type at [1:1]
+  Query error: Argument 'y y' has an unsupported type at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x TABLE<a INT64>, y ANY STRING) OPTIONS(strict_mode=false) BEGIN SELECT 1; END
-  Argument 'x' has an unsupported type at [1:1]
+  Query error: Argument 'x' has an unsupported type at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x TABLE<a INT64>) OPTIONS(strict_mode=false, nope=1) BEGIN SELECT 1; END
-  Unknown option: nope at [1:79]
+  Query error: Unknown option: nope at [1:79]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) OPTIONS(strict_mode=false, description=1) BEGIN SELECT 1; END
-  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:87]
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:87]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY STRING) OPTIONS(strict_mode=false, strict_mode=false) BEGIN SELECT 1; END
-  ANY STRING argument type is not supported for SQL functions at [1:1]
+  Query error: ANY STRING argument type is not supported for SQL functions at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(y ANY TABLE) LANGUAGE python AS 'x'
-  Argument 'y' has an unsupported type at [1:1]
+  Query error: Argument 'y' has an unsupported type at [1:1]
 
 # A language procedure needs a spark language and an engine option
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE `python` AS 'x'
-  Missing engine option for language PYTHON at [1:1]
+  Query error: Missing engine option for language PYTHON at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE Java AS 'x'
-  Missing engine option for language JAVA at [1:1]
+  Query error: Missing engine option for language JAVA at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE scala AS 'x'
-  Missing engine option for language SCALA at [1:1]
+  Query error: Missing engine option for language SCALA at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) LANGUAGE python AS 'x'
-  Missing engine option for language PYTHON at [1:1]
+  Query error: Missing engine option for language PYTHON at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = NULL) LANGUAGE python AS 'x'
-  Missing engine option for language PYTHON at [1:1]
+  Query error: Missing engine option for language PYTHON at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = false) LANGUAGE python AS 'x'
-  Missing engine option for language PYTHON at [1:1]
+  Query error: Missing engine option for language PYTHON at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_file_uri = 'gs://x/y.py') LANGUAGE python AS 'x'
-  Missing engine option for language PYTHON at [1:1]
+  Query error: Missing engine option for language PYTHON at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (foo = 1) LANGUAGE python AS 'x'
-  Unknown option: foo at [1:45]
+  Query error: Unknown option: foo at [1:45]
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE javascript AS 'x'
   CREATE PROCEDURE does not support javascript at [1:36]
 CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE /* c */ js AS 'x'
@@ -266,92 +266,92 @@ CREATE PROCEDURE p() WITH CONNECTION sq_scratch.conn LANGUAGE python
 
 # Procedure options are read then set one by one in written order
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x INT64, x INT64) OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'
   Duplicate argument name x at [1:43]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO') LANGUAGE scala
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = r'FOO') LANGUAGE python AS 'x'
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = FOO) LANGUAGE python AS 'x'
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = CAST('FOO' AS STRING)) LANGUAGE python AS 'x'
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = '') LANGUAGE python AS 'x'
-  '' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: '' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = ' SPARK') LANGUAGE python AS 'x'
-  ' SPARK' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: ' SPARK' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'ſpark') LANGUAGE python AS 'x'
-  'ſpark' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'ſpark' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (ENGINE = 'FOO') LANGUAGE python
-  'FOO' is not a valid value; failed to set 'ENGINE' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'ENGINE' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Engine = 'FOO') BEGIN END
-  'FOO' is not a valid value; failed to set 'Engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'Engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = '') BEGIN END
-  '' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: '' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (runtime_version = '1.1', engine = 'FOO') LANGUAGE python AS 'x'
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (runtime_version = '1.1', engine = 'x') BEGIN END
-  'x' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'x' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', engine = 'BAR') LANGUAGE python AS 'x'
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = NULL, engine = 'FOO') LANGUAGE python AS 'x'
-  'engine' is specified more than once in procedure OPTIONS at [1:1]
+  Query error: 'engine' is specified more than once in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', engine = 'SPARK') LANGUAGE scala AS 'x'
-  'engine' is specified more than once in procedure OPTIONS at [1:1]
+  Query error: 'engine' is specified more than once in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', description = (SELECT 'x')) BEGIN END
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (SELECT 'x'), engine = 'FOO') BEGIN END
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in procedure OPTIONS at [1:1]
+  Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = (SELECT 'FOO')) LANGUAGE python AS 'x'
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'engine' in procedure OPTIONS at [1:1]
+  Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', description = 'b', engine = 'FOO') BEGIN END
-  'description' is specified more than once in procedure OPTIONS at [1:1]
+  Query error: 'description' is specified more than once in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', engine = 'FOO', description = 'b') BEGIN END
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', description = 'b', main_class = (SELECT 'x')) LANGUAGE python AS 'x'
-  'description' is specified more than once in procedure OPTIONS at [1:1]
+  Query error: 'description' is specified more than once in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = (SELECT 'x'), description = 'a', description = 'b') LANGUAGE python AS 'x'
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'main_class' in procedure OPTIONS at [1:1]
+  Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'main_class' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', description = 'a', description = 'b') LANGUAGE python AS 'x'
-  'description' is specified more than once in procedure OPTIONS at [1:1]
+  Query error: 'description' is specified more than once in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', description = (SELECT 'x')) LANGUAGE scala AS 'x'
-  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in procedure OPTIONS at [1:1]
+  Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = NULL, engine = 'FOO') LANGUAGE python AS 'x'
-  NULL is not allowed for strict_mode; failed to set 'strict_mode' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for strict_mode; failed to set 'strict_mode' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', strict_mode = CAST(NULL AS BOOL)) LANGUAGE python AS 'x'
-  NULL is not allowed for strict_mode; failed to set 'strict_mode' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for strict_mode; failed to set 'strict_mode' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Strict_Mode = NULL, engine = 'FOO') LANGUAGE python AS 'x'
-  NULL is not allowed for strict_mode; failed to set 'Strict_Mode' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for strict_mode; failed to set 'Strict_Mode' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Strict_Mode = NULL, engine = 'FOO') BEGIN END
-  NULL is not allowed for strict_mode; failed to set 'Strict_Mode' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for strict_mode; failed to set 'Strict_Mode' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', Strict_Mode = NULL) BEGIN END
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (RUNTIME_VERSION = NULL) BEGIN END
-  NULL is not allowed for runtime_version; failed to set 'RUNTIME_VERSION' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for runtime_version; failed to set 'RUNTIME_VERSION' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (runtime_version = NULL) LANGUAGE python AS 'x'
-  NULL is not allowed for runtime_version; failed to set 'runtime_version' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for runtime_version; failed to set 'runtime_version' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = NULL) LANGUAGE scala AS 'x'
-  NULL is not allowed for runtime_version; failed to set 'runtime_version' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for runtime_version; failed to set 'runtime_version' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (runtime_version = NULL, engine = 'FOO') BEGIN END
-  NULL is not allowed for runtime_version; failed to set 'runtime_version' in procedure OPTIONS at [1:1]
+  Query error: NULL is not allowed for runtime_version; failed to set 'runtime_version' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', runtime_version = NULL) BEGIN END
-  'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
 # Names and types answer first.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', nosuch = 1) LANGUAGE python AS 'x'
-  Unknown option: nosuch at [1:61]
+  Query error: Unknown option: nosuch at [1:61]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Strict_Mode = NULL, nosuch = 1) BEGIN END
-  Unknown option: nosuch at [1:65]
+  Query error: Unknown option: nosuch at [1:65]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (SELECT 'a'), nosuch = 1) BEGIN END
-  Unknown option: nosuch at [1:73]
+  Query error: Unknown option: nosuch at [1:73]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 'a', description = 'b', nosuch = 1) BEGIN END
-  Unknown option: nosuch at [1:83]
+  Query error: Unknown option: nosuch at [1:83]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'FOO', description = 1) LANGUAGE python AS 'x'
-  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:75]
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:75]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Strict_Mode = NULL, description = 1) BEGIN END
-  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:79]
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:79]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = (SELECT 'a'), main_class = 1) BEGIN END
-  Option main_class value has type INT64 which cannot be coerced to expected type STRING at [1:86]
+  Query error: Option main_class value has type INT64 which cannot be coerced to expected type STRING at [1:86]
 # A language procedure's strict_mode need not be written as a literal.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = 1) LANGUAGE python AS 'x'
   Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at [1:59]
@@ -475,47 +475,47 @@ CREATE PROCEDURE p() OPTIONS (description = INTERVAL 1 DAY) BEGIN END
 # A sql procedure rejects spark options in a fixed order
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = NULL) BEGIN END
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'sPaRk') BEGIN END
-  Invalid engine option for language SQL at [1:1]
+  Query error: Invalid engine option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (ENGINE = 'spark') BEGIN END
-  Invalid engine option for language SQL at [1:1]
+  Query error: Invalid engine option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = 'x') BEGIN END
-  Invalid main_class option for language SQL at [1:1]
+  Query error: Invalid main_class option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Main_Class = 'x') BEGIN END
-  Invalid main_class option for language SQL at [1:1]
+  Query error: Invalid main_class option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (Runtime_Version = '1.1') BEGIN END
-  Invalid runtime_version option for language SQL at [1:1]
+  Query error: Invalid runtime_version option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (file_uris = ['w']) BEGIN END
-  Invalid file_uris option for language SQL at [1:1]
+  Query error: Invalid file_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_file_uri = 'w') BEGIN END
-  Invalid main_file_uri option for language SQL at [1:1]
+  Query error: Invalid main_file_uri option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (properties = [('a', 'b')]) BEGIN END
-  Invalid properties option for language SQL at [1:1]
+  Query error: Invalid properties option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (py_file_uris = ['w']) BEGIN END
-  Invalid py_file_uris option for language SQL at [1:1]
+  Query error: Invalid py_file_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = 'x', engine = 'SPARK') BEGIN END
-  Invalid engine option for language SQL at [1:1]
+  Query error: Invalid engine option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (archive_uris = ['w'], engine = 'SPARK') BEGIN END
-  Invalid archive_uris option for language SQL at [1:1]
+  Query error: Invalid archive_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (archive_uris = ['w'], main_class = 'x') BEGIN END
-  Invalid archive_uris option for language SQL at [1:1]
+  Query error: Invalid archive_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = 'x', jar_uris = ['w']) BEGIN END
-  Invalid jar_uris option for language SQL at [1:1]
+  Query error: Invalid jar_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (file_uris = ['w'], archive_uris = ['w']) BEGIN END
-  Invalid file_uris option for language SQL at [1:1]
+  Query error: Invalid file_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (jar_uris = ['w'], file_uris = ['w']) BEGIN END
-  Invalid jar_uris option for language SQL at [1:1]
+  Query error: Invalid jar_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (py_file_uris = ['w'], jar_uris = ['w']) BEGIN END
-  Invalid py_file_uris option for language SQL at [1:1]
+  Query error: Invalid py_file_uris option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (py_file_uris = ['w'], main_file_uri = 'w') BEGIN END
-  Invalid main_file_uri option for language SQL at [1:1]
+  Query error: Invalid main_file_uri option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_file_uri = 'w', properties = [('a','b')]) BEGIN END
-  Invalid properties option for language SQL at [1:1]
+  Query error: Invalid properties option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (properties = [], container_image = '') BEGIN END
-  Invalid container_image option for language SQL at [1:1]
+  Query error: Invalid container_image option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (py_file_uris = ['w'], container_image = 'x') BEGIN END
-  Invalid container_image option for language SQL at [1:1]
+  Query error: Invalid container_image option for language SQL at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = 'x', archive_uris = ['w'], engine = 'SPARK', runtime_version = '1.1', container_image = 'x') BEGIN END
-  Invalid runtime_version option for language SQL at [1:1]
+  Query error: Invalid runtime_version option for language SQL at [1:1]
 
 # A spark procedure runs one body or main file and needs a connection
 # An option value check of its own answers first, which this analyzer does not model:
@@ -726,7 +726,7 @@ CREATE PROCEDURE p(v ANY TYPE) OPTIONS(strict_mode = false) BEGIN END
 
 # A language procedure without an engine option is refused at the statement
 CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python AS "print(1)"
-  Missing engine option for language PYTHON at [1:1]
+  Query error: Missing engine option for language PYTHON at [1:1]
 
 # An aggregate function body hoists its aggregates into an aggregate expression list
 CREATE AGGREGATE FUNCTION agg(x INT64) AS (SUM(x))
@@ -867,45 +867,45 @@ CREATE TEMP FUNCTION f(s STRING) RETURNS STRING IMMUTABLE AS (s)
 # connection after them all. An empty body is none. BigQuery writes each as
 # `Invalid value: <sentence> at [1:1]`, which the caller adds as for every invalid option value.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = SPARK) LANGUAGE `Python` AS ' '
-  InvalidValue: Connection is required to create a spark procedure
+  Invalid value: Connection is required to create a spark procedure at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', main_class = NULL, main_file_uri = NULL, jar_uris = NULL) LANGUAGE python AS 'x'
-  InvalidValue: Connection is required to create a spark procedure
+  Invalid value: Connection is required to create a spark procedure at [1:1]
 CREATE PROCEDURE IF NOT EXISTS sq_scratch.zz_p(OUT x INT64) EXTERNAL SECURITY INVOKER OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
-  InvalidValue: Connection is required to create a spark procedure
+  Invalid value: Connection is required to create a spark procedure at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
-  InvalidValue: Connection is required to create a spark procedure
+  Invalid value: Connection is required to create a spark procedure at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE Scala AS ' '
-  InvalidValue: Definition body is not supported for language SCALA.
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE java AS 'x'
-  InvalidValue: Definition body is not supported for language JAVA.
+  Invalid value: Definition body is not supported for language JAVA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE scala AS 'x'
-  InvalidValue: Definition body is not supported for language SCALA.
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', archive_uris = ['w']) LANGUAGE scala AS 'x'
-  InvalidValue: Definition body is not supported for language SCALA.
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE scala AS 'x'
-  InvalidValue: Definition body is not supported for language SCALA.
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'Spark') LANGUAGE java
-  InvalidValue: Exactly one of the main class or the main file URI must exist for language JAVA.
+  Invalid value: Exactly one of the main class or the main file URI must exist for language JAVA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE scala AS ''
-  InvalidValue: Exactly one of the main class or the main file URI must exist for language SCALA.
+  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope', main_class = NULL, main_file_uri = NULL) LANGUAGE scala
-  InvalidValue: Exactly one of the main class or the main file URI must exist for language SCALA.
+  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w', jar_uris = ['w']) LANGUAGE scala AS ''
-  InvalidValue: Exactly one of the main class or the main file URI must exist for language SCALA.
+  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE python AS ''
-  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE python
-  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python
-  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = '') LANGUAGE python AS 'x'
-  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w') LANGUAGE python AS 'x'
-  InvalidValue: Exactly one of the definition body or the main file URI must exist for language PYTHON.
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = '') LANGUAGE python AS 'x'
-  InvalidValue: Main class cannot be set for language PYTHON.
+  Invalid value: Main class cannot be set for language PYTHON. at [1:1]
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', runtime_version = 'nope', container_image = '', jar_uris = ['w']) LANGUAGE python AS 'x'
-  InvalidValue: Main class cannot be set for language PYTHON.
+  Invalid value: Main class cannot be set for language PYTHON. at [1:1]
 
 # BigQuery refuses a temporary table function before it reads anything in it.
 CREATE TEMP TABLE FUNCTION f(x NOPE) AS SELECT 1 AS a

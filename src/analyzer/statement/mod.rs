@@ -6,7 +6,7 @@ use crate::bigquery::object_name::target_error;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
 use crate::catalog::Catalog;
 use crate::error::{Error, Result};
-use crate::options::AnalyzeOptions;
+use crate::options::{AnalyzeOptions, TemporaryTableHolder};
 use crate::resolved as r;
 
 mod grant;
@@ -21,15 +21,25 @@ pub(crate) fn analyze(
 ) -> Result<Analysis> {
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.prefetch.root = Some(Node::Statement(stmt));
-    let resolved = resolve(&mut analyzer, stmt).map_err(|error| {
-        let request = Request {
-            statement: stmt,
-            sql: src,
-            catalog,
-            options: analyze_options,
-        };
-        request.error_before_analysis_or(error)
-    })?;
+    let resolved = resolve(&mut analyzer, stmt)
+        .map_err(|error| match stmt.kind {
+            // BigQuery runs the statement as a script.
+            ast::StatementKind::CreateProcedure(_)
+                if analyze_options.temporary_table_holder == TemporaryTableHolder::None =>
+            {
+                error.of_script_step(stmt.span)
+            }
+            _ => error,
+        })
+        .map_err(|error| {
+            let request = Request {
+                statement: stmt,
+                sql: src,
+                catalog,
+                options: analyze_options,
+            };
+            request.error_before_analysis_or(error)
+        })?;
     finish_analysis(analyzer, resolved, src, AnalysisRoot::Statement, None)
 }
 

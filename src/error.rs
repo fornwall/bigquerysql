@@ -549,6 +549,19 @@ impl Error {
         Error::new(ErrorKind::Analysis(kind), message.into(), span.into(), None)
     }
 
+    /// The error of `statement` as BigQuery words it once it runs the statement as a script.
+    pub(crate) fn of_script_step(mut self, statement: Span) -> Error {
+        let prefix = match self.0.kind {
+            ErrorKind::Analysis(AnalysisKind::ScriptStepRestriction) => "Query error",
+            ErrorKind::Analysis(AnalysisKind::InvalidValue) => "Invalid value",
+            _ => return self,
+        };
+        self.0.message = format!("{prefix}: {}", self.0.message);
+        let start = Span::new(statement.start, statement.start);
+        self.0.span.get_or_insert(start);
+        self
+    }
+
     pub(crate) fn with_source(mut self, src: &str) -> Error {
         if let (ErrorKind::Analysis(_), Some(span), None) =
             (self.0.kind, self.0.span, self.0.position)
