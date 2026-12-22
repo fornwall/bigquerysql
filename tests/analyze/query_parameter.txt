@@ -240,3 +240,29 @@ none: SELECT 1
   unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
 ?INT64: SELECT IS_FIRST(?) OVER () FROM UNNEST([1]) AS x
   unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+
+# LIMIT, TABLESAMPLE and REPEATABLE take an INT64 parameter, also under a cast to its type
+@n INT64: SELECT 1 LIMIT @n
+@n INT64: (SELECT x FROM t) ORDER BY -x LIMIT @n OFFSET @n
+  tree: limit: Parameter(@n) [INT64]
+  tree: offset: Parameter(@n) [INT64]
+@n STRING: SELECT 1 LIMIT @n
+  LIMIT expects an integer literal or parameter at [1:16]
+@p INT64: SELECT 1 AS x LIMIT CAST(@p AS INT64)
+@p INT64: SELECT * FROM (SELECT 1 AS x) TABLESAMPLE RESERVOIR (CAST(@p AS INT64) ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+@p INT64: SELECT * FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(CAST(@p AS INT64))
+  REPEATABLE clause is unsupported.
+@p STRING: SELECT 1 AS x LIMIT CAST(@p AS INT64)
+  LIMIT expects an integer literal or parameter at [1:21]
+@p STRING: SELECT * FROM (SELECT 1 AS x) TABLESAMPLE RESERVOIR (CAST(@p AS INT64) ROWS)
+  ROWS expects an integer literal or parameter at [1:54]
+@p STRING: SELECT * FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(CAST(@p AS INT64))
+  REPEATABLE expects an integer literal or parameter at [1:73]
+
+# A parameter can be an ordering key
+@p STRING: SELECT ARRAY_AGG(x ORDER BY @p) FROM UNNEST([1,2]) AS x
+@p STRING: SELECT x FROM UNNEST([1,2]) AS x ORDER BY @p
+
+@p INT64: CREATE TABLE t (a INT64 DEFAULT @p)
+  Query parameters cannot be used inside a column default expression at [1:33]

@@ -614,3 +614,54 @@ SELECT (SELECT 1 FROM 'b.csv') AS y FROM 'a.csv'
 # A merge source literal is refused like a from item
 MERGE t USING 'source.csv' ON t.a = source.a WHEN MATCHED THEN DELETE
   String literal table references are not supported at [1:15]
+
+# An implicit column or field cannot head an array path
+# A star-expanded column is implicit and a value table's field is not a range variable, so neither
+# may head a FROM-clause path; written out or reached through an alias, both may.
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), sq_scratch.sweep
+  Aliases referenced in the from clause must refer to preceding scans, and cannot refer to columns on those scans. sq_scratch refers to a column and must be qualified with a table name. at [1:93]
+SELECT (SELECT COUNT(*) FROM sq_scratch.sweep) FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s))
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:30]
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) LEFT JOIN sq_scratch.sweep ON TRUE
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:102]
+FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) |> JOIN sq_scratch.sweep ON TRUE
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:91]
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) CROSS JOIN sq_scratch.sweep
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:103]
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) WHERE EXISTS(SELECT 1 FROM sq_scratch.sweep)
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:119]
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), sq_scratch.sweep WITH OFFSET
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:93]
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) AS t, sq_scratch.sweep
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:98]
+FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) |> WHERE TRUE |> JOIN sq_scratch.sweep ON TRUE
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:105]
+CREATE VIEW sq_scratch.review_v AS SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), sq_scratch.sweep
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:128]
+SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt, sq_scratch.sweep
+  Aliases referenced in the from clause must refer to preceding scans, and cannot refer to columns or fields on those scans. sq_scratch refers to a field and must be qualified with a table name. at [1:78]
+SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt CROSS JOIN sq_scratch.sweep
+  … sq_scratch refers to a field and must be qualified with a table name. at [1:88]
+
+# A column stays implicit through RENAME, set operations and WITH
+# Upstream's `NameList::MergeFrom` marks a renamed column explicit and would accept both RENAME
+# statements; BigQuery refuses them.
+FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS other) AS s)) |> RENAME other AS sq_scratch |> JOIN sq_scratch.sweep ON TRUE
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:116]
+FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) |> RENAME sq_scratch AS sq_scratch |> JOIN sq_scratch.sweep ON TRUE
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:126]
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s) UNION ALL SELECT s.* FROM (SELECT STRUCT(STRUCT([3] AS sweep) AS sq_scratch) AS s)), sq_scratch.sweep
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:176]
+WITH q AS (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) SELECT 1 FROM q, sq_scratch.sweep
+  … sq_scratch refers to a column and must be qualified with a table name. at [1:105]
+
+# A range variable over a value table is the value itself, which names no column
+SELECT t + 1 AS v FROM ints t
+SELECT t.a FROM pairs t
+SELECT ints + 1 AS v FROM ints
+SELECT a FROM pairs
+SELECT value FROM ints
+  Unrecognized name: value at [1:8]
+# An ordinary table's range variable is a STRUCT row.
+SELECT KeyValue + 1 FROM KeyValue
+  No matching signature for operator +…Argument types: STRUCT<Key INT64, Value STRING>, INT64… at [1:8]

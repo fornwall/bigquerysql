@@ -1,0 +1,116 @@
+# A default value may only call an allowed function
+# A case is the type of the column and its default value. The error names the resolved call: a SAFE
+# prefix and an alias drop out, an operator answers with its symbol and a subscript with its
+# bracket form.
+INT64 LENGTH('a')
+  … Found unsupported function call 'LENGTH'
+INT64 length('a')
+  … Found unsupported function call 'LENGTH'
+INT64 SAFE.LENGTH('a')
+  … Found unsupported function call 'LENGTH'
+INT64 CAST(SAFE.LENGTH('a') AS INT64)
+  … Found unsupported function call 'LENGTH'
+INT64 ABS(-1)
+  … Found unsupported function call 'ABS'
+INT64 IF(TRUE, 1, 2)
+  … Found unsupported function call 'IF'
+INT64 COALESCE(1, 2)
+  … Found unsupported function call 'COALESCE'
+INT64 IFNULL(1, 2)
+  … Found unsupported function call 'IFNULL'
+INT64 NULLIF(1, 2)
+  … Found unsupported function call 'NULLIF'
+INT64 CASE WHEN TRUE THEN 1 ELSE 2 END
+  … Found unsupported function call 'CASE'
+INT64 CASE 1 WHEN 1 THEN 1 ELSE 2 END
+  … Found unsupported function call 'CASE'
+INT64 1 + 2
+  … Found unsupported function call '+'
+INT64 1 - 2
+  … Found unsupported function call '-'
+INT64 -(1)
+  … Found unsupported function call '-'
+INT64 - CAST(1 AS INT64)
+  … Found unsupported function call '-'
+INT64 1 * 2
+  … Found unsupported function call '*'
+INT64 ~1
+  … Found unsupported function call '~'
+INT64 1 & 2
+  … Found unsupported function call '&'
+INT64 1 | 2
+  … Found unsupported function call '|'
+INT64 1 ^ 2
+  … Found unsupported function call '^'
+INT64 1 << 2
+  … Found unsupported function call '<<'
+INT64 1 >> 2
+  … Found unsupported function call '>>'
+INT64 [1, 2][OFFSET(0)]
+  … Found unsupported function call 'ARRAY[OFFSET()]'
+INT64 [1, 2][ORDINAL(1)]
+  … Found unsupported function call 'ARRAY[ORDINAL()]'
+INT64 [1, 2][SAFE_OFFSET(0)]
+  … Found unsupported function call 'ARRAY[SAFE_OFFSET()]'
+INT64 [1, 2][SAFE_ORDINAL(1)]
+  … Found unsupported function call 'ARRAY[SAFE_ORDINAL()]'
+INT64 EXTRACT(YEAR FROM DATE '2020-01-01')
+  … Found unsupported function call 'EXTRACT'
+INT64 ARRAY_LENGTH([1])
+  … Found unsupported function call 'ARRAY_LENGTH'
+BOOL 1 = 2
+  … Found unsupported function call '='
+BOOL 1 != 2
+  … Found unsupported function call '!='
+BOOL 1 < 2
+  … Found unsupported function call '<'
+BOOL 1 IS NULL
+  … Found unsupported function call 'IS NULL'
+BOOL 1 IS NOT NULL
+  … Found unsupported function call 'NOT'
+BOOL TRUE IS TRUE
+  … Found unsupported function call 'IS TRUE'
+BOOL NOT TRUE
+  … Found unsupported function call 'NOT'
+BOOL TRUE AND FALSE
+  … Found unsupported function call 'AND'
+BOOL TRUE OR FALSE
+  … Found unsupported function call 'OR'
+BOOL 1 IN (1, 2)
+  … Found unsupported function call 'IN'
+BOOL 'a' IN UNNEST(['a'])
+  … Found unsupported function call 'IN UNNEST'
+BOOL 1 BETWEEN 0 AND 2
+  … Found unsupported function call 'BETWEEN'
+BOOL 'a' LIKE 'b'
+  … Found unsupported function call 'LIKE'
+BOOL 1 IS DISTINCT FROM 2
+  … Found unsupported function call 'IS DISTINCT FROM'
+BOOL 1 IS NOT DISTINCT FROM 2
+  … Found unsupported function call 'IS NOT DISTINCT FROM'
+BOOL ARRAY_IS_DISTINCT([1.0])
+  … Found unsupported function call 'ARRAY_IS_DISTINCT'
+BOOL SAFE.ARRAY_IS_DISTINCT([1.0])
+  … Found unsupported function call 'ARRAY_IS_DISTINCT'
+FLOAT64 -RAND()
+  … Found unsupported function call '-'
+FLOAT64 1 / 2
+  … Found unsupported function call '/'
+FLOAT64 IEEE_DIVIDE(1, 2)
+  … Found unsupported function call 'IEEE_DIVIDE'
+STRING 'a' || 'b'
+  … Found unsupported function call 'CONCAT'
+STRING CONCAT('a', 'b')
+  … Found unsupported function call 'CONCAT'
+STRING UPPER('a')
+  … Found unsupported function call 'UPPER'
+STRING SUBSTR('abc', 1, 2)
+  … Found unsupported function call 'SUBSTR'
+STRING SAFE.SUBSTR('abc', 1)
+  … Found unsupported function call 'SUBSTR'
+STRING FORMAT('%d', 1)
+  … Found unsupported function call 'FORMAT'
+STRING JSON_VALUE(JSON '{}', '$.a')
+  … Found unsupported function call 'JSON_VALUE'
+STRING NET.HOST('a')
+  … Found unsupported function call 'NET.HOST'

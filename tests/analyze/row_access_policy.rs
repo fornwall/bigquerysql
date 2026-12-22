@@ -45,34 +45,6 @@ fn the_predicate_breaks_a_long_line_after_a_name_ending_in_by() {
 }
 
 #[test]
-fn the_predicate_prints_at_most_one_pair_of_redundant_parentheses() {
-    // Parenthesization is one flag per expression node, and a leaf prints none.
-    for (predicate, want) in [
-        ("Key = (1)", "Key = 1"),
-        ("Key = ((1))", "Key = 1"),
-        ("Value = ('x')", "Value = 'x'"),
-        ("(NULL)", "NULL"),
-        ("(TRUE)", "TRUE"),
-        ("(Key) = 1", "(Key) = 1"),
-        ("((Key)) = 1", "(Key) = 1"),
-        ("Key = (1 + 2)", "Key = (1 + 2)"),
-        ("Key = ((1 + 2))", "Key = (1 + 2)"),
-        ("(Key = 1)", "(Key = 1)"),
-        ("((Key = 1))", "(Key = 1)"),
-        ("Key = (-1)", "Key = (-1)"),
-        (
-            "(Key = 1) AND ((Value = 'a'))",
-            "(Key = 1) AND (Value = 'a')",
-        ),
-    ] {
-        let sql = format!(
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ({predicate})"
-        );
-        assert_eq!(predicate_str(&sql, &catalog()), want, "for `{sql}`");
-    }
-}
-
-#[test]
 fn a_predicate_too_deep_for_the_parser_never_reaches_the_unparser() {
     crate::stack_budget::on_the_parser_stack_budget(|| {
         let policy = |depth: usize| {

@@ -446,3 +446,15 @@ CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyVa
   Duplicate constraint name c at [1:92]
 CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyValue (Key), CONSTRAINT C FOREIGN KEY (y) REFERENCES KeyValue (Key))
   Duplicate constraint name C at [1:92]
+
+# INT64 and UINT64 compare without a common supertype
+CREATE TABLE tt (x INT64, FOREIGN KEY (x) REFERENCES narrow (u64) NOT ENFORCED)
+  tree: foreign_key: [x] REFERENCES narrow [0]
+
+# ALTER TABLE cannot add a foreign key to the table itself
+# The rule stands down beside a foreign key it cannot judge, and CREATE is outside it.
+ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED
+  Foreign key constraints cannot reference the table itself.
+ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED, ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED
+ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED, ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED
+CREATE TABLE self_ref (x INT64, FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED)

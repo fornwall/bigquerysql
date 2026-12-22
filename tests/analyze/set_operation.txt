@@ -191,18 +191,9 @@ SELECT AS INT64 x FROM t
 
 # Aliased operands
 (SELECT 1 AS x) AS q1 UNION ALL (SELECT 2 AS x) AS q2
-  tree: QueryStmt
-    output_columns:
-      x := $union_all.x#3 [INT64]
-    SetOperationScan(UNION_ALL) [$union_all.x#3]
-      input: [q1.x#1]
-        ProjectScan [q1.x#1]
-          x#1 := Literal(Int64(1)) [INT64]
-          SingleRowScan
-      input: [q2.x#2]
-        ProjectScan [q2.x#2]
-          x#2 := Literal(Int64(2)) [INT64]
-          SingleRowScan
+  tree: SetOperationScan(UNION_ALL) [$union_all.x#3]
+  tree: input: [q1.x#1]
+  tree: input: [q2.x#2]
 
 # Recursive by name with aliased operands
 WITH RECURSIVE t AS ((SELECT 1 AS n, 'seed' AS label) AS seed UNION ALL BY NAME (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t ORDER BY n
@@ -285,39 +276,9 @@ WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL STRICT CORRESPONDING SELE
 
 # Recursive by name combines seed types before binding recursion
 WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'y' AS b, 2.5 AS a UNION ALL BY NAME SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
-  tree: QueryStmt
-    output_columns:
-      a := t.a#13 [FLOAT64]
-      b := t.b#14 [STRING]
-    WithScan(recursive) [t.a#13, t.b#14]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#5, $union_all.b#6]
-          non_recursive_term: [$union_all.a#8, $union_all.b#9]
-            SetOperationScan(UNION_ALL) [$union_all.a#8, $union_all.b#9]
-              column_match_mode: CORRESPONDING
-              input: [$union_all1_cast.a#7, $union_all1.b#2]
-                ProjectScan [$union_all1_cast.a#7, $union_all1.b#2]
-                  a#7 := Literal(Float64(1.0)) [FLOAT64]
-                  ProjectScan [$union_all1.a#1, $union_all1.b#2]
-                    a#1 := Literal(Int64(1)) [INT64]
-                    b#2 := Literal(String("x")) [STRING]
-                    SingleRowScan
-              input: [$union_all2.a#4, $union_all2.b#3]
-                ProjectScan [$union_all2.a#4, $union_all2.b#3] node_source=resolver_set_operation_corresponding
-                  ProjectScan [$union_all2.b#3, $union_all2.a#4]
-                    b#3 := Literal(String("y")) [STRING]
-                    a#4 := Literal(Float64(2.5)) [FLOAT64]
-                    SingleRowScan
-          recursive_term: [$union_all3.a#12, t.b#11]
-            ProjectScan [$union_all3.a#12, t.b#11] node_source=resolver_set_operation_corresponding
-              ProjectScan [t.b#11, $union_all3.a#12]
-                a#12 := $add(ColumnRef(t.a#10) [FLOAT64], Literal(Float64(1.0)) [FLOAT64]) [FLOAT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.a#10) [FLOAT64], Literal(Float64(2.0)) [FLOAT64]) [BOOL]
-                  RecursiveRefScan [t.a#10, t.b#11]
-      query:
-        ProjectScan [t.a#13, t.b#14]
-          WithRefScan(t) [t.a#13, t.b#14]
+  tree: column_match_mode: CORRESPONDING
+  tree: input: [$union_all1_cast.a#7, $union_all1.b#2]
+  tree: input: [$union_all2.a#4, $union_all2.b#3]
 
 # Recursive by name casts in written order before reordering
 WITH RECURSIVE t AS (SELECT NUMERIC '1' AS a, 'x' AS b UNION ALL BY NAME SELECT b, 2 AS a FROM t WHERE a < 2) SELECT * FROM t
@@ -630,3 +591,85 @@ SELECT 1 AS a, 'x' AS b UNION ALL CORRESPONDING SELECT 2.5 AS a, 3 AS c
             a#3 := Literal(Float64(2.5)) [FLOAT64]
             c#4 := Literal(Int64(3)) [INT64]
             SingleRowScan
+
+# The terms of a recursive BY NAME union have the columns and collations of the seed
+WITH RECURSIVE t AS (SELECT 1 AS a, COLLATE('x', 'und:ci') AS b UNION ALL BY NAME SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
+  tree: QueryStmt
+    output_columns:
+      a := t.a#8 [INT64]
+      b := t.b#9 [STRING] COLLATE und:ci
+    WithScan(recursive) [t.a#8, t.b#9]
+      with_entry: t
+        RecursiveScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
+          non_recursive_term: [$union_all1.a#1, $union_all1.b#2]
+            ProjectScan [$union_all1.a#1, $union_all1.b#2]
+              a#1 := Literal(Int64(1)) [INT64]
+              b#2 COLLATE und:ci := collate(Literal(String("x")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
+              SingleRowScan
+          recursive_term: [$union_all2.a#7, t.b#6]
+            ProjectScan [$union_all2.a#7, t.b#6] node_source=resolver_set_operation_corresponding
+              ProjectScan [t.b#6, $union_all2.a#7]
+                a#7 := $add(ColumnRef(t.a#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+                FilterScan
+                  predicate: $less(ColumnRef(t.a#5) [INT64], Literal(Int64(2)) [INT64]) [BOOL]
+                  RecursiveRefScan [t.a#5, t.b#6]
+      query:
+        ProjectScan [t.a#8, t.b#9]
+          WithRefScan(t) [t.a#8, t.b#9]
+WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'y' AS b, 2.5 AS a UNION ALL BY NAME SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
+  tree: QueryStmt
+    output_columns:
+      a := t.a#13 [FLOAT64]
+      b := t.b#14 [STRING]
+    WithScan(recursive) [t.a#13, t.b#14]
+      with_entry: t
+        RecursiveScan(UNION_ALL) [$union_all.a#5, $union_all.b#6]
+          non_recursive_term: [$union_all.a#8, $union_all.b#9]
+            SetOperationScan(UNION_ALL) [$union_all.a#8, $union_all.b#9]
+              column_match_mode: CORRESPONDING
+              input: [$union_all1_cast.a#7, $union_all1.b#2]
+                ProjectScan [$union_all1_cast.a#7, $union_all1.b#2]
+                  a#7 := Literal(Float64(1.0)) [FLOAT64]
+                  ProjectScan [$union_all1.a#1, $union_all1.b#2]
+                    a#1 := Literal(Int64(1)) [INT64]
+                    b#2 := Literal(String("x")) [STRING]
+                    SingleRowScan
+              input: [$union_all2.a#4, $union_all2.b#3]
+                ProjectScan [$union_all2.a#4, $union_all2.b#3] node_source=resolver_set_operation_corresponding
+                  ProjectScan [$union_all2.b#3, $union_all2.a#4]
+                    b#3 := Literal(String("y")) [STRING]
+                    a#4 := Literal(Float64(2.5)) [FLOAT64]
+                    SingleRowScan
+          recursive_term: [$union_all3.a#12, t.b#11]
+            ProjectScan [$union_all3.a#12, t.b#11] node_source=resolver_set_operation_corresponding
+              ProjectScan [t.b#11, $union_all3.a#12]
+                a#12 := $add(ColumnRef(t.a#10) [FLOAT64], Literal(Float64(1.0)) [FLOAT64]) [FLOAT64]
+                FilterScan
+                  predicate: $less(ColumnRef(t.a#10) [FLOAT64], Literal(Float64(2.0)) [FLOAT64]) [BOOL]
+                  RecursiveRefScan [t.a#10, t.b#11]
+      query:
+        ProjectScan [t.a#13, t.b#14]
+          WithRefScan(t) [t.a#13, t.b#14]
+
+# An alias of an operand names the table of its columns
+(SELECT 1 AS x) AS q1 UNION ALL (SELECT 2 AS x) AS q2
+  tree: QueryStmt
+    output_columns:
+      x := $union_all.x#3 [INT64]
+    SetOperationScan(UNION_ALL) [$union_all.x#3]
+      input: [q1.x#1]
+        ProjectScan [q1.x#1]
+          x#1 := Literal(Int64(1)) [INT64]
+          SingleRowScan
+      input: [q2.x#2]
+        ProjectScan [q2.x#2]
+          x#2 := Literal(Int64(2)) [INT64]
+          SingleRowScan
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t
+  tree: RecursiveScan(UNION_ALL) [$union_all.n#2]
+  tree: non_recursive_term: [seed.n#1]
+  tree: recursive_term: [step.n#4]
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t
+  tree: RecursiveScan(UNION_ALL) [$union_all.n#2]
+  tree: non_recursive_term: [seed.n#1]
+  tree: recursive_term: [step.n#4]

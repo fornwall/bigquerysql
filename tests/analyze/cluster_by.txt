@@ -408,3 +408,17 @@ CREATE TABLE sq_scratch.opt_probe_zz CLUSTER BY x OPTIONS(description='p', descr
   'description' is specified more than once in table OPTIONS
 CREATE TABLE sq_scratch.opt_probe_zz (x BYTES) CLUSTER BY x OPTIONS(zzz_nope = 1)
   Unknown option: zzz_nope at [1:69]
+
+# Outside a script a temporary table is refused ahead of every other rule
+CREATE TEMP TABLE t1 (a INT64, b INT64) CLUSTER BY a, a
+  Use of CREATE TEMPORARY TABLE requires a script or session
+CREATE TEMP TABLE t1 (a INT64, PRIMARY KEY (a)) CLUSTER BY a
+  Use of CREATE TEMPORARY TABLE requires a script or session
+CREATE TEMP TABLE t1 (a INT64) OPTIONS(description='x', description='y')
+  Use of CREATE TEMPORARY TABLE requires a script or session
+CREATE TEMP TABLE t1 CLUSTER BY a, a AS SELECT SAFE.SUM(n) AS a FROM UNNEST([1,2]) AS n
+  Use of CREATE TEMPORARY TABLE requires a script or session
+
+# The type of an entry is checked before the number of entries
+CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, INTERVAL 1 DAY AS e
+  Use of INTERVAL type as a CLUSTER BY column is not supported

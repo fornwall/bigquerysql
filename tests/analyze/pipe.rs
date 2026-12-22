@@ -71,16 +71,18 @@ fn a_deep_pipe_set_operation_chain_survives_a_small_stack() {
 
 #[test]
 fn a_deprecation_warning_shows_its_line_and_a_caret() {
-    let sql = "select 1 x\n|> window sum(x) OVER () AS s\n";
+    let sql = "select 1 x\nfrom t |> window sum(x) OVER () AS s\n";
     let analysis = bigquerysql::analyze(sql, &super::catalog()).unwrap();
     let [warning] = analysis.deprecation_warnings() else {
         panic!("one warning")
     };
     assert_eq!(warning.kind(), bigquerysql::DeprecationKind::PipeWindow);
+    let caret = " ".repeat(7) + "^";
     assert_eq!(
         warning.caret_string(sql),
-        "The pipe WINDOW operator is deprecated; Use EXTEND instead at [2:1]\n\
-         |> window sum(x) OVER () AS s\n\
-         ^"
+        "The pipe WINDOW operator is deprecated; Use EXTEND instead at [2:8]\n\
+         from t |> window sum(x) OVER () AS s\n"
+            .to_owned()
+            + &caret
     );
 }

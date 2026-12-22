@@ -8,8 +8,7 @@ mod builtin_signatures;
 mod called_body;
 #[path = "../support/cases.rs"]
 mod cases;
-mod catalog_downcast;
-mod catalog_failures;
+mod catalog_lookup;
 mod cluster_by;
 mod collation;
 mod column_default;
@@ -35,9 +34,9 @@ mod join;
 mod keys_and_constraints;
 mod labels;
 mod literal;
+mod malformed_catalog;
 mod malformed_tree;
 mod match_recognize;
-mod name_resolution;
 mod namespace_ddl;
 #[path = "../support/nest.rs"]
 mod nest;
@@ -49,7 +48,6 @@ mod partition_by;
 mod pipe;
 mod privacy;
 mod query_parameter;
-mod range;
 mod request_options;
 mod row_access_policy;
 mod safe_prefix;
@@ -66,13 +64,11 @@ mod statement_support;
 mod stored_body_reads;
 mod stub_function;
 mod subscript_array_struct;
-mod table_scan;
 mod table_valued_function;
 mod tablesample;
 mod time_travel;
 mod type_spelling;
 mod user_defined_call;
-mod vector_search_metadata;
 mod with_expression;
 
 use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, parse};
@@ -119,7 +115,10 @@ fn case_files_have_their_recorded_outcomes() {
             "dml" => dml::catalog(),
             "dml_nested" => dml_nested::catalog(),
             "dml_writability" => dml_writability::catalog(),
+            "from_clause" => from_clause::catalog(),
+            "function_call" => function_call::catalog(),
             "generated_column" => generated_column::catalog(),
+            "keys_and_constraints" => keys_and_constraints::catalog(),
             "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
             "table_valued_function" => table_valued_function::catalog(),
             "time_travel" => time_travel::catalog(),
@@ -131,9 +130,12 @@ fn case_files_have_their_recorded_outcomes() {
         move |sql: &str| match topic.as_str() {
             "called_body" => called_body::tree(sql),
             "default_time_zone" => default_time_zone::tree(sql),
+            "in_a_script" => cluster_by::tree_in_a_script(sql),
             "nesting_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
+            "column_default_call" => tree(&catalog, &column_default::calling(sql)),
             "query_parameter" => query_parameter::tree(sql),
+            "request_option" => request_options::unevaluated_key(sql),
             "script_nesting" => script::validated(&nested(sql)),
             "script_validation" => script::validated(sql),
             "script_variable" => script::variables(sql),

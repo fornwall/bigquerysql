@@ -403,3 +403,82 @@ SELECT t.nonesuch FROM t
 # A kept column repeating a generated one is refused
 SELECT 1 AS _field_x, 2 AS _FIELD_1
   unsupported: a query result whose published names `_field_1` and `_FIELD_1` repeat each other in another case, which BigQuery answers with an internal error
+
+# A range variable may qualify a column of a table or an aliased subquery
+SELECT t.x FROM t
+  tree: x := t.x#1 [INT64]
+SELECT t.a FROM (SELECT 1 AS a) t
+  tree: a := t.a#1 [INT64]
+SELECT 1 FROM (SELECT 1 AS a), (SELECT 2 AS b)
+
+# A name of a subquery hides a range variable of the enclosing query
+SELECT (SELECT Value FROM (SELECT 1 AS Value)) FROM KeyValue Value
+  tree: ProjectScan [$subquery1.Value#3]
+  tree: TableScan(KeyValue AS Value) [] column_index_list=[]
+SELECT (SELECT 1 FROM KeyValue x, t y, KeyValue w) FROM KeyValue w
+
+# WITH and ORDER BY in a subquery see the enclosing query
+select (WITH q AS (select 1 z) select z + T.x from q) from (select 1 x, 2 y) T
+  tree: parameter_list: T.x#1
+  tree: $col1#5 := $add(ColumnRef(q.z#4) [INT64], ColumnRef(T.x#1, correlated) [INT64]) [INT64]
+SELECT (SELECT 1 a UNION ALL SELECT 2 ORDER BY Key LIMIT 1) FROM KeyValue
+  tree: parameter_list: KeyValue.Key#1
+  tree: $orderbycol1#6 := ColumnRef(KeyValue.Key#1, correlated) [INT64]
+SELECT (SELECT 1 a UNION ALL SELECT 2 ORDER BY a LIMIT 1) FROM KeyValue
+  tree: order_by: ColumnRef($union_all.a#5) [INT64] ASC
+  tree: TableScan(KeyValue) [] column_index_list=[]
+
+# A bare correlated column is not computed again
+SELECT (SELECT o.x AS c FROM KeyValue GROUP BY c ORDER BY o.x LIMIT 1) FROM (SELECT 1 AS x) o
+  tree: group_by: c#4 := ColumnRef(o.x#1, correlated) [INT64]
+  tree: TableScan(KeyValue) [] column_index_list=[]
+SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
+  tree: group PARTITION BY o.x#1 (correlated)
+  tree: TableScan(KeyValue) [] column_index_list=[]
+# The body reads the correlated column rather than the grouping key, as upstream does.
+SELECT ARRAY(SELECT o.x + 1 FROM (SELECT 1) GROUP BY o.x) FROM (SELECT 1 AS x) o
+  tree: group_by: x#3 := ColumnRef(o.x#1, correlated) [INT64]
+  tree: $col1#4 := $add(ColumnRef(o.x#1, correlated) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+
+# A grouping key that is also a select item is computed once
+SELECT Value AS x, COUNT(*) AS c FROM KeyValue GROUP BY (x), Value
+  tree: QueryStmt
+    output_columns:
+      x := $groupby.x#4 [STRING]
+      c := $aggregate.c#3 [INT64]
+    ProjectScan [$groupby.x#4, $aggregate.c#3]
+      AggregateScan [$groupby.x#4, $aggregate.c#3]
+        group_by: x#4 := ColumnRef(KeyValue.Value#2) [STRING]
+        aggregate: c#3 := $count_star() [INT64]
+        TableScan(KeyValue) [KeyValue.Value#2] column_index_list=[1]
+SELECT Key AS a, COUNT(*) AS c FROM KeyValue GROUP BY a HAVING SUM(a) > 5
+  tree: QueryStmt
+    output_columns:
+      a := $groupby.a#4 [INT64]
+      c := $aggregate.c#3 [INT64]
+    ProjectScan [$groupby.a#4, $aggregate.c#3]
+      FilterScan
+        predicate: $greater(ColumnRef($aggregate.$agg2#5) [INT64], Literal(Int64(5)) [INT64]) [BOOL]
+        AggregateScan [$groupby.a#4, $aggregate.c#3, $aggregate.$agg2#5]
+          group_by: a#4 := ColumnRef(KeyValue.Key#1) [INT64]
+          aggregate: c#3 := $count_star() [INT64]
+          aggregate: $agg2#5 := sum(ColumnRef(KeyValue.Key#1) [INT64]) [INT64]
+          TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+SELECT Key+1 AS a, COUNT(*) AS c FROM KeyValue GROUP BY a
+  tree: group_by: a#4 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+SELECT Key+1, COUNT(*) AS c FROM KeyValue GROUP BY 1 ORDER BY c
+  tree: group_by: $col1#4 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+SELECT x + x AS c FROM (SELECT 1 AS x, 2 AS y) T GROUP BY x + x ORDER BY 1 DESC
+  tree: QueryStmt
+    output_columns:
+      c := $groupby.$groupbycol1#4 [INT64]
+    OrderByScan [$groupby.$groupbycol1#4]
+      order_by: ColumnRef($groupby.$groupbycol1#4) [INT64] DESC
+      AggregateScan [$groupby.$groupbycol1#4]
+        group_by: $groupbycol1#4 := ColumnRef($pre_groupby.c#3) [INT64]
+        ProjectScan [T.x#1, T.y#2, $pre_groupby.c#3]
+          c#3 := $add(ColumnRef(T.x#1) [INT64], ColumnRef(T.x#1) [INT64]) [INT64]
+          ProjectScan [T.x#1, T.y#2]
+            x#1 := Literal(Int64(1)) [INT64]
+            y#2 := Literal(Int64(2)) [INT64]
+            SingleRowScan

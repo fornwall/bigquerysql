@@ -799,3 +799,7 @@ UPDATE KeyValue AT (CURRENT_TIMESTAMP()) SET Value = 'a' WHERE Key = 1
       set_value: Literal(String("a")) [STRING]
     table_scan:
       TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+
+# ASSERT_ROWS_MODIFIED shares the operand check of LIMIT but not its constant expressions
+INSERT INTO t (x) VALUES (1) ASSERT_ROWS_MODIFIED CAST(1 AS STRING)
+  ASSERT_ROWS_MODIFIED expects an integer literal or parameter at [1:51]

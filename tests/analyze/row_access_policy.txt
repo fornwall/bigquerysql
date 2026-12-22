@@ -74,3 +74,31 @@ DROP ROW ACCESS POLICY IF EXISTS foo ON bar
   tree: DropRowAccessPolicyStmt foo ON bar IF EXISTS
 DROP ALL ROW ACCESS POLICIES ON bar
   tree: DropRowAccessPolicyStmt ALL ON bar
+
+# The predicate prints at most one pair of redundant parentheses, and none around a leaf
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = (1))
+  tree: predicate_str: Key = 1
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = ((1)))
+  tree: predicate_str: Key = 1
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Value = ('x'))
+  tree: predicate_str: Value = 'x'
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((NULL))
+  tree: predicate_str: NULL
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((TRUE))
+  tree: predicate_str: TRUE
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((Key) = 1)
+  tree: predicate_str: (Key) = 1
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (((Key)) = 1)
+  tree: predicate_str: (Key) = 1
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = (1 + 2))
+  tree: predicate_str: Key = (1 + 2)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = ((1 + 2)))
+  tree: predicate_str: Key = (1 + 2)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((Key = 1))
+  tree: predicate_str: (Key = 1)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (((Key = 1)))
+  tree: predicate_str: (Key = 1)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = (-1))
+  tree: predicate_str: Key = (-1)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((Key = 1) AND ((Value = 'a')))
+  tree: predicate_str: (Key = 1) AND (Value = 'a')

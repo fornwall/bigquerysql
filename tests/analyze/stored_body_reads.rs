@@ -1,10 +1,10 @@
 use super::{analyzed_against, tree_with};
 use super::{assert_cases, tree};
-use crate::schema::columns;
+use crate::schema::table;
 use bigquerysql::Catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, SimpleTable, StoredBodies, Type,
+    AnalysisKind, AnalyzeOptions, Error, SimpleCatalog, StoredBodies,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
 };
 use std::cell::Cell;
@@ -12,35 +12,6 @@ use std::sync::Arc;
 
 /// BigQuery's error for a read of a view whose body holds `SAFE.LENGTH('a')`.
 const BODY_ERROR: &str = "SAFE with function length is not supported.";
-
-#[derive(Debug)]
-struct View(Vec<Column>);
-
-impl Table for View {
-    fn name(&self) -> &str {
-        "v"
-    }
-
-    fn columns(&self) -> &[Column] {
-        &self.0
-    }
-
-    fn primary_key(&self) -> Option<&[usize]> {
-        None
-    }
-
-    fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {
-        None
-    }
-
-    fn is_partitioned(&self) -> bool {
-        false
-    }
-
-    fn kind(&self) -> Option<TableKind> {
-        Some(TableKind::View)
-    }
-}
 
 /// A catalog whose view `v` fails every read of its body.
 #[derive(Default)]
@@ -51,7 +22,7 @@ struct FailingView {
 impl Catalog for FailingView {
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         match path {
-            ["v"] => Ok(Arc::new(View(columns("a INT64")))),
+            ["v"] => Ok(Arc::new(table("v", "a INT64").with_kind(TableKind::View))),
             _ => Err(CatalogError::NotFound),
         }
     }
@@ -133,15 +104,9 @@ fn a_stored_body_read_back_reports_what_its_creation_deferred() {
 #[test]
 fn a_property_graph_read_back_keeps_an_edge_whose_key_type_changed() {
     let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
-    let table = |name, columns: [(&str, Type); 2]| {
-        SimpleTable::new(
-            name,
-            columns.map(|(name, ty)| Column::new(name, ty)).to_vec(),
-        )
-    };
     let catalog = SimpleCatalog::new()
-        .with_table(table("node", [("id", Type::Int64), ("x", Type::Int64)]))
-        .with_table(table("edge", [("a", Type::Int64), ("b", Type::String)]));
+        .with_table(table("node", "id INT64, x INT64"))
+        .with_table(table("edge", "a INT64, b STRING"));
     let sql = "CREATE PROPERTY GRAPH g NODE TABLES (node KEY (id)) EDGE TABLES (\
                edge KEY (a, b) SOURCE KEY (a) REFERENCES node (id) \
                DESTINATION KEY (b) REFERENCES node (id))";

@@ -73,3 +73,11 @@ SELECT x, label FROM t AS t1
       label := t.label#2 [STRING]
     ProjectScan [t.x#1, t.label#2]
       TableScan(t AS t1) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+# A missing table is named as it was written
+SELECT x FROM ds.no_such_table
+  Table not found: ds.no_such_table at [1:15]
+DELETE `googlesql_test.KeyValueStruct` WHERE key > 1
+  Table not found: `googlesql_test.KeyValueStruct` at [1:8]
+SELECT * FROM `a b`
+  Table not found: `a b` at [1:15]

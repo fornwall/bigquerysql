@@ -1,0 +1,21 @@
+# A temporary table meets the rules of a table in a script, except for OPTIONS
+CREATE TEMP TABLE t1 (a INT64, b INT64) CLUSTER BY a, a
+  Field can only appear once in clustering fields. Invalid field: a.
+CREATE TEMP TABLE t1 (a ARRAY<INT64>) CLUSTER BY a
+  CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
+CREATE TEMP TABLE t1 (a INT64, PRIMARY KEY (a))
+  Enforcement of primary keys is not supported
+CREATE TEMP TABLE t1 (ts TIMESTAMP) PARTITION BY DATE(ts) CLUSTER BY _PARTITIONDATE
+  In the CLUSTER BY list, _partitiondate is not a regular column. Clustering by pseudo-columns is not supported
+CREATE TEMP TABLE t1 (a INT64) OPTIONS(description='x', description='y')
+  OPTIONS on temporary tables are not supported
+CREATE TEMP TABLE t1 (a INT64, a INT64)
+  Duplicate column name a in CREATE TABLE at [1:32]
+CREATE TEMP TABLE t1 (a INT64, b INT64) CLUSTER BY 1
+  CLUSTER BY expression must not be constant at [1:52]
+CREATE TEMP TABLE t1 (a INT64, s STRUCT<q INT64>) CLUSTER BY s.zz
+  Field name zz does not exist in STRUCT<q INT64> at [1:64]
+CREATE TEMP TABLE t1 AS SELECT SAFE.SUM(n) AS x FROM UNNEST([1,2]) AS n
+  SAFE is unsupported with aggregate function sum
+CREATE TEMP TABLE t1 CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b
+  Same column cannot be used multiple times as clustering column: 'a'

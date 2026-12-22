@@ -64,6 +64,17 @@ impl Catalog for RequestCatalog {
     }
 }
 
+/// Analyzes a request whose encryption key holds `expression`, which must not reach the evaluator.
+pub(crate) fn unevaluated_key(expression: &str) -> bigquerysql::Result<String> {
+    let sql = format!(
+        "CREATE TABLE d.t OPTIONS(kms_key_name=IF({expression} IS NULL,'','bad')) AS SELECT nope"
+    );
+    let catalog = RequestCatalog::answering(Vec::new(), false);
+    let analysis = request(&sql, &catalog);
+    assert!(catalog.events.borrow().is_empty());
+    Ok(analysis?.statement().debug_string())
+}
+
 #[test]
 fn only_request_analysis_needs_a_key_evaluator() {
     let sql = "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('')) AS SELECT 1 x";
@@ -201,112 +212,6 @@ fn a_request_evaluator_cannot_return_the_wrong_option_type() {
         error.message(),
         "Request option evaluator returned a non-STRING kms_key_name"
     );
-}
-
-// BigQuery's replies, ahead of the query's unrecognized `nope`.
-#[test]
-fn a_key_bigquery_cannot_fold_is_refused_before_evaluation() {
-    for (expression, message) in [
-        (
-            "ARRAY_FIRST([1])",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-        (
-            "ARRAY_LAST([1])",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-        (
-            "ARRAY_FIRST_N([1],1)",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-        (
-            "ARRAY_SLICE([1],0,1)",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-        (
-            "ARRAY_TO_STRING(['a'],',')",
-            "Found unsupported function call 'ARRAY_TO_STRING'",
-        ),
-        (
-            "EDIT_DISTANCE('a','b')",
-            "Found unsupported function call 'EDIT_DISTANCE'",
-        ),
-        (
-            "GENERATE_ARRAY(1,2)",
-            "Found unsupported function call 'GENERATE_ARRAY'",
-        ),
-        (
-            "GENERATE_DATE_ARRAY(DATE '2020-01-01',DATE '2020-01-02')",
-            "Found unsupported function call 'GENERATE_DATE_ARRAY'",
-        ),
-        (
-            "GENERATE_TIMESTAMP_ARRAY(TIMESTAMP '2020-01-01',TIMESTAMP '2020-01-02',INTERVAL 1 DAY)",
-            "Found unsupported function call 'GENERATE_TIMESTAMP_ARRAY'",
-        ),
-        (
-            "GENERATE_RANGE_ARRAY(RANGE(DATE '2020-01-01',DATE '2020-01-03'),INTERVAL 1 DAY)",
-            "Found unsupported function call 'GENERATE_RANGE_ARRAY'",
-        ),
-        (
-            "CONTAINS_SUBSTR('abc','a')",
-            "Function not found: CONTAINS_SUBSTR",
-        ),
-        (
-            "KEYS.NEW_KEYSET('AEAD_AES_GCM_256')",
-            "Found unsupported function call 'KEYS.NEW_KEYSET'",
-        ),
-        (
-            "AEAD.ENCRYPT(b'k', 'p', 'a')",
-            "Found unsupported function call 'AEAD.ENCRYPT'",
-        ),
-        (
-            "DETERMINISTIC_ENCRYPT(b'k', b'p', b'a')",
-            "Found unsupported function call 'DETERMINISTIC_ENCRYPT'",
-        ),
-        ("LPAD('a', 1)", "Found unsupported function call 'LPAD'"),
-        (
-            "REGEXP_REPLACE('a', 'a', 'a')",
-            "Found unsupported function call 'REGEXP_REPLACE'",
-        ),
-        (
-            "S2_CELLIDFROMPOINT(NULL)",
-            "Found unsupported function call 'S2_CELLIDFROMPOINT'",
-        ),
-        ("ST_AREA(NULL)", "Found unsupported function call 'ST_AREA'"),
-        (
-            "('a' LIKE ANY ('b'))",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-        (
-            "GREATEST(COLLATE('a', 'und:ci'), 'b')",
-            "Collation is not supported for function: greatest",
-        ),
-        ("ML.LP_NORM([1])", "Function not found: ML.LP_NORM"),
-        (
-            "ARRAY_INCLUDES([1], 1)",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-        (
-            "ARRAY_INCLUDES_ANY([1], [1])",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-        (
-            "ARRAY_INCLUDES_ALL([1], [1])",
-            "Expected constant expression but found unsupported statement or clause",
-        ),
-    ] {
-        let catalog = RequestCatalog::answering(Vec::new(), false);
-        let sql = format!(
-            "CREATE TABLE d.t OPTIONS(kms_key_name=IF({expression} IS NULL,'','bad')) AS SELECT nope"
-        );
-        let error = request(&sql, &catalog).unwrap_err();
-        assert_eq!(
-            error.message(),
-            format!("{message}; failed to set 'kms_key_name' in OPTIONS()"),
-            "for `{expression}`"
-        );
-        assert!(catalog.events.borrow().is_empty());
-    }
 }
 
 #[test]

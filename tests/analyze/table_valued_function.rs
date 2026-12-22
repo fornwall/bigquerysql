@@ -1,4 +1,5 @@
 use super::analyzed_against;
+use crate::schema::{columns, table};
 use bigquerysql::catalog::{
     SimpleConnection, SimpleModel, SimpleTableValuedFunction, TableValuedFunction,
     TableValuedFunctionArgument as Argument, TableValuedFunctionOutput as Output,
@@ -30,6 +31,14 @@ pub(crate) fn catalog() -> SimpleCatalog {
             "nested_catalog",
             "NestedConnection",
         ]))
+        .with_table(
+            SimpleTable::new(
+                "documents",
+                columns("text STRING, embedding STRUCT<result ARRAY<FLOAT64>, status STRING>"),
+            )
+            .with_vector_search_embedding("text", "embedding"),
+        )
+        .with_table(table("objects", "uri STRING, size INT64").external_object_table())
         .with_table_valued_function(fixed("AsWritten", vec![any_table().with_name("t")], &out))
         .with_table_valued_function(SimpleTableValuedFunction::new(
             ["declares_no_columns"],

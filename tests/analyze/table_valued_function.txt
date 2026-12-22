@@ -375,3 +375,12 @@ SELECT * FROM refuses_without_a_reason(TABLE KeyValue)
 # The written arguments of a pipe CALL cannot name the columns of its input
 FROM KeyValue |> CALL relation_and_optional_scalar(Key)
   Unrecognized name: Key at [1:52]
+
+# VECTOR_SEARCH takes text over a table whose embedding column is generated from it
+SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')
+SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => [1.0])
+SELECT query.text, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS text))
+SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS prompt), query_column_to_search => 'prompt')
+
+# EXTERNAL_OBJECT_TRANSFORM keeps the columns of the object table and adds the signed URL
+SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])

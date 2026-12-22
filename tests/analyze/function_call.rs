@@ -1,4 +1,4 @@
-use super::{assert_cases, resolved, tree};
+use super::resolved;
 use crate::schema::columns;
 use bigquerysql::catalog::{
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
@@ -6,62 +6,24 @@ use bigquerysql::catalog::{
 };
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 
-#[test]
-fn a_catalog_tvf_in_scalar_call_position_is_not_expected_there() {
-    let catalog = SimpleCatalog::new().with_table_valued_function(SimpleTableValuedFunction::new(
-        ["ML", "PREDICT"],
-        TableValuedFunctionSignature {
-            arguments: vec![TableValuedFunctionArgument::any_relation()],
-            result: TableValuedFunctionResult::RelationWithSchema(columns("predicted FLOAT64")),
-        },
-        TableValuedFunctionOutput::Fixed(columns("predicted FLOAT64")),
-    ));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        # When the scalar lookup misses, the table-valued lookup keeps the SAFE prefix in its path.
-        SELECT ML.PREDICT(MODEL sq_scratch.m)
-          Table-valued function is not expected here: ML.PREDICT at [1:8]
-        SELECT ML.PREDICT(1)
-          Table-valued function is not expected here: ML.PREDICT at [1:8]
-        SELECT SAFE.ML.PREDICT(1)
-          Function not found: ML.PREDICT at [1:8]
-        ",
-    );
-}
-
-#[test]
-fn in_subquery_casts_only_between_unequal_equivalent_types() {
-    let equal = resolved("SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS a))");
-    assert!(!equal.contains("in_subquery_cast"), "{equal}");
-}
-
-#[test]
-fn an_array_position_coerces_to_int64() {
-    let narrow = SimpleCatalog::new().with_table(SimpleTable::new(
-        "narrow",
-        vec![
-            Column::new("i32", Type::Int32),
-            Column::new("u32", Type::Uint32),
-            Column::new("s", Type::String),
-        ],
-    ));
-    for column in ["i32", "u32"] {
-        let sql = format!("SELECT [1,2][OFFSET({column})] FROM narrow");
-        let tree = super::analyzed_against(&narrow, &sql).debug_string();
-        assert!(tree.contains("$array_at_offset("), "for `{sql}`:\n{tree}");
-        assert!(
-            tree.contains("Cast(ColumnRef(narrow."),
-            "for `{sql}`:\n{tree}"
-        );
-    }
-    assert_cases(
-        |sql| tree(&narrow, sql),
-        "
-        SELECT [1,2][OFFSET(s)] FROM narrow
-          Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]
-        ",
-    );
+pub(crate) fn catalog() -> SimpleCatalog {
+    let predicted = || columns("predicted FLOAT64");
+    super::catalog()
+        .with_table(SimpleTable::new(
+            "narrow",
+            vec![
+                Column::new("i32", Type::Int32),
+                Column::new("u32", Type::Uint32),
+            ],
+        ))
+        .with_table_valued_function(SimpleTableValuedFunction::new(
+            ["ML", "PREDICT"],
+            TableValuedFunctionSignature {
+                arguments: vec![TableValuedFunctionArgument::any_relation()],
+                result: TableValuedFunctionResult::RelationWithSchema(predicted()),
+            },
+            TableValuedFunctionOutput::Fixed(predicted()),
+        ))
 }
 
 #[test]

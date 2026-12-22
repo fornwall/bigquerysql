@@ -202,3 +202,16 @@ fn an_analytic_call_cannot_call_a_routine_without_window_support() {
         _ => false,
     });
 }
+
+#[test]
+fn a_recursive_term_has_the_columns_of_the_scan_in_order() {
+    let sql = "WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL \
+               SELECT a + 1, b FROM t WHERE a < 2) SELECT * FROM t";
+    let mut statement = analyzed_against(&crate::catalog(), sql);
+    statement.for_each_node_mut(|node| {
+        if let NodeMut::Scan(r::Scan::Recursive(scan)) = node {
+            scan.recursive_term.output_column_list.swap(0, 1);
+        }
+    });
+    assert!(!validate(&statement).is_empty());
+}
