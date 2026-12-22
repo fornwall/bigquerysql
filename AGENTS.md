@@ -65,8 +65,7 @@ scripts/fuzz.sh [seconds]
 - Collect deferred rejections without pre-empting resolver errors; test priority.
 - Stored view/table-function creation defers some query rules. Analyze readers with
   `StoredBodies::AsRead`, calling `Catalog::read_stored_body` before the rules in `src/bigquery/`.
-- Prune ordinary statements once after dispatch. Finalize DML separately;
-  build column-access lists from the pruned target scan.
+- Prune a statement once, after dispatch.
 - Add rejections only when measured, decidable from available state, closed over
   their input domain, and ordered against interacting rules.
 - Keep query-block ordering local; combine competing rules in one traversal.

@@ -42,8 +42,6 @@ tree_types! {
         /// The target columns, in the order the source supplies their values.
         pub insert_column_list: Vec<ResolvedColumn> as read,
         pub source: InsertSource,
-        /// The access to each column of `table_scan.column_list`.
-        pub column_access_list: Vec<ObjectAccess>,
     }
 
     /// Where an `INSERT` gets its rows.
@@ -61,8 +59,6 @@ tree_types! {
     pub struct DeleteStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
-        /// The access to each column of `table_scan.column_list`.
-        pub column_access_list: Vec<ObjectAccess>,
         pub where_expr: Expr,
     }
 
@@ -70,8 +66,6 @@ tree_types! {
     pub struct UpdateStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
-        /// The access to each column of `table_scan.column_list`.
-        pub column_access_list: Vec<ObjectAccess>,
         pub where_expr: Expr,
         pub update_item_list: Vec<UpdateItem>,
         /// The `FROM` clause joined with the target table.
@@ -88,8 +82,6 @@ tree_types! {
     pub struct MergeStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub table_scan: TableScan,
-        /// The access to each column of `table_scan.column_list`.
-        pub column_access_list: Vec<ObjectAccess>,
         /// The `USING` source.
         pub from_scan: Scan,
         /// The `ON` condition.
@@ -328,35 +320,6 @@ statements! {
         Begin(BeginStmt): Transaction,
         Commit(CommitStmt): Transaction,
         Rollback(RollbackStmt): Transaction,
-    }
-}
-
-labelled_enum! {
-    /// How a DML statement uses one column of its target table.
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum ObjectAccess {
-        None => "NONE",
-        Read => "READ",
-        Write => "WRITE",
-        ReadWrite => "READ_WRITE",
-    }
-    pub fn label(self) -> &'static str;
-}
-
-impl ObjectAccess {
-    /// The access that covers both `self` and `other`.
-    #[must_use]
-    pub(crate) fn union_with(self, other: ObjectAccess) -> ObjectAccess {
-        use ObjectAccess::{None, Read, ReadWrite, Write};
-        match (self, other) {
-            (None, a) | (a, None) => a,
-            (Read, Read) => Read,
-            (Write, Write) => Write,
-            (Read | Write | ReadWrite, ReadWrite)
-            | (ReadWrite, Read | Write)
-            | (Read, Write)
-            | (Write, Read) => ReadWrite,
-        }
     }
 }
 

@@ -20,10 +20,6 @@ impl ColumnIdSet {
     pub(crate) fn contains(&self, id: usize) -> bool {
         (self.0.get(id / 64)).is_some_and(|word| word & (1 << (id % 64)) != 0)
     }
-
-    pub(crate) fn iter(&self) -> impl Iterator<Item = usize> {
-        (0..self.0.len() * 64).filter(|&id| self.contains(id))
-    }
 }
 
 impl Extend<usize> for ColumnIdSet {

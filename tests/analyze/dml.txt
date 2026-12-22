@@ -1,6 +1,6 @@
 # Update resolves a struct field path into a chain of get struct field nodes
 UPDATE deep SET st.a = 1 WHERE true
-  tree: UpdateStmt column_access_list=[ReadWrite] where_expr=Literal(Bool(true), BOOL)
+  tree: UpdateStmt where_expr=Literal(Bool(true), BOOL)
     table_scan: table=deep path=deep column_list=[deep.st#2] column_index_list=[1]
     update_item_list: target=GetStructField(ColumnRef(deep.st#2 STRUCT<a INT64, b STRUCT<c INT64, d STRING>>), 0, INT64)
       set_value: Value Literal(Int64(1), INT64)
@@ -313,29 +313,29 @@ MERGE nested t USING (SELECT 1 AS k) s ON t.st.a = s.k WHEN MATCHED THEN UPDATE 
 
 # Insert values resolves into an insert statement
 INSERT INTO KeyValue (Key, Value) VALUES (1, 'a')
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Rows column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Rows
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     InsertRow
       value_list: Value Literal(Int64(1), INT64)
       value_list: Value Literal(String("a"), STRING)
 INSERT INTO KeyValue (Value, Key) VALUES ('a', 1)
-  tree: InsertStmt insert_column_list=[KeyValue.Value#2, KeyValue.Key#1] source=Rows column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Value#2, KeyValue.Key#1] source=Rows
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     InsertRow
       value_list: Value Literal(String("a"), STRING)
       value_list: Value Literal(Int64(1), INT64)
 INSERT INTO KeyValue (Key) VALUES (DEFAULT)
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Rows column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Rows
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
     InsertRow
       value_list: Default INT64
 INSERT INTO measured (v) VALUES (1)
-  tree: InsertStmt insert_column_list=[measured.v#1] source=Rows column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[measured.v#1] source=Rows
     table_scan: table=measured path=measured column_list=[measured.v#1] column_index_list=[0]
     InsertRow
       value_list: Value Literal(Float64(1.0), FLOAT64)
 INSERT INTO KeyValue (Key) VALUES (1), (2)
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Rows column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Rows
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
     InsertRow
       value_list: Value Literal(Int64(1), INT64)
@@ -344,12 +344,12 @@ INSERT INTO KeyValue (Key) VALUES (1), (2)
 
 # Insert select resolves into a query source
 INSERT INTO KeyValue (Key, Value) SELECT Key, Value FROM KeyValue
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query output_column_list=[KeyValue.Key#3, KeyValue.Value#4] column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query output_column_list=[KeyValue.Key#3, KeyValue.Value#4]
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     query: ProjectScan column_list=[KeyValue.Key#3, KeyValue.Value#4]
       input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#3, KeyValue.Value#4] column_index_list=[0, 1]
 INSERT INTO KeyValue (Key) SELECT 1
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Query output_column_list=[$insert.$col1#3] column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1] source=Query output_column_list=[$insert.$col1#3]
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
     query: ProjectScan column_list=[$insert.$col1#3]
       exprs: column=$insert.$col1#3 INT64 expr=Literal(Int64(1), INT64)
@@ -357,7 +357,7 @@ INSERT INTO KeyValue (Key) SELECT 1
 
 # Insert query casts preserve source columns
 INSERT INTO measured SELECT 1
-  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.$col1#3] column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.$col1#3]
     table_scan: table=measured path=measured column_list=[measured.v#1] column_index_list=[0]
     query: ProjectScan column_list=[$insert_cast.$col1#3]
       exprs: column=$insert_cast.$col1#3 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
@@ -365,14 +365,14 @@ INSERT INTO measured SELECT 1
         exprs: column=$insert.$col1#2 INT64 expr=Literal(Int64(1), INT64)
         input: SingleRowScan
 INSERT INTO measured SELECT Key FROM KeyValue
-  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.Key#4] column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.Key#4]
     table_scan: table=measured path=measured column_list=[measured.v#1] column_index_list=[0]
     query: ProjectScan column_list=[$insert_cast.Key#4]
       exprs: column=$insert_cast.Key#4 FLOAT64 expr=Cast(ColumnRef(KeyValue.Key#2 INT64), FLOAT64)
       input: ProjectScan column_list=[KeyValue.Key#2]
         input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#2] column_index_list=[0]
 INSERT INTO KeyValue SELECT 1, NULL
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query output_column_list=[$insert.$col1#3, $insert_cast.$col2#5] column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Query output_column_list=[$insert.$col1#3, $insert_cast.$col2#5]
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     query: ProjectScan column_list=[$insert.$col1#3, $insert_cast.$col2#5]
       exprs: column=$insert_cast.$col2#5 STRING expr=Literal(Null, STRING)
@@ -381,7 +381,7 @@ INSERT INTO KeyValue SELECT 1, NULL
         exprs: column=$insert.$col2#4 INT64 expr=Literal(Null, INT64)
         input: SingleRowScan
 INSERT INTO nested (arr) SELECT NULL
-  tree: InsertStmt insert_column_list=[nested.arr#1] source=Query output_column_list=[$insert_cast.$col1#4] column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[nested.arr#1] source=Query output_column_list=[$insert_cast.$col1#4]
     table_scan: table=nested path=nested column_list=[nested.arr#1] column_index_list=[0]
     query: ProjectScan column_list=[$insert_cast.$col1#4]
       exprs: column=$insert_cast.$col1#4 ARRAY<INT64> expr=Literal(Null, ARRAY<INT64>)
@@ -389,7 +389,7 @@ INSERT INTO nested (arr) SELECT NULL
         exprs: column=$insert.$col1#3 INT64 expr=Literal(Null, INT64)
         input: SingleRowScan
 INSERT INTO measured SELECT 1 UNION ALL SELECT 2
-  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.$col1#5] column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[measured.v#1] source=Query output_column_list=[$insert_cast.$col1#5]
     table_scan: table=measured path=measured column_list=[measured.v#1] column_index_list=[0]
     query: ProjectScan column_list=[$insert_cast.$col1#5]
       exprs: column=$insert_cast.$col1#5 FLOAT64 expr=Cast(ColumnRef($union_all.$col1#4 INT64), FLOAT64)
@@ -403,7 +403,7 @@ INSERT INTO measured SELECT 1 UNION ALL SELECT 2
             exprs: column=$union_all2.$col1#3 INT64 expr=Literal(Int64(2), INT64)
             input: SingleRowScan
 INSERT INTO nested (st) SELECT STRUCT(1 AS x, 'value' AS y)
-  tree: InsertStmt insert_column_list=[nested.st#2] source=Query output_column_list=[$insert_cast.$col1#4] column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[nested.st#2] source=Query output_column_list=[$insert_cast.$col1#4]
     table_scan: table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
     query: ProjectScan column_list=[$insert_cast.$col1#4]
       exprs: column=$insert_cast.$col1#4 STRUCT<a INT64, b STRING> expr=Literal(Struct([Int64(1), String("value")]), STRUCT<a INT64, b STRING>)
@@ -413,7 +413,7 @@ INSERT INTO nested (st) SELECT STRUCT(1 AS x, 'value' AS y)
 
 # Insert query casts apply target collation
 INSERT INTO collated_insert (v,s) SELECT 1, 'abc'
-  tree: InsertStmt insert_column_list=[collated_insert.v#1, collated_insert.s#2] source=Query output_column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7] column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[collated_insert.v#1, collated_insert.s#2] source=Query output_column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
     table_scan: table=collated_insert path=collated_insert column_list=[collated_insert.v#1, collated_insert.s#2] column_index_list=[0, 1]
     query: ProjectScan column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
       exprs: column=$insert_cast.$col1#6 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
@@ -423,7 +423,7 @@ INSERT INTO collated_insert (v,s) SELECT 1, 'abc'
         exprs: column=$insert.$col2#5 STRING expr=Literal(String("abc"), STRING)
         input: SingleRowScan
 INSERT INTO collated_insert (s,arr) SELECT 'abc', []
-  tree: InsertStmt insert_column_list=[collated_insert.s#2, collated_insert.arr#3] source=Query output_column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7] column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[collated_insert.s#2, collated_insert.arr#3] source=Query output_column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
     table_scan: table=collated_insert path=collated_insert column_list=[collated_insert.s#2, collated_insert.arr#3] column_index_list=[1, 2]
     query: ProjectScan column_list=[$insert_cast.$col1#6, $insert_cast.$col2#7]
       exprs: column=$insert_cast.$col1#6 STRING collation=und:ci expr=Cast(Literal(String("abc"), STRING), STRING, collation=und:ci)
@@ -435,7 +435,7 @@ INSERT INTO collated_insert (s,arr) SELECT 'abc', []
 
 # An empty array literal can be assigned to json
 INSERT INTO deep (j) SELECT []
-  tree: InsertStmt insert_column_list=[deep.j#4] source=Query output_column_list=[$insert_cast.$col1#6] column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[deep.j#4] source=Query output_column_list=[$insert_cast.$col1#6]
     table_scan: table=deep path=deep column_list=[deep.j#4] column_index_list=[3]
     query: ProjectScan column_list=[$insert_cast.$col1#6]
       exprs: column=$insert_cast.$col1#6 JSON expr=Literal(Json("[]"), JSON)
@@ -443,17 +443,17 @@ INSERT INTO deep (j) SELECT []
         exprs: column=$insert.$col1#5 ARRAY<INT64> expr=Literal(Array([]), ARRAY<INT64>)
         input: SingleRowScan
 INSERT INTO deep (j) VALUES ([])
-  tree: InsertStmt insert_column_list=[deep.j#4] source=Rows column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[deep.j#4] source=Rows
     table_scan: table=deep path=deep column_list=[deep.j#4] column_index_list=[3]
     InsertRow
       value_list: Value Literal(Json("[]"), JSON)
 UPDATE deep SET j=[] WHERE FALSE
-  tree: UpdateStmt column_access_list=[Write] where_expr=Literal(Bool(false), BOOL)
+  tree: UpdateStmt where_expr=Literal(Bool(false), BOOL)
     table_scan: table=deep path=deep column_list=[deep.j#4] column_index_list=[3]
     update_item_list: target=ColumnRef(deep.j#4 JSON)
       set_value: Value Literal(Json("[]"), JSON)
 MERGE deep T USING KeyValue S ON FALSE WHEN NOT MATCHED THEN INSERT (j) VALUES ([])
-  tree: MergeStmt column_access_list=[Write] merge_expr=Literal(Bool(false), BOOL)
+  tree: MergeStmt merge_expr=Literal(Bool(false), BOOL)
     table_scan: table=deep path=deep alias=T column_list=[deep.j#4] column_index_list=[3]
     when_clause_list: match_type=NotMatchedByTarget action_type=Insert insert_column_list=[deep.j#4]
       insert_row:
@@ -462,10 +462,10 @@ MERGE deep T USING KeyValue S ON FALSE WHEN NOT MATCHED THEN INSERT (j) VALUES (
 
 # Delete resolves into a delete statement
 DELETE FROM KeyValue WHERE Key = 1
-  tree: DeleteStmt column_access_list=[Read] where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
+  tree: DeleteStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 DELETE KeyValue kv WHERE kv.Key = 1
-  tree: DeleteStmt column_access_list=[Read] where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
+  tree: DeleteStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue alias=kv column_list=[KeyValue.Key#1] column_index_list=[0]
 DELETE FROM KeyValue WHERE true
   tree: DeleteStmt where_expr=Literal(Bool(true), BOOL)
@@ -473,33 +473,33 @@ DELETE FROM KeyValue WHERE true
 
 # Update resolves into an update statement
 UPDATE KeyValue SET Value = 'a' WHERE Key = 1
-  tree: UpdateStmt column_access_list=[Read, Write] where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
+  tree: UpdateStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
       set_value: Value Literal(String("a"), STRING)
 UPDATE KeyValue SET Key = 1, Value = 'b' WHERE true
-  tree: UpdateStmt column_access_list=[Write, Write] where_expr=Literal(Bool(true), BOOL)
+  tree: UpdateStmt where_expr=Literal(Bool(true), BOOL)
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     update_item_list: target=ColumnRef(KeyValue.Key#1 INT64)
       set_value: Value Literal(Int64(1), INT64)
     update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
       set_value: Value Literal(String("b"), STRING)
 UPDATE KeyValue kv SET kv.Value = DEFAULT WHERE true
-  tree: UpdateStmt column_access_list=[Write] where_expr=Literal(Bool(true), BOOL)
+  tree: UpdateStmt where_expr=Literal(Bool(true), BOOL)
     table_scan: table=KeyValue path=KeyValue alias=kv column_list=[KeyValue.Value#2] column_index_list=[1]
     update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
       set_value: Default STRING
 
 # Update resolves a struct field path into a chain of get struct field nodes
 UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE n = 0
-  tree: UpdateStmt column_access_list=[Read, ReadWrite] where_expr=FunctionCall($equal, args=[ColumnRef(deep.n#1 INT64), Literal(Int64(0), INT64)], BOOL)
+  tree: UpdateStmt where_expr=FunctionCall($equal, args=[ColumnRef(deep.n#1 INT64), Literal(Int64(0), INT64)], BOOL)
     table_scan: table=deep path=deep column_list=[deep.n#1, deep.st#2] column_index_list=[0, 1]
     update_item_list: target=GetStructField(GetStructField(ColumnRef(deep.st#2 STRUCT<a INT64, b STRUCT<c INT64, d STRING>>), 1, STRUCT<c INT64, d STRING>), 0, INT64)
       set_value: Value Literal(Int64(1), INT64)
     update_item_list: target=GetStructField(GetStructField(ColumnRef(deep.st#2 STRUCT<a INT64, b STRUCT<c INT64, d STRING>>), 1, STRUCT<c INT64, d STRING>), 1, STRING)
       set_value: Value Literal(String("x"), STRING)
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a = S.Key
-  tree: MergeStmt column_access_list=[Read, ReadWrite] merge_expr=FunctionCall($equal, args=[ColumnRef(deep.n#1 INT64), ColumnRef(KeyValue.Key#5 INT64)], BOOL)
+  tree: MergeStmt merge_expr=FunctionCall($equal, args=[ColumnRef(deep.n#1 INT64), ColumnRef(KeyValue.Key#5 INT64)], BOOL)
     table_scan: table=deep path=deep alias=T column_list=[deep.n#1, deep.st#2] column_index_list=[0, 1]
     when_clause_list: match_type=Matched action_type=Update
       update_item_list: target=GetStructField(ColumnRef(deep.st#2 STRUCT<a INT64, b STRUCT<c INT64, d STRING>>), 0, INT64)
@@ -508,7 +508,7 @@ MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a
 
 # Update from resolves into a second scan and no join
 UPDATE KeyValue SET Value = 'a' FROM t WHERE KeyValue.Key = t.x
-  tree: UpdateStmt column_access_list=[Read, Write] where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(t.x#3 INT64)], BOOL)
+  tree: UpdateStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(t.x#3 INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
       set_value: Value Literal(String("a"), STRING)
@@ -555,13 +555,9 @@ DELETE FROM t USING 'a.csv' WHERE true
 INSERT INTO KeyValue VALUES (1, 'a')
   tree: insert_column_list=[KeyValue.Key#1, KeyValue.Value#2]
 
-# A field path target implies a read of the column it is rooted at
-UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')) WHERE true
-  tree: column_access_list=[Write]
-
 # Merge resolves all three action types
 MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN MATCHED THEN UPDATE SET Value = S.Value WHEN NOT MATCHED THEN INSERT (Key, Value) VALUES (S.Key, S.Value) WHEN NOT MATCHED BY SOURCE AND T.Key > 0 THEN DELETE
-  tree: MergeStmt column_access_list=[ReadWrite, Write] merge_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Key#3 INT64)], BOOL)
+  tree: MergeStmt merge_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Key#3 INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue alias=T column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     when_clause_list: match_type=Matched action_type=Update
       update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
@@ -629,16 +625,16 @@ INSERT INTO plain SELECT 1, COLLATE('abc', 'und:ci')
 # A version clause resolves to nothing
 INSERT INTO KeyValue AT ('not a timestamp') (Key, Value) VALUES (1, 'a')
 INSERT INTO KeyValue AT (nosuch) (Key, Value) VALUES (1, 'a')
-  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Rows column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[KeyValue.Key#1, KeyValue.Value#2] source=Rows
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     InsertRow
       value_list: Value Literal(Int64(1), INT64)
       value_list: Value Literal(String("a"), STRING)
 DELETE FROM KeyValue WITH TIMESTAMP WHERE Key = 1
-  tree: DeleteStmt column_access_list=[Read] where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
+  tree: DeleteStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 UPDATE KeyValue AT (CURRENT_TIMESTAMP()) SET Value = 'a' WHERE Key = 1
-  tree: UpdateStmt column_access_list=[Read, Write] where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
+  tree: UpdateStmt where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
     update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
       set_value: Value Literal(String("a"), STRING)

@@ -164,13 +164,13 @@ SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWith
 
 # An insert column list reaches a pseudo column and an omitted one does not
 INSERT INTO PassthroughTableWithPseudoColumn (b, _PSEUDO) VALUES (1, 2)
-  tree: InsertStmt insert_column_list=[PassthroughTableWithPseudoColumn.b#1, PassthroughTableWithPseudoColumn._PSEUDO#2] source=Rows column_access_list=[Write, Write]
+  tree: InsertStmt insert_column_list=[PassthroughTableWithPseudoColumn.b#1, PassthroughTableWithPseudoColumn._PSEUDO#2] source=Rows
     table_scan: table=PassthroughTableWithPseudoColumn path=PassthroughTableWithPseudoColumn column_list=[PassthroughTableWithPseudoColumn.b#1, PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[0, 1]
     InsertRow
       value_list: Value Literal(Int64(1), INT64)
       value_list: Value Literal(Int64(2), INT64)
 INSERT INTO PassthroughTableWithPseudoColumn VALUES (1)
-  tree: InsertStmt insert_column_list=[PassthroughTableWithPseudoColumn.b#1] source=Rows column_access_list=[Write]
+  tree: InsertStmt insert_column_list=[PassthroughTableWithPseudoColumn.b#1] source=Rows
     table_scan: table=PassthroughTableWithPseudoColumn path=PassthroughTableWithPseudoColumn column_list=[PassthroughTableWithPseudoColumn.b#1] column_index_list=[0]
     InsertRow
       value_list: Value Literal(Int64(1), INT64)

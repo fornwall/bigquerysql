@@ -21,6 +21,21 @@ pub fn upstream_expression_debug_string(expression: &r::Expr) -> String {
     printed(&expression.node())
 }
 
+/// `tree` as GoogleSQL prints it, without the uses of a target table's columns, which our trees
+/// do not list.
+pub fn without_column_accesses(tree: &str) -> String {
+    let mut parts = tree.split(COLUMN_ACCESS_LIST);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let rest = part.trim_start_matches(|c: char| c.is_ascii_uppercase() || "_,".contains(c));
+        out.push_str(COLUMN_ACCESS_LIST);
+        out.push_str(rest);
+    }
+    out
+}
+
+const COLUMN_ACCESS_LIST: &str = "column_access_list=";
+
 /// `error` as GoogleSQL's tools print it.
 pub fn upstream_error(error: &Error) -> String {
     let unsupported = match error.kind() {
@@ -214,6 +229,10 @@ fn names(names: &[String]) -> Text {
     Text(format!("[{}]", names.join(", ")))
 }
 
+fn column_access(target: &r::TableScan) -> Option<Text> {
+    (!target.column_list.is_empty()).then(|| text(""))
+}
+
 fn argument_names<'a>(arguments: impl Iterator<Item = &'a str>) -> Option<Text> {
     let arguments: Vec<String> = arguments.map(str::to_owned).collect();
     (!arguments.is_empty()).then(|| names(&arguments))
@@ -302,8 +321,6 @@ text_values! {
     r::ResolvedColumn: |column| column_full(column);
     [r::ResolvedColumn]: |columns| column_list_string(columns), unset if columns.is_empty();
     Vec<r::ResolvedColumn>: |columns| column_list_string(columns), unset if columns.is_empty();
-    Vec<r::ObjectAccess>: |list| joined(",", list, |access| access.label().to_owned()),
-        unset if list.is_empty();
 
     r::CreateMode: |mode| mode.label(), unset if *mode == r::CreateMode::CreateDefault;
     r::JoinType: |ty| ty.label(), unset if *ty == r::JoinType::Inner;
@@ -395,23 +412,23 @@ impl Tree for r::Statement {
                 query = s.source.query(),
                 query_output_column_list? = s.source.output_column_list(),
                 row_list = s.source.row_list(),
-                column_access_list?,
+                column_access_list? = column_access(&s.table_scan),
             ),
             r::Statement::Delete(s) => {
-                fields!(node, s; table_scan, column_access_list?, where_expr)
+                fields!(node, s; table_scan, column_access_list? = column_access(&s.table_scan), where_expr)
             }
             r::Statement::Truncate(s) => fields!(node, s; table_scan),
             r::Statement::Update(s) => fields!(
                 node, s;
                 table_scan,
-                column_access_list?,
+                column_access_list? = column_access(&s.table_scan),
                 where_expr,
                 update_item_list,
                 from_scan,
             ),
             r::Statement::Merge(s) => fields!(
                 node, s;
-                table_scan, column_access_list?, from_scan, merge_expr, when_clause_list,
+                table_scan, column_access_list? = column_access(&s.table_scan), from_scan, merge_expr, when_clause_list,
             ),
             r::Statement::CreateTable(s) => fields!(
                 create_table_base(node, &s.base), s;

@@ -196,12 +196,10 @@ impl Validator<'_> {
             Node::CreateIndexStmt(c) => return self.check_create_index(c),
             Node::LoadDataStmt(load) => return self.check_load_data(load),
             Node::DeleteStmt(d) => {
-                self.check_column_access(&d.table_scan, &d.column_access_list);
                 return IdSet::of(&d.table_scan.column_list);
             }
             Node::TruncateStmt(t) => return IdSet::of(&t.table_scan.column_list),
             Node::UpdateStmt(u) => {
-                self.check_column_access(&u.table_scan, &u.column_access_list);
                 let target = IdSet::of(&u.table_scan.column_list);
                 self.check_update_targets(&u.update_item_list, &target);
                 return target.with(u.from_scan.iter().flat_map(Scan::column_list));
@@ -270,7 +268,6 @@ impl Validator<'_> {
     }
 
     fn check_insert_stmt(&mut self, i: &InsertStmt) {
-        self.check_column_access(&i.table_scan, &i.column_access_list);
         self.check_insert_columns(&i.insert_column_list, &i.table_scan);
         match &i.source {
             InsertSource::Query {
@@ -312,7 +309,6 @@ impl Validator<'_> {
     }
 
     fn check_merge_stmt(&mut self, m: &MergeStmt) {
-        self.check_column_access(&m.table_scan, &m.column_access_list);
         self.check_expr_type("merge_expr", &m.merge_expr, &Type::Bool);
         let target = IdSet::of(&m.table_scan.column_list);
         for (at, when) in m.when_clause_list.iter().enumerate() {
@@ -341,13 +337,6 @@ impl Validator<'_> {
             }
             self.check_insert_columns(&when.insert_column_list, &m.table_scan);
             self.check_update_targets(&when.update_item_list, &target);
-        }
-    }
-
-    fn check_column_access(&mut self, target: &TableScan, accesses: &[ObjectAccess]) {
-        check_len! { self,
-            "table_scan.column_list": target.column_list,
-            "column_access_list": accesses
         }
     }
 

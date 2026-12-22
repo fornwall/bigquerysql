@@ -152,10 +152,10 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Alter(a) => analyzer.resolve_alter(a),
         ast::StatementKind::AlterIndex(s) => analyzer.resolve_alter_index(s),
         ast::StatementKind::AlterEntity(s) => analyzer.resolve_alter_entity(s),
-        ast::StatementKind::Insert(i) => return analyzer.resolve_insert(i),
-        ast::StatementKind::Delete(d) => return analyzer.resolve_delete(d),
-        ast::StatementKind::Update(u) => return analyzer.resolve_update(u),
-        ast::StatementKind::Merge(m) => return analyzer.resolve_merge(m),
+        ast::StatementKind::Insert(i) => analyzer.resolve_insert(i),
+        ast::StatementKind::Delete(d) => analyzer.resolve_delete(d),
+        ast::StatementKind::Update(u) => analyzer.resolve_update(u),
+        ast::StatementKind::Merge(m) => analyzer.resolve_merge(m),
         ast::StatementKind::Truncate(t) => analyzer.resolve_truncate(t),
         ast::StatementKind::Begin(b) if b.modes.is_some() => {
             Err(invalid!(b.span, "Transaction modes are not supported."))

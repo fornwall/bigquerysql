@@ -59,7 +59,7 @@ INSERT INTO open VALUES(1)
 INSERT INTO generated VALUES(1, 2)
   tree: insert_column_list=[generated.a#1, generated.b#3]
 MERGE generated t USING source_pair s ON false WHEN NOT MATCHED THEN INSERT ROW
-  tree: MergeStmt column_access_list=[Write, Write] merge_expr=Literal(Bool(false), BOOL)
+  tree: MergeStmt merge_expr=Literal(Bool(false), BOOL)
     table_scan: table=generated path=generated alias=t column_list=[generated.a#1, generated.b#3] column_index_list=[0, 2]
     when_clause_list: match_type=NotMatchedByTarget action_type=Insert insert_column_list=[generated.a#1, generated.b#3]
       insert_row:

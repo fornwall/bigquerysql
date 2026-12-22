@@ -13,7 +13,7 @@ use crate::corpus::format::Expected;
 use crate::feature::upstream_feature_spec;
 use crate::parser::corpus::Root;
 use crate::reference::catalog;
-use crate::reference::dump::{upstream_debug_string, upstream_error};
+use crate::reference::dump::{upstream_debug_string, upstream_error, without_column_accesses};
 
 const EXE: &str = "googlesql-frontend";
 
@@ -118,7 +118,9 @@ impl Client {
         });
         let answer = catalog::with_bigquery_types(&self.ask("analyze", sql, &body));
         match catalog::with_declared_names(answer) {
-            Expected::Tree(tree) => Expected::Tree(without_float_literal_ids(&tree)),
+            Expected::Tree(tree) => {
+                Expected::Tree(without_float_literal_ids(&without_column_accesses(&tree)))
+            }
             error @ Expected::Error(_) => error,
         }
     }

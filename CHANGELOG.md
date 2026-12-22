@@ -184,6 +184,8 @@ experimental: any release may change its API.
   is the `js` of `js:dataset.f`, in place of `name_in_errors()`.
 - `BuiltinFunction::allows_distinct` and `orders_by_match_row_number`: analysis has
   rejected the `DISTINCT` and `ORDER BY` that a function does not take.
+- `column_access_list` of the DML statements, and `ObjectAccess`: the statement tells
+  which columns of its target it reads and writes.
 - `SignatureArgument::has_concrete_type` and `supplies_no_argument`; compare `ty` and
   `occurrences`.
 - `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.

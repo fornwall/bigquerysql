@@ -278,7 +278,7 @@ enums! {
     ErrorMode unless DefaultErrorMode, FrameUnit, GeneratedMode unless Always, GraphLabelOp, GraphPathModeKind,
     GraphPathSearchPrefix, HavingModifierKind, IndexType, JoinType, LoadInsertionMode,
     MergeActionType, MergeMatchType, NodeSource, NullHandlingModifier unless DefaultNullHandling,
-    NullOrderMode unless Unspecified, ObjectAccess, ProcedureParameterMode unless NotSet,
+    NullOrderMode unless Unspecified, ProcedureParameterMode unless NotSet,
     RecursiveSetOperationType, RowPatternAnchor, RowPatternOp, SampleUnit,
     SetOperationColumnMatchMode unless ByPosition, SetOperationType,
     SqlSecurity unless Unspecified, SubqueryType, SystemProcedure,

@@ -399,11 +399,6 @@ violations! {
                 row.value_list.pop();
             },
             ["InsertStmt: insert_column_list has 2 entries and row_list[0].value_list has 1"];
-        "DELETE FROM t WHERE x = 1",
-            NodeMut::DeleteStmt(delete) => {
-                delete.column_access_list.pop();
-            },
-            ["DeleteStmt: table_scan.column_list has 1 entries and column_access_list has 0"];
         "UPDATE t SET x = 1 WHERE x = 0",
             NodeMut::UpdateItem(item) => {
                 item.target = Expr::local_column_ref(unknown(Type::Int64));

@@ -6,6 +6,7 @@ use crate::corpus::format::{
 };
 pub use crate::corpus::format::{Expected, SECTION_SEPARATOR, escape_one_line, split_position};
 use crate::feature::FeatureSet;
+use crate::reference::dump::without_column_accesses;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -268,5 +269,8 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
     }) {
         lines = &lines[..cut];
     }
-    expected_from_lines(lines)
+    Some(match expected_from_lines(lines)? {
+        Expected::Tree(tree) => Expected::Tree(without_column_accesses(&tree)),
+        error @ Expected::Error(_) => error,
+    })
 }

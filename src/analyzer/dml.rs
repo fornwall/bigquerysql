@@ -1,15 +1,14 @@
 use super::ddl::AssignedColumn;
-use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, prune, types};
+use super::{Analyzer, NamedColumn, Scope, TableNames, columns_of, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_pseudo_column::is_unwritable_partition_date;
 use crate::bigquery::deferred_errors::Before;
 use crate::error::{Error, Result, Span};
-use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::resolved::visit::{Node, Visitable};
+use crate::resolved::visit::Node;
 use crate::types::Type;
 use std::rc::Rc;
 
@@ -103,23 +102,12 @@ impl Analyzer<'_> {
         self.check_assert_and_returning("INSERT", &stmt.assert_rows_modified, &stmt.returning)?;
         reject_on_conflict(&stmt.on_conflict)?;
 
-        let mut access = AccessList::default();
-        access.record_writes(&insert_column_list);
-        for row in source.row_list() {
-            row.value_list
-                .iter()
-                .for_each(|value| access.record_value(value));
-        }
-        let mut insert = r::InsertStmt {
+        Ok(r::Statement::Insert(r::InsertStmt {
             hint_list: Vec::new(),
             table_scan,
             insert_column_list,
             source,
-            column_access_list: Vec::new(),
-        };
-        self.prune_columns(&mut insert);
-        insert.column_access_list = access.list_for(&insert.table_scan);
-        Ok(r::Statement::Insert(insert))
+        }))
     }
 
     fn resolve_insert_row(
@@ -216,17 +204,11 @@ impl Analyzer<'_> {
         let where_expr = self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
         self.check_assert_and_returning("DELETE", &stmt.assert_rows_modified, &stmt.returning)?;
 
-        let mut access = AccessList::default();
-        access.record_reads(&where_expr);
-        let mut delete = r::DeleteStmt {
+        Ok(r::Statement::Delete(r::DeleteStmt {
             hint_list: Vec::new(),
             table_scan,
-            column_access_list: Vec::new(),
             where_expr,
-        };
-        self.prune_columns(&mut delete);
-        delete.column_access_list = access.list_for(&delete.table_scan);
-        Ok(r::Statement::Delete(delete))
+        }))
     }
 
     /// BigQuery parses a DELETE's USING clause but looks up every table the statement names
@@ -291,20 +273,13 @@ impl Analyzer<'_> {
             true,
         )?;
 
-        let mut access = AccessList::default();
-        access.record_reads(&where_expr);
-        access.record_updates(&update_item_list);
-        let mut update = r::UpdateStmt {
+        Ok(r::Statement::Update(r::UpdateStmt {
             hint_list: Vec::new(),
             table_scan,
-            column_access_list: Vec::new(),
             where_expr,
             update_item_list,
             from_scan,
-        };
-        self.prune_columns(&mut update);
-        update.column_access_list = access.list_for(&update.table_scan);
-        Ok(r::Statement::Update(update))
+        }))
     }
 
     fn resolve_update_items(
@@ -414,8 +389,6 @@ impl Analyzer<'_> {
         let merge_expr = self.coerce_to_bool(merge_expr, "merge condition", stmt.on.span())?;
 
         let mut when_clause_list = Vec::with_capacity(stmt.when_clauses.len());
-        let mut access = AccessList::default();
-        access.record_reads(&merge_expr);
 
         for clause in &stmt.when_clauses {
             let match_type = clause.match_type;
@@ -435,7 +408,6 @@ impl Analyzer<'_> {
                 })
                 .transpose()?;
             if let Some(expr) = &match_expr {
-                access.record_reads(expr);
                 self.defer_correlated_subquery(Node::Expr(expr), "WHEN");
             }
 
@@ -465,7 +437,6 @@ impl Analyzer<'_> {
                         visible_scope,
                         false,
                     )?;
-                    access.record_updates(&update_item_list);
                     for item in &update_item_list {
                         self.defer_correlated_subquery(Node::DmlValue(&item.set_value), "UPDATE");
                     }
@@ -490,10 +461,6 @@ impl Analyzer<'_> {
                     let row =
                         self.resolve_merge_insert_row(row, &insert_column_list, &source_scope)?;
                     self.defer_correlated_subquery(Node::InsertRow(&row), "INSERT");
-                    access.record_writes(&insert_column_list);
-                    row.value_list
-                        .iter()
-                        .for_each(|value| access.record_value(value));
                     insert_row = Some(row);
                     r::MergeActionType::Insert
                 }
@@ -510,17 +477,13 @@ impl Analyzer<'_> {
             });
         }
 
-        let mut merge = r::MergeStmt {
+        Ok(r::Statement::Merge(r::MergeStmt {
             hint_list: Vec::new(),
             table_scan,
-            column_access_list: Vec::new(),
             from_scan,
             merge_expr,
             when_clause_list,
-        };
-        self.prune_columns(&mut merge);
-        merge.column_access_list = access.list_for(&merge.table_scan);
-        Ok(r::Statement::Merge(merge))
+        }))
     }
 
     fn defer_inserted_partition_date(
@@ -763,63 +726,6 @@ fn reject_on_conflict(clause: &Option<ast::OnConflictClause>) -> Result<()> {
     match clause {
         Some(clause) => Err(invalid!(clause.span, "ON CONFLICT is not supported")),
         None => Ok(()),
-    }
-}
-
-#[derive(Default)]
-struct AccessList {
-    by_column: FastMap<usize, r::ObjectAccess>,
-}
-
-impl AccessList {
-    fn record(&mut self, id: usize, access: r::ObjectAccess) {
-        let entry = self.by_column.entry(id).or_insert(r::ObjectAccess::None);
-        *entry = entry.union_with(access);
-    }
-
-    fn record_writes(&mut self, columns: &[r::ResolvedColumn]) {
-        for column in columns {
-            self.record(column.id, r::ObjectAccess::Write);
-        }
-    }
-
-    fn record_value(&mut self, value: &r::DmlValue) {
-        if let r::DmlValue::Value(value) = value {
-            self.record_reads(value);
-        }
-    }
-
-    fn record_updates(&mut self, items: &[r::UpdateItem]) {
-        for item in items {
-            if let Some(column) = updated_column(&item.target) {
-                self.record(column.id, r::ObjectAccess::Write);
-                if !matches!(item.target, r::Expr::ColumnRef { .. }) {
-                    self.record(column.id, r::ObjectAccess::Read);
-                }
-            }
-            self.record_value(&item.set_value);
-        }
-    }
-
-    fn record_reads(&mut self, expr: &r::Expr) {
-        let mut ids = prune::ColumnIdSet::default();
-        prune::referenced_column_ids(expr.as_node(), &mut ids);
-        for id in ids.iter() {
-            self.record(id, r::ObjectAccess::Read);
-        }
-    }
-
-    fn list_for(&self, table_scan: &r::TableScan) -> Vec<r::ObjectAccess> {
-        table_scan
-            .column_list
-            .iter()
-            .map(|c| {
-                self.by_column
-                    .get(&c.id)
-                    .copied()
-                    .unwrap_or(r::ObjectAccess::None)
-            })
-            .collect()
     }
 }
 
