@@ -3,6 +3,7 @@ use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
+use CollationUse::*;
 
 /// What a function does with the collations of its arguments.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,17 +25,17 @@ pub(crate) enum CollationUse {
 impl CollationUse {
     fn propagates(self, index: usize, len: usize) -> bool {
         match self {
-            CollationUse::Propagates | CollationUse::Operates => true,
-            CollationUse::PropagatesFirst => index == 0,
-            CollationUse::Case { operand } => is_case_value(operand, index, len),
-            CollationUse::Ignores | CollationUse::Rejects => false,
+            Propagates | Operates => true,
+            PropagatesFirst => index == 0,
+            Case { operand } => is_case_value(operand, index, len),
+            Ignores | Rejects => false,
         }
     }
 
     fn operates(self, index: usize, len: usize) -> bool {
         match self {
-            CollationUse::Operates => true,
-            CollationUse::Case { operand } => operand && !is_case_value(operand, index, len),
+            Operates => true,
+            Case { operand } => operand && !is_case_value(operand, index, len),
             _ => false,
         }
     }
@@ -162,6 +163,9 @@ pub(super) fn resolve_call_collations(
 ) -> Result<r::OperationCollation> {
     let collation_use = function.definition().collation;
     let propagates = type_supports_collation(ret);
+    if !propagates && !distinct && matches!(collation_use, Propagates | PropagatesFirst | Ignores) {
+        return Ok(r::OperationCollation::default());
+    }
     let mut result = Collation::Unspecified;
     let mut operation = Collation::Unspecified;
     for (index, arg) in args.iter().enumerate() {
@@ -169,7 +173,7 @@ pub(super) fn resolve_call_collations(
         if !collation.is_specified() {
             continue;
         }
-        if collation_use == CollationUse::Rejects {
+        if collation_use == Rejects {
             return Err(Error::type_mismatch(
                 span,
                 format!(
