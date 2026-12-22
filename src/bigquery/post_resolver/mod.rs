@@ -172,32 +172,25 @@ fn rules(
     if contents.join_condition && (contents.subquery || contents.user_defined_call) && checks_body {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
-    let simplified_query = || {
-        if later.constant_argument || contents.full_join && checks_body {
-            simplified::validate(stmt)?;
-        }
-        (later.unsupported_aggregate.as_deref()).map_or(Ok(()), |first| {
-            unsupported_calls::unsupported_aggregate(stmt, first)
-        })
-    };
     let materialized_view = match stmt {
         S::CreateMaterializedView(view) => Some(view),
         _ => None,
     };
-    if materialized_view.is_none() {
-        if contents.sample && checks_body {
-            tablesample::sampled_table_read_again(stmt)?;
-        }
-        simplified_query()?;
+    match materialized_view {
+        Some(view) => materialized_view::query(view, context.catalog)?,
+        None if contents.sample && checks_body => tablesample::sampled_table_read_again(stmt)?,
+        None => {}
+    }
+    if later.constant_argument || contents.full_join && checks_body {
+        simplified::validate(stmt)?;
+    }
+    if let Some(first) = &later.unsupported_aggregate {
+        unsupported_calls::unsupported_aggregate(stmt, first)?;
     }
     if later.encryption {
         encryption::validate(stmt, context.options)?;
     }
     fields::field_repeated_in_another_case(stmt)?;
-    if let Some(view) = materialized_view {
-        materialized_view::query(view, context.catalog)?;
-        simplified_query()?;
-    }
     match declared_columns(stmt) {
         Some(columns) => fields::declared_columns_in_order(columns, created, values)?,
         None => {
