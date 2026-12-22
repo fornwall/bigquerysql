@@ -1,0 +1,7 @@
+# Key chains are the structs that the encryption functions take
+SELECT KEYS.KEYSET_CHAIN('x', b'x'), DLP_KEY_CHAIN('x', b'x')
+  tree: keys.keyset_chain(STRING, BYTES) -> STRUCT<kms_resource_name STRING, first_level_keyset BYTES, second_level_keyset BYTES>
+  tree: dlp_key_chain(STRING, BYTES) -> STRUCT<kms_resource_name STRING, wrapped_key BYTES>
+SELECT AEAD.DECRYPT_STRING(KEYS.KEYSET_CHAIN('x', b'x'), b'x', ''), DLP_DETERMINISTIC_ENCRYPT(DLP_KEY_CHAIN('x', b'x'), 'x', '')
+  tree: aead.decrypt_string(STRUCT<kms_resource_name STRING, first_level_keyset BYTES, second_level_keyset BYTES>, BYTES, STRING) -> STRING
+  tree: dlp_deterministic_encrypt(STRUCT<kms_resource_name STRING, wrapped_key BYTES>, STRING, STRING) -> STRING

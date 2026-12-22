@@ -101,3 +101,7 @@ SELECT JUSTIFY_INTERVAL(INTERVAL 1 DAY, INTERVAL 1 DAY)
       Signature accepts at most 1 argument, found 2 arguments at [1:8]
 SELECT SAFE.JUSTIFY_DAYS(INTERVAL 1 DAY)
   SAFE with function justify_days is not supported.
+
+# An untyped NULL is a TIMESTAMP for every date part
+SELECT TIMESTAMP_DIFF(NULL, NULL, YEAR), TIMESTAMP_DIFF(NULL, NULL, ISOWEEK), TIMESTAMP_DIFF(NULL, NULL, WEEK(MONDAY)), TIMESTAMP_DIFF(NULL, NULL, DAY)
+  tree: timestamp_diff(TIMESTAMP, TIMESTAMP, DATE_TIME_PART) -> INT64

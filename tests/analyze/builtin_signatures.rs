@@ -1,16 +1,7 @@
 use crate::schema::table;
-use bigquerysql::resolved::visit::{Node, Visitable};
-use bigquerysql::resolved::{BuiltinFunction, Function};
-use bigquerysql::{SimpleCatalog, Type, resolved as r};
-
-mod aggregate;
-mod array;
-mod datetime;
-mod encryption;
-mod geography;
-mod numeric;
-mod registry;
-mod string;
+use bigquerysql::resolved::BuiltinFunction;
+use bigquerysql::resolved::visit::Node;
+use bigquerysql::{SimpleCatalog, analyze, resolved as r};
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
@@ -28,106 +19,65 @@ fn analyzed(sql: &str) -> r::Statement {
     super::analyzed_against(&catalog(), sql)
 }
 
-/// The first call `sql` projects, aggregates or windows, as `name(argument types) -> type`.
-fn call_shape(sql: &str) -> String {
-    fn shape(function: &Function, args: &[r::Expr], ty: &Type) -> String {
-        let args: Vec<String> = args.iter().map(|a| a.ty().to_string()).collect();
-        format!("{function}({}) -> {ty}", args.join(", "))
-    }
-
-    fn find(expr: &r::Expr) -> Option<String> {
-        match expr {
-            r::Expr::FunctionCall {
-                function, args, ty, ..
-            } => Some(shape(function, args, ty)),
-            r::Expr::AggregateFunctionCall(call) => {
-                Some(shape(&call.function, &call.args, &call.ty))
-            }
-            r::Expr::AnalyticFunctionCall(call) => {
-                Some(shape(&call.function, &call.args, &call.ty))
-            }
-            _ => None,
-        }
-    }
-    let stmt = analyzed(sql);
-    let r::Statement::Query(query) = &stmt else {
-        panic!("`{sql}` is not a query");
-    };
-    query
-        .query
-        .descendants()
-        .filter_map(Node::as_scan)
-        .find_map(|scan| match scan {
-            r::Scan::Project(project) => project.exprs.iter().find_map(|c| find(&c.expr)),
-            r::Scan::Aggregate(aggregate) => aggregate
-                .base
-                .aggregate_list
-                .iter()
-                .chain(&aggregate.base.group_by_list)
-                .find_map(|c| find(&c.expr)),
-            r::Scan::Analytic(analytic) => analytic
-                .function_group_list
-                .iter()
-                .flat_map(|group| &group.analytic_function_list)
-                .find_map(|c| find(&c.expr)),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("no function call in `{sql}`"))
-}
-
-fn output_types(sql: &str) -> Vec<String> {
-    let r::Statement::Query(query) = analyzed(sql) else {
-        panic!("`{sql}` is not a query");
-    };
-    query
-        .output_columns
-        .iter()
-        .map(|column| column.column.ty.to_string())
-        .collect()
-}
-
-/// The arguments and concrete signature of the first call to `builtin` in `statement`.
-fn builtin_call(
-    statement: &r::Statement,
-    builtin: BuiltinFunction,
-) -> (&[r::Expr], Vec<r::SignatureArgument>) {
-    Node::Statement(statement)
-        .descendants()
-        .find_map(|node| match node.as_expr()? {
-            r::Expr::FunctionCall {
-                function: Function::Builtin(function),
+/// Each call in `statement`, as `name(argument types) -> type`. The type of an argument follows
+/// the name of its parameter, if that has one.
+fn calls(statement: &r::Statement) -> String {
+    let mut lines = String::new();
+    for node in Node::Statement(statement).descendants() {
+        let (function, args, signature, ty) = match node.as_expr() {
+            Some(r::Expr::FunctionCall {
+                function,
                 args,
                 signature,
+                ty,
                 ..
-            } if *function == builtin => Some((args.as_slice(), signature.arguments(args))),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("no call to {builtin:?}"))
+            }) => (function, args, signature, ty),
+            Some(r::Expr::AggregateFunctionCall(call)) => {
+                (&call.function, &call.args, &call.signature, &call.ty)
+            }
+            Some(r::Expr::AnalyticFunctionCall(call)) => {
+                (&call.function, &call.args, &call.signature, &call.ty)
+            }
+            _ => continue,
+        };
+        let parameters = signature.arguments(args);
+        let names = parameters
+            .iter()
+            .flat_map(|parameter| std::iter::repeat_n(parameter.name(), parameter.occurrences));
+        let args: Vec<_> = args
+            .iter()
+            .zip(names.chain(std::iter::repeat(None)))
+            .map(|(arg, name)| match name {
+                Some(name) => format!("{name} => {}", arg.ty()),
+                None => arg.ty().to_string(),
+            })
+            .collect();
+        lines += &format!("{function}({}) -> {ty}\n", args.join(", "));
+    }
+    lines
 }
 
-/// The values of `args`, each of which must be an untyped literal.
-fn literal_values(args: &[r::Expr]) -> Vec<r::Value> {
-    args.iter()
-        .map(|arg| match arg {
-            r::Expr::Literal {
-                value,
-                has_explicit_type: false,
-                ..
-            } => value.clone(),
-            other => panic!("not an untyped literal: {other:?}"),
-        })
-        .collect()
-}
-
-/// Each case file here shows a statement's first call, as [`call_shape`] renders it, above its
-/// tree.
+/// Each case file here shows the calls of a statement, as [`calls`] renders them, above its tree.
 #[test]
 fn case_files_have_their_recorded_outcomes() {
     crate::cases::assert_case_files("tests/analyze/builtin_signatures", |_| {
         let catalog = catalog();
         move |sql: &str| {
             let tree = crate::analysis::tree(&catalog, sql)?;
-            Ok(format!("{}\n{tree}", call_shape(sql)))
+            Ok(calls(&analyzed(sql)) + &tree)
         }
     });
+}
+
+#[test]
+fn no_registered_builtin_name_is_reported_as_not_found() {
+    let not_found: Vec<String> = BuiltinFunction::ALL
+        .iter()
+        .filter(|builtin| !builtin.name().starts_with('$'))
+        .map(|builtin| format!("SELECT {}()", builtin.name()))
+        .filter_map(|sql| analyze(&sql, &catalog()).err())
+        .map(|error| error.to_string())
+        .filter(|rendered| rendered.starts_with("Function not found"))
+        .collect();
+    assert_eq!(not_found, Vec::<String>::new());
 }

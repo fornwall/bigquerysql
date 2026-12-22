@@ -1,25 +1,25 @@
 # Named arguments bind and materialize their defaults
 SELECT PARSE_JSON('{}')
-  tree: parse_json(STRING, STRING) -> JSON
+  tree: parse_json(STRING, wide_number_mode => STRING) -> JSON
 SELECT PARSE_JSON('{}', wide_number_mode => 'round')
-  tree: parse_json(STRING, STRING) -> JSON
+  tree: parse_json(STRING, wide_number_mode => STRING) -> JSON
 SELECT TO_JSON(1)
-  tree: to_json(INT64, BOOL) -> JSON
+  tree: to_json(INT64, stringify_wide_numbers => BOOL) -> JSON
 SELECT TO_JSON(1, stringify_wide_numbers => true)
-  tree: to_json(INT64, BOOL) -> JSON
+  tree: to_json(INT64, stringify_wide_numbers => BOOL) -> JSON
 SELECT MAKE_INTERVAL(second => 1, year => 2)
-  tree: make_interval(INT64, INT64, INT64, INT64, INT64, INT64) -> INTERVAL
+  tree: make_interval(year => INT64, month => INT64, day => INT64, hour => INT64, minute => INT64, second => INT64) -> INTERVAL
 SELECT CONTAINS_SUBSTR('abc', 'b')
-  tree: contains_substr(STRING, STRING, STRING) -> BOOL
+  tree: contains_substr(STRING, STRING, json_scope => STRING) -> BOOL
 SELECT CONTAINS_SUBSTR('abc', 'b', json_scope => 'JSON_VALUES')
-  tree: contains_substr(STRING, STRING, STRING) -> BOOL
+  tree: contains_substr(STRING, STRING, json_scope => STRING) -> BOOL
 # EDIT_DISTANCE's named-only tail has no default, so an unwritten one adds no argument.
 SELECT EDIT_DISTANCE('kitten', 'sitting')
   tree: edit_distance(STRING, STRING) -> INT64
 SELECT EDIT_DISTANCE('abcdefg', 'a', max_distance => 2)
-  tree: edit_distance(STRING, STRING, INT64) -> INT64
+  tree: edit_distance(STRING, STRING, max_distance => INT64) -> INT64
 SELECT EDIT_DISTANCE(b'ab', b'cd', max_distance => NULL)
-  tree: edit_distance(BYTES, BYTES, INT64) -> INT64
+  tree: edit_distance(BYTES, BYTES, max_distance => INT64) -> INT64
 SELECT PARSE_JSON('{}', 'exact')
   No matching signature for function PARSE_JSON
     Argument types: STRING, STRING
@@ -127,3 +127,13 @@ SELECT FLATTEN([1], depth => 1)
   Function not found: FLATTEN at [1:8]
 SELECT [1].FLATTEN()
   Function not found: FLATTEN at [1:12]
+
+# Only a parameter that BigQuery names has a name
+SELECT JSON_KEYS(JSON '{}', 1, mode => 'lax')
+  tree: json_keys(JSON, INT64, mode => STRING) -> ARRAY<STRING>
+SELECT MAKE_INTERVAL(1, day => 3)
+  tree: make_interval(year => INT64, month => INT64, day => INT64, hour => INT64, minute => INT64, second => INT64) -> INTERVAL
+SELECT REGEXP_EXTRACT('abc', 'b')
+  tree: regexp_extract(STRING, STRING) -> STRING
+SELECT STARTS_WITH('abc', 'a')
+  tree: starts_with(STRING, STRING) -> BOOL

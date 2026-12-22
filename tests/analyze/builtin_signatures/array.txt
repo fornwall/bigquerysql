@@ -4,9 +4,9 @@ SELECT ARRAY_LENGTH(SPLIT(s)) FROM t
 SELECT ARRAY_REVERSE(SPLIT(s)) FROM t
   tree: array_reverse(ARRAY<STRING>) -> ARRAY<STRING>
 SELECT ARRAY_FIRST(SPLIT(s)) FROM t
-  tree: array_first(ARRAY<STRING>) -> STRING
+  tree: array_first(input_array => ARRAY<STRING>) -> STRING
 SELECT ARRAY_LAST([1, 2]) FROM t
-  tree: array_last(ARRAY<INT64>) -> INT64
+  tree: array_last(input_array => ARRAY<INT64>) -> INT64
 SELECT ARRAY_LENGTH(flag) FROM t
   No matching signature for function ARRAY_LENGTH
     Argument types: BOOL
@@ -82,3 +82,12 @@ SELECT ARRAY_TRANSFORM([1], 'a')
 # Array transform refuses the safe prefix
 SELECT SAFE.ARRAY_TRANSFORM([1], e -> e)
   Function ARRAY_TRANSFORM does not support SAFE error mode at [1:8]
+
+# The result has the type of the array
+SELECT ARRAY_FIRST_N([STRUCT('x' AS label)], 1), ARRAY_FIRST_N([DATE '2026-09-16'], 1)
+  tree: array_first_n(ARRAY<STRUCT<label STRING>>, INT64) -> ARRAY<STRUCT<label STRING>>
+  tree: array_first_n(ARRAY<DATE>, INT64) -> ARRAY<DATE>
+
+# Every parameter has a name
+SELECT ARRAY_SLICE([1, 2], 0, -1)
+  tree: array_slice(array_to_slice => ARRAY<INT64>, start_offset => INT64, end_offset => INT64) -> ARRAY<INT64>

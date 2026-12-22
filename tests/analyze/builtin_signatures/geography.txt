@@ -13,3 +13,70 @@ SELECT ST_GEOGFROMTEXT('POINT(1 2)', make_valid => FALSE, planar => FALSE, orien
 # Safe constructor preserves error mode
 SELECT SAFE.ST_GEOGFROMTEXT('POINT(1 91)')
   tree: FunctionCall(st_geogfromtext, args=[Literal(String("POINT(1 91)"), STRING)], GEOGRAPHY, error_mode=SafeErrorMode)
+
+# The functions in one array have one type
+SELECT [ST_BOUNDARY(g), ST_BUFFER(g, 1.0), ST_BUFFERWITHTOLERANCE(g, 1.0, 0.5), ST_CENTROID(g), ST_CLOSESTPOINT(g, g), ST_CONVEXHULL(g), ST_DIFFERENCE(g, g), ST_ENDPOINT(g), ST_EXTERIORRING(g), ST_GEOGFROM('x'), ST_GEOGFROMGEOJSON('x'), ST_GEOGFROMWKB('x'), ST_GEOGPOINTFROMGEOHASH('x'), ST_INTERSECTION(g, g), ST_LINEINTERPOLATEPOINT(g, 0.5), ST_LINESUBSTRING(g, 0.2, 0.8), ST_MAKELINE(g, g), ST_MAKEPOLYGON(g), ST_MAKEPOLYGONORIENTED([g]), ST_POINTN(g, 1), ST_SIMPLIFY(g, 0.5), ST_SNAPTOGRID(g, 0.5), ST_STARTPOINT(g), ST_UNION(g, g)] FROM (SELECT ST_GEOGPOINT(1, 2) AS g)
+  tree: $make_array(GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY, GEOGRAPHY) -> ARRAY<GEOGRAPHY>
+SELECT [ST_CONTAINS(g, g), ST_COVEREDBY(g, g), ST_COVERS(g, g), ST_DISJOINT(g, g), ST_DWITHIN(g, g, 1.0), ST_EQUALS(g, g), ST_HAUSDORFFDWITHIN(g, g, 1.0), ST_INTERSECTS(g, g), ST_INTERSECTSBOX(g, 0.0, 0.0, 1.0, 1.0), ST_ISCLOSED(g), ST_ISCOLLECTION(g), ST_ISEMPTY(g), ST_ISRING(g), ST_TOUCHES(g, g), ST_WITHIN(g, g)] FROM (SELECT ST_GEOGPOINT(1, 2) AS g)
+  tree: $make_array(BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL) -> ARRAY<BOOL>
+SELECT [S2_CELLIDFROMPOINT(g), ST_DIMENSION(g), ST_NPOINTS(g), ST_NUMGEOMETRIES(g), ST_NUMPOINTS(g)], [ST_ASGEOJSON(g), ST_ASTEXT(g), ST_GEOHASH(g), ST_GEOMETRYTYPE(g)] FROM (SELECT ST_GEOGPOINT(1, 2) AS g)
+  tree: $make_array(INT64, INT64, INT64, INT64, INT64) -> ARRAY<INT64>
+  tree: $make_array(STRING, STRING, STRING, STRING) -> ARRAY<STRING>
+
+# Functions of the other types
+SELECT ST_ANGLE(g, g, g), ST_AZIMUTH(g, g), ST_DISTANCE(g, g), ST_HAUSDORFFDISTANCE(g, g), ST_LENGTH(g), ST_LINELOCATEPOINT(g, g), ST_MAXDISTANCE(g, g), ST_PERIMETER(g), ST_X(g), ST_Y(g) FROM (SELECT ST_GEOGPOINT(1, 2) AS g)
+  tree: st_angle(GEOGRAPHY, GEOGRAPHY, GEOGRAPHY) -> FLOAT64
+  tree: st_azimuth(GEOGRAPHY, GEOGRAPHY) -> FLOAT64
+  tree: st_distance(GEOGRAPHY, GEOGRAPHY) -> FLOAT64
+  tree: st_hausdorffdistance(GEOGRAPHY, GEOGRAPHY, directed => BOOL) -> FLOAT64
+  tree: st_length(GEOGRAPHY) -> FLOAT64
+  tree: st_linelocatepoint(GEOGRAPHY, GEOGRAPHY) -> FLOAT64
+  tree: st_maxdistance(GEOGRAPHY, GEOGRAPHY) -> FLOAT64
+  tree: st_perimeter(GEOGRAPHY) -> FLOAT64
+  tree: st_x(GEOGRAPHY) -> FLOAT64
+  tree: st_y(GEOGRAPHY) -> FLOAT64
+SELECT ST_ASBINARY(g), ST_BOUNDINGBOX(g), S2_COVERINGCELLIDS(g), [ST_DUMP(g)[OFFSET(0)], ST_INTERIORRINGS(g)[OFFSET(0)]] FROM (SELECT ST_GEOGPOINT(1, 2) AS g)
+  tree: st_asbinary(GEOGRAPHY) -> BYTES
+  tree: st_boundingbox(GEOGRAPHY) -> STRUCT<xmin FLOAT64, ymin FLOAT64, xmax FLOAT64, ymax FLOAT64>
+  tree: s2_coveringcellids(GEOGRAPHY, min_level => INT64, max_level => INT64, max_cells => INT64, buffer => FLOAT64) -> ARRAY<INT64>
+  tree: st_dump(GEOGRAPHY) -> ARRAY<GEOGRAPHY>
+  tree: st_interiorrings(GEOGRAPHY) -> ARRAY<GEOGRAPHY>
+SELECT ST_REGIONSTATS(ST_GEOGPOINT(1, 2), 'x')
+  tree: st_regionstats(GEOGRAPHY, STRING) -> STRUCT<count INT64, min FLOAT64, max FLOAT64, stdDev FLOAT64, sum FLOAT64, mean FLOAT64, area FLOAT64>
+SELECT ST_NEAREST_NEIGHBORS(1, ST_GEOGPOINT(0, 0), ST_GEOGPOINT(1, 1), 2) OVER () FROM UNNEST([1])
+  tree: st_nearest_neighbors(INT64, GEOGRAPHY, GEOGRAPHY, INT64) -> ARRAY<STRUCT<neighbor INT64, distance FLOAT64>>
+SELECT ST_NEAREST_NEIGHBORS(STRUCT(1 AS x), ST_GEOGPOINT(0, 0), ST_GEOGPOINT(1, 1), 2) OVER () FROM UNNEST([1])
+  tree: st_nearest_neighbors(STRUCT<x INT64>, GEOGRAPHY, GEOGRAPHY, INT64) -> ARRAY<STRUCT<neighbor STRUCT<x INT64>, distance FLOAT64>>
+
+# A parameter that the call leaves out has its default
+SELECT ST_GEOGFROMWKB(b'', planar => FALSE, oriented => TRUE)
+  tree: st_geogfromwkb(BYTES, oriented => BOOL, planar => BOOL, make_valid => BOOL) -> GEOGRAPHY
+  tree: Literal(Bool(true), BOOL), Literal(Bool(false), BOOL), Literal(Bool(false), BOOL)
+SELECT S2_CELLIDFROMPOINT(NULL)
+  tree: s2_cellidfrompoint(GEOGRAPHY, level => INT64) -> INT64
+  tree: Literal(Int64(30), INT64)
+SELECT S2_COVERINGCELLIDS(NULL)
+  tree: s2_coveringcellids(GEOGRAPHY, min_level => INT64, max_level => INT64, max_cells => INT64, buffer => FLOAT64) -> ARRAY<INT64>
+  tree: Literal(Int64(0), INT64), Literal(Int64(30), INT64), Literal(Int64(8), INT64), Literal(Float64(0.0), FLOAT64)
+SELECT ST_BUFFER(NULL, 1)
+  tree: st_buffer(GEOGRAPHY, FLOAT64, num_seg_quarter_circle => FLOAT64, use_spheroid => BOOL, endcap => STRING, side => STRING) -> GEOGRAPHY
+  tree: Literal(Float64(8.0), FLOAT64), Literal(Bool(false), BOOL), Literal(String("ROUND"), STRING), Literal(String("BOTH"), STRING)
+SELECT ST_BUFFERWITHTOLERANCE(NULL, 1, 0.5)
+  tree: st_bufferwithtolerance(GEOGRAPHY, FLOAT64, tolerance_meters => FLOAT64, use_spheroid => BOOL, endcap => STRING, side => STRING) -> GEOGRAPHY
+  tree: Literal(Bool(false), BOOL), Literal(String("ROUND"), STRING), Literal(String("BOTH"), STRING)
+SELECT ST_GEOGFROMWKB(b'')
+  tree: st_geogfromwkb(BYTES) -> GEOGRAPHY
+SELECT ST_GEOGFROMWKB(b'', make_valid => TRUE)
+  tree: st_geogfromwkb(BYTES, oriented => BOOL, planar => BOOL, make_valid => BOOL) -> GEOGRAPHY
+  tree: Literal(Bool(false), BOOL), Literal(Bool(false), BOOL), Literal(Bool(true), BOOL)
+SELECT ST_GEOGFROMTEXT('POINT(0 0)', planar => TRUE)
+  tree: st_geogfromtext(STRING, oriented => BOOL, planar => BOOL, make_valid => BOOL) -> GEOGRAPHY
+  tree: Literal(Bool(false), BOOL), Literal(Bool(true), BOOL), Literal(Bool(false), BOOL)
+SELECT ST_GEOGFROMGEOJSON('{}')
+  tree: st_geogfromgeojson(STRING) -> GEOGRAPHY
+SELECT ST_HAUSDORFFDISTANCE(NULL, NULL)
+  tree: st_hausdorffdistance(GEOGRAPHY, GEOGRAPHY, directed => BOOL) -> FLOAT64
+  tree: Literal(Bool(false), BOOL)
+SELECT ST_HAUSDORFFDWITHIN(NULL, NULL, 1)
+  tree: st_hausdorffdwithin(GEOGRAPHY, GEOGRAPHY, FLOAT64, directed => BOOL) -> BOOL
+  tree: Literal(Bool(false), BOOL)

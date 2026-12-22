@@ -216,11 +216,11 @@ SELECT FORMAT('%.*f', 2, 1.0)
 
 # The zstd functions take a level by position or name and a size limit by name
 SELECT ZSTD_COMPRESS(b) FROM t
-  tree: zstd_compress(BYTES, INT64) -> BYTES
+  tree: zstd_compress(BYTES, level => INT64) -> BYTES
 SELECT ZSTD_COMPRESS(s, level => 22) FROM t
-  tree: zstd_compress(STRING, INT64) -> BYTES
+  tree: zstd_compress(STRING, level => INT64) -> BYTES
 SELECT ZSTD_DECOMPRESS_TO_STRING(b) FROM t
-  tree: zstd_decompress_to_string(BYTES, INT64) -> STRING
+  tree: zstd_decompress_to_string(BYTES, size_limit => INT64) -> STRING
 # BigQuery dry runs on 2026-12-09.
 SELECT ZSTD_COMPRESS(b'x')
 SELECT ZSTD_COMPRESS('x', level => 22)
@@ -331,3 +331,13 @@ SELECT FORMAT('%s', [STRUCT('a' AS x)])
 # Format names a range by its endpoint type
 SELECT FORMAT('%s', RANGE(DATE '2020-01-01', NULL))
   Invalid type for argument 2 to FORMAT; Expected STRING; Got DATE at [1:8]
+
+# Text statistics are arrays of their own structs
+SELECT BAG_OF_WORDS(['a']), TF_IDF(['a']) OVER () FROM UNNEST([1])
+  tree: bag_of_words(ARRAY<STRING>) -> ARRAY<STRUCT<term STRING, count INT64>>
+  tree: tf_idf(ARRAY<STRING>) -> ARRAY<STRUCT<index STRING, value FLOAT64>>
+
+# Named arguments bind in the order of the signature
+SELECT SEARCH(JSON '{"x":"a"}', 'a', analyzer_options => '{}', analyzer => 'LOG_ANALYZER', json_scope => 'JSON_VALUES')
+  tree: search(JSON, STRING, json_scope => STRING, analyzer => STRING, analyzer_options => STRING) -> BOOL
+  tree: Literal(String("JSON_VALUES"), STRING), Literal(String("LOG_ANALYZER"), STRING), Literal(String("{}"), STRING)
