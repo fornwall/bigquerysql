@@ -227,3 +227,54 @@ CREATE TABLE t (`_ADJUSTED_CHANGE_TIMESTAMPx` INT64)
   Invalid field name "_ADJUSTED_CHANGE_TIMESTAMPx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
 CREATE TABLE t (`_CHANGE_SEQUENCE_NUMBERx` INT64)
   Invalid field name "_CHANGE_SEQUENCE_NUMBERx". Field names are not allowed to start with the (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and _CHANGE_SEQUENCE_NUMBER
+
+# A HIDDEN column is reported after a table's DEFAULT COLLATE and before its fields
+# ALTER TABLE checks its actions in order.
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN)
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.h (a INT64 NOT NULL HIDDEN, b STRING(5))
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN) AS SELECT 1 AS a
+  HIDDEN columns are not supported
+CREATE EXTERNAL TABLE sq_scratch.h (a INT64 HIDDEN) OPTIONS(format='CSV', uris=['gs://a/b'])
+  HIDDEN columns are not supported
+ALTER TABLE sq_scratch.gt_person ADD COLUMN a INT64 HIDDEN
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN, b NOSUCH)
+  Type not found: NOSUCH at [1:46]
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN) PARTITION BY nosuch
+  Unrecognized name: nosuch at [1:57]
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN) OPTIONS(partition_expiration_days=1)
+  partition_expiration_days value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN, PRIMARY KEY (a))
+  Enforcement of primary keys is not supported
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN) DEFAULT COLLATE 'x'
+  Collation 'x' is unsupported.
+CREATE TABLE sq_scratch.h (b INT64 OPTIONS(rounding_mode='x'), a INT64 HIDDEN)
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.h (`b!` INT64, a INT64 HIDDEN)
+  HIDDEN columns are not supported
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN, b INT64) CLUSTER BY b, b
+  HIDDEN columns are not supported
+ALTER TABLE sq_scratch.gt_person ADD COLUMN `b!` INT64, ADD COLUMN a INT64 HIDDEN
+  Illegal field name: b!
+ALTER TABLE sq_scratch.gt_person ADD COLUMN a INT64 HIDDEN, ADD COLUMN `b!` INT64
+  HIDDEN columns are not supported
+ALTER TABLE sq_scratch.gt_person ADD COLUMN a INT64 HIDDEN NOT NULL
+  HIDDEN columns are not supported
+
+# An attribute repeated on one column is reported before the column's type and options
+CREATE TABLE sq_scratch.h (a INT64 NOT NULL HIDDEN NOT NULL)
+  The NOT NULL attribute was specified multiple times at [1:52]
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN NOT NULL HIDDEN NOT NULL)
+  The HIDDEN attribute was specified multiple times at [1:52]
+CREATE TABLE sq_scratch.h (a INT64 PRIMARY KEY NOT ENFORCED PRIMARY KEY)
+  The PRIMARY KEY attribute was specified multiple times at [1:61]
+CREATE TABLE sq_scratch.h (a NOSUCH NOT NULL NOT NULL OPTIONS(nosuch=1))
+  The NOT NULL attribute was specified multiple times at [1:46]
+CREATE TABLE sq_scratch.h (b NOSUCH, a INT64 NOT NULL NOT NULL)
+  Type not found: NOSUCH at [1:30]
+CREATE TABLE sq_scratch.h (a INT64 NOT NULL NOT NULL) AS SELECT nosuch
+  The NOT NULL attribute was specified multiple times at [1:45]
+ALTER TABLE sq_scratch.gt_person ADD COLUMN zz INT64 NOT NULL NOT NULL
+  The NOT NULL attribute was specified multiple times at [1:63]

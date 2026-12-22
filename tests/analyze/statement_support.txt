@@ -3,12 +3,8 @@ CREATE TABLE t1 (a INT64, CHECK (a > 0))
   FeatureNotEnabled: CHECK constraints are not supported at [1:27]
 
 # Unported statements and clauses are unsupported
-# BigQuery answers HIDDEN with `HIDDEN columns are not supported`; how that ranks against
-# other rules is unmeasured.
 CREATE TABLE t1 (x INT64, y INT64 AS (x + 1))
   unsupported: generated columns
-CREATE TABLE sq_scratch.h (a INT64 HIDDEN)
-  unsupported: HIDDEN columns
 ALTER TABLE t REBUILD
   REBUILD not supported in ALTER TABLE at [1:15]
 ALTER TABLE t SET AS JSON '{}'

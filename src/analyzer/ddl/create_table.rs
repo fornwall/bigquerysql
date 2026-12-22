@@ -392,6 +392,7 @@ impl Analyzer<'_> {
                     name: column.name().to_owned(),
                     ty: column.ty().clone(),
                     annotations: annotations_of_copied_collation(&resolved.collation),
+                    is_hidden: false,
                     column: resolved,
                     default_value: None,
                 }

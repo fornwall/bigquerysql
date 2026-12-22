@@ -11,6 +11,8 @@ tree_types! {
         pub ty: Type,
         /// Collation, `NOT NULL`, options and type parameters, per nesting level.
         pub annotations: Option<ColumnAnnotations>,
+        /// Whether the column was declared `HIDDEN`, which BigQuery rejects.
+        pub is_hidden: bool,
         /// The column as the statement's other expressions reference it.
         pub column: ResolvedColumn,
         pub default_value: Option<ColumnDefaultValue>,

@@ -5,6 +5,7 @@ use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
+use std::mem::discriminant;
 
 /// The order in which column definitions are resolved: plain columns, those with a default,
 /// then generated ones.
@@ -77,6 +78,8 @@ impl Analyzer<'_> {
             name: column.name.name.clone(),
             ty,
             annotations,
+            is_hidden: column_attributes(&column.schema)
+                .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. })),
             column: resolved,
             default_value,
         })
@@ -104,17 +107,9 @@ impl Analyzer<'_> {
                 ));
             }
         }
-        let mut not_null = false;
-        for attribute in column_attributes(schema) {
-            match attribute {
-                ast::ColumnAttribute::NotNull { .. } => not_null = true,
-                ast::ColumnAttribute::Hidden { .. } => {
-                    return Err(Error::unsupported("HIDDEN columns"));
-                }
-                ast::ColumnAttribute::PrimaryKey { .. }
-                | ast::ColumnAttribute::ForeignKey { .. } => {}
-            }
-        }
+        reject_repeated_attributes(schema)?;
+        let not_null = column_attributes(schema)
+            .any(|attribute| matches!(attribute, ast::ColumnAttribute::NotNull { .. }));
         let option_list =
             self.resolve_options_list(schema.options.as_ref(), Some(option_target))?;
         let mut child_list: Vec<r::ColumnAnnotations> = Vec::new();
@@ -288,6 +283,27 @@ pub(super) fn table_constraints(
         ast::TableElement::Column(_) => None,
         ast::TableElement::Constraint(constraint) => Some(&**constraint),
     })
+}
+
+fn reject_repeated_attributes(schema: &ast::ColumnSchema) -> Result<()> {
+    for (index, attribute) in column_attributes(schema).enumerate() {
+        let (name, span) = match attribute {
+            ast::ColumnAttribute::NotNull { span } => ("NOT NULL", span),
+            ast::ColumnAttribute::Hidden { span } => ("HIDDEN", span),
+            ast::ColumnAttribute::PrimaryKey { span, .. } => ("PRIMARY KEY", span),
+            ast::ColumnAttribute::ForeignKey { .. } => continue,
+        };
+        let is_repeated = column_attributes(schema)
+            .take(index)
+            .any(|earlier| discriminant(earlier) == discriminant(attribute));
+        if is_repeated {
+            return Err(Error::invalid_clause(
+                Some(*span),
+                format!("The {name} attribute was specified multiple times"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(in crate::analyzer) fn column_attributes(
