@@ -500,3 +500,106 @@ ALTER MODEL m ALTER CONSTRAINT c NOT ENFORCED
   ALTER MODEL ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:15]
 ALTER SCHEMA s ALTER CONSTRAINT c NOT ENFORCED
   ALTER SCHEMA ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:16]
+
+# Set data type checks parameters at every depth
+ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(7)>
+  tree: AlterTableStmt parameterized
+    AlterColumnSetDataTypeAction s [STRUCT<a NUMERIC, b STRING>]
+      child 0:
+      child 1:
+        type_parameters: (max_length=7)
+# An ARRAY element's parameters may widen though its type may not change.
+ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>
+ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(4)>
+  Incompatible field change within RECORD column
+ALTER TABLE parameterized ALTER COLUMN u SET DATA TYPE STRUCT<a NUMERIC, b STRING(7)>
+  Incompatible field change within RECORD column
+ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>
+  Incompatible field change within RECORD column
+ALTER TABLE parameterized ALTER COLUMN ar SET DATA TYPE ARRAY<STRUCT<b STRING(4)>>
+  Incompatible field change within RECORD column
+ALTER TABLE parameterized ALTER COLUMN deep SET DATA TYPE STRUCT<deep STRUCT<x NUMERIC>>
+  Incompatible field change within RECORD column
+ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(MAX)>
+  Field 's.b' has unsupported type parameter MAX
+ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(MAX)>
+  Field 'a' has unsupported type parameter MAX
+
+# Set data type admits only bigquerys widenings fieldwise
+ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC
+ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC
+ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64
+ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC
+ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64
+ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>
+ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>
+  Incompatible field change within RECORD column
+ALTER TABLE widen ALTER COLUMN bn SET DATA TYPE FLOAT64
+  Field bn has changed type from BIGNUMERIC to FLOAT
+ALTER TABLE widen ALTER COLUMN d SET DATA TYPE DATETIME
+  Field d has changed type from DATE to DATETIME
+# A widening pair does not apply to an ARRAY element.
+ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>
+  ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) at [1:19]
+# Field names keep the existing column's case.
+ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<I BIGNUMERIC, N FLOAT64>
+  tree: AlterTableStmt widen
+    AlterColumnSetDataTypeAction s [STRUCT<i BIGNUMERIC, n FLOAT64>]
+
+# Set data type parameters may only become less restrictive
+ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)
+ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING
+ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(20)
+ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES
+ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)
+ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC(12,8)
+ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC
+ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(9)
+  Narrowing type parameters is not compatible
+ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(9)
+  Narrowing type parameters is not compatible
+ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(10,8)
+  Narrowing type parameters is not compatible
+ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,4)
+  Narrowing type parameters is not compatible
+ALTER TABLE params ALTER COLUMN un SET DATA TYPE NUMERIC(12,8)
+  Narrowing type parameters is not compatible
+
+# Each alter object resolves into its own node
+# Only a TABLE's SET OPTIONS list collapses into AlterTableSetOptionsStmt, merging the
+# option lists; a connection name carries its location.
+ALTER EXTERNAL SCHEMA es SET OPTIONS(description = 'd')
+  tree: AlterExternalSchemaStmt es
+ALTER CONNECTION `us.c` SET OPTIONS(description = 'd')
+  tree: AlterConnectionStmt us.c
+ALTER MODEL IF EXISTS m SET OPTIONS(description = 'd')
+  tree: AlterModelStmt m IF EXISTS
+ALTER SCHEMA s SET OPTIONS(description = 'd')
+  tree: AlterSchemaStmt s
+ALTER TABLE KeyValue SET OPTIONS(description = 'a', labels = [('a', 'b')])
+  tree: AlterTableSetOptionsStmt KeyValue
+
+# A set options before another action is refused
+# A SCHEMA's rule is ordered, not a count.
+ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET OPTIONS(description = 'd')
+  tree: AlterSchemaStmt s
+ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET DEFAULT COLLATE 'und:ci'
+  tree: AlterSchemaStmt s
+
+# A view mixing two action classes is refused
+ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ALTER COLUMN Value SET OPTIONS(description = 'b')
+  tree: AlterViewStmt KeyValue
+
+# The analyzer names the kinds of ALTER that BigQuery lacks
+ALTER DATABASE d SET OPTIONS(description = 'x')
+  Statement not supported: AlterDatabaseStatement at [1:1]
+ALTER DATABASE IF EXISTS d DROP COLUMN c
+  Statement not supported: AlterDatabaseStatement at [1:1]
+ALTER SEQUENCE IF EXISTS s SET OPTIONS(description = 'x')
+  Statement not supported: AlterSequenceStatement at [1:1]
+ALTER APPROX VIEW IF EXISTS v SET OPTIONS(description = 'x')
+  Statement not supported: AlterApproxViewStatement at [1:1]
+ALTER TABLE IF EXISTS nope DROP COLUMN c
+  ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
+ALTER VIEW nope ADD COLUMN c INT64
+  ADD COLUMN not supported in ALTER VIEW at [1:17]

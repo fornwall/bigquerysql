@@ -8,7 +8,6 @@ mod builtin_signatures;
 mod called_body;
 #[path = "../support/cases.rs"]
 mod cases;
-mod cast;
 mod catalog_downcast;
 mod catalog_failures;
 mod cluster_by;
@@ -36,8 +35,8 @@ mod join;
 mod keys_and_constraints;
 mod labels;
 mod literal;
+mod malformed_tree;
 mod match_recognize;
-mod multi_level_aggregation;
 mod name_resolution;
 mod namespace_ddl;
 #[path = "../support/nest.rs"]
@@ -116,7 +115,9 @@ fn case_files_have_their_recorded_outcomes() {
     cases::assert_case_files("tests/analyze", |topic| {
         let catalog = match topic {
             "aggregate_user_defined_call" => aggregate_user_defined_call::catalog(),
+            "alter_table" => alter_table::catalog_with_parameterized_columns(),
             "collation" => collation::catalog(),
+            "dml" => dml::catalog(),
             "dml_nested" => dml_nested::catalog(),
             "dml_writability" => dml_writability::catalog(),
             "generated_column" => generated_column::catalog(),

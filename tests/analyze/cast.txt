@@ -424,3 +424,121 @@ SELECT CAST(NULL AS STRING) AS s
     ProjectScan [$query.s#1]
       s#1 := Literal(Null, has_explicit_type) [STRING]
       SingleRowScan
+
+# A BIGNUMERIC becomes a NUMERIC rounded half away from zero, or fails at run time
+SELECT CAST(BIGNUMERIC '1.0000000005' AS NUMERIC), CAST(BIGNUMERIC '-1.0000000005' AS NUMERIC), CAST(BIGNUMERIC '1.0000000004' AS NUMERIC), CAST(BIGNUMERIC '-0.0000000005' AS NUMERIC)
+  tree: $col1#1 := Literal(Decimal("1.000000001"), has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Literal(Decimal("-1.000000001"), has_explicit_type) [NUMERIC]
+  tree: $col3#3 := Literal(Decimal("1"), has_explicit_type) [NUMERIC]
+  tree: $col4#4 := Literal(Decimal("-0.000000001"), has_explicit_type) [NUMERIC]
+SELECT CAST(BIGNUMERIC '99999999999999999999999999999.9999999994' AS NUMERIC), CAST(BIGNUMERIC '1e30' AS NUMERIC), CAST(BIGNUMERIC '99999999999999999999999999999.9999999995' AS NUMERIC), CAST(NUMERIC '1.5' AS BIGNUMERIC)
+  tree: $col1#1 := Literal(Decimal("99999999999999999999999999999.999999999"), has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Cast(Literal(Decimal(
+  tree: $col3#3 := Cast(Literal(Decimal(
+  tree: $col4#4 := Literal(Decimal("1.5"), has_explicit_type) [BIGNUMERIC]
+
+# A decimal becomes an INT64 rounded half away from zero, or fails at run time
+SELECT CAST(NUMERIC '1.5' AS INT64), CAST(NUMERIC '-2.5' AS INT64), CAST(NUMERIC '0.5' AS INT64), CAST(NUMERIC '-0.4' AS INT64)
+  tree: $col1#1 := Literal(Int64(2), has_explicit_type) [INT64]
+  tree: $col2#2 := Literal(Int64(-3), has_explicit_type) [INT64]
+  tree: $col3#3 := Literal(Int64(1), has_explicit_type) [INT64]
+  tree: $col4#4 := Literal(Int64(0), has_explicit_type) [INT64]
+SELECT CAST(BIGNUMERIC '2.5' AS INT64), CAST(BIGNUMERIC '-0.5' AS INT64), CAST(NUMERIC '9223372036854775807.4' AS INT64), CAST(BIGNUMERIC '-9223372036854775808.4' AS INT64)
+  tree: $col1#1 := Literal(Int64(3), has_explicit_type) [INT64]
+  tree: $col2#2 := Literal(Int64(-1), has_explicit_type) [INT64]
+  tree: $col3#3 := Literal(Int64(9223372036854775807), has_explicit_type) [INT64]
+  tree: $col4#4 := Literal(Int64(-9223372036854775808), has_explicit_type) [INT64]
+SELECT CAST(NUMERIC '9223372036854775807.5' AS INT64), CAST(NUMERIC '-9223372036854775808.5' AS INT64), CAST(BIGNUMERIC '9223372036854775807.5' AS INT64), CAST(BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819967' AS INT64)
+  tree: $col1#1 := Cast(Literal(Decimal(
+  tree: $col2#2 := Cast(Literal(Decimal(
+  tree: $col3#3 := Cast(Literal(Decimal(
+  tree: $col4#4 := Cast(Literal(Decimal(
+
+# A FLOAT64 becomes a STRING in its shortest form
+SELECT CAST(CAST(1e15 AS STRING) AS INT64), CAST(CAST(1e2 AS STRING) AS INT64)
+  tree: $col1#1 := Cast(Literal(String("1e+15"), has_explicit_type) [STRING]) [INT64]
+  tree: $col2#2 := Literal(Int64(100), has_explicit_type) [INT64]
+
+# A float literal becomes a decimal by its written text, signs in front of a + aside
+SELECT CAST((2.0) AS NUMERIC), CAST((-2.0) AS NUMERIC), CAST(-(2.0) AS NUMERIC), CAST(- +2.0 AS NUMERIC)
+  tree: $col1#1 := Literal(Decimal("2"), has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Literal(Decimal("-2"), has_explicit_type) [NUMERIC]
+  tree: $col3#3 := Cast($unary_minus(Literal(Float64(2.0)) [FLOAT64]) [FLOAT64]) [NUMERIC]
+  tree: $col4#4 := Cast($unary_minus(Literal(Float64(2.0)) [FLOAT64]) [FLOAT64]) [NUMERIC]
+SELECT CAST(+2.0 AS NUMERIC), CAST(+ +2.0 AS NUMERIC), CAST(+(2.0) AS NUMERIC), CAST(+(-2.0) AS NUMERIC)
+  tree: $col1#1 := Literal(Decimal("2"), has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Literal(Decimal("2"), has_explicit_type) [NUMERIC]
+  tree: $col3#3 := Literal(Decimal("2"), has_explicit_type) [NUMERIC]
+  tree: $col4#4 := Literal(Decimal("-2"), has_explicit_type) [NUMERIC]
+SELECT CAST(12345678901234567890.123456789 AS NUMERIC), CAST(0.1 AS BIGNUMERIC), CAST(5e-39 AS BIGNUMERIC), CAST(9223372036854775807.0 AS NUMERIC)
+  tree: $col1#1 := Literal(Decimal("12345678901234567890.123456789"), has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Literal(Decimal("0.1"), has_explicit_type) [BIGNUMERIC]
+  tree: $col3#3 := Literal(Decimal("0.00000000000000000000000000000000000001"), has_explicit_type) [BIGNUMERIC]
+  tree: $col4#4 := Literal(Decimal("9223372036854775807"), has_explicit_type) [NUMERIC]
+
+# A FLOAT64 becomes a decimal by its value
+SELECT CAST(CAST(12345678901234567890.123456789 AS FLOAT64) AS NUMERIC), CAST(CAST(0.1 AS FLOAT64) AS BIGNUMERIC), CAST(CAST(5e-39 AS FLOAT64) AS BIGNUMERIC), CAST(CAST(9223372036854775807.0 AS FLOAT64) AS NUMERIC)
+  tree: $col1#1 := Literal(Decimal("12345678901234567168"), has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Literal(Decimal("0.10000000000000000555111512312578270212"), has_explicit_type) [BIGNUMERIC]
+  tree: $col3#3 := Literal(Decimal("0"), has_explicit_type) [BIGNUMERIC]
+  tree: $col4#4 := Literal(Decimal("9223372036854775808"), has_explicit_type) [NUMERIC]
+SELECT CAST(CAST(1e29 AS FLOAT64) AS NUMERIC), CAST(CAST('-99999999999999999999999999999.999999999' AS FLOAT64) AS NUMERIC), CAST(CAST('578960446186580977117854925043439539266.34992332820282019728792003956564819967' AS FLOAT64) AS BIGNUMERIC), CAST(CAST('-578960446186580977117854925043439539266.34992332820282019728792003956564819968' AS FLOAT64) AS BIGNUMERIC)
+  tree: $col1#1 := Literal(Decimal("99999999999999991433150857216"), has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Literal(Decimal("-99999999999999991433150857216"), has_explicit_type) [NUMERIC]
+  tree: $col3#3 := Literal(Decimal("578960446186580955070694765308237840384"), has_explicit_type) [BIGNUMERIC]
+  tree: $col4#4 := Literal(Decimal("-578960446186580955070694765308237840384"), has_explicit_type) [BIGNUMERIC]
+SELECT SAFE_CAST(CAST(1.0000000000000001e29 AS FLOAT64) AS NUMERIC), SAFE_CAST(CAST(5.78960446186581e38 AS FLOAT64) AS BIGNUMERIC), SAFE_CAST(CAST('nan' AS FLOAT64) AS NUMERIC), CAST(CAST('inf' AS FLOAT64) AS NUMERIC)
+  tree: $col1#1 := Literal(Null, has_explicit_type) [NUMERIC]
+  tree: $col2#2 := Literal(Null, has_explicit_type) [BIGNUMERIC]
+  tree: $col3#3 := Literal(Null, has_explicit_type) [NUMERIC]
+  tree: $col4#4 := Cast(Literal(Float64(inf), has_explicit_type) [FLOAT64]) [NUMERIC]
+
+# A cast to the type the value has is dropped
+SELECT SAFE_CAST(x AS INT64) AS n FROM t
+  tree: n := t.x#1 [INT64]
+SELECT CAST(st AS STRUCT<A INT64, B STRING>) AS s FROM nested
+  tree: QueryStmt
+    output_columns:
+      s := nested.st#2 [STRUCT<a INT64, b STRING>]
+    ProjectScan [nested.st#2]
+      TableScan(nested) [nested.st#2] column_index_list=[1]
+SELECT CAST(s AS STRUCT<a STRUCT<B INT64>>) AS s FROM (SELECT STRUCT(STRUCT(x AS b) AS a) AS s FROM t)
+  tree: QueryStmt
+    output_columns:
+      s := $subquery1.s#3 [STRUCT<a STRUCT<b INT64>>]
+    ProjectScan [$subquery1.s#3]
+      ProjectScan [$subquery1.s#3]
+        s#3 := MakeStruct(MakeStruct(ColumnRef(t.x#1) [INT64]) [STRUCT<b INT64>]) [STRUCT<a STRUCT<b INT64>>]
+        TableScan(t) [t.x#1] column_index_list=[0]
+
+# Struct cast decomposes only a written constructor
+# SAFE_CAST passes its error mode to every field cast.
+SELECT SAFE_CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c STRING, d STRING>) AS s FROM t
+  tree: SafeCast(ColumnRef(t.x#1) [INT64]) [STRING]
+# A range variable has no written fields, so its struct Cast stays.
+SELECT CAST(tt AS STRUCT<c STRING, d STRING>) AS s FROM t tt
+  tree: Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) [STRUCT<x INT64, label STRING>]) [STRUCT<c STRING, d STRING>]
+SELECT CAST((tt) AS STRUCT<c STRING, d STRING>) AS s FROM t tt
+  tree: Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) [STRUCT<x INT64, label STRING>]) [STRUCT<c STRING, d STRING>]
+# The exception applies per field: the outer constructor still decomposes.
+SELECT CAST(STRUCT(tt AS a) AS STRUCT<c STRUCT<p STRING, q STRING>>) AS s FROM t tt
+  tree: MakeStruct(Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) [STRUCT<x INT64, label STRING>]) [STRUCT<p STRING, q STRING>])
+# A failing first field leaves every field unconverted.
+SELECT CAST(('abc', x) AS STRUCT<c DATE, d STRING>) AS s FROM t
+  tree: Cast(MakeStruct(Literal(String("abc")) [STRING], ColumnRef(t.x#1) [INT64]) [STRUCT<STRING, INT64>]) [STRUCT<c DATE, d STRING>]
+# Upstream and BigQuery fail internally here; fornwall/smallquery#197 tracks this answer.
+SELECT CAST(CAST(tt AS STRUCT<x INT64, label STRING>) AS STRUCT<c STRING, d STRING>) AS s FROM t tt
+  tree: Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING])
+
+# Types without a bigquery spelling are not found
+# BigQuery has MEASURE but gives it no written spelling.
+SELECT CAST(NULL AS TOKENLIST)
+  Type not found: TOKENLIST at [1:21]
+SELECT CAST(NULL AS COLUMN_LIST_SPEC)
+  Type not found: COLUMN_LIST_SPEC at [1:21]
+SELECT CAST(NULL AS MEASURE)
+  Type not found: MEASURE at [1:21]
+SELECT CAST(NULL AS `MEASURE`)
+  Type not found: MEASURE at [1:21]
+CREATE TABLE t (x INT64, m MEASURE)
+  Type not found: MEASURE at [1:28]

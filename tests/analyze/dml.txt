@@ -691,3 +691,111 @@ DELETE FROM t USING 'a.csv' WHERE true
 # A nested delete using clause is refused at using
 UPDATE nested SET (DELETE arr USING t WHERE TRUE) WHERE TRUE
   Nested DELETE statement does not support USING clause at [1:31]
+
+# An insert without a column list writes every column
+INSERT INTO KeyValue VALUES (1, 'a')
+  tree: insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+
+# A field path target implies a read of the column it is rooted at
+UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')) WHERE true
+  tree: column_access_list: WRITE
+
+# Merge resolves all three action types
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN MATCHED THEN UPDATE SET Value = S.Value WHEN NOT MATCHED THEN INSERT (Key, Value) VALUES (S.Key, S.Value) WHEN NOT MATCHED BY SOURCE AND T.Key > 0 THEN DELETE
+  tree: MergeStmt
+    column_access_list: READ_WRITE, WRITE
+    merge_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], ColumnRef(KeyValue.Key#3) [INT64]) [BOOL]
+    table_scan:
+      TableScan(KeyValue AS T) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    from_scan:
+      TableScan(KeyValue AS S) [KeyValue.Key#3, KeyValue.Value#4] column_index_list=[0, 1]
+    MergeWhen MATCHED UPDATE
+      UpdateItem
+        target: ColumnRef(KeyValue.Value#2) [STRING]
+        set_value: ColumnRef(KeyValue.Value#4) [STRING]
+    MergeWhen NOT_MATCHED_BY_TARGET INSERT
+      insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+      value: ColumnRef(KeyValue.Key#3) [INT64]
+      value: ColumnRef(KeyValue.Value#4) [STRING]
+    MergeWhen NOT_MATCHED_BY_SOURCE DELETE
+      match_expr: $greater(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+
+# Merge insert row matches the explicit form
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED THEN INSERT (Key, Value) VALUES (S.Key, S.Value)
+  tree: insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+  tree: value: ColumnRef(KeyValue.Value#4) [STRING]
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED THEN INSERT ROW
+  tree: insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+  tree: value: ColumnRef(KeyValue.Value#4) [STRING]
+
+# A correlated subquery in a merge clause is refused after resolution
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND (SELECT t.a)>0 THEN UPDATE SET a=s.a
+  Correlated Subquery is unsupported in WHEN clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))
+  Correlated Subquery is unsupported in INSERT clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a=(SELECT t.a)
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT (SELECT x) FROM UNNEST([1]) x)
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=WITH(x AS 1, (SELECT x))
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST([1]) x WHERE x=s.a))
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND false AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE t.a=1) THEN UPDATE SET a=s.a
+  Correlated Subquery is unsupported in WHEN clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT MAX(x) FROM UNNEST([1]) x)
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1) THEN UPDATE SET a=s.a
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT 1))
+
+# The first merge clause with a correlated subquery is reported
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a)) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)
+  Correlated Subquery is unsupported in INSERT clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN DELETE
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN UPDATE SET a=(SELECT s.a)
+  Correlated Subquery is unsupported in WHEN clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a AND EXISTS(SELECT 1) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)
+  Correlated Subquery is unsupported in UPDATE clause.
+MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(no_such_column) VALUES (1)
+  Column no_such_column is not present in target table  at [1:116]
+
+# Insert query casts apply target collation to literals and columns
+INSERT INTO ci (v, s) SELECT 1, 'abc'
+  tree: $col2#7 COLLATE und:ci := Cast(Literal(String("abc")) [STRING]) [STRING] COLLATE und:ci
+INSERT INTO ci (v, s) SELECT 1, s FROM plain
+  tree: s#8 COLLATE und:ci := Cast(ColumnRef(plain.s#5) [STRING]) [STRING] COLLATE und:ci
+INSERT INTO ci (s, arr) SELECT 'abc', []
+  tree: $col2#7 COLLATE [und:ci] := Cast(Literal(Array([])) [ARRAY<STRING>]) [ARRAY<STRING>] COLLATE [und:ci]
+INSERT INTO plain SELECT 1, COLLATE('abc', 'und:ci')
+  tree: $col2#6 := Cast(ColumnRef($insert.$col2#4) [STRING]) [STRING]
+
+# A version clause resolves to nothing
+INSERT INTO KeyValue AT ('not a timestamp') (Key, Value) VALUES (1, 'a')
+INSERT INTO KeyValue AT (nosuch) (Key, Value) VALUES (1, 'a')
+  tree: InsertStmt
+    insert_column_list: KeyValue.Key#1, KeyValue.Value#2
+    column_access_list: WRITE, WRITE
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    InsertRow
+      value: Literal(Int64(1)) [INT64]
+      value: Literal(String("a")) [STRING]
+DELETE FROM KeyValue WITH TIMESTAMP WHERE Key = 1
+  tree: DeleteStmt
+    column_access_list: READ
+    where_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+UPDATE KeyValue AT (CURRENT_TIMESTAMP()) SET Value = 'a' WHERE Key = 1
+  tree: UpdateStmt
+    column_access_list: READ, WRITE
+    where_expr: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+    UpdateItem
+      target: ColumnRef(KeyValue.Value#2) [STRING]
+      set_value: Literal(String("a")) [STRING]
+    table_scan:
+      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]

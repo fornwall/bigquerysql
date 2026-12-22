@@ -1,324 +1,43 @@
-use super::{analyzed_against, assert_cases, catalog, resolved, tree};
+use super::{catalog, tree};
 use crate::schema::table;
-use bigquerysql::{
-    Column, SimpleCatalog, SimpleTable, Type,
-    types::{StructField, TypeParameterTree, TypeParameters},
-};
-use std::sync::Arc;
+use bigquerysql::service::alter_statement_error;
+use bigquerysql::{SimpleCatalog, parse};
 
-fn type_parameters(
-    parameters: TypeParameters,
-    children: Vec<TypeParameterTree>,
-) -> TypeParameterTree {
-    TypeParameterTree {
-        parameters,
-        children,
-    }
-}
-
-fn leaf(parameters: TypeParameters) -> TypeParameterTree {
-    type_parameters(parameters, Vec::new())
-}
-
-fn strukt<const N: usize>(fields: [(&str, Type); N]) -> Type {
-    Type::Struct(Arc::new(
-        fields
-            .into_iter()
-            .map(|(name, ty)| StructField {
-                name: Some(name.to_string()),
-                ty,
-            })
-            .collect(),
-    ))
+pub(crate) fn catalog_with_parameterized_columns() -> SimpleCatalog {
+    let parameterized = "s STRUCT<a INT64, b STRING(5)>, a ARRAY<STRING(5)>, \
+                         u STRUCT<a INT64, b STRING>, r STRUCT<x BIGNUMERIC>, \
+                         deep STRUCT<deep STRUCT<i INT64>>, ar ARRAY<STRUCT<b STRING(5)>>";
+    let widen = "i INT64, n NUMERIC, bn BIGNUMERIC, d DATE, a ARRAY<INT64>, \
+                 s STRUCT<i INT64, n NUMERIC>";
+    let params = "s STRING(10), b BYTES(10), n NUMERIC(10, 6), un NUMERIC";
+    catalog()
+        .with_table(table("parameterized", parameterized))
+        .with_table(table("widen", widen))
+        .with_table(table("params", params))
 }
 
 #[test]
-fn set_data_type_checks_parameters_at_every_depth() {
-    let length = |length| TypeParameters::StringLength(length);
-    let source_type = strukt([("a", Type::Int64), ("b", Type::String)]);
-    let source_parameters = type_parameters(
-        TypeParameters::Unspecified,
-        vec![TypeParameterTree::default(), leaf(length(5))],
-    );
-    let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
-        "parameterized",
-        vec![
-            Column::new("s", source_type.clone())
-                .with_type_parameter_tree(source_parameters.clone()),
-            Column::new("a", Type::Array(Arc::new(Type::String))).with_type_parameter_tree(
-                type_parameters(TypeParameters::Unspecified, vec![leaf(length(5))]),
-            ),
-            Column::new("u", source_type),
-            Column::new("r", strukt([("x", Type::BigNumeric)])),
-            Column::new("deep", strukt([("deep", strukt([("i", Type::Int64)]))])),
-            Column::new("ar", Type::Array(Arc::new(strukt([("b", Type::String)]))))
-                .with_type_parameter_tree(type_parameters(
-                    TypeParameters::Unspecified,
-                    vec![type_parameters(
-                        TypeParameters::Unspecified,
-                        vec![leaf(length(5))],
-                    )],
-                )),
-        ],
-    ));
-    let statement = analyzed_against(
-        &catalog,
-        "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
-         STRUCT<a NUMERIC, b STRING(7)>",
-    );
-    let bigquerysql::resolved::Statement::AlterObject(alter) = statement else {
-        unreachable!()
-    };
-    let bigquerysql::resolved::AlterAction::AlterColumnSetDataType(set) =
-        &alter.alter_action_list[0]
-    else {
-        unreachable!()
-    };
-    assert_eq!(set.existing_type_parameters, source_parameters);
-    assert_eq!(
-        set.updated_type_parameter_tree.children[1].parameters,
-        length(7)
-    );
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        # An ARRAY element's parameters may widen though its type may not change.
-        ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>
-        ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(4)>
-          Incompatible field change within RECORD column
-        ALTER TABLE parameterized ALTER COLUMN u SET DATA TYPE STRUCT<a NUMERIC, b STRING(7)>
-          Incompatible field change within RECORD column
-        ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>
-          Incompatible field change within RECORD column
-        ALTER TABLE parameterized ALTER COLUMN ar SET DATA TYPE ARRAY<STRUCT<b STRING(4)>>
-          Incompatible field change within RECORD column
-        ALTER TABLE parameterized ALTER COLUMN deep SET DATA TYPE STRUCT<deep STRUCT<x NUMERIC>>
-          Incompatible field change within RECORD column
-        ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE STRUCT<a NUMERIC, b STRING(MAX)>
-          Field 's.b' has unsupported type parameter MAX
-        ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(MAX)>
-          Field 'a' has unsupported type parameter MAX
-        ",
-    );
-}
-
-#[test]
-fn set_data_type_admits_only_bigquerys_widenings_fieldwise() {
-    let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
-        "widen",
-        vec![
-            Column::new("i", Type::Int64),
-            Column::new("n", Type::Numeric),
-            Column::new("bn", Type::BigNumeric),
-            Column::new("d", Type::Date),
-            Column::new("a", Type::Array(Arc::new(Type::Int64))),
-            Column::new("s", strukt([("i", Type::Int64), ("n", Type::Numeric)])),
-        ],
-    ));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC
-        ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC
-        ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64
-        ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC
-        ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64
-        ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>
-        ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>
-          Incompatible field change within RECORD column
-        ALTER TABLE widen ALTER COLUMN bn SET DATA TYPE FLOAT64
-          Field bn has changed type from BIGNUMERIC to FLOAT
-        ALTER TABLE widen ALTER COLUMN d SET DATA TYPE DATETIME
-          Field d has changed type from DATE to DATETIME
-        # A widening pair does not apply to an ARRAY element.
-        ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>
-          ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) at [1:19]
-        ",
-    );
-    // Field names keep the existing column's case.
-    let statement = analyzed_against(
-        &catalog,
-        "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<I BIGNUMERIC, N FLOAT64>",
-    );
-    let bigquerysql::resolved::Statement::AlterObject(alter) = statement else {
-        unreachable!()
-    };
-    let bigquerysql::resolved::AlterAction::AlterColumnSetDataType(set) =
-        &alter.alter_action_list[0]
-    else {
-        unreachable!()
-    };
-    let Type::Struct(fields) = &set.updated_type else {
-        unreachable!()
-    };
-    assert_eq!(fields[0].name.as_deref(), Some("i"));
-    assert_eq!(fields[1].name.as_deref(), Some("n"));
-}
-
-#[test]
-fn set_data_type_parameters_may_only_become_less_restrictive() {
-    let length = |length| TypeParameters::StringLength(length);
-    let numeric = |precision, scale| TypeParameters::NumericDigits { precision, scale };
-    let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
-        "params",
-        vec![
-            Column::new("s", Type::String).with_type_parameters(length(10)),
-            Column::new("b", Type::Bytes).with_type_parameters(length(10)),
-            Column::new("n", Type::Numeric).with_type_parameters(numeric(10, 6)),
-            Column::new("un", Type::Numeric),
-        ],
-    ));
-    const NARROWING: &str = "Narrowing type parameters is not compatible";
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)
-        ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING
-        ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(20)
-        ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES
-        ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)
-        ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC(12,8)
-        ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC
-        ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(9)
-          Narrowing type parameters is not compatible
-        ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(9)
-          Narrowing type parameters is not compatible
-        ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(10,8)
-          Narrowing type parameters is not compatible
-        ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,4)
-          Narrowing type parameters is not compatible
-        ALTER TABLE params ALTER COLUMN un SET DATA TYPE NUMERIC(12,8)
-          Narrowing type parameters is not compatible
-        ",
-    );
-    let qualified = SimpleCatalog::new().with_table(table("params", "n NUMERIC"));
-    let error = tree(
-        &qualified,
-        "ALTER TABLE project.dataset.params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
-    )
-    .unwrap_err();
-    assert_eq!(error.message(), NARROWING);
-    assert_eq!(
-        error.object_path(),
-        Some(["project", "dataset", "params"].map(Box::from).as_slice()),
-    );
-}
-
-#[test]
-fn each_alter_object_resolves_into_its_own_node() {
-    // Only a TABLE's SET OPTIONS list collapses into AlterTableSetOptionsStmt, merging the
-    // option lists; a connection name carries its location.
-    for (sql, node) in [
-        (
-            "ALTER EXTERNAL SCHEMA es SET OPTIONS(description = 'd')",
-            "AlterExternalSchemaStmt es",
-        ),
-        (
-            "ALTER CONNECTION `us.c` SET OPTIONS(description = 'd')",
-            "AlterConnectionStmt us.c",
-        ),
-        (
-            "ALTER MODEL IF EXISTS m SET OPTIONS(description = 'd')",
-            "AlterModelStmt m IF EXISTS",
-        ),
-        (
-            "ALTER SCHEMA s SET OPTIONS(description = 'd')",
-            "AlterSchemaStmt s",
-        ),
-        (
-            "ALTER TABLE KeyValue SET OPTIONS(description = 'a', labels = [('a', 'b')])",
-            "AlterTableSetOptionsStmt KeyValue",
-        ),
-    ] {
-        assert_eq!(resolved(sql).lines().next(), Some(node), "for `{sql}`");
-    }
+fn a_refused_data_type_names_the_table_as_written() {
+    let sql = "ALTER TABLE project.dataset.params ALTER COLUMN un SET DATA TYPE NUMERIC(12,8)";
+    let error = tree(&catalog_with_parameterized_columns(), sql).unwrap_err();
+    let path = ["project", "dataset", "params"].map(Box::from);
+    assert_eq!(error.object_path(), Some(path.as_slice()));
 }
 
 #[test]
 fn the_service_returns_the_alter_errors_analysis_reports_before_names() {
-    for (sql, expected) in [
+    for (sql, is_early) in [
+        ("ALTER TABLE IF EXISTS nope DROP COLUMN c", true),
+        ("ALTER VIEW nope ADD COLUMN c INT64", true),
+        ("ALTER TABLE nope DROP COLUMN c", false),
         (
-            "ALTER TABLE IF EXISTS nope DROP COLUMN c",
-            Some("ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]"),
+            "ALTER SEQUENCE IF EXISTS s SET OPTIONS(description = 'x')",
+            false,
         ),
-        (
-            "ALTER VIEW nope ADD COLUMN c INT64",
-            Some("ADD COLUMN not supported in ALTER VIEW at [1:17]"),
-        ),
-        (
-            "ALTER TABLE IF EXISTS nope SET OPTIONS(description = 'd')",
-            None,
-        ),
-        ("SELECT 1", None),
+        ("SELECT nope", false),
     ] {
-        let statement = bigquerysql::parse(sql).expect("parses");
-        let error = bigquerysql::service::alter_statement_error(&statement, sql);
-        assert_eq!(
-            error.map(|error| error.to_string()).as_deref(),
-            expected,
-            "for `{sql}`"
-        );
-        if let Some(expected) = expected {
-            assert_eq!(
-                tree(&catalog(), sql).unwrap_err().to_string(),
-                expected,
-                "for `{sql}`"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_set_options_before_another_action_is_refused() {
-    // A SCHEMA's rule is ordered, not a count.
-    for sql in [
-        "ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET OPTIONS(description = 'd')",
-        "ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET DEFAULT COLLATE 'und:ci'",
-    ] {
-        assert_eq!(
-            resolved(sql).lines().next(),
-            Some("AlterSchemaStmt s"),
-            "for `{sql}`"
-        );
-    }
-}
-
-#[test]
-fn a_view_mixing_two_action_classes_is_refused() {
-    assert_eq!(
-        resolved(
-            "ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), \
-             ALTER COLUMN Value SET OPTIONS(description = 'b')"
-        )
-        .lines()
-        .next(),
-        Some("AlterViewStmt KeyValue"),
-    );
-}
-
-#[test]
-fn an_alter_kind_bigquery_does_not_have_has_no_earlier_error() {
-    for sql in [
-        "ALTER DATABASE d SET OPTIONS(description = 'x')",
-        "ALTER DATABASE IF EXISTS d DROP COLUMN c",
-        "ALTER SEQUENCE IF EXISTS s SET OPTIONS(description = 'x')",
-        "ALTER APPROX VIEW IF EXISTS v SET OPTIONS(description = 'x')",
-    ] {
-        let statement = bigquerysql::parse(sql).expect("parses");
-        assert!(
-            bigquerysql::service::alter_statement_error(&statement, sql).is_none(),
-            "for `{sql}`"
-        );
-        assert_eq!(
-            tree(&catalog(), sql).unwrap_err().message(),
-            format!(
-                "Statement not supported: {}",
-                match &statement.kind {
-                    bigquerysql::ast::StatementKind::Alter(alter) => alter.kind.node_name(),
-                    _ => unreachable!("an ALTER statement parses as one"),
-                }
-            ),
-            "for `{sql}`",
-        );
+        let error = alter_statement_error(&parse(sql).unwrap(), sql);
+        let analyzed = tree(&catalog(), sql).unwrap_err();
+        assert_eq!(error, is_early.then_some(analyzed), "for `{sql}`");
     }
 }

@@ -209,3 +209,10 @@ none: SELECT 1
   …Input types for <T1>: {INT64, STRING, STRING} at [1:10]
 @p STRING: SELECT [@p] || [x] || [1] FROM (SELECT 'a' AS x)
   …Input types for <T1>: {INT64, STRING}…Argument 1: expected GRAPH_PATH, found ARRAY<STRING> at [1:8]
+
+# A parameter that an INSERT query selects is an INT64 before it is assigned
+@…: INSERT INTO measured SELECT @p
+  tree: inferred: {"p": Int64}
+  tree: Cast(ColumnRef($insert.$col1#2) [INT64]) [FLOAT64]
+@…: INSERT INTO KeyValue (Value) SELECT @p
+  Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]
