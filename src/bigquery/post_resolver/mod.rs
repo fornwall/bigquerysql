@@ -349,6 +349,7 @@ impl Checking {
         let as_created = stored_bodies == crate::StoredBodies::AsCreated;
         match stmt {
             r::Statement::CreateView(_) if as_created => Checking::ViewBodyOnRead,
+            r::Statement::CreateRowAccessPolicy(_) => Checking::FunctionBodyOnCall,
             r::Statement::CreateFunction(_) | r::Statement::CreateTableFunction(_)
                 if as_created =>
             {

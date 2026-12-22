@@ -226,6 +226,7 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
                 expr: x,
                 return_null_on_error: nx,
                 collation: cx,
+                type_parameters: px,
                 format: fx,
                 ..
             },
@@ -233,11 +234,12 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
                 expr: y,
                 return_null_on_error: ny,
                 collation: cy,
+                type_parameters: py,
                 format: fy,
                 ..
             },
         ) => compare_for_group_by(x, y)
-            .and_then(|| GroupKeyMatch::of(nx == ny))
+            .and_then(|| GroupKeyMatch::of(nx == ny && px == py))
             .and_then(|| {
                 let (x, y) = (fx.as_deref(), fy.as_deref());
                 compare_optional_for_group_by(x.map(|f| &f.format), y.map(|f| &f.format))

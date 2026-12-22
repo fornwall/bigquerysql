@@ -2,7 +2,7 @@ use super::*;
 use crate::Span;
 use crate::function::{ArgumentCardinality, Function, UserDefinedFunction};
 use crate::labelled_enum::labelled_enum;
-use crate::types::{Collation, DateTimestampPart, Type};
+use crate::types::{Collation, DateTimestampPart, Type, TypeParameterTree};
 use std::sync::Arc;
 
 tree_types! {
@@ -68,6 +68,8 @@ tree_types! {
         Cast {
             expr: Box<Expr>,
             ty: Type,
+            /// The parameters of a type such as `STRING(10)`.
+            type_parameters: Option<Box<TypeParameterTree>>,
             collation: Collation,
             return_null_on_error: bool,
             format: Option<Box<CastFormat>>,
@@ -436,6 +438,7 @@ impl Expr {
         Expr::Cast {
             expr: Box::new(expr),
             ty,
+            type_parameters: Default::default(),
             collation,
             return_null_on_error: false,
             format: None,

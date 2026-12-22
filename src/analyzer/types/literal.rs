@@ -62,6 +62,7 @@ pub(crate) fn retype_error_call(
     };
     *ty = target.clone();
     r::Expr::Cast {
+        type_parameters: Default::default(),
         collation: Default::default(),
         expr: Box::new(e),
         ty: target.clone(),

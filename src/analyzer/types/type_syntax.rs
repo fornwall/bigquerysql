@@ -28,8 +28,7 @@ pub(crate) fn resolve_type_path(
 enum TypeContext<'a> {
     Standalone,
     Variable,
-    /// A `CAST`, whose error for a parameterized type is kept for later.
-    Cast(&'a mut Option<Error>),
+    Cast,
     /// A signature or a constructor, as errors name it.
     Other(&'a str, TypeNames),
 }
@@ -38,12 +37,12 @@ impl TypeContext<'_> {
     fn names(&self) -> TypeNames {
         match self {
             TypeContext::Standalone | TypeContext::Variable => TypeNames::BuiltinOnly,
-            TypeContext::Cast(_) => TypeNames::WithInt64Aliases,
+            TypeContext::Cast => TypeNames::WithInt64Aliases,
             TypeContext::Other(_, names) => *names,
         }
     }
 
-    fn parameters(&mut self, t: &ast::Type, ty: &Type, src: &str) -> Result<TypeParameters> {
+    fn parameters(&self, t: &ast::Type, ty: &Type, src: &str) -> Result<TypeParameters> {
         let Some(parameters) = &t.parameters else {
             return Ok(TypeParameters::default());
         };
@@ -53,13 +52,7 @@ impl TypeContext<'_> {
                 "Parameterized types are not supported in {context}"
             );
         }
-        let resolved = crate::analyzer::type_parameters::resolve(parameters, ty, src)?;
-        if let TypeContext::Cast(parameters_error) = self {
-            parameters_error.get_or_insert_with(|| {
-                invalid!("Parameterized types are not allowed in CAST expressions.")
-            });
-        }
-        Ok(resolved)
+        crate::analyzer::type_parameters::resolve(parameters, ty, src)
     }
 
     fn collation(&self, collate: &ast::Collate, ty: &Type) -> Result<Collation> {
@@ -70,7 +63,7 @@ impl TypeContext<'_> {
                 );
             }
             TypeContext::Variable => String::new(),
-            TypeContext::Cast(_) => " in cast".to_owned(),
+            TypeContext::Cast => " in cast".to_owned(),
             TypeContext::Other(context, _) => format!(" in {context}"),
         };
         Err(invalid!(
@@ -81,7 +74,7 @@ impl TypeContext<'_> {
 }
 
 pub(crate) fn resolve_standalone_type(t: &ast::Type, src: &str) -> Result<AnalyzedType> {
-    resolve_type(t, src, &mut TypeContext::Standalone)
+    resolve_type(t, src, &TypeContext::Standalone)
 }
 
 pub(crate) fn resolve_variable_type(t: &ast::Type, src: &str) -> Result<AnalyzedType> {
@@ -93,7 +86,7 @@ pub(crate) fn resolve_variable_type(t: &ast::Type, src: &str) -> Result<Analyzed
             reject!(collate.span, "Type with collation name is not supported");
         }
     }
-    let resolved = resolve_type(t, src, &mut TypeContext::Variable).map_err(|error| {
+    let resolved = resolve_type(t, src, &TypeContext::Variable).map_err(|error| {
         // Wherever in the type an error is, BigQuery points at the start of the type.
         if error.analysis_kind().is_none() {
             return error;
@@ -125,18 +118,14 @@ pub(crate) fn resolve_signature_type(
     context: &str,
     names: TypeNames,
 ) -> Result<Type> {
-    Ok(resolve_type(t, src, &mut TypeContext::Other(context, names))?.ty)
+    Ok(resolve_type(t, src, &TypeContext::Other(context, names))?.ty)
 }
 
-pub(crate) fn resolve_cast_type(
-    t: &ast::Type,
-    src: &str,
-    parameters_error: &mut Option<Error>,
-) -> Result<Type> {
-    Ok(resolve_type(t, src, &mut TypeContext::Cast(parameters_error))?.ty)
+pub(crate) fn resolve_cast_type(t: &ast::Type, src: &str) -> Result<AnalyzedType> {
+    resolve_type(t, src, &TypeContext::Cast)
 }
 
-fn resolve_type(t: &ast::Type, src: &str, context: &mut TypeContext<'_>) -> Result<AnalyzedType> {
+fn resolve_type(t: &ast::Type, src: &str, context: &TypeContext<'_>) -> Result<AnalyzedType> {
     let mut children = Vec::new();
     let mut collations = Vec::new();
     let ty = match &t.kind {

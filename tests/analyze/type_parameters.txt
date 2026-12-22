@@ -163,6 +163,26 @@ SELECT CAST(STRUCT('a') AS STRUCT<a STRING(10)>)
   Parameterized types are not allowed in CAST expressions.
 SELECT CAST(STRUCT(NULL) AS STRUCT<a STRING(10)>)
   Parameterized types are not allowed in CAST expressions.
+SELECT 1 FROM (SELECT CAST('x' AS STRING(10)) AS unread)
+  Parameterized types are not allowed in CAST expressions.
+SELECT * FROM (SELECT CAST('x' AS STRING(10)) AS a), (SELECT 1 INTERSECT ALL SELECT 1)
+  Parameterized types are not allowed in CAST expressions.
+SELECT * FROM (SELECT 1 INTERSECT ALL SELECT 1), (SELECT CAST('x' AS STRING(10)) AS a)
+  INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT CAST('x' AS STRING(10)), missing
+  Unrecognized name: missing at [1:33]
+SELECT CAST(Value AS STRING(10)) FROM KeyValue GROUP BY CAST(Value AS STRING(5))
+  SELECT list expression references column Value which is neither grouped nor aggregated at [1:13]
+CREATE MATERIALIZED VIEW sq_scratch.v AS SELECT CAST(Value AS STRING(10)) AS s FROM KeyValue
+  Parameterized types are not allowed in CAST expressions.
+
+# What runs later may cast to a parameterized type, and fails when a query reads or calls it
+CREATE VIEW sq_scratch.v AS SELECT CAST(Value AS STRING(10)) AS s FROM KeyValue
+  tree: expr=Cast(ColumnRef(KeyValue.Value#2 STRING), STRING, type_parameters=(10))
+CREATE FUNCTION sq_scratch.f() AS (CAST('x' AS STRING(10)))
+CREATE TABLE FUNCTION sq_scratch.f() AS SELECT CAST(1 AS NUMERIC(10, 2)) AS n
+CREATE TABLE sq_scratch.t (a STRING DEFAULT CAST('x' AS STRING(10)))
+CREATE ROW ACCESS POLICY p ON KeyValue GRANT TO ('allUsers') FILTER USING (Value = CAST('x' AS STRING(10)))
 
 # Create table carries the type parameters of a column and of its subfields
 CREATE TABLE sq_scratch.tp1 (a NUMERIC(5, 2), b STRING(3), c BYTES(3))

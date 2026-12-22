@@ -54,8 +54,13 @@ impl Analyzer<'_> {
         is_safe: bool,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let mut parameter_restriction = None;
-        let target = resolve_cast_type(type_name, self.src, &mut parameter_restriction)?;
+        let crate::types::AnalyzedType {
+            ty: target,
+            type_parameters,
+            ..
+        } = resolve_cast_type(type_name, self.src)?;
+        let type_parameters =
+            (!type_parameters.is_unparameterized()).then(|| Box::new(type_parameters));
         let inner = self.resolve_expr(operand, scope)?;
         let format = match format_clause {
             None => None,
@@ -66,22 +71,18 @@ impl Analyzer<'_> {
                 scope,
             )?)),
         };
-        let cast = self.cast_resolved_operand(inner, operand, target.clone(), is_safe, format)?;
-        if let Some(restriction) = parameter_restriction
-            && !matches!(cast, Cast::ConvertedUntyped(_))
-        {
-            return Err(restriction);
-        }
-        Ok(match cast {
-            Cast::Converted(e) | Cast::ConvertedUntyped(e) => e,
-            Cast::Failed(operand) => r::Expr::Cast {
+        match self.cast_resolved_operand(inner, operand, target.clone(), is_safe, format)? {
+            Cast::ConvertedUntyped(e) => Ok(e),
+            Cast::Converted(e) if type_parameters.is_none() => Ok(e),
+            Cast::Converted(operand) | Cast::Failed(operand) => Ok(r::Expr::Cast {
+                type_parameters,
                 collation: Default::default(),
                 expr: Box::new(operand),
                 ty: target,
                 return_null_on_error: is_safe,
                 format: None,
-            },
-        })
+            }),
+        }
     }
 
     fn resolve_format_clause(
@@ -200,6 +201,7 @@ impl Analyzer<'_> {
             return Ok(Cast::Converted(inner));
         }
         Ok(Cast::Converted(r::Expr::Cast {
+            type_parameters: Default::default(),
             collation: Default::default(),
             expr: Box::new(inner),
             ty: target,

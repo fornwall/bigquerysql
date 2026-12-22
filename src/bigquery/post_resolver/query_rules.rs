@@ -132,6 +132,13 @@ impl<'a> Walk<'a, '_> {
                     if let Some(r::Value::Json(text)) = expr.as_literal() {
                         json::check_nesting(text).or_else(|message| reject!("{message}"))?;
                     }
+                    if let r::Expr::Cast {
+                        type_parameters: Some(_),
+                        ..
+                    } = expr
+                    {
+                        reject!("Parameterized types are not allowed in CAST expressions.");
+                    }
                 }
                 aggregate::safe_call(expr)?;
                 collation::before_arguments(expr, self.folded_script)?;

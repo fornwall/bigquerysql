@@ -3557,8 +3557,8 @@ casts.test :: SELECT CAST(CAST(NULL AS UUID) AS INT64);\n	ignored	names a type B
 casts.test :: SELECT CAST(CAST(NULL AS UUID) AS STRING);\n	ignored	names a type BigQuery does not have
 casts.test :: SELECT CAST(CAST(NULL AS `googlesql_test.KitchenSinkPB`) AS `googlesql_test.KitchenSinkPB`)\n :: {{CAST,CAST}}	ignored	names a type BigQuery does not have
 casts.test :: SELECT CAST(SAFE_CAST(NULL AS `googlesql_test.KitchenSinkPB`) AS `googlesql_test.KitchenSinkPB`)\n :: {{CAST,SAFE_CAST}}	ignored	names a type BigQuery does not have
-casts.test :: SELECT CAST(x AS NUMERIC(5,2))\nFROM UNNEST(['1']) AS x\nGROUP BY CAST(x AS NUMERIC)\n	failing	wrong error (message and position): got ERROR: Parameterized types are not allowed in CAST expressions. (want ERROR: SELECT list expression references table alias x which is neither grouped nor aggreg…
-casts.test :: SELECT CAST(x AS NUMERIC)\nFROM UNNEST(['1']) AS x\nGROUP BY CAST(x AS NUMERIC(5,2))\n	failing	wrong error (message and position): got ERROR: Parameterized types are not allowed in CAST expressions. (want ERROR: SELECT list expression references table alias x which is neither grouped nor aggreg…
+casts.test :: SELECT CAST(x AS NUMERIC(5,2))\nFROM UNNEST(['1']) AS x\nGROUP BY CAST(x AS NUMERIC)\n	passing	
+casts.test :: SELECT CAST(x AS NUMERIC)\nFROM UNNEST(['1']) AS x\nGROUP BY CAST(x AS NUMERIC(5,2))\n	passing	
 casts.test :: SELECT SAFE_CAST(CAST(NULL AS `googlesql_test.KitchenSinkPB`) AS `googlesql_test.KitchenSinkPB`)\n :: {{SAFE_CAST,CAST}}	ignored	names a type BigQuery does not have
 casts.test :: SELECT SAFE_CAST(SAFE_CAST(NULL AS `googlesql_test.KitchenSinkPB`) AS `googlesql_test.KitchenSinkPB`)\n :: {{SAFE_CAST,SAFE_CAST}}	ignored	names a type BigQuery does not have
 casts.test :: select "Hello World"::STRING\n :: {{"Hello World"::STRING}}	passing	

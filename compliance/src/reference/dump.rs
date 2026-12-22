@@ -1345,6 +1345,7 @@ impl Tree for r::Expr {
                 collation,
                 expr,
                 ty,
+                type_parameters: _,
                 return_null_on_error,
                 format,
             } => {

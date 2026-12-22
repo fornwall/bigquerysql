@@ -134,6 +134,9 @@ experimental: any release may change its API.
   and `KmsKeyNameScope`: analysis checks the key of a table or a materialized view.
 - `UndeclaredParameters` takes the representation of a type as a parameter, `Type`
   by default, and converts it with `try_map()`.
+- `resolved::Expr::Cast` has the `type_parameters` of its type. BigQuery refuses such a cast
+  where a query runs it, and so accepts it in the body of a view or a function, in a column's
+  default, in a row access policy and in a script expression.
 
 ### Renamed
 
