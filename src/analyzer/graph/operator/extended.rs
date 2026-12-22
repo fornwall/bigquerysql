@@ -114,14 +114,7 @@ impl Analyzer<'_> {
         let op_type = operation_type(first);
         let mut branches = Vec::with_capacity(set_op.inputs.len());
         for branch in &set_op.inputs {
-            let resolved = self.resolve_graph_operator_list(
-                branch,
-                WorkingTable {
-                    scan: input.scan.clone(),
-                    names: input.names.clone(),
-                    names_span: input.names_span,
-                },
-            )?;
+            let resolved = self.resolve_graph_operator_list(branch, input.clone())?;
             self.recorded_column_access
                 .extend(resolved.names.iter().map(|named| named.column.id));
             branches.push(Branch::new((resolved.scan, resolved.names)));
@@ -205,27 +198,23 @@ fn align_graph_set_branches(
     Ok(first_names)
 }
 
+/// Replaces the columns of a branch, computing `exprs` over its last operator.
 fn attach_graph_projection(
-    scan: &mut r::Scan,
+    branch: &mut r::Scan,
     exprs: Vec<r::ComputedColumn>,
     column_list: Vec<r::ResolvedColumn>,
 ) {
-    match scan {
-        r::Scan::GraphLinear(linear) => {
-            if !exprs.is_empty() {
-                let tail = linear
-                    .scan_list
-                    .last_mut()
-                    .expect("a graph set-operation branch has a RETURN scan");
-                let input = std::mem::replace(tail, r::Scan::SingleRow);
-                *tail = crate::analyzer::project_scan(input, exprs, column_list.clone());
-            }
-            linear.column_list = column_list;
-        }
-        _ if exprs.is_empty() => {}
-        _ => {
-            let input = std::mem::replace(scan, r::Scan::SingleRow);
-            *scan = crate::analyzer::project_scan(input, exprs, column_list);
-        }
+    let r::Scan::GraphLinear(linear) = branch else {
+        unreachable!("a graph set operation is over linear queries");
+    };
+    if !exprs.is_empty() {
+        let last = linear.scan_list.pop();
+        let last = last.expect("the grammar has no empty operator list");
+        linear.scan_list.push(crate::analyzer::project_scan(
+            last,
+            exprs,
+            column_list.clone(),
+        ));
     }
+    linear.column_list = column_list;
 }

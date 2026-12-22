@@ -25,71 +25,7 @@ impl Analyzer<'_> {
             input.reject_optional_call_without_columns(call.span)?;
         }
         if let Some(per) = &call.per {
-            if !per.is_empty() {
-                reject!(
-                    per.span,
-                    "CALL PER() TVF must have an empty list of arguments"
-                );
-            }
-            if call.optional {
-                reject!(
-                    call.span,
-                    "OPTIONAL on CALL PER() with an empty list is not supported"
-                );
-            }
-            if input.scan.column_list().is_empty() {
-                reject!(
-                    call.span,
-                    "The input table to a CALL PER() TVF must have at least one column"
-                );
-            }
-            let argument_scope = Scope {
-                name_errors: Rc::new(
-                    input
-                        .names
-                        .iter()
-                        .map(|named| {
-                            (
-                                named.name.to_string(),
-                                format!(
-                                    "Name '{}', defined in the current scope, cannot be used as a \
-                                     TVF argument in a CALL PER() with an empty list",
-                                    named.name
-                                )
-                                .into(),
-                            )
-                        })
-                        .collect(),
-                ),
-                ..Scope::default()
-            };
-            let (scan, tvf_names) =
-                self.resolve_tvf(&call.tvf, &argument_scope, Some((input.scan, input.names)))?;
-            self.recorded_column_access
-                .extend(scan.column_list().iter().map(|column| column.id));
-            let names = yield_names(call, tvf_names)?;
-            let mut seen = NameSet::default();
-            for named in names.iter() {
-                if super::super::is_internal_alias(&named.name) {
-                    reject!(
-                        call.tvf.span,
-                        "Anonymous column name in CALL PER() TVF output"
-                    );
-                }
-                if !seen.insert(&named.name) {
-                    reject!(
-                        call.tvf.span,
-                        "Duplicate column name in CALL PER() TVF output: {}",
-                        named.name
-                    );
-                }
-            }
-            self.reject_graph_output_capture_collisions(&names, call.span)?;
-            return Ok(WorkingTable {
-                scan,
-                names,
-                names_span: call.span,
-            });
+            return self.resolve_graph_call_per(call, per, input);
         }
 
         let scope = self.graph_scope(&input.names);
@@ -117,6 +53,72 @@ impl Analyzer<'_> {
             scan: graph_call_scan(call.optional, input.scan, subquery, parameters),
             names: output_names,
             names_span: input.names_span,
+        })
+    }
+
+    /// Resolves a `CALL PER ()`, whose table function takes the rows before it as its input table.
+    fn resolve_graph_call_per(
+        &mut self,
+        call: &ast::GqlNamedCall,
+        per: &ast::IdentifierList,
+        input: WorkingTable,
+    ) -> Result<WorkingTable> {
+        if !per.is_empty() {
+            reject!(
+                per.span,
+                "CALL PER() TVF must have an empty list of arguments"
+            );
+        }
+        if call.optional {
+            reject!(
+                call.span,
+                "OPTIONAL on CALL PER() with an empty list is not supported"
+            );
+        }
+        if input.scan.column_list().is_empty() {
+            reject!(
+                call.span,
+                "The input table to a CALL PER() TVF must have at least one column"
+            );
+        }
+        let no_argument = |named: &NamedColumn| {
+            let name = named.name.to_string();
+            let error = format!(
+                "Name '{name}', defined in the current scope, cannot be used as a TVF argument in a \
+                 CALL PER() with an empty list"
+            );
+            (name, error.into())
+        };
+        let argument_scope = Scope {
+            name_errors: Rc::new(input.names.iter().map(no_argument).collect()),
+            ..Scope::default()
+        };
+        let (scan, names) =
+            self.resolve_tvf(&call.tvf, &argument_scope, Some((input.scan, input.names)))?;
+        self.recorded_column_access
+            .extend(scan.column_list().iter().map(|column| column.id));
+        let names = yield_names(call, names)?;
+        let mut seen = NameSet::default();
+        for named in names.iter() {
+            if super::super::is_internal_alias(&named.name) {
+                reject!(
+                    call.tvf.span,
+                    "Anonymous column name in CALL PER() TVF output"
+                );
+            }
+            if !seen.insert(&named.name) {
+                reject!(
+                    call.tvf.span,
+                    "Duplicate column name in CALL PER() TVF output: {}",
+                    named.name
+                );
+            }
+        }
+        self.reject_graph_output_capture_collisions(&names, call.span)?;
+        Ok(WorkingTable {
+            scan,
+            names,
+            names_span: call.span,
         })
     }
 }

@@ -7,7 +7,6 @@ use crate::error::Result;
 use crate::resolved as r;
 use crate::types::GraphElementKind;
 
-#[derive(Default)]
 pub(super) struct NamedLabels<'a>(BTreeMap<CaseInsensitiveName<'a>, r::GraphLabelExpr>);
 
 impl<'a> NamedLabels<'a> {
@@ -35,15 +34,13 @@ impl<'a> NamedLabels<'a> {
         filler: Option<&'a ast::GraphElementPatternFiller>,
         kind: GraphElementKind,
     ) -> Result<Self> {
-        let Some(filler) = filler else {
-            return Ok(Self::default());
-        };
-        let Some(name) = &filler.name else {
-            return Ok(Self::default());
-        };
-        let label = super::element::resolve_label_expr(graph, filler.label.as_ref(), kind)?;
         let mut labels = BTreeMap::new();
-        labels.insert(CaseInsensitiveName(&name.name), label);
+        if let Some(filler) = filler
+            && let Some(name) = &filler.name
+        {
+            let label = super::element::resolve_label_expr(graph, filler.label.as_ref(), kind)?;
+            labels.insert(CaseInsensitiveName(name.name.as_str()), label);
+        }
         Ok(Self(labels))
     }
 

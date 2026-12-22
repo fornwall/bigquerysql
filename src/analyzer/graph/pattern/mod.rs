@@ -6,7 +6,7 @@ use crate::catalog::PropertyGraph;
 use crate::error::{Result, Span};
 use crate::hash::FastMap;
 use crate::resolved as r;
-use crate::types::{GraphElementKind, Type};
+use crate::types::Type;
 
 use super::super::{
     Analyzer, HorizontalAggregationContext, NamedColumn, SharedNames, columns_of, shared_names,
@@ -19,7 +19,6 @@ mod expression;
 mod filter;
 mod label;
 mod path;
-mod quantifier;
 
 use filter::is_graph_group_variable;
 use label::NamedLabels;
@@ -47,11 +46,12 @@ impl PathInput {
     }
 }
 
+/// What every match of a path holds.
 #[derive(Default)]
 struct PathInfo {
-    min_node_count: i64,
-    min_path_length: i64,
-    child_is_quantified: bool,
+    has_node: bool,
+    has_edge: bool,
+    is_quantified: bool,
     has_edge_cost: bool,
 }
 
@@ -115,13 +115,12 @@ impl Analyzer<'_> {
         context: PatternContext<'_>,
         path: &ast::GraphPathPattern,
     ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
-        let (scan, names) = self.resolve_graph_path(context, path)?;
-        if scan.path_cost.is_none() {
-            return Ok((scan, names));
+        let resolved = self.resolve_graph_path(context, path)?;
+        if resolved.0.path_cost.is_none() {
+            return Ok(resolved);
         }
         // GoogleSQL resolves a path with edge costs again, which its column ids show.
-        let (scan, names) = self.resolve_graph_path(context, path)?;
-        Ok((scan, names))
+        self.resolve_graph_path(context, path)
     }
 
     fn resolve_graph_path(
@@ -178,17 +177,11 @@ impl Analyzer<'_> {
             mut names,
             element_columns,
         } = input;
-        let is_node = |column: &&r::ResolvedColumn| matches!(&column.ty, Type::GraphElement(element) if element.kind == GraphElementKind::Node);
-        let mut head = element_columns
-            .iter()
-            .find(is_node)
-            .expect("validated graph path has a head node")
-            .clone();
-        let mut tail = element_columns
-            .iter()
-            .rfind(is_node)
-            .expect("validated graph path has a tail node")
-            .clone();
+        // A path is written or completed to begin and to end with a node.
+        let endpoints = element_columns.first().zip(element_columns.last());
+        let (mut head, mut tail) = endpoints
+            .map(|(head, tail)| (head.clone(), tail.clone()))
+            .expect("a graph path has a node");
         let path_column = path.path_name.as_ref().map(|path_name| {
             let named = self.bind_named_graph_path(context.graph, path_name, &element_columns);
             names.push(named.clone());
@@ -203,7 +196,7 @@ impl Analyzer<'_> {
         )?;
         let filter_expr =
             self.and_of_graph_filters([multiply_declared_filter, where_filter], path.span)?;
-        let path_cost = self.normalize_graph_path_costs(&mut input_scan_list, path.span)?;
+        let path_cost = self.normalize_graph_path_costs(&mut input_scan_list)?;
         let mut column_list = element_columns;
         let mut group_variable_list = Vec::new();
         let quantifier = match path.quantifier.as_deref() {
@@ -260,7 +253,7 @@ impl Analyzer<'_> {
                 .as_ref()
                 .is_some_and(|prefix| prefix.kind == ast::GraphPathSearchPrefixKind::Cheapest);
             let info = self.path_info(path, &mut variables_with_cost, in_cheapest, 0)?;
-            if info.min_node_count == 0 {
+            if !info.has_node {
                 reject!(path.span, "Minimum node count of path pattern cannot be 0");
             }
             if in_cheapest && !info.has_edge_cost {
@@ -289,45 +282,30 @@ impl Analyzer<'_> {
         }
 
         let mut info = PathInfo::default();
-
-        if matches!(path.factors.first(), Some(ast::GraphPathBase::Edge(_))) {
-            info.min_node_count += 1;
-        }
-        let mut previous_was_edge = false;
         for factor in &path.factors {
             match factor {
-                ast::GraphPathBase::Node(_) => {
-                    info.min_node_count += 1;
-                    previous_was_edge = false;
-                }
+                ast::GraphPathBase::Node(_) => info.has_node = true,
                 ast::GraphPathBase::Edge(edge) => {
-                    if previous_was_edge {
-                        info.min_node_count += 1;
-                    }
-                    previous_was_edge = true;
-                    info.min_path_length += 1;
-                    validate_edge_cost_declaration(edge, variables_with_cost, &mut info)?;
+                    info.has_node = true;
+                    info.has_edge = true;
+                    info.has_edge_cost |= declares_edge_cost(edge, variables_with_cost)?;
                 }
                 ast::GraphPathBase::Path(subpath) => {
-                    previous_was_edge = false;
                     let child =
                         self.path_info(subpath, variables_with_cost, in_cheapest, depth + 1)?;
-                    info.min_node_count += child.min_node_count;
-                    info.min_path_length += child.min_path_length;
-                    info.child_is_quantified |= child.child_is_quantified;
+                    info.has_node |= child.has_node;
+                    info.has_edge |= child.has_edge;
+                    info.is_quantified |= child.is_quantified;
                     info.has_edge_cost |= child.has_edge_cost;
                 }
             }
         }
-        if previous_was_edge {
-            info.min_node_count += 1;
-        }
 
         if let Some(quantifier) = &path.quantifier {
-            if info.child_is_quantified {
+            if info.is_quantified {
                 reject!(path.span, "Nested quantifiers are not allowed");
             }
-            if info.min_path_length == 0 {
+            if !info.has_edge {
                 reject!(
                     path.span,
                     "Minimum path length of a path-primary within a quantified path pattern \
@@ -335,10 +313,10 @@ impl Analyzer<'_> {
                 );
             }
             if can_match_nothing(quantifier, self.src)? {
-                info.min_node_count = 0;
-                info.min_path_length = 0;
+                info.has_node = false;
+                info.has_edge = false;
             }
-            info.child_is_quantified = true;
+            info.is_quantified = true;
         }
 
         if in_cheapest && path.quantifier.is_some() && !info.has_edge_cost {
@@ -402,39 +380,33 @@ fn reject_redeclared_group_variable(
     }
 }
 
-fn validate_edge_cost_declaration(
+/// Records the variable of an edge and returns whether it has a cost. An edge without a name has
+/// none for BigQuery, even if one is written.
+fn declares_edge_cost(
     edge: &ast::GraphEdgePattern,
     variables_with_cost: &mut FastMap<String, bool>,
-    info: &mut PathInfo,
-) -> Result<()> {
+) -> Result<bool> {
     let Some(filler) = &edge.filler else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(name) = &filler.name else {
-        return Ok(());
+        return Ok(false);
     };
-    let key = name.name.to_lower();
     let has_cost = filler.cost.is_some();
-    if variables_with_cost.get(&key).copied() == Some(true) {
-        reject!(
+    match variables_with_cost.insert(name.name.to_lower(), has_cost) {
+        Some(true) => reject!(
             edge.span,
             "Cannot multiply declare variable that previously defined a cost expression in the \
              same path pattern: {}",
             name.name
-        );
+        ),
+        Some(false) if has_cost => reject!(
+            edge.span,
+            "Edge cost expression cannot be redefined for variable: {}",
+            name.name
+        ),
+        _ => Ok(has_cost),
     }
-    if has_cost {
-        info.has_edge_cost = true;
-        if variables_with_cost.contains_key(&key) {
-            reject!(
-                edge.span,
-                "Edge cost expression cannot be redefined for variable: {}",
-                name.name
-            );
-        }
-    }
-    variables_with_cost.entry(key).or_insert(has_cost);
-    Ok(())
 }
 
 /// Checks a quantifier's literal bounds, and returns whether zero repetitions satisfy it.

@@ -1,5 +1,5 @@
 use crate::ast;
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -27,78 +27,44 @@ impl Analyzer<'_> {
         Ok(Some(resolved))
     }
 
+    /// Brings the costs of a path's edges and subpaths to one type.
     pub(super) fn normalize_graph_path_costs(
         &self,
         scans: &mut [r::Scan],
-        span: Span,
     ) -> Result<Option<r::GraphPathCost>> {
-        let mut cost_types = Vec::new();
-        for scan in scans.iter() {
-            collect_cost_types(scan, &mut cost_types);
-        }
-        let Some(mut supertype) = cost_types.first().cloned() else {
+        let costs = scans.iter().filter_map(|scan| match scan {
+            r::Scan::GraphEdge(edge) => edge.cost_expr.as_ref().map(r::Expr::ty),
+            r::Scan::GraphPath(path) => path.path_cost.as_ref().map(|cost| &cost.cost_supertype),
+            _ => None,
+        });
+        let supertype = costs.cloned().reduce(|left, right| {
+            types::common_supertype(&left, &right).expect("numeric types have a common supertype")
+        });
+        let Some(cost_supertype) = supertype else {
             return Ok(None);
         };
-        for ty in &cost_types[1..] {
-            let Some(common) = types::common_supertype(&supertype, ty) else {
-                reject!(
-                    span,
-                    "Edge cost expressions have no valid supertype. Consider adding explicit \
-                     CASTs to the cost expressions. Found types: {supertype}, {ty}"
-                );
-            };
-            supertype = common;
-        }
-        for scan in scans {
-            coerce_costs(scan, &supertype, self.fold_env())?;
-        }
-        Ok(Some(r::GraphPathCost {
-            cost_supertype: supertype,
-        }))
+        coerce_costs(scans, &cost_supertype, self.fold_env())?;
+        Ok(Some(r::GraphPathCost { cost_supertype }))
     }
 }
 
-fn collect_cost_types(scan: &r::Scan, out: &mut Vec<Type>) {
-    match scan {
-        r::Scan::GraphEdge(edge) => {
-            if let Some(cost) = &edge.cost_expr {
-                out.push(cost.ty().clone());
+fn coerce_costs(scans: &mut [r::Scan], supertype: &Type, env: FoldEnv<'_>) -> Result<()> {
+    for scan in scans {
+        match scan {
+            r::Scan::GraphEdge(edge) => {
+                if let Some(cost) = edge.cost_expr.take() {
+                    let cost = types::add_cast_or_convert_literal(cost, supertype, env, None)?;
+                    edge.cost_expr = Some(cost);
+                }
             }
-        }
-        r::Scan::GraphPath(path) => {
-            for child in &path.input_scan_list {
-                collect_cost_types(child, out);
+            r::Scan::GraphPath(path) => {
+                if let Some(cost) = &mut path.path_cost {
+                    cost.cost_supertype = supertype.clone();
+                    coerce_costs(&mut path.input_scan_list, supertype, env)?;
+                }
             }
+            _ => {}
         }
-        _ => {}
-    }
-}
-
-fn coerce_costs(scan: &mut r::Scan, supertype: &Type, env: FoldEnv<'_>) -> Result<()> {
-    match scan {
-        r::Scan::GraphEdge(edge) => {
-            if let Some(cost) = edge.cost_expr.take() {
-                edge.cost_expr = Some(types::add_cast_or_convert_literal(
-                    cost, supertype, env, None,
-                )?);
-            }
-        }
-        r::Scan::GraphPath(path) => coerce_path_costs(path, supertype, env)?,
-        _ => {}
-    }
-    Ok(())
-}
-
-fn coerce_path_costs(
-    path: &mut r::GraphPathScan,
-    supertype: &Type,
-    env: FoldEnv<'_>,
-) -> Result<()> {
-    for child in &mut path.input_scan_list {
-        coerce_costs(child, supertype, env)?;
-    }
-    if let Some(cost) = &mut path.path_cost {
-        cost.cost_supertype = supertype.clone();
     }
     Ok(())
 }

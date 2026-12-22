@@ -20,6 +20,7 @@ mod extended;
 
 use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
+#[derive(Clone)]
 pub(crate) struct WorkingTable {
     pub(super) scan: r::Scan,
     pub(super) names: SharedNames,
