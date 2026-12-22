@@ -130,12 +130,12 @@ macro_rules! nodes {
                     if name.is_empty() && self.variant().is_empty() {
                         self.write_fields(d);
                     } else {
-                        d.node(name, d.expected(name), Node::$ty(self));
+                        d.node(name, d.expected(name), Node::$ty(self), &|d| self.write_fields(d));
                     }
                 }
 
                 fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
-                    d.node(name, name, Node::$ty(self));
+                    d.node(name, name, Node::$ty(self), &|d| self.write_fields(d));
                 }
 
                 fn write_slice<'a>(slice: &'a [Self], name: &'static str, d: &mut Dumper<'a>) {

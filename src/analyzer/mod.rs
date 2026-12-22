@@ -347,18 +347,24 @@ enum AnalyticContext {
     InAnalyticArgument(crate::Span),
 }
 
-const MAX_EXPR_RESOLUTION_DEPTH: usize = 150;
+/// The most nested operators that a resolved expression may hold, which is about as many as
+/// BigQuery resolves in `1 + 1 + ...`.
+const MAX_EXPR_DEPTH: usize = 950;
 
-/// How deep expression resolution has recursed.
+/// The operators that a level of recursion counts for. The left operands of a chain of operators
+/// are resolved in a loop, and count for one each.
+const DEPTH_OF_A_LEVEL: usize = 6;
+
 #[derive(Clone)]
 struct Recursion {
+    /// How deep in the resolved expression the resolver is.
     expr_depth: usize,
     stack: crate::stack::StackRoom,
 }
 
 impl Recursion {
     fn has_room_at(&self, depth: usize) -> bool {
-        depth < MAX_EXPR_RESOLUTION_DEPTH && self.stack.has_room()
+        depth < MAX_EXPR_DEPTH && self.stack.has_room()
     }
 }
 
@@ -459,9 +465,9 @@ impl Analyzer<'_> {
         if !self.recursion.has_room_at(self.recursion.expr_depth) {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
-        self.recursion.expr_depth += 1;
+        self.recursion.expr_depth += DEPTH_OF_A_LEVEL;
         let out = f(self);
-        self.recursion.expr_depth -= 1;
+        self.recursion.expr_depth -= DEPTH_OF_A_LEVEL;
         out
     }
 

@@ -108,7 +108,7 @@ fn expressions_resolve_on_the_required_stack() {
             check_missing_column(&sql);
         }
         for (template, levels) in [
-            ("SELECT 1« + 1»", 149),
+            ("SELECT 1« + 1»", 944),
             ("SELECT TRUE« AND TRUE»", 10_000),
             ("SELECT «ABS(1) @{h=»1«}»", 126),
         ] {
@@ -116,7 +116,7 @@ fn expressions_resolve_on_the_required_stack() {
             check_tree(analyze(&sql, &catalog()).unwrap());
             check_missing_column(&(sql + ", missing_column"));
         }
-        for levels in [150, 20_000] {
+        for levels in [945, 20_000] {
             let error = analyze(&nest("SELECT 1« + 1»", levels), &catalog()).unwrap_err();
             let message = "deeply nested query expression during query resolution";
             check_error(&error, AnalysisKind::ResourceExhausted, message);

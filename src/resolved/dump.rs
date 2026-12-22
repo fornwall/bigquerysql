@@ -148,13 +148,20 @@ impl<'a> Dumper<'a> {
         }
     }
 
-    /// Writes a node named `inline_name` here or `name` on a line of its own.
+    /// Writes a node named `inline_name` here, by calling `write_fields`, or `name` on a line of
+    /// its own.
     #[inline(never)]
-    pub(super) fn node(&mut self, name: &'static str, inline_name: &str, node: Node<'a>) {
+    pub(super) fn node(
+        &mut self,
+        name: &'static str,
+        inline_name: &str,
+        node: Node<'a>,
+        write_fields: &dyn Fn(&mut Self),
+    ) {
         if self.has_line(node) {
             self.pending.push((self.depth + 1, name, node));
         } else {
-            self.enclose(inline_name, node.variant(), |d| node.write_fields(d));
+            self.enclose(inline_name, node.variant(), write_fields);
         }
     }
 

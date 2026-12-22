@@ -1,7 +1,8 @@
 # Each line starts with how often its `«…»` repeat, see `nest`.
 
 # A deeply nested expression is an analysis error
-200 SELECT 1«+1»
+944 SELECT 1«+1»
+945 SELECT 1«+1»
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
 5000 SELECT 1«+1»
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
@@ -9,9 +10,9 @@
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
 
 # A deep field access path is an analysis error
-148 SELECT json_col«.a» FROM JSONTable
+943 SELECT json_col«.a» FROM JSONTable
   tree: GetJsonField
-200 SELECT json_col«.a» FROM JSONTable
+944 SELECT json_col«.a» FROM JSONTable
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
 5000 SELECT json_col«.a» FROM JSONTable
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
@@ -29,7 +30,7 @@
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
 200000 SELECT json_col«['a']» FROM JSONTable
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
-200 UPDATE JSONTable SET json_col«.a» = 1 WHERE true
+1000 UPDATE JSONTable SET json_col«.a» = 1 WHERE true
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
 5000 UPDATE JSONTable SET json_col«.a» = 1 WHERE true
   ResourceExhausted: Out of stack space due to deeply nested query expression during query resolution
@@ -47,5 +48,4 @@
 38 SELECT «NOT »TRUE
 38 SELECT «CASE WHEN TRUE THEN »1« END»
 38 SELECT «CAST(»1« AS INT64)»
-149 SELECT 1«+1»
 1000 SELECT TRUE« AND TRUE»

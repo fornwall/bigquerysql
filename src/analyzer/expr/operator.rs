@@ -79,17 +79,45 @@ impl Analyzer<'_> {
         self.negate_if(matches!(op, UnaryOp::IsNotUnknown), call, span)
     }
 
+    /// Resolves a binary operator and those its left operand nests, as in `a + b + c`, in a loop.
     pub(super) fn resolve_binary_expr(
         &mut self,
-        op: BinaryOp,
-        left: &ast::Expr,
-        right: &ast::Expr,
-        span: Span,
+        mut operator: (BinaryOp, [&ast::Expr; 2], Span),
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let lhs = self.resolve_expr(left, scope)?;
-        let rhs = self.resolve_expr(right, scope)?;
-        self.resolve_binary(op, [lhs, rhs], [left, right], span)
+        let mut enclosing = Vec::new();
+        while let ast::Expr::Binary {
+            op,
+            left,
+            right,
+            span,
+        } = operator.1[0]
+        {
+            enclosing.push(operator);
+            operator = (*op, [left, right], *span);
+        }
+        let mut result = self.resolve_operand_below(enclosing.len(), operator.1[0], scope)?;
+        loop {
+            let (op, operands, span) = operator;
+            let right = self.resolve_operand_below(enclosing.len(), operands[1], scope)?;
+            result = self.resolve_binary(op, [result, right], operands, span)?;
+            match enclosing.pop() {
+                Some(next) => operator = next,
+                None => return Ok(result),
+            }
+        }
+    }
+
+    fn resolve_operand_below(
+        &mut self,
+        operators: usize,
+        operand: &ast::Expr,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
+        self.recursion.expr_depth += operators;
+        let resolved = self.resolve_expr(operand, scope);
+        self.recursion.expr_depth -= operators;
+        resolved
     }
 
     fn resolve_binary(

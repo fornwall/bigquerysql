@@ -141,13 +141,28 @@ macro_rules! tree_types {
         $($rest:tt)*
     ) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, PartialEq)]
+        #[derive(Debug, PartialEq)]
         #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
         pub enum $name {
             $(
                 $(#[$variant_meta])*
                 $variant $(($inner))? $({ $( $(#[$field_meta])* $field: $ty, )* })?,
             )*
+        }
+
+        // Not derived: unoptimized, the frame of the derived function holds the fields of every
+        // variant, and the clone of a long chain of operators recurses once for each operator.
+        impl Clone for $name {
+            fn clone(&self) -> Self {
+                match self {$(
+                    $name::$variant $((tree_types!(@name inner $inner)))? $({ $($field),* })? => {
+                        let clone_variant = || $name::$variant
+                            $((<$inner as Clone>::clone(inner)))?
+                            $({ $($field: Clone::clone($field)),* })?;
+                        clone_variant()
+                    }
+                )*}
+            }
         }
 
         impl $crate::resolved::tree_types::Fields for $name {

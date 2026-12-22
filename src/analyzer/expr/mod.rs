@@ -170,7 +170,7 @@ impl Analyzer<'_> {
                 left,
                 right,
                 span,
-            } => self.resolve_binary_expr(*op, left, right, *span, scope),
+            } => self.resolve_binary_expr((*op, [left, right], *span), scope),
             ast::Expr::And { conjuncts: ops, .. } => {
                 self.resolve_logical_expr(ast::BinaryOp::And, ops, scope)
             }
