@@ -11,9 +11,14 @@ experimental: any release may change its API.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
 - `resolved::Statement::node_name()` returns GoogleSQL's name of the statement,
   and `Type::is_simple_type()` whether GoogleSQL calls the type simple.
-- `ParameterBound` implements `Display`: its number, or `MAX`.
 - `ast::InsertColumnItem` has the field `using` for `USING` in an `INSERT` column
   list, and `resolved::ColumnDefinition` has `is_hidden`. BigQuery rejects both.
+- `ast::PathExpression::name_strs()` returns the names of a path.
+- `resolved::ColumnDefinition::type_parameter_tree()` returns the type parameters
+  of a declared column and of the types nested in it.
+- `types::TypeParameters` has `validate()`, which says why parameters do not fit
+  a type, and `to_sql()`; `types::TypeParameterTree` has `child()` and
+  `is_unparameterized()`.
 
 ### Changed
 
@@ -27,9 +32,8 @@ experimental: any release may change its API.
   `parse_bignumeric_coefficient`; `bignumeric_image_to_numeric` is
   `bignumeric_to_numeric`; and `image_to_int64` is `to_int64`.
 - In `types`, `CollationName::Unwritten` and `TypeParameters::Unwritten` are now
-  `Unspecified`, their `is_written()` is `is_specified()`,
-  `CollationName::written()` is `CollationName::new()`, and
-  `ParameterBound::Written` is `ParameterBound::Integer`.
+  `Unspecified`, their `is_written()` is `is_specified()`, and
+  `CollationName::written()` is `CollationName::new()`.
 - `BuiltinFunction::lookup` leaves out internal functions such as `$add`, and
   replaces `lookup_by_name_or_alias(name)` as `lookup(&[name])`.
 - In `BuiltinFunction`, `bigquery_allows_safe_prefix()` is now
@@ -98,6 +102,19 @@ experimental: any release may change its API.
   field, the new `options_for_field` gives that text.
 - In `resolved`, `AlterObject::written()` and `AlterAction::written()` are now
   `sql()`, and `AlterObject::admits()` is `supports()`.
+- `types::TypeParameters` holds lengths and precisions as `i64`: replace
+  `StringLength(ParameterBound::Written(5))` with `StringLength(5)`. The `MAX`
+  keyword has the variants `MaxStringLength` and `MaxNumericDigits`.
+- `column_schema::StoredColumn::type_params` is a `types::TypeParameterTree`.
+- `encoding::interval::Interval` is always within BigQuery's limits: build one
+  with `Interval::new`, read it with `months()`, `days()` and `nanos()`, and
+  print it with `Display`.
+- `Catalog::read_table_snapshot` returns `Result<(), CatalogError>`, and
+  analysis itself rejects a `NULL` snapshot time.
+- `UndeclaredParameters` takes the representation of a type as a parameter,
+  `Type` by default, and converts it with `try_map()`.
+- `service::system_variable` checks an assignment with
+  `SystemVariable::check_writable()` and `SystemVariable::assigned_text()`.
 
 ### Removed
 
@@ -122,6 +139,15 @@ experimental: any release may change its API.
   sample and the count of a graph path search prefix.
 - `resolved::GraphEdgeDirection`; a `GraphExpandJoin` names the node table that
   the edge leads to.
+- `as_any()` of the catalog object traits; call `downcast_ref()` on the object.
+- `types::ParameterBound`, and `column_schema::TypeParams` and
+  `StoredTypeParameters`, which `types::TypeParameters` and
+  `TypeParameterTree` replace.
+- `encoding::interval::render`, `validate` and the `MAX_*` limits, which
+  `Interval` replaces.
+- `catalog::SnapshotEvaluation`.
+- `SystemVariableSupport`, and the functions of `service` that check one kind of
+  system variable value.
 
 ### Fixed
 
