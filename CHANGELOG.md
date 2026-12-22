@@ -51,6 +51,26 @@ experimental: any release may change its API.
   `PipeSetInput` and `TvfArgumentValue` box their `TableClause`.
 - `ast::Expr` and `ast::TableExpr` no longer implement `Drop`, so a `match` can
   move their fields out.
+- An enum that the parse tree and the resolved tree both use is in `ast` alone:
+  `DropMode`, `SqlSecurity`, `DeterminismLevel`, `LoadInsertionMode`,
+  `MergeMatchType`, `SampleUnit`, `FrameUnit`, `BoundaryType`, `AssignmentOp`,
+  and the types that replace these of `resolved`: `ForeignKeyMatchMode`
+  (`ast::ForeignKeyMatch`), `ForeignKeyActionOperation` (`ForeignKeyAction`),
+  `ProcedureArgumentMode` (`ProcedureParameterMode`),
+  `AggregateHavingModifierKind` (`HavingModifierKind`), `GraphLabelLogicalOp`
+  (`GraphLabelOp`), `GraphEdgeOrientation` (`EdgeOrientation`), `GraphPathMode`
+  (`GraphPathModeKind`), `MatchRecognizePatternAnchor` (`RowPatternAnchor`),
+  `MatchRecognizePatternOperationType` (`RowPatternOp`) and
+  `SetOperationColumnPropagationMode` (`ColumnPropagationMode`).
+- In `resolved`, `create_scope` is `is_temp`, `GrantStmt` and `RevokeStmt` are
+  `GrantOrRevokeStmt`, `written_path` is `path`, and `referenced_written_path`
+  is `referenced_path`.
+- `catalog::StoredBodyRead::NamedView` names its path `path`.
+- `resolved::SignatureArgument::named()` takes any `Option<&str>` and replaces
+  `named_owned()`, and `OperationCollation::new()` takes both collations and
+  replaces `one()` and `with_result()`.
+- `resolved::GraphExpandCall` and `GraphExpandJoin` have public fields instead
+  of accessors, `entered_keys` is `from_keys`, and `left_keys` is `to_keys`.
 
 ### Removed
 
@@ -65,6 +85,13 @@ experimental: any release may change its API.
 - `ast::visit::Node::as_expr_raw`, `as_identifier` and `as_path`, and
   `kind_name()` of the syntax tree's enums; match on the variant instead.
 - `ast::PathExpression::written_path()`; use `to_string()`.
+- `catalog::TableSnapshot::written_path`; join `table_path` with dots.
+- The parts of the resolved tree that the analyzer never filled:
+  `CreateScope`, `InsertMode`, `AssertRowsModified`, `is_value_table` of a
+  created table, the hints of a relation argument, the `PARTITION BY` of a
+  sample and the count of a graph path search prefix.
+- `resolved::GraphEdgeDirection`; a `GraphExpandJoin` names the node table that
+  the edge leads to.
 
 ## 0.2.0 - 2026-12-09
 
