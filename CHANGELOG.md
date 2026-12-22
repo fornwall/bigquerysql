@@ -196,7 +196,7 @@ experimental: any release may change its API.
   them may share a name.
 - A generated column gives BigQuery's error, such as the unknown name in its
   expression or `Unsupported generated column expression.`, where analysis
-  answered `Unsupported`. Identity columns are still unsupported.
+  answered `Unsupported`.
 
 ## 0.2.0 - 2026-12-09
 
