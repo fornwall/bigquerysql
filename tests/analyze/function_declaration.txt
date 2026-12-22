@@ -685,17 +685,17 @@ CREATE AGGREGATE FUNCTION agg(x STRING, y INT64 NOT AGGREGATE) RETURNS BYTES LAN
 CREATE FUNCTION anyf(x ANY TYPE) AS (x)
   tree: CreateFunctionStmt name_path=[anyf] arguments=[(name=x)] language=SQL code=x
 CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING> AS SELECT 'a' AS x
-  tree: CreateTableFunctionStmt name_path=[tf] argument_name_list=[t] signature=(t => TABLE) -> TABLE<x STRING> has_explicit_return_schema language=SQL code="SELECT 'a' AS x"
+  tree: CreateTableFunctionStmt name_path=[tf] signature=(t => TABLE) -> TABLE<x STRING> has_explicit_return_schema language=SQL code="SELECT 'a' AS x"
 
 # A table functions body reads a table argument through a relation argument scan
 CREATE TABLE FUNCTION tf(n INT64) RETURNS TABLE<c INT64> AS SELECT n AS c
-  tree: CreateTableFunctionStmt name_path=[tf] argument_name_list=[n] signature=(n => INT64) -> TABLE<c INT64> has_explicit_return_schema language=SQL code="SELECT n AS c"
+  tree: CreateTableFunctionStmt name_path=[tf] signature=(n => INT64) -> TABLE<c INT64> has_explicit_return_schema language=SQL code="SELECT n AS c"
     output_column_list: name=c column=$query.c#1 INT64
     query: ProjectScan column_list=[$query.c#1]
       exprs: column=$query.c#1 INT64 expr=ArgumentRef(name=n, INT64)
       input: SingleRowScan
 CREATE TABLE FUNCTION tf(t TABLE<a INT64>) AS SELECT a AS c FROM t
-  tree: CreateTableFunctionStmt name_path=[tf] argument_name_list=[t] signature=(t => TABLE<a INT64>) -> TABLE<c INT64> language=SQL code="SELECT a AS c FROM t"
+  tree: CreateTableFunctionStmt name_path=[tf] signature=(t => TABLE<a INT64>) -> TABLE<c INT64> language=SQL code="SELECT a AS c FROM t"
     output_column_list: name=c column=t.a#1 INT64
     query: ProjectScan column_list=[t.a#1]
       input: RelationArgumentScan name=t column_list=[t.a#1]
@@ -708,13 +708,13 @@ CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c
 CREATE PROCEDURE p()⏎BEGIN⏎END
   tree: CreateProcedureStmt name_path=[p] procedure_body="BEGIN\nEND"
 CREATE PROCEDURE ds.p(OUT a STRING, IN b INT64, INOUT c FLOAT64) OPTIONS(description = "z", strict_mode = true) BEGIN SET a = "t"; END
-  tree: CreateProcedureStmt name_path=[ds, p] argument_name_list=[a, b, c] arguments=[(name=a, mode=Out, ty=STRING), (name=b, mode=In, ty=INT64), (name=c, mode=InOut, ty=FLOAT64)] procedure_body="BEGIN SET a = \"t\"; END"
+  tree: CreateProcedureStmt name_path=[ds, p] arguments=[(name=a, mode=Out, ty=STRING), (name=b, mode=In, ty=INT64), (name=c, mode=InOut, ty=FLOAT64)] procedure_body="BEGIN SET a = \"t\"; END"
     option_list: name=description value=Literal(String("z"), STRING)
     option_list: name=strict_mode value=Literal(Bool(true), BOOL)
 
 # A procedures templated argument resolves under a loose strict mode
 CREATE PROCEDURE p(v ANY TYPE) OPTIONS(strict_mode = false) BEGIN END
-  tree: CreateProcedureStmt name_path=[p] argument_name_list=[v] arguments=[(name=v)] procedure_body="BEGIN END"
+  tree: CreateProcedureStmt name_path=[p] arguments=[(name=v)] procedure_body="BEGIN END"
     option_list: name=strict_mode value=Literal(Bool(false), BOOL)
 
 # A language procedure without an engine option is refused at the statement

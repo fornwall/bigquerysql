@@ -489,11 +489,6 @@ violations! {
             NodeMut::PrimaryKey(key) => key.column_offset_list = vec![7],
             ["CreateTableStmt: PRIMARY KEY names column offset 7, past the end of the 1 column(s)"];
         PROCEDURE,
-            NodeMut::CreateProcedureStmt(procedure) => {
-                procedure.argument_name_list.pop();
-            },
-            ["CreateProcedureStmt: argument_name_list has 1 entries and signature arguments has 2"];
-        PROCEDURE,
             NodeMut::CreateProcedureStmt(procedure) => procedure.language = "python".to_owned(),
             ["CreateProcedureStmt: procedure_body is present and language is present; exactly one is required"];
         "CALL BQ.ABORT_SESSION()",

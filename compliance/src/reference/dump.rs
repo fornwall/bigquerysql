@@ -214,6 +214,11 @@ fn names(names: &[String]) -> Text {
     Text(format!("[{}]", names.join(", ")))
 }
 
+fn argument_names<'a>(arguments: impl Iterator<Item = &'a str>) -> Option<Text> {
+    let arguments: Vec<String> = arguments.map(str::to_owned).collect();
+    (!arguments.is_empty()).then(|| names(&arguments))
+}
+
 impl Value for Node {
     fn content(self) -> Content {
         Content::Nodes(vec![self])
@@ -436,15 +441,14 @@ impl Tree for r::Statement {
                 partition_by_list, cluster_by_list, replica_source,
             ),
             r::Statement::CreateFunction(s) => {
-                let argument_names = s.signature.arguments.iter().map(|argument| &argument.name);
-                let argument_names: Vec<_> = argument_names.cloned().collect();
+                let arguments = s.signature.arguments.iter();
                 let result = s.signature.result.clone();
                 let result = result.unwrap_or_else(|| Type::Struct(Vec::new().into()));
                 fields!(
                     create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
                     has_explicit_return_type?,
                     return_type = &result,
-                    argument_name_list = (!argument_names.is_empty()).then(|| names(&argument_names)),
+                    argument_name_list = argument_names(arguments.map(|a| &*a.name)),
                     signature = Text(scalar_signature_string(&s.signature)),
                     is_aggregate?,
                     language?,
@@ -466,7 +470,7 @@ impl Tree for r::Statement {
             r::Statement::CreateTableFunction(s) => fields!(
                 create_header(node, &s.name_path, false, s.create_mode), s;
                 argument_name_list =
-                    (!s.argument_name_list.is_empty()).then(|| names(&s.argument_name_list)),
+                    argument_names(s.signature.arguments.iter().filter_map(|a| a.name.as_deref())),
                 signature = Text(tvf_signature_string(&s.signature, "ANY DESCRIPTOR")),
                 has_explicit_return_schema?,
                 option_list,
@@ -477,16 +481,19 @@ impl Tree for r::Statement {
                 is_value_table?,
                 sql_security?,
             ),
-            r::Statement::CreateProcedure(s) => fields!(
-                create_header(node, &s.name_path, false, s.create_mode), s;
-                argument_name_list = Text(identifier_list(&s.argument_name_list)),
-                signature = Text(procedure_signature_string(&s.signature)),
-                option_list,
-                procedure_body?,
-                language?,
-                code?,
-                external_security?,
-            ),
+            r::Statement::CreateProcedure(s) => {
+                let arguments = s.signature.arguments.iter().map(|a| a.name.clone());
+                fields!(
+                    create_header(node, &s.name_path, false, s.create_mode), s;
+                    argument_name_list = Text(identifier_list(&arguments.collect::<Vec<_>>())),
+                    signature = Text(procedure_signature_string(&s.signature)),
+                    option_list,
+                    procedure_body?,
+                    language?,
+                    code?,
+                    external_security?,
+                )
+            }
             r::Statement::CreateSnapshotTable(s) => {
                 fields!(create_header(node, &s.name_path, false, s.create_mode), s; clone_from, option_list)
             }

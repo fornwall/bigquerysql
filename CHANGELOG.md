@@ -35,7 +35,9 @@ experimental: any release may change its API.
   `CreateFunctionStmt` and from `UserDefinedFunction::signature()`, in place of
   `ScalarFunctionSignature` and `UserDefinedFunctionSignature`. A type in it, or in a
   `ProcedureSignature`, is `None` for `ANY TYPE`. `CreateFunctionStmt::return_type` and
-  `TemplatedFunctionBody::signature`, which repeated it, are gone.
+  `TemplatedFunctionBody::signature`, which repeated it, are gone, as is the
+  `argument_name_list` of `CreateTableFunctionStmt` and `CreateProcedureStmt`: the
+  signature's arguments have the names.
 - A resolved call has `alias: Option<u8>`, an index into
   `BuiltinFunction::aliases()`, in place of `written_alias`.
 - `BuiltinFunction::lookup(&[name])` replaces `lookup_by_name_or_alias(name)` and

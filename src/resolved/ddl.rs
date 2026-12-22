@@ -248,7 +248,6 @@ tree_types! {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
-        pub argument_name_list: Vec<String>,
         pub signature: crate::catalog::TableValuedFunctionSignature,
         /// Whether the statement declares `RETURNS TABLE<...>`.
         pub has_explicit_return_schema: bool,
@@ -270,7 +269,6 @@ tree_types! {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
-        pub argument_name_list: Vec<String>,
         pub signature: ProcedureSignature,
         pub option_list: Vec<ResolvedOption>,
         /// The `BEGIN ... END` body text of a SQL procedure; empty otherwise.

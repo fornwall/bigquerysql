@@ -52,7 +52,7 @@ CREATE AGGREGATE FUNCTION sq_scratch.ml_subquery_mla(key INT64, arr1 ARRAY<INT64
 
 # Scalar tvf arguments stay constant despite local grouping
 CREATE TABLE FUNCTION sq_scratch.ml_complex_tvf(TwoIntsTable TABLE<first INT64, second INT64>, int64_arg INT64) AS SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64
-  tree: CreateTableFunctionStmt name_path=[sq_scratch, ml_complex_tvf] argument_name_list=[TwoIntsTable, int64_arg] signature=(TwoIntsTable => TABLE<first INT64, second INT64>, int64_arg => INT64) -> TABLE<result_1 INT64, result_2 FLOAT64> language=SQL code="SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64"
+  tree: CreateTableFunctionStmt name_path=[sq_scratch, ml_complex_tvf] signature=(TwoIntsTable => TABLE<first INT64, second INT64>, int64_arg => INT64) -> TABLE<result_1 INT64, result_2 FLOAT64> language=SQL code="SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64"
     output_column_list: name=result_1 column=$aggregate.result_1#10 INT64
     output_column_list: name=result_2 column=$query.result_2#16 FLOAT64
     query: ProjectScan column_list=[$aggregate.result_1#10, $query.result_2#16]

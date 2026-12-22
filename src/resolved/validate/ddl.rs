@@ -222,10 +222,6 @@ impl Validator<'_> {
 
     pub(super) fn check_create_table_function(&mut self, c: &CreateTableFunctionStmt) -> IdSet {
         use TableValuedFunctionArgumentKind::{AnyRelation, AnyScalar};
-        check_len! { self,
-            "argument_name_list": c.argument_name_list,
-            "signature arguments": c.signature.arguments
-        }
         let mut arguments = c.signature.arguments.iter();
         let is_templated =
             arguments.any(|argument| matches!(argument.kind, AnyScalar | AnyRelation));
@@ -244,17 +240,6 @@ impl Validator<'_> {
     }
 
     pub(super) fn check_create_procedure(&mut self, c: &CreateProcedureStmt) {
-        check_len! { self,
-            "argument_name_list": c.argument_name_list,
-            "signature arguments": c.signature.arguments
-        }
-        for (name, argument) in c.argument_name_list.iter().zip(&c.signature.arguments) {
-            report! { self,
-                if *name != argument.name =>
-                    "argument_name_list names {name:?} where the signature names {:?}",
-                    argument.name;
-            }
-        }
         let (has_body, has_language) = (!c.procedure_body.is_empty(), !c.language.is_empty());
         let presence = if has_body { "present" } else { "absent" };
         report! { self,

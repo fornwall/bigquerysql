@@ -417,7 +417,6 @@ impl Analyzer<'_> {
                 hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.declaration.name),
                 create_mode,
-                argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
                 signature: TableValuedFunctionSignature {
                     arguments: arguments
                         .iter()
@@ -582,7 +581,6 @@ impl Analyzer<'_> {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.name),
             create_mode,
-            argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
             signature: r::ProcedureSignature {
                 arguments: arguments
                     .iter()
