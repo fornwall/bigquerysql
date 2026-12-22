@@ -213,9 +213,23 @@ fn unsupported_grouping(base: &r::AggregateBase) -> Option<Refusal> {
 /// Refuses a function that BigQuery refuses in the views that it does not refresh incrementally too.
 fn refused_in_any_view(function: BuiltinFunction, aggregates: bool) -> Option<Refusal> {
     use BuiltinFunction as B;
+    let first_of_functions = if aggregates { 0 } else { 12 };
     let (place, message) = match function {
+        B::AiClassify
+        | B::AiEmbed
+        | B::AiGenerate
+        | B::AiGenerateBool
+        | B::AiGenerateDouble
+        | B::AiGenerateInt
+        | B::AiIf
+        | B::AiScore
+        | B::AiSimilarity => {
+            let name = function.name();
+            let message = format!("Materialized views using the {name} function is not supported.");
+            return Some((first_of_functions, message.into()));
+        }
         B::SessionUser => (
-            if aggregates { 0 } else { 12 },
+            first_of_functions,
             "Materialized views may not use the SESSION_USER function.",
         ),
         B::CurrentDate | B::CurrentDatetime | B::CurrentTime | B::CurrentTimestamp => (
@@ -262,10 +276,9 @@ fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
             args,
             ..
         } => match function {
-            B::Rand | B::GenerateUuid => (
-                if aggregates { 1 } else { 13 },
-                "Non-deterministic functions are not supported in incremental materialized views.",
-            ),
+            B::Rand | B::GenerateUuid | B::AiTranslate | B::ObjFetchMetadata => {
+                (if aggregates { 1 } else { 13 }, NON_DETERMINISTIC_FUNCTION)
+            }
             B::ToJsonString if args.first().is_some_and(|arg| holds_a_struct(arg.ty())) => (
                 if aggregates { 0 } else { 12 },
                 "Materialized views may not use the TO_JSON_STRING function with a STRUCT input.",
@@ -285,6 +298,8 @@ fn holds_a_struct(ty: &Type) -> bool {
     }
 }
 
+const NON_DETERMINISTIC_FUNCTION: &str =
+    "Non-deterministic functions are not supported in incremental materialized views.";
 const UNSUPPORTED_FEATURE: &str =
     "Incremental materialized view query contains unsupported feature.";
 const UNSUPPORTED_JOIN_KIND: &str = "The Incremental materialized view query contains an unsupported kind of join. Only inner \
@@ -345,6 +360,9 @@ fn copied_column(mut expr: &r::Expr) -> Option<&r::ResolvedColumn> {
 fn unsupported_aggregation(call: &r::AggregateCall) -> Option<Refusal> {
     use BuiltinFunction as B;
     let name = || call.function.called_name(call.alias).to_lower();
+    if matches!(call.function, Function::Builtin(B::AiAgg)) {
+        return Some((1, NON_DETERMINISTIC_FUNCTION.into()));
+    }
     if call.distinct {
         let message = format!(
             "Incremental materialized views do not support the DISTINCT clause for aggregation \

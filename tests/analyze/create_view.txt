@@ -288,3 +288,19 @@ CREATE MATERIALIZED VIEW mv AS WITH a AS (SELECT k FROM `sq_scratch.pk_one`) SEL
   Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
 CREATE MATERIALIZED VIEW mv AS SELECT x FROM (WITH a AS (SELECT 1 AS y) SELECT x FROM t) UNION ALL SELECT x FROM (WITH a AS (SELECT 1 AS y) SELECT x FROM t) UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT k FROM `sq_scratch.pk_one`
   Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
+
+# The AI functions in a materialized view
+CREATE MATERIALIZED VIEW mv AS SELECT STDDEV_POP(AI.SCORE('a')) AS s, COUNTIF(AI.IF('a')) AS c, RAND() AS r FROM t
+  Materialized views using the ai.score function is not supported.
+CREATE MATERIALIZED VIEW mv OPTIONS(allow_non_incremental_definition = TRUE) AS SELECT 1 AS y FROM (SELECT AI.GENERATE('a').result AS x FROM t)
+  Materialized views using the ai.generate function is not supported.
+CREATE MATERIALIZED VIEW mv AS SELECT AI.IF('a') AS c, RAND() AS r FROM t
+  Materialized views using the ai.if function is not supported.
+CREATE MATERIALIZED VIEW mv AS SELECT AI.IF('a') AS c FROM t LIMIT 1
+  Incremental materialized views do not support the Limit operation.
+CREATE MATERIALIZED VIEW mv AS SELECT COUNTIF(AI.IF('a')) AS c FROM t LIMIT 1
+  Materialized views using the ai.if function is not supported.
+CREATE MATERIALIZED VIEW mv AS SELECT x FROM t WHERE AI.TRANSLATE('a', 'fr') = 'b'
+  Non-deterministic functions are not supported in incremental materialized views.
+CREATE MATERIALIZED VIEW mv AS SELECT CONCAT(AI.AGG('a', 'b')) AS s, ARRAY_AGG(DISTINCT x) AS a FROM t LIMIT 1
+  Non-deterministic functions are not supported in incremental materialized views.
