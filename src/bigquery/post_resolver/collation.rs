@@ -2,13 +2,22 @@ use super::*;
 use crate::function::{BuiltinFunction, Function};
 use crate::types::{Collation, CollationName};
 
+/// Rejects a declared collation that BigQuery does not support.
+pub(super) fn supported(name: &CollationName) -> Result<()> {
+    reject_if(name.unsupported_name().map(unsupported_collation))
+}
+
 pub(super) fn unsupported_collation(spec: &str) -> String {
     format!("Collation '{spec}' is unsupported.")
 }
 
-pub(super) fn collation_name_of_a_schema_or_a_view_column(stmt: &r::Statement) -> Result<()> {
-    unsupported_schema_or_view_collation(stmt)
-        .map_or(Ok(()), |spec| reject(unsupported_collation(spec)))
+/// A collation that BigQuery does not support on a column of a view or materialized view.
+pub(super) fn view_columns(stmt: &r::Statement, view: &r::CreateViewBase) -> Result<()> {
+    let written = unsupported_collate_specs(stmt);
+    let mut outputs = view.output_column_list.iter().rev();
+    let unsupported =
+        outputs.find_map(|output| unsupported_spec_of_column(&output.column.collation, &written));
+    reject_if(unsupported.map(unsupported_collation))
 }
 
 /// Checks a call's collation before its arguments are checked, as BigQuery does: a COLLATE
@@ -133,28 +142,6 @@ pub(super) fn unsupported_collate_specs(stmt: &r::Statement) -> Vec<&str> {
             _ => None,
         })
         .collect()
-}
-
-fn unsupported_schema_or_view_collation(stmt: &r::Statement) -> Option<&str> {
-    if let Some(view) = view_base(stmt) {
-        let written = unsupported_collate_specs(stmt);
-        return view
-            .output_column_list
-            .iter()
-            .rev()
-            .find_map(|output| unsupported_spec_of_column(&output.column.collation, &written));
-    }
-    match stmt {
-        r::Statement::CreateSchema(schema) => schema.collation_name.unsupported_name(),
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => alter
-            .alter_action_list
-            .iter()
-            .find_map(|action| match action {
-                r::AlterAction::SetCollate { collation_name } => collation_name.unsupported_name(),
-                _ => None,
-            }),
-        _ => None,
-    }
 }
 
 pub(super) fn unsupported_spec_of_column<'a>(

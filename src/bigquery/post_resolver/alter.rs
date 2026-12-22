@@ -1,10 +1,7 @@
 use super::*;
 use crate::bigquery::table_schema::schema_type_name;
 
-pub(super) fn alter_column_set_data_type_compatibility(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::AlterObject(alter) = stmt else {
-        return Ok(());
-    };
+pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> {
     for action in &alter.alter_action_list {
         let r::AlterAction::AlterColumnSetDataType(set) = action else {
             continue;
@@ -200,10 +197,7 @@ fn parameters_widen(
     }
 }
 
-pub(super) fn alter_object_mixed_actions(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::AlterObject(alter) = stmt else {
-        return Ok(());
-    };
+pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
     match alter.object {
         r::AlterObject::Table | r::AlterObject::View | r::AlterObject::MaterializedView => {}
         r::AlterObject::Connection
@@ -265,11 +259,8 @@ pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> R
 }
 
 /// Two actions that BigQuery does not combine for one column.
-pub(super) fn conflicting_column_actions(stmt: &r::Statement) -> Result<()> {
+pub(super) fn conflicting_column_actions(alter: &r::AlterObjectStmt) -> Result<()> {
     use r::AlterAction as A;
-    let r::Statement::AlterObject(alter) = stmt else {
-        return Ok(());
-    };
     let actions = &alter.alter_action_list;
     for (at, action) in actions.iter().enumerate() {
         let Some(column) = altered_column(action) else {
@@ -331,10 +322,7 @@ fn altered_column(action: &r::AlterAction) -> Option<&str> {
     }
 }
 
-pub(super) fn action_after_set_options(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::AlterObject(alter) = stmt else {
-        return Ok(());
-    };
+pub(super) fn action_after_set_options(alter: &r::AlterObjectStmt) -> Result<()> {
     let mut before_the_last = alter.alter_action_list.iter().rev().skip(1);
     if !before_the_last.any(|action| matches!(action, r::AlterAction::SetOptions { .. })) {
         return Ok(());

@@ -1,10 +1,7 @@
 use super::*;
 use crate::types::CollationName;
 
-pub(super) fn cluster_by_entries(stmt: &r::Statement) -> Result<()> {
-    let Some(created) = Created::of(stmt) else {
-        return Ok(());
-    };
+pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
     let pseudo = created.pseudo_column_list();
     for entry in created.cluster_by_list {
         let Some(column) = column_entry(entry) else {

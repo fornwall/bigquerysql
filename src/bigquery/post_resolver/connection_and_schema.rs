@@ -1,69 +1,48 @@
+//! The rules of the statements about connections, external schemas and `UNDROP SCHEMA`.
+
+use super::option_values::constant_options;
 use super::*;
 use crate::bigquery::dataset_name::connection_name_error;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::time_travel::{
     UnsupportedSnapshotExpression, unsupported_snapshot_expression, unsupported_snapshot_function,
 };
 
-fn connection_name_path(stmt: &r::Statement) -> Option<&[String]> {
-    match stmt {
-        r::Statement::CreateConnection(create) => Some(&create.name_path),
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Connection => {
-            Some(&alter.name_path)
-        }
-        r::Statement::Drop(drop) if drop.object_type == "CONNECTION" => Some(&drop.name_path),
-        _ => None,
+pub(super) fn created_connection(create: &r::CreateConnectionStmt) -> Result<()> {
+    if create.create_mode == r::CreateMode::CreateOrReplace {
+        return reject("CREATE OR REPLACE CONNECTION is not supported");
     }
+    constant_options(&create.option_list, OptionTarget::Connection)?;
+    connection_name(&create.name_path)?;
+    if !has_option(&create.option_list, "connection_type") {
+        return reject("CREATE CONNECTION must specify a type");
+    }
+    Ok(())
 }
 
-pub(super) fn unsupported_modifier(stmt: &r::Statement) -> Result<()> {
-    match stmt {
-        r::Statement::CreateConnection(create)
-            if create.create_mode == r::CreateMode::CreateOrReplace =>
-        {
-            reject("CREATE OR REPLACE CONNECTION is not supported")
-        }
-        r::Statement::CreateExternalSchema(create) if create.is_temp => {
-            reject("CREATE TEMP EXTERNAL SCHEMA is unsupported")
-        }
-        r::Statement::CreatePropertyGraph(create) if create.is_temp => {
-            reject("CREATE TEMP PROPERTY GRAPH is unsupported")
-        }
-        _ => Ok(()),
-    }
+pub(super) fn connection_name(name_path: &[String]) -> Result<()> {
+    reject_if(connection_name_error(name_path))
 }
 
-pub(super) fn undrop_snapshot(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::Undrop(undrop) = stmt else {
-        return Ok(());
-    };
-    let Some(expression) = &undrop.for_system_time_expr else {
-        return Ok(());
-    };
-    match unsupported_snapshot_expression(expression) {
+pub(super) fn created_external_schema(create: &r::CreateExternalSchemaStmt) -> Result<()> {
+    if create.is_temp {
+        return reject("CREATE TEMP EXTERNAL SCHEMA is unsupported");
+    }
+    constant_options(&create.option_list, OptionTarget::ExternalSchema)?;
+    if !has_option(&create.option_list, "external_source") {
+        return reject("CREATE EXTERNAL SCHEMA requires the option: external_source");
+    }
+    Ok(())
+}
+
+pub(super) fn undropped_schema(undrop: &r::UndropStmt) -> Result<()> {
+    constant_options(&undrop.option_list, OptionTarget::UndropSchema)?;
+    let expression = undrop.for_system_time_expr.as_ref();
+    match expression.and_then(unsupported_snapshot_expression) {
         Some(UnsupportedSnapshotExpression::Rejected(message)) => reject(message),
         Some(UnsupportedSnapshotExpression::UnknownFunction(name)) => {
             Err(unsupported_snapshot_function(&name))
         }
         None => Ok(()),
-    }
-}
-
-pub(super) fn connection_name(stmt: &r::Statement) -> Result<()> {
-    reject_if(connection_name_path(stmt).and_then(connection_name_error))
-}
-
-pub(super) fn required_option(stmt: &r::Statement) -> Result<()> {
-    match stmt {
-        r::Statement::CreateConnection(create)
-            if !has_option(&create.option_list, "connection_type") =>
-        {
-            reject("CREATE CONNECTION must specify a type")
-        }
-        r::Statement::CreateExternalSchema(create)
-            if !has_option(&create.option_list, "external_source") =>
-        {
-            reject("CREATE EXTERNAL SCHEMA requires the option: external_source")
-        }
-        _ => Ok(()),
     }
 }

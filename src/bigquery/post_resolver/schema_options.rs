@@ -1,4 +1,4 @@
-use super::option_values::{OptionValueChecker, literal_of};
+use super::option_values::{OptionValueChecker, check_options, literal_of};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{invalid_option_value, is_storage_billing_model};
@@ -34,33 +34,19 @@ pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
     }
 }
 
-pub(super) fn unsupported_create_schema_option(options: &[r::ResolvedOption]) -> Result<()> {
-    match UNSUPPORTED_CREATE_OPTIONS
-        .iter()
-        .find(|name| has_option(options, name))
-    {
-        Some(name) => reject(format!("CREATE SCHEMA does not support the option: {name}")),
-        None => Ok(()),
-    }
+pub(super) fn created_option_values(options: &[r::ResolvedOption]) -> Result<()> {
+    check_options(options, &OptionTarget::Schema.into(), option_value)?;
+    let mut unsupported = UNSUPPORTED_CREATE_OPTIONS.iter();
+    let unsupported = unsupported.find(|name| has_option(options, name));
+    reject_if(unsupported.map(|name| format!("CREATE SCHEMA does not support the option: {name}")))
 }
 
-pub(super) fn schema_expirations_are_positive(
-    stmt: &mut r::Statement,
+pub(super) fn expirations_are_positive(
+    options: &mut [r::ResolvedOption],
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let options = match stmt {
-        r::Statement::CreateSchema(schema) => Some(&mut schema.option_list),
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => alter
-            .alter_action_list
-            .iter_mut()
-            .find_map(|action| match action {
-                r::AlterAction::SetOptions { option_list } => Some(option_list),
-                _ => None,
-            }),
-        _ => None,
-    };
     let mut unevaluated_option = None;
-    for option in options.into_iter().flatten() {
+    for option in options {
         if !EXPIRATIONS
             .iter()
             .any(|name| option.name.eq_ignore_case(name))
@@ -89,24 +75,29 @@ pub(super) fn schema_expirations_are_positive(
     unevaluated_option.map_or(Ok(()), |name| Err(unevaluated(name)))
 }
 
-/// A created schema's too short table expiration is rejected before its labels, an altered
-/// schema's after them; both before the time travel window.
-pub(super) fn schema_table_expiration_labels_then_time_travel(
-    stmt: &r::Statement,
+pub(super) fn altered_schema(
+    actions: &[r::AlterAction],
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let options = match stmt {
-        r::Statement::CreateSchema(schema) => Some(&schema.option_list[..]),
-        // `alter::action_after_set_options` allows one SET OPTIONS action at most.
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => {
-            alter.alter_action_list.iter().find_map(set_options_list)
+    for action in actions {
+        if let r::AlterAction::SetCollate { collation_name } = action {
+            super::collation::supported(collation_name)?;
         }
-        _ => None,
-    };
-    let Some(options) = options else {
-        return Ok(());
-    };
-    let creates = matches!(stmt, r::Statement::CreateSchema(_));
+    }
+    // `alter::action_after_set_options` allows one SET OPTIONS action at most.
+    let options = actions.iter().find_map(set_options_list);
+    options.map_or(Ok(()), |options| {
+        expiration_labels_then_time_travel(options, false, values)
+    })
+}
+
+/// A created schema's too short table expiration is rejected before its labels, an altered
+/// schema's after them; both before the time travel window.
+pub(super) fn expiration_labels_then_time_travel(
+    options: &[r::ResolvedOption],
+    creates: bool,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
     let labels = |values: &mut OptionValueChecker<'_>| {
         super::labels::label_values(options, OptionTarget::Schema, values)
     };

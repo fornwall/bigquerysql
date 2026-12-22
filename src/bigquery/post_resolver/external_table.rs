@@ -5,7 +5,7 @@
 //! that validation is not modeled, so a statement with a bad URI and a rejected schema reports
 //! the schema.
 
-use super::option_values::OptionValueChecker;
+use super::option_values::{OptionValueChecker, check_options};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::field_name::reserved_column_name_error;
@@ -16,10 +16,7 @@ use crate::bigquery::option_setting::invalid_option_value;
 const SELF_DESCRIBING_FORMATS: [&str; 3] = ["DATASTORE_BACKUP", "DELTA_LAKE", "ICEBERG"];
 
 /// An external table takes no `DEFAULT COLLATE`; BigQuery reports it before any option value.
-pub(super) fn default_collation(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateExternalTable(create) = stmt else {
-        return Ok(());
-    };
+pub(super) fn default_collation(create: &r::CreateExternalTableStmt) -> Result<()> {
     if create.base.collation_name.is_specified() {
         return reject("DEFAULT COLLATE is unsupported on external tables.");
     }
@@ -27,7 +24,7 @@ pub(super) fn default_collation(stmt: &r::Statement) -> Result<()> {
 }
 
 /// The options whose value [`option_value`] checks.
-pub(super) fn is_checked_option(option: &str) -> bool {
+fn is_checked_option(option: &str) -> bool {
     ["format", "null_markers", "projection_fields", "uris"]
         .into_iter()
         .any(|name| name.eq_ignore_case(option))
@@ -36,7 +33,7 @@ pub(super) fn is_checked_option(option: &str) -> bool {
 /// A `format` value that names no format, or a `NULL` element in a list of strings, checked
 /// as BigQuery sets each option in order. `decimal_target_types`, the other list of
 /// strings, takes a `NULL` element.
-pub(super) fn option_value(written_name: &str, value: &r::Value) -> Result<()> {
+fn option_value(written_name: &str, value: &r::Value) -> Result<()> {
     if written_name.eq_ignore_case("format")
         && let r::Value::String(written) = value
         && file_format(written).is_none()
@@ -60,15 +57,27 @@ pub(super) fn option_value(written_name: &str, value: &r::Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn option_values(
+    create: &r::CreateExternalTableStmt,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    let list = OptionTarget::ExternalTable.into();
+    check_options(&create.base.option_list, &list, |option| {
+        if is_checked_option(&option.name)
+            && let Some(value) = values.value(option, &list)?
+        {
+            option_value(&option.name, &value)?;
+        }
+        Ok(())
+    })
+}
+
 /// `uris`, then `format`, unset after every option value checked: missing, `NULL` or, for
 /// `uris`, empty. An object table, which sets `object_metadata`, needs no format.
 pub(super) fn required_options(
-    stmt: &r::Statement,
+    create: &r::CreateExternalTableStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let r::Statement::CreateExternalTable(create) = stmt else {
-        return Ok(());
-    };
     let options = &create.base.option_list;
     if is_unset(options, "uris", values)? {
         return reject("required option uris missing");
@@ -97,12 +106,9 @@ fn is_unset(
 /// Declared columns where the format reads its own schema, then the names of the columns, the
 /// first identity column or collated field, a reserved name and a default value.
 pub(super) fn declared_schema(
-    stmt: &r::Statement,
+    create: &r::CreateExternalTableStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let r::Statement::CreateExternalTable(create) = stmt else {
-        return Ok(());
-    };
     let columns = &create.base.column_definition_list;
     if !columns.is_empty()
         && let Some(option) = named_option(&create.base.option_list, "format")
@@ -115,8 +121,8 @@ pub(super) fn declared_schema(
             "Specifying a schema is disallowed for STORAGE_FORMAT_{format}"
         ));
     }
-    fields::ddl_field_names(stmt)?;
-    fields::field_repeated_in_another_case(stmt)?;
+    fields::ddl_field_names(columns)?;
+    fields::declared_field_repeated_in_another_case(columns)?;
     for column in columns {
         if column.identity.is_some() {
             return reject(format!(

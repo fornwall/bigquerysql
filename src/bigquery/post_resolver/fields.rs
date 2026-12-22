@@ -7,10 +7,7 @@ use crate::bigquery::field_name::{
 };
 use crate::bigquery::unicode::valid_flexible_field_name;
 
-pub(super) fn ddl_field_names(stmt: &r::Statement) -> Result<()> {
-    let Some(columns) = declared_columns(stmt) else {
-        return Ok(());
-    };
+pub(super) fn ddl_field_names(columns: &[r::ColumnDefinition]) -> Result<()> {
     let first = |error: fn(&str, &Type) -> Option<String>| {
         (columns.iter()).find_map(|column| error(&column.name, &column.ty))
     };
@@ -90,9 +87,12 @@ pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> 
             })
             .map_or(Ok(()), reject_value);
     }
-    let Some(columns) = declared_columns(stmt) else {
-        return Ok(());
-    };
+    declared_field_repeated_in_another_case(declared_columns(stmt).unwrap_or_default())
+}
+
+pub(super) fn declared_field_repeated_in_another_case(
+    columns: &[r::ColumnDefinition],
+) -> Result<()> {
     let mut earlier = HashSet::with_capacity(columns.len());
     for column in columns {
         if !earlier.insert(UpperCaseless(&column.name)) {

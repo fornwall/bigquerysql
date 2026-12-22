@@ -20,10 +20,7 @@ const QUERY_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be \
     DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
     GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
 
-pub(super) fn partition_by_expression(stmt: &r::Statement) -> Result<()> {
-    let Some(created) = Created::of(stmt) else {
-        return Ok(());
-    };
+pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
     let entries = created.partition_by_list;
     if entries.is_empty() {
         return Ok(());
@@ -171,11 +168,8 @@ fn date_part_is(expr: &r::Expr, allowed: &[DateTimestampPart]) -> bool {
     )
 }
 
-/// The table a statement creates as a clone or copy.
-fn clone_or_copy_source(stmt: &r::Statement) -> Option<&r::TableScan> {
-    let r::Statement::CreateTable(create) = stmt else {
-        return None;
-    };
+/// The table that a clone or copy is made of.
+fn clone_or_copy_source(create: &r::CreateTableStmt) -> Option<&r::TableScan> {
     let mut scan = create
         .clone_from
         .as_deref()
@@ -189,21 +183,19 @@ fn clone_or_copy_source(stmt: &r::Statement) -> Option<&r::TableScan> {
     }
 }
 
-pub(super) fn partition_only_table_options(stmt: &r::Statement) -> Result<()> {
-    let Some(Created {
-        table: Some(table),
-        partition_by_list,
-        ..
-    }) = Created::of(stmt)
-    else {
-        return Ok(());
-    };
+pub(super) fn partition_only_table_options(
+    stmt: &r::Statement,
+    table: &r::CreateTableBase,
+    partition_by_list: &[r::Expr],
+) -> Result<()> {
+    let is_a_clone_or_copy = matches!(stmt, r::Statement::CreateTable(create)
+        if clone_or_copy_source(create).is_some());
     let is_partitioned = !partition_by_list.is_empty()
         || table
             .like_table
             .as_ref()
             .is_some_and(|like| like.table.is_partitioned());
-    if is_partitioned || clone_or_copy_source(stmt).is_some() {
+    if is_partitioned || is_a_clone_or_copy {
         return Ok(());
     }
     for option in &table.option_list {
@@ -218,9 +210,8 @@ pub(super) fn partition_only_table_options(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn clone_or_copy_partition_options(stmt: &r::Statement) -> Result<()> {
-    let (Some(source), r::Statement::CreateTable(create)) = (clone_or_copy_source(stmt), stmt)
-    else {
+pub(super) fn clone_or_copy_partition_options(create: &r::CreateTableStmt) -> Result<()> {
+    let Some(source) = clone_or_copy_source(create) else {
         return Ok(());
     };
     if source.table.is_partitioned() {

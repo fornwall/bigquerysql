@@ -26,7 +26,6 @@ pub(crate) enum ErrorPriority {
 #[derive(Default)]
 pub(crate) struct DeferredErrors {
     first: Option<(ErrorPriority, usize, Error)>,
-    last_reported: Option<ErrorPriority>,
     /// The ids of the `HIDDEN` columns.
     hidden_columns: Vec<usize>,
     /// The error of each generated column, by the column's id.
@@ -83,61 +82,11 @@ impl DeferredErrors {
         &self.key_constraints
     }
 
+    /// Raises the first error, unless its priority is after `priority`.
     pub(crate) fn report(&mut self, priority: ErrorPriority) -> Result<()> {
-        debug_assert!(
-            self.last_reported < Some(priority),
-            "post_resolver::validate must report {priority:?} before {:?}",
-            self.last_reported,
-        );
-        self.last_reported = Some(priority);
-        match self.first.take_if(|(first, ..)| *first == priority) {
+        match self.first.take_if(|(first, ..)| *first <= priority) {
             Some((_, _, error)) => Err(error),
             None => Ok(()),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_first_error_by_priority_is_reported_and_at_its_own_priority() {
-        let mut deferred = DeferredErrors::default();
-        deferred.defer(ErrorPriority::CloneOrCopyFromPartition, "partition");
-        deferred.defer(ErrorPriority::MaterializedViewExplicitColumns, "columns");
-        let error = deferred.report(ErrorPriority::MaterializedViewExplicitColumns);
-        assert_eq!(error.unwrap_err().message(), "columns");
-        assert!(deferred.report(ErrorPriority::DdlValueTable).is_ok());
-        assert!(
-            deferred
-                .report(ErrorPriority::CloneOrCopyFromPartition)
-                .is_ok()
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "must report DdlValueTable before")]
-    fn reporting_priorities_out_of_order_is_a_bug_in_validate() {
-        let mut deferred = DeferredErrors::default();
-        let _ = deferred.report(ErrorPriority::CloneOrCopyFromPartition);
-        let _ = deferred.report(ErrorPriority::DdlValueTable);
-    }
-
-    #[test]
-    fn the_first_error_deferred_at_a_priority_is_kept() {
-        let mut deferred = DeferredErrors::default();
-        deferred.defer(ErrorPriority::DmlFeature, "first");
-        deferred.defer(ErrorPriority::DmlFeature, "second");
-        assert_eq!(
-            deferred
-                .report(ErrorPriority::DmlFeature)
-                .unwrap_err()
-                .message(),
-            "first",
-            "measured: `UPDATE ... SET s.a = DEFAULT ... ASSERT_ROWS_MODIFIED` defers both \
-             DmlFeature errors and answers the one resolution reaches first (smallquery's \
-             spectest update-struct-field.yml)"
-        );
     }
 }

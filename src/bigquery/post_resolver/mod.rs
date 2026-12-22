@@ -20,7 +20,6 @@ mod fields;
 mod graph_measure;
 mod grouping_sets;
 mod hints;
-mod iceberg_options;
 mod index;
 mod join_predicate;
 mod labels;
@@ -35,18 +34,15 @@ mod partition_by;
 mod pivot;
 mod query_rules;
 mod rounding_mode;
-mod routine_language;
-mod routine_options;
+mod routine;
 mod schema_options;
 mod set_operation;
 mod simplified;
 mod stored_body;
-mod table_function;
 mod tablesample;
 mod temporary_table;
 mod unsupported_calls;
 mod value_table;
-mod view_kind;
 mod walk;
 mod with_recursive;
 
@@ -55,11 +51,14 @@ use std::borrow::Cow;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::function::Function;
-use crate::resolved as r;
+use crate::resolved::{self as r, Statement as S};
 use crate::types::{Type, TypeParameterTree, TypeParameters};
 
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
 use crate::bigquery::statement_type::StatementCategory;
+use column_walk::ColumnWalk;
+use option_values::OptionValueChecker;
 use walk::{
     Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
 };
@@ -91,25 +90,24 @@ pub(crate) struct Context<'a> {
     pub(crate) uses: StatementUses,
 }
 
-/// The labels, then the clustering rules of a table schema; a materialized view's definition
-/// rules and field names come first.
-fn labels_then_clustering(
-    stmt: &r::Statement,
-    values: &mut option_values::OptionValueChecker<'_>,
-) -> Result<()> {
-    labels::labels(stmt, values)?;
-    cluster_by::cluster_by_field_count(stmt)?;
-    cluster_by::repeated_column_of_a_schema(stmt)?;
-    partition_by::partition_by_identity_column(stmt)?;
-    cluster_by::unsupported_clustering_column(stmt)
-}
-
 pub(crate) fn validate(
     stmt: &mut r::Statement,
     context: Context<'_>,
     mut deferred: DeferredErrors,
 ) -> Result<()> {
+    let mut values = OptionValueChecker::new(context.request_catalog);
+    let outcome = rules(stmt, context, &mut deferred, &mut values);
+    values.unsupported_after_a_skipped_value(outcome)
+}
+
+fn rules(
+    stmt: &mut r::Statement,
+    context: Context<'_>,
+    deferred: &mut DeferredErrors,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
     let checking = Checking::of(stmt, context.options.stored_bodies);
+    let checks_body = !checking.defers_body();
     let contents = Contents::of(stmt);
     // an option's value can hold a WITH of its own
     if contents.with || contents.option_or_hint {
@@ -118,167 +116,245 @@ pub(crate) fn validate(
     if contents.sample {
         tablesample::reservoir_method(stmt)?;
     }
-    deferred.report(ErrorPriority::PrivacyPolicy)?;
     deferred.report(ErrorPriority::DifferentialPrivacy)?;
     if contents.grouping_sets {
         grouping_sets::expansion_limits(stmt)?;
     }
-    routine_options::temporary_function(stmt)?;
     temporary_table::stored_body_temporary_table(stmt)?;
-    routine_language::unsupported_language(stmt)?;
-    if context.uses.stored_body && !checking.defers_body() {
+    if let S::CreateFunction(function) = stmt {
+        routine::unsupported_function(function)?;
+    }
+    if context.uses.stored_body && checks_body {
         stored_body::read_stored_bodies(stmt, context.catalog)?;
     }
     hints::ddl_statement_hint(stmt)?;
     body_variable::stored_body_variable(stmt)?;
-    entity::generic_statement(stmt)?;
-    connection_and_schema::unsupported_modifier(stmt)?;
-    option_values::connection_and_schema_option_values(stmt)?;
-    connection_and_schema::undrop_snapshot(stmt)?;
     if context.uses.measure_aggregate {
         measure_rewriter::unsupported_measure_use(stmt)?;
     }
-    deferred.report(ErrorPriority::MaterializedViewExplicitColumns)?;
-    deferred.report(ErrorPriority::DdlValueTable)?;
     deferred.report(ErrorPriority::DmlFeature)?;
     dml_subquery::merge_clause_subqueries(stmt)?;
     dml::column_writes(stmt)?;
     deferred.report(ErrorPriority::GraphPathModeSimple)?;
-    view_kind::unsupported_view_kind(stmt)?;
-    partition_by::partition_by_expression(stmt)?;
-    alter::alter_object_mixed_actions(stmt)?;
-    connection_and_schema::connection_name(stmt)?;
-    connection_and_schema::required_option(stmt)?;
-    cluster_by::cluster_by_entries(stmt)?;
-    constraints::key_constraints(stmt, &deferred)?;
-    let mut values = option_values::OptionValueChecker::new(context.request_catalog);
-    let outcome = rules_from_table_option_values(
-        stmt,
-        context,
-        checking,
-        &contents,
-        &mut deferred,
-        &mut values,
-    );
-    values.unsupported_after_a_skipped_value(outcome)
-}
-
-fn rules_from_table_option_values(
-    stmt: &mut r::Statement,
-    context: Context<'_>,
-    checking: Checking,
-    contents: &Contents,
-    deferred: &mut DeferredErrors,
-    values: &mut option_values::OptionValueChecker<'_>,
-) -> Result<()> {
-    option_values::table_option_values(stmt, values)?;
-    partition_by::partition_only_table_options(stmt)?;
-    deferred.report(ErrorPriority::RoutineOptionName)?;
-    routine_language::temporary_function_language(stmt)?;
-    routine_language::aggregate_or_table_function_language(stmt)?;
-    table_function::duplicate_output_column(stmt)?;
-    external_table::default_collation(stmt)?;
-    option_values::other_option_values(stmt, values)?;
-    external_table::required_options(stmt, values)?;
-    table_function::declared_table_columns(stmt)?;
-    schema_options::schema_expirations_are_positive(stmt, values)?;
-    alter::action_after_set_options(stmt)?;
-    deferred.report(ErrorPriority::AlteredIdentity)?;
-    alter::conflicting_column_actions(stmt)?;
-    routine_language::scalar_function_language(stmt)?;
-    deferred.report(ErrorPriority::RoutineBody)?;
-    routine_language::stored_function_determinism(stmt)?;
-    iceberg_options::file_format_and_table_format(stmt)?;
-    deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
-    option_values::snapshot_table_option_values(stmt)?;
-    column_walk::column_annotations(stmt, values, deferred)?;
-    external_table::declared_schema(stmt, values)?;
-    if let r::Statement::CreateTableAsSelect(_) | r::Statement::LoadData(_) = stmt {
-        column_walk::written_identity_column(created_table(stmt))?;
-    }
-    option_values::view_option_values(stmt)?;
+    declaration(stmt, deferred, values)?;
     deferred.report(ErrorPriority::BuiltinTvf)?;
-    partition_by::clone_or_copy_partition_options(stmt)?;
-    let creates_a_materialized_view = matches!(stmt, r::Statement::CreateMaterializedView(_));
-    alter::alter_column_set_data_type_compatibility(stmt)?;
-    collation::collation_name_of_a_schema_or_a_view_column(stmt)?;
-    schema_options::schema_table_expiration_labels_then_time_travel(stmt, values)?;
-    option_values::materialized_view_option_values(stmt)?;
-    materialized_view::evaluate_options(stmt, context.request_catalog)?;
-    if contents.user_defined_call && !checking.defers_body() {
+    if let S::CreateTable(create) = stmt {
+        partition_by::clone_or_copy_partition_options(create)?;
+    }
+    if let Some(view) = view_base(stmt) {
+        collation::view_columns(stmt, view)?;
+    }
+    if let S::CreateMaterializedView(view) = stmt {
+        option_values::materialized_view_option_values(view)?;
+        if let Some(catalog) = context.request_catalog {
+            materialized_view::evaluate_options(view, catalog)?;
+        }
+    }
+    if contents.user_defined_call && checks_body {
         composite_grouping::called_body_struct_grouping_key(stmt)?;
     }
-    fields::ddl_field_names(stmt)?;
+    fields::ddl_field_names(declared_columns(stmt).unwrap_or_default())?;
     graph_measure::definitions(stmt)?;
     if contents.pivot {
         pivot::pivot_expression_restrictions(stmt)?;
     }
-    aggregate::templated_aggregate_argument(stmt)?;
+    if let S::CreateFunction(function) = stmt {
+        routine::templated_aggregate_argument(function)?;
+    }
     deferred.report(ErrorPriority::AggregateWhereInlining)?;
-    option_values::unsupported_view_options(stmt)?;
-    if contents.match_recognize && !checking.defers_body() {
+    if let S::CreateView(view) = stmt {
+        option_values::unsupported_view_options(view)?;
+    }
+    if contents.match_recognize && checks_body {
         match_recognize::nested(stmt)?;
     }
+    let stmt = &*stmt;
     let later = query_rules::first_query_violation(stmt, checking, context)?;
     if contents.option_or_hint && checking == Checking::Ordinary {
         hints::query_plan_hint(stmt)?;
     }
     cluster_by::repeated_column_of_a_query(stmt)?;
-    if contents.join_condition
-        && (contents.subquery || contents.user_defined_call)
-        && !checking.defers_body()
-    {
+    if contents.join_condition && (contents.subquery || contents.user_defined_call) && checks_body {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
-    if contents.sample && !checking.defers_body() && !creates_a_materialized_view {
-        tablesample::sampled_table_read_again(stmt)?;
-    }
     let simplified_query = || {
-        if later.constant_argument || contents.full_join && !checking.defers_body() {
+        if later.constant_argument || contents.full_join && checks_body {
             simplified::validate(stmt)?;
         }
         (later.unsupported_aggregate.as_deref()).map_or(Ok(()), |first| {
             unsupported_calls::unsupported_aggregate(stmt, first)
         })
     };
-    if !creates_a_materialized_view {
+    let materialized_view = match stmt {
+        S::CreateMaterializedView(view) => Some(view),
+        _ => None,
+    };
+    if materialized_view.is_none() {
+        if contents.sample && checks_body {
+            tablesample::sampled_table_read_again(stmt)?;
+        }
         simplified_query()?;
-    }
-    if let r::Statement::CreateIndex(create) = &*stmt {
-        index::created_index(create, values)?;
     }
     if later.encryption {
         encryption::validate(stmt, context.options)?;
     }
     fields::field_repeated_in_another_case(stmt)?;
-    rounding_mode::rounding_mode_outside_numeric(stmt, values)?;
-    if !creates_a_materialized_view {
-        fields::reserved_field_name_then_column_default(stmt)?;
+    if let Some(view) = materialized_view {
+        materialized_view::materialized_view_operations(view, context.catalog)?;
+        simplified_query()?;
     }
+    rounding_mode::rounding_mode_outside_numeric(stmt, values)?;
+    fields::reserved_field_name_then_column_default(stmt)?;
     deferred.report(ErrorPriority::AlteredFieldName)?;
     option_values::export_data_option_values(stmt, values)?;
     value_table::value_table_of_a_non_struct(stmt)?;
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
-    if !creates_a_materialized_view {
-        labels_then_clustering(stmt, values)?;
-    }
+    labels::labels(stmt, values)?;
+    cluster_by::cluster_by_field_count(stmt)?;
+    cluster_by::repeated_column_of_a_schema(stmt)?;
+    partition_by::partition_by_identity_column(stmt)?;
+    cluster_by::unsupported_clustering_column(stmt)?;
     deferred.report(ErrorPriority::PrimaryKeyName)?;
     deferred.report(ErrorPriority::AlteredPartitionOption)?;
     constraints::foreign_key_columns(stmt)?;
     constraints::empty_primary_key(stmt)?;
-    materialized_view::materialized_view_operations(stmt, context.catalog)?;
-    if creates_a_materialized_view {
-        simplified_query()?;
-    }
-    if creates_a_materialized_view {
-        fields::reserved_field_name_then_column_default(stmt)?;
-        labels_then_clustering(stmt, values)?;
-    }
-    if context.request_catalog.is_none() {
-        materialized_view::non_incremental_definition_without_max_staleness(stmt)?;
+    if let Some(view) = materialized_view
+        && context.request_catalog.is_none()
+    {
+        materialized_view::non_incremental_definition_without_max_staleness(view)?;
     }
     Ok(())
+}
+
+/// The rules on what each kind of statement declares, which precede most of those on its query.
+fn declaration(
+    stmt: &mut r::Statement,
+    deferred: &mut DeferredErrors,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    match stmt {
+        S::CreateEntity(_) | S::AlterEntity(_) => entity::generic_statement(stmt),
+        S::Drop(drop) if drop.object_type == "CONNECTION" => {
+            connection_and_schema::connection_name(&drop.name_path)
+        }
+        S::Drop(_) => entity::generic_statement(stmt),
+        S::CreateConnection(create) => connection_and_schema::created_connection(create),
+        S::CreateExternalSchema(create) => connection_and_schema::created_external_schema(create),
+        S::Undrop(undrop) => connection_and_schema::undropped_schema(undrop),
+        S::CreatePropertyGraph(create) if create.is_temp => {
+            reject("CREATE TEMP PROPERTY GRAPH is unsupported")
+        }
+        S::CreateSchema(schema) => {
+            schema_options::created_option_values(&schema.option_list)?;
+            schema_options::expirations_are_positive(&mut schema.option_list, values)?;
+            collation::supported(&schema.collation_name)?;
+            schema_options::expiration_labels_then_time_travel(&schema.option_list, true, values)
+        }
+        S::CreateFunction(function) => {
+            deferred.report(ErrorPriority::RoutineOptionName)?;
+            routine::temporary_or_aggregate_language(function)?;
+            option_values::function_option_values(function)?;
+            routine::stored_scalar_language(function)?;
+            deferred.report(ErrorPriority::RoutineBody)?;
+            routine::stored_function_determinism(function)
+        }
+        S::CreateTableFunction(function) => {
+            deferred.report(ErrorPriority::RoutineOptionName)?;
+            routine::table_function_query(function)?;
+            option_values::constant_options(&function.option_list, OptionTarget::TableFunction)?;
+            routine::declared_table_columns(function)
+        }
+        S::CreateExternalTable(create) => {
+            external_table::default_collation(create)?;
+            external_table::option_values(create, values)?;
+            external_table::required_options(create, values)?;
+            let columns = &create.base.column_definition_list;
+            let mut walk = ColumnWalk::new(OptionTarget::ExternalTableColumn, values, deferred);
+            walk.visible_columns(columns)?;
+            external_table::declared_schema(create, values)
+        }
+        S::CreateSnapshotTable(snapshot) => {
+            deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
+            option_values::constant_options(&snapshot.option_list, OptionTarget::SnapshotTable)
+        }
+        S::CreateView(view) => {
+            if view.base.recursive {
+                return reject("CREATE RECURSIVE VIEW is not supported.");
+            }
+            if view.base.is_temp {
+                return reject("CREATE TEMP VIEW is unsupported");
+            }
+            ColumnWalk::new(OptionTarget::ViewColumn, values, deferred)
+                .annotated_columns(&view.base.column_definition_list)?;
+            option_values::view_option_values(view)
+        }
+        S::CreateMaterializedView(view) if view.base.recursive => {
+            reject("CREATE MATERIALIZED RECURSIVE VIEW is not supported.")
+        }
+        S::AlterTableSetOptions(alter) => {
+            let options = &mut alter.option_list;
+            option_values::altered_options(options, OptionTarget::AlterTableSetOptions, values)?;
+            unsupported_format_option(options)
+        }
+        S::AlterObject(alter) => altered_object(alter, deferred, values),
+        S::CreateIndex(create) => index::created_index(create, values),
+        _ => {
+            let Some(created) = Created::of(stmt) else {
+                return Ok(());
+            };
+            partition_by::partition_by_expression(created)?;
+            cluster_by::cluster_by_entries(created)?;
+            let Some(table) = created.table else {
+                return Ok(());
+            };
+            let partition_by_list = created.partition_by_list;
+            constraints::key_constraints(constraints::declared_keys(table), deferred)?;
+            option_values::table_option_values(stmt, table, partition_by_list, values)?;
+            partition_by::partition_only_table_options(stmt, table, partition_by_list)?;
+            if table.connection.is_none() {
+                unsupported_format_option(&table.option_list)?;
+            }
+            deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
+            let target = match stmt {
+                S::LoadData(_) => OptionTarget::LoadDataColumn,
+                _ => OptionTarget::Column,
+            };
+            ColumnWalk::new(target, values, deferred).created_columns(stmt, table)?;
+            if matches!(stmt, S::CreateTableAsSelect(_) | S::LoadData(_)) {
+                column_walk::written_identity_column(table)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn altered_object(
+    alter: &mut r::AlterObjectStmt,
+    deferred: &mut DeferredErrors,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    alter::mixed_actions(alter)?;
+    if alter.object == r::AlterObject::Connection {
+        connection_and_schema::connection_name(&alter.name_path)?;
+    }
+    constraints::key_constraints(constraints::added_keys(alter), deferred)?;
+    option_values::altered_option_values(alter, values)?;
+    alter::action_after_set_options(alter)?;
+    if alter.object == r::AlterObject::Schema {
+        return schema_options::altered_schema(&alter.alter_action_list, values);
+    }
+    deferred.report(ErrorPriority::AlteredIdentity)?;
+    alter::conflicting_column_actions(alter)?;
+    ColumnWalk::new(OptionTarget::Column, values, deferred).altered_columns(alter)?;
+    alter::data_type_compatibility(alter)
+}
+
+/// The options of an Iceberg table that BigQuery names only to reject them.
+fn unsupported_format_option(options: &[r::ResolvedOption]) -> Result<()> {
+    let mut names = ["file_format", "table_format"].into_iter();
+    let unsupported = names.find(|name| has_option(options, name));
+    reject_if(unsupported.map(|name| format!("{name} is not supported")))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

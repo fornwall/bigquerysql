@@ -97,33 +97,12 @@ pub(super) fn incompatible_value() -> Error {
     )
 }
 
-pub(super) fn connection_and_schema_option_values(stmt: &r::Statement) -> Result<()> {
-    match stmt {
-        r::Statement::CreateConnection(create) => {
-            constant_options(&create.option_list, OptionTarget::Connection)
-        }
-        r::Statement::CreateExternalSchema(create) => {
-            constant_options(&create.option_list, OptionTarget::ExternalSchema)
-        }
-        r::Statement::Undrop(undrop) => {
-            constant_options(&undrop.option_list, OptionTarget::UndropSchema)
-        }
-        _ => Ok(()),
-    }
-}
-
 pub(super) fn table_option_values(
     stmt: &r::Statement,
+    table: &r::CreateTableBase,
+    partition_by_list: &[r::Expr],
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let Some(Created {
-        table: Some(table),
-        partition_by_list,
-        ..
-    }) = Created::of(stmt)
-    else {
-        return Ok(());
-    };
     let list = OptionsClause::from(match stmt {
         r::Statement::LoadData(_) => OptionTarget::LoadDataTable,
         _ => OptionTarget::Table,
@@ -168,10 +147,7 @@ fn table_options(
     Ok(expiration_days)
 }
 
-pub(super) fn view_option_values(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateView(view) = stmt else {
-        return Ok(());
-    };
+pub(super) fn view_option_values(view: &r::CreateViewStmt) -> Result<()> {
     let options = &view.base.option_list;
     // `unsupported_view_options` reports these
     if has_option(options, "use_longest_match") {
@@ -184,53 +160,14 @@ pub(super) fn view_option_values(stmt: &r::Statement) -> Result<()> {
     constant_options(&options[..checked], OptionTarget::View)
 }
 
-/// The option values of the statements no other rule here covers.
-pub(super) fn other_option_values(
-    stmt: &r::Statement,
-    values: &mut OptionValueChecker<'_>,
-) -> Result<()> {
-    match stmt {
-        r::Statement::CreateExternalTable(create) => {
-            let list = OptionTarget::ExternalTable.into();
-            check_options(&create.base.option_list, &list, |option| {
-                if super::external_table::is_checked_option(&option.name)
-                    && let Some(value) = values.value(option, &list)?
-                {
-                    super::external_table::option_value(&option.name, &value)?;
-                }
-                Ok(())
-            })?;
-        }
-        r::Statement::CreateSchema(schema) => {
-            check_options(
-                &schema.option_list,
-                &OptionTarget::Schema.into(),
-                schema_options::option_value,
-            )?;
-            schema_options::unsupported_create_schema_option(&schema.option_list)?;
-        }
-        r::Statement::CreateFunction(function) => check_options(
-            &function.option_list,
-            &OptionsClause {
-                language: &function.language,
-                ..OptionTarget::Function.into()
-            },
-            |option| routine_options::scalar_option_value(&function.language, option),
-        )?,
-        r::Statement::CreateTableFunction(function) => {
-            constant_options(&function.option_list, OptionTarget::TableFunction)?;
-        }
-        r::Statement::AlterTableSetOptions(alter) => {
-            altered_options(
-                &alter.option_list,
-                OptionTarget::AlterTableSetOptions,
-                values,
-            )?;
-        }
-        r::Statement::AlterObject(alter) => altered_option_values(alter, values)?,
-        _ => {}
-    }
-    Ok(())
+pub(super) fn function_option_values(function: &r::CreateFunctionStmt) -> Result<()> {
+    let list = OptionsClause {
+        language: &function.language,
+        ..OptionTarget::Function.into()
+    };
+    check_options(&function.option_list, &list, |option| {
+        routine::scalar_option_value(&function.language, option)
+    })
 }
 
 /// The codecs, besides `NONE`, of each file format that `EXPORT DATA` writes.
@@ -334,10 +271,7 @@ pub(super) fn export_data_option_values(
     Ok(())
 }
 
-pub(super) fn materialized_view_option_values(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateMaterializedView(view) = stmt else {
-        return Ok(());
-    };
+pub(super) fn materialized_view_option_values(view: &r::CreateMaterializedViewStmt) -> Result<()> {
     constant_options(&view.base.option_list, OptionTarget::MaterializedView)?;
     replication_interval_seconds(view)
 }
@@ -359,13 +293,6 @@ fn replication_interval_seconds(view: &r::CreateMaterializedViewStmt) -> Result<
              error is not known",
         )),
     }
-}
-
-pub(super) fn snapshot_table_option_values(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateSnapshotTable(snapshot) = stmt else {
-        return Ok(());
-    };
-    constant_options(&snapshot.option_list, OptionTarget::SnapshotTable)
 }
 
 /// An `OPTIONS` list as the errors about its options describe it.
@@ -451,7 +378,7 @@ fn unsupported_option(name: &str, list: &str) -> String {
     format!("Unsupported option '{name}' in {list}")
 }
 
-fn constant_options(options: &[r::ResolvedOption], target: OptionTarget) -> Result<()> {
+pub(super) fn constant_options(options: &[r::ResolvedOption], target: OptionTarget) -> Result<()> {
     check_options(options, &target.into(), |_| Ok(()))
 }
 
@@ -481,10 +408,7 @@ pub(super) fn check_options(
 
 /// The unsupported and repeated options of a view, which BigQuery reports after its query's
 /// errors.
-pub(super) fn unsupported_view_options(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateView(view) = stmt else {
-        return Ok(());
-    };
+pub(super) fn unsupported_view_options(view: &r::CreateViewStmt) -> Result<()> {
     let list = OptionTarget::View.list_name();
     let mut seen = crate::ascii::NameSet::default();
     for option in &view.base.option_list {
@@ -500,8 +424,8 @@ pub(super) fn unsupported_view_options(stmt: &r::Statement) -> Result<()> {
 
 /// The options of each action up to the first `SET OPTIONS`, after which
 /// `alter::action_after_set_options` allows no other.
-fn altered_option_values(
-    alter: &r::AlterObjectStmt,
+pub(super) fn altered_option_values(
+    alter: &mut r::AlterObjectStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     if alter.object == r::AlterObject::Schema {
@@ -516,14 +440,15 @@ fn altered_option_values(
             return reject("Unknown option: location");
         }
     }
-    for (at, action) in alter.alter_action_list.iter().enumerate() {
+    let object = alter.object;
+    for at in 0..alter.alter_action_list.len() {
         super::alter::repeated_column_action(alter, at)?;
-        match action {
+        match &mut alter.alter_action_list[at] {
             r::AlterAction::SetOptions { option_list } => {
-                return altered_options(option_list, OptionTarget::altered(alter.object), values);
+                return altered_options(option_list, OptionTarget::altered(object), values);
             }
             r::AlterAction::AlterColumnOptions { option_list, .. } => {
-                let target = match alter.object {
+                let target = match object {
                     r::AlterObject::View => OptionTarget::ViewColumn,
                     _ => OptionTarget::Column,
                 };
@@ -542,8 +467,8 @@ fn altered_option_values(
     Ok(())
 }
 
-fn altered_options(
-    options: &[r::ResolvedOption],
+pub(super) fn altered_options(
+    options: &mut [r::ResolvedOption],
     target: OptionTarget,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
@@ -557,7 +482,7 @@ fn altered_options(
             if has_option(options, "replica_kms_key") {
                 return reject("Unknown option: replica_kms_key");
             }
-            Ok(())
+            schema_options::expirations_are_positive(options, values)
         }
         _ => constant_options(options, target),
     }

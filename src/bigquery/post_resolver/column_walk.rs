@@ -7,37 +7,8 @@ use super::option_values::{OptionValueChecker, OptionsClause, check_options, rou
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 
-pub(super) fn column_annotations(
-    stmt: &r::Statement,
-    values: &mut OptionValueChecker<'_>,
-    deferred: &DeferredErrors,
-) -> Result<()> {
-    let mut walk = ColumnWalk {
-        values,
-        deferred,
-        target: match stmt {
-            r::Statement::CreateExternalTable(_) => OptionTarget::ExternalTableColumn,
-            r::Statement::LoadData(_) => OptionTarget::LoadDataColumn,
-            r::Statement::CreateView(_) => OptionTarget::ViewColumn,
-            _ => OptionTarget::Column,
-        },
-    };
-    match stmt {
-        r::Statement::CreateExternalTable(create) => {
-            walk.reject_hidden(&create.base.column_definition_list)?;
-            walk.annotated_columns(&create.base.column_definition_list)
-        }
-        r::Statement::CreateView(view) => walk.annotated_columns(&view.base.column_definition_list),
-        r::Statement::AlterObject(alter) => walk.altered_columns(alter),
-        _ => match created_table(stmt) {
-            Some(table) => walk.created_columns(stmt, table),
-            None => Ok(()),
-        },
-    }
-}
-
 /// A `GENERATED ALWAYS` column that the query or the files of a new table would write.
-pub(super) fn written_identity_column(table: Option<&r::CreateTableBase>) -> Result<()> {
+pub(super) fn written_identity_column(table: &r::CreateTableBase) -> Result<()> {
     let is_always = |column: &&r::ColumnDefinition| {
         let mode = column
             .identity
@@ -45,30 +16,40 @@ pub(super) fn written_identity_column(table: Option<&r::CreateTableBase>) -> Res
             .map(|identity| identity.generated_mode);
         mode == Some(ast::GeneratedMode::Always)
     };
-    let columns = table.map_or(&[][..], |table| &table.column_definition_list);
-    match columns.iter().find(is_always) {
-        Some(column) => reject(format!(
-            "Cannot explicitly write to GENERATED ALWAYS identity column '{}'",
-            column.name
-        )),
-        None => Ok(()),
-    }
+    let written = table.column_definition_list.iter().find(is_always);
+    reject_if(written.map(|column| {
+        let name = &column.name;
+        format!("Cannot explicitly write to GENERATED ALWAYS identity column '{name}'")
+    }))
 }
 
-struct ColumnWalk<'w, 'c> {
+/// The rules on the columns that a statement declares or alters, and on their fields.
+pub(super) struct ColumnWalk<'w, 'c> {
     values: &'w mut OptionValueChecker<'c>,
     deferred: &'w DeferredErrors,
     target: OptionTarget,
 }
 
-impl ColumnWalk<'_, '_> {
-    fn created_columns(&mut self, stmt: &r::Statement, base: &r::CreateTableBase) -> Result<()> {
+impl<'w, 'c> ColumnWalk<'w, 'c> {
+    pub(super) fn new(
+        target: OptionTarget,
+        values: &'w mut OptionValueChecker<'c>,
+        deferred: &'w DeferredErrors,
+    ) -> Self {
+        ColumnWalk {
+            values,
+            deferred,
+            target,
+        }
+    }
+
+    pub(super) fn created_columns(
+        &mut self,
+        stmt: &r::Statement,
+        base: &r::CreateTableBase,
+    ) -> Result<()> {
         if self.target != OptionTarget::LoadDataColumn {
-            reject_if(
-                base.collation_name
-                    .unsupported_name()
-                    .map(unsupported_collation),
-            )?;
+            collation::supported(&base.collation_name)?;
         }
         self.reject_hidden(&base.column_definition_list)?;
         let written = unsupported_collate_specs(stmt);
@@ -90,7 +71,12 @@ impl ColumnWalk<'_, '_> {
         Ok(())
     }
 
-    fn annotated_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
+    pub(super) fn visible_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
+        self.reject_hidden(columns)?;
+        self.annotated_columns(columns)
+    }
+
+    pub(super) fn annotated_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
         columns
             .iter()
             .rev()
@@ -107,7 +93,7 @@ impl ColumnWalk<'_, '_> {
         }
     }
 
-    fn altered_columns(&mut self, alter: &r::AlterObjectStmt) -> Result<()> {
+    pub(super) fn altered_columns(&mut self, alter: &r::AlterObjectStmt) -> Result<()> {
         for action in &alter.alter_action_list {
             match action {
                 r::AlterAction::AddColumn(add) => self.added_column(&add.column_definition)?,
@@ -150,12 +136,7 @@ impl ColumnWalk<'_, '_> {
         reject_if(max_type_parameter(path, annotations))?;
         reject_if(array_element_options(path, ty, annotations))?;
         let asynchronous = self.field_options(path, &annotations.option_list)?;
-        reject_if(
-            annotations
-                .collation_name
-                .unsupported_name()
-                .map(unsupported_collation),
-        )?;
+        collation::supported(&annotations.collation_name)?;
         if let Some(error) = generated.or(asynchronous) {
             return Err(error);
         }

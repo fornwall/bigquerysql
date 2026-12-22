@@ -7,8 +7,11 @@ use crate::types::TypeParameterTree;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-pub(super) fn key_constraints(stmt: &r::Statement, deferred: &DeferredErrors) -> Result<()> {
-    for (key, error) in keys(stmt).into_iter().zip(deferred.key_constraints()) {
+pub(super) fn key_constraints<'a>(
+    keys: impl Iterator<Item = Key<'a>>,
+    deferred: &DeferredErrors,
+) -> Result<()> {
+    for (key, error) in keys.zip(deferred.key_constraints()) {
         if let Some(error) = error {
             return reject(*error);
         }
@@ -29,25 +32,25 @@ pub(super) fn empty_primary_key(stmt: &r::Statement) -> Result<()> {
 }
 
 #[derive(Clone, Copy)]
-enum Key<'a> {
+pub(super) enum Key<'a> {
     Primary(&'a r::PrimaryKey),
     Foreign(&'a r::ForeignKey),
 }
 
 fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
     match (created_table(stmt), stmt) {
-        (Some(table), _) => table
-            .primary_key
-            .iter()
-            .map(Key::Primary)
-            .chain(table.foreign_key_list.iter().map(Key::Foreign))
-            .collect(),
-        (None, r::Statement::AlterObject(alter)) => added_constraints(alter).collect(),
+        (Some(table), _) => declared_keys(table).collect(),
+        (None, S::AlterObject(alter)) => added_keys(alter).collect(),
         (None, _) => Vec::new(),
     }
 }
 
-fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>> {
+pub(super) fn declared_keys(table: &r::CreateTableBase) -> impl Iterator<Item = Key<'_>> {
+    let foreign = table.foreign_key_list.iter().map(Key::Foreign);
+    table.primary_key.iter().map(Key::Primary).chain(foreign)
+}
+
+pub(super) fn added_keys(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>> {
     alter
         .alter_action_list
         .iter()

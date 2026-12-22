@@ -9,12 +9,9 @@ use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
 use crate::resolved::visit::Node;
 
 pub(super) fn evaluate_options(
-    stmt: &mut r::Statement,
-    catalog: Option<&dyn crate::Catalog>,
+    view: &mut r::CreateMaterializedViewStmt,
+    catalog: &dyn crate::Catalog,
 ) -> Result<()> {
-    let (r::Statement::CreateMaterializedView(view), Some(catalog)) = (stmt, catalog) else {
-        return Ok(());
-    };
     if let Some(query) = &view.base.query {
         crate::bigquery::materialized_view_sources::read_resolved(query, catalog)?;
     }
@@ -34,10 +31,9 @@ pub(super) fn evaluate_options(
     Ok(())
 }
 
-pub(super) fn non_incremental_definition_without_max_staleness(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateMaterializedView(view) = stmt else {
-        return Ok(());
-    };
+pub(super) fn non_incremental_definition_without_max_staleness(
+    view: &r::CreateMaterializedViewStmt,
+) -> Result<()> {
     if !allows_non_incremental(&view.base.option_list)? {
         return Ok(());
     }
@@ -66,12 +62,9 @@ fn is_interval_literal(value: &r::Expr) -> bool {
 }
 
 pub(super) fn materialized_view_operations(
-    stmt: &r::Statement,
+    view: &r::CreateMaterializedViewStmt,
     catalog: &dyn crate::Catalog,
 ) -> Result<()> {
-    let r::Statement::CreateMaterializedView(view) = stmt else {
-        return Ok(());
-    };
     let Some(query) = &view.base.query else {
         return Ok(());
     };

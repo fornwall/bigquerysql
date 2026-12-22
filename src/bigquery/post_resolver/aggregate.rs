@@ -10,29 +10,6 @@ fn safe_error_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
     }
 }
 
-pub(super) fn templated_aggregate_argument(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::CreateFunction(create) = stmt else {
-        return Ok(());
-    };
-    if !create.is_aggregate
-        || !create
-            .signature
-            .arguments
-            .iter()
-            .any(|argument| matches!(argument.ty, r::SignatureType::AnyType))
-    {
-        return Ok(());
-    }
-    Err(Error::invalid_clause(
-        None,
-        if create.is_temp {
-            "User defined aggregate function does not support template argument"
-        } else {
-            "ANY TYPE arguments are not supported for aggregate functions"
-        },
-    ))
-}
-
 /// SAFE on an aggregate or analytic call, which BigQuery rejects before reading its arguments.
 pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     let (kind, function, alias, error_mode) = match expr {
