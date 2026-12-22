@@ -1,7 +1,8 @@
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::resolved::visit::Node;
-use std::{collections::HashMap, sync::Arc};
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// BigQuery checks for this method before the rules on the query.
 pub(super) fn reservoir_method(stmt: &r::Statement) -> Result<()> {
@@ -57,26 +58,27 @@ fn sampled_table(sample: &r::SampleScan) -> Option<&r::TableScan> {
 
 /// BigQuery samples a table only in a statement that reads it once, where each reference to a
 /// `WITH` entry reads the entry's tables again, and only an `INSERT` does not read its target.
+/// It reads the scans level by level, and names the reference that makes a table both sampled
+/// and read twice.
 pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
     let mut entries = HashMap::new();
     let mut read: Vec<&r::TableScan> = Vec::new();
     let mut sampled: Vec<&r::TableScan> = Vec::new();
-    let mut stack = vec![Node::Statement(stmt)];
-    while let Some(node) = stack.pop() {
-        let from = stack.len();
+    let mut level = VecDeque::from([Node::Statement(stmt)]);
+    let mut children = Vec::new();
+    while let Some(mut node) = level.pop_front() {
+        while let Node::Scan(r::Scan::Sample(sample)) = node {
+            sampled.extend(sampled_table(sample));
+            node = Node::Scan(&sample.input_scan);
+        }
         match node {
-            Node::Scan(r::Scan::Table(table)) => read.push(table),
-            Node::TableScan(target) if !matches!(stmt, r::Statement::Insert(_)) => {
-                read.push(target);
-            }
-            Node::Scan(r::Scan::Sample(sample)) => sampled.extend(sampled_table(sample)),
             Node::Scan(r::Scan::With(with)) => {
                 entries.extend(
                     with.entries
                         .iter()
                         .map(|entry| (entry.name.as_str(), (&entry.subquery, 0))),
                 );
-                stack.push(Node::Scan(&with.query));
+                level.push_back(Node::Scan(&with.query));
                 continue;
             }
             Node::Scan(r::Scan::WithRef(reference)) => {
@@ -85,23 +87,27 @@ pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
                     && *readings < 2
                 {
                     *readings += 1;
-                    stack.push(Node::Scan(query));
+                    level.push_back(Node::Scan(query));
                 }
                 continue;
             }
-            _ => {}
+            Node::Scan(r::Scan::Table(table)) => read.push(table),
+            Node::TableScan(target) if !matches!(stmt, r::Statement::Insert(_)) => {
+                read.push(target);
+            }
+            _ => {
+                push_children_except_options(node, &mut children);
+                level.extend(children.drain(..));
+                continue;
+            }
         }
-        push_children_except_options(node, &mut stack);
-        stack[from..].reverse();
+        let table = read[read.len() - 1];
+        let same_table = |other: &&&r::TableScan| Arc::ptr_eq(&other.table, &table.table);
+        if read.iter().filter(same_table).count() > 1 && sampled.iter().any(|s| same_table(&s)) {
+            return sampling_not_supported(&table.path);
+        }
     }
-    let repeated = read.iter().enumerate().find(|(at, scan)| {
-        let same_table = |other: &&r::TableScan| Arc::ptr_eq(&other.table, &scan.table);
-        sampled.iter().any(same_table) && read[..*at].iter().any(same_table)
-    });
-    match repeated {
-        Some((_, scan)) => sampling_not_supported(&scan.path),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 pub(super) fn sampling_not_supported<T>(table: &str) -> Result<T> {

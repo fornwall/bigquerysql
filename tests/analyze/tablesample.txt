@@ -223,6 +223,22 @@ UPDATE sq_scratch.gt_person a SET name = 'x' FROM (SELECT id FROM sq_scratch.gt_
 MERGE sq_scratch.gt_person a USING (SELECT id FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) b ON a.id = b.id WHEN MATCHED THEN DELETE
   Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
 
+# The error names the reference that makes a table both sampled and read twice, level by level
+SELECT 1 FROM gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT 1 FROM gt_person a, sq_scratch.gt_person b TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person c
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT 1 FROM gt_person a TABLESAMPLE SYSTEM (10 PERCENT), sq_scratch.gt_person b, sq_scratch.gt_person c
+  Sampling of table gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT 1 FROM gt_person a UNION ALL SELECT 1 FROM gt_person b UNION ALL SELECT 1 FROM sq_scratch.gt_person c TABLESAMPLE SYSTEM (10 PERCENT)
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT 1 FROM gt_person a TABLESAMPLE SYSTEM (10 PERCENT) UNION ALL SELECT 1 FROM sq_scratch.gt_person b UNION ALL SELECT 1 FROM gt_person c
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+SELECT (SELECT COUNT(*) FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) FROM gt_person b, gt_person c
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+WITH w AS (SELECT 1 FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)) SELECT 1 FROM w, gt_person b, gt_person c
+  Sampling of table sq_scratch.gt_person not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery.
+
 # RESERVOIR is rejected before any other rule, other methods as the query is read
 SELECT id FROM sq_scratch.gt_person TABLESAMPLE POISSON (1 PERCENT) UNION ALL SELECT id FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
