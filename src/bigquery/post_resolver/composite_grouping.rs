@@ -68,8 +68,20 @@ pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
         Function::Builtin(BuiltinFunction::InternalIsNotDistinctFrom) => "IS NOT DISTINCT FROM",
         _ => return Ok(()),
     };
-    let composite = args.iter().map(r::Expr::ty).find(|ty| ty.is_composite());
-    reject_if(composite.map(|ty| {
+    compared_composite(operator, args.iter())
+}
+
+/// A PIVOT over a composite value, which BigQuery compares with `IS NOT DISTINCT FROM`.
+pub(super) fn pivot_by_composite(pivot: &r::PivotScan) -> Result<()> {
+    compared_composite("IS NOT DISTINCT FROM", [&pivot.for_expr.expr])
+}
+
+fn compared_composite<'a>(
+    operator: &str,
+    args: impl IntoIterator<Item = &'a r::Expr>,
+) -> Result<()> {
+    let mut types = args.into_iter().map(r::Expr::ty);
+    reject_if(types.find(|ty| ty.is_composite()).map(|ty| {
         format!(
             "{operator} can't be used with arguments of type {}",
             ty.external_name()

@@ -282,8 +282,10 @@ impl<'a> Walk<'a, '_> {
             }
             Node::Scan(scan) => {
                 if self.rules.query {
-                    if let r::Scan::Sample(sample) = scan {
-                        tablesample::sample_of_a_base_table(sample)?;
+                    match scan {
+                        r::Scan::Sample(sample) => tablesample::sample_of_a_base_table(sample)?,
+                        r::Scan::Pivot(pivot) => composite_grouping::pivot_by_composite(pivot)?,
+                        _ => {}
                     }
                     grouping_sets::aggregation_limits(scan)?;
                     self.rewrites.observe_scan(scan);

@@ -13,6 +13,7 @@ pub(super) struct Contents {
     pub(super) with: bool,
     pub(super) sample: bool,
     pub(super) pivot: bool,
+    pub(super) match_recognize: bool,
     pub(super) grouping_sets: bool,
     pub(super) join_condition: bool,
     pub(super) full_join: bool,
@@ -34,6 +35,7 @@ impl Contents {
                     r::Scan::With(_) | r::Scan::Recursive(_) => contents.with = true,
                     r::Scan::Sample(_) => contents.sample = true,
                     r::Scan::Pivot(_) => contents.pivot = true,
+                    r::Scan::MatchRecognize(_) => contents.match_recognize = true,
                     r::Scan::Join(join) => {
                         contents.join_condition |= join.join_expr.is_some();
                         contents.full_join |= join.join_type == r::JoinType::Full;

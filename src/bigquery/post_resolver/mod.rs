@@ -24,6 +24,7 @@ mod iceberg_options;
 mod join_predicate;
 mod labels;
 mod liveness;
+mod match_recognize;
 mod materialized_view;
 mod measure_rewriter;
 mod multilevel;
@@ -222,6 +223,9 @@ fn rules_from_table_option_values(
     aggregate::templated_aggregate_argument(stmt)?;
     deferred.report(ErrorPriority::AggregateWhereInlining)?;
     option_values::unsupported_view_options(stmt)?;
+    if contents.match_recognize && !checking.defers_body() {
+        match_recognize::nested(stmt)?;
+    }
     let later = query_rules::first_query_violation(stmt, checking, context)?;
     if contents.option_or_hint
         && matches!(

@@ -293,3 +293,14 @@ SELECT * FROM UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (v))
 # A PIVOT on a joined array scan is dropped with a deprecation warning
 SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
   tree: warning: PIVOT is not allowed with array scans. This will become an error at [1:38]
+
+# A pivot compares its FOR expression, which may not be composite, before the rules on the query around it
+SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))
+  IS NOT DISTINCT FROM can't be used with arguments of type STRUCT
+SELECT * FROM (SELECT 1 AS x, [1] AS y) PIVOT(SUM(x) FOR y IN ([1] AS z))
+  IS NOT DISTINCT FROM can't be used with arguments of type ARRAY
+SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y, [1] IS DISTINCT FROM [2] AS w) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))
+  IS DISTINCT FROM can't be used with arguments of type ARRAY
+SELECT ELEMENTWISE_SUM([z]) FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))
+  IS NOT DISTINCT FROM can't be used with arguments of type STRUCT
+CREATE VIEW sq_scratch.zz AS SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a) AS y) PIVOT(SUM(x) FOR y IN (STRUCT(1 AS a) AS z))
