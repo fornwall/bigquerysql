@@ -235,6 +235,33 @@ CREATE RECURSIVE VIEW a.b AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE r AS (SELE
 CREATE MATERIALIZED VIEW mv AS WITH c0 AS (SELECT x FROM t), c1 AS (SELECT x FROM c0 UNION ALL SELECT x FROM c0), c2 AS (SELECT x FROM c1 UNION ALL SELECT x FROM c1), c3 AS (SELECT x FROM c2 UNION ALL SELECT x FROM c2), c4 AS (SELECT x FROM c3 UNION ALL SELECT x FROM c3), c5 AS (SELECT x FROM c4 UNION ALL SELECT x FROM c4), c6 AS (SELECT x FROM c5 UNION ALL SELECT x FROM c5), c7 AS (SELECT x FROM c6 UNION ALL SELECT x FROM c6), c8 AS (SELECT x FROM c7 UNION ALL SELECT x FROM c7), c9 AS (SELECT x FROM c8 UNION ALL SELECT x FROM c8), c10 AS (SELECT x FROM c9 UNION ALL SELECT x FROM c9), c11 AS (SELECT x FROM c10 UNION ALL SELECT x FROM c10), c12 AS (SELECT x FROM c11 UNION ALL SELECT x FROM c11), c13 AS (SELECT x FROM c12 UNION ALL SELECT x FROM c12), c14 AS (SELECT x FROM c13 UNION ALL SELECT x FROM c13), c15 AS (SELECT x FROM c14 UNION ALL SELECT x FROM c14), c16 AS (SELECT x FROM c15 UNION ALL SELECT x FROM c15), c17 AS (SELECT x FROM c16 UNION ALL SELECT x FROM c16), c18 AS (SELECT x FROM c17 UNION ALL SELECT x FROM c17), c19 AS (SELECT x FROM c18 UNION ALL SELECT x FROM c18), c20 AS (SELECT x FROM c19 UNION ALL SELECT x FROM c19), c21 AS (SELECT x FROM c20 UNION ALL SELECT x FROM c20), c22 AS (SELECT x FROM c21 UNION ALL SELECT x FROM c21), c23 AS (SELECT x FROM c22 UNION ALL SELECT x FROM c22), c24 AS (SELECT x FROM c23 UNION ALL SELECT x FROM c23), c25 AS (SELECT x FROM c24 UNION ALL SELECT x FROM c24), c26 AS (SELECT x FROM c25 UNION ALL SELECT x FROM c25), c27 AS (SELECT x FROM c26 UNION ALL SELECT x FROM c26), c28 AS (SELECT x FROM c27 UNION ALL SELECT x FROM c27), c29 AS (SELECT x FROM c28 UNION ALL SELECT x FROM c28) SELECT x FROM c29
   Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
 
+# A materialized view may call neither SESSION_USER nor a clock function, whichever way it is refreshed, but
+# for the time of a snapshot and an entry of WITH that is not read (dry runs of 2026-12-22)
+CREATE MATERIALIZED VIEW mv AS SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+CREATE MATERIALIZED VIEW mv AS WITH w AS (SELECT CURRENT_DATE() AS d, SESSION_USER() AS u) SELECT x FROM t
+CREATE MATERIALIZED VIEW mv AS SELECT x FROM t WHERE FALSE AND CURRENT_DATE() > DATE '2026-01-01'
+  Materialized view query cannot use functions that depend on current time (example: CURRENT_TIMESTAMP, CURRENT_DATE).
+CREATE MATERIALIZED VIEW mv OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 HOUR) AS SELECT x, CURRENT_TIME() AS v FROM t
+  Materialized view query cannot use functions that depend on current time (example: CURRENT_TIMESTAMP, CURRENT_DATE).
+CREATE MATERIALIZED VIEW mv AS SELECT CURRENT_DATE() AS v, RAND() AS r, COUNT(*) AS n FROM t
+  Non-deterministic functions are not supported in incremental materialized views.
+CREATE MATERIALIZED VIEW mv AS SELECT CURRENT_DATE() AS v
+  Materialized view query must reference at least one base table.
+CREATE MATERIALIZED VIEW mv AS SELECT CURRENT_DATE() AS v, SESSION_USER() AS u FROM t
+  Materialized views may not use the SESSION_USER function.
+CREATE MATERIALIZED VIEW mv OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 HOUR) AS SELECT CURRENT_DATE() AS v, SESSION_USER() AS u FROM t
+  Materialized views may not use the SESSION_USER function.
+CREATE MATERIALIZED VIEW mv OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 HOUR) AS SELECT SESSION_USER() AS u FROM t TABLESAMPLE SYSTEM (10 PERCENT)
+  Materialized view query cannot use TABLESAMPLE operator.
+CREATE MATERIALIZED VIEW mv AS SELECT SESSION_USER() AS u, APPROX_QUANTILES(x, 2) AS q FROM t
+  Materialized views may not use the SESSION_USER function.
+CREATE MATERIALIZED VIEW mv AS SELECT TO_JSON_STRING(STRUCT(x)) AS v, SESSION_USER() AS u FROM t
+  Materialized views may not use the TO_JSON_STRING function with a STRUCT input.
+CREATE MATERIALIZED VIEW mv AS SELECT SESSION_USER() AS u, TO_JSON_STRING(STRUCT(x)) AS v FROM t
+  Materialized views may not use the SESSION_USER function.
+CREATE MATERIALIZED VIEW mv AS SELECT x FROM (SELECT x, SESSION_USER() AS u FROM t)
+  Materialized views may not use the SESSION_USER function.
+
 # Of several repeated tables it names the one that a walk of the plan by level meets twice first. A filter,
 # a computed column and a WITH reference each add a level, a WITH clause does not (dry runs of 2026-12-22)
 CREATE MATERIALIZED VIEW mv AS SELECT x FROM t UNION ALL SELECT x FROM t UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT k FROM `sq_scratch.pk_one`

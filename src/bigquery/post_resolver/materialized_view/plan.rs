@@ -124,6 +124,8 @@ impl<'a> Plan<'a> {
                                     pending.push((Node::Scan(&view.query), inside));
                                 }
                             }
+                            // BigQuery lets the time of a snapshot call what the query may not.
+                            continue;
                         }
                         r::Scan::Project(project) => {
                             let mut computes = false;

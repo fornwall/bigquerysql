@@ -98,6 +98,16 @@ pub(super) fn query(
         if plan.has(|scan| matches!(scan, r::Scan::Sample(_))) {
             reject!("{TABLESAMPLE_OPERATOR}");
         }
+        let refusals = plan.exprs.iter().filter_map(|expr| match expr {
+            r::Expr::FunctionCall {
+                function: Function::Builtin(function),
+                ..
+            } => refused_in_any_view(*function, false),
+            _ => None,
+        });
+        if let Some((_, message)) = refusals.min_by_key(|(place, _)| *place) {
+            reject!("{message}");
+        }
         return Ok(());
     }
     let aggregates = plan.has(|scan| {
@@ -204,6 +214,24 @@ fn unsupported_grouping(base: &r::AggregateBase) -> Option<Refusal> {
     })
 }
 
+/// Refuses a function that BigQuery refuses in the views that it does not refresh incrementally too.
+fn refused_in_any_view(function: BuiltinFunction, aggregates: bool) -> Option<Refusal> {
+    use BuiltinFunction as B;
+    let (place, message) = match function {
+        B::SessionUser => (
+            if aggregates { 0 } else { 12 },
+            "Materialized views may not use the SESSION_USER function.",
+        ),
+        B::CurrentDate | B::CurrentDatetime | B::CurrentTime | B::CurrentTimestamp => (
+            21,
+            "Materialized view query cannot use functions that depend on current time (example: \
+             CURRENT_TIMESTAMP, CURRENT_DATE).",
+        ),
+        _ => return None,
+    };
+    Some((place, message.into()))
+}
+
 /// `aggregates` is whether the query may compute something of several rows, for which BigQuery
 /// checks the functions first.
 fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
@@ -246,7 +274,7 @@ fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
                 if aggregates { 0 } else { 12 },
                 "Materialized views may not use the TO_JSON_STRING function with a STRUCT input.",
             ),
-            _ => return None,
+            _ => return refused_in_any_view(*function, aggregates),
         },
         r::Expr::AggregateFunctionCall(call) => return unsupported_aggregation(call),
         _ => return None,
