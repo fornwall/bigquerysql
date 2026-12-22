@@ -311,6 +311,7 @@ FROM t |> WINDOW SUM(x) OVER (ORDER BY label) AS running
       group ORDER BY t.label#2 ASC
         running#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
       TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    warning: The pipe WINDOW operator is deprecated; Use EXTEND instead at [1:8]
 FROM t |> WINDOW SUM(x) OVER () + 1 AS s
   tree: QueryStmt
     output_columns:
@@ -323,6 +324,7 @@ FROM t |> WINDOW SUM(x) OVER () + 1 AS s
         group
           $analytic1#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
         TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    warning: The pipe WINDOW operator is deprecated; Use EXTEND instead at [1:8]
 
 # Pipe drop rename and as rewrite the namelist and add no scan
 FROM t |> DROP label
@@ -496,3 +498,136 @@ FROM t |> UNION ALL BY NAME (SELECT 'b' AS label, 2 AS x), (SELECT 3 AS x, 'c' A
           x#5 := Literal(Int64(3)) [INT64]
           label#6 := Literal(String("c")) [STRING]
           SingleRowScan
+
+# Pipe window appends analytic columns to the input table
+FROM t |> EXTEND SUM(x) OVER (ORDER BY label) AS running
+  tree: running := $analytic.running#4 [INT64]
+  tree: running#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+
+# Pipe window warns once of its deprecation at the operator
+select 1 x⏎|> window sum(x) OVER (), count(*) OVER () AS c⏎
+  tree: warning: The pipe WINDOW operator is deprecated; Use EXTEND instead at [2:1]
+
+# Pipe aggregate resolves group aliases ordering and rollup
+FROM t |> AGGREGATE COUNT(*) AS c GROUP BY MOD(x, 2) AS parity
+  tree: QueryStmt
+    output_columns:
+      parity := $groupby.parity#4 [INT64]
+      c := $aggregate.c#3 [INT64]
+    AggregateScan [$groupby.parity#4, $aggregate.c#3]
+      group_by: parity#4 := mod(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]
+      aggregate: c#3 := $count_star() [INT64]
+      TableScan(t) [t.x#1] column_index_list=[0]
+FROM t |> AGGREGATE COUNT(*) AS c GROUP AND ORDER BY label
+  tree: QueryStmt
+    output_columns:
+      label := $groupby.label#4 [STRING]
+      c := $aggregate.c#3 [INT64]
+    OrderByScan [$groupby.label#4, $aggregate.c#3]
+      order_by: ColumnRef($groupby.label#4) [STRING] ASC
+      AggregateScan [$groupby.label#4, $aggregate.c#3]
+        group_by: label#4 := ColumnRef(t.label#2) [STRING]
+        aggregate: c#3 := $count_star() [INT64]
+        TableScan(t) [t.label#2] column_index_list=[1]
+FROM t |> AGGREGATE COUNT(*) AS c DESC GROUP BY label ASC
+  tree: QueryStmt
+    output_columns:
+      label := $groupby.label#4 [STRING]
+      c := $aggregate.c#3 [INT64]
+    OrderByScan [$groupby.label#4, $aggregate.c#3]
+      order_by: ColumnRef($groupby.label#4) [STRING] ASC
+      order_by: ColumnRef($aggregate.c#3) [INT64] DESC
+      AggregateScan [$groupby.label#4, $aggregate.c#3]
+        group_by: label#4 := ColumnRef(t.label#2) [STRING]
+        aggregate: c#3 := $count_star() [INT64]
+        TableScan(t) [t.label#2] column_index_list=[1]
+FROM t |> AGGREGATE COUNT(*) AS c GROUP BY ROLLUP(label)
+  tree: grouping sets: ROLLUP (($groupby.label#4))
+
+# Pipe with registers ctes for the suffix without exposing its input
+SELECT 1 AS key |> WITH t AS (SELECT 1 AS key, 'v' AS value) |> JOIN t USING (key)
+  tree: QueryStmt
+    output_columns:
+      key := $query.key#1 [INT64]
+      value := t.value#5 [STRING]
+    WithScan [$query.key#1, t.key#4, t.value#5]
+      with_entry: t
+        ProjectScan [t.key#2, t.value#3]
+          key#2 := Literal(Int64(1)) [INT64]
+          value#3 := Literal(String("v")) [STRING]
+          SingleRowScan
+      query:
+        JoinScan(INNER) [$query.key#1, t.key#4, t.value#5]
+          join_expr: $equal(ColumnRef($query.key#1) [INT64], ColumnRef(t.key#4) [INT64]) [BOOL]
+          has_using
+          left:
+            ProjectScan [$query.key#1]
+              key#1 := Literal(Int64(1)) [INT64]
+              SingleRowScan
+          right:
+            WithRefScan(t) [t.key#4, t.value#5]
+# The WITH wraps the complete pipe suffix.
+SELECT 1 AS input |> WITH t1 AS (SELECT 2 AS x) |> WITH t2 AS (SELECT x + 1 AS y FROM t1) |> CROSS JOIN t2
+  tree: WithRefScan(t1) [t1.x#3]
+  tree: WithRefScan(t2) [t2.y#5]
+
+# A recursive pipe union resolves its seed first
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+  tree: QueryStmt
+    output_columns:
+      n := t.n#5 [INT64]
+    WithScan(recursive) [t.n#5]
+      with_entry: t
+        RecursiveScan(UNION_ALL) [$union_all.n#2]
+          non_recursive_term: [$union_all1.n#1]
+            ProjectScan [$union_all1.n#1]
+              n#1 := Literal(Int64(1)) [INT64]
+              SingleRowScan
+          recursive_term: [$union_all1.n#4]
+            ProjectScan [$union_all1.n#4]
+              n#4 := $add(ColumnRef(t.n#3) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+              FilterScan
+                predicate: $less(ColumnRef(t.n#3) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
+                RecursiveRefScan [t.n#3]
+      query:
+        ProjectScan [t.n#5]
+          WithRefScan(t) [t.n#5]
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT 2 AS n) |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+  tree: non_recursive_term: [$union_all.n#3]
+  tree: recursive_term: [$union_all1.n#6]
+WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT 2 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+  tree: non_recursive_term: [$union_all.n#3]
+  tree: recursive_term: [$union_all1.n#6]
+WITH RECURSIVE t AS (SELECT 1 AS n |> ORDER BY n |> LIMIT 1 |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+  tree: non_recursive_term: [$union_all1.n#1]
+  tree: recursive_term: [$union_all1.n#4]
+
+# Recursive pipe name matching reorders to the seed schema
+WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL BY NAME (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
+  tree: QueryStmt
+    output_columns:
+      n := t.n#9 [INT64]
+      label := t.label#10 [STRING]
+    WithScan(recursive) [t.n#9, t.label#10]
+      with_entry: t
+        RecursiveScan(UNION_ALL) [$union_all.n#3, $union_all.label#4]
+          non_recursive_term: [$union_all1.n#1, $union_all1.label#2]
+            ProjectScan [$union_all1.n#1, $union_all1.label#2]
+              n#1 := Literal(Int64(1)) [INT64]
+              label#2 := Literal(String("seed")) [STRING]
+              SingleRowScan
+          recursive_term: [$union_all1.n#8, $union_all1.label#7]
+            ProjectScan [$union_all1.n#8, $union_all1.label#7] node_source=resolver_set_operation_corresponding
+              ProjectScan [$union_all1.label#7, $union_all1.n#8]
+                label#7 := concat(ColumnRef(t.label#6) [STRING], Literal(String("!")) [STRING]) [STRING]
+                n#8 := $add(ColumnRef(t.n#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+                FilterScan
+                  predicate: $less(ColumnRef(t.n#5) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
+                  RecursiveRefScan [t.n#5, t.label#6]
+      query:
+        OrderByScan [t.n#9, t.label#10]
+          order_by: ColumnRef(t.n#9) [INT64] ASC
+          WithRefScan(t) [t.n#9, t.label#10]
+WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL STRICT CORRESPONDING (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
+  tree: recursive_term: [$union_all1.n#8, $union_all1.label#7]
+  tree: ProjectScan [$union_all1.n#8, $union_all1.label#7] node_source=resolver_set_operation_corresponding

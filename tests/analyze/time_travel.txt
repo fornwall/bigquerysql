@@ -186,3 +186,42 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF ST_GEOGPOINT(0,0)
   Found unsupported function call 'ST_GEOGPOINT'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF ERROR('x')
   Found unsupported function call 'ERROR'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
+
+# Snapshot scope follows ctes arrays and table arguments
+# Matching catalog tables must not override lexical CTE, array-alias, or TABLE-argument scope.
+CREATE TABLE FUNCTION sq_scratch.tt_cte_named() AS WITH t AS (SELECT 1 x) SELECT * FROM t FOR SYSTEM_TIME AS OF @Missing
+  Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_cte_named': @Missing at [1:113]
+CREATE TABLE FUNCTION sq_scratch.tt_array_named() AS SELECT * FROM UNNEST([1]) FOR SYSTEM_TIME AS OF @Missing
+  Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_array_named': @Missing at [1:102]
+CREATE FUNCTION sq_scratch.tt_udf_cte_named() AS ((WITH t AS (SELECT 1 x) SELECT COUNT(*) FROM t FOR SYSTEM_TIME AS OF @Missing))
+  Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_udf_cte_named': @Missing at [1:120]
+CREATE TABLE FUNCTION sq_scratch.tt_table_arg_named(tab TABLE<x INT64>) AS SELECT * FROM tab FOR SYSTEM_TIME AS OF @Missing
+  Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_table_arg_named': @Missing at [1:116]
+CREATE TABLE FUNCTION sq_scratch.tt_forward_scope() AS WITH q AS (SELECT * FROM lcc_plain FOR SYSTEM_TIME AS OF @Missing), lcc_plain AS (SELECT 1 x) SELECT * FROM q
+  Query parameter 'Missing' not found at [1:113]
+CREATE TABLE FUNCTION sq_scratch.tt_sibling_scope() AS WITH q AS (WITH lcc_plain AS (SELECT 1 x) SELECT * FROM lcc_plain) SELECT * FROM lcc_plain FOR SYSTEM_TIME AS OF @Missing
+  Query parameter 'Missing' not found at [1:169]
+CREATE TABLE FUNCTION sq_scratch.tt_nested_scope() AS WITH LCC_PLAIN AS (SELECT 1 x) SELECT * FROM (SELECT * FROM lcc_plain FOR SYSTEM_TIME AS OF @Missing)
+  Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_nested_scope': @Missing at [1:147]
+CREATE TABLE FUNCTION sq_scratch.tt_array_path() AS SELECT * FROM (SELECT [1] arr) p, p.arr FOR SYSTEM_TIME AS OF @Missing
+  Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_array_path': @Missing at [1:115]
+CREATE TABLE FUNCTION sq_scratch.tt_any_table(tab ANY TABLE) AS SELECT * FROM tab FOR SYSTEM_TIME AS OF @Missing
+  Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_any_table': @Missing at [1:105]
+CREATE TABLE FUNCTION sq_scratch.tt_struct_arg(p STRUCT<arr ARRAY<INT64>>) AS SELECT * FROM p.arr FOR SYSTEM_TIME AS OF @Missing
+  Query parameter 'Missing' not found at [1:121]
+
+# A snapshot stays on its catalog scan
+SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]
+        for_system_time_expr:
+          current_timestamp() [TIMESTAMP]
+WITH historical AS (SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()) SELECT * FROM historical
+  tree: for_system_time_expr:
+
+# A snapshot time can name a constant
+SELECT * FROM t FOR SYSTEM_TIME AS OF snapshot_time
+  tree: Constant(snapshot_time) [TIMESTAMP]

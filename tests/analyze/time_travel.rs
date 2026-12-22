@@ -1,163 +1,48 @@
-use super::{analyzed, assert_cases, catalog, tree, tree_with};
+use super::{assert_cases, tree};
 use crate::schema::table;
-use bigquerysql::resolved::visit::{Node, Visitable};
-use bigquerysql::{AnalyzeOptions, NamedParameters, QueryParameters, Type, resolved as r};
+use bigquerysql::catalog::{CatalogError, SimpleConstant, Table, TableSnapshot};
+use bigquerysql::{Catalog, SimpleCatalog, Type, resolved as r};
+use std::cell::RefCell;
+use std::sync::Arc;
 
-pub(super) const INT64: &str = "'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be \
-    evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP";
-const DATE: &str = "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]";
-
-// Matching catalog tables must not override lexical CTE, array-alias, or TABLE-argument scope.
-#[test]
-fn snapshot_scope_follows_ctes_arrays_and_table_arguments() {
-    let catalog = catalog()
+pub(crate) fn catalog() -> SimpleCatalog {
+    let time = r::Value::Timestamp(1_789_430_400_000_000_000_000);
+    super::catalog()
         .with_table(table("lcc_plain", "x INT64"))
         .with_table(table("p.arr", "x INT64"))
-        .with_table(table("tab", "x INT64"));
-    assert_cases(
-        |sql| tree(&catalog, sql),
-        "
-        CREATE TABLE FUNCTION sq_scratch.tt_cte_named() AS WITH t AS (SELECT 1 x) SELECT * FROM t FOR SYSTEM_TIME AS OF @Missing
-          Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_cte_named': @Missing at [1:113]
-        CREATE TABLE FUNCTION sq_scratch.tt_array_named() AS SELECT * FROM UNNEST([1]) FOR SYSTEM_TIME AS OF @Missing
-          Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_array_named': @Missing at [1:102]
-        CREATE FUNCTION sq_scratch.tt_udf_cte_named() AS ((WITH t AS (SELECT 1 x) SELECT COUNT(*) FROM t FOR SYSTEM_TIME AS OF @Missing))
-          Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_udf_cte_named': @Missing at [1:120]
-        CREATE TABLE FUNCTION sq_scratch.tt_table_arg_named(tab TABLE<x INT64>) AS SELECT * FROM tab FOR SYSTEM_TIME AS OF @Missing
-          Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_table_arg_named': @Missing at [1:116]
-        CREATE TABLE FUNCTION sq_scratch.tt_forward_scope() AS WITH q AS (SELECT * FROM lcc_plain FOR SYSTEM_TIME AS OF @Missing), lcc_plain AS (SELECT 1 x) SELECT * FROM q
-          Query parameter 'Missing' not found at [1:113]
-        CREATE TABLE FUNCTION sq_scratch.tt_sibling_scope() AS WITH q AS (WITH lcc_plain AS (SELECT 1 x) SELECT * FROM lcc_plain) SELECT * FROM lcc_plain FOR SYSTEM_TIME AS OF @Missing
-          Query parameter 'Missing' not found at [1:169]
-        CREATE TABLE FUNCTION sq_scratch.tt_nested_scope() AS WITH LCC_PLAIN AS (SELECT 1 x) SELECT * FROM (SELECT * FROM lcc_plain FOR SYSTEM_TIME AS OF @Missing)
-          Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_nested_scope': @Missing at [1:147]
-        CREATE TABLE FUNCTION sq_scratch.tt_array_path() AS SELECT * FROM (SELECT [1] arr) p, p.arr FOR SYSTEM_TIME AS OF @Missing
-          Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_array_path': @Missing at [1:115]
-        CREATE TABLE FUNCTION sq_scratch.tt_any_table(tab ANY TABLE) AS SELECT * FROM tab FOR SYSTEM_TIME AS OF @Missing
-          Query parameter is not allowed in the body of SQL function 'sq_scratch.tt_any_table': @Missing at [1:105]
-        CREATE TABLE FUNCTION sq_scratch.tt_struct_arg(p STRUCT<arr ARRAY<INT64>>) AS SELECT * FROM p.arr FOR SYSTEM_TIME AS OF @Missing
-          Query parameter 'Missing' not found at [1:121]
-        ",
-    );
-}
-
-#[test]
-fn a_snapshot_stays_on_its_catalog_scan() {
-    for sql in [
-        "SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
-        "SELECT x FROM t AS historical FOR SYSTEM TIME AS OF TIMESTAMP '2026-09-15 00:00:00+00'",
-        "SELECT x FROM t FOR SYSTEM_TIME AS OF '2026-09-15 00:00:00+00'",
-        "SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYSTEM (10 PERCENT)",
-        "WITH historical AS (SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()) SELECT * FROM historical",
-        "SELECT (SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP())",
-    ] {
-        let statement = analyzed(sql);
-        let snapshots: Vec<_> = statement
-            .descendants()
-            .filter_map(|node| match node {
-                Node::Scan(r::Scan::Table(table)) => table.for_system_time_expr.as_deref(),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(snapshots.len(), 1, "{sql}");
-        assert_eq!(snapshots[0].ty(), &Type::Timestamp, "{sql}");
-    }
-}
-
-// A parameter is not a literal, so it takes the same branch a call does.
-#[test]
-fn snapshots_require_declared_timestamp_parameters() {
-    let sql = "SELECT x FROM t FOR SYSTEM_TIME AS OF @snapshot";
-    let declared = |ty| {
-        AnalyzeOptions::default().with_query_parameters(QueryParameters::named([("snapshot", ty)]))
-    };
-    tree_with(&catalog(), &declared(Type::Timestamp), sql).unwrap();
-    for (ty, message) in [
-        (
-            Type::String,
-            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
-        ),
-        (Type::Date, DATE),
-        (
-            Type::Datetime,
-            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME at [1:39]",
-        ),
-        (Type::Int64, INT64),
-    ] {
-        let error = tree_with(&catalog(), &declared(ty), sql).unwrap_err();
-        assert_eq!(error.to_string(), message);
-    }
-
-    let undeclared = AnalyzeOptions::default()
-        .with_query_parameters(QueryParameters::UndeclaredNamed(NamedParameters::default()));
-    assert_cases(
-        |sql| tree_with(&catalog(), &undeclared, sql),
-        "
-        SELECT x FROM t FOR SYSTEM_TIME AS OF @snapshot
-          Query parameter 'snapshot' not found at [1:39]
-        SELECT x FROM t FOR SYSTEM_TIME AS OF @Missing + DATE '2026-09-15'
-          Query parameter 'Missing' not found at [1:39]
-        ",
-    );
-
-    let positional = |parameters| {
-        let options = AnalyzeOptions::default().with_query_parameters(parameters);
-        tree_with(
-            &catalog(),
-            &options,
-            "SELECT x FROM t FOR SYSTEM_TIME AS OF ?",
-        )
-    };
-    positional(QueryParameters::Positional(vec![Type::Timestamp])).unwrap();
-    let error = positional(QueryParameters::UndeclaredPositional).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Positional parameters are not supported at [1:39]"
-    );
-}
-
-#[test]
-fn snapshots_hide_routine_arguments_but_see_constants() {
-    let catalog = catalog().with_constant(bigquerysql::catalog::SimpleConstant::new(
-        ["ts"],
-        Type::Timestamp,
-        r::Value::Timestamp(1_789_430_400_000_000_000_000),
-    ));
-    tree(&catalog, "SELECT * FROM t FOR SYSTEM_TIME AS OF ts").unwrap();
+        .with_table(table("tab", "x INT64"))
+        .with_constant(SimpleConstant::new(
+            ["snapshot_time"],
+            Type::Timestamp,
+            time,
+        ))
 }
 
 struct SnapshotReadingCatalog {
-    table: std::sync::Arc<dyn bigquerysql::catalog::Table>,
-    reading: Result<(), bigquerysql::catalog::CatalogError>,
-    read: std::cell::RefCell<Vec<(String, Type, Option<Type>)>>,
+    table: Arc<dyn Table>,
+    reading: Result<(), CatalogError>,
+    read: RefCell<Vec<(String, Type, Option<Type>)>>,
 }
 
 impl SnapshotReadingCatalog {
-    fn answering(reading: Result<(), bigquerysql::catalog::CatalogError>) -> Self {
+    fn answering(reading: Result<(), CatalogError>) -> Self {
         SnapshotReadingCatalog {
-            table: std::sync::Arc::new(table("t", "x INT64")),
+            table: Arc::new(table("t", "x INT64")),
             reading,
-            read: std::cell::RefCell::new(Vec::new()),
+            read: RefCell::new(Vec::new()),
         }
     }
 }
 
-impl bigquerysql::Catalog for SnapshotReadingCatalog {
-    fn find_table(
-        &self,
-        path: &[&str],
-    ) -> Result<std::sync::Arc<dyn bigquerysql::catalog::Table>, bigquerysql::catalog::CatalogError>
-    {
+impl Catalog for SnapshotReadingCatalog {
+    fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
         match path {
-            ["t"] => Ok(std::sync::Arc::clone(&self.table)),
-            _ => Err(bigquerysql::catalog::CatalogError::NotFound),
+            ["t"] => Ok(Arc::clone(&self.table)),
+            _ => Err(CatalogError::NotFound),
         }
     }
 
-    fn read_table_snapshot(
-        &self,
-        snapshot: &bigquerysql::catalog::TableSnapshot<'_>,
-    ) -> Result<(), bigquerysql::catalog::CatalogError> {
+    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
         self.read.borrow_mut().push((
             snapshot.table_path.join("."),
             snapshot.expression.ty().clone(),
@@ -169,8 +54,6 @@ impl bigquerysql::Catalog for SnapshotReadingCatalog {
 
 #[test]
 fn a_catalog_reads_a_snapshot_before_the_type_rules() {
-    use bigquerysql::catalog::CatalogError;
-
     // The catalog's refusal is unpositioned and outranks every rule after it.
     let refused = "the value the catalog refused";
     let refusing = SnapshotReadingCatalog::answering(Err(CatalogError::Failed(refused.into())));

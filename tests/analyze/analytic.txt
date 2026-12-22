@@ -1014,3 +1014,49 @@ SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DES
             y#2 := $add(ColumnRef($array.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
             ArrayScan [$array.x#1]
               element: x#1 := Literal(Array([Int64(3), Int64(1), Int64(2)])) [ARRAY<INT64>]
+
+# Analytic free select items project below the analytic scan
+SELECT ROW_NUMBER() OVER () + 1 AS rn FROM t
+  tree: QueryStmt
+    output_columns:
+      rn := $query.rn#5 [INT64]
+    ProjectScan [$query.rn#5]
+      rn#5 := $add(ColumnRef($analytic.$analytic1#4) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+      AnalyticScan [$analytic.$analytic1#4]
+        group
+          $analytic1#4 := row_number() [INT64]
+        TableScan(t) [] column_index_list=[]
+
+# A materialized window column is named after its expression
+SELECT COUNT(*) OVER (ORDER BY s.a DESC) FROM (SELECT STRUCT(1 AS a) AS s)
+  tree: a#4 := GetStructField(ColumnRef($subquery1.s#1) [STRUCT<a INT64>], 0) [INT64]
+SELECT COUNT(*) OVER (ORDER BY x, MOD(x, 2)) FROM t
+  tree: $orderbycol2#5 := mod(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]
+
+# An aggregate in a window clause aggregates the query
+SELECT ROW_NUMBER() OVER (ORDER BY SUM(x)) FROM (SELECT 1 AS x, 2 AS y) GROUP BY y
+  tree: group ORDER BY $aggregate.$agg1#3 ASC
+  tree: aggregate: $agg1#3 := sum(ColumnRef($subquery1.x#1) [INT64]) [INT64]
+SELECT ROW_NUMBER() OVER (PARTITION BY COUNT(*)) FROM (SELECT 1 AS x, 2 AS y)
+  tree: group PARTITION BY $aggregate.$agg1#3
+  tree: aggregate: $agg1#3 := $count_star() [INT64]
+
+# The window ordinal warning is the one upstream records
+select row_number() over ( ORDER BY 2)⏎from KeyValue⏎
+  tree: warning: Ordinals in the order clause are deprecated at [1:37]
+select row_number() over (PARTITION BY 1 ORDER BY 2)⏎from KeyValue⏎
+  tree: warning: Ordinals in the order clause are deprecated at [1:40]
+select row_number() over (ORDER BY CAST(2 AS INT64)) from KeyValue
+  tree: QueryStmt
+    output_columns:
+      $col1 := $analytic.$analytic1#4 [INT64]
+    ProjectScan [$analytic.$analytic1#4]
+      AnalyticScan [$analytic.$analytic1#4]
+        group ORDER BY $orderby.$orderbycol1#5 ASC
+          $analytic1#4 := row_number() [INT64]
+        ProjectScan [$orderby.$orderbycol1#5]
+          $orderbycol1#5 := Literal(Int64(2), has_explicit_type) [INT64]
+          TableScan(KeyValue) [] column_index_list=[]
+
+# Some aggregate functions take DISTINCT over a window
+SELECT ANY_VALUE(DISTINCT x) OVER (), AVG(DISTINCT x) OVER (), COUNT(DISTINCT x) OVER (), MAX(DISTINCT x) OVER (), MIN(DISTINCT x) OVER (), SUM(DISTINCT x) OVER () FROM UNNEST([1,2,3]) AS x

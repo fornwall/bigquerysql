@@ -563,3 +563,50 @@ SELECT Key AS k FROM KeyValue GROUP BY Key HAVING SUM(k) > 5
           group_by: Key#3 := ColumnRef(KeyValue.Key#1) [INT64]
           aggregate: $agg1#4 := sum(ColumnRef(KeyValue.Key#1) [INT64]) [INT64]
           TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+
+# Select distinct groups by the projected output
+SELECT DISTINCT x FROM t
+  tree: QueryStmt
+    output_columns:
+      x := $distinct.x#3 [INT64]
+    AggregateScan [$distinct.x#3]
+      group_by: x#3 := ColumnRef(t.x#1) [INT64]
+      TableScan(t) [t.x#1] column_index_list=[0]
+
+# A field path written twice in group by is one grouping key
+SELECT COUNT(*) AS n FROM KeyValue GROUP BY Key, Key
+  tree: QueryStmt
+    output_columns:
+      n := $aggregate.n#3 [INT64]
+    ProjectScan [$aggregate.n#3]
+      AggregateScan [$aggregate.n#3]
+        group_by: Key#4 := ColumnRef(KeyValue.Key#1) [INT64]
+        aggregate: n#3 := $count_star() [INT64]
+        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+SELECT COUNT(*) AS n FROM nested GROUP BY st.a, st.a
+  tree: group_by: a#4 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0) [INT64]
+CREATE TABLE FUNCTION tf(n INT64) AS SELECT COUNT(*) AS c FROM KeyValue GROUP BY n, n
+  tree: group_by: n#4 := ArgumentRef(n) [INT64]
+
+# A group by ordinal resolves to the select alias
+SELECT Key AS k FROM KeyValue GROUP BY 1
+  tree: group_by: k#3 := ColumnRef(KeyValue.Key#1) [INT64]
+SELECT Key AS k FROM KeyValue GROUP BY k
+  tree: group_by: k#3 := ColumnRef(KeyValue.Key#1) [INT64]
+
+# Distinct needs a groupable argument in two layers
+SELECT MIN(DISTINCT st) FROM nested
+  MIN is not defined for arguments of type STRUCT<a INT64, b STRING> at [1:8]
+
+# The result types of aggregate functions
+SELECT SUM(Key) AS a, AVG(Key) AS b, MIN(Key) AS c, MIN(Value) AS d, COUNT(Value) AS e, COUNT(*) AS f, ANY_VALUE(Value) AS g, COUNTIF(Key > 0) AS h, LOGICAL_AND(Key > 0) AS i, LOGICAL_OR(Key > 0) AS j FROM KeyValue
+  tree: a := $aggregate.a#3 [INT64]
+  tree: b := $aggregate.b#4 [FLOAT64]
+  tree: c := $aggregate.c#5 [INT64]
+  tree: d := $aggregate.d#6 [STRING]
+  tree: e := $aggregate.e#7 [INT64]
+  tree: f := $aggregate.f#8 [INT64]
+  tree: g := $aggregate.g#9 [STRING]
+  tree: h := $aggregate.h#10 [INT64]
+  tree: i := $aggregate.i#11 [BOOL]
+  tree: j := $aggregate.j#12 [BOOL]

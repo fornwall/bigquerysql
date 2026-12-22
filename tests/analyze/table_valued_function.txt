@@ -371,3 +371,7 @@ SELECT * FROM appends_an_offset(TABLE KeyValue)
   tree: TvfScan(appends_an_offset) [appends_an_offset.Key#3, appends_an_offset.Value#4, appends_an_offset.offset#5] column_index_list=[0, 1, 2]
 SELECT * FROM refuses_without_a_reason(TABLE KeyValue)
   Invalid table-valued function refuses_without_a_reason at [1:15]
+
+# The written arguments of a pipe CALL cannot name the columns of its input
+FROM KeyValue |> CALL relation_and_optional_scalar(Key)
+  Unrecognized name: Key at [1:52]

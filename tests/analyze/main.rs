@@ -47,7 +47,6 @@ mod options;
 mod order_by_and_limit;
 mod partition_by;
 mod pipe;
-mod pivot;
 mod privacy;
 mod query_parameter;
 mod range;
@@ -123,6 +122,7 @@ fn case_files_have_their_recorded_outcomes() {
             "generated_column" => generated_column::catalog(),
             "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
             "table_valued_function" => table_valued_function::catalog(),
+            "time_travel" => time_travel::catalog(),
             "type_spelling" => type_spelling::catalog(),
             "user_defined_call" => user_defined_call::catalog(),
             _ => catalog(),

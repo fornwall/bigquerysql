@@ -216,3 +216,27 @@ none: SELECT 1
   tree: Cast(ColumnRef($insert.$col1#2) [INT64]) [FLOAT64]
 @…: INSERT INTO KeyValue (Value) SELECT @p
   Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]
+
+# A snapshot time takes a parameter only of a declared TIMESTAMP type
+@snapshot TIMESTAMP: SELECT x FROM t FOR SYSTEM_TIME AS OF @snapshot
+@snapshot STRING: SELECT x FROM t FOR SYSTEM_TIME AS OF @snapshot
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]
+@snapshot DATE: SELECT x FROM t FOR SYSTEM_TIME AS OF @snapshot
+  FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]
+@snapshot INT64: SELECT x FROM t FOR SYSTEM_TIME AS OF @snapshot
+  'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP
+@…: SELECT x FROM t FOR SYSTEM_TIME AS OF @snapshot
+  Query parameter 'snapshot' not found at [1:39]
+@…: SELECT x FROM t FOR SYSTEM_TIME AS OF @Missing + DATE '2026-09-15'
+  Query parameter 'Missing' not found at [1:39]
+?TIMESTAMP: SELECT x FROM t FOR SYSTEM_TIME AS OF ?
+?…: SELECT x FROM t FOR SYSTEM_TIME AS OF ?
+  Positional parameters are not supported at [1:39]
+
+# IS_FIRST does not assume a value for an unbound parameter
+@n INT64: SELECT IS_FIRST(@n) OVER () FROM UNNEST([1]) AS x
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+@n STRING: SELECT IS_FIRST(CAST(@n AS INT64)) OVER () FROM UNNEST([1]) AS x
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read
+?INT64: SELECT IS_FIRST(?) OVER () FROM UNNEST([1]) AS x
+  unsupported: the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read

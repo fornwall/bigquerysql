@@ -265,6 +265,7 @@ SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
       ArrayScan [t.x#1, t.label#2, $array.v#3]
         element: v#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
         TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    warning: PIVOT is not allowed with array scans. This will become an error at [1:38]
 SELECT * FROM t, UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (nosuch))
   tree: QueryStmt
     output_columns:
@@ -275,6 +276,7 @@ SELECT * FROM t, UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (nosuch))
       ArrayScan [t.x#1, t.label#2, $array.v#3]
         element: v#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
         TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    warning: UNPIVOT is not allowed with array scans. This will become an error at [1:38]
 SELECT p.* FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
   Unrecognized name: p at [1:8]
 
@@ -287,3 +289,7 @@ SELECT * FROM UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR v IN (0, 1))
   PIVOT is not allowed with array scans at [1:35]
 SELECT * FROM UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (v))
   UNPIVOT is not allowed with array scans at [1:35]
+
+# A PIVOT on a joined array scan is dropped with a deprecation warning
+SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
+  tree: warning: PIVOT is not allowed with array scans. This will become an error at [1:38]
