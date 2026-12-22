@@ -15,7 +15,6 @@ mod create_table;
 mod data_movement;
 mod default_time_zone;
 mod dml;
-mod dml_nested;
 mod dml_writability;
 mod dot_star;
 mod expr_subquery_and_constructor;
@@ -104,7 +103,6 @@ fn case_files_have_their_recorded_outcomes() {
             "alter_table" => alter_table::catalog_with_parameterized_columns(),
             "collation" => collation::catalog(),
             "dml" => dml::catalog(),
-            "dml_nested" => dml_nested::catalog(),
             "dml_writability" => dml_writability::catalog(),
             "from_clause" => from_clause::catalog(),
             "function_call" => function_call::catalog(),

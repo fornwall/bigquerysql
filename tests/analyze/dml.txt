@@ -12,8 +12,6 @@ UPDATE deep SET missing.(field) = 1
   UPDATE must have a WHERE clause at [1:1]
 UPDATE deep SET missing_first = 1, missing.(field) = 1 WHERE TRUE
   Unrecognized name: missing_first at [1:17]
-UPDATE deep SET (UPDATE missing.(field)[0] SET x = 1 WHERE TRUE) WHERE TRUE
-  The target of a nested DML statement cannot reference an array element at [1:41]
 UPDATE no_table SET missing.(field) = unknown_rhs WHERE TRUE
   Table not found: no_table at [1:8]
 
@@ -245,8 +243,6 @@ UPDATE deep SET st.(pkg.ext) = 'x' WHERE true
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:21]
 UPDATE deep SET missing[OFFSET(0)].(pkg.field) = 1 WHERE TRUE
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
-UPDATE deep SET (UPDATE missing[0].(pkg.field) SET x = 1 WHERE TRUE) WHERE TRUE
-  FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:37]
 MERGE deep T USING (SELECT 1 AS x) S ON TRUE WHEN MATCHED THEN UPDATE SET missing.(pkg.field) = unknown_rhs
   FeatureNotEnabled: UPDATE ... SET does not support generalized field access at [1:84]
 
@@ -296,13 +292,24 @@ INSERT INTO sq_scratch.gt_person (id AS x) VALUES (1)
 MERGE sq_scratch.gt_person t USING (SELECT 1 AS id) s ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id USING FUNCTION ABS) VALUES (1)
   Syntax error: Expected ")" but got keyword USING at [1:103]
 
-# Nested updates reach the bigquery refusal
+# A nested statement is refused unresolved, after the errors of the statement around it
 UPDATE nested SET (DELETE arr WHERE arr = 1), (UPDATE arr a SET a = 2 WHERE a = 3), (INSERT arr VALUES (4)) WHERE true
   Nested UPDATE not yet supported.
-
-# Nested update scope excludes the parent row
+UPDATE nested SET (DELETE arr WHERE true), arr = missing WHERE true
+  Unrecognized name: missing at [1:50]
+UPDATE nested SET (DELETE arr WHERE true), arr = DEFAULT WHERE true ASSERT_ROWS_MODIFIED 1
+  Unsupported UPDATE statement.
 UPDATE nested SET (DELETE arr WHERE st.a = 1) WHERE true
-  Unrecognized name: st at [1:37]
+  Nested UPDATE not yet supported.
+  BigQuery: Unrecognized name: st at [1:37]
+UPDATE nested SET (DELETE arr) WHERE true
+  Nested UPDATE not yet supported.
+  BigQuery: DELETE must have a WHERE clause at [1:20]
+UPDATE nested SET (DELETE arr WHERE true), arr = [2] WHERE true
+  Nested UPDATE not yet supported.
+  BigQuery: Update item arr cannot be assigned and also updated with a nested statement at [1:44]
+MERGE nested t USING (SELECT 1 AS k) s ON t.st.a = s.k WHEN MATCHED THEN UPDATE SET (DELETE arr WHERE true)
+  Merge does not support nested DML statements at [1:85]
 
 # Insert values resolves into an insert statement
 INSERT INTO KeyValue (Key, Value) VALUES (1, 'a')
@@ -543,10 +550,6 @@ DELETE FROM t USING no_such_table AS s WHERE TRUE
 # A string literal in a delete using clause is reported first
 DELETE FROM t USING 'a.csv' WHERE true
   String literal table references are not supported at [1:21]
-
-# A nested delete using clause is refused at using
-UPDATE nested SET (DELETE arr USING t WHERE TRUE) WHERE TRUE
-  Nested DELETE statement does not support USING clause at [1:31]
 
 # An insert without a column list writes every column
 INSERT INTO KeyValue VALUES (1, 'a')

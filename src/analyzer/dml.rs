@@ -15,10 +15,6 @@ use crate::resolved::visit::Visitable;
 use crate::types::Type;
 use std::rc::Rc;
 
-mod nested;
-
-use nested::{NestedDml, UpdateValue};
-
 const INSERT_PRODUCER: &str = "$insert";
 const INSERT_CAST_PRODUCER: &str = "$insert_cast";
 
@@ -239,7 +235,7 @@ impl Analyzer<'_> {
 
     /// BigQuery parses a DELETE's USING clause but looks up every table the statement names
     /// before it rejects the clause.
-    pub(super) fn missing_table_error(&self) -> Option<Error> {
+    fn missing_table_error(&self) -> Option<Error> {
         self.prefetch
             .root
             .into_iter()
@@ -293,7 +289,7 @@ impl Analyzer<'_> {
         self.check_assert_and_returning("UPDATE", &stmt.assert_rows_modified, &stmt.returning)?;
         let update_item_list = self.resolve_update_items(
             &stmt.items,
-            Some(&table_scan),
+            &table_scan,
             &target_scope,
             &update_scope,
             true,
@@ -318,123 +314,74 @@ impl Analyzer<'_> {
     fn resolve_update_items(
         &mut self,
         items: &ast::UpdateItemList,
-        table_scan: Option<&r::TableScan>,
+        table_scan: &r::TableScan,
         target_scope: &Scope,
         update_scope: &Scope,
         allows_nested: bool,
     ) -> Result<Vec<r::UpdateItem>> {
-        let mut resolved: Vec<UpdateItemAndPath> = Vec::with_capacity(items.items.len());
+        let mut targets = Vec::with_capacity(items.items.len());
+        let mut resolved = Vec::with_capacity(items.items.len());
         for item in &items.items {
-            if !allows_nested && matches!(item.value, ast::UpdateItemValue::Nested(_)) {
-                return Err(Error::invalid_clause(
-                    Some(item.span),
-                    "Merge does not support nested DML statements",
-                ));
-            }
-            let item = self.one_level_deeper(|analyzer| {
-                analyzer.resolve_update_item(
-                    item,
-                    table_scan,
-                    target_scope,
-                    update_scope,
-                    &resolved,
-                )
-            })?;
-            resolved.push(item);
-        }
-        Ok(resolved
-            .into_iter()
-            .filter_map(UpdateItemAndPath::into_resolved)
-            .collect())
-    }
-
-    fn resolve_update_item(
-        &mut self,
-        item: &ast::UpdateItem,
-        table_scan: Option<&r::TableScan>,
-        target_scope: &Scope,
-        update_scope: &Scope,
-        earlier: &[UpdateItemAndPath],
-    ) -> Result<UpdateItemAndPath> {
-        let (target_ast, value, nested) = match &item.value {
-            ast::UpdateItemValue::SetValue(set) => (&set.target, Some(&set.value), None),
-            ast::UpdateItemValue::Nested(stmt) => {
-                let nested = NestedDml::of(stmt);
-                nested::verify_nested_target(nested.target)?;
-                (nested.target, None, Some(nested))
-            }
-        };
-        let target = self.in_context("UPDATE clause", |a| {
-            a.resolve_update_target(target_ast, target_scope, table_scan.is_none())
-        })?;
-        if let Some(table_scan) = table_scan
-            && let Some(column) = updated_column(&target)
-            && let Some(column) = catalog_column(table_scan, column)
-        {
-            verify_writable(column, "UPDATE", target_ast.span())?;
-        }
-        let path = generalized_path_string(target_ast);
-        nested::verify_update_item_overlap(item, target_ast, &target, &path, nested, earlier)?;
-        let value = match (nested, value) {
-            (Some(nested), _) => {
-                self.resolve_nested_dml(nested, &target, &path)?;
-                return Ok(UpdateItemAndPath {
-                    path,
-                    target,
-                    value: UpdateValue::Nested(nested.kind),
-                });
-            }
-            (None, Some(value)) => value,
-            (None, None) => unreachable!("an update item sets a value or nests a statement"),
-        };
-
-        let ty = target.ty().clone();
-        let set_value =
-            self.resolve_dml_value(value, &ty, update_scope, "UPDATE clause", &|target, arg| {
-                format!("Value of type {arg} cannot be assigned to {path}, which has type {target}")
-            })?;
-        if matches!(set_value, r::DmlValue::Default(_))
-            && !matches!(target, r::Expr::ColumnRef { .. })
-        {
-            self.deferred_errors.defer(
-                ErrorPriority::DmlFeature,
-                "SET a struct field to DEFAULT is not supported in UPDATE.",
-            );
-        }
-        Ok(UpdateItemAndPath {
-            path,
-            target,
-            value: UpdateValue::Set(set_value),
-        })
-    }
-
-    fn resolve_update_target(
-        &mut self,
-        target: &ast::Expr,
-        scope: &Scope,
-        is_nested: bool,
-    ) -> Result<r::Expr> {
-        self.one_level_deeper(|analyzer| {
-            analyzer.resolve_update_target_at(target, scope, is_nested)
-        })
-    }
-
-    fn resolve_update_target_at(
-        &mut self,
-        target: &ast::Expr,
-        scope: &Scope,
-        is_nested: bool,
-    ) -> Result<r::Expr> {
-        match target {
-            ast::Expr::Path(path) => {
-                let resolved = self.resolve_expr(target, scope)?;
-                if !is_nested {
-                    verify_update_target_is_writable(&resolved, path.span)?;
+            let set = match &item.value {
+                ast::UpdateItemValue::SetValue(set) => set,
+                ast::UpdateItemValue::Nested(_) if allows_nested => {
+                    self.deferred_errors.defer(
+                        ErrorPriority::DmlFeature,
+                        "Nested UPDATE not yet supported.",
+                    );
+                    continue;
                 }
+                ast::UpdateItemValue::Nested(_) => {
+                    return Err(Error::invalid_clause(
+                        Some(item.span),
+                        "Merge does not support nested DML statements",
+                    ));
+                }
+            };
+            let target = self.in_context("UPDATE clause", |a| {
+                a.resolve_update_target(&set.target, target_scope)
+            })?;
+            if let Some(column) = updated_column(&target)
+                && let Some(column) = catalog_column(table_scan, column)
+            {
+                verify_writable(column, "UPDATE", set.target.span())?;
+            }
+            verify_update_item_overlap(&set.target, &target, &targets, &resolved)?;
+            let set_value = self.resolve_dml_value(
+                &set.value,
+                target.ty(),
+                update_scope,
+                "UPDATE clause",
+                &|target, arg| {
+                    format!(
+                        "Value of type {arg} cannot be assigned to {}, which has type {target}",
+                        generalized_path_string(&set.target),
+                    )
+                },
+            )?;
+            if matches!(set_value, r::DmlValue::Default(_))
+                && !matches!(target, r::Expr::ColumnRef { .. })
+            {
+                self.deferred_errors.defer(
+                    ErrorPriority::DmlFeature,
+                    "SET a struct field to DEFAULT is not supported in UPDATE.",
+                );
+            }
+            targets.push(&set.target);
+            resolved.push(r::UpdateItem { target, set_value });
+        }
+        Ok(resolved)
+    }
+
+    fn resolve_update_target(&mut self, target: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
+        self.one_level_deeper(|analyzer| match target {
+            ast::Expr::Path(path) => {
+                let resolved = analyzer.resolve_expr(target, scope)?;
+                verify_update_target_is_writable(&resolved, path.span)?;
                 Ok(resolved)
             }
             ast::Expr::DotIdentifier { expr, name, .. } => {
-                let base = self.resolve_update_target(expr, scope, is_nested)?;
+                let base = analyzer.resolve_update_target(expr, scope)?;
                 super::expr::name::get_struct_field(base, name)
             }
             ast::Expr::DotGeneralizedField { path, .. } => Err(Error::feature_not_enabled(
@@ -444,14 +391,14 @@ impl Analyzer<'_> {
             ast::Expr::ArrayElement {
                 array, position, ..
             } => {
-                let base = self.resolve_update_target(array, scope, is_nested)?;
+                let base = analyzer.resolve_update_target(array, scope)?;
                 Err(element_update_error(base.ty(), position.span()))
             }
             other => unreachable!(
                 "an UPDATE target is one of the path variants above: {:?}",
                 other.span()
             ),
-        }
+        })
     }
 
     pub(super) fn resolve_merge(&mut self, stmt: &ast::MergeStatement) -> Result<r::Statement> {
@@ -515,7 +462,7 @@ impl Analyzer<'_> {
                 ast::MergeActionKind::Update(items) => {
                     update_item_list = self.resolve_update_items(
                         items,
-                        Some(&table_scan),
+                        &table_scan,
                         &target_scope,
                         visible_scope,
                         false,
@@ -890,22 +837,31 @@ fn non_nested_target<'a>(
     ))
 }
 
-struct UpdateItemAndPath {
-    path: String,
-    target: r::Expr,
-    value: UpdateValue,
-}
-
-impl UpdateItemAndPath {
-    fn into_resolved(self) -> Option<r::UpdateItem> {
-        match self.value {
-            UpdateValue::Set(set_value) => Some(r::UpdateItem {
-                target: self.target,
-                set_value,
-            }),
-            UpdateValue::Nested(_) => None,
-        }
+fn verify_update_item_overlap(
+    target_ast: &ast::Expr,
+    target: &r::Expr,
+    earlier_targets: &[&ast::Expr],
+    earlier: &[r::UpdateItem],
+) -> Result<()> {
+    for (prior_ast, prior) in earlier_targets.iter().zip(earlier) {
+        let conflict = if *target == prior.target {
+            "assigned more than once".to_string()
+        } else if field_prefixes(target).any(|prefix| *prefix == prior.target)
+            || field_prefixes(&prior.target).any(|prefix| prefix == target)
+        {
+            format!("overlaps with {}", generalized_path_string(prior_ast))
+        } else {
+            continue;
+        };
+        return Err(Error::duplicate_name(
+            Some(target_ast.span()),
+            format!(
+                "Update item {} {conflict}",
+                generalized_path_string(target_ast)
+            ),
+        ));
     }
+    Ok(())
 }
 
 /// `path`, then the paths left by removing its last fields one at a time.
