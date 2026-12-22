@@ -8,7 +8,7 @@ use crate::analyzer::types::{
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::{GraphElementKind, StructField, Type};
+use crate::types::{StructField, Type};
 
 use super::argument_set::{distinct, type_set};
 use super::argument_type::{ArgumentKind, BuiltinArgumentType, Templated};
@@ -37,7 +37,7 @@ fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: &CallInput<'_>) -
         }
         _ if holds_misplaced_measure(param, arg) => {
             let category = match kind {
-                ArgumentKind::Templated(kind) if !kind.is_array() => "ANY",
+                ArgumentKind::Templated(kind) if !matches!(kind, Templated::Array(_)) => "ANY",
                 _ => &expected,
             };
             format!(
@@ -46,13 +46,13 @@ fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: &CallInput<'_>) -
         }
         ArgumentKind::Concrete(_) => super::message::unable_to_coerce(&found, &expected),
         ArgumentKind::StructAny => format!("expected STRUCT but found {found}"),
-        ArgumentKind::Templated(Templated::RangeAny1) => {
+        ArgumentKind::Templated(Templated::Range) => {
             format!("expected range type but found {found}")
         }
-        ArgumentKind::Templated(kind) if kind.is_array() => {
+        ArgumentKind::Templated(Templated::Array(_)) => {
             format!("expected array type but found {found}")
         }
-        ArgumentKind::Templated(Templated::MeasureAny1) if untyped => {
+        ArgumentKind::Templated(Templated::Measure) if untyped => {
             format!("Measure cannot be inferred from untyped argument: {found}")
         }
         _ => format!("expected {expected}, found {found}"),
@@ -67,26 +67,15 @@ fn holds_misplaced_measure(param: &Param, arg: &r::Expr) -> bool {
         && arg.ty().contains_measure()
 }
 
-/// What a signature's implicit coercions cost: the matching signature that costs least is
-/// called, comparing the fields in order.
+/// What a signature's implicit coercions cost: how many there are and how far they go, of the
+/// arguments that are no literals and then of the literals. The matching signature that costs
+/// least is called.
 #[derive(PartialEq, Eq, PartialOrd, Ord, Default)]
-struct MatchCost {
-    non_literals_coerced: u32,
-    non_literals_distance: u32,
-    literals_coerced: u32,
-    literals_distance: u32,
-}
+struct MatchCost([(u32, u32); 2]);
 
 impl MatchCost {
     fn charge(&mut self, literal: bool, distance: u32) {
-        let (coerced, total_distance) = if literal {
-            (&mut self.literals_coerced, &mut self.literals_distance)
-        } else {
-            (
-                &mut self.non_literals_coerced,
-                &mut self.non_literals_distance,
-            )
-        };
+        let (coerced, total_distance) = &mut self.0[usize::from(literal)];
         *coerced += 1;
         *total_distance += distance;
     }
@@ -196,19 +185,15 @@ fn fits(b: BuiltinFunction, param: &Param, arg: &r::Expr, cost: &mut MatchCost) 
         ArgumentKind::GraphPath => return matches!(actual, Type::GraphPath(_)),
         ArgumentKind::Lambda(_) => return false,
         ArgumentKind::Templated(kind) => {
-            let is_element = |kind: Option<GraphElementKind>| {
-                matches!(actual, Type::GraphElement(element)
-                    if kind.is_none_or(|kind| element.kind == kind))
-            };
             return match kind {
-                Templated::GraphElement => is_element(None),
-                Templated::GraphNode => is_element(Some(GraphElementKind::Node)),
-                Templated::GraphEdge => is_element(Some(GraphElementKind::Edge)),
-                Templated::MeasureAny1 => matches!(actual, Type::Measure(_)),
-                Templated::RangeAny1 => {
+                Templated::Any(_) => true,
+                Templated::Array(_) => untyped || matches!(actual, Type::Array(_)),
+                Templated::Range => {
                     untyped || is_untyped_empty_array(arg) || matches!(actual, Type::Range(_))
                 }
-                _ => !kind.is_array() || untyped || matches!(actual, Type::Array(_)),
+                Templated::Measure => matches!(actual, Type::Measure(_)),
+                Templated::GraphElement(kind) => matches!(actual, Type::GraphElement(element)
+                    if kind.is_none_or(|kind| element.kind == kind)),
             };
         }
         ArgumentKind::TopStruct(_) | ArgumentKind::ComputedResult | ArgumentKind::GraphResult => {
@@ -272,7 +257,7 @@ fn evidence(param: Templated, arg: &r::Expr, kind: Templated) -> Option<Arg<'_>>
         return None;
     }
     if is_untyped_argument(arg) || is_untyped_empty_array(arg) {
-        return param.is_array().then_some(Arg::Untyped(Untyped::Null));
+        return matches!(param, Templated::Array(_)).then_some(Arg::Untyped(Untyped::Null));
     }
     let element = match arg.ty() {
         Type::Array(element) | Type::Range(element) => element,
@@ -362,22 +347,28 @@ impl TemplatedTypes {
                 .filter(|kind| signature.names(*kind))
         };
         for kind in named() {
-            let ty = if kind.is_array() {
-                let arrays = args.clone().filter(|(param, _)| *param == kind);
-                types.infer_array(kind, arrays.map(|(_, arg)| arg), ret == Some(kind), explain)?
-            } else if kind == Templated::RangeAny1 {
-                if args
-                    .clone()
-                    .any(|(param, arg)| param == kind && is_untyped_empty_array(arg))
-                {
-                    types.check_range_of_empty_array(explain)?;
+            let ty = match kind {
+                Templated::Array(_) => {
+                    let arrays = args.clone().filter(|(param, _)| *param == kind);
+                    types.infer_array(
+                        kind,
+                        arrays.map(|(_, arg)| arg),
+                        ret == Some(kind),
+                        explain,
+                    )?
                 }
-                None
-            } else {
-                let evidence = args
-                    .clone()
-                    .filter_map(|(param, arg)| evidence(param, arg, kind));
-                unify(kind, evidence, explain)?
+                Templated::Range => {
+                    let mut ranges = args.clone().filter(|(param, _)| *param == kind);
+                    if ranges.any(|(_, arg)| is_untyped_empty_array(arg)) {
+                        types.check_range_of_empty_array(explain)?;
+                    }
+                    None
+                }
+                _ => {
+                    let evidence =
+                        (args.clone()).filter_map(|(param, arg)| evidence(param, arg, kind));
+                    unify(kind, evidence, explain)?
+                }
             };
             types.insert(kind, ty);
         }
@@ -398,18 +389,10 @@ impl TemplatedTypes {
                     Arc::new(element.cloned().unwrap_or(Type::Int64))
                 };
                 let ty = match kind {
-                    Templated::Any1 | Templated::Any2 | Templated::Any3 | Templated::Any4 => {
-                        Some(Type::Int64)
-                    }
-                    Templated::ArrayAny1
-                    | Templated::ArrayAny2
-                    | Templated::ArrayAny3
-                    | Templated::ArrayAny4 => Some(Type::Array(element())),
-                    Templated::RangeAny1 => Some(Type::Range(element())),
-                    Templated::MeasureAny1
-                    | Templated::GraphElement
-                    | Templated::GraphNode
-                    | Templated::GraphEdge => None,
+                    Templated::Any(_) => Some(Type::Int64),
+                    Templated::Array(_) => Some(Type::Array(element())),
+                    Templated::Range => Some(Type::Range(element())),
+                    Templated::Measure | Templated::GraphElement(_) => None,
                 };
                 types.insert(kind, ty);
             }
@@ -419,7 +402,7 @@ impl TemplatedTypes {
 
     /// Checks that the other arguments decide a range type an untyped `[]` can stand for.
     fn check_range_of_empty_array(&self, explain: Explain) -> std::result::Result<(), String> {
-        match self.get(Templated::Any1) {
+        match self.get(Templated::Any(1)) {
             Some(Type::Date | Type::Datetime | Type::Timestamp) => Ok(()),
             Some(element) => Err(explain.say(|| {
                 let element = element.short_type_name();
@@ -645,21 +628,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn match_cost_charges_literal_and_non_literal_coercions_separately() {
-        let mut cost = MatchCost::default();
-        cost.charge(true, 2);
-        cost.charge(true, 3);
-        cost.charge(false, 5);
-
-        assert_eq!(cost.literals_coerced, 2);
-        assert_eq!(cost.literals_distance, 5);
-        assert_eq!(cost.non_literals_coerced, 1);
-        assert_eq!(cost.non_literals_distance, 5);
-    }
-
-    #[test]
     fn templated_graph_supertypes_keep_every_element_table() {
-        use crate::types::{GraphElementType, GraphPathType, GraphPropertyType};
+        use crate::types::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
 
         let graph = |table: &str, property: &str, path| {
             let element = |kind| {
@@ -700,7 +670,7 @@ mod tests {
                             is_correlated: false,
                         })
                         .collect();
-                    let inferred = unify(Templated::Any1, args.iter().map(Arg::of), Explain::Yes)
+                    let inferred = unify(Templated::Any(1), args.iter().map(Arg::of), Explain::Yes)
                         .unwrap_or_else(|why| panic!("{why}"))
                         .expect("the arguments have a type");
                     let inner = match &inferred {

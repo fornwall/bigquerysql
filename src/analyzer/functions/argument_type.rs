@@ -4,7 +4,7 @@ use crate::analyzer::types::{
     BITWISE_AGG_MODE, DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY,
     ROUNDING_MODE,
 };
-use crate::types::{StructField, Type};
+use crate::types::{GraphElementKind, StructField, Type};
 
 /// Declares every argument and result type a builtin signature names, with how the matcher
 /// treats it.
@@ -12,7 +12,7 @@ macro_rules! builtin_argument_types {
     (
         scalars { $($scalar:ident)* }
         composites { $($composite:ident = $ty:expr;)* }
-        templated { $($templated:ident)* }
+        templated { $($templated:ident = $template:expr;)* }
         others { $($(#[$doc:meta])* $other:ident => $kind:expr;)* }
     ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,14 +31,14 @@ macro_rules! builtin_argument_types {
                         static TYPE: LazyLock<Type> = LazyLock::new(|| $ty);
                         ArgumentKind::Concrete(&TYPE)
                     })*
-                    $(Self::$templated => ArgumentKind::Templated(Templated::$templated),)*
+                    $(Self::$templated => ArgumentKind::Templated($template),)*
                     $(Self::$other => $kind,)*
                 }
             }
 
             const fn templated(self) -> Option<Templated> {
                 match self {
-                    $(Self::$templated => Some(Templated::$templated),)*
+                    $(Self::$templated => Some($template),)*
                     _ => None,
                 }
             }
@@ -120,8 +120,17 @@ builtin_argument_types! {
             Type::Enum(&DIFFERENTIAL_PRIVACY_COUNT_DISTINCT_CONTRIBUTION_BOUNDING_STRATEGY);
     }
     templated {
-        Any1 Any2 ArrayAny1 ArrayAny2 ArrayAny3 ArrayAny4 RangeAny1 MeasureAny1
-        GraphElement GraphNode GraphEdge
+        Any1 = Templated::Any(1);
+        Any2 = Templated::Any(2);
+        ArrayAny1 = Templated::Array(1);
+        ArrayAny2 = Templated::Array(2);
+        ArrayAny3 = Templated::Array(3);
+        ArrayAny4 = Templated::Array(4);
+        RangeAny1 = Templated::Range;
+        MeasureAny1 = Templated::Measure;
+        GraphElement = Templated::GraphElement(None);
+        GraphNode = Templated::GraphElement(Some(GraphElementKind::Node));
+        GraphEdge = Templated::GraphElement(Some(GraphElementKind::Edge));
     }
     others {
         GraphPath => ArgumentKind::GraphPath;
@@ -249,7 +258,7 @@ impl BuiltinArgumentType {
     pub(super) fn is_array(self) -> bool {
         match self.kind() {
             ArgumentKind::Concrete(ty) => matches!(ty, Type::Array(_)),
-            ArgumentKind::Templated(kind) => kind.is_array(),
+            ArgumentKind::Templated(kind) => matches!(kind, Templated::Array(_)),
             _ => false,
         }
     }
@@ -262,7 +271,7 @@ impl BuiltinArgumentType {
                 ty.short_type_name()
             }
             ArgumentKind::Concrete(ty) => ty.to_string(),
-            ArgumentKind::Templated(kind) => kind.user_facing_name().to_string(),
+            ArgumentKind::Templated(kind) => kind.user_facing_name(),
             ArgumentKind::Lambda(text) => text.to_string(),
             ArgumentKind::StructAny => "STRUCT".to_string(),
             ArgumentKind::GraphPath => "GRAPH_PATH".to_string(),
@@ -274,96 +283,78 @@ impl BuiltinArgumentType {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+/// A type a signature leaves to the arguments of a call.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Templated {
-    Any1,
-    Any2,
-    Any3,
-    Any4,
-    ArrayAny1,
-    ArrayAny2,
-    ArrayAny3,
-    ArrayAny4,
-    RangeAny1,
-    MeasureAny1,
-    GraphElement,
-    GraphNode,
-    GraphEdge,
+    /// `T1` to `T4`.
+    Any(u8),
+    /// An array of one of those.
+    Array(u8),
+    /// A range of `T1`.
+    Range,
+    /// A measure of `T1`.
+    Measure,
+    GraphElement(Option<GraphElementKind>),
 }
 
 impl Templated {
     /// Every kind, each after the element it is built from.
     pub(super) const ALL: [Self; 13] = [
-        Self::Any1,
-        Self::Any2,
-        Self::Any3,
-        Self::Any4,
-        Self::MeasureAny1,
-        Self::GraphElement,
-        Self::GraphNode,
-        Self::GraphEdge,
-        Self::ArrayAny1,
-        Self::ArrayAny2,
-        Self::ArrayAny3,
-        Self::ArrayAny4,
-        Self::RangeAny1,
+        Self::Any(1),
+        Self::Any(2),
+        Self::Any(3),
+        Self::Any(4),
+        Self::Measure,
+        Self::GraphElement(None),
+        Self::GraphElement(Some(GraphElementKind::Node)),
+        Self::GraphElement(Some(GraphElementKind::Edge)),
+        Self::Array(1),
+        Self::Array(2),
+        Self::Array(3),
+        Self::Array(4),
+        Self::Range,
     ];
 
     pub(super) const fn bit(self) -> u16 {
-        1 << self as u16
-    }
-
-    pub(super) const fn is_array(self) -> bool {
-        matches!(
-            self,
-            Self::ArrayAny1 | Self::ArrayAny2 | Self::ArrayAny3 | Self::ArrayAny4
-        )
+        1 << match self {
+            Self::Any(n) => n,
+            Self::Array(n) => 4 + n,
+            Self::Range => 9,
+            Self::Measure => 10,
+            Self::GraphElement(None) => 11,
+            Self::GraphElement(Some(GraphElementKind::Node)) => 12,
+            Self::GraphElement(Some(GraphElementKind::Edge)) => 13,
+        }
     }
 
     /// The kind an array, range or measure is built from.
     pub(super) const fn element(self) -> Option<Self> {
         match self {
-            Self::ArrayAny1 | Self::RangeAny1 | Self::MeasureAny1 => Some(Self::Any1),
-            Self::ArrayAny2 => Some(Self::Any2),
-            Self::ArrayAny3 => Some(Self::Any3),
-            Self::ArrayAny4 => Some(Self::Any4),
-            _ => None,
+            Self::Array(n) => Some(Self::Any(n)),
+            Self::Range | Self::Measure => Some(Self::Any(1)),
+            Self::Any(_) | Self::GraphElement(_) => None,
         }
     }
 
-    fn user_facing_name(self) -> &'static str {
+    fn user_facing_name(self) -> String {
         match self {
-            Templated::Any1 => "T1",
-            Templated::Any2 => "T2",
-            Templated::Any3 => "T3",
-            Templated::Any4 => "T4",
-            Templated::ArrayAny1 => "ARRAY<T1>",
-            Templated::ArrayAny2 => "ARRAY<T2>",
-            Templated::ArrayAny3 => "ARRAY<T3>",
-            Templated::ArrayAny4 => "ARRAY<T4>",
-            Templated::RangeAny1 => "RANGE",
-            Templated::MeasureAny1 => "MEASURE<T1>",
-            Templated::GraphElement => "GRAPH_ELEMENT",
-            Templated::GraphNode => "GRAPH_NODE",
-            Templated::GraphEdge => "GRAPH_EDGE",
+            Self::Range => "RANGE".to_string(),
+            _ => {
+                let kind = self.kind_string();
+                kind[1..kind.len() - 1].to_ascii_uppercase()
+            }
         }
     }
 
-    pub(super) fn kind_string(self) -> &'static str {
+    pub(super) fn kind_string(self) -> String {
         match self {
-            Templated::Any1 => "<T1>",
-            Templated::Any2 => "<T2>",
-            Templated::Any3 => "<T3>",
-            Templated::Any4 => "<T4>",
-            Templated::ArrayAny1 => "<array<T1>>",
-            Templated::ArrayAny2 => "<array<T2>>",
-            Templated::ArrayAny3 => "<array<T3>>",
-            Templated::ArrayAny4 => "<array<T4>>",
-            Templated::RangeAny1 => "<range<T>>",
-            Templated::MeasureAny1 => "<measure<T1>>",
-            Templated::GraphElement => "<graph_element>",
-            Templated::GraphNode => "<graph_node>",
-            Templated::GraphEdge => "<graph_edge>",
+            Self::Any(n) => format!("<T{n}>"),
+            Self::Array(n) => format!("<array<T{n}>>"),
+            Self::Range => "<range<T>>".to_string(),
+            Self::Measure => "<measure<T1>>".to_string(),
+            Self::GraphElement(None) => "<graph_element>".to_string(),
+            Self::GraphElement(Some(GraphElementKind::Node)) => "<graph_node>".to_string(),
+            Self::GraphElement(Some(GraphElementKind::Edge)) => "<graph_edge>".to_string(),
         }
     }
 }
