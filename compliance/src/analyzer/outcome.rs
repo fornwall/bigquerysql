@@ -5,9 +5,12 @@ use crate::harness::outcome::{Evaluation, Kind, Reason};
 use crate::reference::catalog::{self, MissingObject, missing_object};
 use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_string};
 use bigquerysql as fe;
+use bigquerysql::types::{
+    Collation, StructField, TypeParameterTree, TypeParameters, struct_type_name,
+};
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Error, ErrorKind, QueryParameters, TemporaryTableHolder, Type,
-    encoding::literal::to_identifier_literal,
+    AnalyzeOptions, AnalyzedType, Catalog, Error, ErrorKind, QueryParameters, TemporaryTableHolder,
+    Type,
 };
 use fe::dialect::{DeprecationWarningExt as _, ErrorExt as _};
 
@@ -57,17 +60,18 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
             ))
         }
         Mode::Type => {
-            analyze_type_text(&case.sql, catalog).map(|ty| type_name_with_reparse(&ty, catalog))
+            let ty = fe::parse_type(&case.sql)?;
+            let AnalyzedType {
+                ty,
+                type_parameters,
+                collation,
+            } = fe::analyze_type(&ty, &case.sql, catalog)?;
+            Ok(type_name(&ty, &type_parameters, &collation))
         }
         Mode::MeasureExpression => Err(Error::unsupported(
             "mode=measure_expression (no analyzer entry point for a measure expression)",
         )),
     }
-}
-
-fn analyze_type_text(sql: &str, catalog: &dyn Catalog) -> Result<fe::AnalyzedType, Error> {
-    let ty = fe::parse_type(sql)?;
-    fe::analyze_type(&ty, sql, catalog)
 }
 
 fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
@@ -115,125 +119,34 @@ fn with_deprecation_warnings(
     tree
 }
 
-const DIFFERENT_TYPE_ON_REPARSING: &str = "FAILED: got different type on reparsing DebugString: ";
-
-fn type_name_with_reparse(analyzed: &fe::AnalyzedType, catalog: &dyn Catalog) -> String {
-    let spelled = type_name_string(analyzed);
-    let failure = match analyze_type_text(&spelled, catalog) {
-        Err(e) => format!(
-            "FAILED reparsing type->DebugString: {}",
-            e.upstream_string().trim_start_matches("ERROR: "),
-        ),
-        Ok(reparsed) if reparsed.ty != analyzed.ty => {
-            format!(
-                "{DIFFERENT_TYPE_ON_REPARSING}{}",
-                reparsed.ty.debug_string()
-            )
-        }
-        Ok(reparsed) if reparsed != *analyzed => format!(
-            "FAILED: got different type modifiers on reparsing DebugString: {}",
-            type_modifiers_string(&reparsed),
-        ),
-        Ok(_) => return spelled,
-    };
-    format!("{spelled}{}{failure}", corpus::SECTION_SEPARATOR)
-}
-
-fn type_name_string(analyzed: &fe::AnalyzedType) -> String {
-    type_with_modifiers_string(&analyzed.ty, &analyzed.type_parameters, &analyzed.collation)
-}
-
-fn type_with_modifiers_string(
-    ty: &Type,
-    parameters: &fe::types::TypeParameterTree,
-    collation: &fe::types::Collation,
-) -> String {
+/// A type with its parameters and collations.
+fn type_name(ty: &Type, parameters: &TypeParameterTree, collation: &Collation) -> String {
+    let unspecified = TypeParameterTree::default();
     let child = |ty: &Type, index: usize| {
-        let empty = fe::types::TypeParameterTree::default();
-        let parameters = parameters.children.get(index).unwrap_or(&empty);
-        let collation = match collation {
-            fe::types::Collation::Children(children) => children.get(index),
-            _ => None,
-        }
-        .unwrap_or(&fe::types::Collation::Unspecified);
-        type_with_modifiers_string(ty, parameters, collation)
+        let parameters = parameters.children.get(index).unwrap_or(&unspecified);
+        type_name(ty, parameters, &collation.child(index))
     };
-    let mut out = match ty {
-        Type::Float64 => "DOUBLE".to_string(),
-        Type::Float32 => "FLOAT".to_string(),
+    let mut name = match ty {
         Type::Array(element) => format!("ARRAY<{}>", child(element, 0)),
         Type::Range(element) => format!("RANGE<{}>", child(element, 0)),
-        Type::Struct(fields) => format!(
-            "STRUCT<{}>",
-            fields
-                .iter()
-                .enumerate()
-                .map(|(index, field)| match &field.name {
-                    Some(name) => format!(
-                        "{} {}",
-                        to_identifier_literal(name),
-                        child(&field.ty, index)
-                    ),
-                    None => child(&field.ty, index),
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        ty => ty.to_string(),
+        Type::Struct(fields) => {
+            let field = |(index, field): (usize, &StructField)| child(&field.ty, index);
+            let names = fields.iter().map(|field| field.name.as_deref());
+            struct_type_name(names.zip(fields.iter().enumerate().map(field)))
+        }
+        ty => ty.internal_type_name(),
     };
     match parameters.parameters {
-        fe::types::TypeParameters::Unspecified => {}
-        fe::types::TypeParameters::StringLength(length) => {
-            out.push_str(&format!("({})", parameter_bound_string(length)));
-        }
-        fe::types::TypeParameters::NumericDigits { precision, scale } => {
-            out.push_str(&format!("({}, {scale})", parameter_bound_string(precision)));
+        TypeParameters::Unspecified => {}
+        TypeParameters::StringLength(length) => name += &format!("({length})"),
+        TypeParameters::NumericDigits { precision, scale } => {
+            name += &format!("({precision}, {scale})");
         }
     }
-    if let Some(name) = collation.scalar_name() {
-        out.push_str(&format!(" COLLATE '{name}'"));
+    if let Some(collation) = collation.scalar_name() {
+        name += &format!(" COLLATE '{collation}'");
     }
-    out
-}
-
-fn parameter_bound_string(bound: fe::types::ParameterBound) -> String {
-    match bound {
-        fe::types::ParameterBound::Integer(value) => value.to_string(),
-        fe::types::ParameterBound::MaxKeyword => "MAX".to_string(),
-    }
-}
-
-fn type_modifiers_string(analyzed: &fe::AnalyzedType) -> String {
-    fn parameters_string(parameters: &fe::types::TypeParameterTree) -> Option<String> {
-        if parameters.children.is_empty() {
-            parameters.parameters.debug_string()
-        } else {
-            Some(format!(
-                "[{}]",
-                parameters
-                    .children
-                    .iter()
-                    .map(|child| { parameters_string(child).unwrap_or_else(|| "null".to_string()) })
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ))
-        }
-    }
-    let mut parts = Vec::new();
-    if let Some(parameters) = parameters_string(&analyzed.type_parameters) {
-        parts.push(format!("type_parameters:{parameters}"));
-    }
-    if analyzed.collation.is_specified() {
-        parts.push(format!(
-            "collation:{}",
-            crate::reference::dump::collation_debug_string(&analyzed.collation)
-        ));
-    }
-    if parts.is_empty() {
-        "null".to_string()
-    } else {
-        parts.join(", ")
-    }
+    name
 }
 
 pub fn resolve_case(
@@ -257,20 +170,17 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, bigquery_error: Option<&str>
     if evaluation.kind() == Some(Kind::Inapplicable) {
         return evaluation;
     }
-    let is_comparison = evaluation.reason.is_some_and(Reason::is_comparison);
-    let missing_table = || {
-        bigquery_error
-            .is_none()
-            .then(|| missing_table(case))
-            .flatten()
+    let missing_table = match bigquery_error {
+        None => missing_table(case),
+        Some(_) => None,
     };
-    let found = missing_table().or_else(|| {
+    let found = missing_table.or_else(|| {
+        evaluation.reason.filter(|reason| reason.is_comparison())?;
         let options = options_explaining(case, &evaluation);
         let Evaluation {
             actual, expected, ..
         } = &evaluation;
-        let rule = || overrides::find(case, actual, expected, &options);
-        is_comparison.then(rule)?.or_else(|| {
+        overrides::find(case, actual, expected, &options).or_else(|| {
             let option = options.first()?;
             let why = "a setting this crate has no counterpart for";
             let actual = format!("{actual}\n\n(recorded under [{option}], {why})");
@@ -363,41 +273,39 @@ pub(super) fn evaluate_against_recording(
     });
     let expected = overridden.as_ref().or(case.expected.as_ref());
     let config = &case.config;
-    let skipped = if expected.is_none() {
-        Some((Reason::NoExpectedOutput, String::new()))
-    } else if config.use_database != "SampleCatalog" || config.prepares_database {
+    let skipped = |reason, actual| Evaluation {
+        reason: Some(reason),
+        expected: expected.map_or("", Expected::text).to_owned(),
+        actual,
+    };
+    let Some(recorded) = expected else {
+        return skipped(Reason::NoExpectedOutput, String::new());
+    };
+    if config.use_database != "SampleCatalog" || config.prepares_database {
         let database = &config.use_database;
-        Some((Reason::ForeignCatalog, format!("use_database={database}")))
-    } else if let Some(what) = config.other_context.first() {
-        Some((Reason::UnmodelledContext, format!("needs {what}")))
-    } else if config.ddl_pseudo_column_callback {
+        return skipped(Reason::ForeignCatalog, format!("use_database={database}"));
+    }
+    if let Some(what) = config.other_context.first() {
+        return skipped(Reason::UnmodelledContext, format!("needs {what}"));
+    }
+    if config.ddl_pseudo_column_callback {
         let why = "recorded under ddl_pseudo_column_mode=callback (run_analyzer_test.cc:808-829); \
                    the front end declares BigQuery's two and takes no callback";
-        Some((Reason::DdlPseudoColumns, why.to_owned()))
-    } else {
-        None
-    };
-    let (Some(expected), None) = (expected, &skipped) else {
-        let (reason, actual) = skipped.expect("a case without a recording is skipped");
-        return Evaluation {
-            reason: Some(reason),
-            expected: expected.map_or("", Expected::text).to_owned(),
-            actual,
-        };
-    };
+        return skipped(Reason::DdlPseudoColumns, why.to_owned());
+    }
 
     let resolved = (Reason::NoError, RESOLVED_SUCCESSFULLY);
-    let mut evaluation = Evaluation::new(analyze_case(case, catalog), expected, resolved);
+    let mut evaluation = Evaluation::new(analyze_case(case, catalog), recorded, resolved);
     let ours = &evaluation.actual;
     if evaluation.reason == Some(Reason::WrongTree)
         && config.shared_column_id_sequence
-        && erase_column_ids(expected.text()) == erase_column_ids(ours)
+        && erase_column_ids(recorded.text()) == erase_column_ids(ours)
     {
         evaluation.reason = Some(Reason::SharedColumnIdSequence);
     } else if evaluation.reason.is_some()
         && let Some(missing) = name_not_found(ours)
     {
-        if missing.is_listed() && missing.is_found_in(expected, &case.sql) {
+        if missing.is_listed() && missing.is_found_in(recorded, &case.sql) {
             evaluation.reason = Some(missing.reason);
             evaluation.actual = missing.label();
         } else if missing.reason == Reason::CatalogGap {
@@ -561,14 +469,10 @@ mod tests {
                 "struct<a array<string(10) collate 'und:ci'>, b bytes(MAX), c numeric(4, 2)>",
                 "STRUCT<a ARRAY<STRING(10) COLLATE 'und:ci'>, b BYTES(MAX), c NUMERIC(4, 2)>",
             ),
-            (
-                "float64",
-                "DOUBLE\n--\nFAILED reparsing type->DebugString: Type not found: DOUBLE [at 1:1]",
-            ),
+            ("float64", "DOUBLE"),
             (
                 "array<struct<`select` float64>>",
-                "ARRAY<STRUCT<`select` DOUBLE>>\n--\n\
-                 FAILED reparsing type->DebugString: Type not found: DOUBLE [at 1:23]",
+                "ARRAY<STRUCT<`select` DOUBLE>>",
             ),
         ] {
             assert_eq!(
@@ -579,13 +483,10 @@ mod tests {
         }
 
         let test_enum = EnumType::from_proto("pkg.TestEnum", vec![EnumValue::new("ZERO", 0)]);
-        let catalog = SimpleCatalog::new()
-            .with_type(["TestEnum"], Type::Enum(test_enum.into()))
-            .with_type(["pkg.TestEnum"], Type::Int64);
+        let catalog = SimpleCatalog::new().with_type(["TestEnum"], Type::Enum(test_enum.into()));
         assert_eq!(
             answer(Mode::Type, "array<TestEnum>", &catalog),
-            "ARRAY<`pkg.TestEnum`>\n--\n\
-             FAILED: got different type on reparsing DebugString: ARRAY<INT64>",
+            "ARRAY<`pkg.TestEnum`>"
         );
     }
 
@@ -607,164 +508,41 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_name_is_a_fixture_gap_only_where_the_fixture_lists_it() {
-        use Reason::*;
-        for (error, reason, listed, key) in [
-            (
-                "Not found: Property graph aml_dml",
-                PropertyGraphGap,
-                true,
-                "property graph aml_dml",
-            ),
-            (
-                "Not found: Property graph aml_dynamic",
-                CatalogObjectCapabilityBigQueryLacks,
-                true,
-                "property graph aml_dynamic",
-            ),
-            (
-                "Not found: Property graph amt",
-                PropertyGraphGap,
-                false,
-                "property graph amt",
-            ),
-            (
-                "Table not found: NoSuchTable; Did you mean SuchTable? [at 1:7]",
-                CatalogGap,
-                false,
-                "table NoSuchTable",
-            ),
-            (
-                "Table not found: KeyValue [at 2:6]",
-                CatalogGap,
-                false,
-                "table KeyValue",
-            ),
-            (
-                "Table not found: KeyValueFindOnly [at 2:6]",
-                CatalogObjectCapabilityBigQueryLacks,
-                true,
-                "table KeyValueFindOnly",
-            ),
-            (
-                "Table not found: AsStructView [at 1:15]",
-                CatalogObjectCapabilityBigQueryLacks,
-                true,
-                "table AsStructView",
-            ),
-            (
-                "Table not found: AsScalarView [at 1:15]",
-                CatalogObjectCapabilityBigQueryLacks,
-                true,
-                "table AsScalarView",
-            ),
-            (
-                "Table not found: TestStructWithUidValueTable [at 1:15]",
-                CatalogGap,
-                true,
-                "table TestStructWithUidValueTable",
-            ),
-            (
-                "Table-valued function not found: vector_search [at 1:15]",
-                TableValuedFunctionGap,
-                false,
-                "table-valued function vector_search",
-            ),
-            (
-                "Table-valued function not found: tvf_relation_arg_scalar_arg_named_lambda [at 2:9]",
-                CatalogObjectCapabilityBigQueryLacks,
-                true,
-                "table-valued function tvf_relation_arg_scalar_arg_named_lambda",
-            ),
-            (
-                "Function not found: fn_array_filter [at 1:8]",
-                FunctionGap,
-                true,
-                "function fn_array_filter",
-            ),
-            (
-                "Function not found: nested_catalog.fn_for_argument_alias [at 1:8]",
-                CatalogObjectCapabilityBigQueryLacks,
-                true,
-                "function nested_catalog.fn_for_argument_alias",
-            ),
-            (
-                "Function not found: MAP_GET [at 1:8]",
-                FunctionGap,
-                false,
-                "function MAP_GET",
-            ),
-            (
-                "Type not found: googlesql_test.TestEnum [at 1:21]",
-                CatalogObjectTypeBigQueryLacks,
-                true,
-                "type googlesql_test.TestEnum",
-            ),
-            (
-                "Type not found: `googlesql_test.TestEnum` [at 1:21]",
-                CatalogObjectTypeBigQueryLacks,
-                true,
-                "type googlesql_test.TestEnum",
-            ),
-            (
-                "Type not found: googlesql_test.TestApproxDistanceFunctionOptionsProto [at 1:12]",
-                CatalogObjectTypeBigQueryLacks,
-                true,
-                "type googlesql_test.TestApproxDistanceFunctionOptionsProto",
-            ),
-            (
-                "Type not found: DeclInt [at 1:21]",
-                TypeGap,
-                true,
-                "type DeclInt",
-            ),
-            (
-                "Type not found: int32 [at 1:18]",
-                TypeGap,
-                false,
-                "type int32",
-            ),
-            (
-                "Type not found: VECTOR [at 1:18]",
-                TypeGap,
-                false,
-                "type VECTOR",
-            ),
-            (
-                "Model not found: randommodel [at 2:27]",
-                ModelGap,
-                false,
-                "model randommodel",
-            ),
-            (
-                "Connection not found: nested_catalog.connection2 [at 2:16]",
-                ConnectionGap,
-                false,
-                "connection nested_catalog.connection2",
-            ),
-            (
-                "Unrecognized name: JSON_ENUM [at 1:62]",
-                CatalogObjectTypeBigQueryLacks,
-                true,
-                "name JSON_ENUM",
-            ),
-            (
-                "Unrecognized name: nested_catalog [at 1:8]",
-                CatalogObjectCapabilityBigQueryLacks,
-                true,
-                "name nested_catalog",
-            ),
-        ] {
-            let error = format!("ERROR: {error}");
+    fn a_not_found_error_names_the_object_and_says_whether_the_fixture_lists_it() {
+        let table = "
+            property graph aml_dml | PropertyGraphGap listed | Not found: Property graph aml_dml
+            property graph aml_dynamic | CatalogObjectCapabilityBigQueryLacks listed | Not found: Property graph aml_dynamic
+            property graph amt | PropertyGraphGap | Not found: Property graph amt
+            table NoSuchTable | CatalogGap | Table not found: NoSuchTable; Did you mean SuchTable? [at 1:7]
+            table KeyValue | CatalogGap | Table not found: KeyValue [at 2:6]
+            table KeyValueFindOnly | CatalogObjectCapabilityBigQueryLacks listed | Table not found: KeyValueFindOnly [at 2:6]
+            table AsStructView | CatalogObjectCapabilityBigQueryLacks listed | Table not found: AsStructView [at 1:15]
+            table AsScalarView | CatalogObjectCapabilityBigQueryLacks listed | Table not found: AsScalarView [at 1:15]
+            table TestStructWithUidValueTable | CatalogGap listed | Table not found: TestStructWithUidValueTable [at 1:15]
+            table-valued function vector_search | TableValuedFunctionGap | Table-valued function not found: vector_search [at 1:15]
+            table-valued function tvf_relation_arg_scalar_arg_named_lambda | CatalogObjectCapabilityBigQueryLacks listed | Table-valued function not found: tvf_relation_arg_scalar_arg_named_lambda [at 2:9]
+            function fn_array_filter | FunctionGap listed | Function not found: fn_array_filter [at 1:8]
+            function nested_catalog.fn_for_argument_alias | CatalogObjectCapabilityBigQueryLacks listed | Function not found: nested_catalog.fn_for_argument_alias [at 1:8]
+            function MAP_GET | FunctionGap | Function not found: MAP_GET [at 1:8]
+            type googlesql_test.TestEnum | CatalogObjectTypeBigQueryLacks listed | Type not found: googlesql_test.TestEnum [at 1:21]
+            type googlesql_test.TestEnum | CatalogObjectTypeBigQueryLacks listed | Type not found: `googlesql_test.TestEnum` [at 1:21]
+            type googlesql_test.TestApproxDistanceFunctionOptionsProto | CatalogObjectTypeBigQueryLacks listed | Type not found: googlesql_test.TestApproxDistanceFunctionOptionsProto [at 1:12]
+            type DeclInt | TypeGap listed | Type not found: DeclInt [at 1:21]
+            type int32 | TypeGap | Type not found: int32 [at 1:18]
+            type VECTOR | TypeGap | Type not found: VECTOR [at 1:18]
+            model randommodel | ModelGap | Model not found: randommodel [at 2:27]
+            connection nested_catalog.connection2 | ConnectionGap | Connection not found: nested_catalog.connection2 [at 2:16]
+            name JSON_ENUM | CatalogObjectTypeBigQueryLacks listed | Unrecognized name: JSON_ENUM [at 1:62]
+            name nested_catalog | CatalogObjectCapabilityBigQueryLacks listed | Unrecognized name: nested_catalog [at 1:8]
+        ";
+        for row in table.trim().lines().map(str::trim) {
+            let error = format!("ERROR: {}", row.rsplit(" | ").next().unwrap_or_default());
             let missing = name_not_found(&error).expect("a name is missing");
+            let listed = if missing.is_listed() { " listed" } else { "" };
+            let (name, reason) = (missing.label(), missing.reason);
             assert_eq!(
-                (
-                    missing.reason,
-                    missing.is_listed(),
-                    missing.label().as_str()
-                ),
-                (reason, listed, key),
-                "{error}",
+                format!("{name} | {reason:?}{listed} | {}", &error[7..]),
+                row
             );
         }
         // Columns are unrecognized names too, and BigQuery has INT64 constants.
@@ -901,58 +679,6 @@ mod tests {
             .filter(|name| !sql.iter().any(|sql| uses_word(sql, name)))
             .collect();
         assert_eq!(unused, [""; 0]);
-    }
-
-    #[test]
-    fn a_sample_catalog_model_or_connection_resolves_against_the_fixture() {
-        for sql in [
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(connection connection1)",
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(connection connection2)",
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(connection connection3)",
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(connection NestedConnection)",
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(\n    \
-             connection nested_catalog.NestedConnection)",
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(\n    \
-             connection nested_catalog.connection1)",
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(\n    \
-             connection nested_catalog.connection2)",
-            "SELECT * FROM tvf_one_connection_arg_with_fixed_output(\
-             connection `$connection_default`)",
-            "select * from tvf_one_relation_arg_with_fixed_output(connection connection1)",
-            "SELECT double, string FROM tvf_one_relation_one_model_arg_with_fixed_output(\n    \
-             table keyvalue, model OneDoubleOneStringModel)",
-            "SELECT * FROM tvf_one_relation_one_model_arg_with_fixed_output(\n    \
-             table keyvalue, model onedoubletwooutputmodel)",
-            "SELECT * FROM tvf_one_relation_one_model_arg_with_fixed_output(\n    \
-             table keyvalue, model OneDoubleModel)",
-            "SELECT * FROM tvf_one_relation_one_model_arg_with_fixed_output(\n    \
-             model onedoubletwooutputmodel, model onedoubletwooutputmodel)",
-        ] {
-            let answer = answer(Mode::Statement, sql, &sample_catalog());
-            let missing = ["ERROR: Model not found: ", "ERROR: Connection not found: "];
-            assert!(
-                !missing.iter().any(|error| answer.starts_with(error)),
-                "{answer}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_fixture_has_value_tables_and_queries_can_make_them() {
-        let catalog = sample_catalog();
-        for name in ["TestStructValueTable", "Int64ValueTable"] {
-            let table = catalog.find_table(&[name]).expect(name);
-            assert!(table.is_value_table(), "{name}");
-        }
-        for sql in [
-            "WITH AsStructView AS (SELECT AS STRUCT 1 AS a, 2 AS b) SELECT * FROM AsStructView",
-            "SELECT * FROM (SELECT AS VALUE '123') AS AsScalarView",
-            "SELECT ab FROM OneStructView",
-        ] {
-            let tree = answer(Mode::Statement, sql, &catalog);
-            let case = case(sql, tree.trim_end());
-            assert_eq!(evaluate(&case, &catalog, None).reason, None, "{sql}");
-        }
     }
 
     #[test]

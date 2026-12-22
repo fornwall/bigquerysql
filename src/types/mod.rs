@@ -144,11 +144,11 @@ pub enum ParameterBound {
     MaxKeyword,
 }
 
-impl ParameterBound {
-    fn debug_string(self) -> String {
+impl fmt::Display for ParameterBound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Integer(digits) => digits.to_string(),
-            Self::MaxKeyword => "MAX".to_string(),
+            Self::Integer(digits) => digits.fmt(f),
+            Self::MaxKeyword => f.write_str("MAX"),
         }
     }
 }
@@ -272,11 +272,10 @@ impl TypeParameters {
     pub fn debug_string(self) -> Option<String> {
         match self {
             Self::Unspecified => None,
-            Self::StringLength(length) => Some(format!("(max_length={})", length.debug_string())),
-            Self::NumericDigits { precision, scale } => Some(format!(
-                "(precision={},scale={scale})",
-                precision.debug_string()
-            )),
+            Self::StringLength(length) => Some(format!("(max_length={length})")),
+            Self::NumericDigits { precision, scale } => {
+                Some(format!("(precision={precision},scale={scale})"))
+            }
         }
     }
 }
