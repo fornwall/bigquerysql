@@ -210,7 +210,7 @@ fn rules(
     }
     fields::field_repeated_in_another_case(stmt)?;
     if let Some(view) = materialized_view {
-        materialized_view::materialized_view_operations(view, context.catalog)?;
+        materialized_view::query(view, context.catalog)?;
         simplified_query()?;
     }
     match declared_columns(stmt) {

@@ -1,9 +1,11 @@
+use crate::Analysis;
 use crate::ast;
 use crate::catalog::{Catalog, Table, TableKind, TableValuedFunction};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::function::UserDefinedFunction;
 use crate::resolved::{self as r, visit::Node};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// The most levels a chain of views and routines reads through, a table it ends in included.
@@ -42,8 +44,10 @@ pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn read_resolved(query: &r::Scan, catalog: &dyn Catalog) -> Result<()> {
-    Sources::of(catalog).read_node(Node::Scan(query), 1)
+pub(crate) fn read_resolved<'c>(query: &r::Scan, catalog: &'c dyn Catalog) -> Result<Sources<'c>> {
+    let mut sources = Sources::of(catalog);
+    sources.read_node(Node::Scan(query), 1)?;
+    Ok(sources)
 }
 
 /// The name that identifies `table` among the sources of a materialized view.
@@ -52,10 +56,15 @@ pub(crate) fn source_name(catalog: &dyn Catalog, table: &dyn Table) -> String {
     canonical.unwrap_or_else(|| table.name.clone())
 }
 
-/// The stored bodies a query reads through, each with the deepest level that reached it.
-struct Sources<'c> {
+/// What a query reads through its stored bodies.
+pub(crate) struct Sources<'c> {
     catalog: &'c dyn Catalog,
+    /// The deepest level that reached each body.
     depths: HashMap<String, usize>,
+    pub(crate) views: HashMap<String, Rc<Analysis>>,
+    pub(crate) reads_a_snapshot: bool,
+    /// The name of the first table function.
+    pub(crate) table_function: Option<String>,
 }
 
 impl<'c> Sources<'c> {
@@ -63,13 +72,16 @@ impl<'c> Sources<'c> {
         Sources {
             catalog,
             depths: HashMap::new(),
+            views: HashMap::new(),
+            reads_a_snapshot: false,
+            table_function: None,
         }
     }
 
     fn read_view(&mut self, table: &dyn Table, written: &str, depth: usize) -> Result<()> {
-        if table.kind != TableKind::View
-            || !self.reaches(source_name(self.catalog, table), depth)?
-        {
+        self.reads_a_snapshot |= table.kind == TableKind::Snapshot;
+        let name = source_name(self.catalog, table);
+        if table.kind != TableKind::View || !self.reaches(name.clone(), depth)? {
             return Ok(());
         }
         let body = self.catalog.resolved_view_body(table).map_err(|error| {
@@ -80,6 +92,7 @@ impl<'c> Sources<'c> {
             }
         })?;
         body.map_or(Ok(()), |body| {
+            self.views.insert(name, body.clone());
             self.read_node(Node::Statement(body.statement()), depth + 1)
         })
     }
@@ -121,11 +134,25 @@ impl<'c> Sources<'c> {
                 Node::Scan(r::Scan::Table(table)) => {
                     self.read_view(&*table.table, &table.path, depth)?;
                 }
-                Node::Scan(r::Scan::Tvf(tvf)) => {
-                    if let r::TableValuedFunctionIdentity::Catalog(function) = &tvf.tvf {
+                Node::Scan(r::Scan::Tvf(tvf)) => match &tvf.tvf {
+                    r::TableValuedFunctionIdentity::Builtin(function) => {
+                        let name = function.name().to_owned();
+                        self.table_function.get_or_insert(name);
+                    }
+                    r::TableValuedFunctionIdentity::Catalog(function) => {
+                        let canonical = self.catalog.canonical_table_function_name(&**function);
+                        let name = canonical
+                            .filter(|_| depth > 1)
+                            .unwrap_or_else(|| function.name_path.join("."));
+                        self.table_function.get_or_insert(name);
                         self.read_table_function(function, depth)?;
                     }
-                }
+                    r::TableValuedFunctionIdentity::GraphExpand(_) => {
+                        return Err(Error::unsupported(
+                            "a graph table function in a materialized view",
+                        ));
+                    }
+                },
                 Node::Expr(expr) => {
                     if let Some(function) = expr.user_defined_function() {
                         self.read_function(function, depth)?;
