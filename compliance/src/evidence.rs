@@ -73,7 +73,7 @@ const NOT_PROBED: &str =
     "; not probed: a syntax error at end of input, which `@@@@` cannot leave alone";
 
 /// What BigQuery appends after the position of `Unexpected "["`. The parser does not write it,
-/// and bigquerysql renders it outside `Error::upstream_string()`.
+/// and bigquerysql renders it outside [`upstream_error`](crate::reference::dump::upstream_error).
 const BRACKET_HINT: &str = ". If this is a table identifier, escape the name with `, e.g. \
      `table.name` rather than [table.name].";
 

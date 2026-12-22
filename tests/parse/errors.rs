@@ -1,4 +1,3 @@
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{ErrorKind, parse, parse_statements};
 
 #[test]
@@ -44,10 +43,6 @@ fn a_bytes_literal_shortened_inside_a_character_shows_a_replacement_character() 
     assert_eq!(error.kind(), ErrorKind::Parse);
     assert_eq!(error.to_string(), format!("{message} at [1:10]"));
     assert_eq!(
-        error.upstream_string(),
-        format!("ERROR: {message} [at 1:10]")
-    );
-    assert_eq!(
         error.caret_string(&sql),
         format!("{message} at [1:10]\n{sql}\n         ^")
     );
@@ -58,8 +53,8 @@ fn a_statement_of_a_list_may_also_end_in_a_semicolon() {
     let sql = "CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t FOO";
     let error = parse_statements(sql).next().unwrap().unwrap_err();
     assert_eq!(
-        error.upstream_string(),
-        r#"ERROR: Syntax error: Expected ";" or end of input but got identifier "FOO" [at 1:51]"#
+        error.to_string(),
+        r#"Syntax error: Expected ";" or end of input but got identifier "FOO" at [1:51]"#
     );
 }
 

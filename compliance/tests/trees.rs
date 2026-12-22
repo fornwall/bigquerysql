@@ -8,7 +8,6 @@ use bigquerysql::{
         SimpleConnection, SimpleTableValuedFunction, TableValuedFunctionArgument,
         TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
     },
-    dialect::ErrorExt as _,
     encoding::interval::Interval,
     resolved::{Expr, Value, validate::validate},
     types::{
@@ -24,7 +23,7 @@ use bigquerysql_compliance::{
     corpus::format::{Expected, read_cases},
     reference::{
         catalog::sample_catalog,
-        dump::{upstream_expression_debug_string, value_string},
+        dump::{upstream_error, upstream_expression_debug_string, value_string},
     },
 };
 use std::sync::Arc;
@@ -92,7 +91,7 @@ fn statements_have_the_recorded_trees() {
     let mut wrong = String::new();
     for case in read_cases::<Config>("trees.test", include_str!("trees.test")) {
         let tree =
-            analyze_case(&case, &catalog).unwrap_or_else(|error| error.upstream_string() + "\n");
+            analyze_case(&case, &catalog).unwrap_or_else(|error| upstream_error(&error) + "\n");
         let violations = resolve_case(&case, &catalog).map_or(Vec::new(), |tree| validate(&tree));
         let expected = case.expected.as_ref().map_or("", Expected::text);
         if !is_tree(&tree, &format!("{expected}\n")) || !violations.is_empty() {

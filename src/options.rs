@@ -383,7 +383,6 @@ impl QueryParameters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dialect::ErrorExt as _;
 
     #[test]
     fn named_parameters_fold_to_lowercase_and_a_redeclaration_keeps_the_last_type() {
@@ -426,15 +425,15 @@ mod tests {
             let options = AnalyzeOptions::default().with_query_parameters(built);
             for sql in ["SELECT @p", "SELECT @P"] {
                 let statement = crate::analyze_with(sql, &catalog, &options)
-                    .unwrap_or_else(|e| panic!("{sql}: {}", e.upstream_string()))
+                    .unwrap_or_else(|e| panic!("{sql}: {e}"))
                     .into_statement();
                 assert!(statement.debug_string().contains("Parameter(@p, INT64)"));
             }
             assert_eq!(
                 crate::analyze_with("SELECT @q", &catalog, &options)
                     .unwrap_err()
-                    .upstream_string(),
-                "ERROR: Query parameter 'q' not found [at 1:8]"
+                    .to_string(),
+                "Query parameter 'q' not found at [1:8]"
             );
         }
     }

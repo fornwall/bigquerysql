@@ -5,14 +5,15 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use bigquerysql::dialect::{self, ErrorExt as _};
+use bigquerysql::dialect;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, ErrorKind, QueryParameters, Type};
 use serde_json::{Value, json};
 
 use crate::corpus::format::Expected;
 use crate::feature::upstream_feature_spec;
 use crate::parser::corpus::Root;
-use crate::reference::{catalog, dump::upstream_debug_string};
+use crate::reference::catalog;
+use crate::reference::dump::{upstream_debug_string, upstream_error};
 
 const EXE: &str = "googlesql-frontend";
 
@@ -266,7 +267,7 @@ pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str 
                 Expected::Tree(_),
             ) => "BIGQUERY-RESTRICTION",
             (_, Expected::Tree(_)) => "SPURIOUS-REJECT",
-            (_, Expected::Error(theirs)) if error.upstream_string() == *theirs => "SAME-ERROR",
+            (_, Expected::Error(theirs)) if upstream_error(error) == *theirs => "SAME-ERROR",
             (_, Expected::Error(_)) => "ERROR-DIFFERS",
         },
     }

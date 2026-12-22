@@ -3,7 +3,6 @@ use crate::schema::table;
 use crate::stub_function::function;
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{Catalog, SimpleCatalog, resolved as r};
 
 fn predicate_str(sql: &str, catalog: &dyn Catalog) -> String {
@@ -74,8 +73,8 @@ fn a_predicate_too_deep_for_the_parser_never_reaches_the_unparser() {
         assert_eq!(
             analyze(&spined(50_000), &catalog())
                 .unwrap_err()
-                .upstream_string(),
-            "ERROR: Out of stack space due to deeply nested query expression during query \
+                .to_string(),
+            "Out of stack space due to deeply nested query expression during query \
              resolution",
         );
     });

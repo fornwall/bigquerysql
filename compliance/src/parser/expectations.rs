@@ -3,8 +3,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bigquerysql::dialect::ErrorExt as _;
-
 use crate::corpus::format::{escape_one_line, unescape_one_line};
 use crate::harness::ledger::{self, Verified};
 use crate::harness::outcome::Reason;
@@ -13,6 +11,7 @@ use crate::parser::Run;
 use crate::parser::applicability::{Cause, needs_override};
 use crate::parser::corpus::{Case, Expected, Root};
 use crate::parser::outcome::{parse_as_googlesql_frontend, parse_case};
+use crate::reference::dump::upstream_error;
 
 pub const OVERRIDES_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -97,7 +96,7 @@ pub fn bigquery_output(
     let parsed = parse_case(case, true);
     let ours = match &parsed {
         Ok(tree) => parses(tree),
-        Err(e) => escape_one_line(&e.upstream_string()),
+        Err(e) => escape_one_line(&upstream_error(e)),
     };
     let verified = verified
         .filter(|_| askable_by_dry_run(case))
@@ -136,7 +135,7 @@ pub fn bigquery_output(
                 format!("{TREE_UNASKED} {ours}"),
             ),
         },
-        (Err(e), Some(Verified::Rejects(line))) if &e.upstream_string() == line => (None, ours),
+        (Err(e), Some(Verified::Rejects(line))) if &upstream_error(e) == line => (None, ours),
         (_, Some(verified)) => {
             let theirs = match verified {
                 Verified::Accepts => "accepts this input",

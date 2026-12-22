@@ -1,6 +1,5 @@
 #![no_main]
 
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     Analysis, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
     analyze, analyze_statements, analyze_with, catalog::SimplePropertyGraph, types::StructField,
@@ -73,7 +72,6 @@ fn consume_result(result: Result<Analysis, Error>, sql: &str) {
         }
         Err(error) => {
             let _ = error.to_string();
-            let _ = error.upstream_string();
             let _ = error.caret_string(sql);
         }
     }

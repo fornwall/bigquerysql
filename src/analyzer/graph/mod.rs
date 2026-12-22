@@ -155,7 +155,6 @@ fn starts_with_match(ops: &ast::GqlOperatorList) -> bool {
 mod tests {
     use super::super::analyze;
     use crate::catalog::{SimpleCatalog, SimplePropertyGraph};
-    use crate::dialect::ErrorExt as _;
     use crate::error::Error;
     use crate::options::AnalyzeOptions;
 
@@ -172,10 +171,7 @@ mod tests {
     #[test]
     fn graph_insert_is_rejected_where_upstream_gates_it() {
         let insert = analyze_with("GRAPH g INSERT (n:Person {id: 1})");
-        assert_eq!(
-            insert.upstream_string(),
-            "ERROR: Graph INSERT is not supported [at 1:9]"
-        );
+        assert_eq!(insert.to_string(), "Graph INSERT is not supported at [1:9]");
     }
 
     #[test]
@@ -183,8 +179,8 @@ mod tests {
         let insert =
             analyze_with("GRAPH g MATCH (a) CALL (a) { INSERT (n:Person {id: 1}) } RETURN 1 AS x");
         assert_eq!(
-            insert.upstream_string(),
-            "ERROR: Graph INSERT is not supported [at 1:30]",
+            insert.to_string(),
+            "Graph INSERT is not supported at [1:30]",
         );
     }
 }

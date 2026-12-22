@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::ExitCode;
 
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql_compliance::corpus::format::{Expected, escape_one_line, unescape_one_line};
 use bigquerysql_compliance::harness::report::diff_block;
 use bigquerysql_compliance::parser::{corpus::Root, outcome::parse_as_googlesql_frontend};
 use bigquerysql_compliance::reference::catalog::sample_catalog;
+use bigquerysql_compliance::reference::dump::upstream_error;
 use bigquerysql_compliance::reference::googlesql_frontend::{
     Client, compare, parse_request, resolved_tree,
 };
@@ -81,7 +81,7 @@ fn main() -> ExitCode {
         let comparison = compare(&ours, &theirs);
         *counts.entry(comparison).or_default() += 1;
         if show || !comparison.starts_with("SAME") {
-            let ours = ours.unwrap_or_else(|error| error.upstream_string());
+            let ours = ours.unwrap_or_else(|error| upstream_error(&error));
             println!("=== {comparison}: {sql}");
             println!("{}", diff_block(ours.trim_end(), theirs.text()));
         }

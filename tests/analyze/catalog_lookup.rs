@@ -4,7 +4,6 @@ use bigquerysql::catalog::{
     CatalogError, CatalogFailure, Constant, DdlOptionEvaluation, MaterializedViewPredicate, Table,
     TableSnapshot,
 };
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
 use bigquerysql::{AnalysisKind, Catalog, ErrorKind, SimpleCatalog, analyze};
@@ -201,5 +200,5 @@ fn a_constant_lookup_that_fails_is_not_a_missing_name() {
         err.kind(),
         ErrorKind::Analysis(AnalysisKind::CatalogFailure)
     );
-    assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:8]");
+    assert_eq!(err.to_string(), "Deadline exceeded at [1:8]");
 }

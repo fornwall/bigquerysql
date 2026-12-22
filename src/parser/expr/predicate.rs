@@ -414,7 +414,6 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::dialect::ErrorExt as _;
 
     #[test]
     fn a_predicate_after_is_distinct_from_is_unexpected() {
@@ -428,8 +427,8 @@ mod tests {
         ] {
             let sql = format!("SELECT 1 IS DISTINCT FROM 2 {predicate}");
             assert_eq!(
-                crate::parser::parse(&sql).unwrap_err().upstream_string(),
-                format!("ERROR: Syntax error: Unexpected {unexpected} [at 1:29]"),
+                crate::parser::parse(&sql).unwrap_err().to_string(),
+                format!("Syntax error: Unexpected {unexpected} at [1:29]"),
                 "for `{sql}`"
             );
         }

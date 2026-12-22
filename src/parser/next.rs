@@ -76,7 +76,6 @@ impl std::iter::FusedIterator for Statements<'_> {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dialect::ErrorExt as _;
 
     fn walk(sql: &str) -> (Vec<String>, Option<String>) {
         walk_with(parse_statements(sql), sql)
@@ -91,7 +90,7 @@ mod tests {
         for statement in statements {
             match statement {
                 Ok(statement) => texts.push(statement.span.text(sql).to_string()),
-                Err(err) => return (texts, Some(err.upstream_string())),
+                Err(err) => return (texts, Some(err.to_string())),
             }
         }
         (texts, None)
@@ -101,16 +100,16 @@ mod tests {
     const CASES: &[(&str, &[&str], Option<&str>)] = &[
         ("SELECT 1; SELECT 2", &["SELECT 1", "SELECT 2"], None),
         ("CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END; SELECT 3", &["CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END", "SELECT 3"], None),
-        ("SELECT 1;;", &["SELECT 1"], Some("Unexpected \";\" [at 1:10]")),
-        (";", &[], Some("Unexpected \";\" [at 1:1]")),
-        ("SELECT 1; ;SELECT 2", &["SELECT 1"], Some("Unexpected \";\" [at 1:11]")),
-        ("", &[], Some("Unexpected end of statement [at 1:1]")),
-        ("/* comment */", &[], Some("Unexpected end of statement [at 1:14]")),
-        ("  \n ", &[], Some("Unexpected end of statement [at 1:1]")),
-        ("SELECT 1 SELECT 2", &[], Some("Expected \";\" or end of input but got keyword SELECT [at 1:10]")),
-        ("SELECT 1; SELECT 2 SELECT 3", &["SELECT 1"], Some("Expected \";\" or end of input but got keyword SELECT [at 1:20]")),
-        ("SELECT 1; SELECT 'abc", &["SELECT 1"], Some("Unclosed string literal [at 1:18]")),
-        ("SELECT 1; 'abc", &[], Some("Unclosed string literal [at 1:11]")),
+        ("SELECT 1;;", &["SELECT 1"], Some("Unexpected \";\" at [1:10]")),
+        (";", &[], Some("Unexpected \";\" at [1:1]")),
+        ("SELECT 1; ;SELECT 2", &["SELECT 1"], Some("Unexpected \";\" at [1:11]")),
+        ("", &[], Some("Unexpected end of statement at [1:1]")),
+        ("/* comment */", &[], Some("Unexpected end of statement at [1:14]")),
+        ("  \n ", &[], Some("Unexpected end of statement at [1:1]")),
+        ("SELECT 1 SELECT 2", &[], Some("Expected \";\" or end of input but got keyword SELECT at [1:10]")),
+        ("SELECT 1; SELECT 2 SELECT 3", &["SELECT 1"], Some("Expected \";\" or end of input but got keyword SELECT at [1:20]")),
+        ("SELECT 1; SELECT 'abc", &["SELECT 1"], Some("Unclosed string literal at [1:18]")),
+        ("SELECT 1; 'abc", &[], Some("Unclosed string literal at [1:11]")),
     ];
 
     #[test]
@@ -118,7 +117,7 @@ mod tests {
         for (sql, texts, err) in CASES {
             let (walked, error) = walk(sql);
             assert_eq!(walked, *texts, "{sql:?}");
-            let want = err.map(|body| format!("ERROR: Syntax error: {body}"));
+            let want = err.map(|body| format!("Syntax error: {body}"));
             assert_eq!(error, want, "{sql:?}");
         }
     }
@@ -139,8 +138,8 @@ mod tests {
     fn the_single_statement_entry_point_is_unchanged() {
         let err = super::super::parse("SELECT 1 SELECT 2").unwrap_err();
         assert_eq!(
-            err.upstream_string(),
-            "ERROR: Syntax error: Expected end of input but got keyword SELECT [at 1:10]"
+            err.to_string(),
+            "Syntax error: Expected end of input but got keyword SELECT at [1:10]"
         );
     }
 

@@ -3,9 +3,9 @@
 //! Compares the resolved trees of `upstream_analyze/cases.txt` with GoogleSQL's.
 
 use bigquerysql::ErrorKind;
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql_compliance::harness::report::diff_block;
 use bigquerysql_compliance::reference::catalog::sample_catalog;
+use bigquerysql_compliance::reference::dump::upstream_error;
 use bigquerysql_compliance::reference::googlesql_frontend::{Client, compare, resolved_tree};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,7 +50,7 @@ fn resolved_trees_match_the_reference_implementation() {
             None => ["SAME-TREE", "SAME-ERROR", "BIGQUERY-RESTRICTION"].contains(&comparison),
         };
         if !is_expected {
-            let ours = ours.unwrap_or_else(|error| error.upstream_string());
+            let ours = ours.unwrap_or_else(|error| upstream_error(&error));
             let difference = diff_block(ours.trim_end(), theirs.text());
             wrong.push_str(&format!("{comparison}, {known:?}: {sql}\n{difference}\n"));
         }

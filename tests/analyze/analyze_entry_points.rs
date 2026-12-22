@@ -1,5 +1,4 @@
 use super::{assert_well_formed, catalog};
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameters, ast,
     resolved as r,
@@ -67,8 +66,8 @@ fn analyze_parsed_locates_errors_in_the_text_it_is_given() {
     assert_eq!(
         analyze_parsed(&stmt, sql, &catalog(), &AnalyzeOptions::default())
             .unwrap_err()
-            .upstream_string(),
-        "ERROR: Unrecognized name: nope [at 3:10]"
+            .to_string(),
+        "Unrecognized name: nope at [3:10]"
     );
 }
 

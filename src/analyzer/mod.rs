@@ -647,7 +647,6 @@ pub(super) fn range_variable_name(alias: Option<String>, implicit: Option<&str>)
 mod tests {
     use super::*;
     use crate::catalog::{Column, SimpleCatalog, SimpleTable};
-    use crate::dialect::ErrorExt as _;
     use crate::error::AnalysisKind;
     use crate::resolved::visit::{Node, Visitable};
     use crate::types::{Collation, CollationName};
@@ -761,19 +760,19 @@ mod tests {
             (
                 "SELECT 'a' LIKE ANY (SELECT 'a')",
                 AnalysisKind::FeatureNotEnabled,
-                "ERROR: The LIKE ANY|SOME|ALL operator does not support subquery expression as \
+                "The LIKE ANY|SOME|ALL operator does not support subquery expression as \
                  patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, \
-                 pattern2, ...)? [at 1:22]",
+                 pattern2, ...)? at [1:22]",
             ),
             (
                 "CREATE TABLE test.t (x INT64, CHECK (x > 0))",
                 AnalysisKind::FeatureNotEnabled,
-                "ERROR: CHECK constraints are not supported [at 1:31]",
+                "CHECK constraints are not supported at [1:31]",
             ),
             (
                 "SELECT 1 LIMIT 1+1",
                 AnalysisKind::InvalidClauseArgument,
-                "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+                "LIMIT expects an integer literal or parameter at [1:16]",
             ),
         ] {
             let stmt = crate::parse(sql).unwrap();
@@ -785,7 +784,7 @@ mod tests {
             )
             .unwrap_err();
             assert_eq!(err.analysis_kind(), Some(kind), "{sql}: {err:?}");
-            assert_eq!(err.upstream_string(), upstream, "{sql}");
+            assert_eq!(err.to_string(), upstream, "{sql}");
         }
     }
 }

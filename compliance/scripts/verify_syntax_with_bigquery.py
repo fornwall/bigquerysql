@@ -43,7 +43,7 @@ HEADER = """\
 #   <case key>\\t<what BigQuery does>\\t<the reply it is read from>
 #
 # The verdict is one of:
-#   ERROR: ...    a syntax error, rewritten into `upstream_string()` shape
+#   ERROR: ...    a syntax error, rewritten into `upstream_error()` shape
 #   ACCEPTS       the parser consumed the whole input. For a case recorded as a
 #                 syntax error that is news, but not an expectation this harness
 #                 can carry: the expectation would be a resolved TREE, which a

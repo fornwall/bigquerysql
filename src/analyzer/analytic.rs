@@ -1418,7 +1418,6 @@ fn user_defined_over_clause_not_supported(written: &str, kind: FunctionKind, spa
 #[cfg(test)]
 mod ordinal_tests {
     use super::*;
-    use crate::dialect::ErrorExt as _;
 
     fn literal(value: r::Value, ty: Type, has_explicit_type: bool) -> r::Expr {
         r::Expr::Literal {
@@ -1444,8 +1443,8 @@ mod ordinal_tests {
                 .with_source(sql);
             assert_eq!(error.analysis_kind(), Some(AnalysisKind::InvalidClause));
             assert_eq!(
-                error.upstream_string(),
-                format!("ERROR: Ordinals are not allowed in {clause} [at 1:26]")
+                error.to_string(),
+                format!("Ordinals are not allowed in {clause} at [1:26]")
             );
         }
     }

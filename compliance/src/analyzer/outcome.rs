@@ -4,7 +4,9 @@ use crate::analyzer::{overrides, pacific_time};
 use crate::harness::outcome::{Evaluation, Kind, Reason};
 use crate::harness::word::uses_word;
 use crate::reference::catalog::{self, MissingObject, missing_object};
-use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_string};
+use crate::reference::dump::{
+    upstream_debug_string, upstream_error, upstream_expression_debug_string, upstream_warning,
+};
 use bigquerysql as fe;
 use bigquerysql::types::{
     Collation, StructField, TypeParameterTree, TypeParameters, struct_type_name,
@@ -13,7 +15,6 @@ use bigquerysql::{
     AnalyzeOptions, AnalyzedType, Catalog, Error, ErrorKind, QueryParameters, TemporaryTableHolder,
     Type,
 };
-use fe::dialect::{DeprecationWarningExt as _, ErrorExt as _};
 
 fn options_for(case: &Case) -> AnalyzeOptions {
     let config = &case.config;
@@ -84,7 +85,7 @@ fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
             Err(e) if e.kind() == ErrorKind::Unsupported => return Err(e),
             Err(e) if rendered.is_empty() => return Err(e),
             Err(e) => {
-                rendered.push(e.upstream_string());
+                rendered.push(upstream_error(&e));
                 break;
             }
         }
@@ -114,7 +115,7 @@ fn with_deprecation_warnings(
     tree.truncate(tree.trim_end().len());
     for warning in warnings {
         tree.push_str("\n\nDEPRECATION WARNING:\n");
-        tree.push_str(&warning.upstream_caret_string(sql));
+        tree.push_str(&upstream_warning(warning, sql));
     }
     tree
 }

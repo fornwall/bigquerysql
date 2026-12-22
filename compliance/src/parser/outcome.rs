@@ -2,11 +2,10 @@
 
 use crate::harness::outcome::{Evaluation, Reason};
 use crate::parser::corpus::{self, Case, Root};
-use crate::reference::googlesql_frontend;
+use crate::reference::{dump::upstream_error, googlesql_frontend};
 use bigquerysql as fe;
 use bigquerysql::Error;
 use bigquerysql::ast::visit::Visitable;
-use fe::dialect::ErrorExt as _;
 
 /// The tree of a case, with the source text of its nodes if `snippets`.
 pub fn parse_case(case: &Case, snippets: bool) -> Result<String, Error> {
@@ -44,7 +43,7 @@ fn parse_multiple(sql: &str, snippets: bool, separator: &str) -> Result<String, 
             Ok(node) => sections.push(dump(&node, sql, snippets)),
             Err(e) if sections.is_empty() => return Err(e),
             Err(e) => {
-                sections.push(e.upstream_string());
+                sections.push(upstream_error(&e));
                 break;
             }
         }

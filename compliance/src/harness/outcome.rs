@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{Error, ErrorKind};
 
 use crate::corpus::format::{Expected, split_position};
 use crate::feature::Feature;
 use crate::harness::status::{Row, Rows, one_line, truncated};
+use crate::reference::dump::upstream_error;
 
 /// What a case that does not match its recording counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -153,9 +153,9 @@ impl Evaluation {
                 }),
                 format!("Unsupported: {}", e.message()),
             ),
-            (Err(e), Expected::Tree(_)) => (Some(Reason::NoTree), e.upstream_string()),
+            (Err(e), Expected::Tree(_)) => (Some(Reason::NoTree), upstream_error(&e)),
             (Err(e), Expected::Error(want)) => {
-                let ours = e.upstream_string();
+                let ours = upstream_error(&e);
                 let (message, position) = split_position(&ours);
                 let (want_message, want_position) = split_position(want);
                 let reason = match (message == want_message, position == want_position) {

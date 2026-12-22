@@ -9,7 +9,7 @@ use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to
 use bigquerysql::encoding::{double, temporal};
 use bigquerysql::resolved::{self as r, ArgumentCardinality, BuiltinFunction, Function};
 use bigquerysql::types::{Collation, CollationName, StructField, TypeParameters};
-use bigquerysql::{Column, Span, Type, catalog as c};
+use bigquerysql::{Column, DeprecationWarning, Error, ErrorKind, Span, Type, catalog as c};
 
 use crate::reference::catalog::SampleFunction;
 
@@ -19,6 +19,28 @@ pub fn upstream_debug_string(stmt: &r::Statement) -> String {
 
 pub fn upstream_expression_debug_string(expression: &r::Expr) -> String {
     printed(&expression.node())
+}
+
+/// `error` as GoogleSQL's tools print it.
+pub fn upstream_error(error: &Error) -> String {
+    let unsupported = match error.kind() {
+        ErrorKind::Unsupported => "unsupported: ",
+        _ => "",
+    };
+    let position = error.position();
+    let position = position.map_or_else(String::new, |position| format!(" [at {position}]"));
+    format!("ERROR: {unsupported}{}{position}", error.message())
+}
+
+/// `warning`, about the statement `sql`, as GoogleSQL's tools print it.
+pub fn upstream_warning(warning: &DeprecationWarning, sql: &str) -> String {
+    let caret_string = warning.caret_string(sql);
+    let caret_lines = &caret_string[warning.to_string().len()..];
+    format!(
+        "{} [at {}]{caret_lines}",
+        warning.message(),
+        warning.position()
+    )
 }
 
 struct Node {

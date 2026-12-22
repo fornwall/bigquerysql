@@ -300,7 +300,10 @@ struct Details {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.write_sentence(f)?;
+        if self.is_unsupported() {
+            f.write_str("unsupported: ")?;
+        }
+        f.write_str(self.message())?;
         if let Some(position) = self.0.position {
             write!(f, " at [{position}]")?;
         }
@@ -442,13 +445,6 @@ impl Error {
 
     fn details_mut(&mut self) -> &mut Details {
         self.0.details.get_or_insert_default()
-    }
-
-    pub(crate) fn write_sentence(&self, out: &mut impl fmt::Write) -> fmt::Result {
-        if self.0.kind == ErrorKind::Unsupported {
-            out.write_str("unsupported: ")?;
-        }
-        out.write_str(&self.0.message)
     }
 
     /// The analysis category, for an analysis error.

@@ -169,7 +169,7 @@ HEADER = """\
 #   <case key>\\t<what BigQuery does>\\t<the reply it is read from>
 #
 # The verdict is one of:
-#   ERROR: ...    a syntax error, rewritten into `upstream_string()` shape
+#   ERROR: ...    a syntax error, rewritten into `upstream_error()` shape
 #   ACCEPTS       the parser consumed the whole input; whatever rejected it
 #                 afterwards is in the evidence, as is the trailing-`@@@@` reply
 #   UNCONFIRMED   neither could be shown — carries no weight, and leaves the

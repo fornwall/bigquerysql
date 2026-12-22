@@ -1,7 +1,6 @@
 #![no_main]
 
 use bigquerysql::ast::visit::Visitable;
-use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     Error, parse, parse_expression, parse_script, parse_script_statements, parse_statements,
     parse_type,
@@ -10,7 +9,6 @@ use libfuzzer_sys::fuzz_target;
 
 fn consume_error(error: &Error, sql: &str) {
     let _ = error.to_string();
-    let _ = error.upstream_string();
     let _ = error.caret_string(sql);
 }
 
