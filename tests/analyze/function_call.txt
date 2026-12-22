@@ -746,3 +746,15 @@ SELECT ML.POLYNOMIAL_EXPAND([], 2)
     Argument types: [], INT64
     Signature: ML.POLYNOMIAL_EXPAND(STRUCT, [INT64])
       Unexpected untyped empty array for argument type <struct> at [1:8]
+
+# A function name of one or two letters has suggestions too, unlike a column's
+SELECT f(1)
+  Function not found: f; Did you mean if? at [1:8]
+SELECT SAFE.ab(1)
+  Function not found: ab; Did you mean SAFE.abs? at [1:8]
+SELECT su(1)
+  Function not found: su; Did you mean sum? at [1:8]
+SELECT zz(1)
+  Function not found: zz at [1:8]
+SELECT ds.f(1)
+  Function not found: ds.f at [1:8]

@@ -1,18 +1,15 @@
 use crate::analyzer::is_internal_alias;
 use crate::ascii::CaseInsensitiveName;
 
-const MIN_SUGGESTION_LENGTH: usize = 3;
-
 const MAX_THRESHOLD_LENGTH: usize = 300;
 
-fn threshold_length(mistyped_name: &str) -> Option<usize> {
-    (mistyped_name.len() >= MIN_SUGGESTION_LENGTH)
-        .then(|| mistyped_name.len().min(MAX_THRESHOLD_LENGTH))
-}
-
+/// `None` for a name too short for a suggestion.
 fn name_distance_threshold(mistyped_name: &str) -> Option<usize> {
-    let len = threshold_length(mistyped_name)?;
-    Some(if len < 5 { len / 2 } else { len / 5 + 2 })
+    match mistyped_name.len().min(MAX_THRESHOLD_LENGTH) {
+        0..3 => None,
+        len @ 3..5 => Some(len / 2),
+        len => Some(len / 5 + 2),
+    }
 }
 
 pub(in crate::analyzer) fn closest_name<'a>(
@@ -36,7 +33,7 @@ pub(in crate::analyzer) fn closest_function_name<'a>(
     mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,
 ) -> Option<String> {
-    let maximum_distance = threshold_length(mistyped_name)? / 5 + 1;
+    let maximum_distance = mistyped_name.len().min(MAX_THRESHOLD_LENGTH) / 5 + 1;
     closest(mistyped_name, possible_names, maximum_distance, false)
 }
 
@@ -219,7 +216,9 @@ mod tests {
     }
 
     #[test]
-    fn bigquery_function_suggestions_exclude_the_threshold_itself() {
+    fn function_suggestions_have_no_minimum_length_and_exclude_the_threshold_itself() {
+        assert_eq!(closest_function("f", &["if"]), Some("if".to_string()));
+        assert_eq!(closest_function("zz", &["ln"]), None);
         assert_eq!(closest_function("ifx", &["if"]), Some("if".to_string()));
         assert_eq!(closest_function("summ", &["sum"]), Some("sum".to_string()));
         assert_eq!(

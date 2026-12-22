@@ -8882,7 +8882,7 @@ did_you_mean.test :: select key from KeyValeu\n	failing	Table not found, for a n
 did_you_mean.test :: select key from kEYvALEU\n	failing	Table not found, for a name the sample catalog has no table of: got ERROR: Table not found: kEYvALEU [at 1:17] (want ERROR: Table not found: kEYvALEU; Did you mean KeyValue? [at 1:17])
 did_you_mean.test :: select logical_add(KitchenSink.bool_val) from TestTable\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 did_you_mean.test :: select mac(key) from KeyValue\n	passing	
-did_you_mean.test :: select mx(key) from KeyValue\n	passing	
+did_you_mean.test :: select mx(key) from KeyValue\n	passing(override)	
 did_you_mean.test :: select mxa(key) from KeyValue\n	passing	
 did_you_mean.test :: select nested_function(1) from KeyValue\n	failing	wrong error message (position matches): got ERROR: Function not found: nested_function [at 1:8] (want ERROR: Function not found: nested_function; Did you mean test_function? [at 1:8])
 did_you_mean.test :: select row_num() over (partition by key order by value) from keyvalue\n	failing	wrong error message (position matches): got ERROR: Function not found: row_num [at 1:8] (want ERROR: Function not found: row_num; Did you mean row_number? [at 1:8])

@@ -21,6 +21,13 @@ file: approx_aggregate_functions.test
 + Function not found: *; Did you mean *
 + Function not found: * [at *]
 
+[configuration]
+BigQuery has no minimum length for the suggestion of a function, where upstream's is three (dry run
+of SELECT mx(1), 2026-12-22).
+file: did_you_mean.test
++ Function not found: mx; Did you mean max? [at *]
+- Function not found: mx [at *]
+
 [ignored configuration]
 [{recorded}] was disabled by this case's nonempty supported_statement_kinds list (run_analyzer_test.cc:660-679); BigQuery exposes no caller-defined statement-kind allowlist, so this driver rejection is not a service expectation
 - Statement not supported: * [at 1:1]
