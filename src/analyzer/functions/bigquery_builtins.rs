@@ -1,5 +1,5 @@
 use crate::analyzer::types::is_literal;
-use crate::ascii::AsciiCase as _;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
 use crate::stable_sort;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -115,20 +115,43 @@ pub(super) fn check_generative(
         }
     }
     for parameter in ["connection_id", "endpoint"] {
-        if builtin != B::AiCountTokens
-            && let Some(expr) = named(parameter)
-            && string(expr).is_none()
-        {
-            reject!(
-                span,
-                "The {parameter} argument of {} must be a string literal.",
-                builtin.name()
-            );
+        let Some(expr) = named(parameter).filter(|_| builtin != B::AiCountTokens) else {
+            continue;
+        };
+        match string(expr) {
+            Some(name) if parameter == "connection_id" => {
+                crate::analyzer::connection::check_name(name)?;
+            }
+            Some(_) => {}
+            None => {
+                reject!(
+                    span,
+                    "The {parameter} argument of {} must be a string literal.",
+                    builtin.name()
+                );
+            }
         }
     }
     if matches!(builtin, B::AiIf | B::AiScore | B::AiClassify) && not_null("model_params").is_some()
     {
         reject!(span, "'model_params' parameter is not supported.");
+    }
+    if let Some(mode) = not_null("optimization_mode")
+        && !string(mode).is_some_and(|mode| {
+            mode.eq_ignore_case("MINIMIZE_COST") || mode.eq_ignore_case("MAXIMIZE_QUALITY")
+        })
+    {
+        reject!(
+            span,
+            "optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY)."
+        );
+    }
+    if !named("max_error_ratio").is_none_or(is_literal) {
+        reject!(
+            span,
+            "The max_error_ratio argument to {} must be a double literal.",
+            builtin.name()
+        );
     }
     if builtin == B::AiClassify {
         let valid = match args[1].ty() {
@@ -223,7 +246,37 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
     match builtin {
         B::MlMaxAbsScaler | B::MlMinMaxScaler | B::MlStandardScaler => not_constant("input"),
         B::MlQuantileBucketize => not_constant("first argument"),
-        B::MlRobustScaler => not_constant("1st argument"),
+        B::MlRobustScaler => {
+            not_constant("1st argument")?;
+            let Some(r::Expr::Literal {
+                value: r::Value::Array(range),
+                has_explicit_type: false,
+                ..
+            }) = args.get(1)
+            else {
+                return Ok(());
+            };
+            let problem = match range[..] {
+                [] => return Ok(()),
+                [r::Value::Int64(min), r::Value::Int64(max)]
+                    if min < 1 || min >= max || max > 99 =>
+                {
+                    format!(
+                        "should be 0 < q_min <  q_max < 100, but is q_min: {min}, q_max: {max}."
+                    )
+                }
+                [r::Value::Int64(_), r::Value::Int64(_)] => return Ok(()),
+                [_, _] => "can only contain valid non-NULL INT64.".to_owned(),
+                _ => format!(
+                    "should be a non-null 2-elements ARRAY<INT64>, but its length is {}.",
+                    range.len()
+                ),
+            };
+            Err(invalid!(
+                span,
+                "The quantile_range of ML.ROBUST_SCALER {problem}"
+            ))
+        }
         B::MlTfIdf | B::TfIdf => exact_input(),
         B::MlBagOfWords | B::MlLabelEncoder | B::MlMultiHotEncoder => {
             exact_input()?;
@@ -263,6 +316,12 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
             Err(invalid!(
                 span,
                 "Argument 2 to ML.BUCKETIZE should be numerical array"
+            ))
+        }
+        B::MlBucketize if matches!(literal(&args[1]), Some(r::Value::Array(points)) if points.is_empty()) => {
+            Err(invalid!(
+                span,
+                "Argument 2 to ML.BUCKETIZE should be non-empty array"
             ))
         }
         B::MlLpNorm if vector_kind(input_argument_type(&args[0])).is_none() => Err(invalid!(

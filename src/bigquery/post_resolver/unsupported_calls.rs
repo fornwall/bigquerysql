@@ -63,6 +63,12 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
             "Function {} is not yet implemented.",
             builtin.name().to_upper()
         )),
+        B::ObjGetAccessUrl if !matches!(args[1].as_literal(), Some(r::Value::String(_))) => {
+            Err(invalid!(
+                "Unexpected 2nd argument for obj.get_access_url. It must be a string literal \
+                 specifying the mode 'RW' or 'R'."
+            ))
+        }
         B::ArrayIsDistinct => match args.first().map(r::Expr::ty) {
             Some(array @ Type::Array(element)) => match element.as_ref() {
                 Type::Range(_) => Err(invalid!(
@@ -81,16 +87,17 @@ pub(super) fn unsupported_call(expr: &r::Expr) -> Result<()> {
     }
 }
 
-/// The first aggregate call of a form BigQuery does not support whose result the query reads.
-/// `first` is the error of the first in `stmt` or in a function body it calls.
-pub(super) fn unsupported_aggregate(stmt: &r::Statement, first: &str) -> Result<()> {
+/// Refuses the first call that has an error whose result the query reads. `first` is the error of
+/// the first in `stmt` or in a function body it calls.
+pub(super) fn first_read_call(
+    stmt: &r::Statement,
+    first: &str,
+    error_of: fn(&r::Expr) -> Option<String>,
+) -> Result<()> {
     let mut errors = Vec::new();
     let liveness = Liveness::of(stmt, |node, ancestors| {
-        if let Node::Expr(r::Expr::AggregateFunctionCall(call)) = node
-            && let Some(error) = unsupported_aggregate_form(call)
-        {
-            errors.push((Location::of(ancestors), error));
-        }
+        let error = node.as_expr().and_then(error_of);
+        errors.extend(error.map(|error| (Location::of(ancestors), error)));
     });
     if errors.is_empty() {
         reject!("{first}");
@@ -101,7 +108,10 @@ pub(super) fn unsupported_aggregate(stmt: &r::Statement, first: &str) -> Result<
 
 /// An aggregate call to a function BigQuery supports only as a scalar or analytic function, or
 /// only without DISTINCT.
-pub(super) fn unsupported_aggregate_form(call: &r::AggregateCall) -> Option<String> {
+pub(super) fn unsupported_aggregate_form(expr: &r::Expr) -> Option<String> {
+    let r::Expr::AggregateFunctionCall(call) = expr else {
+        return None;
+    };
     match call.function {
         Function::Builtin(BuiltinFunction::ApproxTopSum) if call.distinct => Some(format!(
             "DISTINCT aggregator 'approx_top_sum' with {} arguments is not supported.",
@@ -119,6 +129,46 @@ pub(super) fn unsupported_aggregate_form(call: &r::AggregateCall) -> Option<Stri
         )),
         _ => None,
     }
+}
+
+/// Why BigQuery refuses the value of an argument when it plans the call of an AI function.
+pub(super) fn refused_ai_argument(expr: &r::Expr) -> Option<String> {
+    use BuiltinFunction as B;
+    let r::Expr::FunctionCall {
+        function: Function::Builtin(function @ (B::AiIf | B::AiScore | B::AiClassify)),
+        signature,
+        args,
+        ..
+    } = expr
+    else {
+        return None;
+    };
+    let parameters = signature.arguments(args);
+    let passed = parameters.iter().filter(|it| it.occurrences > 0).zip(args);
+    let literal = |name| {
+        let mut passed = passed.clone();
+        passed.find_map(|(parameter, arg)| {
+            arg.as_literal().filter(|_| parameter.name() == Some(name))
+        })
+    };
+    if let Some(r::Value::Float64(ratio)) = literal("max_error_ratio")
+        && !(0.0..=1.0).contains(ratio)
+    {
+        return Some(format!(
+            "The max_error_ratio argument to {} must be between 0.0 and 1.0.",
+            function.name()
+        ));
+    }
+    let Some(r::Value::Array(categories)) = literal("categories") else {
+        return None;
+    };
+    if !(2..=100).contains(&categories.len()) {
+        return Some(
+            "categories must be an array containing at least 2 and at most 100 elements.".into(),
+        );
+    }
+    let has_null = categories.contains(&r::Value::Null);
+    has_null.then(|| "The category list contains a null element.".to_owned())
 }
 
 /// Whether BigQuery does not support `SAFE.` on the overload of `builtin` with this first

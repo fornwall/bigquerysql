@@ -2,7 +2,7 @@ use super::Arguments;
 use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::catalog::{Column, TableValuedFunctionArgument as Argument};
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::types::Type;
 
 pub(super) fn declared() -> Vec<Argument> {
@@ -15,15 +15,10 @@ pub(super) fn declared() -> Vec<Argument> {
 
 /// Checks the connection's name, where analysis knows it, before any argument is resolved.
 pub(super) fn check_connection(analyzer: &Analyzer<'_>, tvf: &ast::Tvf) -> Result<()> {
-    let message = match analyzer.constant_string_argument(tvf)? {
-        Some(connection) if connection.is_empty() => "Connection name cannot be missing or empty.",
-        Some(connection) if !connection_name_has_supported_form(&connection) => {
-            "Connection name should conform to the pattern: \
-             projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}"
-        }
-        _ => return Ok(()),
-    };
-    Err(Error::analysis(AnalysisKind::InvalidValue, message))
+    match analyzer.constant_string_argument(tvf)? {
+        Some(connection) => crate::analyzer::connection::check_name(&connection),
+        None => Ok(()),
+    }
 }
 
 pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Arguments<'_>) -> Result<Vec<Column>> {
@@ -42,15 +37,4 @@ pub(super) fn resolve(analyzer: &Analyzer<'_>, call: Arguments<'_>) -> Result<Ve
              provider",
         )
     })
-}
-
-fn connection_name_has_supported_form(name: &str) -> bool {
-    if !name.contains('/') {
-        return name.contains('.');
-    }
-    let parts: Vec<_> = name.split('/').collect();
-    matches!(
-        parts.as_slice(),
-        ["projects", _, "locations", _, "connections", _]
-    )
 }

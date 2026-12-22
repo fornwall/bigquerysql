@@ -782,3 +782,51 @@ SELECT AI.CLASSIFY('a', categories => x) FROM (SELECT ['a'] AS x)
 SELECT AI.CLASSIFY('a', x) FROM (SELECT [1] AS x)
   Argument 2 to BIGQUERYGOOGLESQL:AI.CLASSIFY must be a literal or query parameter at [1:25]
 SELECT AI.CLASSIFY('a', CAST(NULL AS ARRAY<STRING>))
+
+# The connection of an AI function has a well-formed name, in a branch never taken and in a view too
+SELECT AI.IF('a', connection_id => 'us.c'), AI.IF('a', connection_id => 'projects/p/locations/us/connections/c')
+SELECT AI.GENERATE('a', connection_id => '')
+  InvalidValue: Connection name cannot be missing or empty.
+SELECT IF(FALSE, AI.IF('a', connection_id => 'c'), TRUE)
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+CREATE VIEW v AS SELECT AI.SCORE('a', connection_id => 'projects/p/connections/c') AS x
+  InvalidValue: Connection name should conform to the pattern: projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}
+
+# The options of an AI function
+SELECT AI.IF('a', optimization_mode => 'minimize_cost', max_error_ratio => NULL), AI.IF('a', optimization_mode => NULL, max_error_ratio => 1.0)
+SELECT AI.IF('a', optimization_mode => 'x', max_error_ratio => 1.5)
+  optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY). at [1:8]
+SELECT AI.SCORE('a', max_error_ratio => CAST(1 AS FLOAT64))
+  The max_error_ratio argument to ai.score must be a double literal. at [1:8]
+SELECT AI.IF('a', max_error_ratio => 1.5), CAST('x' AS STRING(1))
+  Parameterized types are not allowed in CAST expressions.
+SELECT AI.IF('a', max_error_ratio => 1.5), KEYS.REWRAP_KEYSET('x', 'b', b'x'), LAG(1, 1, x) OVER (ORDER BY x) FROM UNNEST([1]) AS x
+  The max_error_ratio argument to ai.if must be between 0.0 and 1.0.
+SELECT IF(x > 0, AI.CLASSIFY('a', ['b'], max_error_ratio => -1), NULL) FROM UNNEST([1]) AS x LIMIT 0
+  The max_error_ratio argument to ai.classify must be between 0.0 and 1.0.
+SELECT 1 FROM (SELECT AI.IF('a', max_error_ratio => 1.5) AS x)
+CREATE VIEW v AS SELECT AI.IF('a', max_error_ratio => 1.5) AS x
+SELECT AI.CLASSIFY('a', ['b'])
+  categories must be an array containing at least 2 and at most 100 elements.
+SELECT AI.CLASSIFY('a', ['b', NULL])
+  The category list contains a null element.
+SELECT EXISTS(SELECT AI.CLASSIFY('a', ['b']))
+
+# The access mode of OBJ.GET_ACCESS_URL is a string literal, whose value is read when the call runs
+SELECT OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), 'x'), OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), CAST('r' AS STRING))
+SELECT 1 FROM (SELECT IF(FALSE, OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), NULL), NULL))
+  Unexpected 2nd argument for obj.get_access_url. It must be a string literal specifying the mode 'RW' or 'R'.
+CREATE VIEW v AS SELECT OBJ.GET_ACCESS_URL(OBJ.MAKE_REF('gs://b/o', 'us.c'), CONCAT('r', 'w')) AS x
+
+# The written quantile range of ML.ROBUST_SCALER, and the split points of ML.BUCKETIZE
+SELECT ML.ROBUST_SCALER(x, [1, 99]) OVER () FROM UNNEST([1.0]) AS x
+SELECT ML.ROBUST_SCALER(x, [50, 50]) OVER () FROM UNNEST([1.0]) AS x
+  The quantile_range of ML.ROBUST_SCALER should be 0 < q_min <  q_max < 100, but is q_min: 50, q_max: 50. at [1:8]
+SELECT ML.ROBUST_SCALER(x, [1, 100]) OVER () FROM UNNEST([1.0]) AS x
+  The quantile_range of ML.ROBUST_SCALER should be 0 < q_min <  q_max < 100, but is q_min: 1, q_max: 100. at [1:8]
+SELECT ML.ROBUST_SCALER(x, [25, NULL]) OVER () FROM UNNEST([1.0]) AS x
+  The quantile_range of ML.ROBUST_SCALER can only contain valid non-NULL INT64. at [1:8]
+SELECT ML.ROBUST_SCALER(x, [25, 75, 80]) OVER () FROM UNNEST([1.0]) AS x
+  The quantile_range of ML.ROBUST_SCALER should be a non-null 2-elements ARRAY<INT64>, but its length is 3. at [1:8]
+SELECT ML.BUCKETIZE(1.0, [])
+  Argument 2 to ML.BUCKETIZE should be non-empty array at [1:8]

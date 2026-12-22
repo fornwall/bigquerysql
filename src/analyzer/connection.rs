@@ -60,3 +60,22 @@ impl Analyzer<'_> {
 }
 
 const DEFAULT_CONNECTION_NAME: &str = "$connection_default";
+
+/// Checks the form of the connection's name in a string argument.
+pub(super) fn check_name(name: &str) -> Result<()> {
+    let has_supported_form = if name.contains('/') {
+        let parts: Vec<_> = name.split('/').collect();
+        matches!(parts[..], ["projects", _, "locations", _, "connections", _])
+    } else {
+        name.contains('.')
+    };
+    let message = match name {
+        "" => "Connection name cannot be missing or empty.",
+        _ if has_supported_form => return Ok(()),
+        _ => {
+            "Connection name should conform to the pattern: \
+             projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}"
+        }
+    };
+    Err(Error::analysis(AnalysisKind::InvalidValue, message))
+}

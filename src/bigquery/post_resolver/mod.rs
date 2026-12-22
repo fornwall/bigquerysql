@@ -181,11 +181,15 @@ fn rules(
         None if contents.sample && checks_body => tablesample::sampled_table_read_again(stmt)?,
         None => {}
     }
+    if let Some(first) = &later.refused_ai_argument {
+        unsupported_calls::first_read_call(stmt, first, unsupported_calls::refused_ai_argument)?;
+    }
     if later.constant_argument || contents.full_join && checks_body {
         simplified::validate(stmt)?;
     }
     if let Some(first) = &later.unsupported_aggregate {
-        unsupported_calls::unsupported_aggregate(stmt, first)?;
+        let form = unsupported_calls::unsupported_aggregate_form;
+        unsupported_calls::first_read_call(stmt, first, form)?;
     }
     if later.encryption {
         encryption::validate(stmt, &context)?;
