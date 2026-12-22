@@ -262,7 +262,7 @@ fn rules_from_table_option_values(
     deferred.report(ErrorPriority::PrimaryKeyName)?;
     constraints::foreign_key_columns(stmt)?;
     constraints::empty_primary_key(stmt)?;
-    materialized_view::materialized_view_operations(stmt, Some(context.catalog))?;
+    materialized_view::materialized_view_operations(stmt, context.catalog)?;
     if creates_a_materialized_view {
         simplified_query()?;
     }

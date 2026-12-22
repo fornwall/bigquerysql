@@ -1,7 +1,12 @@
+mod definition;
+mod normalized;
+
 use super::*;
 use crate::ascii::AsciiCase as _;
+use crate::bigquery::materialized_view_sources::source_name;
+use crate::catalog::TableKind;
 use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
-mod definition;
+use crate::resolved::visit::Node;
 
 pub(super) fn evaluate_options(
     stmt: &mut r::Statement,
@@ -62,132 +67,89 @@ fn is_interval_literal(value: &r::Expr) -> bool {
 
 pub(super) fn materialized_view_operations(
     stmt: &r::Statement,
-    catalog: Option<&dyn crate::Catalog>,
+    catalog: &dyn crate::Catalog,
 ) -> Result<()> {
-    use r::visit::Node;
     let r::Statement::CreateMaterializedView(view) = stmt else {
         return Ok(());
     };
-    let Some(query) = view.base.query.as_ref() else {
+    let Some(query) = &view.base.query else {
         return Ok(());
     };
     let non_incremental = allows_non_incremental(&view.base.option_list)?;
     if non_incremental && ordered_output(query) {
         return reject(
-            "Materialized views do not support ordered output and may not have a top-level ORDER BY clause. Common alternatives are clustering or filtering on ROW_NUMBER().",
+            "Materialized views do not support ordered output and may not have a top-level ORDER \
+             BY clause. Common alternatives are clustering or filtering on ROW_NUMBER().",
         );
     }
-    let bodies = definition::view_bodies(query, catalog)?;
+    let bodies = definition::StoredBodies::of(query, catalog)?;
     let definition = definition::Definition::collect(query, &bodies, catalog)?;
-    let written = definition::written_sources(query, &bodies, catalog);
-    if written.iter().any(|(node, _)| matches!(node.as_scan(), Some(r::Scan::Table(table)) if table.table.kind() == Some(crate::catalog::TableKind::Snapshot))) {
-        return reject("Materialized views can only reference native tables or BigLake external tables with cached metadata enabled or Iceberg external tables.");
+    if bodies.reads_a_snapshot {
+        return reject(
+            "Materialized views can only reference native tables or BigLake external tables with \
+             cached metadata enabled or Iceberg external tables.",
+        );
     }
     let subqueries = &definition.blocks[1..];
-    let array_or_in_subquery = subqueries.iter().rev().find_map(|block| match block.kind {
-        Some(r::SubqueryType::Array) => Some(ARRAY_SUBQUERY),
+    let kinds = subqueries.iter().map(|block| block.enclosing.subquery);
+    let array_or_in_subquery = kinds.rev().find_map(|kind| match kind {
+        Some(r::SubqueryType::Array) => {
+            Some("Incremental materialized views may not use the ARRAY function.")
+        }
         Some(r::SubqueryType::In) => Some(
-            "Incremental materialized view query contains an unsupported feature: possibly contains a subquery or references multiple tables. Please check if the query follows the allowed query pattern in the documentation.",
+            "Incremental materialized view query contains an unsupported feature: possibly \
+             contains a subquery or references multiple tables. Please check if the query follows \
+             the allowed query pattern in the documentation.",
         ),
         _ => None,
     });
     if !definition.blocks[0].has_table && array_or_in_subquery.is_none() {
         return reject(NO_BASE_TABLE);
     }
-    if let Some((tvf, stored)) = written
-        .iter()
-        .copied()
-        .find_map(|(node, stored)| match node {
-            r::visit::Node::Scan(r::Scan::Tvf(tvf)) => Some((tvf, stored)),
-            _ => None,
-        })
-    {
-        definition.duplicate_source()?;
-        let name = match &tvf.tvf {
-            r::TableValuedFunctionIdentity::Builtin(function) => function.name().to_owned(),
-            r::TableValuedFunctionIdentity::Catalog(function) => stored
-                .then(|| {
-                    catalog.and_then(|catalog| catalog.canonical_table_function_name(&**function))
-                })
-                .flatten()
-                .unwrap_or_else(|| function.name_path().join(".")),
-            r::TableValuedFunctionIdentity::GraphExpand(_) => {
-                return Err(Error::unsupported(
-                    "a graph table function in a materialized view",
-                ));
-            }
-        };
+    if let Some(name) = &bodies.table_function {
+        definition.duplicate_source(catalog)?;
         return reject(format!(
             "Materialized view may not reference TVFs. Referenced '{name}'."
         ));
     }
     let reached = &definition.nodes;
-    let structured_json = reached.iter().any(|node| {
-        matches!(node, Node::Expr(r::Expr::FunctionCall { function, args, .. })
-        if *function == Function::Builtin(BuiltinFunction::ToJsonString)
-            && args.first().is_some_and(|arg| match arg.ty() {
-                Type::Struct(_) => true,
-                Type::Array(element) => matches!(element.as_ref(), Type::Struct(_)),
-                _ => false,
-            }))
-    });
-    let nondeterministic = reached.iter().any(|node| {
-        matches!(
-            node,
-            Node::Expr(r::Expr::FunctionCall {
-                function: Function::Builtin(BuiltinFunction::Rand | BuiltinFunction::GenerateUuid),
-                ..
-            })
-        )
-    });
+    let has_scan = |is: fn(&r::Scan) -> bool| {
+        let mut scans = reached.iter().filter_map(|node| node.as_scan());
+        scans.any(is)
+    };
+    let mut expressions = reached.iter().filter_map(|node| node.as_expr());
+    let structured_json = expressions.any(is_structured_json);
+    let non_deterministic = calls(
+        reached,
+        &[BuiltinFunction::Rand, BuiltinFunction::GenerateUuid],
+    );
     let has_aggregation = !definition.aggregates.is_empty()
         || !subqueries.is_empty()
-        || definition.set_operation
-        || reached
-            .iter()
-            .any(|node| matches!(node, Node::Scan(r::Scan::Pivot(_))));
-    if !non_incremental && nondeterministic && has_aggregation {
-        return nondeterministic_definition(reached, structured_json);
+        || has_scan(|scan| matches!(scan, r::Scan::SetOperation(_) | r::Scan::Pivot(_)));
+    if !non_incremental && non_deterministic && has_aggregation {
+        return non_deterministic_definition(reached, structured_json);
     }
-    for (name, written, block) in &definition.samples {
-        let repeated = definition
-            .sources
-            .iter()
-            .filter(|(source, _)| source == name)
-            .count()
-            > 1;
-        let mut ancestor = Some(*block);
-        let mut in_subquery = false;
-        while let Some(index) = ancestor {
-            in_subquery |= definition.blocks[index].kind == Some(r::SubqueryType::In);
-            ancestor = definition.blocks[index].parent;
-        }
-        if repeated || in_subquery {
+    for (source, written, block) in &definition.samples {
+        let sources = definition.sources.iter();
+        if sources.filter(|other| *other == source).count() > 1
+            || definition.blocks[*block].enclosing.is_in_membership
+        {
             return tablesample::sampling_not_supported(written);
         }
     }
-    let sampled = reached
-        .iter()
-        .any(|node| matches!(node, Node::Scan(r::Scan::Sample(_))));
+    let is_sampled = has_scan(|scan| matches!(scan, r::Scan::Sample(_)));
     if non_incremental {
-        return if sampled {
-            reject(TABLESAMPLE_OPERATOR)
-        } else {
-            Ok(())
-        };
+        return reject_if(is_sampled.then_some(TABLESAMPLE_OPERATOR));
     }
-    if structured_json
-        && definition
-            .aggregates
-            .iter()
-            .any(|aggregate| aggregate.block == 0 && !aggregate.ancestors.indirect)
-    {
+    let aggregates = &definition.aggregates;
+    let direct = |aggregate: &&definition::Aggregate<'_>| {
+        aggregate.block == 0 && !aggregate.ancestors.indirect
+    };
+    if structured_json && aggregates.iter().any(|aggregate| direct(&aggregate)) {
         return reject(STRUCTURED_JSON);
     }
-    for aggregate in &definition.aggregates {
-        if aggregate.block == 0 && !aggregate.ancestors.indirect {
-            incremental_aggregate_columns(&aggregate.scan.base.aggregate_list)?;
-        }
+    for aggregate in aggregates.iter().filter(direct) {
+        incremental_aggregate_columns(&aggregate.base.aggregate_list)?;
     }
     reject_if(array_or_in_subquery)?;
     if structured_json && has_aggregation {
@@ -212,15 +174,14 @@ pub(super) fn materialized_view_operations(
             _ => {}
         }
     }
-    if definition.aggregates.iter().any(|aggregate| {
-        !aggregate.scan.base.grouping_set_list.is_empty()
-            && !aggregate.scan.base.grouping_call_list.is_empty()
-    }) {
+    let has_grouping_sets = |it: &definition::Aggregate<'_>| !it.base.grouping_set_list.is_empty();
+    if (aggregates.iter()).any(|it| has_grouping_sets(it) && !it.base.grouping_call_list.is_empty())
+    {
         return reject(
             "Unsupported aggregation function in Incremental materialized view: GROUPING.",
         );
     }
-    if sampled {
+    if is_sampled {
         return reject(TABLESAMPLE_OPERATOR);
     }
     let mut operations = definition.operations.iter();
@@ -228,9 +189,8 @@ pub(super) fn materialized_view_operations(
         return reject(*message);
     }
     let transforms_aggregate = |transforms: fn(&definition::Ancestors) -> bool| {
-        definition
-            .productions
-            .iter()
+        let mut productions = definition.productions.iter();
+        productions
             .any(|(ancestors, block)| *block == 0 && !ancestors.aggregated && transforms(ancestors))
     };
     if transforms_aggregate(|ancestors| ancestors.projected_input) {
@@ -238,13 +198,14 @@ pub(super) fn materialized_view_operations(
     }
     if subqueries.iter().any(|block| block.has_table) {
         return reject(
-            "Incremental materialized view query contains an unsupported feature (possibly a subquery). Please check if the query follows the allowed query pattern in the documentation.",
+            "Incremental materialized view query contains an unsupported feature (possibly a \
+             subquery). Please check if the query follows the allowed query pattern in the \
+             documentation.",
         );
     }
-    if subqueries
-        .iter()
-        .any(|block| block.kind == Some(r::SubqueryType::Exists))
-    {
+    let exists =
+        |block: &definition::Block| block.enclosing.subquery == Some(r::SubqueryType::Exists);
+    if subqueries.iter().any(exists) {
         return reject(LIMIT_OPERATION);
     }
     if let Some((message, _)) = definition.operations.first() {
@@ -252,44 +213,39 @@ pub(super) fn materialized_view_operations(
     }
     if !subqueries.is_empty() || definition.constant_relation {
         return reject(
-            "The query contains an feature that is not supported in incremental materialized views (possibly a subquery or UDF).",
+            "The query contains an feature that is not supported in incremental materialized \
+             views (possibly a subquery or UDF).",
         );
     }
     if transforms_aggregate(|ancestors| ancestors.projected) {
         return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
-    let aggregates = &definition.aggregates;
     let normalized = definition.normalized_sources(catalog)?;
-    if definition.has_unsupported_join {
+    if has_scan(is_unsupported_join) {
         return reject(UNSUPPORTED_JOIN_KIND);
     }
-    if nondeterministic {
-        return nondeterministic_definition(reached, structured_json);
+    if non_deterministic {
+        return non_deterministic_definition(reached, structured_json);
     }
     if structured_json {
         return reject(STRUCTURED_JSON);
     }
-    if aggregates
-        .iter()
-        .any(|aggregate| !aggregate.scan.base.grouping_set_list.is_empty())
-    {
+    if aggregates.iter().any(has_grouping_sets) {
         return reject(
             "GROUPING SETS, ROLLUP, and CUBE are not supported in incremental materialized views",
         );
     }
     let multi_level: Vec<_> = reached
         .iter()
-        .filter_map(|node| match node {
-            Node::Expr(r::Expr::AggregateFunctionCall(call)) => call.multi_level.as_ref(),
+        .filter_map(|node| match node.as_expr()? {
+            r::Expr::AggregateFunctionCall(call) => call.multi_level.as_ref(),
             _ => None,
         })
         .collect();
-    for key in aggregates
-        .iter()
-        .map(|aggregate| &aggregate.scan.base.group_by_list)
-        .chain(multi_level.iter().map(|grouping| &grouping.group_by_list))
-        .flatten()
-    {
+    let grouping_keys = (aggregates.iter())
+        .flat_map(|aggregate| &aggregate.base.group_by_list)
+        .chain(multi_level.iter().flat_map(|it| &it.group_by_list));
+    for key in grouping_keys {
         let kind = match key.column.ty {
             Type::Array(_) => "ARRAY",
             Type::Struct(_) => "STRUCT",
@@ -302,25 +258,25 @@ pub(super) fn materialized_view_operations(
             "Group by expression of type {kind} is not supported in incremental materialized views"
         ));
     }
-    definition.duplicate_source()?;
+    definition.duplicate_source(catalog)?;
     if transforms_aggregate(|ancestors| ancestors.filtered || ancestors.relational) {
         return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
     if normalized.reads_base && normalized.has_unfiltered_cross_join {
         return reject(UNSUPPORTED_JOIN_KIND);
     }
-    if aggregates
-        .iter()
-        .any(|aggregate| aggregate.ancestors.aggregated)
-        || !multi_level.is_empty()
-        || definition.distinct_union
+    let is_distinct_union = |scan: &r::Scan| {
+        matches!(scan, r::Scan::SetOperation(set)
+            if set.op_type == r::SetOperationType::UnionDistinct)
+    };
+    if !multi_level.is_empty()
+        || aggregates.iter().any(|it| it.ancestors.aggregated)
+        || has_scan(is_distinct_union)
     {
         return reject(UNSUPPORTED_FEATURE);
     }
-    if reached
-        .iter()
-        .any(|node| node.as_expr().and_then(struct_array_aggregation).is_some())
-    {
+    let mut expressions = reached.iter().filter_map(|node| node.as_expr());
+    if expressions.any(is_struct_array_aggregation) {
         return reject(STRUCT_OPERATION);
     }
     if !normalized.reads_base {
@@ -331,39 +287,63 @@ pub(super) fn materialized_view_operations(
 
 const UNSUPPORTED_FEATURE: &str =
     "Incremental materialized view query contains unsupported feature.";
-const UNSUPPORTED_JOIN_KIND: &str = "The Incremental materialized view query contains an unsupported kind of join. Only inner joins and left joins are allowed.";
+const UNSUPPORTED_JOIN_KIND: &str = "The Incremental materialized view query contains an \
+    unsupported kind of join. Only inner joins and left joins are allowed.";
 const NO_BASE_TABLE: &str = "Materialized view query must reference at least one base table.";
 const STRUCT_OPERATION: &str =
     "Incremental materialized views do not support the Struct operation.";
 const TABLESAMPLE_OPERATOR: &str = "Materialized view query cannot use TABLESAMPLE operator.";
-const ARRAY_SUBQUERY: &str = "Incremental materialized views may not use the ARRAY function.";
 const STRUCTURED_JSON: &str =
     "Materialized views may not use the TO_JSON_STRING function with a STRUCT input.";
-const TRANSFORMED_AGGREGATE_OUTPUT: &str = "BigQuery does not support incremental materialized views with this query shape. Incremental materialized views with aggregation (an aggregate function or GROUP BY clause) must output the result of the aggregation directly, without further transformation (including but not limited to scalar transformations, filters, joins, and unions).";
+const TRANSFORMED_AGGREGATE_OUTPUT: &str = "BigQuery does not support incremental materialized \
+    views with this query shape. Incremental materialized views with aggregation (an aggregate \
+    function or GROUP BY clause) must output the result of the aggregation directly, without \
+    further transformation (including but not limited to scalar transformations, filters, joins, \
+    and unions).";
 const ANALYTIC_OR_OFFSET_OPERATION: &str =
     "Incremental materialized views do not support analytic functions or WITH OFFSET.";
 const SORT_OPERATION: &str = "Incremental materialized views do not support the Sort operation.";
 const LIMIT_OPERATION: &str = "Incremental materialized views do not support the Limit operation.";
 
-fn nondeterministic_definition(
-    reached: &[r::visit::Node<'_>],
-    structured_json: bool,
-) -> Result<()> {
-    if reached.iter().any(|node| {
-        matches!(
-            node,
-            r::visit::Node::Expr(r::Expr::FunctionCall {
-                function: Function::Builtin(BuiltinFunction::SessionUser),
-                ..
-            })
-        )
-    }) {
-        return reject("Materialized views may not use the SESSION_USER function.");
+fn calls(nodes: &[Node<'_>], functions: &[BuiltinFunction]) -> bool {
+    nodes.iter().any(|node| {
+        matches!(node.as_expr(), Some(r::Expr::FunctionCall {
+            function: Function::Builtin(function),
+            ..
+        }) if functions.contains(function))
+    })
+}
+
+fn is_structured_json(expr: &r::Expr) -> bool {
+    let r::Expr::FunctionCall { function, args, .. } = expr else {
+        return false;
+    };
+    *function == Function::Builtin(BuiltinFunction::ToJsonString)
+        && args.first().is_some_and(|arg| match arg.ty() {
+            Type::Array(element) => matches!(**element, Type::Struct(_)),
+            ty => matches!(ty, Type::Struct(_)),
+        })
+}
+
+fn is_unsupported_join(scan: &r::Scan) -> bool {
+    match scan {
+        r::Scan::Join(join) => matches!(join.join_type, r::JoinType::Right | r::JoinType::Full),
+        r::Scan::SetOperation(set) => !matches!(
+            set.op_type,
+            r::SetOperationType::UnionAll | r::SetOperationType::UnionDistinct
+        ),
+        _ => false,
     }
-    if structured_json {
-        return reject(STRUCTURED_JSON);
-    }
-    reject("Non-deterministic functions are not supported in incremental materialized views.")
+}
+
+fn non_deterministic_definition(reached: &[Node<'_>], structured_json: bool) -> Result<()> {
+    reject(if calls(reached, &[BuiltinFunction::SessionUser]) {
+        "Materialized views may not use the SESSION_USER function."
+    } else if structured_json {
+        STRUCTURED_JSON
+    } else {
+        "Non-deterministic functions are not supported in incremental materialized views."
+    })
 }
 
 fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColumn> {
@@ -426,7 +406,7 @@ fn incremental_aggregation(expr: &r::Expr) -> Result<()> {
     let r::Expr::AggregateFunctionCall(call) = expr else {
         return Ok(());
     };
-    if struct_array_aggregation(expr).is_some() && !call.order_by_item_list.is_empty() {
+    if is_struct_array_aggregation(expr) && !call.order_by_item_list.is_empty() {
         return reject(UNSUPPORTED_FEATURE);
     }
     if matches!(
@@ -463,15 +443,12 @@ fn incremental_aggregation(expr: &r::Expr) -> Result<()> {
     Ok(())
 }
 
-fn struct_array_aggregation(expr: &r::Expr) -> Option<&r::AggregateCall> {
-    let r::Expr::AggregateFunctionCall(call) = expr else {
-        return None;
-    };
-    (call.function == Function::Builtin(BuiltinFunction::ArrayAgg)
-        && call.having_modifier.is_none()
-        && call.multi_level.is_none()
-        && matches!(call.args.as_slice(), [input] if matches!(input.ty(), Type::Struct(_))))
-    .then_some(call)
+fn is_struct_array_aggregation(expr: &r::Expr) -> bool {
+    matches!(expr, r::Expr::AggregateFunctionCall(call)
+        if call.function == Function::Builtin(BuiltinFunction::ArrayAgg)
+            && call.having_modifier.is_none()
+            && call.multi_level.is_none()
+            && matches!(&call.args[..], [input] if matches!(input.ty(), Type::Struct(_))))
 }
 
 fn distinct_aggregation(expr: &r::Expr) -> Result<()> {

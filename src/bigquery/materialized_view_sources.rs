@@ -2,7 +2,7 @@ use crate::ast;
 use crate::catalog::{Catalog, Table, TableKind, TableValuedFunction};
 use crate::error::{Error, Result};
 use crate::function::UserDefinedFunction;
-use crate::resolved as r;
+use crate::resolved::{self as r, visit::Node};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -14,25 +14,24 @@ pub const MAX_NESTING_DEPTH: usize = 16;
 pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persistent user-defined functions or possible circular reference of views/persistent user-defined functions referenced in query. Only 16 levels of nested views/persistent user-defined functions are allowed.";
 
 pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
-    let mut depths = HashMap::new();
+    let mut sources = Sources::of(catalog);
     for source in ast::visit::Node::Query(query).catalog_table_paths(&[]) {
         let path = source.path.name_strs();
         if let Ok(table) = catalog.find_table(&path) {
-            read_view(&*table, &path.join("."), 1, catalog, &mut depths)?;
+            sources.read_view(&*table, &path.join("."), 1)?;
         }
     }
     for node in ast::visit::Node::Query(query).descendants() {
         match node {
             ast::visit::Node::Expr(ast::Expr::FunctionCall { name, .. }) => {
-                let path = name.name_strs();
-                if let Ok(function) = catalog.find_function(&path) {
-                    read_function(&function, 1, catalog, &mut depths)?;
+                if let Ok(function) = catalog.find_function(&name.name_strs()) {
+                    sources.read_function(&function, 1)?;
                 }
             }
             ast::visit::Node::Tvf(call) => {
                 let path = call.name.name_strs();
                 if let Ok(function) = catalog.find_table_valued_function(&path) {
-                    read_table_function(&function, 1, catalog, &mut depths)?;
+                    sources.read_table_function(&function, 1)?;
                 }
             }
             _ => {}
@@ -42,140 +41,111 @@ pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
 }
 
 pub(crate) fn read_resolved(query: &r::Scan, catalog: &dyn Catalog) -> Result<()> {
-    read_node(r::visit::Node::Scan(query), 1, catalog, &mut HashMap::new())
+    Sources::of(catalog).read_node(Node::Scan(query), 1)
 }
 
-fn read_view(
-    table: &dyn Table,
-    written: &str,
-    depth: usize,
-    catalog: &dyn Catalog,
-    depths: &mut HashMap<String, usize>,
-) -> Result<()> {
-    if table.kind() != Some(TableKind::View) {
-        return Ok(());
-    }
-    let identity = catalog
-        .canonical_table_name(table)
-        .unwrap_or_else(|| format!("{:p}", std::ptr::from_ref(table)));
-    if !first_reached_at(identity, depth, depths)? {
-        return Ok(());
-    }
-    let Some(body) = catalog.resolved_view_body(table).map_err(|error| {
-        if error.position().is_some() {
-            crate::error::stored_body::view_error(error, written)
-        } else {
-            error
-        }
-    })?
-    else {
-        return Ok(());
-    };
-    read_node(
-        r::visit::Node::Statement(body.statement()),
-        depth + 1,
-        catalog,
-        depths,
-    )
+/// The name that identifies `table` among the sources of a materialized view.
+pub(crate) fn source_name(catalog: &dyn Catalog, table: &dyn Table) -> String {
+    let canonical = catalog.canonical_table_name(table);
+    canonical.unwrap_or_else(|| table.name().to_owned())
 }
 
-fn read_function(
-    function: &Arc<dyn UserDefinedFunction>,
-    depth: usize,
-    catalog: &dyn Catalog,
-    depths: &mut HashMap<String, usize>,
-) -> Result<()> {
-    let Some(body) = function.resolved_body() else {
-        return Ok(());
-    };
-    catalog.read_stored_body(crate::catalog::StoredBodyRead::Function(&**function))?;
-    read_body(
-        body.nodes(),
-        format!("function:{:p}", Arc::as_ptr(function)),
-        depth,
-        catalog,
-        depths,
-    )
+/// The stored bodies a query reads through, each with the deepest level that reached it.
+struct Sources<'c> {
+    catalog: &'c dyn Catalog,
+    depths: HashMap<String, usize>,
 }
 
-fn read_table_function(
-    function: &Arc<dyn TableValuedFunction>,
-    depth: usize,
-    catalog: &dyn Catalog,
-    depths: &mut HashMap<String, usize>,
-) -> Result<()> {
-    let Some(body) = function.resolved_body() else {
-        return Ok(());
-    };
-    read_body(
-        std::iter::once(r::visit::Node::Scan(body)),
-        format!("tvf:{:p}", Arc::as_ptr(function)),
-        depth,
-        catalog,
-        depths,
-    )
-}
-
-fn read_node(
-    node: r::visit::Node<'_>,
-    depth: usize,
-    catalog: &dyn Catalog,
-    depths: &mut HashMap<String, usize>,
-) -> Result<()> {
-    for node in node.descendants() {
-        match node {
-            r::visit::Node::Scan(r::Scan::Table(table)) => {
-                read_view(&*table.table, &table.path, depth, catalog, depths)?;
-            }
-            r::visit::Node::Scan(r::Scan::Tvf(tvf)) => {
-                if let r::TableValuedFunctionIdentity::Catalog(function) = &tvf.tvf {
-                    read_table_function(function, depth, catalog, depths)?;
-                }
-            }
-            r::visit::Node::Expr(expr) => {
-                if let Some(function) = expr.user_defined_function() {
-                    read_function(function, depth, catalog, depths)?;
-                }
-            }
-            _ => {}
+impl<'c> Sources<'c> {
+    fn of(catalog: &'c dyn Catalog) -> Self {
+        Sources {
+            catalog,
+            depths: HashMap::new(),
         }
     }
-    Ok(())
-}
 
-fn read_body<'a>(
-    nodes: impl Iterator<Item = r::visit::Node<'a>>,
-    identity: String,
-    depth: usize,
-    catalog: &dyn Catalog,
-    depths: &mut HashMap<String, usize>,
-) -> Result<()> {
-    if !first_reached_at(identity, depth, depths)? {
-        return Ok(());
+    fn read_view(&mut self, table: &dyn Table, written: &str, depth: usize) -> Result<()> {
+        if table.kind() != Some(TableKind::View)
+            || !self.reaches(source_name(self.catalog, table), depth)?
+        {
+            return Ok(());
+        }
+        let body = self.catalog.resolved_view_body(table).map_err(|error| {
+            if error.position().is_some() {
+                crate::error::stored_body::view_error(error, written)
+            } else {
+                error
+            }
+        })?;
+        body.map_or(Ok(()), |body| {
+            self.read_node(Node::Statement(body.statement()), depth + 1)
+        })
     }
-    for node in nodes {
-        read_node(node, depth + 1, catalog, depths)?;
-    }
-    Ok(())
-}
 
-fn first_reached_at(
-    identity: String,
-    depth: usize,
-    depths: &mut HashMap<String, usize>,
-) -> Result<bool> {
-    if depth >= MAX_NESTING_DEPTH {
-        return Err(Error::bigquery_restriction(
-            None,
-            TOO_MANY_NESTED_STORED_BODIES,
-        ));
+    fn read_function(
+        &mut self,
+        function: &Arc<dyn UserDefinedFunction>,
+        depth: usize,
+    ) -> Result<()> {
+        let Some(body) = function.resolved_body() else {
+            return Ok(());
+        };
+        self.catalog
+            .read_stored_body(crate::catalog::StoredBodyRead::Function(&**function))?;
+        if self.reaches(format!("function:{:p}", Arc::as_ptr(function)), depth)? {
+            for node in body.nodes() {
+                self.read_node(node, depth + 1)?;
+            }
+        }
+        Ok(())
     }
-    if depths
-        .get(&identity)
-        .is_some_and(|previous| *previous >= depth)
-    {
-        return Ok(false);
+
+    fn read_table_function(
+        &mut self,
+        function: &Arc<dyn TableValuedFunction>,
+        depth: usize,
+    ) -> Result<()> {
+        if let Some(body) = function.resolved_body()
+            && self.reaches(format!("tvf:{:p}", Arc::as_ptr(function)), depth)?
+        {
+            self.read_node(Node::Scan(body), depth + 1)?;
+        }
+        Ok(())
     }
-    depths.insert(identity, depth);
-    Ok(true)
+
+    fn read_node(&mut self, node: Node<'_>, depth: usize) -> Result<()> {
+        for node in node.descendants() {
+            match node {
+                Node::Scan(r::Scan::Table(table)) => {
+                    self.read_view(&*table.table, &table.path, depth)?;
+                }
+                Node::Scan(r::Scan::Tvf(tvf)) => {
+                    if let r::TableValuedFunctionIdentity::Catalog(function) = &tvf.tvf {
+                        self.read_table_function(function, depth)?;
+                    }
+                }
+                Node::Expr(expr) => {
+                    if let Some(function) = expr.user_defined_function() {
+                        self.read_function(function, depth)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `body` is read at a deeper level than before, which may exceed the limit.
+    fn reaches(&mut self, body: String, depth: usize) -> Result<bool> {
+        if depth >= MAX_NESTING_DEPTH {
+            return Err(Error::bigquery_restriction(
+                None,
+                TOO_MANY_NESTED_STORED_BODIES,
+            ));
+        }
+        let deepest = self.depths.entry(body).or_default();
+        let is_deeper = depth > *deepest;
+        *deepest = depth.max(*deepest);
+        Ok(is_deeper)
+    }
 }

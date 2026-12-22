@@ -229,3 +229,30 @@ CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n UNION ALL SELECT n + 1 FROM b WHERE n
 # A recursive view reference from an inner recursive query is refused
 CREATE RECURSIVE VIEW a.b AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE r AS (SELECT 2 UNION ALL SELECT 3 FROM a.b CROSS JOIN r) SELECT 4))
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
+
+# A materialized view that reads a table along 2^29 paths is refused without following each
+CREATE MATERIALIZED VIEW mv AS WITH c0 AS (SELECT x FROM t), c1 AS (SELECT x FROM c0 UNION ALL SELECT x FROM c0), c2 AS (SELECT x FROM c1 UNION ALL SELECT x FROM c1), c3 AS (SELECT x FROM c2 UNION ALL SELECT x FROM c2), c4 AS (SELECT x FROM c3 UNION ALL SELECT x FROM c3), c5 AS (SELECT x FROM c4 UNION ALL SELECT x FROM c4), c6 AS (SELECT x FROM c5 UNION ALL SELECT x FROM c5), c7 AS (SELECT x FROM c6 UNION ALL SELECT x FROM c6), c8 AS (SELECT x FROM c7 UNION ALL SELECT x FROM c7), c9 AS (SELECT x FROM c8 UNION ALL SELECT x FROM c8), c10 AS (SELECT x FROM c9 UNION ALL SELECT x FROM c9), c11 AS (SELECT x FROM c10 UNION ALL SELECT x FROM c10), c12 AS (SELECT x FROM c11 UNION ALL SELECT x FROM c11), c13 AS (SELECT x FROM c12 UNION ALL SELECT x FROM c12), c14 AS (SELECT x FROM c13 UNION ALL SELECT x FROM c13), c15 AS (SELECT x FROM c14 UNION ALL SELECT x FROM c14), c16 AS (SELECT x FROM c15 UNION ALL SELECT x FROM c15), c17 AS (SELECT x FROM c16 UNION ALL SELECT x FROM c16), c18 AS (SELECT x FROM c17 UNION ALL SELECT x FROM c17), c19 AS (SELECT x FROM c18 UNION ALL SELECT x FROM c18), c20 AS (SELECT x FROM c19 UNION ALL SELECT x FROM c19), c21 AS (SELECT x FROM c20 UNION ALL SELECT x FROM c20), c22 AS (SELECT x FROM c21 UNION ALL SELECT x FROM c21), c23 AS (SELECT x FROM c22 UNION ALL SELECT x FROM c22), c24 AS (SELECT x FROM c23 UNION ALL SELECT x FROM c23), c25 AS (SELECT x FROM c24 UNION ALL SELECT x FROM c24), c26 AS (SELECT x FROM c25 UNION ALL SELECT x FROM c25), c27 AS (SELECT x FROM c26 UNION ALL SELECT x FROM c26), c28 AS (SELECT x FROM c27 UNION ALL SELECT x FROM c27), c29 AS (SELECT x FROM c28 UNION ALL SELECT x FROM c28) SELECT x FROM c29
+  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
+
+# Of several repeated tables it names the one that a walk of the plan by level meets twice first. A filter,
+# a computed column and a WITH reference each add a level, a WITH clause does not (dry runs of 2026-12-22)
+CREATE MATERIALIZED VIEW mv AS SELECT x FROM t UNION ALL SELECT x FROM t UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT k FROM `sq_scratch.pk_one`
+  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS SELECT x FROM t UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT x FROM t
+  Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS SELECT t0.x AS a FROM t AS t0 JOIN t AS t1 ON t0.x = t1.x JOIN `sq_scratch.pk_one` AS t2 ON t1.x = t2.k JOIN `sq_scratch.pk_one` AS t3 ON t2.k = t3.k
+  Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS SELECT t0.x AS a FROM t AS t0 JOIN `sq_scratch.pk_one` AS t1 ON t0.x = t1.k JOIN `sq_scratch.pk_one` AS t2 ON t1.k = t2.k JOIN t AS t3 ON t2.k = t3.x
+  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS SELECT k FROM `sq_scratch.pk_one` WHERE k > 1 UNION ALL SELECT k FROM `sq_scratch.pk_one` WHERE k > 1 UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t
+  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS SELECT k FROM (SELECT k FROM `sq_scratch.pk_one`) UNION ALL SELECT k FROM (SELECT k FROM `sq_scratch.pk_one`) UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t
+  Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS SELECT k + 1 AS k FROM `sq_scratch.pk_one` UNION ALL SELECT k + 1 AS k FROM `sq_scratch.pk_one` UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t
+  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS WITH a AS (SELECT k FROM `sq_scratch.pk_one`) SELECT k FROM a UNION ALL SELECT k FROM a UNION ALL SELECT x FROM t UNION ALL SELECT x FROM t
+  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS WITH a AS (SELECT k FROM `sq_scratch.pk_one`) SELECT k FROM a UNION ALL SELECT k FROM a UNION ALL SELECT x FROM t WHERE x > 1 UNION ALL SELECT x FROM t WHERE x > 1
+  Incremental materialized view queries may not reference the same table more than once. Table sq_scratch.pk_one was seen multiple times.
+CREATE MATERIALIZED VIEW mv AS SELECT x FROM (WITH a AS (SELECT 1 AS y) SELECT x FROM t) UNION ALL SELECT x FROM (WITH a AS (SELECT 1 AS y) SELECT x FROM t) UNION ALL SELECT k FROM `sq_scratch.pk_one` UNION ALL SELECT k FROM `sq_scratch.pk_one`
+  Incremental materialized view queries may not reference the same table more than once. Table t was seen multiple times.

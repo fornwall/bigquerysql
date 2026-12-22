@@ -369,7 +369,7 @@ pub trait Catalog {
     }
 
     /// The fully qualified name that identifies a table, so materialized view checks recognize
-    /// two references to it as the same source; `None` compares handles instead.
+    /// two references to it as the same source; `None` uses its [name](Table::name).
     fn canonical_table_name(&self, _table: &dyn Table) -> Option<String> {
         None
     }
@@ -409,13 +409,22 @@ pub enum DdlOptionEvaluation {
     NotEvaluated,
 }
 
-fn option_evaluator_failure(error: CatalogError, evaluator: &str) -> Error {
+fn evaluator_failure(error: CatalogError, evaluator: &str) -> Error {
     match error {
         CatalogError::Failed(failure) => Error::from_catalog_failure(None, failure),
         CatalogError::NotFound => {
-            Error::catalog_failure(None, format!("{evaluator} option evaluator was not found"))
+            Error::catalog_failure(None, format!("{evaluator} evaluator was not found"))
         }
     }
+}
+
+pub(crate) fn evaluated_predicate(
+    catalog: &dyn Catalog,
+    predicate: &Expr,
+) -> crate::Result<Option<MaterializedViewPredicate>> {
+    catalog
+        .materialized_view_predicate(predicate)
+        .map_err(|error| evaluator_failure(error, "The materialized view predicate"))
 }
 
 pub(crate) fn evaluated_ddl_option(
@@ -424,7 +433,7 @@ pub(crate) fn evaluated_ddl_option(
 ) -> crate::Result<DdlOptionEvaluation> {
     catalog
         .evaluate_ddl_option(value)
-        .map_err(|error| option_evaluator_failure(error, "DDL"))
+        .map_err(|error| evaluator_failure(error, "DDL option"))
 }
 
 pub(crate) fn evaluated_request_option(
@@ -433,7 +442,7 @@ pub(crate) fn evaluated_request_option(
 ) -> crate::Result<Value> {
     catalog
         .evaluate_request_option(option)
-        .map_err(|error| option_evaluator_failure(error, "Request"))?
+        .map_err(|error| evaluator_failure(error, "Request option"))?
         .ok_or_else(|| {
             Error::unsupported("request option evaluation requires a Catalog runtime evaluator")
         })
