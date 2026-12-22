@@ -4,47 +4,28 @@ use crate::bigquery::table_schema::{
 };
 use std::sync::Arc;
 
-pub(super) fn key_constraints(stmt: &r::Statement) -> Result<()> {
-    for key in keys(stmt) {
-        match key {
-            Key::Primary(key) => {
-                if !key.unenforced {
-                    return reject("Enforcement of primary keys is not supported");
-                }
-                if !key.option_list.is_empty() {
-                    return reject("Primary key options are not supported");
-                }
-            }
-            Key::Foreign(key) => {
-                if key.enforced {
-                    return reject("Enforcement of foreign keys is not supported yet");
-                }
-                foreign_key_referential(key)?;
-                if !key.option_list.is_empty() {
-                    return reject("Options are not supported for FOREIGN KEY");
-                }
-                foreign_key_matches_the_primary_key(key)?;
-            }
+pub(super) fn key_constraints(stmt: &r::Statement, deferred: &DeferredErrors) -> Result<()> {
+    for (key, error) in keys(stmt).into_iter().zip(deferred.key_constraints()) {
+        if let Some(error) = error {
+            return reject(*error);
+        }
+        if let Key::Foreign(key) = key {
+            foreign_key_matches_the_primary_key(key)?;
         }
     }
     Ok(())
 }
 
-pub(super) fn primary_key(stmt: &r::Statement) -> Result<()> {
+pub(super) fn primary_key(stmt: &r::Statement, deferred: &mut DeferredErrors) -> Result<()> {
     let keys = keys(stmt);
     if keys.iter().any(|key| key.references_no_primary_key()) {
         return Ok(());
     }
-    for key in keys {
-        let Key::Primary(key) = key else {
-            continue;
-        };
-        if !key.constraint_name.is_empty() {
-            return reject("Named primary key constraint is not supported.");
-        }
-        if key.column_offset_list.is_empty() {
-            return reject("Primary key constraints must at least have one column.");
-        }
+    deferred.report(ErrorPriority::PrimaryKeyName)?;
+    let is_empty =
+        |key: &Key<'_>| matches!(key, Key::Primary(key) if key.column_offset_list.is_empty());
+    if keys.iter().any(is_empty) {
+        return reject("Primary key constraints must at least have one column.");
     }
     Ok(())
 }
@@ -91,21 +72,6 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>
         })
 }
 
-fn foreign_key_referential(key: &r::ForeignKey) -> Result<()> {
-    if key.match_mode != ast::ForeignKeyMatch::Simple {
-        return reject("MATCH is not supported for FOREIGN KEY");
-    }
-    for (clause, action) in [
-        ("ON UPDATE", key.update_action),
-        ("ON DELETE", key.delete_action),
-    ] {
-        if action != ast::ForeignKeyAction::NoAction {
-            return reject(format!("{clause} is not supported for FOREIGN KEY"));
-        }
-    }
-    Ok(())
-}
-
 fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
     let Some(primary) = stated_primary_key(key) else {
         return Ok(());
@@ -146,7 +112,7 @@ fn stated_primary_key(key: &r::ForeignKey) -> Option<&[usize]> {
 }
 
 pub(super) fn references_no_primary_key(key: &r::ForeignKey) -> bool {
-    !key.enforced && !references_the_primary_key(key)
+    !references_the_primary_key(key)
 }
 
 fn references_the_primary_key(key: &r::ForeignKey) -> bool {

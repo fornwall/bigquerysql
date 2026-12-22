@@ -11,8 +11,6 @@ tree_types! {
         pub ty: Type,
         /// Collation, `NOT NULL`, options and type parameters, per nesting level.
         pub annotations: Option<ColumnAnnotations>,
-        /// Whether the column was declared `HIDDEN`, which BigQuery rejects.
-        pub is_hidden: bool,
         /// The column as the statement's other expressions reference it.
         pub column: ResolvedColumn,
         pub default_value: Option<ColumnDefaultValue>,
@@ -36,20 +34,15 @@ tree_types! {
         pub type_parameters: crate::types::TypeParameters,
     }
 
-    /// A `PRIMARY KEY` constraint.
+    /// A `PRIMARY KEY` constraint, which is `NOT ENFORCED` and has no name.
     pub struct PrimaryKey {
         /// The key columns, as indexes into the table's columns; `column_name_list`
         /// names them as written.
         pub column_offset_list: Vec<usize>,
-        pub option_list: Vec<ResolvedOption>,
-        /// Whether the key was declared `NOT ENFORCED`.
-        pub unenforced: bool,
-        /// The constraint's name; empty when unnamed.
-        pub constraint_name: String,
         pub column_name_list: Vec<String>,
     }
 
-    /// A `FOREIGN KEY` constraint.
+    /// A `FOREIGN KEY` constraint, which is `NOT ENFORCED`.
     ///
     /// Equality compares the referenced table by identity (`Arc::ptr_eq`).
     pub struct ForeignKey {
@@ -61,11 +54,6 @@ tree_types! {
         pub referenced_path: Box<str>,
         /// The referenced columns, as indexes into [`Table::columns`].
         pub referenced_column_offset_list: Vec<usize>,
-        pub match_mode: ForeignKeyMatch,
-        pub update_action: ForeignKeyAction,
-        pub delete_action: ForeignKeyAction,
-        pub enforced: bool,
-        pub option_list: Vec<ResolvedOption>,
         pub referencing_column_list: Vec<String>,
     }
 

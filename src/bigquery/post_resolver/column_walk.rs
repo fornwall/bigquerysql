@@ -24,7 +24,7 @@ pub(super) fn column_annotations(
     };
     match stmt {
         r::Statement::CreateExternalTable(create) => {
-            reject_hidden(&create.base.column_definition_list)?;
+            walk.reject_hidden(&create.base.column_definition_list)?;
             walk.annotated_columns(&create.base.column_definition_list)
         }
         r::Statement::CreateView(view) => walk.annotated_columns(&view.base.column_definition_list),
@@ -51,7 +51,7 @@ impl ColumnWalk<'_, '_> {
                     .map(unsupported_collation),
             )?;
         }
-        reject_hidden(&base.column_definition_list)?;
+        self.reject_hidden(&base.column_definition_list)?;
         let written = unsupported_collate_specs(stmt);
         for column in base.column_definition_list.iter().rev() {
             self.column(column)?;
@@ -59,6 +59,14 @@ impl ColumnWalk<'_, '_> {
                 unsupported_spec_of_column(&column.column.collation, &written)
                     .map(unsupported_collation),
             )?;
+        }
+        Ok(())
+    }
+
+    fn reject_hidden(&self, columns: &[r::ColumnDefinition]) -> Result<()> {
+        let is_hidden = |column: &r::ColumnDefinition| self.deferred.is_hidden(column.column.id);
+        if columns.iter().any(is_hidden) {
+            return reject("HIDDEN columns are not supported");
         }
         Ok(())
     }
@@ -96,7 +104,7 @@ impl ColumnWalk<'_, '_> {
     }
 
     fn added_column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
-        reject_hidden(std::slice::from_ref(column))?;
+        self.reject_hidden(std::slice::from_ref(column))?;
         self.column(column)?;
         reject_if(declared_field_error(&column.name, &column.ty))?;
         if column
@@ -172,13 +180,6 @@ impl ColumnWalk<'_, '_> {
         })?;
         Ok(deferred)
     }
-}
-
-fn reject_hidden(columns: &[r::ColumnDefinition]) -> Result<()> {
-    if columns.iter().any(|column| column.is_hidden) {
-        return reject("HIDDEN columns are not supported");
-    }
-    Ok(())
 }
 
 fn not_null_array(path: &str, ty: &Type, annotations: &r::ColumnAnnotations) -> Option<String> {

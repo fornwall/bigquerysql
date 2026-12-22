@@ -100,9 +100,9 @@ pub use tvf::{
 
 use crate::ast::{
     AssignmentOp, BoundaryType, ColumnPropagationMode, DeterminismLevel, DropMode, EdgeOrientation,
-    ForeignKeyAction, ForeignKeyMatch, FrameUnit, GraphLabelOp, GraphPathModeKind,
-    HavingModifierKind, LoadInsertionMode, MergeMatchType, ProcedureParameterMode,
-    RowPatternAnchor, RowPatternOp, SampleUnit, SqlSecurity,
+    FrameUnit, GraphLabelOp, GraphPathModeKind, HavingModifierKind, LoadInsertionMode,
+    MergeMatchType, ProcedureParameterMode, RowPatternAnchor, RowPatternOp, SampleUnit,
+    SqlSecurity,
 };
 use crate::types::{Collation, Type};
 use std::sync::Arc;

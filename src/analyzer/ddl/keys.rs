@@ -4,6 +4,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
@@ -41,14 +42,12 @@ impl Analyzer<'_> {
                     if key.is_some() || attributes.next().is_some() {
                         return Err(Error::duplicate_name(Some(column.span), MULTIPLE));
                     }
+                    self.defer_primary_key_error(enforced, false);
                     let offset = index
                         .find(&column.name.name)
                         .expect("a column attribute belongs to a column of the list");
                     key = Some(r::PrimaryKey {
                         column_offset_list: vec![offset],
-                        option_list: Vec::new(),
-                        unenforced: !enforced,
-                        constraint_name: String::new(),
                         column_name_list: vec![column.name.name.clone()],
                     });
                 }
@@ -91,17 +90,45 @@ impl Analyzer<'_> {
             };
             column_offset_list.push(offset);
         }
+        let options =
+            self.resolve_options_list(pk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
+        self.defer_primary_key_error(pk.enforced, !options.is_empty());
+        if pk.constraint_name.is_some() {
+            self.deferred_errors.defer(
+                ErrorPriority::PrimaryKeyName,
+                "Named primary key constraint is not supported.",
+            );
+        }
         Ok(r::PrimaryKey {
             column_offset_list,
-            option_list: self
-                .resolve_options_list(pk.options.as_ref(), Some(OptionTarget::TableConstraint))?,
-            unenforced: !pk.enforced,
-            constraint_name: pk
-                .constraint_name
-                .as_ref()
-                .map_or_default(|name| name.name.clone()),
             column_name_list,
         })
+    }
+
+    fn defer_primary_key_error(&mut self, enforced: bool, has_options: bool) {
+        self.deferred_errors.defer_key_constraint(if enforced {
+            Some("Enforcement of primary keys is not supported")
+        } else if has_options {
+            Some("Primary key options are not supported")
+        } else {
+            None
+        });
+    }
+
+    fn defer_foreign_key_error(&mut self, key: &ast::ForeignKeyReference, has_options: bool) {
+        self.deferred_errors.defer_key_constraint(if key.enforced {
+            Some("Enforcement of foreign keys is not supported yet")
+        } else if key.match_mode != ast::ForeignKeyMatch::Simple {
+            Some("MATCH is not supported for FOREIGN KEY")
+        } else if key.actions.update != ast::ForeignKeyAction::NoAction {
+            Some("ON UPDATE is not supported for FOREIGN KEY")
+        } else if key.actions.delete != ast::ForeignKeyAction::NoAction {
+            Some("ON DELETE is not supported for FOREIGN KEY")
+        } else if has_options {
+            Some("Options are not supported for FOREIGN KEY")
+        } else {
+            None
+        });
     }
 
     pub(super) fn resolve_foreign_keys(
@@ -143,6 +170,7 @@ impl Analyzer<'_> {
                             reference,
                             index,
                         )?;
+                        self.defer_foreign_key_error(reference, false);
                         resolved.push((key, constraint_name.as_ref(), *span));
                     }
                 }
@@ -167,14 +195,15 @@ impl Analyzer<'_> {
         fk: &ast::ForeignKey,
         index: &ColumnIndex,
     ) -> Result<r::ForeignKey> {
-        let mut key = self.resolve_foreign_key_reference(
+        let key = self.resolve_foreign_key_reference(
             fk.constraint_name.as_ref(),
             &fk.columns,
             &fk.reference,
             index,
         )?;
-        key.option_list =
+        let options =
             self.resolve_options_list(fk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
+        self.defer_foreign_key_error(&fk.reference, !options.is_empty());
         Ok(key)
     }
 
@@ -201,11 +230,6 @@ impl Analyzer<'_> {
             referenced_table: table.clone(),
             referenced_path: table_name.as_str().into(),
             referenced_column_offset_list: Vec::new(),
-            match_mode: reference.match_mode,
-            update_action: reference.actions.update,
-            delete_action: reference.actions.delete,
-            enforced: reference.enforced,
-            option_list: Vec::new(),
             referencing_column_list: Vec::new(),
         };
 

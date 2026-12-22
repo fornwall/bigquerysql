@@ -153,7 +153,7 @@ pub(crate) fn validate(
     connection_and_schema::connection_name(stmt)?;
     connection_and_schema::required_option(stmt)?;
     cluster_by::cluster_by_entries(stmt)?;
-    constraints::key_constraints(stmt)?;
+    constraints::key_constraints(stmt, &deferred)?;
     let mut values = option_values::OptionValueChecker::new(context.request_catalog);
     let outcome = rules_from_table_option_values(
         stmt,
@@ -266,7 +266,7 @@ fn rules_from_table_option_values(
         labels_then_clustering(stmt, checking, values)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        constraints::primary_key(stmt)?;
+        constraints::primary_key(stmt, deferred)?;
     }
     constraints::alter_foreign_key_references_self(stmt)?;
     materialized_view::materialized_view_operations(stmt, Some(context.catalog))?;

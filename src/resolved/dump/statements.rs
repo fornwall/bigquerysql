@@ -552,9 +552,6 @@ impl CreateViewBase {
 impl PrimaryKey {
     fn dump(&self, d: &mut Dumper) {
         write!(d, "primary_key: [{}]", self.column_name_list.join(", "));
-        write!(d, "{}", text_if(self.unenforced, " NOT ENFORCED"));
-        d.suffix(" CONSTRAINT ", &self.constraint_name);
-        d.options("option_list", &self.option_list);
     }
 }
 
@@ -562,17 +559,12 @@ impl ForeignKey {
     fn dump(&self, d: &mut Dumper) {
         write!(
             d,
-            "foreign_key: [{}] REFERENCES {} {:?} MATCH {} ON UPDATE {} ON DELETE {} {}ENFORCED",
+            "foreign_key: [{}] REFERENCES {} {:?}",
             self.referencing_column_list.join(", "),
             self.referenced_table.name(),
             self.referenced_column_offset_list,
-            enum_name(self.match_mode.label()),
-            enum_name(self.update_action.label()),
-            enum_name(self.delete_action.label()),
-            text_if(!self.enforced, "NOT "),
         );
         d.suffix(" CONSTRAINT ", &self.constraint_name);
-        d.options("option_list", &self.option_list);
     }
 }
 

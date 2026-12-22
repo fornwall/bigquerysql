@@ -202,8 +202,7 @@ leaves! {
     EdgeOrientation, GraphPathModeKind, GraphPathCost, GraphPathSearchPrefix, ObjectAccess,
     MergeActionType, CreateMode, ScalarFunctionSignature, ProcedureSignature, IndexType,
     AlterObject, AssignmentOp, MergeMatchType, LoadInsertionMode,
-    SqlSecurity, DeterminismLevel, ProcedureParameterMode, ForeignKeyMatch,
-    ForeignKeyAction, DropMode,
+    SqlSecurity, DeterminismLevel, ProcedureParameterMode, DropMode,
 }
 
 /// Collects the child nodes.

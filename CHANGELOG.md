@@ -12,7 +12,7 @@ experimental: any release may change its API.
 - `resolved::Statement::node_name()` returns GoogleSQL's name of the statement,
   and `Type::is_simple_type()` whether GoogleSQL calls the type simple.
 - `ast::InsertColumnItem` has the field `using` for `USING` in an `INSERT` column
-  list, and `resolved::ColumnDefinition` has `is_hidden`. BigQuery rejects both.
+  list, which BigQuery rejects.
 - `ast::PathExpression::name_strs()` returns the names of a path.
 - `resolved::ColumnDefinition::type_parameter_tree()` returns the type parameters
   of a declared column and of the types nested in it.
@@ -165,6 +165,11 @@ experimental: any release may change its API.
 - `catalog::UserDefinedArgumentType` and `UserDefinedArgument::cardinality`: an
   argument of a BigQuery function has a type and is required. A SQL function
   with an `ANY TYPE` argument has a `TemplatedFunctionBody`.
+- The parts of a key in the resolved tree whose only allowed value is the
+  default: `enforced`, `match_mode`, `update_action`, `delete_action` and
+  `option_list` of a `ForeignKey`, and `unenforced`, `option_list` and
+  `constraint_name` of a `PrimaryKey`. A key that says otherwise is an error, as
+  before.
 - `resolved::GraphEdgeDirection`; a `GraphExpandJoin` names the node table that
   the edge leads to.
 - `as_any()` of the catalog object traits; call `downcast_ref()` on the object.

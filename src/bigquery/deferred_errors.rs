@@ -16,6 +16,7 @@ pub(crate) enum ErrorPriority {
     BuiltinTvf,
     AggregateWhereInlining,
     AlteredFieldName,
+    PrimaryKeyName,
 }
 
 /// The first, by priority and then source offset, of the errors that BigQuery reports only
@@ -24,8 +25,13 @@ pub(crate) enum ErrorPriority {
 pub(crate) struct DeferredErrors {
     first: Option<(ErrorPriority, usize, Error)>,
     last_reported: Option<ErrorPriority>,
+    /// The ids of the `HIDDEN` columns.
+    hidden_columns: Vec<usize>,
     /// The error of each generated column, by the column's id.
     generated_columns: Vec<(usize, &'static str)>,
+    /// What each key constraint declares that BigQuery does not support, in the order in which
+    /// the keys resolve.
+    key_constraints: Vec<Option<&'static str>>,
 }
 
 impl DeferredErrors {
@@ -48,6 +54,14 @@ impl DeferredErrors {
         }
     }
 
+    pub(crate) fn defer_hidden_column(&mut self, column_id: usize) {
+        self.hidden_columns.push(column_id);
+    }
+
+    pub(crate) fn is_hidden(&self, column_id: usize) -> bool {
+        self.hidden_columns.contains(&column_id)
+    }
+
     pub(crate) fn defer_generated_column(&mut self, column_id: usize, message: &'static str) {
         self.generated_columns.push((column_id, message));
     }
@@ -57,6 +71,14 @@ impl DeferredErrors {
         let mut columns = self.generated_columns.iter();
         let (_, message) = columns.find(|(id, _)| *id == column_id)?;
         Some(Error::bigquery_restriction(None, *message))
+    }
+
+    pub(crate) fn defer_key_constraint(&mut self, error: Option<&'static str>) {
+        self.key_constraints.push(error);
+    }
+
+    pub(crate) fn key_constraints(&self) -> &[Option<&'static str>] {
+        &self.key_constraints
     }
 
     pub(crate) fn report(&mut self, priority: ErrorPriority) -> Result<()> {

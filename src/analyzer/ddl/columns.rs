@@ -101,6 +101,11 @@ impl Analyzer<'_> {
             .map(|expr| self.resolve_column_default_value(expr, Some(&ty), scope))
             .transpose()?;
         let resolved = self.new_column(table_name, column.name.name.clone(), ty.clone());
+        if column_attributes(schema)
+            .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. }))
+        {
+            self.deferred_errors.defer_hidden_column(resolved.id);
+        }
         if let Some(generated) = generated {
             let declared = (!matches!(schema.kind, ast::ColumnSchemaKind::Inferred))
                 .then_some((&ty, annotations.as_ref()));
@@ -112,8 +117,6 @@ impl Analyzer<'_> {
             name: column.name.name.clone(),
             ty,
             annotations,
-            is_hidden: column_attributes(schema)
-                .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. })),
             column: resolved,
             default_value,
         })

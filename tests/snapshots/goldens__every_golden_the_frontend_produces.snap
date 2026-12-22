@@ -19059,13 +19059,13 @@ CreateTableStmt
   name_path: t1
   ColumnDefinition c1 [INT64] := t1.c1#1
   ColumnDefinition c2 [STRING] := t1.c2#2
-  primary_key: [C1] NOT ENFORCED
+  primary_key: [C1]
 
 == analyze::keys_and_constraints::create_table_resolves_its_primary_and_foreign_keys :: CREATE TABLE t1 (c1 INT64 PRIMARY KEY NOT ENFORCED)
 CreateTableStmt
   name_path: t1
   ColumnDefinition c1 [INT64] := t1.c1#1
-  primary_key: [c1] NOT ENFORCED
+  primary_key: [c1]
 
 == analyze::keys_and_constraints::the_duplicate_constraint_name_check_runs_before_the_next_element :: CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyValue (Key), CONSTRAINT c FOREIGN KEY (y) REFERENCES KeyValue (Key), CONSTRAINT d FOREIGN KEY (nosuch) REFERENCES KeyValue (Key))
 ERROR: Duplicate constraint name c [at 1:92]
@@ -19120,7 +19120,7 @@ CreateTableStmt
   name_path: t1
   ColumnDefinition x [INT64] := t1.x#1
   pseudo_column_list: t1._partitiondate#2, t1._partitiontime#3
-  primary_key: [x] NOT ENFORCED
+  primary_key: [x]
   partition_by_list:
     ColumnRef(t1._partitiondate#2) [DATE]
 

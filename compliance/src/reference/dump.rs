@@ -637,9 +637,7 @@ trees! {
     }
     PrimaryKey("PrimaryKey") |key| {
         column_offset_list,
-        option_list,
-        unenforced?,
-        constraint_name?,
+        unenforced = &true,
         column_name_list = (!key.column_name_list.is_empty())
             .then(|| Text(identifier_list(&key.column_name_list))),
     }
@@ -648,11 +646,10 @@ trees! {
         referencing_column_offset_list,
         referenced_table = text(key.referenced_table.name()),
         referenced_column_offset_list,
-        match_mode,
-        update_action,
-        delete_action,
-        enforced,
-        option_list,
+        match_mode = &ast::ForeignKeyMatch::Simple,
+        update_action = &ast::ForeignKeyAction::NoAction,
+        delete_action = &ast::ForeignKeyAction::NoAction,
+        enforced = &false,
         referencing_column_list?,
     }
     Privilege("Privilege") |privilege| { action_type, unit_list }

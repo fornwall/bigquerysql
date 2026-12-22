@@ -131,7 +131,6 @@ impl Analyzer<'_> {
                     name: String::from(&*oc.name),
                     ty: nc.column.ty.clone(),
                     annotations: explicit_annotations.get(index).cloned().flatten(),
-                    is_hidden: false,
                     column: r::ResolvedColumn::new_with_collation(
                         self.new_column_id(),
                         table_name,
