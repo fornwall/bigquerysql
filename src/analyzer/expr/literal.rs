@@ -9,6 +9,7 @@ use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
+use std::borrow::Cow;
 
 fn prefixed_literal_type_name(src: &str, span: crate::Span) -> String {
     let bytes = src.as_bytes();
@@ -19,24 +20,21 @@ fn prefixed_literal_type_name(src: &str, span: crate::Span) -> String {
     src.get(span.start..end).unwrap_or_default().to_upper()
 }
 
-pub(in crate::analyzer) fn parse_int_literal(text: &str, negated: bool) -> Option<i64> {
-    let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
-    let radix = if hex.is_some() { 16 } else { 10 };
-    let digits = hex.unwrap_or(text);
-    if negated {
-        i64::from_str_radix(&format!("-{digits}"), radix).ok()
-    } else {
-        i64::from_str_radix(digits, radix).ok()
-    }
-}
-
-/// The value of an integer literal, or of one after a minus sign.
+/// The value of an integer literal written as `text`, or of one after a minus sign.
 pub(in crate::analyzer) fn int_literal(
+    value: Option<u64>,
     text: &str,
     negated: bool,
     span: crate::Span,
 ) -> Result<i64> {
-    parse_int_literal(text, negated).ok_or_else(|| {
+    let signed = |value| {
+        if negated {
+            0_i64.checked_sub_unsigned(value)
+        } else {
+            i64::try_from(value).ok()
+        }
+    };
+    value.and_then(signed).ok_or_else(|| {
         let kind = if text.starts_with("0x") || text.starts_with("0X") {
             "hex integer"
         } else {
@@ -49,16 +47,19 @@ pub(in crate::analyzer) fn int_literal(
 
 /// The text of a float literal, with the sign right before it; parentheses and plus signs around
 /// the literal do not count.
-pub(super) fn float_literal_text(mut operand: &ast::Expr) -> Option<std::borrow::Cow<'_, str>> {
+pub(super) fn float_literal_text<'s>(
+    mut operand: &ast::Expr,
+    src: &'s str,
+) -> Option<Cow<'s, str>> {
     loop {
         match operand.unparenthesized() {
-            ast::Expr::FloatLiteral { text, .. } => return Some(text.as_str().into()),
+            ast::Expr::FloatLiteral { span } => return Some(span.text(src).into()),
             ast::Expr::Unary {
                 op, operand: inner, ..
             } => match (op, &**inner) {
                 (ast::UnaryOp::Plus, inner) => operand = inner,
-                (ast::UnaryOp::Minus, ast::Expr::FloatLiteral { text, .. }) => {
-                    return Some(format!("-{text}").into());
+                (ast::UnaryOp::Minus, ast::Expr::FloatLiteral { span }) => {
+                    return Some(format!("-{}", span.text(src)).into());
                 }
                 _ => return None,
             },
@@ -251,11 +252,15 @@ impl crate::analyzer::Analyzer<'_> {
         span: crate::Span,
     ) -> Result<Option<r::Expr>> {
         Ok(match literal {
-            ast::Expr::IntLiteral { text, .. } => {
-                let value = int_literal(text, negated, span)?;
+            ast::Expr::IntLiteral {
+                value,
+                span: digits,
+            } => {
+                let value = int_literal(*value, digits.text(self.src), negated, span)?;
                 Some(lit(r::Value::Int64(value), Type::Int64))
             }
-            ast::Expr::FloatLiteral { text, span: digits } => {
+            ast::Expr::FloatLiteral { span: digits } => {
+                let text = digits.text(self.src);
                 let value: f64 = text.parse().map_err(|_| {
                     let sign = if negated { "-" } else { "" };
                     Error::invalid_literal(
@@ -335,7 +340,7 @@ mod tests {
         ] {
             let parsed = parse_expression(sql).expect("parses");
             assert_eq!(
-                float_literal_text(&parsed).as_deref(),
+                float_literal_text(&parsed, sql).as_deref(),
                 expected,
                 "for `{sql}`"
             );

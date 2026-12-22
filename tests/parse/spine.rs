@@ -15,7 +15,7 @@ fn hash<T: Hash>(value: &T) -> u64 {
 
 fn leaf(text: &str) -> Expr {
     Expr::IntLiteral {
-        text: text.to_string(),
+        value: text.parse().ok(),
         span: Span::new(0, 1),
     }
 }

@@ -1,5 +1,4 @@
 use super::aggregate::GROUP_BY_PRODUCER;
-use super::expr::literal::parse_int_literal;
 use super::prune::ColumnIdSet;
 use super::scope::NamedColumn;
 use super::select::star::unpack_is_not_supported;
@@ -394,10 +393,12 @@ fn resolve_unpivot_label(expr: &ast::Expr) -> Result<r::Expr> {
         ast::Expr::StringLiteral { value, .. } => {
             Ok(types::lit(r::Value::String(value.clone()), Type::String))
         }
-        ast::Expr::IntLiteral { text, span } => {
-            let value = parse_int_literal(text, false).ok_or_else(|| {
-                Error::invalid_literal(Some(*span), "Invalid integer label for UNPIVOT clause")
-            })?;
+        ast::Expr::IntLiteral { value, span } => {
+            let value = value
+                .and_then(|value| i64::try_from(value).ok())
+                .ok_or_else(|| {
+                    Error::invalid_literal(Some(*span), "Invalid integer label for UNPIVOT clause")
+                })?;
             Ok(types::lit(r::Value::Int64(value), Type::Int64))
         }
         _ => unreachable!("the parser restricts UNPIVOT labels to string and integer literals"),

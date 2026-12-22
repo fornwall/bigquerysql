@@ -46,7 +46,7 @@ impl TypeContext<'_> {
         }
     }
 
-    fn parameters(&mut self, t: &ast::Type, ty: &Type) -> Result<TypeParameters> {
+    fn parameters(&mut self, t: &ast::Type, ty: &Type, src: &str) -> Result<TypeParameters> {
         let Some(parameters) = &t.parameters else {
             return Ok(TypeParameters::default());
         };
@@ -56,7 +56,7 @@ impl TypeContext<'_> {
                 format!("Parameterized types are not supported in {context}"),
             ));
         }
-        let resolved = crate::analyzer::type_parameters::resolve(parameters, ty)?;
+        let resolved = crate::analyzer::type_parameters::resolve(parameters, ty, src)?;
         if let TypeContext::Cast(parameters_error) = self {
             parameters_error.get_or_insert_with(|| {
                 Error::bigquery_restriction(
@@ -212,7 +212,7 @@ fn resolve_type(t: &ast::Type, src: &str, context: &mut TypeContext<'_>) -> Resu
             ));
         }
     };
-    let parameters = context.parameters(t, &ty)?;
+    let parameters = context.parameters(t, &ty, src)?;
     let collation = match &t.collate {
         Some(collate) => context.collation(collate, &ty)?,
         None if collations.iter().any(Collation::is_specified) => {

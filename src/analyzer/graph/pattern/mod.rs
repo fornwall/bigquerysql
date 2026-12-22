@@ -356,7 +356,7 @@ impl Analyzer<'_> {
                      cannot be 0",
                 );
             }
-            if can_match_nothing(quantifier)? {
+            if can_match_nothing(quantifier, self.src)? {
                 info.min_node_count = 0;
                 info.min_path_length = 0;
             }
@@ -463,7 +463,7 @@ fn validate_edge_cost_declaration(
 }
 
 /// Checks a quantifier's literal bounds, and returns whether zero repetitions satisfy it.
-fn can_match_nothing(quantifier: &ast::Quantifier) -> Result<bool> {
+fn can_match_nothing(quantifier: &ast::Quantifier, src: &str) -> Result<bool> {
     use ast::{QuantifierKind as Kind, QuantifierSymbol as Symbol};
 
     let (lower, upper) = match &quantifier.kind {
@@ -476,14 +476,17 @@ fn can_match_nothing(quantifier: &ast::Quantifier) -> Result<bool> {
         Kind::Fixed(bound) => (Some(bound), Some(bound)),
         Kind::Bounded { lower, upper } => (lower.bound.as_ref(), upper.bound.as_ref()),
     };
-    let lower_value = lower.map(literal_int).transpose()?.flatten();
+    let lower_value = lower
+        .map(|bound| literal_int(bound, src))
+        .transpose()?
+        .flatten();
     let Some(upper) = upper else {
         return Err(Error::feature_not_enabled(
             Some(quantifier.span),
             "Unbounded quantifier is not supported",
         ));
     };
-    let upper_value = literal_int(upper)?;
+    let upper_value = literal_int(upper, src)?;
     if upper_value.is_some_and(|value| value <= 0) {
         return invalid(
             upper.span(),
@@ -504,11 +507,11 @@ fn can_match_nothing(quantifier: &ast::Quantifier) -> Result<bool> {
     Ok(matches!(quantifier.kind, Kind::Bounded { .. }) && lower_value.unwrap_or(0) == 0)
 }
 
-fn literal_int(expr: &ast::Expr) -> Result<Option<i64>> {
-    let ast::Expr::IntLiteral { text, span } = expr.unparenthesized() else {
+fn literal_int(expr: &ast::Expr, src: &str) -> Result<Option<i64>> {
+    let ast::Expr::IntLiteral { value, span } = expr.unparenthesized() else {
         return Ok(None);
     };
-    int_literal(text, false, *span).map(Some)
+    int_literal(*value, span.text(src), false, *span).map(Some)
 }
 
 fn invalid<T>(span: Span, message: impl Into<String>) -> Result<T> {

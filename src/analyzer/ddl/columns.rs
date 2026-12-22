@@ -235,7 +235,7 @@ impl Analyzer<'_> {
         let type_parameters = schema
             .parameters
             .as_ref()
-            .map(|list| crate::analyzer::type_parameters::resolve(list, &ty))
+            .map(|list| crate::analyzer::type_parameters::resolve(list, &ty, self.src))
             .transpose()?
             .unwrap_or_default();
         let collation_name = schema

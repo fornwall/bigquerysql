@@ -19,10 +19,12 @@ use crate::spine::{Spine, SpineNode};
 node! {
     /// An expression. Every variant carries its byte range as `span`, or inside its payload.
     enum Expr {
-        /// An integer literal; `text` is as written, such as `0x1F`.
-        IntLiteral { -text: String } as format!("IntLiteral({text})"),
-        /// A floating-point literal; `text` is as written, such as `1.5e3`.
-        FloatLiteral { -text: String } as format!("FloatLiteral({text})"),
+        /// An integer literal; `value` is `None` if a `u64` cannot hold it.
+        IntLiteral {
+            -value: Option<u64>,
+        } as |sql: &str, span: Span| format!("IntLiteral({})", span.text(sql)),
+        /// A floating-point literal.
+        FloatLiteral {} as |sql: &str, span: Span| format!("FloatLiteral({})", span.text(sql)),
         /// A string literal; `value` is the unescaped concatenation of `components`.
         StringLiteral { components: Vec<LiteralComponent>, -value: String },
         /// A bytes literal; `value` is the unescaped concatenation of `components`.

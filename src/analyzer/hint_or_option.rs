@@ -1,4 +1,3 @@
-use super::expr::literal::parse_int_literal;
 use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -161,7 +160,7 @@ impl Analyzer<'_> {
             options.push(r::ResolvedOption {
                 qualifier: None,
                 name: NUM_SHARDS.to_string(),
-                value: resolve_num_shards(shard_count)?,
+                value: resolve_num_shards(shard_count, self.src)?,
                 assignment_op: ast::AssignmentOp::Assign,
             });
         }
@@ -264,15 +263,20 @@ pub(super) fn unknown_option_message(name: &ast::Identifier) -> String {
     format!("Unknown option: {}", to_identifier_literal(&name.name))
 }
 
-fn resolve_num_shards(expr: &ast::Expr) -> Result<r::Expr> {
-    let ast::Expr::IntLiteral { text, span } = expr else {
+fn resolve_num_shards(expr: &ast::Expr, src: &str) -> Result<r::Expr> {
+    let ast::Expr::IntLiteral { value, span } = expr else {
         unreachable!("the parser restricts @N to an integer literal")
     };
-    let value = parse_int_literal(text, false).ok_or_else(|| {
-        Error::invalid_literal(
-            Some(*span),
-            format!("Invalid INT64 literal in @{NUM_SHARDS} hint: {text}"),
-        )
-    })?;
+    let value = value
+        .and_then(|value| i64::try_from(value).ok())
+        .ok_or_else(|| {
+            Error::invalid_literal(
+                Some(*span),
+                format!(
+                    "Invalid INT64 literal in @{NUM_SHARDS} hint: {}",
+                    span.text(src)
+                ),
+            )
+        })?;
     Ok(types::lit(r::Value::Int64(value), Type::Int64))
 }

@@ -224,7 +224,7 @@ impl Analyzer<'_> {
         let converted = if ty != target && ty.equivalent(target) {
             Some(value.clone())
         } else if let (r::Value::Float64(_), Type::Numeric | Type::BigNumeric) = (value, target)
-            && let Some(text) = literal::float_literal_text(source)
+            && let Some(text) = literal::float_literal_text(source, self.src)
         {
             value::decimal_value(&text, target)
         } else {

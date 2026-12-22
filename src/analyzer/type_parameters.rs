@@ -17,8 +17,12 @@ fn error(at: Span, message: impl Into<String>) -> Error {
     Error::feature_not_enabled(Some(at), message)
 }
 
-pub(super) fn resolve(list: &ast::TypeParameterList, ty: &Type) -> Result<TypeParameters> {
-    let values = parameter_values(list)?;
+pub(super) fn resolve(
+    list: &ast::TypeParameterList,
+    ty: &Type,
+    src: &str,
+) -> Result<TypeParameters> {
+    let values = parameter_values(list, src)?;
     let at = list.span;
     let name = ty.short_type_name();
     let message = match ty {
@@ -47,12 +51,12 @@ pub(super) fn resolve(list: &ast::TypeParameterList, ty: &Type) -> Result<TypePa
     Err(error(at, message))
 }
 
-fn parameter_values(list: &ast::TypeParameterList) -> Result<Vec<Parameter>> {
+fn parameter_values(list: &ast::TypeParameterList, src: &str) -> Result<Vec<Parameter>> {
     list.iter()
         .map(|parameter| match parameter {
             ast::TypeParameter::Max { .. } => Ok(Parameter::Max),
-            ast::TypeParameter::Literal(ast::Expr::IntLiteral { text, span }) => {
-                int_literal(text, false, *span).map(Parameter::Integer)
+            ast::TypeParameter::Literal(ast::Expr::IntLiteral { value, span }) => {
+                int_literal(*value, span.text(src), false, *span).map(Parameter::Integer)
             }
             ast::TypeParameter::Literal(_) => Ok(Parameter::Other),
         })

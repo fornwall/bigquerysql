@@ -246,17 +246,20 @@ impl Parser<'_> {
         match self.kind() {
             TokenKind::IntLiteral => {
                 self.bump();
+                let text = self.text(start);
+                let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
+                let value = match hex {
+                    Some(digits) => u64::from_str_radix(digits, 16),
+                    None => text.parse(),
+                };
                 Ok(Expr::IntLiteral {
-                    text: self.text(start).to_string(),
+                    value: value.ok(),
                     span: start,
                 })
             }
             TokenKind::FloatLiteral => {
                 self.bump();
-                Ok(Expr::FloatLiteral {
-                    text: self.text(start).to_string(),
-                    span: start,
-                })
+                Ok(Expr::FloatLiteral { span: start })
             }
             TokenKind::StringLiteral => self.parse_string_literal(),
             TokenKind::BytesLiteral => self.parse_bytes_literal(),
