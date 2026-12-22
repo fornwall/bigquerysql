@@ -318,12 +318,27 @@ fn unify<'a>(
 
 /// The types a signature's templated kinds stand for in one call; a kind no argument decides
 /// stands for `INT64`, or for nothing when it is a measure or a graph type.
+///
+/// Most signatures name one kind or none, so only the others allocate.
 #[derive(Default)]
-struct TemplatedTypes([Option<Type>; Templated::ALL.len()]);
+struct TemplatedTypes {
+    first: Option<(Templated, Type)>,
+    rest: Vec<(Templated, Type)>,
+}
 
 impl TemplatedTypes {
     fn get(&self, kind: Templated) -> Option<&Type> {
-        self.0[kind as usize].as_ref()
+        let mut inferred = self.first.iter().chain(&self.rest);
+        inferred.find(|(of, _)| *of == kind).map(|(_, ty)| ty)
+    }
+
+    fn insert(&mut self, kind: Templated, ty: Option<Type>) {
+        let ty = ty.map(|ty| (kind, ty));
+        if self.first.is_none() {
+            self.first = ty;
+        } else {
+            self.rest.extend(ty);
+        }
     }
 
     fn infer(
@@ -347,7 +362,7 @@ impl TemplatedTypes {
                 .filter(|kind| signature.names(*kind))
         };
         for kind in named() {
-            types.0[kind as usize] = if kind.is_array() {
+            let ty = if kind.is_array() {
                 let arrays = args.clone().filter(|(param, _)| *param == kind);
                 types.infer_array(kind, arrays.map(|(_, arg)| arg), ret == Some(kind), explain)?
             } else if kind == Templated::RangeAny1 {
@@ -364,6 +379,7 @@ impl TemplatedTypes {
                     .filter_map(|(param, arg)| evidence(param, arg, kind));
                 unify(kind, evidence, explain)?
             };
+            types.insert(kind, ty);
         }
         if let Some(ret) = ret
             && types.get(ret.element().unwrap_or(ret)).is_none()
@@ -381,7 +397,7 @@ impl TemplatedTypes {
                     let element = kind.element().and_then(|element| types.get(element));
                     Arc::new(element.cloned().unwrap_or(Type::Int64))
                 };
-                types.0[kind as usize] = match kind {
+                let ty = match kind {
                     Templated::Any1 | Templated::Any2 | Templated::Any3 | Templated::Any4 => {
                         Some(Type::Int64)
                     }
@@ -395,6 +411,7 @@ impl TemplatedTypes {
                     | Templated::GraphNode
                     | Templated::GraphEdge => None,
                 };
+                types.insert(kind, ty);
             }
         }
         Ok(types)
