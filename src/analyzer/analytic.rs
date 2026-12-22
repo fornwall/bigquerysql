@@ -1,4 +1,5 @@
 use super::aggregate::null_handling_modifier;
+use super::expr::call::{CalledName, UnresolvedCall};
 use super::expr::name::implicit_field_name;
 use super::types;
 use super::value;
@@ -8,13 +9,10 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::{
-    BuiltinFunction, FunctionKind, UserDefinedFunction, WindowOrdering, WindowSupport,
-};
+use crate::function::{BuiltinFunction, Function, FunctionKind, WindowOrdering, WindowSupport};
 use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::Type;
-use std::sync::Arc;
 
 pub(super) const ANALYTIC_PRODUCER: &str = "$analytic";
 
@@ -139,16 +137,13 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
         let scope = &scope.arguments_scope(scope.clone());
+        let args = args.iter().map(super::functions::argument_value);
         self.in_context(
             ExprContext {
                 analytic: AnalyticContext::InAnalyticArgument(span),
                 ..self.expr_context.clone()
             },
-            |a| {
-                args.iter()
-                    .map(|arg| a.resolve_expr(super::functions::argument_value(arg), scope))
-                    .collect()
-            },
+            |a| a.resolve_exprs(args, scope),
         )
     }
 
@@ -320,11 +315,9 @@ impl<'a> Analyzer<'a> {
         let ast::Expr::FunctionCall {
             name,
             chained_base,
-            args,
-            distinct,
             modifiers,
-            hint: _,
             span: call_span,
+            ..
         } = call
         else {
             return Err(Error::unsupported(
@@ -334,7 +327,6 @@ impl<'a> Analyzer<'a> {
         let base = chained_base.as_deref();
         let call_span = super::expr::call_error_span(base, name, *call_span);
         let span = super::expr::call_error_span(base, name, span);
-        let args = super::expr::CallArguments::new(base, args);
         if let Some(message) = self.enclosing.analytic_call_error {
             return Err(Error::invalid_clause(Some(span), message));
         }
@@ -357,238 +349,25 @@ impl<'a> Analyzer<'a> {
             }
         }
         let null_handling = self.analytic_call_modifiers(modifiers.as_deref(), call_span)?;
-
-        super::expr::special_args::reject_distinct_on_binary_stats(name, *distinct, span)?;
-
-        let (path, error_mode) = Self::strip_safe_prefix(name);
-        let found = AnalyticName::of(name, &path, error_mode);
-        let user_defined = if found.builtin.is_none() {
-            super::catalog_hit(self.catalog.find_function(&found.written), Some(call_span))?
-        } else {
-            None
-        };
-        let function = match user_defined {
-            Some(function) => self
-                .match_user_defined_analytic_call(function, &found, args, span, call_span, scope)?,
-            None => {
-                self.match_builtin_analytic_call(&found, args, *distinct, span, call_span, scope)?
-            }
-        };
-        self.finish_windowed_call(
-            WindowedCall {
-                function,
-                modifiers: modifiers.as_deref(),
-                distinct: *distinct,
-                null_handling,
-                error_mode,
-                span,
-            },
-            window,
-            scope,
-        )
-    }
-
-    /// Matches an OVER call to a catalog function that declares window support.
-    fn match_user_defined_analytic_call(
-        &mut self,
-        function: Arc<dyn UserDefinedFunction>,
-        found: &AnalyticName<'_>,
-        args: super::expr::CallArguments<'_>,
-        span: Span,
-        call_span: Span,
-        scope: &Scope,
-    ) -> Result<MatchedWindowFunction<'static>> {
-        let Some(support) = function
-            .catalog_function_options()
-            .and_then(|options| options.window)
-        else {
-            return Err(user_defined_over_clause_not_supported(
-                &found.path.to_sql(),
-                function.kind(),
-                call_span,
-            ));
-        };
-        let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
-        let matched =
-            self.match_user_defined_call(&function, resolved_args, &args.names(), span)?;
-        args.reject_alias(found.name)?;
-        Ok(MatchedWindowFunction {
-            subject: WindowedFunction::Catalog(Arc::clone(&function)),
-            support,
-            matched: super::functions::ResolvedCall::of_user_defined(function, matched),
-        })
-    }
-
-    /// Rejects an OVER call to an aggregate that a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks
-    /// up as its differential-privacy form, which has no window support. BigQuery resolves the
-    /// arguments, though not the window, before rejecting a registered form.
-    fn reject_differential_privacy_window(
-        &mut self,
-        function: BuiltinFunction,
-        args: super::expr::CallArguments<'_>,
-        span: Span,
-        call_span: Span,
-        scope: &Scope,
-    ) -> Result<()> {
-        let counted = super::aggregate::counted_aggregate(function, args);
-        let Some(variant) = super::aggregate::differential_privacy_function(counted, call_span)?
-        else {
-            return Ok(());
-        };
-        // A COUNT(*) with named arguments after its star still writes the star.
-        let args = if counted == function {
-            args
-        } else {
-            args.without_first()
-        };
-        self.resolve_analytic_arguments(args, span, scope)?;
-        Err(Error::invalid_clause(
-            Some(call_span),
-            format!(
-                "{} does not support an OVER clause",
-                super::functions::capitalized_qualified_name(variant, variant.name())
-            ),
-        ))
-    }
-
-    /// Matches an OVER call to an analytic builtin.
-    fn match_builtin_analytic_call<'p>(
-        &mut self,
-        found: &AnalyticName<'p>,
-        args: super::expr::CallArguments<'_>,
-        distinct: bool,
-        span: Span,
-        call_span: Span,
-        scope: &Scope,
-    ) -> Result<MatchedWindowFunction<'p>> {
-        let Some(builtin) = found.builtin else {
-            return Err(self.function_not_found(found.name, args.chained_base(), call_span, scope));
-        };
-        let written_name =
-            self.analytic_builtin_name(found, builtin, args.chained_base(), call_span, scope)?;
-        let (rewritten, lookup, args) =
-            super::expr::special_args::count_star_rewrite(written_name, args, distinct, span)?;
-        let count_star = rewritten.is_some();
-        let builtin = rewritten.unwrap_or(builtin);
-        if self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy) {
-            self.reject_differential_privacy_window(builtin, args, span, call_span, scope)?;
-        }
-        let window_support = builtin.window();
-        if window_support.is_none() && builtin != BuiltinFunction::Agg {
-            // BigQuery resolves the arguments, though not the window, before the error.
-            if builtin == BuiltinFunction::PropertyExists {
-                self.resolve_property_exists(args, call_span, scope)?;
-            } else {
-                self.resolve_analytic_arguments(args, span, scope)?;
-            }
-            return Err(super::functions::over_clause_not_supported(
-                builtin, lookup, call_span,
-            ));
-        }
-
-        let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
-        let Some(window_support) = window_support else {
-            return Err(Error::invalid_clause(
-                Some(call_span),
-                format!(
-                    "{} function cannot be used as an analytic function",
-                    builtin.sql_name()
-                ),
-            ));
-        };
-        let arg_span = |index| args.get(index).map(ast::Expr::span);
-        let call = super::functions::Call {
-            source_name: lookup,
-            names: args.written_names(),
-            ..super::functions::Call::new(builtin, resolved_args, &arg_span, span, self.fold_env())
-        };
-        let matched = super::functions::match_analytic_call(call, distinct)?;
-        args.reject_alias(found.name)?;
-        Ok(MatchedWindowFunction {
-            subject: WindowedFunction::Builtin {
-                function: builtin,
-                written_name,
-                count_star,
-            },
-            support: window_support,
-            matched,
-        })
-    }
-
-    /// The name an OVER call to `builtin` is written as, unless a call cannot use the builtin.
-    fn analytic_builtin_name<'p>(
-        &mut self,
-        found: &AnalyticName<'p>,
-        builtin: BuiltinFunction,
-        base: Option<&ast::Expr>,
-        call_span: Span,
-        scope: &Scope,
-    ) -> Result<&'p str> {
-        let last = found.written[found.written.len() - 1];
-        if found.single.is_none() && !builtin.is_resolvable() {
-            let not_found = super::functions::unresolvable_builtin_not_found(builtin, call_span);
-            return Err(self.chained_name_error(base, last, scope, not_found));
-        }
-        if let Some(error) = crate::bigquery::unimplemented_function(builtin) {
-            return Err(error);
-        }
-        if let Some(simple) = found.single {
-            self.reject_chained_grouping(base, simple, scope, call_span)?;
-        }
-        let written_name = found.single.unwrap_or_else(|| builtin.name());
-        if found.error_mode == r::ErrorMode::SafeErrorMode && !builtin.supports_safe_error_mode() {
-            return Err(super::functions::safe_error_mode_not_supported(
-                written_name,
-                call_span,
-            ));
-        }
-        Ok(written_name)
-    }
-
-    fn finish_windowed_call(
-        &mut self,
-        call: WindowedCall<'_>,
-        window: &ast::WindowSpecification,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
+        let (found, call) = self.look_up_call(call, scope)?;
         let WindowedCall {
-            function:
-                MatchedWindowFunction {
-                    subject,
-                    support: window_support,
-                    matched,
-                },
-            modifiers,
-            distinct,
-            null_handling,
-            error_mode,
-            span,
-        } = call;
-        let where_expr = if let Some(where_clause) =
-            modifiers.and_then(|modifiers| modifiers.where_clause.as_ref())
-        {
-            if subject.kind() != FunctionKind::Aggregate {
+            call,
+            support,
+            mut resolved,
+        } = self.match_windowed_call(found, call, scope)?;
+        if let Some(where_clause) = call.modifiers.and_then(|it| it.where_clause.as_ref()) {
+            if resolved.function.kind() != FunctionKind::Aggregate {
                 return Err(Error::invalid_clause_argument(
                     Some(where_clause.span),
                     "WHERE modifier is not supported for non-aggregate function calls",
                 ));
             }
-            Some(self.resolve_aggregate_where_modifier(where_clause, scope)?)
-        } else {
-            None
-        };
+            resolved.where_expr = Some(self.resolve_aggregate_where_modifier(where_clause, scope)?);
+        }
 
         let window_span = window.span;
         let window = self.flatten_window(window)?;
-        check_window_support(
-            &subject,
-            window_support,
-            &window,
-            distinct,
-            matched.args(),
-            span,
-            window_span,
-        )?;
+        check_window_support(&resolved, support, &window, span, window_span)?;
 
         let partition_by = window
             .partition_by
@@ -600,51 +379,38 @@ impl<'a> Analyzer<'a> {
             .transpose()?;
         let window_frame = match window.frame {
             Some(frame) => Some(self.resolve_window_frame(frame, order_by, scope)?),
-            None => (window_support.framing).then(|| default_frame(order_by.is_some())),
+            None => (support.framing).then(|| default_frame(order_by.is_some())),
         };
+        resolved.window_frame = window_frame.map(Box::new);
 
-        if null_handling != r::NullHandlingModifier::DefaultNullHandling
-            && !window_support.null_handling
-        {
+        if null_handling != r::NullHandlingModifier::DefaultNullHandling && !support.null_handling {
             return Err(Error::invalid_clause(
                 Some(span),
                 format!(
                     "IGNORE NULLS and RESPECT NULLS are not allowed for analytic function {}",
-                    subject.sql_name()
+                    super::functions::sql_name(&resolved.function, &call.name)
                 ),
             ));
         }
+        resolved.null_handling = null_handling;
 
         self.analytic.num_analytic += 1;
         let ordinal = self.analytic.num_analytic;
-        let mut call = super::functions::finish_analytic_call(
-            matched,
-            distinct,
-            null_handling,
-            window_frame,
-            error_mode,
-        );
-        if let r::Expr::AnalyticFunctionCall(analytic) = &mut call {
-            analytic.where_expr = where_expr;
-        }
-
+        let expr = r::Expr::AnalyticFunctionCall(Box::new(resolved));
         let alias = self
             .expr_context
             .column_alias_for_top_level(span, || format!("$analytic{ordinal}"));
-        let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &call);
-        let keys = [partition_by, order_by]
+        let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &expr);
+        let mut keys = [partition_by, order_by]
             .into_iter()
             .flat_map(|clause| self.analytic.keys(clause));
-        if self.expr_calls(&call).aggregate
-            || keys
-                .into_iter()
-                .any(|key| self.expr_calls(&key.expr).aggregate)
+        if self.expr_calls(&expr).aggregate || keys.any(|key| self.expr_calls(&key.expr).aggregate)
         {
             self.analytic.aggregate_dependent_columns.push(column.id);
         }
         let call = r::ComputedColumn {
             column: column.clone(),
-            expr: call,
+            expr,
         };
         let groups = &mut self.analytic.groups;
         match (groups.iter_mut()).find(|group| group.grouping == window.grouping) {
@@ -657,6 +423,111 @@ impl<'a> Analyzer<'a> {
             }),
         }
         Ok(r::Expr::local_column_ref(column))
+    }
+
+    /// Matches an OVER call, leaving its window and modifiers.
+    fn match_windowed_call<'p>(
+        &mut self,
+        found: CalledName<'p>,
+        mut call: UnresolvedCall<'p>,
+        scope: &Scope,
+    ) -> Result<WindowedCall<'p>> {
+        let builtin = match found.function {
+            Function::Builtin(builtin) => builtin,
+            Function::UserDefined(function) => {
+                let Some(support) = function
+                    .catalog_function_options()
+                    .and_then(|options| options.window)
+                else {
+                    return Err(super::functions::over_clause_not_supported(
+                        &Function::UserDefined(function),
+                        &call.name,
+                        call.span,
+                    ));
+                };
+                let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
+                let resolved = self.match_user_defined_call(&function, &call, args)?;
+                call.args.reject_alias(call.path)?;
+                return Ok(WindowedCall {
+                    support,
+                    resolved: resolved.into_analytic(call.distinct, call.error_mode),
+                    call,
+                });
+            }
+        };
+        if found.single.is_none() && !builtin.is_resolvable() {
+            return Err(self.unresolvable_builtin_not_found(builtin, &call, scope));
+        }
+        self.reject_unusable_name(&found, &call, scope)?;
+        if call.error_mode == r::ErrorMode::SafeErrorMode && !builtin.supports_safe_error_mode() {
+            return Err(super::functions::safe_error_mode_not_supported(
+                &call.name, call.span,
+            ));
+        }
+        let builtin = super::expr::special_args::rewrite_count_star(builtin, &mut call)?;
+        if self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy) {
+            self.reject_differential_privacy_window(builtin, &call, scope)?;
+        }
+        let support = builtin.window();
+        if support.is_none() && builtin == BuiltinFunction::PropertyExists {
+            self.resolve_property_exists(call.args, call.span, scope)?;
+        }
+        // BigQuery resolves the arguments, though not the window, before the errors.
+        let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
+        let Some(support) = support else {
+            if builtin == BuiltinFunction::Agg {
+                return Err(Error::invalid_clause(
+                    Some(call.span),
+                    format!(
+                        "{} function cannot be used as an analytic function",
+                        builtin.sql_name()
+                    ),
+                ));
+            }
+            return Err(super::functions::over_clause_not_supported(
+                &Function::Builtin(builtin),
+                &call.name,
+                call.span,
+            ));
+        };
+        let mut matched = super::functions::Call::written(builtin, &call, args, self.fold_env());
+        // BigQuery's errors leave out that an OVER call is chained.
+        matched.input.chained = false;
+        let resolved = super::functions::resolve_call(matched, call.distinct)?;
+        call.args.reject_alias(call.path)?;
+        Ok(WindowedCall {
+            support,
+            resolved: resolved.into_analytic(call.distinct, call.error_mode),
+            call,
+        })
+    }
+
+    /// Rejects an OVER call to an aggregate that a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks
+    /// up as its differential-privacy form, which has no window support. BigQuery resolves the
+    /// arguments, though not the window, before rejecting a registered form.
+    fn reject_differential_privacy_window(
+        &mut self,
+        function: BuiltinFunction,
+        call: &UnresolvedCall<'_>,
+        scope: &Scope,
+    ) -> Result<()> {
+        let counted = super::aggregate::counted_aggregate(function, call.args);
+        let Some(form) = super::aggregate::differential_privacy_function(counted, call.span)?
+        else {
+            return Ok(());
+        };
+        // A COUNT(*) with named arguments after its star still writes the star.
+        let args = if counted == function {
+            call.args
+        } else {
+            call.args.without_first()
+        };
+        self.resolve_analytic_arguments(args, call.span, scope)?;
+        Err(super::functions::over_clause_not_supported(
+            &Function::Builtin(form),
+            form.name(),
+            call.span,
+        ))
     }
 
     fn analytic_call_modifiers(
@@ -1118,161 +989,59 @@ fn invalid_clause(at: Option<Span>, message: impl Into<String>) -> Result<()> {
     Err(Error::invalid_clause(at, message))
 }
 
-/// An OVER call's name, stripped of `SAFE.`.
-struct AnalyticName<'p> {
-    /// The name as it stands in the SQL, `SAFE.` included.
-    name: &'p ast::PathExpression,
-    path: &'p ast::PathExpression,
-    written: Vec<&'p str>,
-    /// The name, when written as one part holding no dot.
-    single: Option<&'p str>,
-    builtin: Option<BuiltinFunction>,
-    error_mode: r::ErrorMode,
-}
-
-impl<'p> AnalyticName<'p> {
-    fn of(
-        name: &'p ast::PathExpression,
-        path: &'p ast::PathExpression,
-        error_mode: r::ErrorMode,
-    ) -> Self {
-        let written = path.name_strs();
-        let single = (written.len() == 1 && !written[0].contains('.')).then_some(written[0]);
-        let builtin = BuiltinFunction::lookup(&written);
-        AnalyticName {
-            name,
-            path,
-            written,
-            single,
-            builtin,
-            error_mode,
-        }
-    }
-}
-
-enum WindowedFunction<'a> {
-    Builtin {
-        function: BuiltinFunction,
-        written_name: &'a str,
-        count_star: bool,
-    },
-    Catalog(Arc<dyn UserDefinedFunction>),
-}
-
-impl WindowedFunction<'_> {
-    fn name(&self) -> String {
-        match self {
-            WindowedFunction::Builtin { function, .. } => function.name().to_owned(),
-            WindowedFunction::Catalog(function) => function.name_path().join("."),
-        }
-    }
-
-    fn sql_name(&self) -> String {
-        match self {
-            WindowedFunction::Builtin {
-                function,
-                count_star: true,
-                ..
-            } => function.sql_name(),
-            WindowedFunction::Builtin { written_name, .. } => written_name.to_upper(),
-            WindowedFunction::Catalog(function) => function.sql_name(),
-        }
-    }
-
-    fn kind(&self) -> FunctionKind {
-        match self {
-            WindowedFunction::Builtin { function, .. } => function.kind(),
-            WindowedFunction::Catalog(function) => function.kind(),
-        }
-    }
-
-    fn supports_distinct(&self) -> bool {
-        match self {
-            WindowedFunction::Builtin { function, .. } => function.definition().distinct,
-            WindowedFunction::Catalog(_) => true,
-        }
-    }
-}
-
-/// The function an OVER call names, matched against its arguments.
-struct MatchedWindowFunction<'a> {
-    subject: WindowedFunction<'a>,
-    support: WindowSupport,
-    matched: super::functions::ResolvedCall,
-}
-
+/// An OVER call matched against a signature, before its window resolves.
 struct WindowedCall<'a> {
-    function: MatchedWindowFunction<'a>,
-    modifiers: Option<&'a ast::CallModifiers>,
-    distinct: bool,
-    null_handling: r::NullHandlingModifier,
-    error_mode: r::ErrorMode,
-    span: Span,
+    call: UnresolvedCall<'a>,
+    support: WindowSupport,
+    resolved: r::AnalyticCall,
 }
 
 fn check_window_support(
-    function: &WindowedFunction<'_>,
+    call: &r::AnalyticCall,
     support: WindowSupport,
     window: &Window<'_>,
-    distinct: bool,
-    args: &[r::Expr],
     span: Span,
     window_span: Span,
 ) -> Result<()> {
+    let function = &call.function;
+    let reject = |at: Span, problem: &str| {
+        invalid_clause(
+            Some(at),
+            format!("{problem} for analytic function {}", function.name()),
+        )
+    };
     match &window.order_by {
         None if support.ordering == WindowOrdering::Required => {
-            return invalid_clause(
-                Some(window_span),
-                format!(
-                    "Window ORDER BY is required for analytic function {}",
-                    function.name()
-                ),
-            );
+            return reject(window_span, "Window ORDER BY is required");
         }
         Some(order_by) if support.ordering == WindowOrdering::Unsupported => {
-            return invalid_clause(
-                Some(order_by.span),
-                format!(
-                    "Window ORDER BY is not allowed for analytic function {}",
-                    function.name()
-                ),
-            );
+            return reject(order_by.span, "Window ORDER BY is not allowed");
         }
         _ => {}
     }
     if let Some(frame) = &window.frame
         && !support.framing
     {
-        return invalid_clause(
-            Some(frame.span),
-            format!(
-                "Window framing clause is not allowed for analytic function {}",
-                function.name()
-            ),
-        );
+        return reject(frame.span, "Window framing clause is not allowed");
     }
-    if !distinct {
+    if !call.distinct {
         return Ok(());
     }
-    if args.is_empty() {
+    if call.args.is_empty() {
         return invalid_clause(
             Some(span),
             "DISTINCT function call with no arguments not possible",
         );
     }
     super::aggregate::reject_ungroupable_distinct_argument(
-        args,
+        &call.args,
         "Analytic aggregate functions",
         span,
     )?;
-    if function.kind() != FunctionKind::Aggregate || !function.supports_distinct() {
-        return invalid_clause(
-            Some(span),
-            format!(
-                "DISTINCT is not allowed for analytic function {}",
-                function.name()
-            ),
-        );
+    if function.kind() != FunctionKind::Aggregate
+        || matches!(function, Function::Builtin(function) if !function.definition().distinct)
+    {
+        return reject(span, "DISTINCT is not allowed");
     }
     if let Some(order_by) = &window.order_by {
         return invalid_clause(
@@ -1399,17 +1168,6 @@ impl Analyzer<'_> {
             },
         )
     }
-}
-
-fn user_defined_over_clause_not_supported(written: &str, kind: FunctionKind, span: Span) -> Error {
-    let subject = match kind {
-        FunctionKind::Aggregate => "Aggregate function",
-        _ => "Function",
-    };
-    Error::invalid_clause(
-        Some(span),
-        format!("{subject} {written} does not support an OVER clause"),
-    )
 }
 
 #[cfg(test)]

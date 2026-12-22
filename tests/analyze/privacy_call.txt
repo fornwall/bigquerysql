@@ -145,3 +145,9 @@ COUNT(no_such, contribution_bounds_per_group => (0,1), uid)
   Unrecognized name: no_such at [1:124]
 COUNT(uid, bogus => no_such)
   Unrecognized name: no_such at [1:138]
+
+# A misplaced modifier comes before the DISTINCT that COUNT(*) does not take.
+COUNT(DISTINCT * CLAMPED BETWEEN 0 AND 10)
+  The CLAMPED BETWEEN clause is not allowed in the function call arguments for function COUNT at [1:118]
+COUNT(DISTINCT * WITH REPORT)
+  WITH REPORT is not allowed for function COUNT at [1:118]

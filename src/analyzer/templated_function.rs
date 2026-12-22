@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use super::ddl::function::FunctionArgument;
-use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
+use super::expr::call::{UnresolvedCall, UserDefinedParameter, user_defined_call};
 use super::{Analyzer, functions};
 use crate::catalog::{
     TableValuedFunctionArgumentKind, UserDefinedArgument, UserDefinedFunctionSignature,
 };
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::{Function, UserDefinedFunction};
+use crate::function::UserDefinedFunction;
 use crate::resolved as r;
 use crate::{ascii, ast};
 
@@ -29,139 +29,61 @@ struct TemplatedSpecialization {
 }
 
 impl Analyzer<'_> {
+    /// Matches a call of the SQL template `function`, whose arguments are resolved as `args`.
     pub(super) fn resolve_templated_function_call(
         &mut self,
-        function: Arc<dyn UserDefinedFunction>,
-        name: &str,
+        function: &Arc<dyn UserDefinedFunction>,
+        call: &UnresolvedCall<'_>,
         args: Vec<r::Expr>,
-        names: &[Option<functions::ArgumentName<'_>>],
-        argument_spans: &[Span],
-        span: Span,
-    ) -> Result<r::Expr> {
+    ) -> Result<functions::ResolvedCall> {
         let template = function
             .templated_body()
             .expect("the caller selected a SQL template");
-        let parameters = &template.signature.arguments;
-        let mismatch = |reason: String| {
-            let mut message =
-                functions::message::no_matching_user_defined_call("function", name, &args, names);
-            functions::message::push_user_defined_signature(
-                &mut message,
-                name,
-                parameters.iter().map(|argument| {
-                    let ty = match &argument.ty {
-                        r::SignatureType::Concrete(ty) => ty.short_type_name(),
-                        r::SignatureType::AnyType => "ANY".to_owned(),
-                    };
-                    (Some(argument.name.as_str()), ty)
-                }),
-                names.iter().any(Option::is_some),
-                &reason,
-            );
-            Error::no_matching_signature(Some(span), message)
-        };
-        let declared: Vec<_> = parameters
-            .iter()
-            .map(|parameter| Some(parameter.name.as_str()))
+        let parameters: Vec<_> = (template.signature.arguments.iter())
+            .map(|parameter| UserDefinedParameter {
+                name: Some(&parameter.name),
+                ty: match &parameter.ty {
+                    r::SignatureType::Concrete(ty) => Some(ty),
+                    r::SignatureType::AnyType => None,
+                },
+                is_not_aggregate: false,
+            })
             .collect();
-        functions::check_names_and_arity(names, &declared).map_err(mismatch)?;
-        if functions::misplaced_argument(names).is_some() {
-            return Err(Error::unsupported(
-                "repeated or misplaced named arguments to a templated SQL function",
-            ));
-        }
-        let bound = functions::bind_declared_names(names, &declared).map_err(mismatch)?;
-        let mut coerced = Vec::with_capacity(args.len());
-        let mut body_arguments = Vec::with_capacity(args.len());
-        let mut signature_arguments = Vec::with_capacity(args.len());
-        for (index, (parameter, at)) in parameters.iter().zip(bound.iter().copied()).enumerate() {
-            let argument = &args[at];
-            let argument = match &parameter.ty {
-                r::SignatureType::AnyType => argument.clone(),
-                r::SignatureType::Concrete(ty) => {
-                    if !implicitly_coerces_to(argument, ty) {
-                        return Err(mismatch(functions::at_argument(
-                            names[at].map(|name| name.name),
-                            index,
-                            &functions::unable_to_coerce(
-                                &argument.ty().short_type_name(),
-                                &ty.short_type_name(),
-                            ),
-                        )));
-                    }
-                    add_cast_or_convert_literal(argument.clone(), ty, self.fold_env(), None)?
-                }
-            };
-            body_arguments.push(FunctionArgument {
-                name: parameter.name.clone(),
-                kind: TableValuedFunctionArgumentKind::Scalar(argument.ty().clone()),
-                mode: ast::ProcedureParameterMode::In,
-                argument_kind: r::ArgumentKind::Scalar,
-            });
-            signature_arguments.push(UserDefinedArgument::new(
-                parameter.name.as_str(),
-                argument.ty().clone(),
-            ));
-            coerced.push(argument);
-        }
-        for ((argument, parameter), at) in coerced.iter().zip(parameters).zip(bound) {
-            functions::reject_sql_argument_annotations(
-                argument,
-                Some(&parameter.name),
-                names[at].map_or(argument_spans[at], |name| name.span),
-            )?;
-        }
+        let args = self.bind_user_defined_arguments(&**function, call, &parameters, args)?;
+        let name = &call.name;
         let resolving = &self.templated_functions.resolving;
         if (resolving.iter()).any(|path| ascii::same_names(path, function.name_path())) {
             return Err(Error::invalid_clause(
-                Some(span),
+                Some(call.span),
                 format!(
                     "The function Templated_SQL_Function:{name} is recursive\nInvalid function {name}"
                 ),
             ));
         }
+        let arguments: Vec<_> = (template.signature.arguments.iter().zip(&args))
+            .map(|(parameter, arg)| UserDefinedArgument::new(&*parameter.name, arg.ty().clone()))
+            .collect();
         let specializations = &self.templated_functions.specializations;
         let known = specializations.iter().position(|known| {
-            Arc::ptr_eq(&known.template, &function)
-                && known.signature.arguments == signature_arguments
+            Arc::ptr_eq(&known.template, function) && known.signature.arguments == arguments
         });
         let known = match known {
             Some(known) => known,
             None => {
-                let specialization = self.specialize_template(
-                    Arc::clone(&function),
-                    name,
-                    span,
-                    &body_arguments,
-                    signature_arguments,
-                )?;
+                let specialization =
+                    self.specialize_template(Arc::clone(function), name, call.span, arguments)?;
                 let specializations = &mut self.templated_functions.specializations;
                 specializations.push(specialization);
                 specializations.len() - 1
             }
         };
         let known = &self.templated_functions.specializations[known];
-        let signature = r::CallSignature::of(
-            coerced
-                .iter()
-                .zip(parameters)
-                .map(|(argument, parameter)| {
-                    r::SignatureArgument::required(argument.ty().clone())
-                        .named(Some(&parameter.name))
-                })
-                .collect(),
-            &coerced,
-        );
-        Ok(r::Expr::FunctionCall {
-            hint_list: Vec::new(),
-            function: Function::UserDefined(Arc::clone(&known.function)),
-            alias: None,
-            signature,
-            args: coerced,
-            ty: known.signature.result_type.clone(),
-            error_mode: r::ErrorMode::DefaultErrorMode,
-            collation_list: Default::default(),
-        })
+        Ok(user_defined_call(
+            Arc::clone(&known.function),
+            &parameters,
+            args,
+            known.signature.result_type.clone(),
+        ))
     }
 
     fn specialize_template(
@@ -169,7 +91,6 @@ impl Analyzer<'_> {
         function: Arc<dyn UserDefinedFunction>,
         name: &str,
         span: Span,
-        body_arguments: &[FunctionArgument],
         arguments: Vec<UserDefinedArgument>,
     ) -> Result<TemplatedSpecialization> {
         let template = function
@@ -194,8 +115,16 @@ impl Analyzer<'_> {
         let resolving = &mut analyzer.templated_functions.resolving;
         resolving.clone_from(&self.templated_functions.resolving);
         resolving.push(function.name_path().to_vec());
+        let body_arguments: Vec<_> = (template.signature.arguments.iter().zip(&arguments))
+            .map(|(parameter, argument)| FunctionArgument {
+                name: parameter.name.clone(),
+                kind: TableValuedFunctionArgumentKind::Scalar(argument.ty.clone()),
+                mode: ast::ProcedureParameterMode::In,
+                argument_kind: r::ArgumentKind::Scalar,
+            })
+            .collect();
         let body = analyzer
-            .resolve_function_body_expression(body_arguments, template.expression)
+            .resolve_function_body_expression(&body_arguments, template.expression)
             .map_err(|error| {
                 if error.is_unsupported()
                     || matches!(

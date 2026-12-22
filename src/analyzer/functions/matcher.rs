@@ -20,7 +20,7 @@ use crate::function::{ArgumentCardinality, BuiltinFunction};
 const NULL_LITERAL_COERCION_COST: u32 = 1;
 
 /// Why `arg` does not fit `param`.
-fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: CallInput<'_>) -> String {
+fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: &CallInput<'_>) -> String {
     let kind = param.ty.kind();
     let expected = match kind {
         ArgumentKind::Concrete(ty) => ty.short_type_name(),
@@ -115,7 +115,7 @@ pub(super) fn input_argument_type(arg: &r::Expr) -> &Type {
 pub(super) fn find_signature(
     b: BuiltinFunction,
     args: &[r::Expr],
-    input: CallInput<'_>,
+    input: &CallInput<'_>,
 ) -> std::result::Result<Matched, Vec<String>> {
     let mut best: Option<Matched> = None;
     for signature in b.signatures() {
@@ -144,9 +144,9 @@ fn try_signature(
     signature: &'static Signature,
     args: &[r::Expr],
     explain: Explain,
-    input: CallInput<'_>,
+    input: &CallInput<'_>,
 ) -> std::result::Result<Matched, String> {
-    if let Some(name) = undeclared_name(signature.params, input.names) {
+    if let Some(name) = undeclared_name(signature.params, &input.names) {
         return Err(explain.say(|| super::does_not_exist_in_signature(name)));
     }
     let layout = signature.lay_out(args.len(), explain, input)?;

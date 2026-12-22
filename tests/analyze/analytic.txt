@@ -1031,3 +1031,9 @@ FROM UNNEST([1]) AS x |> AGGREGATE COUNT(*) WITHIN () AS y
   Estimator functions are not allowed in pipe AGGREGATE at [1:36]
 SELECT nope, COUNT(*) WITHIN () FROM UNNEST([1]) AS x
   Unrecognized name: nope at [1:8]
+
+# An unknown function in an OVER call has the suggestion of any other call
+SELECT SAFE.summ(x) OVER () FROM UNNEST([1]) x
+  Function not found: summ; Did you mean SAFE.sum? at [1:8]
+SELECT f(x) OVER () FROM UNNEST([1]) x
+  Function not found: f; Did you mean if? at [1:8]

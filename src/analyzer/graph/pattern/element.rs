@@ -180,12 +180,11 @@ impl Analyzer<'_> {
             )?;
             let value = self.resolve_expr_in("Property value expr", &property.value, &scope)?;
             let value_span = property.value.span();
-            equalities.push(Some(crate::analyzer::functions::resolve_operator(
+            equalities.push(Some(self.resolve_operator_at(
                 BuiltinFunction::InternalEqual,
                 vec![access, value],
                 &|index| (index == 1).then_some(value_span),
                 property.span,
-                self.fold_env(),
             )?));
         }
         self.and_of_graph_filters(equalities, specification.span)

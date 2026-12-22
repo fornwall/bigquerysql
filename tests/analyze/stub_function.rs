@@ -18,7 +18,6 @@ pub(crate) struct StubFunction {
     pub(crate) is_sql: bool,
     /// The body with the aggregate calls it reads.
     pub(crate) body: OnceLock<(Expr, Vec<ComputedColumn>)>,
-    pub(crate) sql_parameter_name: Option<&'static str>,
 }
 
 /// The scalar function that `declaration` describes, as in `ds.f(x INT64) STRING`.
@@ -40,7 +39,6 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
         name_in_errors: None,
         is_sql: false,
         body: OnceLock::new(),
-        sql_parameter_name: None,
     }
 }
 
@@ -79,9 +77,5 @@ impl UserDefinedFunction for StubFunction {
             expr,
             aggregate_expression_list,
         })
-    }
-
-    fn sql_parameter_name(&self, _index: usize) -> Option<&str> {
-        self.sql_parameter_name
     }
 }

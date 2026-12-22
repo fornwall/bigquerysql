@@ -1,4 +1,3 @@
-use crate::analyzer::functions;
 use crate::analyzer::types::{explicit_lit, lit, range_element, resolve_constructor_type};
 use crate::analyzer::value;
 use crate::ascii::AsciiCase as _;
@@ -97,15 +96,11 @@ impl crate::analyzer::Analyzer<'_> {
                 ));
             }
             let date_part = super::extract::date_part_literal(date_part);
-            return functions::resolve_builtin_call(
-                functions::Call::new(
-                    BuiltinFunction::InternalInterval,
-                    vec![resolved_value, date_part],
-                    &functions::no_operand_spans,
-                    span,
-                    self.fold_env(),
-                ),
-                r::ErrorMode::DefaultErrorMode,
+            return self.resolve_operator(
+                BuiltinFunction::InternalInterval,
+                vec![resolved_value, date_part],
+                [],
+                span,
             );
         }
 

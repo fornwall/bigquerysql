@@ -1,10 +1,9 @@
-use super::call::CallContext;
+use super::call::ModifiedAggregate;
 use super::*;
 use crate::analyzer::{
     ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
     reject_order_by_collate,
 };
-use crate::function::UserDefinedFunction;
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_aggregate_where_modifier(
@@ -43,15 +42,17 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_aggregate_having_modifier(
         &mut self,
-        function: ModifiedAggregate<'_>,
+        aggregate: &ModifiedAggregate<'_>,
         having: &ast::HavingModifier,
-        arg_scope: &Scope,
     ) -> Result<Box<r::AggregateHavingModifier>> {
-        if !function.supports_having_modifier() {
-            return Err(function.modifier_in_arguments("HAVING", having.span));
+        if let Function::Builtin(function) = aggregate.function
+            && !function.definition().having_modifier
+        {
+            return Err(aggregate.modifier_in_arguments("HAVING", having.span));
         }
-        let expr =
-            self.in_aggregate_arguments(|analyzer| analyzer.resolve_expr(&having.expr, arg_scope))?;
+        let expr = self.in_aggregate_arguments(|analyzer| {
+            analyzer.resolve_expr(&having.expr, aggregate.scope)
+        })?;
         if !types::supports_ordering(expr.ty()) {
             return Err(Error::type_mismatch(
                 Some(having.span),
@@ -71,19 +72,15 @@ impl Analyzer<'_> {
     #[inline(never)]
     pub(super) fn resolve_aggregate_order_by(
         &mut self,
-        function: ModifiedAggregate<'_>,
+        aggregate: &ModifiedAggregate<'_>,
         order_by: &ast::OrderBy,
-        call: &mut r::Expr,
-        context: &CallContext<'_>,
+        resolved: &mut r::AggregateCall,
     ) -> Result<Vec<r::OrderByItem>> {
-        let (scope, multi_level) = (context.scope, context.multi_level);
-        if !function.supports_order_by_arguments() {
-            return Err(function.modifier_in_arguments("ORDER BY", order_by.span));
+        let (scope, multi_level) = (aggregate.scope, aggregate.multi_level);
+        if !aggregate.supports_order_by_arguments() {
+            return Err(aggregate.modifier_in_arguments("ORDER BY", order_by.span));
         }
-        let Some(aggregate) = call.as_aggregate_call() else {
-            unreachable!("an aggregate ORDER BY is resolved against the call it modifies")
-        };
-        if aggregate.args.is_empty() {
+        if resolved.args.is_empty() {
             return Err(Error::invalid_clause_argument(
                 Some(order_by.span),
                 "ORDER BY in aggregate function call with no arguments is not allowed",
@@ -116,13 +113,9 @@ impl Analyzer<'_> {
                 "Aggregate functions do not allow ORDER BY by index in arguments",
             ));
         }
-        if context.distinct {
+        if resolved.distinct {
             for (item, expr) in &resolved_order {
-                if !aggregate
-                    .args
-                    .iter()
-                    .any(|arg| same_expression_for_group_by(arg, expr))
-                {
+                if !(resolved.args.iter()).any(|arg| same_expression_for_group_by(arg, expr)) {
                     return Err(Error::invalid_clause_argument(
                         Some(item.span),
                         "An aggregate function that has both DISTINCT and ORDER BY arguments \
@@ -172,10 +165,8 @@ impl Analyzer<'_> {
                     }
                 }
             };
-            if let r::Expr::AggregateFunctionCall(aggregate) = &mut *call
-                && let Some(computed) = self.aggregation().precomputed(column.id)
-            {
-                for arg in &mut aggregate.args {
+            if let Some(computed) = self.aggregation().precomputed(column.id) {
+                for arg in &mut resolved.args {
                     if same_expression_for_group_by(arg, &computed.expr) {
                         *arg = r::Expr::local_column_ref(column.clone());
                     }
@@ -192,14 +183,14 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_aggregate_limit(
         &mut self,
-        function: ModifiedAggregate<'_>,
+        aggregate: &ModifiedAggregate<'_>,
         limit_offset: &ast::LimitOffset,
     ) -> Result<Box<r::Expr>> {
-        if !function.supports_order_by_arguments() {
-            return Err(function.modifier_in_arguments("LIMIT", limit_offset.span));
+        if !aggregate.supports_order_by_arguments() {
+            return Err(aggregate.modifier_in_arguments("LIMIT", limit_offset.span));
         }
         if let Some(offset) = &limit_offset.offset {
-            return Err(function.modifier_in_arguments("OFFSET", offset.span()));
+            return Err(aggregate.modifier_in_arguments("OFFSET", offset.span()));
         }
         if let Some(all) = limit_offset.limit.all {
             return Err(Error::invalid_clause_argument(
@@ -229,90 +220,57 @@ pub(super) fn grouping_or_filter_modifier(modifiers: &ast::CallModifiers) -> Opt
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum ModifiedAggregate<'a> {
-    /// With the name the call is written with.
-    Builtin(BuiltinFunction, &'a str),
-    Catalog {
-        function: &'a dyn UserDefinedFunction,
-        options: crate::catalog::CatalogFunctionOptions,
-    },
-}
-
 impl ModifiedAggregate<'_> {
-    fn supports_having_modifier(self) -> bool {
-        match self {
-            ModifiedAggregate::Builtin(function, _) => function.definition().having_modifier,
-            ModifiedAggregate::Catalog { .. } => true,
+    /// Whether the function is a routine, whose calls BigQuery inlines.
+    pub(super) fn is_routine(&self) -> bool {
+        matches!(self.function, Function::UserDefined(function)
+            if function.catalog_function_options().is_none())
+    }
+
+    pub(super) fn supports_order_by_arguments(&self) -> bool {
+        match self.function {
+            Function::Builtin(function) => function.supports_order_by_arguments(),
+            Function::UserDefined(function) => {
+                (function.catalog_function_options()).is_some_and(|it| it.order_by_and_limit)
+            }
         }
     }
 
-    fn supports_order_by_arguments(self) -> bool {
-        match self {
-            ModifiedAggregate::Builtin(function, _) => function.supports_order_by_arguments(),
-            ModifiedAggregate::Catalog { options, .. } => options.order_by_and_limit,
-        }
+    pub(super) fn supports_null_handling(&self) -> bool {
+        let window = match self.function {
+            Function::Builtin(function) => function.window(),
+            Function::UserDefined(function) => {
+                function.catalog_function_options().and_then(|it| it.window)
+            }
+        };
+        window.is_some_and(|window| window.null_handling)
     }
 
-    fn modifier_in_arguments(self, modifier: &'static str, at: Span) -> Error {
-        match self {
+    pub(super) fn null_handling_not_allowed(&self) -> Error {
+        let name = match self.function {
+            Function::Builtin(function) => &function.null_handling_error_name(&self.call.name),
+            Function::UserDefined(_) => &*self.call.name,
+        };
+        Error::invalid_clause(
+            Some(self.call.span),
+            format!("IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function {name}"),
+        )
+    }
+
+    pub(super) fn modifier_in_arguments(&self, modifier: &str, at: Span) -> Error {
+        let name = match self.function {
             // FIRST and LAST order by match row number, and reject an ORDER BY under their
             // bare name.
-            ModifiedAggregate::Builtin(function, _)
+            Function::Builtin(function)
                 if modifier == "ORDER BY" && function.orders_by_match_row_number() =>
             {
-                modifier_in_arguments(
-                    &function.sql_name(),
-                    modifier,
-                    at,
-                    AnalysisKind::InvalidClauseArgument,
-                )
+                function.sql_name()
             }
-            ModifiedAggregate::Builtin(function, name) => {
-                builtin_modifier_in_arguments(function, name, modifier, at)
-            }
-            ModifiedAggregate::Catalog { function, .. } => modifier_in_arguments(
-                &format!("Aggregate function {}", function.sql_name()),
-                modifier,
-                at,
-                AnalysisKind::InvalidClauseArgument,
-            ),
-        }
+            function => functions::capitalized_qualified_name(function, &self.call.name),
+        };
+        Error::invalid_clause_argument(
+            Some(at),
+            format!("{name} does not support {modifier} in arguments"),
+        )
     }
-}
-
-fn modifier_in_arguments(
-    qualified_name: &str,
-    modifier: &str,
-    at: Span,
-    kind: AnalysisKind,
-) -> Error {
-    Error::analysis_of(
-        kind,
-        Some(at),
-        format!("{qualified_name} does not support {modifier} in arguments"),
-    )
-}
-
-pub(super) fn user_defined_modifier_in_arguments(name: &str, modifier: &str, at: Span) -> Error {
-    modifier_in_arguments(
-        &format!("Aggregate function {name}"),
-        modifier,
-        at,
-        AnalysisKind::InvalidClause,
-    )
-}
-
-pub(super) fn builtin_modifier_in_arguments(
-    function: BuiltinFunction,
-    name: &str,
-    modifier: &'static str,
-    at: Span,
-) -> Error {
-    modifier_in_arguments(
-        &functions::capitalized_qualified_name(function, name),
-        modifier,
-        at,
-        AnalysisKind::InvalidClauseArgument,
-    )
 }

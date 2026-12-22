@@ -19,30 +19,31 @@ pub(crate) enum SpecialArgument {
     NormalizeMode,
 }
 
-pub(super) fn is_count_star(name: &str, args: CallArguments<'_>) -> bool {
-    name.eq_ignore_case("count") && args.len() == 1 && args.starts_with_star()
-}
-
-pub(in crate::analyzer) fn count_star_rewrite<'a>(
-    name: &'a str,
-    args: CallArguments<'a>,
-    distinct: bool,
-    span: Span,
-) -> Result<(Option<BuiltinFunction>, &'a str, CallArguments<'a>)> {
-    if !is_count_star(name, args) {
-        return Ok((None, name, args));
+/// Whether `call`, of `function`, is `COUNT(*)`, which takes no DISTINCT.
+pub(super) fn is_count_star(function: BuiltinFunction, call: &UnresolvedCall<'_>) -> Result<bool> {
+    if function != BuiltinFunction::Count || call.args.len() != 1 || !call.args.starts_with_star() {
+        return Ok(false);
     }
-    if distinct {
+    if call.distinct {
         return Err(Error::invalid_clause(
-            Some(span),
+            Some(call.span),
             "COUNT(*) cannot be used with DISTINCT",
         ));
     }
-    Ok((
-        Some(BuiltinFunction::InternalCountStar),
-        BuiltinFunction::InternalCountStar.name(),
-        CallArguments::default(),
-    ))
+    Ok(true)
+}
+
+/// Makes a call of `COUNT(*)` one of its own function, and returns the function `call` is of.
+pub(in crate::analyzer) fn rewrite_count_star(
+    function: BuiltinFunction,
+    call: &mut UnresolvedCall<'_>,
+) -> Result<BuiltinFunction> {
+    if !is_count_star(function, call)? {
+        return Ok(function);
+    }
+    call.name = BuiltinFunction::InternalCountStar.name().into();
+    call.args = CallArguments::default();
+    Ok(BuiltinFunction::InternalCountStar)
 }
 
 pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
@@ -80,7 +81,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_call_arguments<'a>(
         &'a mut self,
         function: BuiltinFunction,
-        call: &UnresolvedCall<'a>,
+        call: &'a UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<functions::Call<'a>> {
         let special = function.definition().special_argument;
@@ -106,14 +107,8 @@ impl Analyzer<'_> {
             None => ArgumentSpans::Source(call.args),
         };
         Ok(functions::Call {
-            function,
-            source_name: call.name,
-            args,
             arg_spans,
-            names: call.args.written_names(),
-            chained: call.args.chained_base().is_some(),
-            span: call.span,
-            env: self.fold_env(),
+            ..functions::Call::written(function, call, args, self.fold_env())
         })
     }
 

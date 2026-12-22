@@ -194,13 +194,6 @@ pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
         self.resolved_body().is_some() || self.templated_body().is_some()
     }
 
-    /// The name a SQL function's body gives the argument at `index`, which errors about a
-    /// collated argument quote; it can differ from the name in its signature. The default
-    /// is `None`.
-    fn sql_parameter_name(&self, _index: usize) -> Option<&str> {
-        None
-    }
-
     /// Whether calls can return different results for the same arguments, like `RAND()`:
     /// such calls never match one another, as in `GROUP BY`, and are never constant. BigQuery
     /// treats no SQL or JavaScript function as volatile, whatever its body; the default is
@@ -213,14 +206,15 @@ pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
     fn name_path(&self) -> &[String];
     /// Whether the function is scalar, aggregate or analytic.
     fn kind(&self) -> FunctionKind;
-    /// The signature that calls are matched against. Analysis does not ask for that of a function
-    /// with a [`templated_body`](Self::templated_body).
+    /// The signature that calls are matched against, whose arguments have the names the body of a
+    /// SQL function uses. Analysis does not ask for that of a function with a
+    /// [`templated_body`](Self::templated_body).
     fn signature(&self) -> &UserDefinedFunctionSignature;
 }
 
 impl dyn UserDefinedFunction + '_ {
-    pub(crate) fn sql_name(&self) -> String {
-        let path = self.name_path().join(".");
+    /// `path`, the dotted name a call finds the function by, as errors write it.
+    pub(crate) fn sql_name(&self, path: String) -> String {
         match self.name_in_errors() {
             Some(name) => name.sql_name(&path),
             None => path,
@@ -231,10 +225,10 @@ impl dyn UserDefinedFunction + '_ {
 /// How error messages write a function's name, where that differs from its dotted name path.
 ///
 /// BigQuery's errors about a misplaced or repeated named argument in a call to a routine write
-/// the routine's function group before its name, as in
-/// `Lazy_resolution_function:dataset.f` for a SQL function; without a group, analysis reports
-/// such a call as unsupported. The other fields reproduce how GoogleSQL's test catalog writes
-/// function names.
+/// the routine's function group before its name, as in `js:dataset.f` for a JavaScript function.
+/// Analysis knows the group of a SQL function; without one for another function, it reports such
+/// a call as unsupported. The other fields reproduce how GoogleSQL's test catalog writes function
+/// names.
 #[derive(Debug, Clone, Copy)]
 pub struct FunctionNameInErrors<'a> {
     /// The function group, written as `group:name` in errors about named arguments.

@@ -1,16 +1,16 @@
 use super::*;
+use crate::analyzer::expr::call::UnresolvedCall;
 
 impl Analyzer<'_> {
     pub(super) fn validate_aggregate_group_by(
         &self,
         group_by: &ast::GroupBy,
-        modifiers: Option<&ast::CallModifiers>,
+        call: &UnresolvedCall<'_>,
         function: BuiltinFunction,
-        name: &str,
-        span: Span,
     ) -> Result<()> {
+        let (name, span) = (&call.name, call.span);
         let error = |at, message: &str| Err(Error::invalid_clause_argument(Some(at), message));
-        if modifiers.is_some_and(|modifiers| modifiers.having_modifier.is_some()) {
+        if (call.modifiers).is_some_and(|modifiers| modifiers.having_modifier.is_some()) {
             return error(
                 group_by.span,
                 "GROUP BY cannot be used with a HAVING MAX/MIN modifier.",

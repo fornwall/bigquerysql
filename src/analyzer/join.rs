@@ -293,15 +293,11 @@ impl Analyzer<'_> {
                 UsingRight::Array | UsingRight::Scan(r::JoinType::Inner | r::JoinType::Left) => lhs,
                 UsingRight::Scan(r::JoinType::Right) => rhs,
                 UsingRight::Scan(r::JoinType::Full) => {
-                    let coalesce = super::functions::resolve_builtin_call(
-                        super::functions::Call::new(
-                            BuiltinFunction::Coalesce,
-                            vec![lhs, rhs],
-                            &super::functions::no_operand_spans,
-                            name.span,
-                            self.fold_env(),
-                        ),
-                        r::ErrorMode::DefaultErrorMode,
+                    let coalesce = self.resolve_operator(
+                        BuiltinFunction::Coalesce,
+                        vec![lhs, rhs],
+                        [],
+                        name.span,
                     )?;
                     let column =
                         self.new_column_for_expr("$full_join", name.name.clone(), &coalesce);

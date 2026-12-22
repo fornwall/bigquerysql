@@ -11,7 +11,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;
 use crate::ast;
 use crate::bigquery::deferred_errors::ErrorPriority;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::hash::FastMap;
 use crate::resolved as r;
@@ -34,10 +34,7 @@ pub(crate) use group_by::reject_struct_group_by_key;
 use group_key::{field_path, field_path_root};
 pub(super) use group_key::{group_key_hash, same_expression_for_group_by, same_field_path};
 pub(super) use horizontal::HorizontalAggregateInput;
-use modifiers::{
-    ModifiedAggregate, builtin_modifier_in_arguments, grouping_or_filter_modifier,
-    user_defined_modifier_in_arguments,
-};
+use modifiers::grouping_or_filter_modifier;
 
 pub(super) const GROUP_BY_PRODUCER: &str = "$groupby";
 

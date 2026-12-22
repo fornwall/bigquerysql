@@ -24,6 +24,9 @@ SELECT ds.as_date(s) FROM t
     Signature: ds.as_date(DATE)
       Argument 1: Unable to coerce type STRING to expected type DATE at [1:8]
 
+SELECT ds.as_date('abc')
+  Could not cast literal "abc" to type DATE at [1:19]
+
 # A struct argument needs the fields of the parameter
 SELECT ds.two_fields(STRUCT(a, b)), ds.three_fields(STRUCT(a, b, c)) FROM t
 SELECT ds.three_fields(STRUCT(a, b)) FROM t
@@ -73,12 +76,29 @@ SELECT ds.pair(1, x => 2)
     Argument types: INT64, x => INT64
     Signature: ds.pair([x=>]INT64, [y=>]INT64)
       Named argument `x` duplicates positional argument 1, which also provides `x` at [1:8]
-# BigQuery names the routine's function group, which varies by language and which the catalog
-# does not carry.
+SELECT (1).(ds.pair)('a')
+  No matching signature for function ds.pair
+    Argument types: INT64 (from chained function call input), STRING
+    Signature: ds.pair(INT64, INT64)
+      Argument 2: Unable to coerce type STRING to expected type INT64 at [1:13]
+SELECT (1).(ds.pair)(2, 3)
+  No matching signature for function ds.pair
+    Argument types: INT64 (from chained function call input), INT64, INT64
+    Signature: ds.pair(INT64, INT64)
+      Signature accepts at most 2 arguments, found 3 arguments (including chained function call input) at [1:13]
+SELECT ds.pair(1, 2) OVER () FROM t
+  Function ds.pair does not support an OVER clause at [1:8]
+
+# An error about the order of the arguments names the group of the function, which analysis
+# knows for a SQL function only
+SELECT ds.sql(s => 'a', s => 'b')
+  Duplicate named argument s found in call to function Lazy_resolution_function:ds.sql at [1:25]
+SELECT ds.sql(s => 'a', NULL)
+  Call to function Lazy_resolution_function:ds.sql must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:15]
 SELECT ds.pair(x => 1, 2)
-  unsupported: a positional argument after a named one in a call to user-defined function `ds.pair`: BigQuery's error names the routine's function group (`Lazy_resolution_function`, `js` or `Templated_SQL_Function`), which the catalog does not expose
+  unsupported: …names the routine's function group…
 SELECT ds.pair(x => 1, x => 2)
-  unsupported: a named argument repeated in a call to user-defined function `ds.pair`: BigQuery's error names the routine's function group (`Lazy_resolution_function`, `js` or `Templated_SQL_Function`), which the catalog does not expose
+  unsupported: …names the routine's function group…
 
 # A catalog may say how errors write a function's name
 SELECT MiXeD(1, 2), As_Is(1, 2), Grouped(1, 2), Shouted(1, 2), Upper_Grouped(1, 2)
@@ -108,16 +128,14 @@ SELECT Upper_Grouped('bad', 2)
     Signature: UPPER_GROUPED(INT64, INT64)
       Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
 SELECT MiXeD(x => 1, X => 2)
-  unsupported: a named argument repeated in a call to user-defined function `MiXeD`: BigQuery's error names the routine's function group (`Lazy_resolution_function`, `js` or `Templated_SQL_Function`), which the catalog does not expose
+  unsupported: …names the routine's function group…
 SELECT As_Is(x => 1, X => 2)
   Duplicate named argument X found in call to function Group:As_Is at [1:22]
 SELECT Upper_Grouped(x => 1, X => 2)
   Duplicate named argument X found in call to function Group:Upper_Grouped at [1:30]
 
-# Only a SQL function refuses a collated argument, by the name in its body
+# Only a SQL function refuses a collated argument
 SELECT ds.other_language(x => COLLATE('x', 'und:ci'))
-SELECT ds.sql('x'), ds.sql_without_names('x')
-SELECT ds.sql(signature_name => COLLATE('x', 'und:ci'))
-  Annotations on arguments of SQL functions are not supported, but found annotations on argument body_name at [1:15]
-SELECT ds.sql_without_names(x => COLLATE('x', 'und:ci'))
-  unsupported: a collated argument to an unnamed SQL function parameter
+SELECT ds.sql('x', NULL)
+SELECT ds.sql(d => NULL, s => COLLATE('x', 'und:ci'))
+  Annotations on arguments of SQL functions are not supported, but found annotations on argument s at [1:26]

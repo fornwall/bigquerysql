@@ -37,20 +37,20 @@ impl Explain {
 }
 
 /// How the SQL gives a call its arguments.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub(in crate::analyzer) struct CallInput<'a> {
-    /// Whether the first argument is the expression a chained call follows.
-    pub(super) chained: bool,
+    /// Whether errors tell that the first argument is the expression a chained call follows.
+    pub(in crate::analyzer) chained: bool,
     /// The name of each argument that has one; empty when none does.
-    pub(super) names: &'a [Option<ArgumentName<'a>>],
+    pub(in crate::analyzer) names: Vec<Option<ArgumentName<'a>>>,
 }
 
 impl<'a> CallInput<'a> {
-    pub(super) fn name(self, argument: usize) -> Option<ArgumentName<'a>> {
+    pub(in crate::analyzer) fn name(&self, argument: usize) -> Option<ArgumentName<'a>> {
         *self.names.get(argument)?
     }
 
-    fn argument_count_note(self) -> &'static str {
+    pub(in crate::analyzer) fn argument_count_note(&self) -> &'static str {
         if self.chained {
             " (including chained function call input)"
         } else {
@@ -500,7 +500,7 @@ impl Signature {
         &'static self,
         n: usize,
         explain: Explain,
-        input: CallInput,
+        input: &CallInput<'_>,
     ) -> std::result::Result<ArgumentLayout, String> {
         let (required, repeated) = (self.required(), self.repeated());
         let counted = input.argument_count_note();
@@ -869,10 +869,10 @@ mod tests {
         let span = Span::new(0, 1);
         let name = |name: &Option<&'static str>| name.map(|name| ArgumentName { name, span });
         let input = CallInput {
-            names: &names.iter().map(name).collect::<Vec<_>>(),
+            names: names.iter().map(name).collect(),
             chained: false,
         };
-        signature.lay_out(names.len(), Explain::Yes, input)
+        signature.lay_out(names.len(), Explain::Yes, &input)
     }
 
     #[test]

@@ -439,12 +439,11 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        functions::resolve_operator(
+        self.resolve_operator_at(
             BuiltinFunction::InternalSubscript,
             vec![base, pos],
             &|index| (index == 1).then(|| arg.span()),
             span,
-            self.fold_env(),
         )
     }
 }

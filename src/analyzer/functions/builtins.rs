@@ -482,14 +482,6 @@ impl BuiltinFunction {
     pub const fn is_resolvable(self) -> bool {
         !self.signatures().is_empty()
     }
-
-    pub(in crate::analyzer) const fn is_scalar_call(self) -> bool {
-        self.is_resolvable() && matches!(self.dispatch(), Dispatch::Scalar)
-    }
-
-    pub(in crate::analyzer) const fn is_aggregate_call(self) -> bool {
-        self.is_resolvable() && matches!(self.dispatch(), Dispatch::Aggregate)
-    }
 }
 
 const LITERAL_OR_PARAMETER: ArgConstraint = ArgConstraint {

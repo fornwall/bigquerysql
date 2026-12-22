@@ -11,7 +11,7 @@ use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
-use crate::function::BuiltinFunction;
+use crate::function::{BuiltinFunction, Function};
 use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
 use crate::stable_sort;
@@ -387,7 +387,9 @@ impl Analyzer<'_> {
         }
         if *distinct {
             return Err(super::functions::distinct_on_non_aggregate(
-                builtin, simple, *span,
+                &Function::Builtin(builtin),
+                simple,
+                *span,
             ));
         }
         if let Some(modifiers) = modifiers.as_deref()
@@ -463,39 +465,23 @@ impl Analyzer<'_> {
             .collect::<Result<Vec<_>>>();
         self.match_recognize.clause_mut().is_in_navigation = false;
         let resolved = resolved?;
-        let matched = super::functions::match_analytic_call(
-            super::functions::Call::new(
-                function,
-                resolved,
-                &|index| args.get(index).map(ast::Expr::span),
-                span,
-                self.fold_env(),
-            ),
-            false,
-        )?;
-        let mut call = super::functions::finish_analytic_call(
-            matched,
-            false,
-            r::NullHandlingModifier::DefaultNullHandling,
-            None,
-            r::ErrorMode::DefaultErrorMode,
-        );
-        if let r::Expr::AnalyticFunctionCall(analytic) = &mut call {
-            let mut keep = 2usize.saturating_sub(args.len());
-            let kept: Vec<r::SignatureArgument> = analytic
-                .signature
-                .arguments(&analytic.args)
-                .into_iter()
-                .filter(|argument| {
-                    !argument.supplies_no_argument() || {
-                        let room = keep > 0;
-                        keep = keep.saturating_sub(1);
-                        room
-                    }
-                })
-                .collect();
-            analytic.signature = r::CallSignature::of(kept, &analytic.args);
-        }
+        let arg_span = |index: usize| args.get(index).map(ast::Expr::span);
+        let call =
+            super::functions::Call::new(function, resolved, &arg_span, span, self.fold_env());
+        let mut call = super::functions::resolve_call(call, false)?
+            .into_analytic(false, r::ErrorMode::DefaultErrorMode);
+        let mut keep = 2usize.saturating_sub(args.len());
+        let kept: Vec<r::SignatureArgument> = (call.signature.arguments(&call.args).into_iter())
+            .filter(|argument| {
+                !argument.supplies_no_argument() || {
+                    let room = keep > 0;
+                    keep = keep.saturating_sub(1);
+                    room
+                }
+            })
+            .collect();
+        call.signature = r::CallSignature::of(kept, &call.args);
+        let call = r::Expr::AnalyticFunctionCall(Box::new(call));
         let ordinal = self.match_recognize.clause_mut().analytic_calls.len() + 1;
         let column =
             self.new_column_for_expr(ANALYTIC_PRODUCER, format!("$analytic{ordinal}"), &call);

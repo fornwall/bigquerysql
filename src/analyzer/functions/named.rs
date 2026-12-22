@@ -6,7 +6,7 @@ use crate::catalog::TableValuedFunctionArgument;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 
-use super::signature::{BIGQUERY_GROUP, Param, accepts_at_most, requires_at_least};
+use super::signature::{BIGQUERY_GROUP, Param};
 
 /// The name in `name => value`.
 #[derive(Clone, Copy)]
@@ -230,57 +230,6 @@ pub(in crate::analyzer) fn tvf_argument_name(
         }),
         _ => None,
     }
-}
-
-/// Checks the names and number of a call's arguments against parameters that declare `declared`,
-/// the first `required` of which take an argument; any number may fill a repeated last one. The
-/// error is why the signature does not match.
-pub(in crate::analyzer) fn check_names_and_arity(
-    names: &[Option<ArgumentName<'_>>],
-    declared: &[Option<&str>],
-) -> std::result::Result<(), String> {
-    let undeclared =
-        |name: &&ArgumentName<'_>| position_of_name(declared.iter().copied(), name.name).is_none();
-    if let Some(name) = names.iter().flatten().find(undeclared) {
-        Err(does_not_exist_in_signature(name.name))
-    } else if names.len() < declared.len() {
-        Err(requires_at_least(declared.len(), names.len(), ""))
-    } else if names.len() > declared.len() {
-        Err(accepts_at_most(declared.len(), names.len(), ""))
-    } else {
-        Ok(())
-    }
-}
-
-/// The argument each of the parameters that declare `declared` takes. The names are declared and
-/// follow the arguments given by position.
-pub(in crate::analyzer) fn bind_declared_names(
-    names: &[Option<ArgumentName<'_>>],
-    declared: &[Option<&str>],
-) -> std::result::Result<Vec<usize>, String> {
-    let Some(first_named) = names.iter().position(Option::is_some) else {
-        return Ok((0..names.len()).collect());
-    };
-    let mut arguments = vec![usize::MAX; declared.len()];
-    for (argument, name) in names.iter().enumerate() {
-        let Some(name) = name else {
-            arguments[argument] = argument;
-            continue;
-        };
-        let slot = position_of_name(declared.iter().copied(), name.name)
-            .expect("the caller checked that the name is declared");
-        if slot < first_named {
-            return Err(duplicates_positional_argument(name.name, slot));
-        }
-        arguments[slot] = argument;
-    }
-    if let Some(slot) = arguments
-        .iter()
-        .position(|argument| *argument == usize::MAX)
-    {
-        return Err(required_argument_is_not_provided(declared[slot], slot));
-    }
-    Ok(arguments)
 }
 
 pub(in crate::analyzer) fn declared_tvf_slot(

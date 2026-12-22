@@ -15,13 +15,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let mut catalog = SimpleCatalog::new()
         .with_table(table("t", "a INT64, b INT64, c INT64, s STRING"))
         .with_function(StubFunction {
-            body: body.clone(),
-            sql_parameter_name: Some("body_name"),
-            ..function("ds.sql(signature_name STRING) STRING")
-        })
-        .with_function(StubFunction {
             body,
-            ..function("ds.sql_without_names(x STRING) STRING")
+            ..function("ds.sql(s STRING, d DATE) STRING")
         });
     for declaration in [
         "project.ds.twice(x INT64) INT64",

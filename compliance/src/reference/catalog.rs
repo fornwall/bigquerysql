@@ -489,11 +489,6 @@ impl UserDefinedFunction for SampleFunction {
         self.description == "sql aggregate function"
     }
 
-    fn sql_parameter_name(&self, index: usize) -> Option<&str> {
-        let argument = self.signature.arguments.get(index)?;
-        argument.name.as_deref().filter(|_| self.is_sql_function())
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }

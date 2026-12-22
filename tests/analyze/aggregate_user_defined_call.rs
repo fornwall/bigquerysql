@@ -25,9 +25,8 @@ fn aggregate(declaration: &str) -> StubFunction {
 pub(crate) fn catalog() -> SimpleCatalog {
     let mut with_a_constant = aggregate("h(x INT64, y INT64) INT64");
     with_a_constant.signature.arguments[1].is_not_aggregate = true;
-    let sql = |function, sql_parameter_name| StubFunction {
+    let sql = |function| StubFunction {
         is_sql: true,
-        sql_parameter_name,
         ..function
     };
     let mut catalog = SimpleCatalog::new()
@@ -47,9 +46,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
             ..function("nullary_analytic() INT64")
         },
         aggregate("text(x STRING) INT64"),
-        sql(aggregate("sql_text(x STRING) INT64"), Some("body_name")),
-        sql(aggregate("sql_text_without_names(x STRING) INT64"), None),
-        sql(function("sql_scalar(x STRING) INT64"), Some("body_name")),
+        sql(aggregate("sql_text(x STRING) INT64")),
+        sql(function("sql_scalar(x STRING) INT64")),
     ] {
         catalog = catalog.with_function(function);
     }

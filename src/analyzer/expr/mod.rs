@@ -21,7 +21,7 @@ pub(in crate::analyzer) use call::{
 
 use crate::analyzer::select::star::unpack_is_not_supported;
 use crate::analyzer::types::resolve_constructor_type;
-use crate::analyzer::{Analyzer, Scope};
+use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ast;
 use crate::bigquery::type_name::TypeNames;
 use crate::error::{Error, Result};
@@ -47,16 +47,24 @@ impl Analyzer<'_> {
         span: crate::Span,
     ) -> Result<r::Expr> {
         let operands = operands.into_iter();
-        crate::analyzer::functions::resolve_operator(
-            function,
-            args,
-            &|index| operands.clone().nth(index).map(ast::Expr::span),
-            span,
-            self.fold_env(),
-        )
+        let arg_span = |index| operands.clone().nth(index).map(ast::Expr::span);
+        self.resolve_operator_at(function, args, &arg_span, span)
     }
 
-    fn resolve_exprs<'e>(
+    /// [`Self::resolve_operator`] for operands `arg_span` gives the places of.
+    pub(super) fn resolve_operator_at(
+        &self,
+        function: BuiltinFunction,
+        args: Vec<r::Expr>,
+        arg_span: &dyn Fn(usize) -> Option<crate::Span>,
+        span: crate::Span,
+    ) -> Result<r::Expr> {
+        let call = functions::Call::new(function, args, arg_span, span, self.fold_env());
+        let resolved = functions::resolve_call(call, false)?;
+        Ok(resolved.into_scalar(r::ErrorMode::DefaultErrorMode, Vec::new()))
+    }
+
+    pub(super) fn resolve_exprs<'e>(
         &mut self,
         exprs: impl IntoIterator<Item = &'e ast::Expr>,
         scope: &Scope,

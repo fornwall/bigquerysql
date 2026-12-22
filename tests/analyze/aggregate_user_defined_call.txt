@@ -31,6 +31,8 @@ SELECT h(x, x) AS r FROM t
   Argument 2 to h must be a literal or query parameter at [1:13]
 SELECT h(x, 1 + 1) AS r FROM t
   Argument 2 to h must be a literal or query parameter at [1:13]
+SELECT h(y => x, x => 1) AS r FROM t
+  Argument 'y' to h must be a literal or query parameter at [1:10]
 SELECT f(x) OVER () AS r FROM t
   Aggregate function f does not support an OVER clause at [1:8]
 SELECT scalar(x) OVER () AS r FROM t
@@ -87,15 +89,24 @@ SELECT nullary_analytic(x) OVER () AS r FROM t
     Signature: nullary_analytic()
       Signature accepts at most 0 arguments, found 1 argument at [1:8]
 
-# Only a SQL function refuses a collated argument, by the name in its body
+# Only a SQL function refuses a collated argument
 SELECT text(x => COLLATE('x', 'und:ci')) FROM t
-SELECT sql_text('x'), sql_text_without_names('x') FROM t
+SELECT sql_text('x') FROM t
 SELECT sql_text(x => COLLATE('x', 'und:ci')) FROM t
-  Annotations on arguments of SQL functions are not supported, but found annotations on argument body_name at [1:17]
-SELECT sql_text_without_names(x => COLLATE('x', 'und:ci')) FROM t
-  unsupported: a collated argument to an unnamed SQL function parameter
+  Annotations on arguments of SQL functions are not supported, but found annotations on argument x at [1:17]
 SELECT sql_scalar(x => COLLATE('x', 'und:ci'))
-  Annotations on arguments of SQL functions are not supported, but found annotations on argument body_name at [1:19]
+  Annotations on arguments of SQL functions are not supported, but found annotations on argument x at [1:19]
+
+SELECT sql_text(x => 'a', 'b') FROM t
+  No matching signature for aggregate function sql_text
+    Argument types: x => STRING, STRING
+    Signature: sql_text([x=>]STRING)
+      Signature accepts at most 1 argument, found 2 arguments at [1:8]
+SELECT ('a').sql_text('b') FROM t
+  No matching signature for aggregate function sql_text
+    Argument types: STRING (from chained function call input), STRING
+    Signature: sql_text(STRING)
+      Signature accepts at most 1 argument, found 2 arguments (including chained function call input) at [1:14]
 
 # A horizontal aggregate reads the elements of its array
 GRAPH graph LET x=[1,2,3] LET z=f(x) RETURN z

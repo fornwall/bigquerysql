@@ -9,9 +9,8 @@ use crate::stable_sort;
 use crate::types::Type;
 
 use super::argument_set::argument_type_set;
-use super::named::ArgumentName;
-use super::signature::{CallInput, NoMatch, Render, Signature, extract_argument_text};
-use crate::function::BuiltinFunction;
+use super::signature::{CALL, CallInput, NoMatch, Render, Signature, extract_argument_text};
+use crate::function::{BuiltinFunction, UserDefinedFunction};
 use std::fmt::Write as _;
 
 fn untyped_argument_name(e: &r::Expr) -> Option<&'static str> {
@@ -67,7 +66,7 @@ pub(in crate::analyzer) fn set_member_name(e: &r::Expr) -> String {
     named_or(e, Type::internal_short_type_name)
 }
 
-fn argument_types_text(args: &[r::Expr], input: CallInput<'_>) -> String {
+fn argument_types_text(args: &[r::Expr], input: &CallInput<'_>) -> String {
     let mut text = String::new();
     for (index, arg) in args.iter().enumerate() {
         if index > 0 {
@@ -107,36 +106,13 @@ fn push_signature_listing(message: &mut String, signature: &str, reason: &str) {
     }
 }
 
-/// Appends a user-defined function's signature, `name(T, ...)`, and the reason a call did not
-/// match it to a `No matching signature` message. `arguments` gives each declared argument's
-/// name and type; when the call names an argument, each declared name shows as `[name=>]T`.
-pub(in crate::analyzer) fn push_user_defined_signature<'n>(
-    message: &mut String,
-    name: &str,
-    arguments: impl Iterator<Item = (Option<&'n str>, String)>,
-    by_name: bool,
-    reason: &str,
-) {
-    let arguments: Vec<String> = arguments
-        .map(|(argument, ty)| match argument.filter(|_| by_name) {
-            Some(argument) => format!("[{argument}=>]{ty}"),
-            None => ty,
-        })
-        .collect();
-    push_signature_listing(
-        message,
-        &format!("{name}({})", arguments.join(", ")),
-        reason,
-    );
-}
-
 pub(super) fn no_matching_signature(
     b: BuiltinFunction,
     source_name: &str,
     args: &[r::Expr],
     reasons: &[String],
     span: Span,
-    input: CallInput<'_>,
+    input: &CallInput<'_>,
 ) -> Error {
     let sql = b.sql();
     let sql_name = sql.sql_name(source_name);
@@ -150,9 +126,9 @@ pub(super) fn no_matching_signature(
                     " for argument types: {}",
                     argument_types_text(
                         args,
-                        CallInput {
-                            names: &[],
-                            ..input
+                        &CallInput {
+                            names: Vec::new(),
+                            ..*input
                         }
                     )
                 )
@@ -222,22 +198,38 @@ pub(super) fn no_matching_signature(
     Error::no_matching_signature(Some(span), message)
 }
 
-pub(in crate::analyzer) fn no_matching_user_defined_call(
-    kind: &str,
+/// The error for a call of a user-defined function whose arguments do not match its signature,
+/// which `arguments` lists the names and types of.
+pub(in crate::analyzer) fn no_matching_user_defined_signature<'n>(
+    function: &dyn UserDefinedFunction,
     name: &str,
     args: &[r::Expr],
-    names: &[Option<ArgumentName<'_>>],
-) -> String {
-    no_matching_call(kind, name, args, "\n  Argument types: ", || {
-        let input = CallInput {
-            chained: false,
-            names,
-        };
+    input: &CallInput<'_>,
+    arguments: impl Iterator<Item = (Option<&'n str>, String)>,
+    reason: &str,
+    span: Span,
+) -> Error {
+    let qualifier = CALL.qualifier(function.kind());
+    let mut message = no_matching_call(qualifier, name, args, "\n  Argument types: ", || {
         argument_types_text(args, input)
-    })
+    });
+    let by_name = input.names.iter().any(Option::is_some);
+    let arguments: Vec<String> = arguments
+        .map(|(argument, ty)| match argument.filter(|_| by_name) {
+            Some(argument) => format!("[{argument}=>]{ty}"),
+            None => ty,
+        })
+        .collect();
+    let signature_name = function.name_in_errors().map_or_else(
+        || name.to_owned(),
+        |in_errors| in_errors.signature_name(&function.name_path().join(".")),
+    );
+    let signature = format!("{signature_name}({})", arguments.join(", "));
+    push_signature_listing(&mut message, &signature, reason);
+    Error::no_matching_signature(Some(span), message)
 }
 
-pub(in crate::analyzer) fn no_matching_call(
+fn no_matching_call(
     qualifier: &str,
     sql_name: &str,
     args: &[r::Expr],

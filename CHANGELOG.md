@@ -138,6 +138,8 @@ experimental: any release may change its API.
 - The parts of the resolved tree that the analyzer never filled or that had one
   possible value, such as `InsertMode`, `AssertRowsModified`, and the enforcement
   and actions of a key.
+- `UserDefinedFunction::sql_parameter_name`. The arguments in the signature of a SQL
+  function have the names its body uses.
 - `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
 - `as_any()` of the catalog object traits; call `downcast_ref()` on the object.
 - `catalog::Table::graph_key`; `primary_key` must give the table's real key.

@@ -1,4 +1,3 @@
-use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 mod argument_check;
 mod argument_set;
@@ -26,22 +25,25 @@ pub(super) use message::{
     set_member_name, unable_to_coerce,
 };
 pub(in crate::analyzer) use named::{
-    ArgumentName, ArgumentSpans, Misplaced, argument_value, at_argument, bind_declared_names,
-    check_names_and_arity, does_not_exist_in_signature, misplaced_argument, not_found_in_signature,
+    ArgumentName, ArgumentSpans, Misplaced, argument_value, at_argument,
+    does_not_exist_in_signature, duplicates_positional_argument, misplaced_argument,
+    not_found_in_signature, position_of_name,
 };
-use signature::CallInput;
+pub(in crate::analyzer) use signature::{CallInput, accepts_at_most, requires_at_least};
 pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
 
+use crate::analyzer::expr::call::UnresolvedCall;
 use crate::analyzer::value::FoldEnv;
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 
 use collation::resolve_call_collations;
 use matcher::{Matched, apply, find_signature};
 use message::no_matching_signature;
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 pub(super) fn resolve_synthetic_call(
@@ -61,8 +63,7 @@ pub(super) fn resolve_synthetic_call(
         false,
         None,
     )?;
-    Ok(r::Expr::FunctionCall {
-        hint_list: Vec::new(),
+    let resolved = ResolvedCall {
         function: Function::Builtin(function),
         alias: None,
         signature: match signature {
@@ -71,21 +72,9 @@ pub(super) fn resolve_synthetic_call(
         },
         args,
         ty: ret,
-        error_mode: r::ErrorMode::DefaultErrorMode,
         collation_list,
-    })
-}
-
-pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Span) -> Error {
-    debug_assert!(
-        !function.is_resolvable(),
-        "`{}` resolves calls, so a call to it is never reported as an unknown function",
-        function.name()
-    );
-    Error::name_not_found(
-        Some(span),
-        format!("Function not found: {}", function.name().to_upper()),
-    )
+    };
+    Ok(resolved.into_scalar(r::ErrorMode::DefaultErrorMode, Vec::new()))
 }
 
 pub(super) fn is_builtin_table_function(name: &str) -> bool {
@@ -118,16 +107,14 @@ pub(super) fn function_not_found(
     Error::name_not_found(Some(span), message)
 }
 
-/// A call to a builtin whose arguments are resolved.
+/// A call of a builtin whose arguments are resolved.
 pub(super) struct Call<'a> {
     pub(super) function: BuiltinFunction,
     /// The name the SQL calls the function by.
     pub(super) source_name: &'a str,
     pub(super) args: Vec<r::Expr>,
     pub(super) arg_spans: ArgumentSpans<'a>,
-    /// The name of each argument that has one; empty when none does.
-    pub(super) names: Vec<Option<ArgumentName<'a>>>,
-    pub(super) chained: bool,
+    pub(super) input: CallInput<'a>,
     pub(super) span: Span,
     pub(super) env: FoldEnv<'a>,
 }
@@ -146,89 +133,44 @@ impl<'a> Call<'a> {
             source_name: function.name(),
             args,
             arg_spans: ArgumentSpans::With(arg_span),
-            names: Vec::new(),
-            chained: false,
+            input: CallInput::default(),
             span,
+            env,
+        }
+    }
+
+    /// A call the SQL writes as `call`, with its arguments as `args`.
+    pub(super) fn written(
+        function: BuiltinFunction,
+        call: &'a UnresolvedCall<'_>,
+        args: Vec<r::Expr>,
+        env: FoldEnv<'a>,
+    ) -> Self {
+        Call {
+            function,
+            source_name: &call.name,
+            args,
+            arg_spans: ArgumentSpans::Source(call.args),
+            input: call.args.input(),
+            span: call.span,
             env,
         }
     }
 }
 
-pub(super) fn resolve_builtin_call(call: Call<'_>, error_mode: r::ErrorMode) -> Result<r::Expr> {
-    debug_assert!(
-        call.function.is_scalar_call(),
-        "`{}` is not reached through a scalar call",
-        call.function.name()
-    );
-    resolve_scalar_shaped_call(call, error_mode)
-}
-
-fn resolve_scalar_shaped_call(call: Call<'_>, error_mode: r::ErrorMode) -> Result<r::Expr> {
-    let m = resolve_call(call, false)?;
-    Ok(r::Expr::FunctionCall {
-        hint_list: Vec::new(),
-        function: m.function,
-        alias: m.alias,
-        args: m.args,
-        ty: m.ty,
-        error_mode,
-        signature: m.signature,
-        collation_list: m.collation_list,
-    })
-}
-
-pub(super) fn resolve_aggregate_call(
-    call: Call<'_>,
-    distinct: bool,
-    error_mode: r::ErrorMode,
-) -> Result<r::Expr> {
-    debug_assert!(
-        call.function.is_aggregate_call(),
-        "`{}` is not reached through an aggregate call",
-        call.function.name()
-    );
-    let m = resolve_call(call, distinct)?;
-    Ok(r::Expr::AggregateFunctionCall(Box::new(r::AggregateCall {
-        hint_list: Vec::new(),
-        function: m.function,
-        alias: m.alias,
-        args: m.args,
-        distinct,
-        null_handling: r::NullHandlingModifier::DefaultNullHandling,
-        where_expr: None,
-        having_modifier: None,
-        multi_level: None,
-        order_by_item_list: Box::default(),
-        limit: None,
-        ty: m.ty,
-        error_mode,
-        signature: m.signature,
-        collation_list: m.collation_list,
-    })))
-}
-
 /// The error for `DISTINCT` in a call of `function` as `name`.
-pub(super) fn distinct_on_non_aggregate(
-    function: BuiltinFunction,
-    name: &str,
-    span: Span,
-) -> Error {
+pub(super) fn distinct_on_non_aggregate(function: &Function, name: &str, span: Span) -> Error {
     Error::invalid_clause_argument(
         Some(span),
         format!(
-            "Non-aggregate {} {} cannot be called with DISTINCT",
-            function.sql().qualifier(function.kind()),
-            function.sql().sql_name(name)
+            "Non-aggregate {} cannot be called with DISTINCT",
+            qualified_name(function, name)
         ),
     )
 }
 
 /// The error for `OVER` on a call of `function` as `name`.
-pub(super) fn over_clause_not_supported(
-    function: BuiltinFunction,
-    name: &str,
-    span: Span,
-) -> Error {
+pub(super) fn over_clause_not_supported(function: &Function, name: &str, span: Span) -> Error {
     Error::invalid_clause(
         Some(span),
         format!(
@@ -238,119 +180,146 @@ pub(super) fn over_clause_not_supported(
     )
 }
 
-/// `name`, which calls `function`, after its kind, as in `Aggregate function COUNT`.
-pub(in crate::analyzer) fn capitalized_qualified_name(
-    function: BuiltinFunction,
-    name: &str,
-) -> String {
-    let sql = function.sql();
-    let mut qualified = format!("{} {}", sql.qualifier(function.kind()), sql.sql_name(name));
+/// `name`, which calls `function`, as errors write it.
+pub(super) fn sql_name<'n>(function: &Function, name: &'n str) -> Cow<'n, str> {
+    match function {
+        Function::Builtin(function) => function.sql_name_as(name).into(),
+        Function::UserDefined(_) => name.into(),
+    }
+}
+
+/// `name`, which calls `function`, after its kind, as in `aggregate function COUNT`.
+fn qualified_name(function: &Function, name: &str) -> String {
+    let sql = match function {
+        Function::Builtin(function) => function.sql(),
+        Function::UserDefined(_) => &signature::CALL,
+    };
+    let qualifier = sql.qualifier(function.kind());
+    format!("{qualifier} {}", sql_name(function, name))
+}
+
+/// [`qualified_name`] at the start of a sentence.
+pub(super) fn capitalized_qualified_name(function: &Function, name: &str) -> String {
+    let mut qualified = qualified_name(function, name);
     qualified[..1].make_ascii_uppercase();
     qualified
 }
 
-/// The error for a call of the analytic `function` as `name` without `OVER`.
-pub(super) fn analytic_called_without_over(
-    function: BuiltinFunction,
-    name: &str,
-    span: Span,
-) -> Error {
-    Error::invalid_clause(
-        Some(span),
-        format!(
-            "Analytic function {} cannot be called without an OVER clause",
-            function.sql().sql_name(name)
-        ),
-    )
-}
-
+/// A call matched against a signature, with the arguments coerced to it.
 pub(super) struct ResolvedCall {
-    function: Function,
-    alias: Option<u8>,
-    args: Vec<r::Expr>,
-    ty: crate::types::Type,
-    signature: r::CallSignature,
-    collation_list: r::OperationCollation,
+    pub(super) function: Function,
+    /// The alias the call names a builtin by, as an index of [`BuiltinFunction::aliases`].
+    pub(super) alias: Option<u8>,
+    pub(super) args: Vec<r::Expr>,
+    pub(super) ty: Type,
+    pub(super) signature: r::CallSignature,
+    pub(super) collation_list: r::OperationCollation,
 }
 
 impl ResolvedCall {
-    pub(super) fn args(&self) -> &[r::Expr] {
-        &self.args
+    pub(super) fn into_scalar(
+        self,
+        error_mode: r::ErrorMode,
+        hint_list: Vec<r::ResolvedOption>,
+    ) -> r::Expr {
+        r::Expr::FunctionCall {
+            hint_list,
+            function: self.function,
+            alias: self.alias,
+            args: self.args,
+            ty: self.ty,
+            error_mode,
+            signature: self.signature,
+            collation_list: self.collation_list,
+        }
     }
 
-    pub(super) fn of_user_defined(
-        function: std::sync::Arc<dyn UserDefinedFunction>,
-        matched: crate::analyzer::expr::call::UserDefinedMatch,
-    ) -> ResolvedCall {
-        ResolvedCall {
-            function: Function::UserDefined(function),
-            alias: None,
-            args: matched.args,
-            ty: matched.ty,
-            signature: matched.signature,
-            collation_list: r::OperationCollation::default(),
+    /// The call as an aggregate without modifiers.
+    pub(super) fn into_aggregate(
+        self,
+        distinct: bool,
+        error_mode: r::ErrorMode,
+    ) -> Box<r::AggregateCall> {
+        Box::new(r::AggregateCall {
+            hint_list: Vec::new(),
+            function: self.function,
+            alias: self.alias,
+            args: self.args,
+            distinct,
+            null_handling: r::NullHandlingModifier::DefaultNullHandling,
+            where_expr: None,
+            having_modifier: None,
+            multi_level: None,
+            order_by_item_list: Box::default(),
+            limit: None,
+            ty: self.ty,
+            error_mode,
+            signature: self.signature,
+            collation_list: self.collation_list,
+        })
+    }
+
+    /// The call as an analytic one without modifiers or a window frame.
+    pub(super) fn into_analytic(self, distinct: bool, error_mode: r::ErrorMode) -> r::AnalyticCall {
+        r::AnalyticCall {
+            hint_list: Vec::new(),
+            function: self.function,
+            alias: self.alias,
+            args: self.args,
+            distinct,
+            null_handling: r::NullHandlingModifier::DefaultNullHandling,
+            where_expr: None,
+            window_frame: None,
+            ty: self.ty,
+            error_mode,
+            signature: self.signature,
+            collation_list: self.collation_list,
         }
     }
 }
 
-pub(super) fn match_analytic_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
-    debug_assert!(
-        call.function.is_aggregate_call()
-            || matches!(call.function.dispatch(), builtins::Dispatch::AnalyticOnly),
-        "`{}` cannot be called with an OVER clause",
-        call.function.name()
-    );
-    resolve_call(call, distinct)
-}
-
+/// Rejects a `MEASURE` among the arguments of a call, which only `AGG` takes.
 pub(in crate::analyzer) fn reject_measure_arguments(
-    function: Option<BuiltinFunction>,
     args: &[r::Expr],
-    arg_span: &dyn Fn(usize) -> Option<Span>,
+    arg_spans: &ArgumentSpans<'_>,
     span: Span,
 ) -> Result<()> {
-    if function != Some(BuiltinFunction::Agg) {
-        for (index, arg) in args.iter().enumerate() {
-            if matches!(arg.ty(), Type::Measure(_)) {
-                return Err(Error::invalid_clause(
-                    Some(arg_span(index).unwrap_or(span)),
-                    "MEASURE-typed arguments are only permitted in the AGG function",
-                ));
-            }
-        }
+    match (args.iter()).position(|arg| matches!(arg.ty(), Type::Measure(_))) {
+        Some(index) => Err(Error::invalid_clause(
+            Some(arg_spans.at(index).unwrap_or(span)),
+            "MEASURE-typed arguments are only permitted in the AGG function",
+        )),
+        None => Ok(()),
     }
-    Ok(())
 }
 
-fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
+/// Matches a call of a builtin against its signatures and checks its arguments.
+pub(super) fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     let Call {
         function: b,
         source_name,
         args,
         arg_spans,
-        names,
-        chained,
+        input,
         span,
         env,
     } = call;
-    let input = CallInput {
-        chained,
-        names: &names,
-    };
-    let arg_span: &dyn Fn(usize) -> Option<Span> = &|index| arg_spans.at(index);
-    reject_measure_arguments(Some(b), &args, arg_span, span)?;
-    named::check_named_arguments(b, input.names, span)?;
+    if b != BuiltinFunction::Agg {
+        reject_measure_arguments(&args, &arg_spans, span)?;
+    }
+    named::check_named_arguments(b, &input.names, span)?;
     if let Some(check) = b.definition().argument_check {
         check.check(b, &args, span)?;
     }
-    let matched = find_signature(b, &args, input)
-        .map_err(|reasons| no_matching_signature(b, source_name, &args, &reasons, span, input))?;
+    let matched = find_signature(b, &args, &input)
+        .map_err(|reasons| no_matching_signature(b, source_name, &args, &reasons, span, &input))?;
+    let arg_span: &dyn Fn(usize) -> Option<Span> = &|index| arg_spans.at(index);
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
     if let Some(check) = b.definition().coerced_argument_check {
         check.check(b, &coerced, span)?;
     }
     let sql_name = || b.sql_name_as(source_name);
-    check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, input)?;
+    check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, &input)?;
     bigquery_builtins::check(b, &coerced, span)?;
     let ret = matcher::result_type(b, &matched, &coerced, span)?;
     let collation_list = if b == BuiltinFunction::Collate {
@@ -382,7 +351,7 @@ fn check_matched_argument_constraints(
     span: Span,
     sql_name: &dyn Fn() -> String,
     env: FoldEnv<'_>,
-    input: CallInput<'_>,
+    input: &CallInput<'_>,
 ) -> Result<()> {
     let name = |i| input.name(matched.input_index(i)?);
     let at = |i| {
@@ -406,51 +375,6 @@ fn check_matched_argument_constraints(
         }
     }
     Ok(())
-}
-
-pub(super) fn finish_analytic_call(
-    m: ResolvedCall,
-    distinct: bool,
-    null_handling: r::NullHandlingModifier,
-    window_frame: Option<r::WindowFrame>,
-    error_mode: r::ErrorMode,
-) -> r::Expr {
-    r::Expr::AnalyticFunctionCall(Box::new(r::AnalyticCall {
-        hint_list: Vec::new(),
-        function: m.function,
-        alias: m.alias,
-        args: m.args,
-        distinct,
-        null_handling,
-        where_expr: None,
-        window_frame: window_frame.map(Box::new),
-        ty: m.ty,
-        error_mode,
-        signature: m.signature,
-        collation_list: m.collation_list,
-    }))
-}
-
-pub(super) fn resolve_operator(
-    b: BuiltinFunction,
-    args: Vec<r::Expr>,
-    arg_span: &dyn Fn(usize) -> Option<Span>,
-    span: Span,
-    env: FoldEnv<'_>,
-) -> Result<r::Expr> {
-    debug_assert!(
-        matches!(b.dispatch(), builtins::Dispatch::Operator),
-        "`{}` is not an operator",
-        b.name()
-    );
-    resolve_scalar_shaped_call(
-        Call::new(b, args, arg_span, span, env),
-        r::ErrorMode::DefaultErrorMode,
-    )
-}
-
-pub(super) fn no_operand_spans(_: usize) -> Option<Span> {
-    None
 }
 
 /// Whether a call of `function` with `args` returning `result` matches one of
@@ -547,7 +471,8 @@ mod tests {
 
     fn resolve(function: BuiltinFunction, args: Vec<r::Expr>) -> Result<r::Expr> {
         with_call(function, args, |call| {
-            resolve_scalar_shaped_call(call, r::ErrorMode::DefaultErrorMode)
+            let resolved = resolve_call(call, false)?;
+            Ok(resolved.into_scalar(r::ErrorMode::DefaultErrorMode, Vec::new()))
         })
     }
 
@@ -645,16 +570,14 @@ mod tests {
             ),
         ] {
             let call = with_call(function, vec![ci()], |call| {
-                resolve_aggregate_call(call, distinct, r::ErrorMode::DefaultErrorMode)
+                let resolved = resolve_call(call, distinct)?;
+                Ok(resolved.into_aggregate(distinct, r::ErrorMode::DefaultErrorMode))
             })
             .unwrap_or_else(|error| panic!("{function:?}: {error:?}"));
+            let operation = call.collation_list.operation().cloned();
+            assert_eq!(operation, Some(UndCi), "{function:?}");
+            let call = r::Expr::AggregateFunctionCall(call);
             assert_eq!(call.value_collation(), value, "{function:?}");
-            let call = call.as_aggregate_call().expect("an aggregate call");
-            assert_eq!(
-                call.collation_list.operation(),
-                Some(&UndCi),
-                "{function:?}"
-            );
         }
         check([
             (
@@ -670,25 +593,6 @@ mod tests {
                  remove collation",
             ),
         ]);
-    }
-
-    #[test]
-    fn analytic_calls_check_argument_constraints() {
-        for (arg, message) in [
-            (
-                column(Int64),
-                "The argument to NTILE must be a literal or query parameter",
-            ),
-            (int(0), "The argument to NTILE must be at least 1"),
-        ] {
-            let error = with_call(BuiltinFunction::Ntile, vec![arg], |call| {
-                match_analytic_call(call, false).map(|_| ())
-            })
-            .expect_err(message);
-            assert!(error.analysis_kind().is_some(), "{error:?}");
-            assert_eq!(error.span(), Some(OPERAND));
-            assert_eq!(error.message(), message);
-        }
     }
 
     #[test]
@@ -1056,29 +960,6 @@ mod tests {
                  Argument 2: Unable to coerce type INT64 to expected type BOOL",
             ),
         ]);
-    }
-
-    #[test]
-    fn an_aggregate_error_lists_the_aggregate_signatures() {
-        let error = with_call(BuiltinFunction::Sum, vec![string("a")], |call| {
-            resolve_aggregate_call(call, false, r::ErrorMode::DefaultErrorMode)
-        })
-        .expect_err("STRING is not summable");
-        assert_eq!(
-            error.message(),
-            "No matching signature for aggregate function SUM\n  \
-             Argument types: STRING\n  \
-             Signature: SUM(INT64)\n    \
-             Argument 1: Unable to coerce type STRING to expected type INT64\n  \
-             Signature: SUM(FLOAT64)\n    \
-             Argument 1: Unable to coerce type STRING to expected type FLOAT64\n  \
-             Signature: SUM(NUMERIC)\n    \
-             Argument 1: Unable to coerce type STRING to expected type NUMERIC\n  \
-             Signature: SUM(BIGNUMERIC)\n    \
-             Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC\n  \
-             Signature: SUM(INTERVAL)\n    \
-             Argument 1: Unable to coerce type STRING to expected type INTERVAL"
-        );
     }
 
     #[test]
