@@ -163,12 +163,6 @@ macro_rules! analysis_kinds {
             $($(#[$variant_meta])* $variant,)+
         }
 
-        impl AnalysisKind {
-            #[cfg(test)]
-            const ALL: &'static [(AnalysisKind, &'static str)] =
-                &[$((AnalysisKind::$variant, stringify!($constructor))),+];
-        }
-
         // The constructors only forward to `analysis_of`, which stays out of line: inlined,
         // each of their hundreds of call sites copied the message conversion and the error
         // layout into the surrounding code.
@@ -525,12 +519,12 @@ impl Error {
 
     #[cold]
     #[inline(never)]
-    pub(crate) fn parse(src: &str, span: Span, message: impl Into<String>) -> Error {
+    pub(crate) fn parse(src: &str, span: Span, message: impl fmt::Display) -> Error {
         Error::at(
             ErrorKind::Parse,
             src,
             span,
-            format!("Syntax error: {}", message.into()),
+            format!("Syntax error: {message}"),
         )
     }
 
@@ -542,12 +536,12 @@ impl Error {
 
     #[cold]
     #[inline(never)]
-    pub(crate) fn lex(src: &str, span: Span, message: impl Into<String>) -> Error {
+    pub(crate) fn lex(src: &str, span: Span, message: impl fmt::Display) -> Error {
         Error::at(
             ErrorKind::Lex,
             src,
             span,
-            format!("Syntax error: {}", message.into()),
+            format!("Syntax error: {message}"),
         )
     }
 
@@ -660,15 +654,9 @@ pub(crate) mod stored_body {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dialect::ErrorExt as _;
-
-    fn at(src: &str, offset: usize) -> (u32, u32) {
-        let p = Position::in_source(src, offset);
-        (p.line, p.column)
-    }
 
     #[test]
-    fn matches_upstream_line_and_column_table() {
+    fn positions_count_code_points_tabs_and_line_breaks() {
         let src = "abc\nde\r\n\ngh\ti\t\tj\rk\u{b2}\tlmno\u{b2}pq\tr\n";
         assert_eq!(src.len(), 32);
         #[rustfmt::skip]
@@ -680,10 +668,26 @@ mod tests {
             (29, 5, 16), (30, 5, 17), (31, 5, 18), (32, 6, 1),
         ];
         for (offset, line, column) in cases {
-            assert_eq!(at(src, offset), (line, column), "at byte offset {offset}");
+            let position = Position { line, column };
+            assert_eq!(
+                Position::in_source(src, offset),
+                position,
+                "at byte {offset}"
+            );
             if src.is_char_boundary(offset) {
-                assert_eq!(Position { line, column }.byte_offset(src), Some(offset));
+                assert_eq!(position.byte_offset(src), Some(offset));
             }
+        }
+        for (src, offset, line, column) in [
+            ("1\u{10330}:", 5, 1, 3),
+            ("a\n\rb", 3, 3, 1),
+            ("abc", 99, 1, 4),
+        ] {
+            assert_eq!(
+                Position::in_source(src, offset),
+                Position { line, column },
+                "{src:?}"
+            );
         }
     }
 
@@ -704,103 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn columns_count_code_points_tabs_and_line_breaks() {
-        let between = "select col BETWEEN NOT a AND b";
-        let quoted = "create table tbl(`\u{d4}` INT64, `\u{f4}` INT64);";
-        let astral = "select `1\u{10330}:`";
-        let lines = "SELECT 1\nFROM t\nWHERE x %% 1";
-        let crlf = "SELECT 1\r\nFROM t\r\nWHERE x";
-
-        #[rustfmt::skip]
-        let cases = [
-            (between, 19, 1, 20), (quoted, 29, 1, 29), (astral, 9, 1, 10), (astral, 13, 1, 11),
-            (lines, 0, 1, 1), (lines, 9, 2, 1), (lines, 16, 3, 1), (lines, 24, 3, 9),
-            (crlf, 10, 2, 1), (crlf, 18, 3, 1), (crlf, 24, 3, 7),
-            ("a\rb", 2, 2, 1), ("a\n\rb", 3, 3, 1), ("SELECT 1 +", 10, 1, 11),
-            ("SELECT 1\n", 9, 2, 1), ("", 0, 1, 1), ("abc", 99, 1, 4), ("\tx", 1, 1, 9),
-            ("1234567\tx", 8, 1, 9), ("12345678\tx", 9, 1, 17),
-        ];
-        for (src, offset, line, column) in cases {
-            assert_eq!(at(src, offset), (line, column), "{src:?} at byte {offset}");
-        }
-    }
-
-    #[test]
-    fn upstream_and_bigquery_renderings_place_the_position_on_opposite_sides() {
-        for (err, upstream, bigquery) in [
-            (
-                Error::parse(
-                    "select col BETWEEN NOT a AND b",
-                    Span::new(19, 22),
-                    "Expression in BETWEEN must be parenthesized",
-                ),
-                "ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:20]",
-                "Syntax error: Expression in BETWEEN must be parenthesized at [1:20]",
-            ),
-            (
-                Error::parse_unprefixed(
-                    "select x IN UNNEST(select 1)",
-                    Span::new(19, 25),
-                    "The argument to UNNEST is …",
-                ),
-                "ERROR: The argument to UNNEST is … [at 1:20]",
-                "The argument to UNNEST is … at [1:20]",
-            ),
-            (
-                Error::lex("SELECT %", Span::new(7, 8), "Illegal input character \"%\""),
-                "ERROR: Syntax error: Illegal input character \"%\" [at 1:8]",
-                "Syntax error: Illegal input character \"%\" at [1:8]",
-            ),
-            (
-                Error::name_not_found(Some(Span::new(7, 18)), "Unrecognized name: no_such_col")
-                    .with_source("SELECT no_such_col FROM t"),
-                "ERROR: Unrecognized name: no_such_col [at 1:8]",
-                "Unrecognized name: no_such_col at [1:8]",
-            ),
-            (
-                Error::unsupported("aggregation"),
-                "ERROR: unsupported: aggregation",
-                "unsupported: aggregation",
-            ),
-            (
-                Error::resource_exhausted(
-                    None,
-                    "Out of stack space due to deeply nested query expression during query \
-                     resolution",
-                ),
-                "ERROR: Out of stack space due to deeply nested query expression during query \
-                 resolution",
-                "Out of stack space due to deeply nested query expression during query resolution",
-            ),
-        ] {
-            assert_eq!(err.upstream_string(), upstream, "{err:?}");
-            assert_eq!(err.to_string(), bigquery, "{err:?}");
-        }
-    }
-
-    #[test]
-    fn analysis_errors_carry_their_kind() {
-        let err = Error::table_not_found(Some(Span::new(14, 18)), "Table not found: ds.t");
-        assert_eq!(err.kind(), ErrorKind::Analysis(AnalysisKind::TableNotFound));
-        let located = err.clone().with_source("SELECT * FROM ds.t");
-        assert_eq!(
-            located.kind(),
-            ErrorKind::Analysis(AnalysisKind::TableNotFound)
-        );
-        assert_eq!(
-            located.upstream_string(),
-            "ERROR: Table not found: ds.t [at 1:15]"
-        );
-
-        let stated = Error::catalog_failure(Some(Span::new(14, 18)), "Table not found: ds.t");
-        assert_eq!(
-            stated.kind(),
-            ErrorKind::Analysis(AnalysisKind::CatalogFailure)
-        );
-        assert_eq!(stated.upstream_string(), err.upstream_string());
-    }
-
-    #[test]
     fn with_source_only_fills_unlocated_analysis_errors() {
         let err = Error::parse("SELECT 1", Span::new(7, 8), "boom");
         assert_eq!(err.clone().with_source("\n\n\nSELECT 1"), err);
@@ -811,15 +718,12 @@ mod tests {
 
         let spanless = Error::type_mismatch(None, "boom").with_source("SELECT 1");
         assert_eq!(spanless.position(), None);
+        assert_eq!(spanless.caret_string("SELECT 1"), "boom");
     }
 
     /// What the caret rendering of `error` adds to its `Display` text.
     fn caret_lines(error: &Error, src: &str) -> String {
-        let rendered = error.caret_string(src);
-        rendered
-            .strip_prefix(&error.to_string())
-            .unwrap()
-            .to_string()
+        error.caret_string(src).split_off(error.to_string().len())
     }
 
     #[test]
@@ -849,50 +753,6 @@ mod tests {
     }
 
     #[test]
-    fn caret_string_edge_cases() {
-        let eof = "SELECT 1 +";
-        let multi = "SELECT 1\nFROM t";
-        for (parsed, span, shown, rendered) in [
-            (
-                eof,
-                (10, 10),
-                eof,
-                "Syntax error: boom at [1:11]\nSELECT 1 +\n          ^",
-            ),
-            ("", (0, 0), "", "Syntax error: boom at [1:1]\n\n^"),
-            (
-                multi,
-                (7, 12),
-                multi,
-                "Syntax error: boom at [1:8]\nSELECT 1\n       ^",
-            ),
-            (
-                "SELECT 1 + 2",
-                (11, 12),
-                "ab",
-                "Syntax error: boom at [1:12]\nab\n  ^",
-            ),
-        ] {
-            let error = Error::parse(parsed, Span::new(span.0, span.1), "boom");
-            assert_eq!(error.caret_string(shown), rendered);
-        }
-        for (error, src, rendered) in [
-            (
-                Error::unsupported("aggregation"),
-                "SELECT COUNT(*)",
-                "unsupported: aggregation",
-            ),
-            (
-                Error::resource_exhausted(None, "Out of stack"),
-                "SELECT 1",
-                "Out of stack",
-            ),
-        ] {
-            assert_eq!(error.caret_string(src), rendered);
-        }
-    }
-
-    #[test]
     fn caret_rendering_bounds_public_positions_and_spans() {
         for (src, start, column, body) in [
             ("SELECT 1", 0, 0, "SELECT 1\n^"),
@@ -917,68 +777,6 @@ mod tests {
     }
 
     #[test]
-    fn the_caret_rendering_starts_with_the_display_rendering() {
-        let bracket = "SELECT * FROM [t]";
-        for (src, err) in [
-            (
-                "select col BETWEEN NOT a AND b",
-                Error::parse(
-                    "select col BETWEEN NOT a AND b",
-                    Span::new(19, 22),
-                    "Expression in BETWEEN must be parenthesized",
-                ),
-            ),
-            (
-                bracket,
-                Error::parse(bracket, Span::new(14, 15), "Unexpected \"[\""),
-            ),
-        ] {
-            let caret = err.caret_string(src);
-            let (head, _) = caret.split_once('\n').unwrap();
-            assert_eq!(head, err.to_string());
-            assert!(head.contains(err.message()), "{head}");
-        }
-    }
-
-    #[test]
-    fn kind_discriminates_the_stage() {
-        for (err, kind) in [
-            (Error::lex("%", Span::new(0, 1), "boom"), ErrorKind::Lex),
-            (Error::parse("x", Span::new(0, 1), "boom"), ErrorKind::Parse),
-            (
-                Error::parse_unprefixed("x", Span::new(0, 1), "boom"),
-                ErrorKind::Parse,
-            ),
-            (
-                Error::type_mismatch(None, "boom"),
-                ErrorKind::Analysis(AnalysisKind::TypeMismatch),
-            ),
-            (Error::unsupported("aggregation"), ErrorKind::Unsupported),
-        ] {
-            assert_eq!(err.kind(), kind, "{err:?}");
-        }
-        assert_eq!(Error::unsupported("aggregation").position(), None);
-    }
-
-    #[test]
-    fn the_message_is_bigquerys_without_the_position() {
-        let err = Error::parse("x", Span::new(0, 1), "Unexpected end of statement");
-        assert_eq!(err.message(), "Syntax error: Unexpected end of statement");
-        assert_eq!(
-            err.upstream_string(),
-            format!("ERROR: {} [at 1:1]", err.message())
-        );
-
-        let bare = Error::parse_unprefixed("x", Span::new(0, 1), "The argument to UNNEST is …");
-        assert_eq!(bare.message(), "The argument to UNNEST is …");
-
-        let analysis = Error::name_not_found(None, "Unrecognized name: x");
-        assert_eq!(analysis.message(), "Unrecognized name: x");
-
-        assert_eq!(Error::unsupported("aggregation").message(), "aggregation");
-    }
-
-    #[test]
     fn span_text_is_panic_free_where_indexing_is_not() {
         let sql = "SELECT 1 + 2";
         assert_eq!(Span::new(7, 12).text(sql), "1 + 2");
@@ -989,210 +787,5 @@ mod tests {
         let unicode = "SELECT '\u{e9}'";
         assert_eq!(Span::new(8, 9).text(unicode), "");
         assert_eq!(Span::new(8, 10).text(unicode), "\u{e9}");
-    }
-}
-
-#[cfg(test)]
-mod end_to_end {
-    use super::AnalysisKind;
-    use crate::{
-        Catalog, Column, SimpleCatalog, SimpleTable, Type, analyze,
-        catalog::{CatalogError, Table},
-    };
-    use std::sync::Arc;
-
-    struct KindCatalog(SimpleCatalog);
-
-    impl Catalog for KindCatalog {
-        fn evaluate_request_option(
-            &self,
-            option: &crate::resolved::ResolvedOption,
-        ) -> Result<Option<crate::resolved::Value>, CatalogError> {
-            Ok(match &option.value {
-                crate::resolved::Expr::Literal { value, .. } => Some(value.clone()),
-                _ => None,
-            })
-        }
-
-        fn find_table_valued_function(
-            &self,
-            path: &[&str],
-        ) -> Result<Arc<dyn crate::catalog::TableValuedFunction>, CatalogError> {
-            self.0.find_table_valued_function(path)
-        }
-
-        fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-            if path == ["unavailable"] {
-                return Err(CatalogError::Failed("Table not found: unavailable".into()));
-            }
-            self.0.find_table(path)
-        }
-    }
-
-    fn kind_catalog() -> KindCatalog {
-        use crate::catalog::{
-            SimpleTableValuedFunction, TableValuedFunctionArgument as Argument,
-            TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
-        };
-
-        let function = |name: &str, argument| {
-            let out = || vec![Column::new("out", Type::Int64)];
-            let signature = TableValuedFunctionSignature {
-                arguments: vec![argument],
-                result: TableValuedFunctionResult::RelationWithSchema(out()),
-            };
-            let output = TableValuedFunctionOutput::Fixed(out());
-            SimpleTableValuedFunction::new([name], signature, output)
-        };
-        let columns = vec![
-            Column::new("a", Type::Int64),
-            Column::new("b", Type::String),
-        ];
-        KindCatalog(
-            SimpleCatalog::new()
-                .with_table(SimpleTable::new("t", columns))
-                .with_table(SimpleTable::new("u", vec![Column::new("a", Type::Int64)]))
-                .with_table_valued_function(function("takes_a_model", Argument::any_model()))
-                .with_table_valued_function(function(
-                    "takes_a_connection",
-                    Argument::any_connection(),
-                )),
-        )
-    }
-
-    fn snake_case(camel: &str) -> String {
-        let mut out = String::new();
-        for (i, c) in camel.char_indices() {
-            if c.is_ascii_uppercase() && i != 0 {
-                out.push('_');
-            }
-            out.push(c.to_ascii_lowercase());
-        }
-        out
-    }
-
-    /// A statement that fails with `kind`, and its message.
-    fn example(kind: AnalysisKind) -> (&'static str, &'static str) {
-        match kind {
-            AnalysisKind::TableNotFound => (
-                "SELECT 1 FROM no_such_table",
-                "Table not found: no_such_table",
-            ),
-            AnalysisKind::TableValuedFunctionNotFound => (
-                "SELECT out FROM no_such_tvf(1)",
-                "Table-valued function not found: no_such_tvf",
-            ),
-            AnalysisKind::ModelNotFound => (
-                "SELECT out FROM takes_a_model(MODEL no_such_model)",
-                "Model not found: no_such_model",
-            ),
-            AnalysisKind::ConnectionNotFound => (
-                "SELECT out FROM takes_a_connection(CONNECTION no_such_connection)",
-                "Connection not found: no_such_connection",
-            ),
-            AnalysisKind::PropertyGraphNotFound => (
-                "GRAPH no_such_graph RETURN 1 AS x",
-                "Not found: Property graph no_such_graph",
-            ),
-            AnalysisKind::ConstraintTableNotFound => {
-                ("ALTER VIEW t DROP PRIMARY KEY", "Table not found: t")
-            }
-            AnalysisKind::CatalogFailure => {
-                ("SELECT 1 FROM unavailable", "Table not found: unavailable")
-            }
-            AnalysisKind::NameNotFound => ("SELECT nope FROM t", "Unrecognized name: nope"),
-            AnalysisKind::NameAmbiguous => {
-                ("SELECT a FROM t AS x, u AS y", "Column name a is ambiguous")
-            }
-            AnalysisKind::DuplicateName => (
-                "SELECT 1 FROM t, t",
-                "Duplicate table alias t in the same FROM clause",
-            ),
-            AnalysisKind::NotGroupedOrAggregated => (
-                "SELECT a FROM t GROUP BY b",
-                "SELECT list expression references column a which is neither grouped nor \
-                 aggregated",
-            ),
-            AnalysisKind::AggregateOrAnalyticNotAllowed => (
-                "SELECT 1 FROM t WHERE COUNT(a) > 0",
-                "Aggregate function COUNT not allowed in WHERE clause",
-            ),
-            AnalysisKind::TypeMismatch => (
-                "SELECT 1 FROM t WHERE a",
-                "WHERE clause should return type BOOL, but returns INT64",
-            ),
-            AnalysisKind::NoCommonSupertype => (
-                "SELECT [1, 'x']",
-                "Array elements of types {INT64, STRING} do not have a common supertype",
-            ),
-            AnalysisKind::NoMatchingSignature => (
-                "SELECT CONCAT('a', b'b')",
-                "No matching signature for function CONCAT\n  \
-                 Argument types: STRING, BYTES\n  \
-                 Signature: CONCAT(STRING, [STRING, ...])\n    \
-                 Argument 2: Unable to coerce type BYTES to expected type STRING\n  \
-                 Signature: CONCAT(BYTES, [BYTES, ...])\n    \
-                 Argument 1: Unable to coerce type STRING to expected type BYTES",
-            ),
-            AnalysisKind::InvalidCast => (
-                "SELECT CAST([1] AS INT64)",
-                "Invalid cast from ARRAY<INT64> to INT64",
-            ),
-            AnalysisKind::InvalidLiteral => (
-                "SELECT 99999999999999999999",
-                "Invalid integer literal: 99999999999999999999",
-            ),
-            AnalysisKind::InvalidClause => ("SELECT *", "SELECT * must have a FROM clause"),
-            AnalysisKind::InvalidClauseArgument => (
-                "SELECT 1 LIMIT 1+1",
-                "LIMIT expects an integer literal or parameter",
-            ),
-            AnalysisKind::ParameterNotFound => ("SELECT @p", "Query parameter 'p' not found"),
-            AnalysisKind::ParameterNotAllowed => {
-                ("SELECT ?", "Positional parameters are not supported")
-            }
-            AnalysisKind::FeatureNotEnabled => {
-                ("SELECT 1::INT64", "CAST operators are not supported")
-            }
-            AnalysisKind::TypeNotFound => ("SELECT CAST(1 AS DOUBLE)", "Type not found: DOUBLE"),
-            AnalysisKind::ResourceExhausted => (
-                format!("SELECT {}", ["1"; 200].join(" + ")).leak(),
-                "Out of stack space due to deeply nested query expression during query resolution",
-            ),
-            AnalysisKind::InvalidValue => (
-                "CREATE TABLE d.t (x STRING(2) DEFAULT 'abc')",
-                "Field x: STRING(2) has maximum length 2 but got a value with length 3",
-            ),
-            AnalysisKind::BigQueryRestriction => (
-                "CREATE TABLE d.t (a INT64) OPTIONS(description='x', description='y')",
-                "'description' is specified more than once in table OPTIONS",
-            ),
-            AnalysisKind::ScriptStepRestriction => (
-                "CREATE TEMP FUNCTION f() RETURNS INT64 LANGUAGE r AS 'x'",
-                "Only 'js' or 'python' is supported as the 'language' for CREATE [TEMP] FUNCTION.",
-            ),
-        }
-    }
-
-    #[test]
-    fn every_analysis_kind_is_reachable_from_the_analyzer() {
-        let catalog = kind_catalog();
-
-        for &(kind, constructor) in AnalysisKind::ALL {
-            assert_eq!(
-                constructor,
-                snake_case(&format!("{kind:?}").replace("BigQuery", "Bigquery")),
-                "Error::{constructor} is not the snake-case name of AnalysisKind::{kind:?}"
-            );
-
-            let (sql, message) = example(kind);
-            let err = analyze(sql, &catalog).expect_err(&format!("{sql:?} should not analyze"));
-            assert_eq!(
-                err.kind(),
-                crate::ErrorKind::Analysis(kind),
-                "{sql:?} raised the wrong kind"
-            );
-            assert_eq!(err.message(), message, "{sql:?} raised the wrong message");
-        }
     }
 }

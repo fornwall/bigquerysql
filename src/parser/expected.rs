@@ -4,6 +4,7 @@ use crate::ascii::is_space_char;
 use crate::error::{Error, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
+use std::fmt;
 
 /// Renders one alternative of an `Expected ... but got ...` message: a keyword in upper case,
 /// a token's text, or a description such as `end of input` as it is.
@@ -126,7 +127,7 @@ impl Parser<'_> {
         Span::new(offset, offset)
     }
 
-    pub(super) fn error(&self, span: Span, message: impl Into<String>) -> Error {
+    pub(super) fn error(&self, span: Span, message: impl fmt::Display) -> Error {
         Error::parse(self.src(), span, message)
     }
 

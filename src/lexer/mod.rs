@@ -14,6 +14,7 @@ use crate::ascii::{is_identifier_byte, is_identifier_start};
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::string::LiteralPrefix;
+use std::fmt;
 use token::{Token, TokenKind};
 
 /// The tokens of `sql` from byte `from` on, ending in [`TokenKind::Eof`]. Lexing stops at the
@@ -59,7 +60,7 @@ pub(crate) fn mark_script_label(tokens: &mut [Token], at: usize) {
 }
 
 impl Lexer<'_> {
-    fn error(&self, start: usize, end: usize, message: impl Into<String>) -> Error {
+    fn error(&self, start: usize, end: usize, message: impl fmt::Display) -> Error {
         Error::lex(self.text, Span::new(start, end), message)
     }
 
