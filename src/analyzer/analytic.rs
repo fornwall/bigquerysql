@@ -5,7 +5,6 @@ use super::types;
 use super::value;
 use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, Scope, order_by_item};
 use crate::analysis::DeprecationKind;
-use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -21,7 +20,8 @@ pub(super) const PARTITION_BY_PRODUCER: &str = "$partitionby";
 #[derive(Clone, Default)]
 pub(super) struct AnalyticState<'a> {
     groups: Vec<Group>,
-    named_windows: Vec<NamedWindow<'a>>,
+    /// The windows of the WINDOW clause by name.
+    named_windows: Vec<(&'a str, Window<'a>)>,
     clauses: Vec<WindowClause>,
     num_analytic: usize,
 }
@@ -89,12 +89,6 @@ struct WindowKey {
     alias: Option<String>,
     direction: ast::OrderingDirection,
     null_order: Option<ast::NullOrder>,
-}
-
-#[derive(Clone)]
-struct NamedWindow<'a> {
-    name: String,
-    window: Window<'a>,
 }
 
 /// A window with the clauses it inherits from the named window it references.
@@ -209,26 +203,20 @@ impl<'a> Analyzer<'a> {
         let clause = self.window_clauses.find(clause);
         for definition in &clause.definitions {
             let window = self.flatten_window(&definition.window)?;
-            let name = definition.name.name.to_lower();
-            if self
-                .block
-                .analytic
-                .named_windows
-                .iter()
-                .any(|w| w.name == name)
-            {
-                reject!(
-                    definition.name.span,
-                    "Duplicate window alias {}",
-                    definition.name.name
-                );
+            let name = definition.name.name.as_str();
+            if self.named_window(name).is_some() {
+                reject!(definition.name.span, "Duplicate window alias {name}");
             }
-            self.block
-                .analytic
-                .named_windows
-                .push(NamedWindow { name, window });
+            self.block.analytic.named_windows.push((name, window));
         }
         Ok(())
+    }
+
+    fn named_window(&self, name: &str) -> Option<&Window<'a>> {
+        let mut windows = self.block.analytic.named_windows.iter();
+        windows
+            .find(|(named, _)| named.eq_ignore_case(name))
+            .map(|(_, window)| window)
     }
 
     fn flatten_window<'w>(&self, spec: &'w ast::WindowSpecification) -> Result<Window<'w>>
@@ -251,14 +239,7 @@ impl<'a> Analyzer<'a> {
                 self.expr_context.clause
             );
         }
-        let referenced = self
-            .block
-            .analytic
-            .named_windows
-            .iter()
-            .find(|w| w.name.eq_ignore_case(&base.name))
-            .map(|w| &w.window);
-        let Some(referenced) = referenced else {
+        let Some(referenced) = self.named_window(&base.name) else {
             return Err(Error::name_not_found(
                 base.span,
                 format!("Unrecognized window alias {}", base.name),
@@ -872,28 +853,19 @@ impl<'a> Analyzer<'a> {
         } = std::mem::take(&mut self.block.analytic);
         let mut computed = Vec::new();
         let (mut num_partitioning, mut num_ordering) = (0, 0);
-        let partition_by_name = |n: usize| format!("$partitionbycol{n}");
-        let order_by_name = |n: usize| format!("$orderbycol{n}");
         for group in &groups {
-            let partition_by = (
-                group.partition_by,
-                PARTITION_BY_PRODUCER,
-                &mut num_partitioning,
-                partition_by_name as fn(usize) -> String,
-            );
-            let order_by = (
-                group.order_by,
-                super::ORDER_BY_PRODUCER,
-                &mut num_ordering,
-                order_by_name as _,
-            );
-            for (clause, producer, num_keys, generated_name) in [partition_by, order_by] {
+            for (clause, partitions) in [(group.partition_by, true), (group.order_by, false)] {
                 let Some(clause) = clause.map(|clause| &mut clauses[clause]) else {
                     continue;
                 };
                 if !clause.columns.is_empty() {
                     continue;
                 }
+                let (producer, num_keys) = if partitions {
+                    (PARTITION_BY_PRODUCER, &mut num_partitioning)
+                } else {
+                    (super::ORDER_BY_PRODUCER, &mut num_ordering)
+                };
                 clause.columns.reserve_exact(clause.keys.len());
                 for key in &mut clause.keys {
                     *num_keys += 1;
@@ -911,7 +883,13 @@ impl<'a> Analyzer<'a> {
                         },
                         expr => {
                             let alias = key.alias.take();
-                            let name = alias.unwrap_or_else(|| generated_name(*num_keys));
+                            let name = alias.unwrap_or_else(|| {
+                                if partitions {
+                                    format!("$partitionbycol{num_keys}")
+                                } else {
+                                    format!("$orderbycol{num_keys}")
+                                }
+                            });
                             let column = self.new_column_for_expr(producer, name, &expr);
                             computed.push(r::ComputedColumn {
                                 column: column.clone(),
