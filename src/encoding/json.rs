@@ -4,17 +4,10 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::ops::Range;
 
 use super::split_sign;
-
-enum Json {
-    Null,
-    Bool(bool),
-    Number(String),
-    String(String),
-    Array(Vec<Json>),
-    Object(BTreeMap<String, Json>),
-}
+use crate::stable_sort;
 
 const EMPTY_INPUT: &str = "attempting to parse an empty input; check that your input string or \
                            stream contains the expected JSON";
@@ -48,113 +41,32 @@ pub enum WideNumberMode {
 /// assert_eq!(text.as_deref(), Ok(r#"{"a":[true,null],"b":1.5}"#));
 /// ```
 pub fn normalize(text: &str, wide_numbers: WideNumberMode) -> Result<String, String> {
-    let value = document(text, wide_numbers, true)?;
-    let mut out = String::with_capacity(text.len());
-    value.write(&mut out);
-    Ok(out)
+    let mut parser = Parser::new(text, wide_numbers);
+    parser.value()?;
+    parser.end()?;
+    Ok(parser.out)
 }
 
-pub(crate) fn object_fields(text: &str) -> Result<Vec<(String, String)>, String> {
-    let mut value = document(text, WideNumberMode::Round, false)?;
-    let Json::Object(fields) = &mut value else {
-        return Err("expected a JSON object".into());
-    };
-    Ok(std::mem::take(fields)
-        .into_iter()
-        .map(|(name, value)| {
-            let mut encoded = String::new();
-            value.write(&mut encoded);
-            (name, encoded)
-        })
-        .collect())
-}
-
-fn document(
-    text: &str,
-    wide_numbers: WideNumberMode,
-    keep_first_member: bool,
-) -> Result<Json, String> {
-    let mut parser = Parser {
-        text,
-        bytes: text.as_bytes(),
-        at: usize::from(text.as_bytes().starts_with(b"\xef\xbb\xbf")) * 3,
-        token_start: 0,
-        current: Token::EndOfInput,
-        wide_numbers,
-        keep_first_member,
-    };
-    parser.current = parser.scan();
-    parser.document()
-}
-
-/// The values of an array or object being written.
-enum Items<'a> {
-    Array(std::slice::Iter<'a, Json>),
-    Object(std::collections::btree_map::Iter<'a, String, Json>),
-}
-
-impl Json {
-    fn write(&self, out: &mut String) {
-        let mut open: Vec<Items<'_>> = Vec::new();
-        let mut value = self;
+/// The normalized value of each field of the JSON object `text`, the last of a repeated name.
+pub(crate) fn object_fields(text: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut parser = Parser::new(text, WideNumberMode::Round);
+    let mut fields = BTreeMap::new();
+    if !parser.take('{') {
+        return Err(parser.syntax_error("value", "; expected '{'"));
+    }
+    if !parser.take('}') {
         loop {
-            match value {
-                Self::Null => out.push_str("null"),
-                Self::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
-                Self::Number(v) => out.push_str(v),
-                Self::String(v) => write_string(v, LineSeparators::Literal, out),
-                Self::Array(values) => {
-                    out.push('[');
-                    open.push(Items::Array(values.iter()));
-                }
-                Self::Object(values) => {
-                    out.push('{');
-                    open.push(Items::Object(values.iter()));
-                }
+            let name = parser.member_name()?;
+            parser.value()?;
+            fields.insert(name, std::mem::take(&mut parser.out));
+            if !parser.take(',') {
+                break;
             }
-            value = loop {
-                let (item, close) = match open.last_mut() {
-                    Some(Items::Array(values)) => (values.next().map(|value| (None, value)), ']'),
-                    Some(Items::Object(values)) => {
-                        (values.next().map(|(key, value)| (Some(key), value)), '}')
-                    }
-                    None => return,
-                };
-                let Some((key, value)) = item else {
-                    out.push(close);
-                    open.pop();
-                    continue;
-                };
-                // A string ends in a quote, so only an opening bracket can end in one.
-                if !out.ends_with(['[', '{']) {
-                    out.push(',');
-                }
-                if let Some(key) = key {
-                    write_string(key, LineSeparators::Literal, out);
-                    out.push(':');
-                }
-                break value;
-            };
         }
+        parser.expect('}', "object")?;
     }
-
-    fn detach_children(&mut self, pending: &mut Vec<Json>) {
-        match self {
-            Self::Array(values) => pending.append(values),
-            Self::Object(values) => pending.extend(std::mem::take(values).into_values()),
-            Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) => {}
-        }
-    }
-}
-
-impl Drop for Json {
-    fn drop(&mut self) {
-        let mut pending = Vec::new();
-        self.detach_children(&mut pending);
-        while let Some(mut value) = pending.pop() {
-            value.detach_children(&mut pending);
-        }
-    }
+    parser.end()?;
+    Ok(fields)
 }
 
 /// How a JSON string writes U+2028 LINE SEPARATOR and U+2029 PARAGRAPH
@@ -228,6 +140,7 @@ pub fn write_string_bytes(value: &[u8], line_separators: LineSeparators, out: &m
     out.push(b'"');
 }
 
+/// Reads a document token by token, writing its normalized form.
 struct Parser<'a> {
     text: &'a str,
     bytes: &'a [u8],
@@ -235,202 +148,190 @@ struct Parser<'a> {
     token_start: usize,
     current: Token,
     wide_numbers: WideNumberMode,
-    keep_first_member: bool,
+    out: String,
 }
 
-enum Frame {
-    Array {
-        values: Vec<Json>,
-    },
-    Object {
-        values: BTreeMap<String, Json>,
-        key: String,
-    },
-}
-
-impl Frame {
-    fn finish(self) -> Json {
-        match self {
-            Frame::Array { values } => Json::Array(values),
-            Frame::Object { values, .. } => Json::Object(values),
-        }
-    }
+/// An array or object whose values are being read.
+struct Container {
+    close: char,
+    /// What error messages call it.
+    kind: &'static str,
+    /// Where in the output its first value starts.
+    start: usize,
+    /// The name of each member of an object, and where in the output its value is.
+    members: Vec<(String, Range<usize>)>,
 }
 
 enum Token {
-    BeginArray,
-    EndArray,
-    BeginObject,
-    EndObject,
-    NameSeparator,
-    ValueSeparator,
-    Null,
-    Bool(bool),
-    Number(String),
-    NumberOverflow(String),
+    Symbol(char),
+    /// `null`, `true` or `false`.
+    Word(&'static str),
+    /// The number as BigQuery stores it, or why it cannot.
+    Number(Result<String, String>),
     String(String),
     EndOfInput,
     Error(Cow<'static, str>),
 }
 
-impl Parser<'_> {
-    fn document(&mut self) -> Result<Json, String> {
-        let value = self.value()?;
-        match &self.current {
-            Token::EndOfInput => Ok(value),
-            _ => Err(self.syntax_error("value", Some("end of input"))),
-        }
-    }
-
-    fn space(&mut self) {
-        while matches!(self.bytes.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.at += 1;
-        }
-    }
-
-    fn scan(&mut self) -> Token {
-        self.space();
-        match self.bytes.get(self.at).copied() {
-            Some(b'[') => self.single(Token::BeginArray),
-            Some(b']') => self.single(Token::EndArray),
-            Some(b'{') => self.single(Token::BeginObject),
-            Some(b'}') => self.single(Token::EndObject),
-            Some(b':') => self.single(Token::NameSeparator),
-            Some(b',') => self.single(Token::ValueSeparator),
-            Some(b'n') => self.literal(b"null", Token::Null),
-            Some(b't') => self.literal(b"true", Token::Bool(true)),
-            Some(b'f') => self.literal(b"false", Token::Bool(false)),
-            Some(b'"') => self.string(),
-            Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(b'\0') | None => Token::EndOfInput,
-            Some(_) => self.single(Token::Error("invalid literal".into())),
-        }
-    }
-
-    fn single(&mut self, token: Token) -> Token {
-        self.at += 1;
-        token
+impl<'a> Parser<'a> {
+    fn new(text: &'a str, wide_numbers: WideNumberMode) -> Self {
+        let mut parser = Parser {
+            text,
+            bytes: text.as_bytes(),
+            at: if text.starts_with('\u{feff}') { 3 } else { 0 },
+            token_start: 0,
+            current: Token::EndOfInput,
+            wide_numbers,
+            out: String::with_capacity(text.len()),
+        };
+        parser.advance();
+        parser
     }
 
     fn advance(&mut self) {
-        self.current = self.scan();
-    }
-
-    fn value(&mut self) -> Result<Json, String> {
-        let mut open: Vec<Frame> = Vec::new();
-        'value: loop {
-            let mut done = match &mut self.current {
-                Token::Null => {
-                    self.advance();
-                    Json::Null
-                }
-                Token::Bool(value) => {
-                    let value = *value;
-                    self.advance();
-                    Json::Bool(value)
-                }
-                Token::Number(value) => {
-                    let value = std::mem::take(value);
-                    self.advance();
-                    Json::Number(value)
-                }
-                Token::NumberOverflow(message) => return Err(std::mem::take(message)),
-                Token::String(value) => {
-                    let value = std::mem::take(value);
-                    self.advance();
-                    Json::String(value)
-                }
-                Token::BeginArray => {
-                    self.advance();
-                    if matches!(self.current, Token::EndArray) {
-                        self.advance();
-                        Json::Array(Vec::new())
-                    } else {
-                        open.push(Frame::Array { values: Vec::new() });
-                        continue 'value;
-                    }
-                }
-                Token::BeginObject => {
-                    self.advance();
-                    if matches!(self.current, Token::EndObject) {
-                        self.advance();
-                        Json::Object(BTreeMap::new())
-                    } else {
-                        let key = self.member_key()?;
-                        open.push(Frame::Object {
-                            values: BTreeMap::new(),
-                            key,
-                        });
-                        continue 'value;
-                    }
-                }
-                Token::Error(_) => return Err(self.syntax_error("value", None)),
-                Token::EndOfInput if self.at == 0 => {
-                    return Err(EMPTY_INPUT.to_string());
-                }
-                _ => return Err(self.syntax_error("value", Some("'[', '{', or a literal"))),
-            };
-            loop {
-                let Some(frame) = open.last_mut() else {
-                    return Ok(done);
-                };
-                match frame {
-                    Frame::Array { values } => {
-                        values.push(done);
-                        match self.current {
-                            Token::EndArray => self.advance(),
-                            Token::ValueSeparator => {
-                                self.advance();
-                                continue 'value;
-                            }
-                            _ => return Err(self.syntax_error("array", Some("']'"))),
-                        }
-                    }
-                    Frame::Object { values, key } => {
-                        if self.keep_first_member {
-                            values.entry(std::mem::take(key)).or_insert(done);
-                        } else {
-                            values.insert(std::mem::take(key), done);
-                        }
-                        match self.current {
-                            Token::EndObject => self.advance(),
-                            Token::ValueSeparator => {
-                                self.advance();
-                                *key = self.member_key()?;
-                                continue 'value;
-                            }
-                            _ => return Err(self.syntax_error("object", Some("'}'"))),
-                        }
-                    }
-                }
-                done = open
-                    .pop()
-                    .expect("the frame just closed is still the innermost one")
-                    .finish();
+        while matches!(self.bytes.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
+        self.current = match self.bytes.get(self.at).copied() {
+            Some(symbol @ (b'[' | b']' | b'{' | b'}' | b':' | b',')) => {
+                self.at += 1;
+                Token::Symbol(symbol.into())
             }
-        }
-    }
-
-    fn member_key(&mut self) -> Result<String, String> {
-        let key = match &mut self.current {
-            Token::String(key) => std::mem::take(key),
-            _ => return Err(self.syntax_error("object key", Some("string literal"))),
+            Some(b'n') => self.word("null"),
+            Some(b't') => self.word("true"),
+            Some(b'f') => self.word("false"),
+            Some(b'"') => self.string(),
+            Some(b'-' | b'0'..=b'9') => self.number(),
+            Some(b'\0') | None => Token::EndOfInput,
+            Some(_) => {
+                self.at += 1;
+                Token::Error("invalid literal".into())
+            }
         };
-        self.advance();
-        if !matches!(self.current, Token::NameSeparator) {
-            return Err(self.syntax_error("object separator", Some("':'")));
-        }
-        self.advance();
-        Ok(key)
     }
 
-    fn literal(&mut self, word: &[u8], value: Token) -> Token {
-        for &expected in word {
+    /// Moves past the current token if it is `symbol`.
+    fn take(&mut self, symbol: char) -> bool {
+        let found = matches!(self.current, Token::Symbol(current) if current == symbol);
+        if found {
+            self.advance();
+        }
+        found
+    }
+
+    fn expect(&mut self, symbol: char, context: &str) -> Result<(), String> {
+        if self.take(symbol) {
+            return Ok(());
+        }
+        Err(self.syntax_error(context, &format!("; expected '{symbol}'")))
+    }
+
+    fn end(&self) -> Result<(), String> {
+        match self.current {
+            Token::EndOfInput => Ok(()),
+            _ => Err(self.syntax_error("value", "; expected end of input")),
+        }
+    }
+
+    /// Writes the value that starts at the current token and moves past it.
+    fn value(&mut self) -> Result<(), String> {
+        let mut open: Vec<Container> = Vec::new();
+        'value: loop {
+            match &mut self.current {
+                Token::Word(word) => self.out.push_str(word),
+                Token::Number(Ok(number)) => self.out.push_str(number),
+                Token::Number(Err(message)) => return Err(std::mem::take(message)),
+                Token::String(text) => write_string(text, LineSeparators::Literal, &mut self.out),
+                &mut Token::Symbol(bracket @ ('[' | '{')) => {
+                    self.out.push(bracket);
+                    self.advance();
+                    let (close, kind) = match bracket {
+                        '[' => (']', "array"),
+                        _ => ('}', "object"),
+                    };
+                    let mut container = Container {
+                        close,
+                        kind,
+                        start: self.out.len(),
+                        members: Vec::new(),
+                    };
+                    if !matches!(self.current, Token::Symbol(symbol) if symbol == close) {
+                        self.start_member(&mut container)?;
+                        open.push(container);
+                        continue;
+                    }
+                    self.out.push(close);
+                }
+                Token::Error(_) => return Err(self.syntax_error("value", "")),
+                Token::EndOfInput if self.at == 0 => return Err(EMPTY_INPUT.to_string()),
+                _ => return Err(self.syntax_error("value", "; expected '[', '{', or a literal")),
+            }
+            self.advance();
+            while let Some(mut container) = open.pop() {
+                if let Some((_, value)) = container.members.last_mut() {
+                    value.end = self.out.len();
+                }
+                if self.take(',') {
+                    self.out.push(',');
+                    self.start_member(&mut container)?;
+                    open.push(container);
+                    continue 'value;
+                }
+                self.expect(container.close, container.kind)?;
+                self.sort_members(container.start, container.members);
+                self.out.push(container.close);
+            }
+            return Ok(());
+        }
+    }
+
+    /// Writes the name of the next member of an object.
+    fn start_member(&mut self, container: &mut Container) -> Result<(), String> {
+        if container.close == '}' {
+            let name = self.member_name()?;
+            write_string(&name, LineSeparators::Literal, &mut self.out);
+            self.out.push(':');
+            container.members.push((name, self.out.len()..0));
+        }
+        Ok(())
+    }
+
+    fn member_name(&mut self) -> Result<String, String> {
+        let Token::String(name) = &mut self.current else {
+            return Err(self.syntax_error("object key", "; expected string literal"));
+        };
+        let name = std::mem::take(name);
+        self.advance();
+        self.expect(':', "object separator")?;
+        Ok(name)
+    }
+
+    /// Sorts the written members of an object by name, keeping the first of each name.
+    fn sort_members(&mut self, start: usize, mut members: Vec<(String, Range<usize>)>) {
+        if members.is_sorted_by(|(a, _), (b, _)| a < b) {
+            return;
+        }
+        let written = self.out.split_off(start);
+        stable_sort::sort_by(&mut members, |(a, _), (b, _)| a.cmp(b));
+        members.dedup_by(|(name, _), (kept, _)| name == kept);
+        for (name, value) in members {
+            if self.out.len() > start {
+                self.out.push(',');
+            }
+            write_string(&name, LineSeparators::Literal, &mut self.out);
+            self.out.push(':');
+            self.out
+                .push_str(&written[value.start - start..value.end - start]);
+        }
+    }
+
+    fn word(&mut self, word: &'static str) -> Token {
+        for expected in word.bytes() {
             if !scan_expected(self.bytes, &mut self.at, expected) {
                 return Token::Error("invalid literal".into());
             }
         }
-        value
+        Token::Word(word)
     }
 
     fn string(&mut self) -> Token {
@@ -480,19 +381,19 @@ impl Parser<'_> {
             && let Ok(value) = text.parse::<i128>()
             && (i64::MIN.into()..=u64::MAX.into()).contains(&value)
         {
-            return Token::Number(value.to_string());
+            return Token::Number(Ok(value.to_string()));
         }
         let Some(value) = text.parse::<f64>().ok().filter(|value| value.is_finite()) else {
-            return Token::NumberOverflow(format!("number overflow parsing '{text}'"));
+            return Token::Number(Err(format!("number overflow parsing '{text}'")));
         };
         let mut rendered = String::new();
         write_double(value, &mut rendered);
         if self.wide_numbers == WideNumberMode::Exact
             && let Err(message) = check_same_number(text, &rendered)
         {
-            return Token::NumberOverflow(message);
+            return Token::Number(Err(message));
         }
-        Token::Number(rendered)
+        Token::Number(Ok(rendered))
     }
 
     /// Returns whether the number has neither a fraction nor an exponent.
@@ -537,40 +438,19 @@ impl Parser<'_> {
         }
     }
 
-    fn syntax_error(&self, context: &str, expected: Option<&str>) -> String {
-        let detail = match &self.current {
+    fn syntax_error(&self, context: &str, expected: &str) -> String {
+        let found = match &self.current {
             Token::Error(message) => format!(
                 "{message}; last read: '{}'",
-                diagnostic_token(&self.text.as_bytes()[self.token_start..self.at])
+                diagnostic_token(&self.bytes[self.token_start..self.at])
             ),
-            token => format!("unexpected {}", token.description()),
+            Token::Symbol(symbol) => format!("unexpected '{symbol}'"),
+            Token::Word(word) => format!("unexpected {word} literal"),
+            Token::Number(_) => "unexpected number literal".to_string(),
+            Token::String(_) => "unexpected string literal".to_string(),
+            Token::EndOfInput => "unexpected end of input".to_string(),
         };
-        match expected {
-            Some(expected) => {
-                format!("syntax error while parsing {context} - {detail}; expected {expected}")
-            }
-            None => format!("syntax error while parsing {context} - {detail}"),
-        }
-    }
-}
-
-impl Token {
-    fn description(&self) -> &'static str {
-        match self {
-            Self::BeginArray => "'['",
-            Self::EndArray => "']'",
-            Self::BeginObject => "'{'",
-            Self::EndObject => "'}'",
-            Self::NameSeparator => "':'",
-            Self::ValueSeparator => "','",
-            Self::Null => "null literal",
-            Self::Bool(true) => "true literal",
-            Self::Bool(false) => "false literal",
-            Self::Number(_) | Self::NumberOverflow(_) => "number literal",
-            Self::String(_) => "string literal",
-            Self::EndOfInput => "end of input",
-            Self::Error(_) => unreachable!("errors have their own descriptions"),
-        }
+        format!("syntax error while parsing {context} - {found}{expected}")
     }
 }
 
@@ -813,11 +693,11 @@ mod tests {
             write_string(&value, mode, &mut text);
             write_string_bytes(value.as_bytes(), mode, &mut bytes);
             assert_eq!(bytes, text.as_bytes(), "{mode:?}");
-            let parsed = document(&text[6..], WideNumberMode::Round, true).unwrap();
-            let Json::String(decoded) = &parsed else {
+            let Token::String(decoded) = Parser::new(&text[6..], WideNumberMode::Round).current
+            else {
                 panic!("a quoted value parses as a string");
             };
-            assert_eq!(decoded, &value, "{mode:?}");
+            assert_eq!(decoded, value, "{mode:?}");
             assert_eq!(
                 text.contains("\\u2028\\u2029"),
                 mode == LineSeparators::Escaped
@@ -828,13 +708,15 @@ mod tests {
     #[test]
     fn object_fields_keep_last_duplicate_and_normalize_nested_values() {
         assert_eq!(
-            object_fields(r#"{"z":0,"a":{"b":2,"a":1},"z":[true,"é"]}"#).unwrap(),
-            [
+            object_fields(r#"{"z":0,"a":{"b":2,"a":1},"z":[true,"é"]}"#),
+            Ok(BTreeMap::from([
                 ("a".to_string(), r#"{"a":1,"b":2}"#.to_string()),
                 ("z".to_string(), r#"[true,"é"]"#.to_string()),
-            ]
+            ]))
         );
-        assert_eq!(object_fields("[]").unwrap_err(), "expected a JSON object");
+        for other in ["[]", "{} 1", "{\"a\":1", "{\"a\"}"] {
+            assert!(object_fields(other).is_err(), "{other}");
+        }
     }
 
     #[test]
