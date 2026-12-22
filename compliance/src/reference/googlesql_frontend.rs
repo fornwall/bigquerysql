@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use bigquerysql::dialect;
-use bigquerysql::{AnalyzeOptions, Error, ErrorKind, QueryParameters, Type};
+use bigquerysql::{AnalyzeOptions, Error, ErrorKind, QueryParameters, TemporaryTableHolder, Type};
 use serde_json::{Value, json};
 
 use crate::corpus::format::Expected;
@@ -215,7 +215,9 @@ fn type_proto(ty: &Type) -> Value {
 /// Our answer to the question of [`Client::analyze`].
 pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<String, Error> {
     let parameters = QueryParameters::named(catalog::parameters());
-    let options = AnalyzeOptions::default().with_query_parameters(parameters);
+    let options = AnalyzeOptions::default()
+        .with_query_parameters(parameters)
+        .with_temporary_table_holder(TemporaryTableHolder::ScriptOrSession);
     let analysis = bigquerysql::analyze_with(sql, catalog, &options)?;
     Ok(upstream_debug_string(analysis.statement()))
 }

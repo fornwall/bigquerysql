@@ -1238,7 +1238,7 @@ ALTER VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description = "d")
 ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = "d")
 ALTER MATERIALIZED VIEW IF EXISTS a.b.mv SET OPTIONS()
 ALTER SCHEMA s SET OPTIONS(description = "d")
-ALTER SCHEMA IF EXISTS a.b.s SET OPTIONS()
+ALTER SCHEMA IF EXISTS a.s SET OPTIONS()
 ALTER EXTERNAL SCHEMA es SET OPTIONS(description = "d")
 ALTER CONNECTION IF EXISTS a.b.c SET OPTIONS()
 ALTER MODEL m SET OPTIONS(description = "d")
@@ -1786,7 +1786,7 @@ SELECT KeyValue.Key FROM nested_catalog.NestedKeyValue
 SELECT NestedKeyValue.Key FROM recursive_catalog.recursive_catalog.nested_catalog.NestedKeyValue
 SELECT * FROM `nested_catalog.NestedKeyValue`
 SELECT Key FROM other_catalog.NestedKeyValue
-SELECT Key FROM recursive_catalog.`bad name`.NestedKeyValue
+SELECT Key FROM d.`bad name`
 DELETE nested_catalog.NestedKeyValue WHERE Key = 1
 INSERT nested_catalog.NestedKeyValue (Key, Value) VALUES (1, 'one')
 UPDATE nested_catalog.NestedKeyValue SET Value = 'one' WHERE Key = 1

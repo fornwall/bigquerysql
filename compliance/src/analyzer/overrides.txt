@@ -276,7 +276,6 @@ functions returning a GRAPH_EXPAND measure, 2026-11-07).
 [failing]
 BigQuery may report another error first: a path no project holds, a value or a clause.
 sql: *a.b.c.T*
-sql: *myProject*
 sql: create temporary *options(*
 sql: *CONCAT(@*
 sql: *MATCH_RECOGNIZE*
@@ -299,9 +298,8 @@ BigQuery reports an EXPORT DATA without `uri` before its other options and its q
 + Option 'uri' is missing or empty.
 
 [failing]
-BigQuery reports a lone temporary model, an invalid dataset or a property graph first.
+BigQuery reports a lone temporary model or a property graph first.
 sql: create temp *
-sql: *a.b.`c.d`*
 sql: *graph *
 + training options cannot be empty
 
