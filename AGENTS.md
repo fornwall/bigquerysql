@@ -26,6 +26,9 @@ scripts/fuzz.sh [seconds]
   keep it for completeness. Its syntax gets BigQuery's error, pinned in `tests/`.
 - `Unsupported` means valid GoogleSQL not implemented yet; `Parse` and `Lex` mean
   invalid input.
+- Use BigQuery's exact error text. Give it up only where it has little value to a user and a
+  measured high cost, in a commit of its own that says so; what is accepted or rejected, and at
+  which position, always follows BigQuery.
 - Mark intentional shortcuts `SHORTCUT` with the required replacement; link
   upstream workarounds to a repository issue. Remove obsolete APIs and aliases.
 - Count a shortcut resolved only after verifying and fully eliminating the limitation
