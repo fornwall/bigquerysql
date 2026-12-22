@@ -627,7 +627,13 @@ pub(super) fn result(
     }
     if builtin == B::AiTranslate
         && let Some(expr) = named("return_details")
-        && !matches!(expr, r::Expr::Literal { .. })
+        && !matches!(
+            expr,
+            r::Expr::Literal {
+                has_explicit_type: false,
+                ..
+            }
+        )
     {
         return Err(invalid(
             span,
@@ -688,11 +694,6 @@ pub(super) fn result(
         },
         B::AiTranslate => match named("return_details").and_then(literal) {
             Some(r::Value::Bool(true)) => A::AiTranslateDetails.concrete().clone(),
-            None if named("return_details").is_some() => {
-                return Err(Error::unsupported(
-                    "AI.TRANSLATE return_details value unavailable during analysis",
-                ));
-            }
             _ => Type::String,
         },
         _ => unreachable!("only BigQuery builtins declare computed results"),

@@ -769,3 +769,7 @@ SELECT zz(1)
   Function not found: zz at [1:8]
 SELECT ds.f(1)
   Function not found: ds.f at [1:8]
+
+# BigQuery takes a cast of a literal for no literal
+SELECT AI.TRANSLATE('hi', 'fr', return_details => CAST(TRUE AS BOOL))
+  The return_details argument of AI.TRANSLATE must be a bool literal. at [1:8]
