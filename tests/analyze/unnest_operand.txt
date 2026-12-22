@@ -1,0 +1,42 @@
+# A field access in the array of an operator reaches through arrays (dry runs of 2026-12-22)
+SELECT 1 IN UNNEST([STRUCT(1 AS x)].x)
+SELECT 'a' LIKE ANY UNNEST((a.x)) FROM (SELECT [STRUCT('a' AS x)] AS a)
+SELECT k IN UNNEST(t.a.x.y[OFFSET(k)]) FROM (SELECT 1 AS k, [STRUCT([STRUCT([1] AS y)] AS x)] AS a) AS t
+  tree: QueryStmt
+    output_columns: name=$col1 column=$query.$col1#6 BOOL
+    query: ProjectScan column_list=[$query.$col1#6]
+      exprs: column=$query.$col1#6 BOOL expr=FunctionCall($in_array, args=[ColumnRef(t.k#1 INT64), SubqueryExpr(Array, parameter_list=[(t.k#1 INT64), (t.a#2 ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>>)], ARRAY<INT64>)], BOOL)
+        subquery: ProjectScan column_list=[$flatten.field#5]
+          exprs: column=$flatten.field#5 INT64 expr=FunctionCall($array_at_offset, args=[GetStructField(ColumnRef($flatten.element#4 STRUCT<y ARRAY<INT64>>), 0, ARRAY<INT64>), ColumnRef(t.k#1 INT64, is_correlated)], INT64)
+          input: ArrayScan array_expr_list=[GetStructField(ColumnRef($flatten.element#3 STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>), 0, ARRAY<STRUCT<y ARRAY<INT64>>>)] element_column_list=[$flatten.element#4] column_list=[$flatten.element#3, $flatten.element#4]
+            input: ArrayScan array_expr_list=[ColumnRef(t.a#2 ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>>, is_correlated)] element_column_list=[$flatten.element#3] column_list=[$flatten.element#3]
+      input: ProjectScan column_list=[t.k#1, t.a#2]
+        exprs: column=t.k#1 INT64 expr=Literal(Int64(1), INT64)
+        exprs: column=t.a#2 ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>> expr=Literal(Array([Struct([Array([Struct([Array([Int64(1)])])])])]), ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>>)
+        input: SingleRowScan
+SELECT (SELECT 1 IN UNNEST(a.x)) FROM (SELECT [STRUCT(1 AS x)] AS a)
+SELECT 1 IN UNNEST(ANY_VALUE(a).x) FROM (SELECT [STRUCT(1 AS x)] AS a)
+SELECT 1 FROM UNNEST([1]) AS k JOIN UNNEST([STRUCT([STRUCT(1 AS x)] AS a)]) ON k IN UNNEST(a.x)
+
+# Only there, and not in the operand or in the arguments of a call
+SELECT a.x IN UNNEST([1]) FROM (SELECT [STRUCT(1 AS x)] AS a)
+  Cannot access field x on a value with type ARRAY<STRUCT<x INT64>> at [1:10]
+SELECT [STRUCT(1 AS x)].x
+  Cannot access field x on a value with type ARRAY<STRUCT<x INT64>> at [1:25]
+SELECT 1 IN UNNEST(ARRAY_CONCAT([STRUCT(1 AS x)].x))
+  Cannot access field x on a value with type ARRAY<STRUCT<x INT64>> at [1:50]
+SELECT 1 FROM UNNEST([STRUCT(1 AS x)].x)
+  Cannot access field x on a value with type ARRAY<STRUCT<x INT64>> at [1:39]
+
+# An error names the element
+SELECT 1 IN UNNEST([1].x)
+  Cannot access field x on a value with type INT64 at [1:24]
+SELECT 1 IN UNNEST([STRUCT(1 AS x)].y)
+  Field name y does not exist in STRUCT<x INT64> at [1:37]
+SELECT 1 IN UNNEST([STRUCT(1 AS x)].x[0])
+  No matching signature for operator ARRAY[OFFSET()]
+    Argument types: INT64, INT64
+    Signature: ARRAY<T1>[OFFSET(INT64)]
+      Argument 1: expected array type but found INT64 at [1:20]
+SELECT 'a' IN UNNEST([STRUCT(1 AS x)].x)
+  No matching signature for operator IN UNNEST for argument types: STRING, ARRAY<INT64> at [1:12]

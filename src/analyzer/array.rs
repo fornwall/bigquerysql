@@ -116,7 +116,9 @@ impl Analyzer<'_> {
             }
             ArraySource::FieldPath(path) => {
                 reject_array_path_with_invalid_head(path, &scope)?;
-                self.in_context(FROM_CLAUSE, |analyzer| analyzer.resolve_path(path, &scope))?
+                self.in_context(FROM_CLAUSE, |analyzer| {
+                    analyzer.resolve_path(path, &scope, None)
+                })?
             }
         };
         let Type::Array(element_type) = array.ty().clone() else {

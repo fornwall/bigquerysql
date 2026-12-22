@@ -54,7 +54,7 @@ impl Analyzer<'_> {
             ast::PredicateRhs::Unnest(unnest) => {
                 self.validate_unnest_single_expression(unnest, &format!("LIKE {op_type}"))?;
                 let operands = [left, &unnest.args[0].expr];
-                let args = self.resolve_exprs(operands, scope)?;
+                let args = self.resolve_operand_and_array(operands, scope)?;
                 if !matches!(args[1].ty(), Type::Array(_))
                     && !crate::analyzer::types::is_untyped_parameter(&args[1])
                 {

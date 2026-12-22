@@ -3,6 +3,7 @@ pub(crate) mod call;
 mod cast;
 mod composite;
 mod extract;
+mod flatten;
 pub(crate) mod literal;
 pub(super) mod name;
 mod operator;
@@ -155,7 +156,7 @@ impl Analyzer<'_> {
                 self.resolve_range_literal(ty, value, *span)
             }
 
-            ast::Expr::Path(path) => self.resolve_path(path, scope),
+            ast::Expr::Path(path) => self.resolve_path(path, scope, None),
 
             ast::Expr::Unary { op, operand, span } => {
                 self.resolve_unary_expr(*op, operand, *span, scope)

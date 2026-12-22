@@ -7,9 +7,9 @@ use crate::ast;
 use crate::error::{Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::resolved::visit::{Node, NodeMut, VisitableMut};
+use crate::resolved::visit::Node;
 
-use super::super::expr::subquery::free_columns;
+use super::super::expr::subquery::{free_columns, mark_parameter_references_correlated};
 use super::super::{Analyzer, NamedColumn, Scope, SharedNames, shared_names};
 use super::operator::WorkingTable;
 use super::operator::check_unambiguous;
@@ -165,23 +165,4 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
         ));
     }
     Ok(shared_names(yielded))
-}
-
-fn mark_parameter_references_correlated(subquery: &mut r::Scan, parameters: &[r::KeyColumnRef]) {
-    let ids: ColumnIdSet = parameters
-        .iter()
-        .map(|parameter| parameter.column.id)
-        .collect();
-    subquery.for_each_node_mut(|node| match node {
-        NodeMut::Expr(r::Expr::ColumnRef {
-            column,
-            is_correlated,
-        }) => *is_correlated |= ids.contains(column.id),
-        NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
-            for parameter in &mut nested.parameter_list {
-                parameter.is_correlated |= ids.contains(parameter.column.id);
-            }
-        }
-        _ => {}
-    });
 }

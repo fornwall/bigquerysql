@@ -1,3 +1,4 @@
+use crate::analyzer::expr::flatten::FlattenedArrays;
 use crate::analyzer::expr::suggestion::closest_name;
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
@@ -16,10 +17,12 @@ impl Analyzer<'_> {
         }
     }
 
+    /// Resolves `path`, which reaches through arrays where `arrays` is there to take them.
     pub(crate) fn resolve_path(
         &mut self,
         path: &ast::PathExpression,
         scope: &Scope,
+        mut arrays: Option<&mut FlattenedArrays>,
     ) -> Result<r::Expr> {
         let Some(first) = path.names.first() else {
             return Err(Error::unsupported(
@@ -178,6 +181,9 @@ impl Analyzer<'_> {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
         for name in tail {
+            if let Some(arrays) = &mut arrays {
+                expr = self.element_of(expr, arrays);
+            }
             expr = self.resolve_field_access(expr, name)?;
         }
         self.post_grouping_argument(expr, path)

@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::resolved::visit::{Node, Visitable};
+use crate::resolved::visit::{Node, NodeMut, Visitable, VisitableMut as _};
 use crate::stable_sort;
 use crate::types::Type;
 use std::rc::Rc;
@@ -274,7 +274,7 @@ impl Analyzer<'_> {
         self.block = enclosing.expect("the query enter_subquery pushed").block;
     }
 
-    fn correlation_parameters(&self, subquery: &r::Scan) -> Vec<r::KeyColumnRef> {
+    pub(crate) fn correlation_parameters(&self, subquery: &r::Scan) -> Vec<r::KeyColumnRef> {
         free_columns(subquery.as_node())
             .into_iter()
             .map(|column| r::KeyColumnRef {
@@ -392,6 +392,29 @@ pub(crate) fn free_columns(root: Node<'_>) -> Vec<&r::ResolvedColumn> {
     stable_sort::sort_by_key(&mut read, |column| column.id);
     read.dedup_by_key(|column| column.id);
     read
+}
+
+/// Marks the reads of `parameters` in `subquery` as reads of an enclosing query.
+pub(crate) fn mark_parameter_references_correlated(
+    subquery: &mut r::Scan,
+    parameters: &[r::KeyColumnRef],
+) {
+    let ids: crate::analyzer::ColumnIdSet = parameters
+        .iter()
+        .map(|parameter| parameter.column.id)
+        .collect();
+    subquery.for_each_node_mut(|node| match node {
+        NodeMut::Expr(r::Expr::ColumnRef {
+            column,
+            is_correlated,
+        }) => *is_correlated |= ids.contains(column.id),
+        NodeMut::Expr(r::Expr::SubqueryExpr(nested)) => {
+            for parameter in &mut nested.parameter_list {
+                parameter.is_correlated |= ids.contains(parameter.column.id);
+            }
+        }
+        _ => {}
+    });
 }
 
 fn array_element_type(ty: Type, span: crate::Span) -> Result<Type> {

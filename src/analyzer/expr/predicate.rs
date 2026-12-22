@@ -65,7 +65,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         self.validate_unnest_single_expression(unnest, "IN operator")?;
         let operands = [operand, &unnest.args[0].expr];
-        let args = self.resolve_exprs(operands, scope)?;
+        let args = self.resolve_operand_and_array(operands, scope)?;
         let element = match args[1].ty() {
             _ if is_untyped_parameter(&args[1]) => None,
             Type::Array(element) => Some(element),
