@@ -88,7 +88,6 @@ impl Analyzer<'_> {
     // Inlined, its temporaries would weigh on the frame that resolves the arguments.
     #[inline(never)]
     pub(super) fn enter_multi_level_aggregation(&mut self, scope: &Scope) -> Option<Aggregation> {
-        self.match_recognize.enter_aggregate_arguments();
         let outer = self.block.aggregation.as_ref();
         let inherited: Vec<r::Expr> = outer
             .filter(|agg| agg.grouping_set_list.is_empty())
@@ -100,6 +99,7 @@ impl Analyzer<'_> {
             });
         let local = Aggregation {
             is_multi_level: true,
+            row_range: outer.and_then(|agg| agg.row_range.clone()),
             privacy_mode: self.privacy_mode(),
             pre_scope: self.aggregate_arguments_scope(scope),
             output: if self.aggregates_into(AggregationOutput::Pivot) {
@@ -145,6 +145,7 @@ impl Analyzer<'_> {
         grouping.aggregate_list = local.aggregate_list;
         if let Some(parent) = self.block.aggregation.as_mut() {
             parent.pre_aggregate_list.extend(local.pre_aggregate_list);
+            parent.row_range = local.row_range;
         }
         Ok(call)
     }
@@ -155,7 +156,6 @@ impl Analyzer<'_> {
         &mut self,
         enclosing: Option<Aggregation>,
     ) -> Option<Aggregation> {
-        self.match_recognize.leave_aggregate_arguments();
         std::mem::replace(&mut self.block.aggregation, enclosing)
     }
 
@@ -246,8 +246,7 @@ impl Analyzer<'_> {
         if !multi_level {
             return self.in_aggregate_arguments(f);
         }
-        let enclosing_post_grouping = self.match_recognize.enter_post_grouping();
-        let resolved = self.in_context(
+        self.in_context(
             ExprContext {
                 clause: "multi-level aggregate",
                 allows_aggregation: true,
@@ -256,10 +255,13 @@ impl Analyzer<'_> {
                 ..ExprContext::default()
             },
             f,
-        );
-        self.match_recognize
-            .leave_post_grouping(enclosing_post_grouping);
-        resolved
+        )
+    }
+
+    /// The multi-level aggregation past whose GROUP BY the expression being resolved is.
+    pub(crate) fn own_multi_level_grouping(&self) -> Option<&Aggregation> {
+        let local = self.block.aggregation.as_ref();
+        local.filter(|agg| self.expr_context.post_group_by && agg.is_multi_level)
     }
 
     pub(crate) fn multi_level_argument_grouping(&self) -> Option<&Aggregation> {
@@ -268,18 +270,13 @@ impl Analyzer<'_> {
 
     /// The multi-level aggregations past their GROUP BY, innermost first.
     fn multi_level_groupings(&self) -> impl Iterator<Item = &Aggregation> {
-        let local = self
-            .block
-            .aggregation
-            .as_ref()
-            .filter(|agg| self.expr_context.post_group_by && agg.is_multi_level);
         let enclosing = self
             .enclosing_queries
             .iter()
             .rev()
             .filter_map(EnclosingQuery::grouping)
             .filter(|agg| agg.is_multi_level);
-        local.into_iter().chain(enclosing)
+        (self.own_multi_level_grouping().into_iter()).chain(enclosing)
     }
 
     pub(crate) fn post_grouping_argument(

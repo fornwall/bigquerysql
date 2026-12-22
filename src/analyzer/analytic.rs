@@ -24,6 +24,8 @@ pub(super) struct AnalyticState<'a> {
     named_windows: Vec<(&'a str, Window<'a>)>,
     clauses: Vec<WindowClause>,
     num_analytic: usize,
+    /// The PREV and NEXT calls of the DEFINE list being resolved.
+    pub(super) navigation_calls: Vec<r::ComputedColumn>,
 }
 
 /// The `WINDOW` clauses of the parse tree an analyzer resolves, found by address.

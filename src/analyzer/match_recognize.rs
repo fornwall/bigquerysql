@@ -1,571 +1,239 @@
+use super::aggregate::ModifiedAggregate;
 use super::analytic::{ANALYTIC_PRODUCER, PARTITION_BY_PRODUCER};
 use super::expr::name::implicit_field_name;
+use super::functions::{ResolvedCall, qualified_name};
 use super::index::Names;
+use super::limit::is_int64_literal_or_parameter;
 use super::prune::ColumnIdSet;
-use super::scope::RangeVariable;
+use super::scope::{Lookup, RangeVariable, no_columns};
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, shared_names};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
-use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
-use crate::stable_sort;
 use crate::types::Type;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 const MATCH_RECOGNIZE_PRODUCER: &str = "$match_recognize";
 
+const MEASURES_ONLY: &str = "can only be used inside a MATCH_RECOGNIZE's MEASURES clause";
+
+/// The list of a MATCH_RECOGNIZE clause whose expressions resolve directly in a scope.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum MatchRecognizePhase {
+pub(super) enum MatchList {
     Define,
     Measures,
+    /// The arguments of the aggregates of MEASURES.
+    MeasuresAggregate,
 }
 
-/// The MATCH_RECOGNIZE clauses enclosing the expression being resolved, innermost last.
-#[derive(Default)]
-pub(super) struct MatchRecognizeContext {
-    clauses: Vec<MatchRecognizeState>,
+/// Whether PREV and NEXT can be called.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Navigation {
+    #[default]
+    Forbidden,
+    Allowed,
+    InCall,
 }
 
-fn correlated_access_error(phase: MatchRecognizePhase, at: Span) -> Error {
-    let clause = match phase {
-        MatchRecognizePhase::Define => "DEFINE",
-        MatchRecognizePhase::Measures => "MEASURES",
-    };
-    invalid!(
-        at,
-        "Correlated access to MATCH_RECOGNIZE columns in the {clause} clause is not allowed"
-    )
-}
-
-#[derive(Default)]
-struct MatchRecognizeState {
-    /// The list being resolved, unset before DEFINE.
-    phase: Option<MatchRecognizePhase>,
-    /// The number of expression subqueries of that list being resolved.
-    subquery_depth: usize,
-    /// The columns of [`MATCH_COLUMNS`], once MEASURES resolves, and whether it reads them.
-    match_columns: Vec<(r::ResolvedColumn, bool)>,
-    definitions: FastMap<String, String>,
-    input_column_ids: ColumnIdSet,
-    is_in_navigation: bool,
-    aggregate_depth: usize,
-    aggregate_range: Option<ColumnRange>,
-    /// The pattern variable that each aggregate of MEASURES ranges over, if any.
-    aggregate_pattern_variables: Vec<Option<String>>,
-    post_grouping_depth: Option<usize>,
-    analytic_calls: Vec<r::ComputedColumn>,
-}
-
-/// The columns a match computes, in the order of [`MatchColumn`].
-const MATCH_COLUMNS: [(&str, Type); 3] = [
-    ("$match_number", Type::Int64),
-    ("$match_row_number", Type::Int64),
-    ("$classifier", Type::String),
-];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MatchColumn {
-    MatchNumber,
-    MatchRowNumber,
-    Classifier,
-}
-
-impl MatchRecognizeState {
-    fn read_match_column(&mut self, column: MatchColumn) -> r::ResolvedColumn {
-        let (column, is_read) = &mut self.match_columns[column as usize];
-        *is_read = true;
-        column.clone()
-    }
-
-    fn is_in_measures_aggregate(&self) -> bool {
-        self.phase == Some(MatchRecognizePhase::Measures) && self.aggregate_depth > 0
-    }
-
-    /// The list being resolved, if its subqueries must not read the input's columns.
-    fn phase_hiding_input(&self) -> Option<MatchRecognizePhase> {
-        self.phase.filter(|&phase| {
-            self.subquery_depth > 0
-                && (phase == MatchRecognizePhase::Define || self.aggregate_depth > 0)
-        })
-    }
-}
-
-enum ColumnRange {
-    AllInputRows,
-    PatternVariable(String),
-}
-
-impl ColumnRange {
-    fn is(&self, other: &ColumnRange) -> bool {
-        match (self, other) {
-            (ColumnRange::AllInputRows, ColumnRange::AllInputRows) => true,
-            (ColumnRange::PatternVariable(one), ColumnRange::PatternVariable(other)) => {
-                one.eq_ignore_case(other)
-            }
-            _ => false,
-        }
-    }
-
-    fn description(&self) -> String {
-        match self {
-            ColumnRange::AllInputRows => "all input rows".to_owned(),
-            ColumnRange::PatternVariable(name) => format!("pattern variable {name}"),
-        }
-    }
-}
-
-/// A function that only MATCH_RECOGNIZE clauses call.
-#[derive(Clone, Copy)]
-enum MatchFunction {
-    /// PREV or NEXT, by the analytic function that computes it.
-    Navigation(BuiltinFunction),
-    Column(MatchColumn),
-}
-
-impl MatchFunction {
-    // Every call comes here, so this compares five names rather than look up the function.
-    fn of(name: &str) -> Option<(BuiltinFunction, Self)> {
-        use BuiltinFunction as B;
-        [
-            (B::Prev, MatchFunction::Navigation(B::Lag)),
-            (B::Next, MatchFunction::Navigation(B::Lead)),
-            (
-                B::MatchNumber,
-                MatchFunction::Column(MatchColumn::MatchNumber),
-            ),
-            (
-                B::MatchRowNumber,
-                MatchFunction::Column(MatchColumn::MatchRowNumber),
-            ),
-            (
-                B::Classifier,
-                MatchFunction::Column(MatchColumn::Classifier),
-            ),
-        ]
-        .into_iter()
-        .find(|(builtin, _)| builtin.name().eq_ignore_case(name))
-    }
-}
-
-impl MatchRecognizeContext {
-    pub(super) fn enter_subquery(&mut self) {
-        if let Some(clause) = self.clauses.last_mut() {
-            clause.subquery_depth += 1;
-        }
-    }
-
-    pub(super) fn leave_subquery(&mut self) {
-        if let Some(clause) = self.clauses.last_mut() {
-            clause.subquery_depth -= 1;
-        }
-    }
-
-    /// The clause whose DEFINE or MEASURES list is resolving, outside its subqueries.
-    fn state(&self) -> Option<&MatchRecognizeState> {
-        let innermost = self.clauses.last()?;
-        (innermost.phase.is_some() && innermost.subquery_depth == 0).then_some(innermost)
-    }
-
-    fn state_mut(&mut self) -> Option<&mut MatchRecognizeState> {
-        let innermost = self.clauses.last_mut()?;
-        (innermost.phase.is_some() && innermost.subquery_depth == 0).then_some(innermost)
-    }
-
-    /// The innermost clause, which is resolving.
-    fn clause_mut(&mut self) -> &mut MatchRecognizeState {
-        let innermost = self.clauses.last_mut();
-        innermost.expect("a MATCH_RECOGNIZE clause is resolving")
-    }
-
-    fn reject_blocked_column(
-        &self,
-        ids: impl Iterator<Item = usize> + Clone,
-        at: Span,
-    ) -> Result<()> {
-        for clause in &self.clauses {
-            if let Some(phase) = clause.phase_hiding_input()
-                && ids.clone().any(|id| clause.input_column_ids.contains(id))
-            {
-                return Err(correlated_access_error(phase, at));
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn begin_aggregate_call(&mut self) {
-        if let Some(state) = self.state_mut()
-            && state.aggregate_depth == 0
-        {
-            state.aggregate_range = None;
-        }
-    }
-
-    pub(super) fn enter_aggregate_arguments(&mut self) {
-        if let Some(state) = self.state_mut() {
-            state.aggregate_depth += 1;
-        }
-    }
-
-    pub(super) fn leave_aggregate_arguments(&mut self) {
-        if let Some(state) = self.state_mut() {
-            state.aggregate_depth -= 1;
-        }
-    }
-
-    pub(super) fn enter_post_grouping(&mut self) -> Option<usize> {
-        let state = self.state_mut()?;
-        state.post_grouping_depth.replace(state.aggregate_depth)
-    }
-
-    pub(super) fn leave_post_grouping(&mut self, previous: Option<usize>) {
-        if let Some(state) = self.state_mut() {
-            state.post_grouping_depth = previous;
-        }
-    }
-
-    pub(super) fn note_hoisted_aggregate(&mut self) {
-        let Some(state) = self.state_mut() else {
-            return;
-        };
-        if state.phase != Some(MatchRecognizePhase::Measures) || state.aggregate_depth != 0 {
-            return;
-        }
-        let pattern_variable = match &state.aggregate_range {
-            Some(ColumnRange::PatternVariable(name)) => {
-                state.definitions.get(lower(name).as_str()).cloned()
-            }
-            Some(ColumnRange::AllInputRows) | None => None,
-        };
-        state.aggregate_pattern_variables.push(pattern_variable);
-    }
-
-    /// The column that MATCH_NUMBER, MATCH_ROW_NUMBER or CLASSIFIER reads in MEASURES.
-    fn match_column(
-        &mut self,
-        column: MatchColumn,
-        name: &str,
-        span: Span,
-        at: Span,
-    ) -> Result<r::ResolvedColumn> {
-        let state = self.clause_mut();
-        if state.post_grouping_depth == Some(state.aggregate_depth) {
-            return Err(not_directly_in_measures(name, at));
-        }
-        if column != MatchColumn::MatchNumber && state.aggregate_depth == 0 {
-            reject!(span, "Function {} must be aggregated", name.to_upper());
-        }
-        Ok(state.read_match_column(column))
-    }
-
-    pub(super) fn first_last_order(&mut self, name: &str, span: Span) -> Result<r::ResolvedColumn> {
-        match self.state_mut() {
-            Some(state) if state.phase == Some(MatchRecognizePhase::Measures) => {
-                Ok(state.read_match_column(MatchColumn::MatchRowNumber))
-            }
-            _ => Err(invalid!(
-                span,
-                "aggregate function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
-                name.to_upper()
-            )),
-        }
-    }
+/// A `MEASURES` list being resolved.
+pub(super) struct Measures {
+    match_number: r::ResolvedColumn,
+    match_row_number: r::ResolvedColumn,
+    classifier: r::ResolvedColumn,
+    /// The number of expression subqueries around the list.
+    depth: usize,
 }
 
 impl Analyzer<'_> {
-    pub(super) fn note_measures_column_access(
-        &mut self,
-        pattern_variable: Option<&str>,
-        column: &r::ResolvedColumn,
+    /// Rejects a call, before its arguments resolve, of a function that only a MATCH_RECOGNIZE
+    /// clause has.
+    pub(super) fn reject_misplaced_match_function(
+        &self,
+        function: BuiltinFunction,
         at: Span,
     ) -> Result<()> {
-        self.match_recognize
-            .reject_blocked_column(std::iter::once(column.id), at)?;
-        let state = self.match_recognize.state_mut();
-        let Some(state) = state.filter(|state| state.is_in_measures_aggregate()) else {
-            return Ok(());
-        };
-        let range = match pattern_variable {
-            Some(name) => ColumnRange::PatternVariable(name.to_owned()),
-            None if state.input_column_ids.contains(column.id) => ColumnRange::AllInputRows,
-            None => return Ok(()),
-        };
-        match &state.aggregate_range {
-            None => {
-                state.aggregate_range = Some(range);
-                Ok(())
+        use BuiltinFunction as B;
+        let problem = match (function, self.expr_context.navigation) {
+            (B::Prev | B::Next, Navigation::Forbidden) => {
+                "must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing \
+                 subquery"
             }
-            Some(earlier) if earlier.is(&range) => Ok(()),
-            Some(earlier) => Err(invalid!(
-                at,
-                "Column access ranges over {} in an expression that already ranges over a {}",
-                range.description(),
-                earlier.description()
-            )),
-        }
+            (B::Prev | B::Next, Navigation::InCall) => {
+                "cannot be nested in another PREV() or NEXT() call"
+            }
+            (B::MatchNumber | B::MatchRowNumber | B::Classifier, _)
+                if self.match_measures.is_none() =>
+            {
+                MEASURES_ONLY
+            }
+            (B::First | B::Last, _) if !self.is_directly_in_measures() => MEASURES_ONLY,
+            _ => return Ok(()),
+        };
+        let function = qualified_name(&Function::Builtin(function), function.name());
+        reject!(at, "{function} {problem}")
     }
 
-    pub(super) fn resolve_match_recognize_special_call(
-        &mut self,
-        call: &ast::Expr,
-        scope: &Scope,
-    ) -> Result<Option<r::Expr>> {
-        let ast::Expr::FunctionCall {
-            name,
-            args,
-            distinct,
-            modifiers,
-            hint,
-            chained_base,
-            span,
-        } = call
-        else {
-            unreachable!()
-        };
-        let (safe, simple) = match &name.names[..] {
-            [simple] => (false, simple.name.as_str()),
-            [qualifier, simple] if qualifier.name.eq_ignore_case("safe") => {
-                (true, simple.name.as_str())
-            }
-            _ => return Ok(None),
-        };
-        let Some((builtin, function)) = MatchFunction::of(simple) else {
-            return Ok(None);
-        };
-        if safe {
-            reject!(
-                *span,
-                "Function {} does not support SAFE error mode",
-                simple.to_upper()
-            );
-        }
-        let phase = self.match_recognize.state().and_then(|state| state.phase);
-        let at = super::expr::call_error_span(chained_base.as_deref(), name, *span);
-        match function {
-            MatchFunction::Navigation(_) if phase != Some(MatchRecognizePhase::Define) => {
-                reject!(
-                    at,
-                    "function {} must be directly inside a MATCH_RECOGNIZE's DEFINE clause, \
-                     without any enclosing subquery",
-                    simple.to_upper()
-                );
-            }
-            MatchFunction::Column(_) if phase != Some(MatchRecognizePhase::Measures) => {
-                let clause = self.match_recognize.clauses.last();
-                if clause.is_some_and(|clause| clause.phase == Some(MatchRecognizePhase::Measures))
-                {
-                    return Err(not_directly_in_measures(simple, at));
-                }
-                reject!(
-                    at,
-                    "function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
-                    simple.to_upper()
-                );
-            }
-            MatchFunction::Navigation(_) | MatchFunction::Column(_) => {}
-        }
-        if *distinct {
-            return Err(super::functions::distinct_on_non_aggregate(
-                &Function::Builtin(builtin),
-                simple,
-                *span,
-            ));
-        }
-        if let Some(modifiers) = modifiers.as_deref()
-            && let Some(err) = super::expr::argument_modifier_on_scalar_call(modifiers)
-        {
-            return Err(err);
-        }
-        if modifiers.is_some() || hint.is_some() || chained_base.is_some() {
-            return Err(Error::unsupported(format!(
-                "`IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on {}, \
-                 which GoogleSQL resolves as the ordinary scalar function it is",
-                simple.to_upper()
-            )));
-        }
-        let resolved = match function {
-            MatchFunction::Navigation(analytic) => {
-                self.resolve_navigation_call(analytic, simple, args, *span, scope)?
-            }
-            MatchFunction::Column(_) if !args.is_empty() => {
-                return Err(no_matching_signature_for(simple, *span));
-            }
-            MatchFunction::Column(column) => r::Expr::local_column_ref(
-                self.match_recognize
-                    .match_column(column, simple, *span, at)?,
-            ),
-        };
-        Ok(Some(resolved))
+    fn is_directly_in_measures(&self) -> bool {
+        let measures = self.match_measures.as_ref();
+        measures.is_some_and(|measures| measures.depth == self.enclosing_queries.len())
     }
 
-    /// Resolves PREV or NEXT in a DEFINE predicate to a reference to the LAG or
-    /// LEAD call the clause's window computes.
-    fn resolve_navigation_call(
-        &mut self,
+    /// Resolves a matched call of MATCH_NUMBER, MATCH_ROW_NUMBER or CLASSIFIER.
+    pub(super) fn match_column_call(
+        &self,
         function: BuiltinFunction,
-        name: &str,
-        args: &[ast::Expr],
-        span: Span,
+        at: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let state = self.match_recognize.clause_mut();
-        if state.is_in_navigation {
-            reject!(
-                span,
-                "function {} cannot be nested in another PREV() or NEXT() call",
-                name.to_upper()
-            );
+        let name = function.sql_name();
+        let list = (scope.match_list).filter(|_| self.own_multi_level_grouping().is_none());
+        match list {
+            Some(MatchList::MeasuresAggregate) => {}
+            Some(MatchList::Measures) if function == BuiltinFunction::MatchNumber => {}
+            Some(MatchList::Measures) => reject!(at, "Function {name} must be aggregated"),
+            Some(MatchList::Define) | None => reject!(
+                at,
+                "{name} must be called directly from the MEASURES clause, not from a subquery"
+            ),
         }
-        if !(1..=2).contains(&args.len()) {
-            return Err(no_matching_signature_for(name, span));
-        }
-        let definitions = &state.definitions;
-        if args.iter().any(|arg| {
-            arg.descendants()
-                .filter_map(Node::as_expr)
-                .any(|expr| match expr {
-                    ast::Expr::Path(path) if path.names.len() > 1 => {
-                        definitions.contains_key(lower(&path.names[0].name).as_str())
-                    }
-                    _ => false,
-                })
-        }) {
-            reject!(
-                span,
-                "{} cannot reference a pattern variable",
-                name.to_upper()
-            );
-        }
-        state.is_in_navigation = true;
-        let resolved = args
-            .iter()
-            .map(|arg| self.resolve_expr(arg, scope))
-            .collect::<Result<Vec<_>>>();
-        self.match_recognize.clause_mut().is_in_navigation = false;
-        let resolved = resolved?;
-        let arg_span = |index: usize| args.get(index).map(ast::Expr::span);
-        let call =
-            super::functions::Call::new(function, resolved, &arg_span, span, self.fold_env());
-        let mut call = super::functions::resolve_call(call, false)?
-            .into_analytic(false, r::ErrorMode::DefaultErrorMode);
-        let mut keep = 2usize.saturating_sub(args.len());
-        let kept: Vec<r::SignatureArgument> = (call.signature.arguments(&call.args).into_iter())
-            .filter(|argument| {
-                argument.occurrences > 0 || {
-                    let room = keep > 0;
-                    keep = keep.saturating_sub(1);
-                    room
-                }
-            })
-            .collect();
-        call.signature = r::CallSignature::of(kept, &call.args);
+        let measures = self.match_measures.as_ref();
+        let measures = measures.expect("a call outside MEASURES is rejected before its arguments");
+        let column = match function {
+            BuiltinFunction::MatchNumber => &measures.match_number,
+            BuiltinFunction::MatchRowNumber => &measures.match_row_number,
+            _ => &measures.classifier,
+        };
+        Ok(r::Expr::local_column_ref(column.clone()))
+    }
+
+    /// Turns a matched call of PREV or NEXT into one of `analytic`, LAG or LEAD, that the window of
+    /// the clause computes.
+    pub(super) fn navigation_call(
+        &mut self,
+        analytic: BuiltinFunction,
+        call: ResolvedCall,
+    ) -> r::Expr {
+        self.expr_context.navigation = Navigation::Allowed;
+        let mut call = call.into_analytic(false, r::ErrorMode::DefaultErrorMode);
+        call.function = Function::Builtin(analytic);
         let call = r::Expr::AnalyticFunctionCall(Box::new(call));
-        let ordinal = self.match_recognize.clause_mut().analytic_calls.len() + 1;
+        let ordinal = self.block.analytic.navigation_calls.len() + 1;
         let column =
             self.new_column_for_expr(ANALYTIC_PRODUCER, format!("$analytic{ordinal}"), &call);
-        let computed = r::ComputedColumn {
-            column: column.clone(),
-            expr: call,
-        };
-        self.match_recognize
-            .clause_mut()
-            .analytic_calls
-            .push(computed);
-        Ok(r::Expr::local_column_ref(column))
+        self.block
+            .analytic
+            .navigation_calls
+            .push(r::ComputedColumn {
+                column: column.clone(),
+                expr: call,
+            });
+        r::Expr::local_column_ref(column)
     }
 
-    pub(super) fn reject_enclosing_range_variable(
+    /// The match row number as the order of the rows of an aggregate of MEASURES that has no
+    /// ORDER BY and whose result depends on it.
+    pub(super) fn match_row_order(
         &self,
-        range_var: &RangeVariable,
-        at: Span,
-    ) -> Result<()> {
-        let ids = range_var.all_columns().map(|named| named.column.id);
-        self.match_recognize.reject_blocked_column(ids, at)
-    }
-
-    pub(super) fn pattern_variable_columns_are_reachable(&self) -> bool {
-        let state = self.match_recognize.state();
-        state.is_some_and(MatchRecognizeState::is_in_measures_aggregate)
-    }
-
-    pub(super) fn unreachable_pattern_variable(&self, at: Span) -> Error {
-        let clause = self.match_recognize.clauses.last();
-        if let Some(phase) = clause.and_then(MatchRecognizeState::phase_hiding_input) {
-            return correlated_access_error(phase, at);
+        aggregate: &ModifiedAggregate<'_>,
+        scope: &Scope,
+        args: &[r::Expr],
+    ) -> Option<r::OrderByItem> {
+        let Function::Builtin(function) = aggregate.function else {
+            return None;
+        };
+        let is_ordered = function.orders_by_match_row_number()
+            || scope.match_list == Some(MatchList::Measures)
+                && function.supports_order_by_arguments()
+                && !aggregate.multi_level
+                && aggregate.modifiers.order_by.is_none();
+        if !is_ordered {
+            return None;
         }
-        let message =
-            if clause.is_some_and(|clause| clause.phase.is_some() && clause.subquery_depth > 0) {
-                "Pattern variables can only be referenced in the same MATCH_RECOGNIZE clause \
-                 defining them directly without subqueries"
-            } else {
-                "Cannot access columns through pattern variables."
+        let row_number = &self.match_measures.as_ref()?.match_row_number;
+        let reads_it = |arg: &r::Expr| matches!(arg, r::Expr::ColumnRef { column, .. } if column.id == row_number.id);
+        (!aggregate.call.distinct || args.iter().any(reads_it)).then(|| {
+            super::order_by_item(
+                r::KeyColumnRef::local(row_number.clone()),
+                ast::OrderingDirection::Unspecified,
+                None,
+            )
+        })
+    }
+
+    /// Settles by the first column that an aggregate of MEASURES reads which rows it ranges over,
+    /// and rejects a later one of other rows. BigQuery compares the names of pattern variables as
+    /// written, and counts the columns read before the aggregate since the last one.
+    pub(super) fn note_row_range(
+        &mut self,
+        found: &Lookup<'_>,
+        name: &ast::Identifier,
+    ) -> Result<()> {
+        let (column, range) = match found {
+            Lookup::Range(range) => (
+                &range.columns[0].column,
+                range.pattern_variable.then(|| name.name.clone()),
+            ),
+            Lookup::Variable(named) | Lookup::Alias(named) | Lookup::Column(named) => {
+                (&named.column, None)
+            }
+            Lookup::FieldOf(column) => (*column, None),
+            Lookup::NotFound | Lookup::Ambiguous | Lookup::AccessError(_) => return Ok(()),
+        };
+        if self.is_correlated_column(column) {
+            return Ok(());
+        }
+        let Some(aggregation) = &mut self.block.aggregation else {
+            return Ok(());
+        };
+        let settled = aggregation.row_range.get_or_insert_with(|| range.clone());
+        if *settled != range {
+            let describe = |range: &Option<String>| match range {
+                Some(variable) => format!("pattern variable {variable}"),
+                None => "all input rows".to_owned(),
             };
-        invalid!(at, "{message}")
+            reject!(
+                name.span,
+                "Column access ranges over {} in an expression that already ranges over a {}",
+                describe(&range),
+                describe(settled)
+            );
+        }
+        Ok(())
     }
 
     fn resolve_match_recognize_options(
         &mut self,
         list: Option<&ast::OptionsList>,
     ) -> Result<Vec<r::ResolvedOption>> {
-        let Some(list) = list else {
-            return Ok(Vec::new());
-        };
-        let options = self.resolve_options_list(Some(list), Some(OptionTarget::MatchRecognize))?;
-        // A resolved option carries no position, so each error below takes it from the entry
-        // paired with the option. GoogleSQL's `OPTIONS(FROM <struct>)`, which is not enabled
-        // here, would expand one entry into several options and break the pairing.
-        assert_eq!(
-            options.len(),
-            list.len(),
-            "each MATCH_RECOGNIZE option resolves to exactly one option",
-        );
-        let mut seen = false;
-        for (entry, option) in list.iter().zip(&options) {
-            let at = Some(entry.name.span);
-            if !option.name.eq_ignore_case("use_longest_match") {
-                reject!(at, "Unrecognized MATCH_RECOGNIZE option `{}`", option.name);
-            }
-            if seen {
-                reject!(
-                    at,
-                    "MATCH_RECOGNIZE option `{}` cannot be specified multiple times",
-                    option.name
-                );
-            }
-            seen = true;
-            if option.value.ty() != &Type::Bool {
-                return Err(Error::type_mismatch(
-                    at,
-                    format!(
-                        "MATCH_RECOGNIZE option `{}` requires a boolean value, but found {}",
-                        option.name,
-                        option.value.ty().short_type_name()
-                    ),
-                ));
-            }
-            if !matches!(
+        let options = self.resolve_options_list(list, Some(OptionTarget::MatchRecognize))?;
+        let entries = list.into_iter().flat_map(|list| list.iter());
+        // `use_longest_match` is the only option, and a BOOL.
+        for (index, (entry, option)) in entries.zip(&options).enumerate() {
+            let problem = if index > 0 {
+                "cannot be specified multiple times"
+            } else if !matches!(
                 option.value,
                 r::Expr::Literal { .. } | r::Expr::Parameter { .. }
             ) {
-                reject!(
-                    at,
-                    "MATCH_RECOGNIZE option `{}` requires a boolean literal or parameter",
-                    option.name
-                );
-            }
-            if option.value.is_null_literal() {
-                reject!(
-                    at,
-                    "MATCH_RECOGNIZE option `{}` cannot be NULL",
-                    option.name
-                );
-            }
+                "requires a boolean literal or parameter"
+            } else if option.value.is_null_literal() {
+                "cannot be NULL"
+            } else {
+                continue;
+            };
+            reject!(
+                entry.name.span,
+                "MATCH_RECOGNIZE option `{}` {problem}",
+                option.name
+            );
         }
         Ok(options)
     }
@@ -576,14 +244,14 @@ impl Analyzer<'_> {
         scope: Scope,
         group: &mut r::AnalyticFunctionGroup,
         names: &[Arc<str>],
-        computed_by_the_window: &ColumnIdSet,
+        input_columns: &ColumnIdSet,
     ) -> (r::Scan, Scope) {
         let Some(partition) = &mut group.partition_by else {
             return (input, scope);
         };
         let mut computed = Vec::new();
         for key in &mut partition.partition_by_list {
-            if computed_by_the_window.contains(key.column.id) {
+            if !key.is_correlated && !input_columns.contains(key.column.id) {
                 continue;
             }
             let replacement = self.new_column_with_collation(
@@ -627,20 +295,6 @@ impl Analyzer<'_> {
         input_scope: Scope,
         clause: &ast::MatchRecognizeClause,
     ) -> Result<(r::Scan, Scope)> {
-        self.match_recognize
-            .clauses
-            .push(MatchRecognizeState::default());
-        let resolved = self.resolve_match_recognize_in_own_state(input, input_scope, clause);
-        self.match_recognize.clauses.pop();
-        resolved
-    }
-
-    fn resolve_match_recognize_in_own_state(
-        &mut self,
-        input: r::Scan,
-        input_scope: Scope,
-        clause: &ast::MatchRecognizeClause,
-    ) -> Result<(r::Scan, Scope)> {
         let option_list = self.resolve_match_recognize_options(clause.options.as_ref())?;
         let input_columns: ColumnIdSet =
             input.column_list().iter().map(|column| column.id).collect();
@@ -650,12 +304,6 @@ impl Analyzer<'_> {
             &clause.order_by,
             &input_scope,
         )?;
-        let computed_by_the_window: ColumnIdSet = input
-            .column_list()
-            .iter()
-            .map(|column| column.id)
-            .filter(|&id| !input_columns.contains(id))
-            .collect();
         let partition_names = partition_names(clause.partition_by.as_ref());
         let input_names = input_scope.clone();
         let (input, input_scope) = self.force_match_recognize_partition_columns(
@@ -663,50 +311,43 @@ impl Analyzer<'_> {
             input_scope,
             &mut window_group,
             &partition_names,
-            &computed_by_the_window,
+            &input_columns,
         );
 
         let definitions = pattern_variable_names(clause)?;
         let mut referenced = FastSet::default();
         let pattern = self.resolve_pattern(&clause.pattern, &definitions, &mut referenced)?;
 
-        let pattern_variables: Vec<RangeVariable> = definitions
-            .values()
-            .map(|name| RangeVariable {
+        // Only the arguments of an aggregate read columns through a pattern variable.
+        let scope_of = |list: MatchList, input: &Scope| {
+            let (columns, pseudo_columns) = if list == MatchList::MeasuresAggregate {
+                (&input.columns, &input.pseudo_columns)
+            } else {
+                (&no_columns(), &no_columns())
+            };
+            let pattern_variables = definitions.values().map(|name| RangeVariable {
                 name: name.clone(),
-                columns: Rc::clone(&input_scope.columns),
-                pseudo_columns: Rc::clone(&input_scope.pseudo_columns),
+                columns: Rc::clone(columns),
+                pseudo_columns: Rc::clone(pseudo_columns),
                 value_table: false,
                 pattern_variable: true,
-            })
-            .collect();
-        let with_pattern_variables = |scope: &Scope| {
-            let mut scope = scope.clone();
-            let mut range_vars = pattern_variables.clone();
-            range_vars.extend(scope.range_vars.iter().cloned());
-            scope.range_vars = Rc::new(Names::new(range_vars));
-            scope
+            });
+            let range_vars = pattern_variables.chain(input.range_vars.iter().cloned());
+            Scope {
+                range_vars: Rc::new(Names::new(range_vars.collect())),
+                match_list: Some(list),
+                ..input.clone()
+            }
         };
-        let pattern_scope = with_pattern_variables(&input_scope);
-        let measures_scope = with_pattern_variables(&input_names);
-
-        let range_vars = input_scope.range_vars.iter();
-        let input_columns = (input_scope.columns.iter())
-            .chain(input_scope.pseudo_columns.iter())
-            .chain(range_vars.flat_map(RangeVariable::all_columns))
-            .map(|named| named.column.id)
-            .collect();
-        let state = self.match_recognize.clause_mut();
-        state.phase = Some(MatchRecognizePhase::Define);
-        state.definitions = definitions;
-        state.input_column_ids = input_columns;
+        let define_scope = scope_of(MatchList::Define, &input_scope);
         let variable_definitions =
-            self.resolve_pattern_variable_definitions(clause, &referenced, &pattern_scope)?;
-        let match_columns = MATCH_COLUMNS
-            .map(|(name, ty)| (self.new_column(MATCH_RECOGNIZE_PRODUCER, name, ty), false));
-        let state = self.match_recognize.clause_mut();
-        state.phase = Some(MatchRecognizePhase::Measures);
-        state.match_columns = match_columns.into();
+            self.resolve_pattern_variable_definitions(clause, &referenced, &define_scope)?;
+        let navigation_calls = std::mem::take(&mut self.block.analytic.navigation_calls);
+        window_group.analytic_function_list.extend(navigation_calls);
+        let match_number = self.new_column(MATCH_RECOGNIZE_PRODUCER, "$match_number", Type::Int64);
+        let match_row_number =
+            self.new_column(MATCH_RECOGNIZE_PRODUCER, "$match_row_number", Type::Int64);
+        let classifier = self.new_column(MATCH_RECOGNIZE_PRODUCER, "$classifier", Type::String);
 
         let partition_columns: Vec<r::ResolvedColumn> = window_group
             .partition_by
@@ -715,20 +356,27 @@ impl Analyzer<'_> {
             .map(|key| key.column.clone())
             .collect();
         self.begin_aggregation(
-            &pattern_scope,
+            &scope_of(MatchList::MeasuresAggregate, &input_scope),
             None,
             Vec::new(),
             super::aggregate::AggregationOutput::Sql,
         );
         self.record_partition_columns_as_grouping_keys(&partition_columns, &input);
-        let measures = self.resolve_measures(clause, &measures_scope)?;
-        let (input, aggregate_list) = measure_aggregates(self.finish_aggregation(input)?);
-        let state = self.match_recognize.clause_mut();
-        let ranged_over = std::mem::take(&mut state.aggregate_pattern_variables);
-        let measure_groups = measure_groups(aggregate_list, ranged_over);
-        window_group
-            .analytic_function_list
-            .append(&mut state.analytic_calls);
+        let enclosing = self.match_measures.replace(Measures {
+            match_number: match_number.clone(),
+            match_row_number: match_row_number.clone(),
+            classifier: classifier.clone(),
+            depth: self.enclosing_queries.len(),
+        });
+        let measures = self.resolve_measures(clause, &scope_of(MatchList::Measures, &input_names));
+        self.match_measures = enclosing;
+        let measures = measures?;
+        let ranged_over = std::mem::take(&mut self.aggregation_mut().pattern_variables);
+        let (input, aggregate_list) = match self.finish_aggregation(input)? {
+            r::Scan::Aggregate(aggregate) => (aggregate.input, aggregate.base.aggregate_list),
+            input => (r::Spine::new(input), Vec::new()),
+        };
+        let measure_groups = measure_groups(aggregate_list, &ranged_over, &definitions);
 
         let mut output_names: Vec<NamedColumn> = partition_names
             .iter()
@@ -744,16 +392,7 @@ impl Analyzer<'_> {
                 .flat_map(|group| &group.aggregate_list)
                 .map(|cc| cc.column.clone()),
         );
-        let match_columns = std::mem::take(&mut state.match_columns);
-        let read = match_columns.iter().filter(|(_, is_read)| *is_read);
-        inner_column_list.extend(read.map(|(column, _)| column.clone()));
-        let [
-            match_number_column,
-            match_row_number_column,
-            classifier_column,
-        ] = <[_; 3]>::try_from(match_columns)
-            .expect("MEASURES has every match column")
-            .map(|(column, _)| column);
+        inner_column_list.extend([&match_number, &match_row_number, &classifier].map(Clone::clone));
         let match_scan = r::Scan::MatchRecognize(Box::new(r::MatchRecognizeScan {
             input,
             option_list,
@@ -767,17 +406,15 @@ impl Analyzer<'_> {
                 Some(ast::AfterMatchSkipTarget::ToNextRow) => r::AfterMatchSkipMode::NextRow,
             },
             measure_group_list: measure_groups,
-            match_number_column,
-            match_row_number_column,
-            classifier_column,
+            match_number_column: match_number,
+            match_row_number_column: match_row_number,
+            classifier_column: classifier,
             column_list: inner_column_list,
         }));
         let measure_exprs: Vec<_> = measures.into_iter().map(|(_, cc)| cc).collect();
         let mut column_list = partition_columns;
         column_list.extend(measure_exprs.iter().map(|cc| cc.column.clone()));
-        for column in &column_list {
-            self.recorded_column_access.insert(column.id);
-        }
+        (self.recorded_column_access).extend(column_list.iter().map(|column| column.id));
         let output = if measure_exprs.is_empty() {
             match_scan
         } else {
@@ -814,8 +451,12 @@ impl Analyzer<'_> {
                     alias.name.name
                 );
             }
-            let resolved =
-                self.resolve_expr_in("MATCH_RECOGNIZE DEFINE predicate", expr, pattern_scope)?;
+            let context = ExprContext {
+                clause: "MATCH_RECOGNIZE DEFINE predicate",
+                navigation: Navigation::Allowed,
+                ..ExprContext::default()
+            };
+            let resolved = self.resolve_expr_in(context, expr, pattern_scope)?;
             let predicate =
                 self.coerce_to_bool(resolved, "MATCH_RECOGNIZE DEFINE predicate", expr.span())?;
             variable_definitions.push(r::MatchRecognizeVariableDefinition {
@@ -841,6 +482,7 @@ impl Analyzer<'_> {
             else {
                 unreachable!("the MATCH_RECOGNIZE grammar requires a MEASURES alias");
             };
+            self.aggregation_mut().row_range = None;
             let resolved = self.resolve_expr_in(
                 ExprContext {
                     clause: "MATCH_RECOGNIZE MEASURES clause",
@@ -907,7 +549,19 @@ impl Analyzer<'_> {
             } => {
                 let operand = Box::new(self.resolve_pattern(operand, definitions, referenced)?);
                 let (lower_bound, upper_bound) =
-                    self.resolve_pattern_quantifier(quantifier, &Scope::default())?;
+                    self.resolve_quantifier(quantifier, "MATCH_RECOGNIZE quantifier bound")?;
+                if let (
+                    r::Expr::Literal { value: lower, .. },
+                    Some(r::Expr::Literal { value: upper, .. }),
+                ) = (&lower_bound, &upper_bound)
+                    && let (r::Value::Int64(lower), r::Value::Int64(upper)) = (lower, upper)
+                    && upper < lower
+                {
+                    reject!(
+                        quantifier.span,
+                        "Quantifier upper bound cannot be smaller than the lower bound"
+                    );
+                }
                 r::MatchRecognizePatternExpr::Quantification {
                     operand,
                     lower_bound: Box::new(lower_bound),
@@ -918,73 +572,43 @@ impl Analyzer<'_> {
         })
     }
 
-    fn resolve_pattern_quantifier(
+    /// The least and the greatest number of repetitions that `quantifier` allows; `described`
+    /// names its bounds in an error.
+    pub(super) fn resolve_quantifier(
         &mut self,
         quantifier: &ast::Quantifier,
-        scope: &Scope,
+        described: &str,
     ) -> Result<(r::Expr, Option<r::Expr>)> {
+        use ast::QuantifierSymbol as Symbol;
         let literal = |n| r::Expr::literal(r::Value::Int64(n), Type::Int64);
-        match &quantifier.kind {
-            ast::QuantifierKind::Symbol { symbol } => Ok(match symbol {
-                ast::QuantifierSymbol::QuestionMark => (literal(0), Some(literal(1))),
-                ast::QuantifierSymbol::Plus => (literal(1), None),
-                ast::QuantifierSymbol::Star => (literal(0), None),
-            }),
+        let mut resolve = |bound: &ast::Expr| {
+            let resolved = self.resolve_expr(bound, &Scope::default())?;
+            if !is_int64_literal_or_parameter(&resolved) {
+                reject!(
+                    bound.span(),
+                    "{described} expects an integer literal or parameter"
+                );
+            }
+            Ok(resolved)
+        };
+        Ok(match &quantifier.kind {
+            ast::QuantifierKind::Symbol { symbol } => match symbol {
+                Symbol::QuestionMark => (literal(0), Some(literal(1))),
+                Symbol::Plus => (literal(1), None),
+                Symbol::Star => (literal(0), None),
+            },
             ast::QuantifierKind::Fixed(bound) => {
-                let lower = self.resolve_quantifier_bound(bound, scope)?;
-                Ok((lower.clone(), Some(lower)))
+                let bound = resolve(bound)?;
+                (bound.clone(), Some(bound))
             }
-            ast::QuantifierKind::Bounded { lower, upper } => {
-                let lower = match &lower.bound {
-                    Some(bound) => self.resolve_quantifier_bound(bound, scope)?,
+            ast::QuantifierKind::Bounded { lower, upper } => (
+                match &lower.bound {
+                    Some(bound) => resolve(bound)?,
                     None => literal(0),
-                };
-                let upper = upper
-                    .bound
-                    .as_ref()
-                    .map(|bound| self.resolve_quantifier_bound(bound, scope))
-                    .transpose()?;
-                if let (
-                    r::Expr::Literal {
-                        value: r::Value::Int64(lower),
-                        ..
-                    },
-                    Some(r::Expr::Literal {
-                        value: r::Value::Int64(upper),
-                        ..
-                    }),
-                ) = (&lower, &upper)
-                    && upper < lower
-                {
-                    reject!(
-                        quantifier.span,
-                        "Quantifier upper bound cannot be smaller than the lower bound"
-                    );
-                }
-                Ok((lower, upper))
-            }
-        }
-    }
-
-    fn resolve_quantifier_bound(&mut self, bound: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
-        let resolved = self.resolve_expr_in("MATCH_RECOGNIZE pattern", bound, scope)?;
-        if !matches!(
-            resolved,
-            r::Expr::Literal {
-                value: r::Value::Int64(0..),
-                ..
-            } | r::Expr::Parameter {
-                ty: Type::Int64,
-                ..
-            }
-        ) {
-            reject!(
-                bound.span(),
-                "MATCH_RECOGNIZE quantifier bound expects a non-negative integer literal or \
-                 parameter"
-            );
-        }
-        Ok(resolved)
+                },
+                upper.bound.as_ref().map(resolve).transpose()?,
+            ),
+        })
     }
 }
 
@@ -1011,55 +635,28 @@ fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<FastMap<
     Ok(definitions)
 }
 
-/// The MEASURES aggregation's input and aggregates.
-fn measure_aggregates(aggregated: r::Scan) -> (r::Spine<r::Scan>, Vec<r::ComputedColumn>) {
-    match aggregated {
-        r::Scan::Aggregate(aggregate) => {
-            let r::AggregateScan { input, base, .. } = *aggregate;
-            let r::AggregateBase {
-                group_by_list,
-                aggregate_list,
-                grouping_set_list,
-                grouping_call_list,
-                column_list: _,
-            } = base;
-            debug_assert!(group_by_list.is_empty());
-            debug_assert!(grouping_set_list.is_empty());
-            debug_assert!(
-                grouping_call_list.is_empty(),
-                "MEASURES has no GROUP BY to rewrite GROUPING against"
-            );
-            (input, aggregate_list)
-        }
-        input => (r::Spine::new(input), Vec::new()),
-    }
-}
-
 /// Groups the MEASURES aggregates by the pattern variable each ranges over,
 /// the all-rows group first.
 fn measure_groups(
     aggregate_list: Vec<r::ComputedColumn>,
-    pattern_variables: Vec<Option<String>>,
+    ranged_over: &[(usize, String)],
+    definitions: &FastMap<String, String>,
 ) -> Vec<r::MeasureGroup> {
-    debug_assert_eq!(pattern_variables.len(), aggregate_list.len());
-    let mut measure_groups = Vec::<r::MeasureGroup>::new();
-    for (variable, aggregate) in pattern_variables.into_iter().zip(aggregate_list) {
-        if let Some(group) = measure_groups
-            .iter_mut()
-            .find(|group| group.pattern_variable_ref == variable)
-        {
-            group.aggregate_list.push(aggregate);
-        } else {
-            measure_groups.push(r::MeasureGroup {
-                pattern_variable_ref: variable,
-                aggregate_list: vec![aggregate],
-            });
-        }
+    let mut groups = BTreeMap::<Option<&String>, Vec<r::ComputedColumn>>::new();
+    for aggregate in aggregate_list {
+        let variable = ranged_over
+            .iter()
+            .find(|(id, _)| *id == aggregate.column.id)
+            .map(|(_, variable)| &definitions[lower(variable).as_str()]);
+        groups.entry(variable).or_default().push(aggregate);
     }
-    stable_sort::sort_by(&mut measure_groups, |left, right| {
-        left.pattern_variable_ref.cmp(&right.pattern_variable_ref)
-    });
-    measure_groups
+    groups
+        .into_iter()
+        .map(|(variable, aggregate_list)| r::MeasureGroup {
+            pattern_variable_ref: variable.cloned(),
+            aggregate_list,
+        })
+        .collect()
 }
 
 fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
@@ -1076,72 +673,4 @@ fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
             })
             .collect()
     })
-}
-
-fn not_directly_in_measures(name: &str, at: Span) -> Error {
-    invalid!(
-        at,
-        "{} must be called directly from the MEASURES clause, not from a subquery",
-        name.to_upper()
-    )
-}
-
-fn no_matching_signature_for(name: &str, span: Span) -> Error {
-    invalid!(
-        span,
-        "No matching signature for function {}",
-        name.to_upper()
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::analyzer::statement::resolve;
-    use crate::analyzer::{AnalyzeOptions, Analyzer};
-    use crate::catalog::SimpleCatalog;
-
-    fn state_left_behind_by(sql: &str) -> (String, bool) {
-        let stmt =
-            crate::parse(sql).expect("the rejections below are the analyzer's, not the parser's");
-        let catalog = SimpleCatalog::new();
-        let analyze_options = AnalyzeOptions::default();
-        let mut analyzer = Analyzer::new(
-            &catalog,
-            sql,
-            crate::ast::visit::Node::Statement(&stmt),
-            &analyze_options,
-        );
-        let error = resolve(&mut analyzer, &stmt).expect_err("the statement is rejected");
-        (
-            error.message().to_string(),
-            !analyzer.match_recognize.clauses.is_empty(),
-        )
-    }
-
-    #[test]
-    fn a_rejected_match_recognize_hands_its_state_slot_back() {
-        for (sql, message) in [
-            (
-                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN \
-                 (a) DEFINE a AS TRUE, b AS FALSE)",
-                "Pattern variable `b` is defined but not used in the pattern",
-            ),
-            (
-                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN \
-                 (a) DEFINE a AS x)",
-                "MATCH_RECOGNIZE DEFINE predicate should return type BOOL, but returns INT64",
-            ),
-            (
-                "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES zzz AS m \
-                 PATTERN (a) DEFINE a AS TRUE)",
-                "Unrecognized name: zzz",
-            ),
-        ] {
-            let (raised, leaked) = state_left_behind_by(sql);
-            assert_eq!(raised, message, "`{sql}`");
-            // Analysis goes on after an error where a grouping expression stands in for a select
-            // item or an ORDER BY key that does not resolve.
-            assert!(!leaked, "`{sql}` left its MATCH_RECOGNIZE clause open");
-        }
-    }
 }

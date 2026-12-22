@@ -2,7 +2,7 @@ use super::special_args;
 use crate::analyzer::aggregate::{PrivacyMode, differential_privacy_form};
 use crate::analyzer::functions::{ArgumentName, CallInput, argument_value};
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
-use crate::analyzer::{Analyzer, Scope, functions};
+use crate::analyzer::{Analyzer, Navigation, Scope, functions};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -244,9 +244,6 @@ impl Analyzer<'_> {
         call: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if let Some(resolved) = self.resolve_match_recognize_special_call(call, scope)? {
-            return Ok(resolved);
-        }
         let ast::Expr::FunctionCall {
             hint,
             name,
@@ -310,6 +307,7 @@ impl Analyzer<'_> {
         self.reject_unusable_name(&found, &call, scope)?;
         reject_unsupported_modifiers(&found.function, &call, self.privacy_mode())?;
         if let Function::Builtin(builtin) = found.function {
+            self.reject_misplaced_match_function(builtin, span)?;
             if builtin == BuiltinFunction::PropertyExists {
                 crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
             } else if !builtin.is_resolvable() {
@@ -538,6 +536,9 @@ impl Analyzer<'_> {
         let must_not_vary = self.enclosing.stored_column;
         let resolved = match &function {
             Function::Builtin(builtin) => {
+                if matches!(builtin, BuiltinFunction::Prev | BuiltinFunction::Next) {
+                    self.expr_context.navigation = Navigation::InCall;
+                }
                 let resolved = self.resolve_call_arguments(*builtin, &call, scope)?;
                 if must_not_vary && builtin.is_volatile() {
                     reject!(
@@ -562,6 +563,20 @@ impl Analyzer<'_> {
                 "Analytic function {} cannot be called without an OVER clause",
                 functions::sql_name(&function, &call.name)
             );
+        }
+        match function {
+            Function::Builtin(BuiltinFunction::Prev) => {
+                return Ok(self.navigation_call(BuiltinFunction::Lag, resolved));
+            }
+            Function::Builtin(BuiltinFunction::Next) => {
+                return Ok(self.navigation_call(BuiltinFunction::Lead, resolved));
+            }
+            Function::Builtin(
+                builtin @ (BuiltinFunction::MatchNumber
+                | BuiltinFunction::MatchRowNumber
+                | BuiltinFunction::Classifier),
+            ) => return self.match_column_call(builtin, call.span, scope),
+            _ => {}
         }
         Ok(resolved.into_scalar(call.error_mode, call.hint_list))
     }
@@ -780,7 +795,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(crate) fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Error> {
+fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Error> {
     let ast::CallModifiers {
         null_handling: _,
         where_clause,

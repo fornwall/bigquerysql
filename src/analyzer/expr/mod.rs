@@ -16,7 +16,7 @@ pub(crate) mod subquery;
 pub(super) mod suggestion;
 pub(crate) mod with_expression;
 
-pub(crate) use call::{CallArguments, argument_modifier_on_scalar_call, call_error_span};
+pub(crate) use call::{CallArguments, call_error_span};
 
 use crate::analyzer::select::star::unpack_is_not_supported;
 use crate::analyzer::types::resolve_constructor_type;

@@ -1,5 +1,6 @@
 use super::Analyzer;
 use super::index::{Named, Names};
+use super::match_recognize::MatchList;
 use super::prune::ColumnIdSet;
 use crate::ascii::EqIgnoreCase as _;
 use crate::resolved as r;
@@ -18,6 +19,7 @@ thread_local! {
         name_errors: Rc::default(),
         correlated: None,
         variables: Rc::default(),
+        match_list: None,
     };
 }
 
@@ -32,6 +34,7 @@ pub(super) struct Scope {
     pub(super) correlated: Option<Rc<CorrelationScope>>,
     /// The variables of each `WITH` expression around this one in the query block.
     pub(super) variables: Rc<Vec<SharedNames>>,
+    pub(super) match_list: Option<MatchList>,
 }
 
 /// A scope without names, which allocates nothing.
@@ -438,13 +441,32 @@ impl Scope {
 
     /// What `name` stands for here, or else in the enclosing queries.
     pub(super) fn lookup(&self, name: &str) -> Lookup<'_> {
+        let mut found = self.lookup_here(name);
         let mut scope = self;
-        loop {
-            let found = scope.lookup_here(name);
-            match scope.correlated.as_deref() {
-                Some(outer) if matches!(found, Lookup::NotFound) => scope = outer,
-                _ => return found,
-            }
+        while matches!(found, Lookup::NotFound)
+            && let Some(outer) = scope.correlated.as_deref()
+        {
+            found = outer.lookup_from_subquery(name);
+            scope = outer;
+        }
+        found
+    }
+
+    /// What `name` stands for in an expression subquery of this scope.
+    fn lookup_from_subquery(&self, name: &str) -> Lookup<'_> {
+        match (self.lookup_here(name), self.match_list) {
+            (found @ (Lookup::NotFound | Lookup::Ambiguous), _) => found,
+            (_, Some(MatchList::Define)) => Lookup::AccessError(
+                "Correlated access to MATCH_RECOGNIZE columns in the DEFINE clause is not allowed",
+            ),
+            (_, Some(MatchList::MeasuresAggregate)) => Lookup::AccessError(
+                "Correlated access to MATCH_RECOGNIZE columns in the MEASURES clause is not allowed",
+            ),
+            (Lookup::Range(range), _) if range.pattern_variable => Lookup::AccessError(
+                "Pattern variables can only be referenced in the same MATCH_RECOGNIZE clause \
+                 defining them directly without subqueries",
+            ),
+            (found, _) => found,
         }
     }
 

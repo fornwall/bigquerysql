@@ -262,14 +262,12 @@ impl Analyzer<'_> {
             block: std::mem::take(&mut self.block),
             post_group_by: self.expr_context.post_group_by,
         });
-        self.match_recognize.enter_subquery();
         self.correlation.replace(entered_from)
     }
 
     #[inline(never)]
     fn leave_subquery(&mut self, outer_correlation: Option<Rc<CorrelationScope>>) {
         self.correlation = outer_correlation;
-        self.match_recognize.leave_subquery();
         let enclosing = self.enclosing_queries.pop();
         self.block = enclosing.expect("the query enter_subquery pushed").block;
     }

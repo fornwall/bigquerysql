@@ -28,7 +28,7 @@ mod multi_level;
 mod post_grouping;
 
 pub(super) use call::{
-    counted_aggregate, differential_privacy_form, differential_privacy_function,
+    ModifiedAggregate, counted_aggregate, differential_privacy_form, differential_privacy_function,
 };
 pub(crate) use group_by::reject_struct_group_by_key;
 use group_key::{field_path, field_path_root};
@@ -118,6 +118,11 @@ pub(super) struct Aggregation {
     pre_aggregate_list: Vec<r::ComputedColumn>,
     has_group_by: bool,
     has_aggregation: bool,
+    /// The rows that the aggregate being resolved in `MEASURES` ranges over, those of a pattern
+    /// variable or all, once a column settles it.
+    pub(super) row_range: Option<Option<String>>,
+    /// The pattern variables that aggregates of `MEASURES` range over, by the id of their column.
+    pub(super) pattern_variables: Vec<(usize, String)>,
     hints: Vec<r::ResolvedOption>,
 }
 
@@ -292,7 +297,7 @@ impl Analyzer<'_> {
             .expect("an open aggregation")
     }
 
-    fn aggregation_mut(&mut self) -> &mut Aggregation {
+    pub(super) fn aggregation_mut(&mut self) -> &mut Aggregation {
         self.block
             .aggregation
             .as_mut()

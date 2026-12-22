@@ -34,11 +34,7 @@ impl Analyzer<'_> {
         }
         let first = &first.name;
         let path_string = || path.to_sql();
-        let found = scope.lookup(first);
-        if let Lookup::Range(range_var) = found {
-            self.reject_enclosing_range_variable(range_var, path.names[0].span)?;
-        }
-        let (mut expr, consumed) = match found {
+        let (mut expr, consumed) = match scope.lookup(first) {
             Lookup::Range(range_var) if range_var.value_table => {
                 let value_table = &range_var.columns[0];
                 if let Some(field) = path.names.get(1)
@@ -61,8 +57,11 @@ impl Analyzer<'_> {
                 (self.column_ref(&column), 1 + extra)
             }
             Lookup::Range(range_var) => {
-                if range_var.pattern_variable && !self.pattern_variable_columns_are_reachable() {
-                    return Err(self.unreachable_pattern_variable(path.names[0].span));
+                if range_var.pattern_variable && range_var.columns.is_empty() {
+                    reject!(
+                        path.names[0].span,
+                        "Cannot access columns through pattern variables."
+                    );
                 }
                 let Some(field) = path.names.get(1) else {
                     if range_var.pattern_variable {
@@ -83,11 +82,6 @@ impl Analyzer<'_> {
                 };
                 match range_var.lookup(&field.name) {
                     Lookup::Column(NamedColumn { column: col, .. }) => {
-                        self.note_measures_column_access(
-                            range_var.pattern_variable.then_some(first),
-                            col,
-                            path.names[0].span,
-                        )?;
                         let (col, extra) = self.post_grouping(
                             col,
                             &path.names[2..],
@@ -134,13 +128,11 @@ impl Analyzer<'_> {
             }
             Lookup::Variable(named) | Lookup::Alias(named) => (self.column_ref(&named.column), 1),
             Lookup::Column(NamedColumn { column: col, .. }) => {
-                self.note_measures_column_access(None, col, path.span)?;
                 let (col, extra) =
                     self.post_grouping(col, &path.names[1..], || grouping_path(path), path.span)?;
                 (self.column_ref(&col), 1 + extra)
             }
             Lookup::FieldOf(column) => {
-                self.note_measures_column_access(None, column, path.span)?;
                 let (column, consumed) =
                     self.post_grouping(column, &path.names, || grouping_path(path), path.span)?;
                 (self.column_ref(&column), consumed)
@@ -172,6 +164,9 @@ impl Analyzer<'_> {
                 }
             }
         };
+        if self.match_measures.is_some() {
+            self.note_row_range(&scope.lookup(first), &path.names[0])?;
+        }
         expr = self.horizontal_aggregate_column(expr, path.span)?;
         let tail = &path.names[consumed..];
         if !self

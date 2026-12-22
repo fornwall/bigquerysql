@@ -205,14 +205,18 @@ impl Analyzer<'_> {
         let mut group_variable_list = Vec::new();
         let quantifier = match path.quantifier.as_deref() {
             Some(quantifier) => {
-                let quantifier = self.resolve_graph_path_quantifier(quantifier)?;
+                let (lower_bound, upper_bound) =
+                    self.resolve_quantifier(quantifier, "graph quantifier")?;
                 (names, group_variable_list) = self.quantify_graph_names(&names);
                 head = self.graph_path_endpoint("$head", head.ty.clone());
                 tail = self.graph_path_endpoint("$tail", tail.ty.clone());
                 column_list = columns_of(&names);
                 column_list.insert(0, head.clone());
                 column_list.push(tail.clone());
-                Some(quantifier)
+                Some(r::GraphPathPatternQuantifier {
+                    lower_bound,
+                    upper_bound,
+                })
             }
             None => None,
         };

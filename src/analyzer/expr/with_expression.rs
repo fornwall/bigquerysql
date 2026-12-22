@@ -21,6 +21,7 @@ impl Analyzer<'_> {
         self.in_context(context, |analyzer| {
             let mut visible = scope.clone();
             Rc::make_mut(&mut visible.variables).push(no_columns());
+            visible.match_list = None;
             let mut assignment_list = Vec::with_capacity(select_list.len());
             for item in select_list {
                 let ast::SelectColumn::Expr {

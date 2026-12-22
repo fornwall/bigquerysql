@@ -38,7 +38,7 @@ pub(super) fn path_starts_from_preceding_scan(path: &ast::PathExpression, scope:
     path.names.len() >= 2
         && !matches!(
             scope.lookup(&path.names[0].name),
-            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::NotFound
+            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::AccessError(_) | Lookup::NotFound
         )
 }
 

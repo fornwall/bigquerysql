@@ -28,29 +28,16 @@ impl Analyzer<'_> {
         if let Some(hoisted) = self.already_hoisted_call(span) {
             return Ok(hoisted);
         }
-        self.match_recognize.begin_aggregate_call();
-        let match_recognize_order = match &function {
-            Function::Builtin(builtin) if builtin.orders_by_match_row_number() => {
-                Some(self.match_recognize.first_last_order(&call.name, span)?)
-            }
-            _ => None,
-        };
         if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::Forbidden {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
-                analyzer.resolve_aggregate_call_unhoisted(function, call, scope, None)
+                analyzer.resolve_aggregate_call_unhoisted(function, call, scope)
             });
         }
         let call = match modifiers.and_then(|modifiers| modifiers.group_by.as_ref()) {
-            Some(group_by) => self.resolve_multi_level_aggregate_call(
-                function,
-                call,
-                scope,
-                group_by,
-                match_recognize_order,
-            )?,
-            None => {
-                self.resolve_aggregate_call_unhoisted(function, call, scope, match_recognize_order)?
+            Some(group_by) => {
+                self.resolve_multi_level_aggregate_call(function, call, scope, group_by)?
             }
+            None => self.resolve_aggregate_call_unhoisted(function, call, scope)?,
         };
         self.hoist_aggregate_call(call, span)
     }
@@ -66,7 +53,6 @@ impl Analyzer<'_> {
         call: UnresolvedCall<'_>,
         scope: &Scope,
         group_by: &ast::GroupBy,
-        match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
         let Function::Builtin(builtin) = function else {
             reject!(
@@ -81,8 +67,7 @@ impl Analyzer<'_> {
             self.restore_enclosing_aggregation(enclosing);
             return Err(error);
         }
-        let call =
-            self.resolve_aggregate_call_unhoisted(function, call, scope, match_recognize_order);
+        let call = self.resolve_aggregate_call_unhoisted(function, call, scope);
         self.leave_multi_level_aggregation(enclosing, call)
     }
 
@@ -91,7 +76,6 @@ impl Analyzer<'_> {
         function: Function,
         mut call: UnresolvedCall<'_>,
         scope: &Scope,
-        match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
         let modifiers = call.modifiers.unwrap_or(&NO_MODIFIERS);
         let multi_level = modifiers.group_by.is_some();
@@ -124,11 +108,10 @@ impl Analyzer<'_> {
         } else {
             self.resolve_aggregate_modifiers(&aggregate, &mut resolved)?;
         }
-        if let Some(column) = match_recognize_order {
-            let column = r::KeyColumnRef::local(column);
-            let direction = ast::OrderingDirection::Unspecified;
-            resolved.order_by_item_list =
-                Box::new([crate::analyzer::order_by_item(column, direction, None)]);
+        if let Some(order) = self.match_row_order(&aggregate, scope, &resolved.args) {
+            let mut items = std::mem::take(&mut resolved.order_by_item_list).into_vec();
+            items.push(order);
+            resolved.order_by_item_list = items.into();
         }
         if let Function::Builtin(builtin) = function {
             if builtin == BuiltinFunction::Grouping {
@@ -355,11 +338,16 @@ impl Analyzer<'_> {
             .column_alias_for_top_level(span, || format!("$agg{ordinal}"));
         let producer = self.aggregation_column_producer(AGGREGATE_PRODUCER);
         let column = self.new_column_for_expr(producer, alias, &call);
-        self.match_recognize.note_hoisted_aggregate();
         self.note_aggregate_column(&column);
         let agg = self.aggregation_mut();
         agg.has_aggregation = true;
         agg.resolved_calls.insert(span, column.clone());
+        // The aggregates nested in a multi-level one range over the same rows.
+        if !agg.is_multi_level
+            && let Some(Some(variable)) = agg.row_range.take()
+        {
+            agg.pattern_variables.push((column.id, variable));
+        }
         agg.aggregate_list.push(r::ComputedColumn {
             column: column.clone(),
             expr: call,
@@ -437,7 +425,6 @@ impl Analyzer<'_> {
             select_item: None,
             ..self.expr_context
         };
-        self.match_recognize.enter_aggregate_arguments();
         if let Some(measure) = &mut self.graph_measure {
             measure.aggregate_depth += 1;
         }
@@ -445,7 +432,6 @@ impl Analyzer<'_> {
         if let Some(measure) = &mut self.graph_measure {
             measure.aggregate_depth -= 1;
         }
-        self.match_recognize.leave_aggregate_arguments();
         resolved
     }
 
@@ -488,15 +474,15 @@ static NO_MODIFIERS: ast::CallModifiers = ast::CallModifiers {
 
 /// An aggregate call, whose modifiers resolve after its arguments.
 #[derive(Clone, Copy)]
-pub(super) struct ModifiedAggregate<'a> {
-    pub(super) function: &'a Function,
+pub(crate) struct ModifiedAggregate<'a> {
+    pub(crate) function: &'a Function,
     /// Whether `function` is the differential-privacy form of the function called.
     is_differential_privacy_form: bool,
-    pub(super) modifiers: &'a ast::CallModifiers,
-    pub(super) call: &'a UnresolvedCall<'a>,
+    pub(crate) modifiers: &'a ast::CallModifiers,
+    pub(crate) call: &'a UnresolvedCall<'a>,
     /// The scope the arguments and modifiers resolve in.
-    pub(super) scope: &'a Scope,
-    pub(super) multi_level: bool,
+    pub(crate) scope: &'a Scope,
+    pub(crate) multi_level: bool,
     /// The calls resolved before the arguments, to reject calls nested in the
     /// arguments and modifiers.
     before: ResolvedCallCounts,

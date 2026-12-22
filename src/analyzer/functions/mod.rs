@@ -185,7 +185,7 @@ pub(super) fn sql_name<'n>(function: &Function, name: &'n str) -> Cow<'n, str> {
 }
 
 /// `name`, which calls `function`, after its kind, as in `aggregate function COUNT`.
-fn qualified_name(function: &Function, name: &str) -> String {
+pub(super) fn qualified_name(function: &Function, name: &str) -> String {
     let sql = match function {
         Function::Builtin(function) => function.sql(),
         Function::UserDefined(_) => &signature::CALL,

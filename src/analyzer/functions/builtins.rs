@@ -685,6 +685,8 @@ const JSON_PATH_TO_STRING_ARRAY: &[Signature] = signatures!(
     [Json, opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayString
 );
 
+const OFFSET: &[Signature] = signatures!([Any1, opt(Int64).constrained(&NON_NULL_LITERAL)] -> Any1);
+
 const OFFSET_WITH_DEFAULT: &[Signature] =
     signatures!([Any1, opt(Int64).constrained(&NON_NULL_LITERAL), opt(Any1)] -> Any1);
 
@@ -873,7 +875,10 @@ builtin_functions! {
     Ceil => "ceil" | "ceiling" = SAFE_SCALAR(DECIMAL_UNARY),
     CharLength => "char_length" | "character_length" = SCALAR([String] -> Int64),
     Chr => "chr" = SAFE_SCALAR([Int64] -> String),
-    Classifier => "classifier" = SCALAR() { script_evaluation: Some(Unsupported) },
+    Classifier => "classifier" = SCALAR([] -> String) {
+        safe: RejectedByResolver,
+        script_evaluation: Some(Unsupported),
+    },
     Coalesce => "coalesce" = SCALAR([rep(Any1)] -> Any1),
     CodePointsToBytes => "code_points_to_bytes" = SAFE_SCALAR([ArrayInt64] -> Bytes),
     CodePointsToString => "code_points_to_string" = SAFE_SCALAR([ArrayInt64] -> String),
@@ -1219,8 +1224,14 @@ builtin_functions! {
         pos_or_named(Int64, "minute").default(&DefaultArgument::Int64(0)),
         pos_or_named(Int64, "second").default(&DefaultArgument::Int64(0)),
     ] -> Interval),
-    MatchNumber => "match_number" = SCALAR() { script_evaluation: Some(Unsupported) },
-    MatchRowNumber => "match_row_number" = SCALAR() { script_evaluation: Some(Unsupported) },
+    MatchNumber => "match_number" = SCALAR([] -> Int64) {
+        safe: RejectedByResolver,
+        script_evaluation: Some(Unsupported),
+    },
+    MatchRowNumber => "match_row_number" = SCALAR([] -> Int64) {
+        safe: RejectedByResolver,
+        script_evaluation: Some(Unsupported),
+    },
     Max => "max" = AGGREGATE([Any1] -> Any1) {
         argument_check: Some(ArgumentCheck::Comparable(supports_ordering)),
         collation: Operates,
@@ -1245,7 +1256,10 @@ builtin_functions! {
         window: None,
     },
     Mod => "mod" = SAFE_SCALAR(DIV_MOD),
-    Next => "next" = SCALAR() { script_evaluation: Some(Unsupported) },
+    Next => "next" = SCALAR(OFFSET) {
+        safe: RejectedByResolver,
+        script_evaluation: Some(Unsupported),
+    },
     Nodes => "nodes" = GRAPH_SCALAR([GraphPath] -> GraphResult),
     Normalize => "normalize" = SCALAR([String, opt(NormalizeMode)] -> String),
     NormalizeAndCasefold => "normalize_and_casefold" = SCALAR(
@@ -1304,7 +1318,10 @@ builtin_functions! {
         collation: Operates,
     },
     Pow => "pow" | "power" = SAFE_SCALAR(DECIMAL_BINARY),
-    Prev => "prev" = SCALAR() { script_evaluation: Some(Unsupported) },
+    Prev => "prev" = SCALAR(OFFSET) {
+        safe: RejectedByResolver,
+        script_evaluation: Some(Unsupported),
+    },
     PropertyExists => "property_exists" = GRAPH_SCALAR(),
     PropertyNames => "property_names" = GRAPH_SCALAR([GraphElement] -> ArrayString),
     Rand => "rand" = RUNTIME_SCALAR([] -> Float64) {

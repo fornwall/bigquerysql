@@ -66,7 +66,7 @@ pub(crate) use tvf::check_planned_builtin_tvf;
 
 use aggregate::{Aggregation, PrivacyMode};
 use analytic::{AnalyticState, WindowClauses};
-use match_recognize::MatchRecognizeContext;
+use match_recognize::Navigation;
 use order_by::{
     ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
     reject_order_by_collate, wrap_in_order_by,
@@ -171,7 +171,8 @@ struct Analyzer<'a> {
     expr_context: ExprContext,
     block: QueryBlock<'a>,
     enclosing_queries: Vec<EnclosingQuery<'a>>,
-    match_recognize: MatchRecognizeContext,
+    /// The innermost `MEASURES` list being resolved.
+    match_measures: Option<match_recognize::Measures>,
     deferred_errors: deferred_errors::DeferredErrors,
     correlation: Option<Rc<CorrelationScope>>,
     /// Whether an ungrouped column reference fails without a message, which nobody would read.
@@ -219,7 +220,7 @@ impl<'a> Analyzer<'a> {
             expr_context: ExprContext::default(),
             block: QueryBlock::default(),
             enclosing_queries: Vec::new(),
-            match_recognize: MatchRecognizeContext::default(),
+            match_measures: None,
             deferred_errors: deferred_errors::DeferredErrors::default(),
             correlation: None,
             discards_ungrouped_reference_error: false,
@@ -263,6 +264,7 @@ struct ExprContext {
     is_graph_measure: bool,
     horizontal_aggregation: HorizontalAggregationContext,
     analytic: AnalyticContext,
+    navigation: Navigation,
     post_group_by: bool,
     is_post_distinct: bool,
     /// Whether its OVER clauses may not name a window.

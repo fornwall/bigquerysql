@@ -1,50 +1,10 @@
 use std::sync::Arc;
 
-use crate::ast;
-use crate::error::Result;
+use crate::analyzer::{Analyzer, NamedColumn};
 use crate::resolved as r;
 use crate::types::Type;
 
-use super::super::super::{Analyzer, NamedColumn, Scope};
-
 impl Analyzer<'_> {
-    pub(super) fn resolve_graph_path_quantifier(
-        &mut self,
-        quantifier: &ast::Quantifier,
-    ) -> Result<r::GraphPathPatternQuantifier> {
-        use ast::{QuantifierKind as Kind, QuantifierSymbol as Symbol};
-
-        let mut resolve = |bound: Option<&ast::Expr>| {
-            bound
-                .map(|bound| self.resolve_graph_quantifier_bound(bound))
-                .transpose()
-        };
-        let literal = |n| r::Expr::literal(r::Value::Int64(n), Type::Int64);
-        let (lower_bound, upper_bound) = match &quantifier.kind {
-            Kind::Fixed(bound) => {
-                let bound = resolve(Some(bound))?;
-                (bound.clone(), bound)
-            }
-            Kind::Bounded { lower, upper } => (
-                resolve(lower.bound.as_ref())?,
-                resolve(upper.bound.as_ref())?,
-            ),
-            Kind::Symbol {
-                symbol: Symbol::Plus,
-            } => (Some(literal(1)), None),
-            Kind::Symbol {
-                symbol: Symbol::Star,
-            } => (None, None),
-            Kind::Symbol {
-                symbol: Symbol::QuestionMark,
-            } => (None, Some(literal(1))),
-        };
-        Ok(r::GraphPathPatternQuantifier {
-            lower_bound: lower_bound.unwrap_or_else(|| literal(0)),
-            upper_bound,
-        })
-    }
-
     pub(super) fn quantify_graph_names(
         &mut self,
         names: &[NamedColumn],
@@ -70,16 +30,5 @@ impl Analyzer<'_> {
         let column = self.new_column("$path_scan", name, ty);
         self.recorded_column_access.insert(column.id);
         column
-    }
-
-    fn resolve_graph_quantifier_bound(&mut self, bound: &ast::Expr) -> Result<r::Expr> {
-        let resolved = self.resolve_expr(bound, &Scope::default())?;
-        if !crate::analyzer::limit::is_int64_literal_or_parameter(&resolved) {
-            reject!(
-                bound.span(),
-                "graph quantifier expects an integer literal or parameter"
-            );
-        }
-        Ok(resolved)
     }
 }
