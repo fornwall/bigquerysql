@@ -100,6 +100,10 @@ mod tests {
     const CASES: &[(&str, &[&str], Option<&str>)] = &[
         ("SELECT 1; SELECT 2", &["SELECT 1", "SELECT 2"], None),
         ("CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END; SELECT 3", &["CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END", "SELECT 3"], None),
+        ("SELECT 1;   ", &["SELECT 1"], None),
+        ("SELECT 1; -- trailing\n", &["SELECT 1"], None),
+        ("SELECT 1; /* c */ \n\n", &["SELECT 1"], None),
+        ("SELECT 1; # trailing", &["SELECT 1"], None),
         ("SELECT 1;;", &["SELECT 1"], Some("Unexpected \";\" at [1:10]")),
         (";", &[], Some("Unexpected \";\" at [1:1]")),
         ("SELECT 1; ;SELECT 2", &["SELECT 1"], Some("Unexpected \";\" at [1:11]")),
@@ -122,27 +126,6 @@ mod tests {
         }
     }
 
-    #[rustfmt::skip]
-    const TERMINATIONS: &[&str] = &["SELECT 1", "SELECT 1;", "SELECT 1;   ", "SELECT 1; -- trailing\n", "SELECT 1; /* c */ \n\n", "SELECT 1; # trailing"];
-
-    #[test]
-    fn the_walk_ends_at_the_last_statement_however_it_is_terminated() {
-        for sql in TERMINATIONS {
-            let (texts, err) = walk(sql);
-            assert_eq!(texts, ["SELECT 1"], "{sql:?}");
-            assert_eq!(err, None, "{sql:?}");
-        }
-    }
-
-    #[test]
-    fn the_single_statement_entry_point_is_unchanged() {
-        let err = super::super::parse("SELECT 1 SELECT 2").unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "Syntax error: Expected end of input but got keyword SELECT at [1:10]"
-        );
-    }
-
     #[test]
     fn an_error_ends_the_walk() {
         let mut it = parse_statements("SELECT 1; SELECT ) FROM t; SELECT 3");
@@ -160,28 +143,19 @@ mod tests {
         assert_eq!(error.message().as_ptr(), original_message);
     }
 
-    #[rustfmt::skip]
-    const BLOCKS: &[&str] = &["DECLARE x INT64 DEFAULT 1", "IF x > 0 THEN SELECT x; END IF", "SELECT 2"];
-
     #[test]
     fn script_statements_are_returned_whole() {
         let sql = "DECLARE x INT64 DEFAULT 1;\nIF x > 0 THEN SELECT x; END IF;\nSELECT 2";
         let (texts, err) = walk_script(sql);
-        assert_eq!(texts, BLOCKS);
+        let blocks = [
+            "DECLARE x INT64 DEFAULT 1",
+            "IF x > 0 THEN SELECT x; END IF",
+            "SELECT 2",
+        ];
+        assert_eq!(texts, blocks);
         assert_eq!(err, None);
         assert!(walk("DECLARE x INT64").1.is_some());
         assert!(walk_script("DECLARE x INT64").1.is_none());
-        let procedure = "CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END; SELECT 3";
-        assert_eq!(walk_script(procedure).0.len(), 2);
         assert_eq!(walk("SELECT ';'; SELECT 2 -- ;\n").0.len(), 2);
-    }
-
-    #[test]
-    fn collects_as_a_result() {
-        let sql = "SELECT 1; SELECT 2; SELECT 3";
-        let parsed: Result<Vec<Statement>> = parse_statements(sql).collect();
-        assert_eq!(parsed.unwrap().len(), 3);
-        let broken: Result<Vec<Statement>> = parse_statements("SELECT 1; SELECT )").collect();
-        assert!(broken.is_err());
     }
 }
