@@ -1,6 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
 
-use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::error::{Error, Result};
 use crate::function::Function;
 use crate::resolved as r;
@@ -94,19 +93,11 @@ pub(crate) fn failed_to_set(option: &str) -> String {
     format!("failed to set '{option}' in OPTIONS()")
 }
 
-pub(crate) fn constant_value_set_before_analysis(
-    option: &r::ResolvedOption,
-    target: OptionTarget,
-) -> Result<()> {
-    debug_assert!(
-        ddl_option::lookup(target, &option.name).is_some_and(|declared| declared.fails_to_set),
-        "an option read before analysis words a bad value with `failed to set`, which names no \
-         list"
-    );
-    match first_non_constant_part(&option.value, OptionEvaluator::Request) {
-        Some(part) => Err(Error::bigquery_restriction(
+pub(crate) fn constant_value_set_before_analysis(option: &r::ResolvedOption) -> Result<()> {
+    match not_constant(&option.value, OptionEvaluator::Request) {
+        Some(problem) => Err(Error::bigquery_restriction(
             None,
-            part.message(&failed_to_set(&option.name)),
+            format!("{problem}; {}", failed_to_set(&option.name)),
         )),
         None => Ok(()),
     }
@@ -118,113 +109,43 @@ pub(crate) enum OptionEvaluator {
     Request,
 }
 
-pub(crate) enum NonConstantPart {
-    Function(String),
-    Collation(&'static str),
-    Alias(&'static str),
-    StatementOrClause,
+/// Why `value` is no constant expression that `evaluator` evaluates.
+pub(crate) fn not_constant(value: &r::Expr, evaluator: OptionEvaluator) -> Option<String> {
+    unsupported_part(value, evaluator).or_else(|| failing_call(value, evaluator))
 }
 
-impl NonConstantPart {
-    pub(crate) fn message(&self, suffix: &str) -> String {
-        match self {
-            NonConstantPart::Function(name) => {
-                format!("{}; {suffix}", unsupported_function_call(name))
+fn unsupported_part(value: &r::Expr, evaluator: OptionEvaluator) -> Option<String> {
+    use OptionConstantExpressionSupport as S;
+    use OptionEvaluator::{Ddl, Request};
+    let mut nodes = r::visit::Node::Expr(value).descendants();
+    nodes.find_map(|node| match node.as_expr()? {
+        r::Expr::SubqueryExpr(_) => Some(NOT_A_CONSTANT_EXPRESSION.to_string()),
+        r::Expr::FunctionCall { function, args, .. } => {
+            let Function::Builtin(builtin) = function else {
+                return Some(unsupported_function_call(&function.name()));
+            };
+            match (builtin.definition().constant_expression, evaluator) {
+                (S::Evaluated | S::RejectedWhenCollated, _)
+                | (S::RequestStatementOrClause, Ddl) => None,
+                (S::StatementOrClause, _)
+                | (
+                    S::RequestStatementOrClause | S::RejectedOrRequestStatementOrClause,
+                    Request,
+                ) => Some(NOT_A_CONSTANT_EXPRESSION.to_string()),
+                (S::Rejected | S::Unavailable, _)
+                | (S::RejectedOrRequestStatementOrClause, Ddl) => {
+                    Some(unsupported_function_call(&builtin.sql_name()))
+                }
+                (S::ArrayLiteralOnly, _) if args.iter().all(is_built_from_literals) => None,
+                (S::ArrayLiteralOnly, _) => Some(unsupported_function_call("ARRAY[...]")),
             }
-            NonConstantPart::Collation(name) => {
-                format!("Collation is not supported for function: {name}; {suffix}")
-            }
-            NonConstantPart::Alias(alias) => {
-                format!("Unsupported built-in function: {alias}; {suffix}")
-            }
-            NonConstantPart::StatementOrClause => format!("{NOT_A_CONSTANT_EXPRESSION}; {suffix}"),
         }
-    }
+        _ => None,
+    })
 }
 
-pub(crate) fn first_non_constant_part(
-    value: &r::Expr,
-    evaluator: OptionEvaluator,
-) -> Option<NonConstantPart> {
-    non_constant_part_before_evaluation(value, evaluator)
-        .or_else(|| non_constant_part_during_evaluation(value, evaluator))
-}
-
-fn non_constant_part_before_evaluation(
-    value: &r::Expr,
-    evaluator: OptionEvaluator,
-) -> Option<NonConstantPart> {
-    for node in r::visit::Node::Expr(value).descendants() {
-        let Some(expr) = node.as_expr() else {
-            continue;
-        };
-        match expr {
-            r::Expr::FunctionCall { function, args, .. } => {
-                let name = match function {
-                    Function::UserDefined(_) => function.name().into_owned(),
-                    Function::Builtin(builtin) => {
-                        match call_treatment(builtin.definition().constant_expression, evaluator) {
-                            CallTreatment::Evaluated => continue,
-                            CallTreatment::RejectedByName => builtin.sql_name(),
-                            CallTreatment::RejectedAsAClause => {
-                                return Some(NonConstantPart::StatementOrClause);
-                            }
-                            CallTreatment::ArrayOfLiteralsOnly => {
-                                if args.iter().all(is_built_from_literals) {
-                                    continue;
-                                }
-                                "ARRAY[...]".to_string()
-                            }
-                        }
-                    }
-                };
-                return Some(NonConstantPart::Function(name));
-            }
-            r::Expr::SubqueryExpr(_) => return Some(NonConstantPart::StatementOrClause),
-            _ => {}
-        }
-    }
-    None
-}
-
-/// How an option value evaluator treats a call to a builtin function.
-enum CallTreatment {
-    /// Evaluates the call.
-    Evaluated,
-    /// Rejects the call as an unsupported function, by its name.
-    RejectedByName,
-    /// Rejects the call as a statement or clause that is not a constant expression.
-    RejectedAsAClause,
-    /// Evaluates the call only when every argument collapses to a literal.
-    ArrayOfLiteralsOnly,
-}
-
-fn call_treatment(
-    support: OptionConstantExpressionSupport,
-    evaluator: OptionEvaluator,
-) -> CallTreatment {
-    match support {
-        OptionConstantExpressionSupport::Evaluated
-        | OptionConstantExpressionSupport::RejectedWhenCollated => CallTreatment::Evaluated,
-        OptionConstantExpressionSupport::Rejected
-        | OptionConstantExpressionSupport::Unavailable => CallTreatment::RejectedByName,
-        OptionConstantExpressionSupport::StatementOrClause => CallTreatment::RejectedAsAClause,
-        OptionConstantExpressionSupport::ArrayLiteralOnly => CallTreatment::ArrayOfLiteralsOnly,
-        OptionConstantExpressionSupport::RequestStatementOrClause => match evaluator {
-            OptionEvaluator::Ddl => CallTreatment::Evaluated,
-            OptionEvaluator::Request => CallTreatment::RejectedAsAClause,
-        },
-        OptionConstantExpressionSupport::RejectedOrRequestStatementOrClause => match evaluator {
-            OptionEvaluator::Ddl => CallTreatment::RejectedByName,
-            OptionEvaluator::Request => CallTreatment::RejectedAsAClause,
-        },
-    }
-}
-
-fn non_constant_part_during_evaluation(
-    value: &r::Expr,
-    evaluator: OptionEvaluator,
-) -> Option<NonConstantPart> {
+/// The first call that fails when `evaluator` evaluates `value`, arguments first.
+fn failing_call(value: &r::Expr, evaluator: OptionEvaluator) -> Option<String> {
     let mut stack = vec![(r::visit::Node::Expr(value), false)];
     let mut children = Vec::new();
     while let Some((node, leaving)) = stack.pop() {
@@ -244,15 +165,15 @@ fn non_constant_part_during_evaluation(
             continue;
         };
         if let (Some(at), OptionEvaluator::Ddl) = (*alias, evaluator) {
-            return Some(NonConstantPart::Alias(builtin.aliases()[usize::from(at)]));
+            let alias = builtin.aliases()[usize::from(at)];
+            return Some(format!("Unsupported built-in function: {alias}"));
         }
-        if builtin.definition().constant_expression
-            == OptionConstantExpressionSupport::RejectedWhenCollated
-            && collation_list
-                .operation()
-                .is_some_and(Collation::is_specified)
-        {
-            return Some(NonConstantPart::Collation(builtin.name()));
+        let rejects_a_collation = builtin.definition().constant_expression
+            == OptionConstantExpressionSupport::RejectedWhenCollated;
+        let collation = collation_list.operation();
+        if rejects_a_collation && collation.is_some_and(Collation::is_specified) {
+            let name = builtin.name();
+            return Some(format!("Collation is not supported for function: {name}"));
         }
     }
     None

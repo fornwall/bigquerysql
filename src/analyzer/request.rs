@@ -216,7 +216,7 @@ impl<'a> Request<'a> {
                 }
                 _ => error,
             })?;
-        constant_value_set_before_analysis(&option, target)?;
+        constant_value_set_before_analysis(&option)?;
         let Some(value) = folded_constant(&option.value) else {
             return Err(Error::unsupported(
                 "a location BigQuery evaluates before it analyzes the statement, written as an \
@@ -285,7 +285,7 @@ impl Analyzer<'_> {
         let option = self
             .resolve_evaluated_option(entry, target)
             .map_err(|error| request_option_error(error, entry, self.analyze_options))?;
-        constant_value_set_before_analysis(&option, target)?;
+        constant_value_set_before_analysis(&option)?;
         Ok(option)
     }
 }

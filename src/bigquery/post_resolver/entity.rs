@@ -1,9 +1,7 @@
 use super::*;
 use crate::bigquery::DdlVerb;
 use crate::bigquery::entity::{AlterActions, Entity};
-use crate::bigquery::option_setting::{
-    OptionEvaluator, failed_to_evaluate, first_non_constant_part,
-};
+use crate::bigquery::option_setting::{OptionEvaluator, not_constant, option_evaluation_failed};
 
 /// The rules of the generic `CREATE`, `ALTER` and `DROP` statements, such as `CREATE
 /// RESERVATION`.
@@ -55,11 +53,9 @@ fn constant_options(entity: &Entity, verb: DdlVerb, options: &[r::ResolvedOption
         return Ok(());
     };
     for option in options {
-        if let Some(part) = first_non_constant_part(&option.value, OptionEvaluator::Ddl) {
-            return reject(part.message(&failed_to_evaluate(
-                &option.name,
-                &format!("{noun} OPTIONS"),
-            )));
+        if let Some(problem) = not_constant(&option.value, OptionEvaluator::Ddl) {
+            let list = format!("{noun} OPTIONS");
+            return reject(option_evaluation_failed(&problem, &option.name, &list));
         }
     }
     Ok(())

@@ -4,7 +4,7 @@ use super::*;
 use crate::bigquery::ddl_option::{OptionTarget, lookup};
 use crate::bigquery::option_setting::{
     OptionEvaluator, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
-    first_non_constant_part, invalid_option_value, options_for_field, specified_more_than_once,
+    invalid_option_value, not_constant, options_for_field, specified_more_than_once,
 };
 use crate::catalog::DdlOptionEvaluation;
 use crate::error::{AnalysisKind, ErrorKind};
@@ -365,10 +365,10 @@ impl OptionsClause<'_> {
     }
 
     fn constant_value(&self, option: &r::ResolvedOption) -> Result<()> {
-        if let Some(part) = first_non_constant_part(&option.value, OptionEvaluator::Ddl)
+        if let Some(problem) = not_constant(&option.value, OptionEvaluator::Ddl)
             && let Some(suffix) = self.error_suffix(&option.name)
         {
-            return reject(part.message(&suffix));
+            return reject(format!("{problem}; {suffix}"));
         }
         Ok(())
     }
