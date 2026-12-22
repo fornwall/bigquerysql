@@ -81,6 +81,8 @@ experimental: any release may change its API.
   `ConstraintError` and `SchemaColumn`. Analysis applies both to `CREATE TABLE` and
   `ALTER TABLE`; the REST API calls them itself.
 - `catalog::Table::primary_key` returns a slice, empty for a table without a key.
+- `service::resource::validate_clustering` returns nothing when the fields are valid,
+  and `too_many_clustering_fields` takes their number.
 - `UndeclaredParameters` takes the representation of a type as a parameter, `Type`
   by default, and converts it with `try_map()`.
 
@@ -161,6 +163,9 @@ experimental: any release may change its API.
 - What only a program that runs scripts needs: `service::defines_procedure` and, in
   `service::script`, `declared_variable`, the `reject_*` functions for the variables
   and parameters of a statement, and `SuppliedParameters`.
+- `service::resource::validate_query_clustering` with `QueryClusteringError`, and
+  `service::message::TABLE_SNAPSHOT_OF_WILDCARD`, which only running a query needs;
+  `clusters_by` tells the types a table can cluster by.
 
 ### Added
 

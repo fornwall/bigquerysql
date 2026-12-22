@@ -28,10 +28,6 @@ pub fn table_snapshot_invalid_timestamp(failure: &str, path: &str) -> String {
     )
 }
 
-/// The error for `FOR SYSTEM_TIME AS OF` on a wildcard table.
-pub const TABLE_SNAPSHOT_OF_WILDCARD: &str =
-    "FOR SYSTEM_TIME AS OF is not supported with table wildcards";
-
 pub(crate) fn invalid_snapshot_cast(path: &str, from: &Type) -> Error {
     Error::bigquery_restriction(
         None,

@@ -240,9 +240,8 @@ pub mod resource {
         validate_labels, validate_range_partitions,
     };
     pub use crate::bigquery::table_schema::{
-        ForeignKeyColumn, QueryClusteringError, allocate_derived_names, foreign_key_types,
-        key_columns, repeated_clustering_field, too_many_clustering_fields, validate_clustering,
-        validate_query_clustering,
+        ForeignKeyColumn, allocate_derived_names, clusters_by, foreign_key_types, key_columns,
+        repeated_clustering_field, too_many_clustering_fields, validate_clustering,
     };
 }
 
@@ -260,7 +259,6 @@ pub mod message {
     };
     pub use crate::bigquery::temporary_table::SESSION_NOT_ALLOWED;
     pub use crate::bigquery::time_travel::{
-        TABLE_SNAPSHOT_OF_WILDCARD, table_snapshot_failed_to_evaluate,
-        table_snapshot_invalid_timestamp, table_snapshot_is_null,
+        table_snapshot_failed_to_evaluate, table_snapshot_invalid_timestamp, table_snapshot_is_null,
     };
 }

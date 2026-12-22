@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use crate::ascii::EqIgnoreCase as _;
 use crate::bigquery::resource::derived_name_index;
 use crate::catalog::Column;
@@ -7,17 +9,11 @@ use crate::types::Type;
 /// The error for a clustering specification that lists no fields.
 pub const CLUSTERING_WITHOUT_FIELDS: &str = "Clustering is enabled but no fields were specified.";
 
-pub(crate) const CLUSTERING_FIELD_LIMIT: usize = 4;
-
-const CLUSTERING_FIELD_MISSING: &str =
-    "The field specified for clustering cannot be found in the schema. Invalid field: ";
-
-const CLUSTERING_FIELD_NESTED: &str =
-    "Fields specified for clustering can only be top-level fields. Invalid field: ";
+const CLUSTERING_FIELD_LIMIT: usize = 4;
 
 /// The error for a field named twice in the same case, which `tables.insert` and a query
 /// job, dry run included, both report before any other error about a field.
-pub fn repeated_clustering_field(fields: &[String]) -> Option<String> {
+pub fn repeated_clustering_field(fields: &[impl PartialEq + Display]) -> Option<String> {
     let repeated = fields
         .iter()
         .enumerate()
@@ -28,13 +24,8 @@ pub fn repeated_clustering_field(fields: &[String]) -> Option<String> {
     ))
 }
 
-/// The error for more fields than a table may cluster by.
-pub fn too_many_clustering_fields(fields: &[String]) -> Option<String> {
-    too_many_clustering_columns(fields.len())
-}
-
-/// The error for clustering by `count` columns, more than a table may.
-pub(crate) fn too_many_clustering_columns(count: usize) -> Option<String> {
+/// The error for clustering by `count` fields, more than a table may.
+pub fn too_many_clustering_fields(count: usize) -> Option<String> {
     (count > CLUSTERING_FIELD_LIMIT).then(|| {
         format!(
             "{count} clustering fields specified, exceeding the limit of \
@@ -79,7 +70,8 @@ fn names_nested_field(columns: &[StoredColumn], path: &str) -> bool {
     descended
 }
 
-fn clusters_by(ty: &Type) -> bool {
+/// Whether a table can cluster by a column of type `ty`.
+pub fn clusters_by(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Bool
@@ -95,19 +87,9 @@ fn clusters_by(ty: &Type) -> bool {
     )
 }
 
-fn unsupported_clustering_type(field: &str, column: &StoredColumn) -> String {
-    format!(
-        "Field {field} has type {}, which is not supported for clustering.",
-        column.ty.schema_type_name()
-    )
-}
-
 /// Checks a table's clustering as creating the table does: a field named twice, then each
 /// field in order, then how many there are.
-pub fn validate_clustering(
-    columns: &[StoredColumn],
-    fields: &[String],
-) -> Result<Vec<String>, String> {
+pub fn validate_clustering(columns: &[StoredColumn], fields: &[String]) -> Result<(), String> {
     if fields.is_empty() {
         return Err(CLUSTERING_WITHOUT_FIELDS.to_owned());
     }
@@ -116,10 +98,16 @@ pub fn validate_clustering(
     }
     for field in fields {
         if names_nested_field(columns, field) {
-            return Err(format!("{CLUSTERING_FIELD_NESTED}{field}."));
+            return Err(format!(
+                "Fields specified for clustering can only be top-level fields. Invalid field: \
+                 {field}."
+            ));
         }
         let Some(column) = clustering_column(columns, field) else {
-            return Err(format!("{CLUSTERING_FIELD_MISSING}{field}."));
+            return Err(format!(
+                "The field specified for clustering cannot be found in the schema. Invalid \
+                 field: {field}."
+            ));
         };
         if matches!(column.ty, ColumnType::Array(_)) {
             return Err(format!(
@@ -128,70 +116,13 @@ pub fn validate_clustering(
             ));
         }
         if !clusters_by(&column.ty.to_type()) {
-            return Err(unsupported_clustering_type(field, column));
+            return Err(format!(
+                "Field {field} has type {}, which is not supported for clustering.",
+                column.ty.schema_type_name()
+            ));
         }
     }
-    match too_many_clustering_fields(fields) {
-        Some(message) => Err(message),
-        None => Ok(fields.to_vec()),
-    }
-}
-
-/// How a query job's clustering failed, which its `errorResult` reports.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryClusteringError {
-    /// An error BigQuery reports with the `invalid` reason.
-    Invalid(String),
-    /// An error BigQuery reports with the `invalidQuery` reason.
-    InvalidQuery(String),
-}
-
-/// Checks a query job's clustering once its statement has produced
-/// `columns`: how many fields there are, an empty one, then a column named twice
-/// or one that cannot be ordered, then each field in order. A field repeated
-/// exactly was rejected with the request.
-pub fn validate_query_clustering(
-    columns: &[StoredColumn],
-    fields: &[String],
-) -> Result<Vec<String>, QueryClusteringError> {
-    use QueryClusteringError::{Invalid, InvalidQuery};
-
-    if let Some(message) = too_many_clustering_fields(fields) {
-        return Err(Invalid(message));
-    }
-    if fields.iter().any(String::is_empty) {
-        return Err(InvalidQuery(
-            "Empty string for clustering column is invalid".to_owned(),
-        ));
-    }
-    for (index, field) in fields.iter().enumerate() {
-        if fields[..index].iter().any(|f| f.eq_ignore_case(field)) {
-            return Err(InvalidQuery(format!(
-                "Same column cannot be used multiple times as clustering column: '{field}'"
-            )));
-        }
-        let ty = clustering_column(columns, field).map(|c| c.ty.to_type());
-        if let Some(ty) =
-            ty.filter(|ty| matches!(ty, Type::Json | Type::Array(_) | Type::Struct(_)))
-        {
-            return Err(InvalidQuery(format!(
-                "Clustering is not supported on non-orderable column '{field}' of type '{}'",
-                ty.type_name()
-            )));
-        }
-    }
-    for field in fields {
-        if field.contains('.') {
-            return Err(Invalid(format!("{CLUSTERING_FIELD_NESTED}{field}")));
-        }
-        let Some(column) = clustering_column(columns, field) else {
-            return Err(Invalid(format!("{CLUSTERING_FIELD_MISSING}{field}")));
-        };
-        if !clusters_by(&column.ty.to_type()) {
-            return Err(Invalid(unsupported_clustering_type(field, column)));
-        }
-    }
-    Ok(fields.to_vec())
+    too_many_clustering_fields(fields.len()).map_or(Ok(()), Err)
 }
 
 /// A column of a foreign key: the name of the referenced table, the column and the column it

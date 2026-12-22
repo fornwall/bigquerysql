@@ -1,5 +1,5 @@
 use super::*;
-use crate::bigquery::table_schema::{repeated_clustering_field, too_many_clustering_columns};
+use crate::bigquery::table_schema::{repeated_clustering_field, too_many_clustering_fields};
 use crate::types::CollationName;
 
 pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
@@ -40,9 +40,8 @@ pub(super) fn repeated_column_of_a_query(created: Created<'_>) -> Result<()> {
 }
 
 pub(super) fn clustering_field_count_and_names(created: Created<'_>) -> Result<()> {
-    let names = clustering_columns(created).map(|column| column.name.to_string());
-    let names = Vec::from_iter(names);
-    reject_value_if(too_many_clustering_columns(names.len()))?;
+    let names = Vec::from_iter(clustering_columns(created).map(|column| &column.name));
+    reject_value_if(too_many_clustering_fields(names.len()))?;
     // `repeated_column_of_a_query` has checked the others.
     if !matches!(
         created.stmt,
