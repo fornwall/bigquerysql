@@ -387,3 +387,19 @@ TABLE ((SELECT 1))
   Parenthesized TABLE clause is not supported at [1:1]
 TABLE (KeyValue)
   TABLE statements are not supported at [1:1]
+
+# A function whose body is SELECT AS VALUE or AS STRUCT returns a value table
+# Dry runs of 2026-12-22 against functions with the bodies SELECT AS VALUE 1 and SELECT AS STRUCT 1 AS a, 2 AS b
+SELECT * FROM one_value()
+  tree: name=$col0 column=one_value.$col0#1 INT64
+SELECT one_value FROM one_value()
+  Unrecognized name: one_value at [1:8]
+SELECT x + 1 FROM one_value() x
+SELECT * FROM one_value() x, one_value()
+SELECT * FROM one_value(), one_value()
+  Duplicate column names in the result are not supported. Found duplicate(s): $col0
+SELECT a, b, p.a, p FROM one_struct() p
+SELECT * FROM one_struct(), one_struct()
+SELECT p + 1 FROM one_struct() p
+  No matching signature for operator +⏎  Argument types: STRUCT<a INT64, b INT64>, INT64⏎…
+SELECT * FROM forward_input((SELECT AS VALUE 1)) x JOIN forward_input((SELECT AS VALUE 1)) y ON x = y

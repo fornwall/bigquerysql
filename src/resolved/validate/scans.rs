@@ -238,9 +238,11 @@ impl Validator<'_> {
     ) {
         check_len! { self, "column_list": columns, "column_index_list": indexes }
         for (column, &index) in columns.iter().zip(indexes) {
-            let is_declared = declared
-                .get(index)
-                .is_some_and(|declared| *declared.name == *column.name && declared.ty == column.ty);
+            // the column of a value table is declared without a name
+            let is_declared = declared.get(index).is_some_and(|declared| {
+                (declared.name.is_empty() || declared.name == column.name)
+                    && declared.ty == column.ty
+            });
             report! { self,
                 if !is_declared =>
                     "{} of type {} is not declared column {index}", ColumnName(column), column.ty;

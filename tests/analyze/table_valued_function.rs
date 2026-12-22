@@ -19,6 +19,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
     let bool_and_bytes = [("column_bool", Type::Bool), ("column_bytes", Type::Bytes)];
     let collatable = collatable();
     let out = [("out", Type::Int64)];
+    let field = |name| StructField::named(name, Type::Int64);
+    let one_struct = [("", Type::Struct(vec![field("a"), field("b")].into()))];
 
     let mut catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new("KeyValue", schema(&key_value)))
@@ -66,6 +68,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
             &out,
         ),
         ("scalar_only", vec![int64()], &out),
+        ("one_value", Vec::new(), &[("", Type::Int64)]),
+        ("one_struct", Vec::new(), &one_struct),
         (
             "positional_only",
             vec![named("value").positional_only()],

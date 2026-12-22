@@ -17,6 +17,7 @@ use crate::types::{Collation, Type, TypeParameterTree};
 
 use super::array::FROM_CLAUSE;
 use super::connection::DefaultConnection;
+use super::ddl::function::is_value_table_schema;
 use super::functions::message::{argument_user_facing_name, unable_to_coerce};
 use super::functions::named::{
     at_argument, bind_tvf_arguments, declared_tvf_slot, named_argument_value, tvf_argument_name,
@@ -175,18 +176,25 @@ impl Analyzer<'_> {
         producer: &str,
         schema: &[Column],
     ) -> (Vec<r::ResolvedColumn>, SharedNames) {
+        let is_value_table = is_value_table_schema(schema);
         let column_list: Vec<_> = schema
             .iter()
             .map(|column| {
-                self.new_column_with_collation(
-                    producer,
-                    Arc::clone(&column.name),
-                    column.ty.clone(),
-                    column.collation.clone(),
-                )
+                let name = if is_value_table {
+                    "$col0".into()
+                } else {
+                    Arc::clone(&column.name)
+                };
+                let collation = column.collation.clone();
+                self.new_column_with_collation(producer, name, column.ty.clone(), collation)
             })
             .collect();
-        let names = shared_names(column_list.iter().cloned().map(NamedColumn::explicit_of));
+        let named = if is_value_table {
+            NamedColumn::value_table_of
+        } else {
+            NamedColumn::explicit_of
+        };
+        let names = shared_names(column_list.iter().cloned().map(named));
         (column_list, names)
     }
 
@@ -230,8 +238,10 @@ impl Analyzer<'_> {
                     Some(matches) => self.fit_relation_to_schema(scan, names, &matches),
                     None => (scan, names),
                 };
+                let is_value_table = names.is_value_table();
                 let column = |named: &NamedColumn| {
-                    Column::new(Arc::clone(&named.name), named.column.ty.clone())
+                    let name = if is_value_table { "" } else { &*named.name };
+                    Column::new(name, named.column.ty.clone())
                 };
                 r::TvfArgument::Relation(Box::new(r::RelationArgument {
                     argument_column_list: columns_of(&names),
