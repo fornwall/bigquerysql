@@ -757,7 +757,7 @@ impl Analyzer<'_> {
         let match_scan = r::Scan::MatchRecognize(Box::new(r::MatchRecognizeScan {
             input,
             option_list,
-            analytic_function_group_list: vec![window_group],
+            analytic_function_group: window_group,
             pattern_variable_definition_list: variable_definitions,
             pattern,
             after_match_skip_mode: match clause.after_match_skip.as_ref().map(|s| s.target) {

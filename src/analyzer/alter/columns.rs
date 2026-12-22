@@ -309,7 +309,6 @@ impl Analyzer<'_> {
                     &updated_type,
                 ),
                 updated_type,
-                updated_type_parameters: updated_type_parameter_tree.parameters,
                 updated_type_parameter_tree,
                 updated_annotations,
             },

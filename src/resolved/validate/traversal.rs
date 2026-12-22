@@ -116,7 +116,9 @@ impl<'stmt> Validator<'stmt> {
             Scan::RelationArgument(s) => self.define(&s.column_list),
             Scan::Tvf(s) => self.define(&s.column_list),
             Scan::Array(s) => {
-                let columns = s.element_column_list.iter().chain(&s.array_offset_column);
+                let columns = [&s.element_column]
+                    .into_iter()
+                    .chain(&s.array_offset_column);
                 self.define(columns);
             }
             Scan::Sample(s) => self.define(&s.weight_column),
@@ -241,21 +243,19 @@ impl<'stmt> Validator<'stmt> {
                     pending.push_aggregate(&s.input, &s.base, &[], &scope);
                     pending.push_hints(&s.hint_list, &scope);
                 }
-                Node::Scan(Scan::DifferentialPrivacyAggregate(s)) => {
-                    pending.push_aggregate(&s.input, &s.base, &s.option_list, &scope);
-                    pending.push_hints(&s.hint_list, &scope);
-                }
-                Node::Scan(Scan::AggregationThresholdAggregate(s)) => {
+                Node::Scan(Scan::PrivacyAggregate(s)) => {
                     pending.push_aggregate(&s.input, &s.base, &s.option_list, &scope);
                     pending.push_hints(&s.hint_list, &scope);
                 }
                 Node::Scan(Scan::Array(s)) => {
                     let input = s.input.as_deref().map_or_default(Scan::column_list);
                     let input = scope.with_visible(IdSet::of(input));
-                    let columns = s.element_column_list.iter().chain(&s.array_offset_column);
+                    let columns = [&s.element_column]
+                        .into_iter()
+                        .chain(&s.array_offset_column);
                     let joined = scope.with_visible(input.visible.with(columns));
                     pending.push(&s.join_expr, &joined);
-                    pending.push(&s.array_expr_list, &input);
+                    pending.push([&s.array_expr], &input);
                     pending.push(s.input.as_deref(), &scope);
                     pending.push_hints(&s.hint_list, &scope);
                 }

@@ -215,7 +215,7 @@ node_parts! {
     CreateViewBase, AddConstraintAction, AddColumnAction, AlterColumnSetDataTypeAction,
     AlterColumnSetDefaultAction, IdentityColumn, Constraint, InsertSource, TvfScan, RelationArgument,
     ArrayScan, SampleScan, FilterScan, ProjectScan, AggregateScan,
-    DifferentialPrivacyAggregateScan, AggregationThresholdAggregateScan, PivotScan, PivotExpr,
+    PrivacyAggregateScan, PivotScan, PivotExpr,
     PivotForExpr, UnpivotScan, AnalyticScan, MatchRecognizeScan, OrderByScan,
     LimitOffsetScan, JoinScan, SetOperationScan, RecursiveScan, RecursiveRefScan, WithScan,
     WithRefScan, GraphRefScan, GraphPatternScan, GraphNodeScan, GraphEdgeScan, GraphPathScan,

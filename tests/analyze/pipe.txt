@@ -183,7 +183,7 @@ WITH o AS (SELECT 1 AS x) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY x ORDER
               input: ProjectScan column_list=[$partitionby.x#5, $match_recognize.m#10]
                 exprs: column=$match_recognize.m#10 STRING expr=ColumnRef($aggregate.$agg1#9 STRING)
                 input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.x#5, $aggregate.$agg1#9]
-                  analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.x#5 INT64)]) order_by=(order_by_item_list=[(t.label#4 STRING)])
+                  analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#5 INT64)]) order_by=(order_by_item_list=[(t.label#4 STRING)])
                   pattern_variable_definition_list: name=A predicate=Literal(Bool(true), BOOL)
                   measure_group_list:
                     aggregate_list: column=$aggregate.$agg1#9 STRING expr=AggregateFunctionCall(max, args=[ColumnRef(t.label#4 STRING)], STRING)

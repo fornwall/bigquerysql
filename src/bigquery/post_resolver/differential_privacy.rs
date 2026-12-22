@@ -4,10 +4,7 @@ use crate::resolved::visit::Node;
 
 /// Checks the options of one of the statement's differential privacy queries that BigQuery reads
 /// only to run it.
-pub(super) fn option_values(
-    stmt: &r::Statement,
-    scan: &r::DifferentialPrivacyAggregateScan,
-) -> Result<()> {
+pub(super) fn option_values(stmt: &r::Statement, scan: &r::PrivacyAggregateScan) -> Result<()> {
     let options = &scan.option_list;
     reject_if(options.iter().find_map(option_value_error))?;
     let is_unset = |name: &&str| !has_option(options, name);

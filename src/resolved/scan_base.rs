@@ -77,8 +77,7 @@ common_fields! {
     Filter: column_list, _, _;
     Project: column_list, hint_list, node_source;
     Aggregate: base, hint_list, _;
-    DifferentialPrivacyAggregate: base, hint_list, _;
-    AggregationThresholdAggregate: base, hint_list, _;
+    PrivacyAggregate: base, hint_list, _;
     Pivot: column_list, _, _;
     Unpivot: column_list, _, _;
     Analytic: column_list, _, _;
@@ -113,12 +112,11 @@ impl Scan {
         *slot.expect("a scan of a table has a node_source") = Some(source);
     }
 
-    /// What the three kinds of aggregate scan have in common.
+    /// What the two kinds of aggregate scan have in common.
     pub(crate) fn aggregate_base(&self) -> Option<&AggregateBase> {
         match self {
             Scan::Aggregate(scan) => Some(&scan.base),
-            Scan::DifferentialPrivacyAggregate(scan) => Some(&scan.base),
-            Scan::AggregationThresholdAggregate(scan) => Some(&scan.base),
+            Scan::PrivacyAggregate(scan) => Some(&scan.base),
             _ => None,
         }
     }

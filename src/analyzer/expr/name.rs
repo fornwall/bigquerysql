@@ -294,10 +294,7 @@ impl Analyzer<'_> {
     fn resolve_constant(&self, path: &ast::PathExpression) -> Result<Option<r::Expr>> {
         let found = self.catalog.find_constant(&path.names[0].name);
         let constant = crate::analyzer::catalog_hit(found, Some(path.span))?;
-        Ok(constant.map(|constant| r::Expr::Constant {
-            ty: constant.ty.clone(),
-            constant,
-        }))
+        Ok(constant.map(|constant| r::Expr::Constant { constant }))
     }
 }
 

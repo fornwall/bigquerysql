@@ -75,13 +75,7 @@ impl Validator<'_> {
                 return IdSet::of(&s.column_list);
             }
             Scan::Array(s) => {
-                check_len! { self,
-                    "array_expr_list": s.array_expr_list,
-                    "element_column_list": s.element_column_list
-                }
-                for (array, element) in s.array_expr_list.iter().zip(&s.element_column_list) {
-                    self.check_element(array, element);
-                }
+                self.check_element(&s.array_expr, &s.element_column);
                 if let Some(offset) = &s.array_offset_column {
                     self.check_column_type("array_offset_column", offset, &Type::Int64);
                 }
@@ -89,8 +83,11 @@ impl Validator<'_> {
                     self.check_expr_type("join_expr", condition, &Type::Bool);
                 }
                 let columns = s.input.as_deref().map_or_default(Scan::column_list);
-                let unnested = s.element_column_list.iter().chain(&s.array_offset_column);
-                (IdSet::default(), IdSet::of(columns.iter().chain(unnested)))
+                let columns = columns.iter().chain([&s.element_column]);
+                (
+                    IdSet::default(),
+                    IdSet::of(columns.chain(&s.array_offset_column)),
+                )
             }
             Scan::Sample(s) => {
                 let input = input(&s.input_scan);
@@ -108,12 +105,7 @@ impl Validator<'_> {
                 (input.clone(), input.with(computed_columns(&s.exprs)))
             }
             Scan::Aggregate(s) => (IdSet::default(), self.check_aggregate(&s.base)),
-            Scan::DifferentialPrivacyAggregate(s) => {
-                (IdSet::default(), self.check_aggregate(&s.base))
-            }
-            Scan::AggregationThresholdAggregate(s) => {
-                (IdSet::default(), self.check_aggregate(&s.base))
-            }
+            Scan::PrivacyAggregate(s) => (IdSet::default(), self.check_aggregate(&s.base)),
             Scan::Pivot(s) => {
                 self.check_pivot_scan(s);
                 let pivoted = s.pivot_column_list.iter().map(|pivoted| &pivoted.column);
@@ -138,15 +130,11 @@ impl Validator<'_> {
                 self.check_column_type("match_number_column", number, &Type::Int64);
                 self.check_column_type("match_row_number_column", row_number, &Type::Int64);
                 self.check_column_type("classifier_column", classifier, &Type::String);
-                let groups = &s.analytic_function_group_list;
-                let computed = groups
-                    .iter()
-                    .flat_map(|group| computed_columns(&group.analytic_function_list));
+                let group = &s.analytic_function_group;
+                let computed = computed_columns(&group.analytic_function_list);
                 let functions = s.function_columns().into_iter();
-                let partitions = groups
-                    .iter()
-                    .filter_map(|group| group.partition_by.as_ref());
-                let keys = partitions.flat_map(|partition| &partition.partition_by_list);
+                let partition = group.partition_by.iter();
+                let keys = partition.flat_map(|partition| &partition.partition_by_list);
                 let measures = s.measure_group_list.iter();
                 let measures = measures.flat_map(|group| computed_columns(&group.aggregate_list));
                 (

@@ -145,7 +145,7 @@ SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
   tree: QueryStmt
     output_columns: name=e column=$array.e#2 INT64
     query: ProjectScan column_list=[$array.e#2]
-      input: ArrayScan array_expr_list=[ColumnRef(tt.arr#1 ARRAY<INT64>)] element_column_list=[$array.e#2] column_list=[tt.arr#1, $array.e#2]
+      input: ArrayScan array_expr=ColumnRef(tt.arr#1 ARRAY<INT64>) element_column=$array.e#2 INT64 column_list=[tt.arr#1, $array.e#2]
         input: ProjectScan column_list=[tt.arr#1]
           exprs: column=tt.arr#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)
           input: SingleRowScan
@@ -155,7 +155,7 @@ SELECT * FROM (SELECT [1,2] AS arr) AS tt, tt.arr
     output_columns: name=arr column=tt.arr#1 ARRAY<INT64>
     output_columns: name=arr column=$array.arr#2 INT64
     query: ProjectScan column_list=[tt.arr#1, $array.arr#2]
-      input: ArrayScan array_expr_list=[ColumnRef(tt.arr#1 ARRAY<INT64>)] element_column_list=[$array.arr#2] column_list=[tt.arr#1, $array.arr#2]
+      input: ArrayScan array_expr=ColumnRef(tt.arr#1 ARRAY<INT64>) element_column=$array.arr#2 INT64 column_list=[tt.arr#1, $array.arr#2]
         input: ProjectScan column_list=[tt.arr#1]
           exprs: column=tt.arr#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)
           input: SingleRowScan
@@ -313,18 +313,18 @@ SELECT * FROM UNNEST([1, 2])
   tree: QueryStmt
     output_columns: name=$unnest1 column=$array.$unnest1#1 INT64
     query: ProjectScan column_list=[$array.$unnest1#1]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#1] column_list=[$array.$unnest1#1]
+      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest1#1 INT64 column_list=[$array.$unnest1#1]
 SELECT x, o FROM UNNEST([1, 2]) AS x WITH OFFSET o
   tree: QueryStmt
     output_columns: name=x column=$array.x#1 INT64
     output_columns: name=o column=$array_offset.o#2 INT64
     query: ProjectScan column_list=[$array.x#1, $array_offset.o#2]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] array_offset_column=$array_offset.o#2 INT64 column_list=[$array.x#1, $array_offset.o#2]
+      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 array_offset_column=$array_offset.o#2 INT64 column_list=[$array.x#1, $array_offset.o#2]
 SELECT offset FROM UNNEST([1, 2]) WITH OFFSET
   tree: QueryStmt
     output_columns: name=offset column=$array_offset.offset#2 INT64
     query: ProjectScan column_list=[$array_offset.offset#2]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#1] array_offset_column=$array_offset.offset#2 INT64 column_list=[$array_offset.offset#2]
+      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.$unnest1#1 INT64 array_offset_column=$array_offset.offset#2 INT64 column_list=[$array_offset.offset#2]
 
 # An unnest right operand takes the left one as its input
 SELECT x, label FROM t, UNNEST([1, 2]) AS x
@@ -332,21 +332,21 @@ SELECT x, label FROM t, UNNEST([1, 2]) AS x
     output_columns: name=x column=$array.x#3 INT64
     output_columns: name=label column=t.label#2 STRING
     query: ProjectScan column_list=[$array.x#3, t.label#2]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#3] column_list=[t.label#2, $array.x#3]
+      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#3 INT64 column_list=[t.label#2, $array.x#3]
         input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
 SELECT x FROM nested LEFT JOIN UNNEST(arr) AS x ON x > 0
   tree: QueryStmt
     output_columns: name=x column=$array.x#3 INT64
     query: ProjectScan column_list=[$array.x#3]
-      input: ArrayScan array_expr_list=[ColumnRef(nested.arr#1 ARRAY<INT64>)] element_column_list=[$array.x#3] join_expr=FunctionCall($greater, args=[ColumnRef($array.x#3 INT64), Literal(Int64(0), INT64)], BOOL) is_outer column_list=[nested.arr#1, $array.x#3]
+      input: ArrayScan array_expr=ColumnRef(nested.arr#1 ARRAY<INT64>) element_column=$array.x#3 INT64 join_expr=FunctionCall($greater, args=[ColumnRef($array.x#3 INT64), Literal(Int64(0), INT64)], BOOL) is_outer column_list=[nested.arr#1, $array.x#3]
         input: TableScan table=nested path=nested column_list=[nested.arr#1] column_index_list=[0]
 SELECT a, b FROM UNNEST([1]) a, UNNEST([2]) b
   tree: QueryStmt
     output_columns: name=a column=$array.a#1 INT64
     output_columns: name=b column=$array.b#2 INT64
     query: ProjectScan column_list=[$array.a#1, $array.b#2]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.b#2] column_list=[$array.a#1, $array.b#2]
-        input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.a#1] column_list=[$array.a#1]
+      input: ArrayScan array_expr=Literal(Array([Int64(2)]), ARRAY<INT64>) element_column=$array.b#2 INT64 column_list=[$array.a#1, $array.b#2]
+        input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.a#1 INT64 column_list=[$array.a#1]
 
 # An unnest element is a value table column
 SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) AS x
@@ -354,7 +354,7 @@ SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) AS x
     output_columns: name=a column=$query.a#2 INT64
     query: ProjectScan column_list=[$query.a#2]
       exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64>), 0, INT64)
-      input: ArrayScan array_expr_list=[Literal(Array([Struct([Int64(1)])]), ARRAY<STRUCT<a INT64>>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+      input: ArrayScan array_expr=Literal(Array([Struct([Int64(1)])]), ARRAY<STRUCT<a INT64>>) element_column=$array.x#1 STRUCT<a INT64> column_list=[$array.x#1]
 
 # A select alias is readable after grouping unless the clause refuses what it contains
 SELECT a + 1 AS z FROM (SELECT 1 AS a, 3 AS c) GROUP BY a ORDER BY z
@@ -379,14 +379,14 @@ SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
     output_columns: name=a column=$query.a#2 INT64
     query: ProjectScan column_list=[$query.a#2]
       exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
-      input: ArrayScan array_expr_list=[Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+      input: ArrayScan array_expr=Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>) element_column=$array.x#1 STRUCT<a INT64, b INT64> column_list=[$array.x#1]
 SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY a
   tree: QueryStmt
     output_columns: name=a column=$groupby.a#2 INT64
     query: ProjectScan column_list=[$groupby.a#2]
       input: AggregateScan column_list=[$groupby.a#2]
         group_by_list: column=$groupby.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
-        input: ArrayScan array_expr_list=[Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+        input: ArrayScan array_expr=Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>) element_column=$array.x#1 STRUCT<a INT64, b INT64> column_list=[$array.x#1]
 
 # Select star over a value table expands to its fields
 SELECT * FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
@@ -396,12 +396,12 @@ SELECT * FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
     query: ProjectScan column_list=[$query.a#2, $query.b#3]
       exprs: column=$query.a#2 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 0, INT64)
       exprs: column=$query.b#3 INT64 expr=GetStructField(ColumnRef($array.x#1 STRUCT<a INT64, b INT64>), 1, INT64)
-      input: ArrayScan array_expr_list=[Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+      input: ArrayScan array_expr=Literal(Array([Struct([Int64(1), Int64(2)])]), ARRAY<STRUCT<a INT64, b INT64>>) element_column=$array.x#1 STRUCT<a INT64, b INT64> column_list=[$array.x#1]
 SELECT * FROM UNNEST([1,2,3]) x
   tree: QueryStmt
     output_columns: name=x column=$array.x#1 INT64
     query: ProjectScan column_list=[$array.x#1]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 
 # A replaced value table keeps its column where a replaced table column is pruned
 SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a)]) x
@@ -409,7 +409,7 @@ SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a)]) x
     output_columns: name=a column=$query.a#2 INT64
     query: ProjectScan column_list=[$query.a#2]
       exprs: column=$query.a#2 INT64 expr=Literal(Int64(5), INT64)
-      input: ArrayScan array_expr_list=[Literal(Array([Struct([Int64(1)])]), ARRAY<STRUCT<a INT64>>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+      input: ArrayScan array_expr=Literal(Array([Struct([Int64(1)])]), ARRAY<STRUCT<a INT64>>) element_column=$array.x#1 STRUCT<a INT64> column_list=[$array.x#1]
 SELECT * REPLACE (5 AS x) FROM t
   tree: QueryStmt
     output_columns: name=x column=$query.x#3 INT64

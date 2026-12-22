@@ -215,8 +215,8 @@ impl Analyzer<'_> {
         let scan = r::Scan::Array(Box::new(r::ArrayScan {
             hint_list,
             input,
-            array_expr_list: vec![array],
-            element_column_list: vec![element],
+            array_expr: array,
+            element_column: element,
             array_offset_column: offset.map(|(c, ..)| c),
             join_expr,
             is_outer,

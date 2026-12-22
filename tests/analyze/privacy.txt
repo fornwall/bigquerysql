@@ -1,6 +1,6 @@
 # Differential privacy select builds its dedicated scan
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=0.01, max_groups_contributed=1, privacy_unit_column=x) COUNT(*) AS c, label FROM t GROUP BY label
-  tree: DifferentialPrivacyAggregateScan
+  tree: PrivacyAggregateScan mode=DifferentialPrivacy
   tree: AggregateFunctionCall($differential_privacy_count_star, INT64)
   tree: name=epsilon value=Literal(Float64(1.0), FLOAT64)
   tree: name=delta value=Literal(Float64(0.01), FLOAT64)
@@ -23,14 +23,14 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, privacy_unit_column=(SELEC
 
 # Aggregation threshold select builds its dedicated ordinary aggregate scan
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=value) COUNT(*) AS c, key FROM KeyValue GROUP BY key
-  tree: AggregationThresholdAggregateScan
+  tree: PrivacyAggregateScan mode=AggregationThreshold
   tree: $aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
   tree: name=threshold value=Literal(Int64(1), INT64)
   tree: name=privacy_unit_column value=ColumnRef(KeyValue.Value#2 STRING)
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=x) COUNT(*), label FROM t GROUP BY ROLLUP(label)
   tree: grouping_set_list=[Rollup(
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=value) 1 AS one FROM KeyValue GROUP BY key
-  tree: AggregationThresholdAggregateScan
+  tree: PrivacyAggregateScan mode=AggregationThreshold
   tree: group_by_list: column=$groupby.key#
 
 # Aggregation threshold option and query errors

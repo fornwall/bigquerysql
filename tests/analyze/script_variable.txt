@@ -5,7 +5,7 @@ DECLARE x FLOAT64; SET x = 1
 DECLARE x FLOAT64 DEFAULT CAST(1 AS INT64)
   tree: $col1#1 FLOAT64 expr=Literal(Float64(1.0), FLOAT64, has_explicit_type)
 DECLARE x FLOAT64; SET x = TestConstantInt64 + 1
-  tree: $col1#1 FLOAT64 expr=Cast(FunctionCall($add, args=[Constant(TestConstantInt64, INT64), Literal(Int64(1), INT64)], INT64), FLOAT64)
+  tree: $col1#1 FLOAT64 expr=Cast(FunctionCall($add, args=[Constant(TestConstantInt64), Literal(Int64(1), INT64)], INT64), FLOAT64)
 DECLARE x NUMERIC; SET x = 1.5
   tree: $col1#1 NUMERIC expr=Literal(Decimal("1.5"), NUMERIC)
 DECLARE x DATE; SET x = '2020-01-01'

@@ -476,7 +476,7 @@ SELECT UPPER(foo) AS foo, n FROM (SELECT s.b AS foo, COUNT(*) AS n FROM (SELECT 
               exprs: column=$pre_groupby.foo#4 STRING collation=und:ci expr=GetStructField(ColumnRef($subquery2.s#2 STRUCT<b STRING>, collation=[und:ci]), 0, STRING)
               input: ProjectScan column_list=[$subquery2.s#2]
                 exprs: column=$subquery2.s#2 STRUCT<b STRING> collation=[und:ci] expr=MakeStruct(fields=[FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], STRUCT<b STRING>)
-                input: ArrayScan array_expr_list=[Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+                input: ArrayScan array_expr=Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>) element_column=$array.x#1 STRING column_list=[$array.x#1]
 
 # Precomputed grouping preserves scalar collation
 SELECT UPPER(foo) AS foo, n FROM (SELECT COLLATE(x, 'und:ci') AS foo, COUNT(*) AS n FROM UNNEST(['a', 'A', 'b']) AS x GROUP BY foo HAVING foo = 'A')
@@ -492,7 +492,7 @@ SELECT UPPER(foo) AS foo, n FROM (SELECT COLLATE(x, 'und:ci') AS foo, COUNT(*) A
             aggregate_list: column=$aggregate.n#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
             input: ProjectScan column_list=[$array.x#1, $pre_groupby.foo#3]
               exprs: column=$pre_groupby.foo#3 STRING collation=und:ci expr=FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
-              input: ArrayScan array_expr_list=[Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+              input: ArrayScan array_expr=Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>) element_column=$array.x#1 STRING column_list=[$array.x#1]
 
 # Precomputed grouping preserves struct collation
 SELECT UPPER(foo.b) AS foo, n FROM (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS foo, COUNT(*) AS n FROM UNNEST(['a', 'A', 'b']) AS x GROUP BY ALL HAVING foo.b = 'A')
@@ -508,7 +508,7 @@ SELECT UPPER(foo.b) AS foo, n FROM (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS 
             aggregate_list: column=$aggregate.n#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
             input: ProjectScan column_list=[$array.x#1, $pre_groupby.foo#3]
               exprs: column=$pre_groupby.foo#3 STRUCT<b STRING> collation=[und:ci] expr=MakeStruct(fields=[FunctionCall(collate, args=[ColumnRef($array.x#1 STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], STRUCT<b STRING>)
-              input: ArrayScan array_expr_list=[Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+              input: ArrayScan array_expr=Literal(Array([String("a"), String("A"), String("b")]), ARRAY<STRING>) element_column=$array.x#1 STRING column_list=[$array.x#1]
 
 # A value carries its collation through calls, arrays and CASE
 SELECT COLLATE('a', 'und:ci') AS s

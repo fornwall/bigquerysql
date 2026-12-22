@@ -82,7 +82,7 @@ GRAPH g LET xs = [COLLATE('a','und:ci')] WITH xs AS ys FOR y IN ys WITH OFFSET A
           scan_list: ProjectScan column_list=[$graph_table.ys#2]
             exprs: column=$graph_table.ys#2 ARRAY<STRING> collation=[und:ci] expr=ColumnRef($graph_table.xs#1 ARRAY<STRING>, collation=[und:ci])
             input: GraphRefScan column_list=[$graph_table.xs#1]
-          scan_list: ArrayScan array_expr_list=[ColumnRef($graph_table.ys#2 ARRAY<STRING>, collation=[und:ci])] element_column_list=[$graph_table.y#3] array_offset_column=$graph_table.off#4 INT64 column_list=[$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
+          scan_list: ArrayScan array_expr=ColumnRef($graph_table.ys#2 ARRAY<STRING>, collation=[und:ci]) element_column=$graph_table.y#3 STRING collation=und:ci array_offset_column=$graph_table.off#4 INT64 column_list=[$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
             input: GraphRefScan column_list=[$graph_table.ys#2]
           scan_list: ProjectScan column_list=[$graph_table.same#5, $graph_table.off#6]
             exprs: column=$graph_table.same#5 BOOL expr=FunctionCall($equal, args=[ColumnRef($graph_table.y#3 STRING, collation=und:ci), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL)

@@ -327,13 +327,13 @@ SELECT TestConstantInt64 AS n
   tree: QueryStmt
     output_columns: name=n column=$query.n#1 INT64
     query: ProjectScan column_list=[$query.n#1]
-      exprs: column=$query.n#1 INT64 expr=Constant(TestConstantInt64, INT64)
+      exprs: column=$query.n#1 INT64 expr=Constant(TestConstantInt64)
       input: SingleRowScan
 SELECT answer AS n
   tree: QueryStmt
     output_columns: name=n column=$query.n#1 INT64
     query: ProjectScan column_list=[$query.n#1]
-      exprs: column=$query.n#1 INT64 expr=Constant(answer, INT64)
+      exprs: column=$query.n#1 INT64 expr=Constant(answer)
       input: SingleRowScan
 
 # A path suffix past a constant becomes field access
@@ -341,7 +341,7 @@ SELECT cs.a AS n
   tree: QueryStmt
     output_columns: name=n column=$query.n#1 INT64
     query: ProjectScan column_list=[$query.n#1]
-      exprs: column=$query.n#1 INT64 expr=GetStructField(Constant(cs, STRUCT<a INT64, b STRING>), 0, INT64)
+      exprs: column=$query.n#1 INT64 expr=GetStructField(Constant(cs), 0, INT64)
       input: SingleRowScan
 
 # A column shadows a constant of the same name
@@ -354,7 +354,7 @@ SELECT label
   tree: QueryStmt
     output_columns: name=label column=$query.label#1 INT64
     query: ProjectScan column_list=[$query.label#1]
-      exprs: column=$query.label#1 INT64 expr=Constant(label, INT64)
+      exprs: column=$query.label#1 INT64 expr=Constant(label)
       input: SingleRowScan
 
 # A dashed table name resolves as the qualified path it spells

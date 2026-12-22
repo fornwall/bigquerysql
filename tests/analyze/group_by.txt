@@ -373,7 +373,7 @@ SELECT u FROM UNNEST([1, 2]) AS u GROUP BY ROLLUP(u, (u, u))
     query: ProjectScan column_list=[$groupby.u#2]
       input: AggregateScan grouping_set_list=[Rollup([(column_list=[ColumnRef($groupby.u#2 INT64)]), (column_list=[ColumnRef($groupby.u#2 INT64)])])] column_list=[$groupby.u#2]
         group_by_list: column=$groupby.u#2 INT64 expr=ColumnRef($array.u#1 INT64)
-        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.u#1] column_list=[$array.u#1]
+        input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.u#1 INT64 column_list=[$array.u#1]
 
 # Having resolves into a filter over the aggregate scan
 SELECT Key, COUNT(*) AS n FROM KeyValue GROUP BY Key HAVING COUNT(*) > 1
@@ -419,7 +419,7 @@ SELECT x, GROUPING(x) AS g, COUNT(*) AS n FROM UNNEST([1]) AS x GROUP BY ROLLUP(
         group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef($array.x#1 INT64)
         aggregate_list: column=$aggregate.n#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
         grouping_call_list: group_by_column=$groupby.x#4 INT64 output_column=$grouping_call.$grouping_call1#5 INT64
-        input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+        input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 
 # A subquery after grouping reads a grouping column
 SELECT GROUPING(a) AS g FROM UNNEST([1]) AS a GROUP BY a HAVING EXISTS(SELECT g)
@@ -430,7 +430,7 @@ SELECT GROUPING(a) AS g FROM UNNEST([1]) AS a GROUP BY a HAVING EXISTS(SELECT g)
         input: AggregateScan column_list=[$groupby.a#3, $grouping_call.$grouping_call1#4]
           group_by_list: column=$groupby.a#3 INT64 expr=ColumnRef($array.a#1 INT64)
           grouping_call_list: group_by_column=$groupby.a#3 INT64 output_column=$grouping_call.$grouping_call1#4 INT64
-          input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.a#1] column_list=[$array.a#1]
+          input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.a#1 INT64 column_list=[$array.a#1]
         subquery: ProjectScan column_list=[$expr_subquery.g#5]
           exprs: column=$expr_subquery.g#5 INT64 expr=ColumnRef($grouping_call.$grouping_call1#4 INT64, is_correlated)
           input: SingleRowScan
@@ -444,7 +444,7 @@ SELECT CAST(b'a' AS STRING FORMAT x) AS f, COUNT(*) AS n FROM UNNEST(['HEX']) AS
       input: AggregateScan column_list=[$groupby.f#3, $aggregate.n#2]
         group_by_list: column=$groupby.f#3 STRING expr=Cast(Literal(Bytes([97]), BYTES), STRING, format=(ColumnRef($array.x#1 STRING)))
         aggregate_list: column=$aggregate.n#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
-        input: ArrayScan array_expr_list=[Literal(Array([String("HEX")]), ARRAY<STRING>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+        input: ArrayScan array_expr=Literal(Array([String("HEX")]), ARRAY<STRING>) element_column=$array.x#1 STRING column_list=[$array.x#1]
 
 # Group by all requires naming a volatile key
 SELECT (RAND() + x) IN (SELECT 0.5) FROM UNNEST([1]) AS x GROUP BY ALL
@@ -462,7 +462,7 @@ SELECT (SELECT RAND() + x) FROM UNNEST([1]) AS x GROUP BY ALL
           subquery: ProjectScan column_list=[$expr_subquery.$col1#2]
             exprs: column=$expr_subquery.$col1#2 FLOAT64 expr=FunctionCall($add, args=[FunctionCall(rand, FLOAT64), Cast(ColumnRef($array.x#1 INT64, is_correlated), FLOAT64)], FLOAT64)
             input: SingleRowScan
-        input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+        input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 
 # A cast format that aggregates makes the column aggregate
 SELECT CAST(b'a' AS STRING FORMAT MAX(x)) AS f FROM UNNEST(['HEX']) AS x GROUP BY f

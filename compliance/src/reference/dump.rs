@@ -831,7 +831,9 @@ impl Tree for r::AlterAction {
             }
             A::AlterColumnSetDataType(a) => node!(
                 "AlterColumnSetDataTypeAction", a;
-                is_if_exists?, column, updated_type, updated_type_parameters, updated_annotations,
+                is_if_exists?, column, updated_type,
+                updated_type_parameters = &a.updated_type_parameter_tree.parameters,
+                updated_annotations,
             ),
         }
     }
@@ -967,8 +969,8 @@ impl Tree for r::Scan {
             r::Scan::Array(s) => fields!(
                 node("ArrayScan"), s;
                 input_scan = &s.input,
-                array_expr_list,
-                element_column_list,
+                array_expr_list = std::slice::from_ref(&s.array_expr),
+                element_column_list = std::slice::from_ref(&s.element_column),
                 array_offset_column = s.array_offset_column.as_ref().map(column_holder),
                 join_expr,
                 is_outer?,
@@ -989,12 +991,11 @@ impl Tree for r::Scan {
                 fields!(node("ProjectScan"); expr_list = &s.exprs, input_scan = &s.input)
             }
             r::Scan::Aggregate(s) => aggregate_base(node("AggregateScan"), &s.input, &s.base),
-            r::Scan::DifferentialPrivacyAggregate(s) => {
-                let node = node("DifferentialPrivacyAggregateScan");
-                fields!(aggregate_base(node, &s.input, &s.base), s; option_list)
-            }
-            r::Scan::AggregationThresholdAggregate(s) => {
-                let node = node("AggregationThresholdAggregateScan");
+            r::Scan::PrivacyAggregate(s) => {
+                let node = node(match s.mode {
+                    r::PrivacyMode::DifferentialPrivacy => "DifferentialPrivacyAggregateScan",
+                    r::PrivacyMode::AggregationThreshold => "AggregationThresholdAggregateScan",
+                });
                 fields!(aggregate_base(node, &s.input, &s.base), s; option_list)
             }
             r::Scan::Pivot(s) => {
@@ -1033,7 +1034,7 @@ impl Tree for r::Scan {
                 node("MatchRecognizeScan"), s;
                 input_scan = &s.input,
                 option_list,
-                analytic_function_group_list,
+                analytic_function_group_list = std::slice::from_ref(&s.analytic_function_group),
                 pattern_variable_definition_list,
                 pattern,
                 after_match_skip_mode,
@@ -1327,13 +1328,13 @@ impl Tree for r::Expr {
                 };
                 fields!(node; is_untyped? = &declaration.is_untyped())
             }
-            r::Expr::Constant { constant, ty } => {
+            r::Expr::Constant { constant } => {
                 let value = constant
                     .value
                     .as_ref()
-                    .map(|value| Text(value_string(value, ty)));
+                    .map(|value| Text(value_string(value, &constant.ty)));
                 let node = Node::new("Constant").field("", text(&constant.name));
-                fields!(node; type = ty, value = value)
+                fields!(node; type = &constant.ty, value = value)
             }
             r::Expr::SystemVariable { name_path, ty } => {
                 let node = Node::new("SystemVariable").field("", Text(name_path.join(".")));
@@ -1376,7 +1377,7 @@ impl Tree for r::Expr {
             r::Expr::GraphGetElementProperty(get) => {
                 let property = &get.property;
                 let property = format!("{}({})", property.name, property.ty.debug_string());
-                node!("GraphGetElementProperty", get; type = &get.ty, expr, property = Text(property))
+                node!("GraphGetElementProperty", get; type = &get.property.ty, expr, property = Text(property))
             }
             r::Expr::WithExpr(with) => {
                 node!("WithExpr", with; type = &with.ty, assignment_list, expr)

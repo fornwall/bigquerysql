@@ -29,6 +29,10 @@ experimental: any release may change its API.
   `AlterObject`, is in `ast` alone.
 - Every line of a syntax tree's `debug_string` has a node, such as `Location` for
   `Join::op_loc`.
+- A resolved node has one field where it always has one value: `ArrayScan::array_expr` and
+  `element_column`, and `MatchRecognizeScan::analytic_function_group`. `Expr::Constant` and
+  `GraphGetElementProperty` have the type of their constant or property, and
+  `Scan::PrivacyAggregate`, with a `mode`, replaces the two privacy scans.
 - A user-defined function and a table function have one signature, as in BigQuery:
   `signature()` replaces `signatures()`, `SimpleTableValuedFunction::new` takes
   one, and `TableValuedFunction::resolve` no longer receives the matched one. An

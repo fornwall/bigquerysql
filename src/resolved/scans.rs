@@ -28,8 +28,7 @@ tree_types! {
         Filter(Box<FilterScan>),
         Project(ProjectScan),
         Aggregate(Box<AggregateScan>),
-        DifferentialPrivacyAggregate(Box<DifferentialPrivacyAggregateScan>),
-        AggregationThresholdAggregate(Box<AggregationThresholdAggregateScan>),
+        PrivacyAggregate(Box<PrivacyAggregateScan>),
         Pivot(Box<PivotScan>),
         Unpivot(Box<UnpivotScan>),
         Analytic(AnalyticScan),
@@ -52,20 +51,20 @@ tree_types! {
         GraphCall(GraphCallScan),
     }
 
-    /// `UNNEST` of one or more arrays, optionally joined to the rows of an input scan.
+    /// `UNNEST` of an array, optionally joined to the rows of an input scan.
     pub struct ArrayScan {
         pub hint_list: Vec<ResolvedOption>,
-        /// The scan each row of which is joined with its unnested arrays; `None`
+        /// The scan each row of which is joined with its unnested array; `None`
         /// for an `UNNEST` that starts a `FROM` clause.
         pub input: Option<Spine<Scan>>,
-        pub array_expr_list: Vec<Expr>,
-        /// One column per array, holding the current element.
-        pub element_column_list: Vec<ResolvedColumn>,
+        pub array_expr: Expr,
+        /// The column that holds the current element.
+        pub element_column: ResolvedColumn,
         /// The `WITH OFFSET` column.
         pub array_offset_column: Option<ResolvedColumn>,
-        /// The `ON` condition of a join to the unnested arrays.
+        /// The `ON` condition of a join to the unnested array.
         pub join_expr: Option<Expr>,
-        /// Whether input rows whose arrays are empty or `NULL` survive, as in `LEFT JOIN UNNEST`.
+        /// Whether input rows whose array is empty or `NULL` survive, as in `LEFT JOIN UNNEST`.
         pub is_outer: bool,
         pub column_list: Vec<ResolvedColumn>,
     }
@@ -153,21 +152,13 @@ tree_types! {
         pub base: AggregateBase,
     }
 
-    /// Aggregation under `SELECT WITH DIFFERENTIAL_PRIVACY`.
-    pub struct DifferentialPrivacyAggregateScan {
+    /// Aggregation under `SELECT WITH DIFFERENTIAL_PRIVACY` or `WITH AGGREGATION_THRESHOLD`.
+    pub struct PrivacyAggregateScan {
+        pub mode: PrivacyMode,
         pub hint_list: Vec<ResolvedOption>,
         pub input: Box<Scan>,
         pub base: AggregateBase,
-        /// The `OPTIONS(...)` of the `WITH DIFFERENTIAL_PRIVACY` clause.
-        pub option_list: Vec<ResolvedOption>,
-    }
-
-    /// Aggregation under `SELECT WITH AGGREGATION_THRESHOLD`.
-    pub struct AggregationThresholdAggregateScan {
-        pub hint_list: Vec<ResolvedOption>,
-        pub input: Box<Scan>,
-        pub base: AggregateBase,
-        /// The `OPTIONS(...)` of the `WITH AGGREGATION_THRESHOLD` clause.
+        /// The `OPTIONS(...)` of the `WITH` clause.
         pub option_list: Vec<ResolvedOption>,
     }
 
@@ -264,7 +255,8 @@ tree_types! {
     pub struct MatchRecognizeScan {
         pub input: Spine<Scan>,
         pub option_list: Vec<ResolvedOption>,
-        pub analytic_function_group_list: Vec<AnalyticFunctionGroup>,
+        /// The partitions and the order of the rows, and `ROW_NUMBER` over them.
+        pub analytic_function_group: AnalyticFunctionGroup,
         pub pattern_variable_definition_list: Vec<MatchRecognizeVariableDefinition>,
         pub pattern: MatchRecognizePatternExpr,
         pub after_match_skip_mode: AfterMatchSkipMode,
@@ -575,4 +567,13 @@ labelled_enum! {
         UnionDistinct => "UNION_DISTINCT",
     }
     pub fn label(self) -> &'static str;
+}
+
+/// The clause of a [`PrivacyAggregateScan`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrivacyMode {
+    /// `WITH DIFFERENTIAL_PRIVACY`
+    DifferentialPrivacy,
+    /// `WITH AGGREGATION_THRESHOLD`
+    AggregationThreshold,
 }

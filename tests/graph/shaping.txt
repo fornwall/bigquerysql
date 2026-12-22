@@ -18,7 +18,7 @@ SELECT one, id FROM GRAPH_TABLE(g MATCH (n:Person) COLUMNS(1 AS one, n.*))
     query: ProjectScan column_list=[$graph_table.one#2, $graph_table.id#3]
       input: GraphTableScan property_graph=g column_list=[$graph_table.one#2, $graph_table.id#3]
         shape_expr_list: column=$graph_table.one#2 INT64 expr=Literal(Int64(1), INT64)
-        shape_expr_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(g)<id INT64>), id, INT64)
+        shape_expr_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(g)<id INT64>), id)
         input_scan: GraphPatternScan column_list=[$element_table.n#1]
           input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(g)<id INT64> tail=$element_table.n#1 GRAPH_NODE(g)<id INT64> column_list=[$element_table.n#1]
             input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[43-49] target_element_table_list=[g.PersonTable] column_list=[$element_table.n#1]
@@ -26,7 +26,7 @@ SELECT n.id FROM GRAPH_TABLE(g MATCH (n:Person))
   tree: QueryStmt
     output_columns: name=id column=$query.id#2 INT64
     query: ProjectScan column_list=[$query.id#2]
-      exprs: column=$query.id#2 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(g)<id INT64>), id, INT64)
+      exprs: column=$query.id#2 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(g)<id INT64>), id)
       input: GraphTableScan property_graph=g column_list=[$element_table.n#1]
         input_scan: GraphPatternScan column_list=[$element_table.n#1]
           input_scan_list: GraphPathScan head=$element_table.n#1 GRAPH_NODE(g)<id INT64> tail=$element_table.n#1 GRAPH_NODE(g)<id INT64> column_list=[$element_table.n#1]

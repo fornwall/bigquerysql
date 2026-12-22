@@ -58,7 +58,6 @@ tree_types! {
         /// A named constant from the catalog.
         Constant {
             constant: Arc<crate::catalog::Constant>,
-            ty: Type,
         },
         /// A read of a system variable such as `@@time_zone`.
         SystemVariable {
@@ -491,7 +490,7 @@ impl Expr {
             Expr::ArrayAggregate(array) => array.aggregate.ty(),
             Expr::AnalyticFunctionCall(call) => &call.ty,
             Expr::Parameter { ty, .. } => ty,
-            Expr::Constant { ty, .. } => ty,
+            Expr::Constant { constant } => &constant.ty,
             Expr::SystemVariable { ty, .. } => ty,
             Expr::Cast { ty, .. } => ty,
             Expr::MakeStruct { ty, .. } => ty,
@@ -499,7 +498,7 @@ impl Expr {
             Expr::GetStructField { ty, .. } => ty,
             Expr::GetJsonField { ty, .. } => ty,
             Expr::WithExpr(with_expr) => &with_expr.ty,
-            Expr::GraphGetElementProperty(property) => &property.ty,
+            Expr::GraphGetElementProperty(property) => &property.property.ty,
         }
     }
 

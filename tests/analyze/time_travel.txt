@@ -207,4 +207,4 @@ WITH historical AS (SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()) S
 
 # A snapshot time can name a constant
 SELECT * FROM t FOR SYSTEM_TIME AS OF snapshot_time
-  tree: Constant(snapshot_time, TIMESTAMP)
+  tree: Constant(snapshot_time)

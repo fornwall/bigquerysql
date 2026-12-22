@@ -189,11 +189,7 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
             {
                 return true;
             }
-            Node::Scan(
-                r::Scan::DifferentialPrivacyAggregate(_)
-                | r::Scan::AggregationThresholdAggregate(_)
-                | r::Scan::Tvf(_),
-            )
+            Node::Scan(r::Scan::PrivacyAggregate(_) | r::Scan::Tvf(_))
             | Node::Expr(_)
             | Node::WithEntry(_)
             | Node::ResolvedOption(_) => {}

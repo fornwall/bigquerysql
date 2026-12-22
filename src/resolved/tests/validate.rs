@@ -69,8 +69,8 @@ violations! {
             ["AnalyticFunctionGroup: reads t.x#1, which is not in scope"];
         "SELECT a FROM t JOIN UNNEST([x]) AS a WITH OFFSET off ON a = x + off",
             NodeMut::Scan(Scan::Array(scan)) => {
-                let element = Expr::local_column_ref(scan.element_column_list[0].clone());
-                let Expr::FunctionCall { args, .. } = &mut scan.array_expr_list[0] else {
+                let element = Expr::local_column_ref(scan.element_column.clone());
+                let Expr::FunctionCall { args, .. } = &mut scan.array_expr else {
                     unreachable!()
                 };
                 args[0] = element;
@@ -213,7 +213,9 @@ violations! {
             },
             [];
         "GRAPH g MATCH (a:Person) RETURN a.id AS x",
-            NodeMut::Expr(Expr::GraphGetElementProperty(property)) => property.ty = Type::String,
+            NodeMut::Expr(Expr::GraphGetElementProperty(access)) => {
+                Arc::make_mut(&mut access.property).ty = Type::String;
+            },
             [
                 "ComputedColumn: expr has type STRING, not INT64",
                 "GraphGetElementProperty: GRAPH_NODE(g)<id INT64> has no property `id` of type STRING",

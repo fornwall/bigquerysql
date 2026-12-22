@@ -14,13 +14,10 @@ impl Validator<'_> {
             | Expr::CatalogColumnRef { .. }
             | Expr::ArgumentRef { .. }
             | Expr::GetJsonField { .. }
+            | Expr::Constant { .. }
             | Expr::Cast { .. } => {}
             Expr::Literal { value, ty, .. } => report! { self,
                 if !value.has_type(ty) => "value does not match type {ty}";
-            },
-            Expr::Constant { constant, ty } => report! { self,
-                if constant.ty != *ty =>
-                    "{} has type {}, not {ty}", constant.name, constant.ty;
             },
             Expr::ColumnRef {
                 column,
@@ -53,8 +50,8 @@ impl Validator<'_> {
                     _ => None,
                 };
                 report! { self,
-                    if declared.is_none_or(|declared| declared.ty != access.ty) =>
-                        "{} has no property `{name}` of type {}", access.expr.ty(), access.ty;
+                    if declared.is_none_or(|declared| declared.ty != access.property.ty) =>
+                        "{} has no property `{name}` of type {}", access.expr.ty(), access.property.ty;
                 }
             }
             Expr::ArrayAggregate(array) => self.check_element(&array.array, &array.element_column),

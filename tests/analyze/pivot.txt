@@ -236,7 +236,7 @@ SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
     output_columns: name=label column=t.label#2 STRING
     output_columns: name=v column=$array.v#3 INT64
     query: ProjectScan column_list=[t.x#1, t.label#2, $array.v#3]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.v#3] column_list=[t.x#1, t.label#2, $array.v#3]
+      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.v#3 INT64 column_list=[t.x#1, t.label#2, $array.v#3]
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
     warning: PIVOT is not allowed with array scans. This will become an error at [1:38]
 SELECT * FROM t, UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (nosuch))
@@ -245,7 +245,7 @@ SELECT * FROM t, UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (nosuch))
     output_columns: name=label column=t.label#2 STRING
     output_columns: name=v column=$array.v#3 INT64
     query: ProjectScan column_list=[t.x#1, t.label#2, $array.v#3]
-      input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.v#3] column_list=[t.x#1, t.label#2, $array.v#3]
+      input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.v#3 INT64 column_list=[t.x#1, t.label#2, $array.v#3]
         input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
     warning: UNPIVOT is not allowed with array scans. This will become an error at [1:38]
 SELECT p.* FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p

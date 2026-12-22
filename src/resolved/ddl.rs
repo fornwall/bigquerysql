@@ -533,7 +533,6 @@ tree_types! {
         pub existing_type_parameters: crate::types::TypeParameterTree,
         pub updated_type: Type,
         pub updated_collation: Collation,
-        pub updated_type_parameters: crate::types::TypeParameters,
         pub updated_type_parameter_tree: crate::types::TypeParameterTree,
         pub updated_annotations: Option<ColumnAnnotations>,
     }

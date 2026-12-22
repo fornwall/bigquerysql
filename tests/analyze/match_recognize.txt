@@ -249,7 +249,7 @@ WITH o AS (SELECT 'v' AS label) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY o
               exprs: column=$match_recognize.m#10 STRING expr=ColumnRef($aggregate.$agg1#9 STRING)
               exprs: column=$match_recognize.n#12 STRING expr=ColumnRef($aggregate.$agg2#11 STRING)
               input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.label#5, $aggregate.$agg1#9, $aggregate.$agg2#11]
-                analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
+                analytic_function_group: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
                 pattern_variable_definition_list: name=A predicate=FunctionCall($equal, args=[ColumnRef($partitionby.label#5 STRING), Literal(String("v"), STRING)], BOOL)
                 measure_group_list:
                   aggregate_list: column=$aggregate.$agg1#9 STRING expr=AggregateFunctionCall(max, args=[ColumnRef($partitionby.label#5 STRING)], STRING)
@@ -271,7 +271,7 @@ FROM (SELECT STRUCT(x AS f) AS s FROM t) |> MATCH_RECOGNIZE(PARTITION BY s.f ORD
     query: ProjectScan column_list=[$partitionby.f#4, $match_recognize.m#10]
       exprs: column=$match_recognize.m#10 INT64 expr=ColumnRef($aggregate.$agg1#9 INT64)
       input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.f#4, $aggregate.$agg1#9]
-        analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.f#4 INT64)]) order_by=(order_by_item_list=[($orderby.f#5 INT64)])
+        analytic_function_group: partition_by=(partition_by_list=[($partitionby.f#4 INT64)]) order_by=(order_by_item_list=[($orderby.f#5 INT64)])
         pattern_variable_definition_list: name=A predicate=FunctionCall($greater, args=[ColumnRef($partitionby.f#4 INT64), Literal(Int64(0), INT64)], BOOL)
         measure_group_list:
           aggregate_list: column=$aggregate.$agg1#9 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($partitionby.f#4 INT64)], INT64)
@@ -292,7 +292,7 @@ FROM t AS tt |> MATCH_RECOGNIZE(PARTITION BY tt.x ORDER BY label MEASURES tt.x A
       exprs: column=$match_recognize.px#7 INT64 expr=ColumnRef($partitionby.x#3 INT64)
       exprs: column=$match_recognize.m#9 INT64 expr=ColumnRef($aggregate.$agg1#8 INT64)
       input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#8]
-        analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
+        analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
         pattern_variable_definition_list: name=A predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL)
         measure_group_list:
           aggregate_list: column=$aggregate.$agg1#8 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(t.x#1 INT64)], INT64)
@@ -319,7 +319,7 @@ WITH o AS (SELECT 'v' AS label) SELECT (SELECT m FROM t MATCH_RECOGNIZE(PARTITIO
             input: ProjectScan column_list=[$partitionby.label#5, $match_recognize.m#10]
               exprs: column=$match_recognize.m#10 INT64 expr=ColumnRef($aggregate.$agg1#9 INT64)
               input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#6 INT64 match_row_number_column=$match_recognize.$match_row_number#7 INT64 classifier_column=$match_recognize.$classifier#8 STRING column_list=[$partitionby.label#5, $aggregate.$agg1#9]
-                analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
+                analytic_function_group: partition_by=(partition_by_list=[($partitionby.label#5 STRING)]) order_by=(order_by_item_list=[(t.x#3 INT64)])
                 pattern_variable_definition_list: name=A predicate=FunctionCall($equal, args=[ColumnRef($partitionby.label#5 STRING), Literal(String("v"), STRING)], BOOL)
                 measure_group_list:
                   aggregate_list: column=$aggregate.$agg1#9 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(t.x#3 INT64)], INT64)
@@ -348,7 +348,7 @@ SELECT (SELECT COUNT(*) FROM KeyValue MATCH_RECOGNIZE(PARTITION BY x ORDER BY Ke
             input: ProjectScan column_list=[$partitionby.x#11, $match_recognize.m#16]
               exprs: column=$match_recognize.m#16 STRING expr=ColumnRef($aggregate.$agg1#15 STRING)
               input: MatchRecognizeScan pattern=VariableRef(B) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#12 INT64 match_row_number_column=$match_recognize.$match_row_number#13 INT64 classifier_column=$match_recognize.$classifier#14 STRING column_list=[$partitionby.x#11, $aggregate.$agg1#15]
-                analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.x#11 INT64)]) order_by=(order_by_item_list=[(KeyValue.Key#9 INT64)])
+                analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#11 INT64)]) order_by=(order_by_item_list=[(KeyValue.Key#9 INT64)])
                 pattern_variable_definition_list: name=B predicate=Literal(Bool(true), BOOL)
                 measure_group_list:
                   aggregate_list: column=$aggregate.$agg1#15 STRING expr=AggregateFunctionCall(max, args=[ColumnRef(KeyValue.Value#10 STRING)], STRING)
@@ -358,7 +358,7 @@ SELECT (SELECT COUNT(*) FROM KeyValue MATCH_RECOGNIZE(PARTITION BY x ORDER BY Ke
       input: ProjectScan column_list=[$partitionby.x#3, $match_recognize.mm#8]
         exprs: column=$match_recognize.mm#8 STRING expr=ColumnRef($aggregate.$agg1#7 STRING)
         input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#7]
-          analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
+          analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
           pattern_variable_definition_list: name=A predicate=Literal(Bool(true), BOOL)
           measure_group_list:
             aggregate_list: column=$aggregate.$agg1#7 STRING expr=AggregateFunctionCall(max, args=[ColumnRef(t.label#2 STRING)], STRING)
@@ -376,7 +376,7 @@ SELECT (SELECT m FROM KeyValue MATCH_RECOGNIZE(ORDER BY o.x MEASURES MAX(Key) AS
           input: ProjectScan column_list=[$match_recognize.m#8]
             exprs: column=$match_recognize.m#8 INT64 expr=ColumnRef($aggregate.$agg1#7 INT64)
             input: MatchRecognizeScan pattern=VariableRef(a) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$aggregate.$agg1#7]
-              analytic_function_group_list: order_by=(order_by_item_list=[(o.x#1 INT64, is_correlated)])
+              analytic_function_group: order_by=(order_by_item_list=[(o.x#1 INT64, is_correlated)])
               pattern_variable_definition_list: name=a predicate=Literal(Bool(true), BOOL)
               measure_group_list:
                 aggregate_list: column=$aggregate.$agg1#7 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(KeyValue.Key#2 INT64)], INT64)
@@ -399,7 +399,7 @@ FROM t AS x |> MATCH_RECOGNIZE(PARTITION BY x.x ORDER BY label MEASURES MAX(x) A
     query: ProjectScan column_list=[$partitionby.x#3, $match_recognize.m#8]
       exprs: column=$match_recognize.m#8 INT64 expr=ColumnRef($aggregate.$agg1#7 INT64)
       input: MatchRecognizeScan pattern=VariableRef(A) after_match_skip_mode=EndOfMatch match_number_column=$match_recognize.$match_number#4 INT64 match_row_number_column=$match_recognize.$match_row_number#5 INT64 classifier_column=$match_recognize.$classifier#6 STRING column_list=[$partitionby.x#3, $aggregate.$agg1#7]
-        analytic_function_group_list: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
+        analytic_function_group: partition_by=(partition_by_list=[($partitionby.x#3 INT64)]) order_by=(order_by_item_list=[(t.label#2 STRING)])
         pattern_variable_definition_list: name=A predicate=FunctionCall($equal, args=[ColumnRef($partitionby.x#3 INT64), Literal(Int64(1), INT64)], BOOL)
         measure_group_list:
           aggregate_list: column=$aggregate.$agg1#7 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($partitionby.x#3 INT64)], INT64)

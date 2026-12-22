@@ -102,7 +102,6 @@ tree_types! {
     pub struct GraphGetElementProperty {
         pub expr: Box<Expr>,
         pub property: Arc<GraphPropertyDeclaration>,
-        pub ty: Type,
     }
 
     /// A read of the rows the previous operator of a graph query produced.

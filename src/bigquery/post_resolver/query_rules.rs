@@ -148,7 +148,9 @@ impl<'a> Walk<'a, '_> {
             Node::Scan(r::Scan::Sample(sample)) => {
                 tablesample::sample_clause(sample)?;
             }
-            Node::Scan(r::Scan::DifferentialPrivacyAggregate(scan)) => {
+            Node::Scan(r::Scan::PrivacyAggregate(scan))
+                if scan.mode == r::PrivacyMode::DifferentialPrivacy =>
+            {
                 differential_privacy::option_values(self.stmt, scan)?;
             }
             Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,

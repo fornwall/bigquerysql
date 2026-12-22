@@ -944,7 +944,7 @@ SELECT x, RANK() OVER (ORDER BY SUM(x)) FROM UNNEST([1, 2]) AS x GROUP BY x
         input: AggregateScan column_list=[$groupby.x#4, $aggregate.$agg1#2]
           group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef($array.x#1 INT64)
           aggregate_list: column=$aggregate.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)
-          input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+          input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 
 # A scalar call over a window resolves its arguments before the refusal
 SELECT ABS(missing) OVER () FROM KeyValue
@@ -970,7 +970,7 @@ SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DES
             analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($query.y#2 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
           input: ProjectScan column_list=[$array.x#1, $query.y#2]
             exprs: column=$query.y#2 INT64 expr=FunctionCall($add, args=[ColumnRef($array.x#1 INT64), Literal(Int64(1), INT64)], INT64)
-            input: ArrayScan array_expr_list=[Literal(Array([Int64(3), Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
+            input: ArrayScan array_expr=Literal(Array([Int64(3), Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
 
 # Analytic free select items project below the analytic scan
 SELECT ROW_NUMBER() OVER () + 1 AS rn FROM t

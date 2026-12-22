@@ -14,6 +14,7 @@ use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::hash::FastMap;
 use crate::resolved as r;
+pub(super) use crate::resolved::PrivacyMode;
 use crate::types::Type;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,12 +44,6 @@ const PRE_GROUP_BY_PRODUCER: &str = "$pre_groupby";
 
 const GROUPING_NEEDS_A_GROUP_BY_KEY: &str =
     "GROUPING must have an argument that exists within the group-by expression list.";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PrivacyMode {
-    DifferentialPrivacy,
-    AggregationThreshold,
-}
 
 impl PrivacyMode {
     pub(super) fn sentence_label(self) -> &'static str {
@@ -277,22 +272,13 @@ impl Aggregation {
                 input: r::Spine::new(input),
                 base,
             })),
-            Some(PrivacyMode::DifferentialPrivacy) => r::Scan::DifferentialPrivacyAggregate(
-                Box::new(r::DifferentialPrivacyAggregateScan {
-                    hint_list,
-                    input: Box::new(input),
-                    base,
-                    option_list: self.privacy_options,
-                }),
-            ),
-            Some(PrivacyMode::AggregationThreshold) => r::Scan::AggregationThresholdAggregate(
-                Box::new(r::AggregationThresholdAggregateScan {
-                    hint_list,
-                    input: Box::new(input),
-                    base,
-                    option_list: self.privacy_options,
-                }),
-            ),
+            Some(mode) => r::Scan::PrivacyAggregate(Box::new(r::PrivacyAggregateScan {
+                mode,
+                hint_list,
+                input: Box::new(input),
+                base,
+                option_list: self.privacy_options,
+            })),
         })
     }
 }

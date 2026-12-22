@@ -318,7 +318,7 @@ GRAPH graph_properties MATCH(n) WITH n.id AS id, GROUPING(n.id) AS grouped GROUP
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.id#3, $grouping_call.$grouping_call1#4]
             input: AggregateScan column_list=[$graph_table.id#3, $grouping_call.$grouping_call1#4]
-              group_by_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64)
+              group_by_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
               grouping_call_list: group_by_column=$graph_table.id#3 INT64 output_column=$grouping_call.$grouping_call1#4 INT64
               input: GraphRefScan column_list=[$element_table.n#1]
           scan_list: ProjectScan column_list=[$graph_table.id#5, $graph_table.grouped#6]
@@ -342,7 +342,7 @@ GRAPH g LET k=1 RETURN (SELECT GROUPING(x) FROM UNNEST([1]) x GROUP BY x) AS gro
                 input: AggregateScan column_list=[$groupby.x#4, $grouping_call.$grouping_call1#5]
                   group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef($array.x#2 INT64)
                   grouping_call_list: group_by_column=$groupby.x#4 INT64 output_column=$grouping_call.$grouping_call1#5 INT64
-                  input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.x#2] column_list=[$array.x#2]
+                  input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.x#2 INT64 column_list=[$array.x#2]
             input: GraphRefScan
 
 # Inline filters cannot read a call capture
@@ -371,7 +371,7 @@ GRAPH graph_properties MATCH(n) RETURN EXISTS { MATCH(m WHERE m.id=n.id) } AS pr
                   scan_list: GraphLinearScan column_list=[$graph_table.literal_true#3]
                     scan_list: GraphPatternScan column_list=[$element_table.m#2]
                       input_scan_list: GraphPathScan head=$element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> tail=$element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING> column_list=[$element_table.m#2]
-                        input_scan_list: GraphNodeScan filter_expr=FunctionCall($equal, args=[GraphGetElementProperty(ColumnRef($element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64), GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>, is_correlated), id, INT64)], BOOL) label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.m#2]
+                        input_scan_list: GraphNodeScan filter_expr=FunctionCall($equal, args=[GraphGetElementProperty(ColumnRef($element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id), GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>, is_correlated), id)], BOOL) label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.m#2]
                       input_scan: SingleRowScan
                     scan_list: ProjectScan column_list=[$graph_table.literal_true#3]
                       exprs: column=$graph_table.literal_true#3 BOOL expr=Literal(Bool(true), BOOL)
@@ -507,7 +507,7 @@ GRAPH graph_properties MATCH(n) RETURN DISTINCT n.id AS x ORDER BY n.id
             input: AggregateScan column_list=[$graph_table.x#3]
               group_by_list: column=$graph_table.x#3 INT64 expr=ColumnRef($graph_table.x#2 INT64)
               input: ProjectScan column_list=[$element_table.n#1, $graph_table.x#2]
-                exprs: column=$graph_table.x#2 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64)
+                exprs: column=$graph_table.x#2 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
                 input: GraphRefScan column_list=[$element_table.n#1]
 
 # Distinct struct fields remain visible to ordering
@@ -536,7 +536,7 @@ SELECT DISTINCT k AS x FROM UNNEST([1,2]) k ORDER BY k
       items: column=$distinct.k#2 INT64
       input: AggregateScan column_list=[$distinct.k#2]
         group_by_list: column=$distinct.k#2 INT64 expr=ColumnRef($array.k#1 INT64)
-        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.k#1] column_list=[$array.k#1]
+        input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.k#1 INT64 column_list=[$array.k#1]
 
 # Distinct does not expose computed expression inputs
 GRAPH g LET k=1 RETURN DISTINCT k+1 AS x GROUP BY k ORDER BY k+1
@@ -701,7 +701,7 @@ GRAPH g LET k = 1 RETURN SUM(k) + (SELECT SUM(x) FROM UNNEST([1,2]) AS x) AS tot
               subquery: ProjectScan column_list=[$aggregate.$agg1#4]
                 input: AggregateScan column_list=[$aggregate.$agg1#4]
                   aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#3 INT64)], INT64)
-                  input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#3] column_list=[$array.x#3]
+                  input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#3 INT64 column_list=[$array.x#3]
             input: AggregateScan column_list=[$graph_table.$agg1#2]
               aggregate_list: column=$graph_table.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($graph_table.k#1 INT64)], INT64)
               input: GraphRefScan column_list=[$graph_table.k#1]
@@ -784,7 +784,7 @@ SELECT (SELECT n FROM GRAPH_TABLE(g FOR n IN [1] RETURN n)) AS x FROM (SELECT 2 
           input: GraphTableScan property_graph=g column_list=[$graph_table.n#3]
             input_scan: GraphLinearScan column_list=[$graph_table.n#3]
               scan_list: GraphLinearScan column_list=[$graph_table.n#3]
-                scan_list: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$graph_table.n#2] column_list=[$graph_table.n#2]
+                scan_list: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$graph_table.n#2 INT64 column_list=[$graph_table.n#2]
                   input: SingleRowScan
                 scan_list: ProjectScan column_list=[$graph_table.n#3]
                   exprs: column=$graph_table.n#3 INT64 expr=ColumnRef($graph_table.n#2 INT64)
@@ -895,7 +895,7 @@ GRAPH graph_properties MATCH (n) RETURN n.id AS a, n.ID + 1 AS b, COUNT(*) AS c 
           scan_list: ProjectScan column_list=[$graph_table.id#3, $graph_table.b#4, $graph_table.c#2]
             exprs: column=$graph_table.b#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.id#3 INT64), Literal(Int64(1), INT64)], INT64)
             input: AggregateScan column_list=[$graph_table.id#3, $graph_table.c#2]
-              group_by_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64)
+              group_by_list: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
               aggregate_list: column=$graph_table.c#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
               input: GraphRefScan column_list=[$element_table.n#1]
 
@@ -912,7 +912,7 @@ GRAPH graph_properties MATCH (n) RETURN n.id + 1 AS a GROUP BY n.id + 1
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.$groupbycol1#2]
             input: AggregateScan column_list=[$graph_table.$groupbycol1#2]
-              group_by_list: column=$graph_table.$groupbycol1#2 INT64 expr=FunctionCall($add, args=[GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64), Literal(Int64(1), INT64)], INT64)
+              group_by_list: column=$graph_table.$groupbycol1#2 INT64 expr=FunctionCall($add, args=[GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id), Literal(Int64(1), INT64)], INT64)
               input: GraphRefScan column_list=[$element_table.n#1]
 
 # Group by all infers property paths
@@ -931,7 +931,7 @@ GRAPH graph_properties MATCH (n) RETURN n.id AS a, n.ID + 1 AS b, COUNT(*) AS c 
           scan_list: ProjectScan column_list=[$graph_table.a#3, $graph_table.b#4, $graph_table.c#2]
             exprs: column=$graph_table.b#4 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.a#3 INT64), Literal(Int64(1), INT64)], INT64)
             input: AggregateScan column_list=[$graph_table.a#3, $graph_table.c#2]
-              group_by_list: column=$graph_table.a#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64)
+              group_by_list: column=$graph_table.a#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
               aggregate_list: column=$graph_table.c#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
               input: GraphRefScan column_list=[$element_table.n#1]
 
@@ -1490,7 +1490,7 @@ GRAPH graph_properties MATCH (p:Person) MATCH (p:Account) RETURN p.id AS id
               input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[49-56] target_element_table_list=[graph_properties.Account] column_list=[$element_table.p#2]
             input_scan: GraphRefScan column_list=[$element_table.p#1]
           scan_list: ProjectScan column_list=[$graph_table.id#3]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), id, INT64)
+            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.p#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), id)
             input: GraphRefScan column_list=[$element_table.p#2]
 
 # An optional graph element redeclaration preserves the previous output
@@ -1509,7 +1509,7 @@ GRAPH graph_properties MATCH (p:Person) OPTIONAL MATCH (p:Account) RETURN p.name
               input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[58-65] target_element_table_list=[graph_properties.Account] column_list=[$element_table.p#2]
             input_scan: GraphRefScan column_list=[$element_table.p#1]
           scan_list: ProjectScan column_list=[$graph_table.name#3]
-            exprs: column=$graph_table.name#3 STRING expr=GraphGetElementProperty(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name, STRING)
+            exprs: column=$graph_table.name#3 STRING expr=GraphGetElementProperty(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name)
             input: GraphRefScan column_list=[$element_table.p#1]
 
 # A call capture coerces to an unlabelled redeclaration
@@ -1532,7 +1532,7 @@ GRAPH graph_properties MATCH (p:Person) CALL (p) { MATCH (p) RETURN p.id AS id }
                       input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.p#2]
                     input_scan: SingleRowScan
                   scan_list: ProjectScan column_list=[$graph_table.id#3]
-                    exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, is_correlated), id, INT64)
+                    exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, is_correlated), id)
                     input: GraphRefScan
             input_scan: GraphRefScan column_list=[$element_table.p#1]
           scan_list: ProjectScan column_list=[$graph_table.id#4]
@@ -1555,9 +1555,9 @@ GRAPH graph_properties MATCH (p:Person), (a:Account) RETURN IF(TRUE,p,a).id AS i
               input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.id#3, $graph_table.name#4, $graph_table.balance#5]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(FunctionCall(if, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64)
-            exprs: column=$graph_table.name#4 STRING expr=GraphGetElementProperty(FunctionCall(coalesce, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), name, STRING)
-            exprs: column=$graph_table.balance#5 INT64 expr=GraphGetElementProperty(FunctionCall($case_no_value, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), balance, INT64)
+            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(FunctionCall(if, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
+            exprs: column=$graph_table.name#4 STRING expr=GraphGetElementProperty(FunctionCall(coalesce, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), name)
+            exprs: column=$graph_table.balance#5 INT64 expr=GraphGetElementProperty(FunctionCall($case_no_value, args=[Literal(Bool(true), BOOL), Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), balance)
             input: GraphRefScan column_list=[$element_table.p#1, $element_table.a#2]
 
 # Graph element array constructors coerce each element
@@ -1574,7 +1574,7 @@ GRAPH graph_properties MATCH (p:Person), (a:Account) RETURN [p,a][OFFSET(0)].id 
               input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[44-51] target_element_table_list=[graph_properties.Account] column_list=[$element_table.a#2]
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.id#3]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall($make_array, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], ARRAY<GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>>), Literal(Int64(0), INT64)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64)
+            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall($make_array, args=[Cast(ColumnRef($element_table.p#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), Cast(ColumnRef($element_table.a#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>)], ARRAY<GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>>), Literal(Int64(0), INT64)], GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
             input: GraphRefScan column_list=[$element_table.p#1, $element_table.a#2]
 
 # Graph path conditionals coerce node and edge types
@@ -1626,7 +1626,7 @@ SELECT id FROM GRAPH_TABLE(graph_properties MATCH (p:Person) RETURN p AS n UNION
                     input: GraphRefScan column_list=[$element_table.a#3]
           scan_list: GraphLinearScan column_list=[$graph_table.id#8]
             scan_list: ProjectScan column_list=[$graph_table.id#8]
-              exprs: column=$graph_table.id#8 INT64 expr=GraphGetElementProperty(ColumnRef($graph_set_op.n#5 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id, INT64)
+              exprs: column=$graph_table.id#8 INT64 expr=GraphGetElementProperty(ColumnRef($graph_set_op.n#5 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), id)
               input: GraphRefScan column_list=[$graph_set_op.n#5]
 
 # A redeclared element intersects all labels in one pattern
@@ -1643,7 +1643,7 @@ GRAPH graph_properties MATCH (n), (n:Person) RETURN n.name AS name
               input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[37-43])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#2]
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.name#3]
-            exprs: column=$graph_table.name#3 STRING expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name, STRING)
+            exprs: column=$graph_table.name#3 STRING expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name)
             input: GraphRefScan column_list=[$element_table.n#1]
 
 # Same pattern label names match case insensitively
@@ -1660,7 +1660,7 @@ GRAPH graph_properties MATCH (n:Person), (N) RETURN n.id AS id
               input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Label(Person, parse_location=[32-38]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.N#2]
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.id#3]
-            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id, INT64)
+            exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id)
             input: GraphRefScan column_list=[$element_table.n#1]
 
 # Nested paths preserve label conjunction structure
@@ -1679,7 +1679,7 @@ GRAPH graph_properties MATCH ((n:Person)-[e]->(n)), (n) RETURN n.id AS id
               input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(And, operand_list=[Label(Person, parse_location=[33-39]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])]), Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#4]
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.id#5]
-            exprs: column=$graph_table.id#5 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id, INT64)
+            exprs: column=$graph_table.id#5 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id)
             input: GraphRefScan column_list=[$element_table.n#1, $element_table.e#2]
 
 # Element predicate subqueries have independent label maps
@@ -1700,13 +1700,13 @@ GRAPH graph_properties MATCH (n WHERE EXISTS { MATCH (m:Account) RETURN m.id AS 
                           input_scan_list: GraphNodeScan label_expr=Label label=Account parse_location=[56-63] target_element_table_list=[graph_properties.Account] column_list=[$element_table.m#2]
                         input_scan: SingleRowScan
                       scan_list: ProjectScan column_list=[$graph_table.id#3]
-                        exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), id, INT64)
+                        exprs: column=$graph_table.id#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.m#2 GRAPH_NODE(graph_properties)<accountId INT64, balance INT64, id INT64>), id)
                         input: GraphRefScan column_list=[$element_table.m#2]
             input_scan_list: GraphPathScan head=$element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$element_table.n#4 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> column_list=[$element_table.n#4]
               input_scan_list: GraphNodeScan label_expr=Nary op=And operand_list=[Nary(Or, operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])]), Label(Person, parse_location=[90-96])] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#4]
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.name#5]
-            exprs: column=$graph_table.name#5 STRING expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name, STRING)
+            exprs: column=$graph_table.name#5 STRING expr=GraphGetElementProperty(ColumnRef($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), name)
             input: GraphRefScan column_list=[$element_table.n#1]
 
 # Separate match operators keep independent label maps
@@ -1725,7 +1725,7 @@ GRAPH graph_properties MATCH (n:Person) MATCH (n) RETURN n.balance AS balance
               input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[graph_properties.Account, graph_properties.Person] column_list=[$element_table.n#2]
             input_scan: GraphRefScan column_list=[$element_table.n#1]
           scan_list: ProjectScan column_list=[$graph_table.balance#3]
-            exprs: column=$graph_table.balance#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), balance, INT64)
+            exprs: column=$graph_table.balance#3 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.n#2 GRAPH_NODE(graph_properties)<accountId INT64, age INT64, balance INT64, id INT64, name STRING>), balance)
             input: GraphRefScan column_list=[$element_table.n#2]
 
 # Same pattern labels hide properties outside their intersection
@@ -1812,7 +1812,7 @@ GRAPH graph_properties MATCH ((n:Person)-[]->(m:Person)){1,3} CALL (n) { LET z=S
               input_scan: GraphLinearScan column_list=[$graph_table.z#11]
                 scan_list: GraphLinearScan column_list=[$graph_table.z#11]
                   scan_list: ProjectScan column_list=[$graph_table.z#10]
-                    exprs: column=$graph_table.z#10 INT64 expr=ArrayAggregate(ColumnRef($element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>, is_correlated), $horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, AggregateFunctionCall(sum, args=[GraphGetElementProperty(ColumnRef($horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id, INT64)], INT64))
+                    exprs: column=$graph_table.z#10 INT64 expr=ArrayAggregate(ColumnRef($element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>, is_correlated), $horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, AggregateFunctionCall(sum, args=[GraphGetElementProperty(ColumnRef($horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id)], INT64))
                     input: SingleRowScan
                   scan_list: ProjectScan column_list=[$graph_table.z#11]
                     exprs: column=$graph_table.z#11 INT64 expr=ColumnRef($graph_table.z#10 INT64)
@@ -1828,7 +1828,7 @@ SELECT * FROM GRAPH_TABLE(graph_properties MATCH ((n:Person)-[]->(m:Person)){1,3
     output_columns: name=z column=$graph_table.z#10 INT64
     query: ProjectScan column_list=[$graph_table.z#10]
       input: GraphTableScan property_graph=graph_properties column_list=[$graph_table.z#10]
-        shape_expr_list: column=$graph_table.z#10 INT64 expr=ArrayAggregate(ColumnRef($element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>), $horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, AggregateFunctionCall(sum, args=[GraphGetElementProperty(ColumnRef($horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id, INT64)], INT64))
+        shape_expr_list: column=$graph_table.z#10 INT64 expr=ArrayAggregate(ColumnRef($element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>), $horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, AggregateFunctionCall(sum, args=[GraphGetElementProperty(ColumnRef($horizontal_aggregate.n#9 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>), id)], INT64))
         input_scan: GraphPatternScan column_list=[$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
           input_scan_list: GraphPathScan head=$path_scan.$head#7 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> tail=$path_scan.$tail#8 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING> quantifier=(Literal(Int64(1), INT64), upper_bound=Literal(Int64(3), INT64)) group_variable_list=[($element_table.n#1 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, $element_table.n#4 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>), ($element_table.$element1#2 GRAPH_EDGE(graph_properties)<>, $element_table.$element1#5 ARRAY<GRAPH_EDGE(graph_properties)<>>), ($element_table.m#3 GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>, $element_table.m#6 ARRAY<GRAPH_NODE(graph_properties)<age INT64, id INT64, name STRING>>)] column_list=[$path_scan.$head#7, $element_table.n#4, $path_scan.$tail#8]
             input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[53-59] target_element_table_list=[graph_properties.Person] column_list=[$element_table.n#1]

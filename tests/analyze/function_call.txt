@@ -663,7 +663,7 @@ WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', '
         subquery: ProjectScan column_list=[t.k#2]
           exprs: column=t.k#2 INT64 expr=Literal(Int64(1), INT64)
           input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
-            input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#1]
+            input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.$unnest1#1 INT64
       query: ProjectScan column_list=[$query.$col1#3]
         exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
         input: SingleRowScan
@@ -677,7 +677,7 @@ WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', '
         subquery: ProjectScan column_list=[t.k#2]
           exprs: column=t.k#2 INT64 expr=Literal(Int64(1), INT64)
           input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
-            input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#1]
+            input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.$unnest1#1 INT64
       entries: name=u
         subquery: ProjectScan column_list=[t.k#3]
           input: WithRefScan with_query_name=t column_list=[t.k#3]

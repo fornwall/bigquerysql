@@ -8,8 +8,8 @@ SELECT k IN UNNEST(t.a.x.y[OFFSET(k)]) FROM (SELECT 1 AS k, [STRUCT([STRUCT([1] 
       exprs: column=$query.$col1#6 BOOL expr=FunctionCall($in_array, args=[ColumnRef(t.k#1 INT64), SubqueryExpr(Array, parameter_list=[(t.k#1 INT64), (t.a#2 ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>>)], ARRAY<INT64>)], BOOL)
         subquery: ProjectScan column_list=[$flatten.field#5]
           exprs: column=$flatten.field#5 INT64 expr=FunctionCall($array_at_offset, args=[GetStructField(ColumnRef($flatten.element#4 STRUCT<y ARRAY<INT64>>), 0, ARRAY<INT64>), ColumnRef(t.k#1 INT64, is_correlated)], INT64)
-          input: ArrayScan array_expr_list=[GetStructField(ColumnRef($flatten.element#3 STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>), 0, ARRAY<STRUCT<y ARRAY<INT64>>>)] element_column_list=[$flatten.element#4] column_list=[$flatten.element#3, $flatten.element#4]
-            input: ArrayScan array_expr_list=[ColumnRef(t.a#2 ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>>, is_correlated)] element_column_list=[$flatten.element#3] column_list=[$flatten.element#3]
+          input: ArrayScan array_expr=GetStructField(ColumnRef($flatten.element#3 STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>), 0, ARRAY<STRUCT<y ARRAY<INT64>>>) element_column=$flatten.element#4 STRUCT<y ARRAY<INT64>> column_list=[$flatten.element#3, $flatten.element#4]
+            input: ArrayScan array_expr=ColumnRef(t.a#2 ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>>, is_correlated) element_column=$flatten.element#3 STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>> column_list=[$flatten.element#3]
       input: ProjectScan column_list=[t.k#1, t.a#2]
         exprs: column=t.k#1 INT64 expr=Literal(Int64(1), INT64)
         exprs: column=t.a#2 ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>> expr=Literal(Array([Struct([Array([Struct([Array([Int64(1)])])])])]), ARRAY<STRUCT<x ARRAY<STRUCT<y ARRAY<INT64>>>>>)

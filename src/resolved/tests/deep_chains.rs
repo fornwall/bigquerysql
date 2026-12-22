@@ -23,8 +23,8 @@ fn array(input: Scan) -> Scan {
     Scan::Array(Box::new(ArrayScan {
         hint_list: Vec::new(),
         input: Some(Spine::new(input)),
-        array_expr_list: Vec::new(),
-        element_column_list: Vec::new(),
+        array_expr: Expr::literal(Value::Null, Type::Int64),
+        element_column: ResolvedColumn::new(1, "$array", "e", Type::Int64),
         array_offset_column: None,
         join_expr: None,
         is_outer: false,

@@ -245,8 +245,8 @@ GRAPH g MATCH p = (a:Person)-[e:Knows]->(b:Person) RETURN PATH_LENGTH(p) AS len,
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.len#5, $graph_table.node#6, $graph_table.edge#7, $graph_table.first_id#8, $graph_table.last_id#9, $graph_table.acyclic#10, $graph_table.trail#11, $graph_table.simple#12, $graph_table.labels#13, $graph_table.property_names#14, $graph_table.source_id#15, $graph_table.destination_id#16, $graph_table.definition_name#17]
             exprs: column=$graph_table.len#5 INT64 expr=FunctionCall(path_length, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], INT64)
-            exprs: column=$graph_table.node#6 INT64 expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall(nodes, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], ARRAY<GRAPH_NODE(g)<id INT64>>), Literal(Int64(0), INT64)], GRAPH_NODE(g)<id INT64>), id, INT64)
-            exprs: column=$graph_table.edge#7 DATE expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall(edges, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], ARRAY<GRAPH_EDGE(g)<since DATE>>), Literal(Int64(0), INT64)], GRAPH_EDGE(g)<since DATE>), since, DATE)
+            exprs: column=$graph_table.node#6 INT64 expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall(nodes, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], ARRAY<GRAPH_NODE(g)<id INT64>>), Literal(Int64(0), INT64)], GRAPH_NODE(g)<id INT64>), id)
+            exprs: column=$graph_table.edge#7 DATE expr=GraphGetElementProperty(FunctionCall($array_at_offset, args=[FunctionCall(edges, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], ARRAY<GRAPH_EDGE(g)<since DATE>>), Literal(Int64(0), INT64)], GRAPH_EDGE(g)<since DATE>), since)
             exprs: column=$graph_table.first_id#8 STRING expr=FunctionCall(element_id, args=[FunctionCall(path_first, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], GRAPH_NODE(g)<id INT64>)], STRING)
             exprs: column=$graph_table.last_id#9 STRING expr=FunctionCall(element_id, args=[FunctionCall(path_last, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], GRAPH_NODE(g)<id INT64>)], STRING)
             exprs: column=$graph_table.acyclic#10 BOOL expr=FunctionCall(is_acyclic, args=[ColumnRef($graph_table.p#4 PATH<GRAPH_NODE(g)<id INT64>, GRAPH_EDGE(g)<since DATE>>)], BOOL)
@@ -364,7 +364,7 @@ GRAPH g MATCH (@{key=COUNT(*)} a:Person) RETURN 1 AS x
 GRAPH g MATCH (@{key=ROW_NUMBER() OVER ()} a:Person) RETURN 1 AS x
   Analytic function not allowed in hint at [1:22]
 GRAPH g MATCH (@{key=(TestConstantString)} a:Person) RETURN 1 AS x
-  tree: hint_list: name=key value=Constant(TestConstantString, STRING)
+  tree: hint_list: name=key value=Constant(TestConstantString)
 
 # A condition filters the scan of the level it is written at
 GRAPH g MATCH ((a:Person {id: 7} )-[e:Knows]->(b:Person WHERE b.id > 1) WHERE b.id > 2) WHERE b.id > 3 RETURN a.id
@@ -373,14 +373,14 @@ GRAPH g MATCH ((a:Person {id: 7} )-[e:Knows]->(b:Person WHERE b.id > 1) WHERE b.
     query: GraphTableScan property_graph=g column_list=[$graph_table.id#4]
       input_scan: GraphLinearScan column_list=[$graph_table.id#4]
         scan_list: GraphLinearScan column_list=[$graph_table.id#4]
-          scan_list: GraphPatternScan filter_expr=FunctionCall($greater, args=[GraphGetElementProperty(ColumnRef($element_table.b#3 GRAPH_NODE(g)<id INT64>), id, INT64), Literal(Int64(3), INT64)], BOOL) column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
-            input_scan_list: GraphPathScan filter_expr=FunctionCall($greater, args=[GraphGetElementProperty(ColumnRef($element_table.b#3 GRAPH_NODE(g)<id INT64>), id, INT64), Literal(Int64(2), INT64)], BOOL) head=$element_table.a#1 GRAPH_NODE(g)<id INT64> tail=$element_table.b#3 GRAPH_NODE(g)<id INT64> column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
-              input_scan_list: GraphNodeScan filter_expr=FunctionCall($equal, args=[GraphGetElementProperty(ColumnRef($element_table.a#1 GRAPH_NODE(g)<id INT64>), id, INT64), Literal(Int64(7), INT64)], BOOL) label_expr=Label label=Person parse_location=[18-24] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#1]
+          scan_list: GraphPatternScan filter_expr=FunctionCall($greater, args=[GraphGetElementProperty(ColumnRef($element_table.b#3 GRAPH_NODE(g)<id INT64>), id), Literal(Int64(3), INT64)], BOOL) column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
+            input_scan_list: GraphPathScan filter_expr=FunctionCall($greater, args=[GraphGetElementProperty(ColumnRef($element_table.b#3 GRAPH_NODE(g)<id INT64>), id), Literal(Int64(2), INT64)], BOOL) head=$element_table.a#1 GRAPH_NODE(g)<id INT64> tail=$element_table.b#3 GRAPH_NODE(g)<id INT64> column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
+              input_scan_list: GraphNodeScan filter_expr=FunctionCall($equal, args=[GraphGetElementProperty(ColumnRef($element_table.a#1 GRAPH_NODE(g)<id INT64>), id), Literal(Int64(7), INT64)], BOOL) label_expr=Label label=Person parse_location=[18-24] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#1]
               input_scan_list: GraphEdgeScan label_expr=Label label=Knows parse_location=[38-43] target_element_table_list=[g.KnowsTable] orientation=Right column_list=[$element_table.e#2]
-              input_scan_list: GraphNodeScan filter_expr=FunctionCall($greater, args=[GraphGetElementProperty(ColumnRef($element_table.b#3 GRAPH_NODE(g)<id INT64>), id, INT64), Literal(Int64(1), INT64)], BOOL) label_expr=Label label=Person parse_location=[49-55] target_element_table_list=[g.PersonTable] column_list=[$element_table.b#3]
+              input_scan_list: GraphNodeScan filter_expr=FunctionCall($greater, args=[GraphGetElementProperty(ColumnRef($element_table.b#3 GRAPH_NODE(g)<id INT64>), id), Literal(Int64(1), INT64)], BOOL) label_expr=Label label=Person parse_location=[49-55] target_element_table_list=[g.PersonTable] column_list=[$element_table.b#3]
             input_scan: SingleRowScan
           scan_list: ProjectScan column_list=[$graph_table.id#4]
-            exprs: column=$graph_table.id#4 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.a#1 GRAPH_NODE(g)<id INT64>), id, INT64)
+            exprs: column=$graph_table.id#4 INT64 expr=GraphGetElementProperty(ColumnRef($element_table.a#1 GRAPH_NODE(g)<id INT64>), id)
             input: GraphRefScan column_list=[$element_table.a#1, $element_table.e#2, $element_table.b#3]
 
 # An element named again must be equal, which is checked before the written condition

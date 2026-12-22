@@ -29,8 +29,7 @@ macro_rules! link {
             Scan::SingleRow
             | Scan::Table(_)
             | Scan::RelationArgument(_)
-            | Scan::DifferentialPrivacyAggregate(_)
-            | Scan::AggregationThresholdAggregate(_)
+            | Scan::PrivacyAggregate(_)
             | Scan::Recursive(_)
             | Scan::RecursiveRef(_)
             | Scan::WithRef(_)

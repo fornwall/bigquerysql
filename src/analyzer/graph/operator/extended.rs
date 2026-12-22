@@ -62,8 +62,8 @@ impl Analyzer<'_> {
             scan: r::Scan::Array(Box::new(r::ArrayScan {
                 hint_list: Vec::new(),
                 input: Some(r::Spine::new(input.scan)),
-                array_expr_list: vec![array],
-                element_column_list: vec![element],
+                array_expr: array,
+                element_column: element,
                 array_offset_column: offset,
                 join_expr: None,
                 is_outer: false,

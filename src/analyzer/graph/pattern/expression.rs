@@ -36,14 +36,13 @@ pub(super) fn property_access(
     span: Span,
 ) -> Result<r::Expr> {
     let element_type = element_type(&element);
-    let Some(property_type) = element_type.find_property_type(name) else {
+    if element_type.find_property_type(name).is_none() {
         reject!(
             span,
             "Property {name} is not exposed by element type {}",
             element_type.debug_string()
         );
-    };
-    let ty = property_type.ty.clone();
+    }
     let property = graph.property_declaration(name).ok_or_else(|| {
         Error::analysis_of(
             AnalysisKind::CatalogFailure,
@@ -55,7 +54,6 @@ pub(super) fn property_access(
         r::GraphGetElementProperty {
             expr: Box::new(element),
             property: Arc::clone(property),
-            ty,
         },
     )))
 }

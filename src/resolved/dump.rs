@@ -273,12 +273,12 @@ leaves! {
 
 enums! {
     AfterMatchSkipMode, AlterObject, ArgumentKind unless Scalar, AssignmentOp unless Assign,
-    ColumnPropagationMode unless Strict, CreateMode unless CreateDefault,
+    CreateMode unless CreateDefault,
     DeterminismLevel unless Unspecified, DropMode unless Unspecified, EdgeOrientation,
     ErrorMode unless DefaultErrorMode, FrameUnit, GeneratedMode unless Always, GraphLabelOp, GraphPathModeKind,
     GraphPathSearchPrefix, HavingModifierKind, IndexType, JoinType, LoadInsertionMode,
     MergeActionType, MergeMatchType, NodeSource, NullHandlingModifier unless DefaultNullHandling,
-    NullOrderMode unless Unspecified, ProcedureParameterMode unless NotSet,
+    NullOrderMode unless Unspecified, PrivacyMode, ProcedureParameterMode unless NotSet,
     RecursiveSetOperationType, RowPatternAnchor, RowPatternOp, SampleUnit,
     SetOperationColumnMatchMode unless ByPosition, SetOperationType,
     SqlSecurity unless Unspecified, SubqueryType, SystemProcedure,
