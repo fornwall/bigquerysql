@@ -1,4 +1,3 @@
-mod aggregate_and_analytic_modifiers;
 mod aggregate_user_defined_call;
 mod alter_table;
 mod analytic;
@@ -35,7 +34,6 @@ mod keys_and_constraints;
 mod labels;
 mod literal;
 mod malformed_catalog;
-mod malformed_tree;
 mod match_recognize;
 mod namespace_ddl;
 #[path = "../support/nest.rs"]

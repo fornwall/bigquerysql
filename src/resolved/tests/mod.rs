@@ -46,8 +46,9 @@ impl catalog::Connection for NamedObject {
     }
 }
 
-/// A graph of `Person` nodes and `Knows` edges between them, both with an `id`.
-fn property_graph() -> SimplePropertyGraph {
+/// A graph of `Person` nodes and, if it `is_connected`, `Knows` edges between them, both with
+/// an `id`.
+fn property_graph(graph: &str, is_connected: bool) -> SimplePropertyGraph {
     let id = Arc::new(catalog::GraphPropertyDeclaration::new("id", Type::Int64));
     let label = |name| Arc::new(catalog::GraphElementLabel::new(name, vec![Arc::clone(&id)]));
     let (person, knows) = (label("Person"), label("Knows"));
@@ -55,12 +56,14 @@ fn property_graph() -> SimplePropertyGraph {
         let table = SimpleTable::new(name, vec![Column::new("id", Type::Int64)]);
         let id = catalog::GraphPropertyDefinition::from_input_column(Arc::clone(&id), 0);
         let labels = vec![Arc::clone(label)];
-        catalog::GraphElementTable::new(name, ["g"], Arc::new(table), vec![0], labels, vec![id])
+        catalog::GraphElementTable::new(name, [graph], Arc::new(table), vec![0], labels, vec![id])
     };
     let node = Arc::new(GraphNodeTable::new(element("person", &person)));
     let end = || catalog::GraphNodeTableReference::new(Arc::clone(&node), vec![0], vec![0]);
-    let edge = Arc::new(GraphEdgeTable::new(element("knows", &knows), end(), end()));
-    SimplePropertyGraph::with_schema(["g"], vec![id], vec![person, knows], vec![node], vec![edge])
+    let edge = || Arc::new(GraphEdgeTable::new(element("knows", &knows), end(), end()));
+    let edges = is_connected.then(edge).into_iter().collect();
+    let labels = vec![person, Arc::clone(&knows)];
+    SimplePropertyGraph::with_schema([graph], vec![id], labels, vec![node.clone()], edges)
 }
 
 fn catalog() -> crate::SimpleCatalog {
@@ -105,7 +108,8 @@ fn catalog() -> crate::SimpleCatalog {
             vec![TableValuedFunctionArgument::any_relation()],
             "x",
         ))
-        .with_property_graph(property_graph())
+        .with_property_graph(property_graph("g", true))
+        .with_property_graph(property_graph("people", false))
         .with_model(NamedObject(["m".to_owned()]))
         .with_connection(NamedObject(["conn".to_owned()]))
 }

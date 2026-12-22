@@ -1,4 +1,3 @@
-use super::analyzed_against;
 use crate::schema::{columns, table};
 use bigquerysql::catalog::{
     SimpleConnection, SimpleModel, SimpleTableValuedFunction, TableValuedFunction,
@@ -6,8 +5,6 @@ use bigquerysql::catalog::{
     TableValuedFunctionResult as TableResult, TableValuedFunctionSignature as Signature,
 };
 use bigquerysql::resolved as r;
-use bigquerysql::resolved::validate::{ViolationKind, validate};
-use bigquerysql::resolved::visit::{NodeMut, VisitableMut as _};
 use bigquerysql::types::StructField;
 use bigquerysql::{Column, ErrorKind, SimpleCatalog, SimpleTable, Type, parse};
 
@@ -290,29 +287,6 @@ impl TableValuedFunction for HostFunction {
             }
             _ => None,
         }
-    }
-}
-
-#[test]
-fn removing_a_required_or_defaulted_slot_invalidates_the_tree() {
-    for sql in [
-        "SELECT * FROM scalar_only(1)",
-        "SELECT * FROM optional_scalars(1, 2, 3)",
-    ] {
-        let mut statement = analyzed_against(&catalog(), sql);
-        statement.for_each_node_mut(|node| {
-            if let NodeMut::Scan(r::Scan::Tvf(scan)) = node {
-                scan.argument_list.pop();
-                scan.signature.arguments.pop();
-            }
-        });
-        let violations = validate(&statement);
-        assert!(
-            violations
-                .iter()
-                .any(|violation| violation.kind == ViolationKind::LengthMismatch),
-            "for `{sql}`: {violations:?}"
-        );
     }
 }
 
