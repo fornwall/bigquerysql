@@ -192,12 +192,8 @@ impl Analyzer<'_> {
             names.push(name);
             computed.push(r::ComputedColumn { column, expr });
         }
-        for item in items {
-            reject_ambiguous_pipe_column(&scope, &item.name, "SET")?;
-        }
-        for item in items {
-            check_pipe_column(&scope, &item.name, "SET", "update")?;
-        }
+        let targets = items.iter().map(|item| &item.name);
+        check_pipe_columns(&scope, targets, "SET", "update")?;
         let replaced = shared_names(scope.columns.iter().map(|entry| {
             match position_of.get(&CaseInsensitiveName(&entry.name)) {
                 None => entry.clone(),
@@ -324,9 +320,7 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
         reject_duplicate_pipe_column(!is_new, name, "DROP")?;
         names.push(name);
     }
-    for name in &names {
-        check_pipe_column(&scope, name, "DROP", "drop")?;
-    }
+    check_pipe_columns(&scope, names.iter().copied(), "DROP", "drop")?;
     let is_kept = |entry: &&NamedColumn| !dropped.contains(&CaseInsensitiveName(&entry.name));
     let kept = shared_names(scope.columns.iter().filter(is_kept).cloned());
     if kept.is_empty() {
@@ -347,12 +341,8 @@ fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
         );
         reject_duplicate_pipe_column(earlier.is_some(), &item.old_name, "RENAME")?;
     }
-    for item in items {
-        reject_ambiguous_pipe_column(&scope, &item.old_name, "RENAME")?;
-    }
-    for item in items {
-        check_pipe_column(&scope, &item.old_name, "RENAME", "rename")?;
-    }
+    let old_names = items.iter().map(|item| &item.old_name);
+    check_pipe_columns(&scope, old_names, "RENAME", "rename")?;
     let columns = shared_names(scope.columns.iter().cloned().map(|mut entry| {
         if let Some(new) = renames.get(&CaseInsensitiveName(&entry.name)) {
             entry.name = Arc::from(*new);
@@ -468,19 +458,23 @@ fn reject_internal_alias(name: &ast::Identifier, operator: &str) -> Result<()> {
     ))
 }
 
-fn reject_ambiguous_pipe_column(
+/// Checks that `names` are columns of the pipe input. All but DROP need one column of the name.
+fn check_pipe_columns<'a>(
     scope: &Scope,
-    name: &ast::Identifier,
+    mut names: impl Iterator<Item = &'a ast::Identifier> + Clone,
     operator: &str,
+    verb: &str,
 ) -> Result<()> {
-    let Some(second) = scope.columns.positions(&name.name).nth(1) else {
-        return Ok(());
-    };
-    Err(invalid!(
-        name.span,
-        "Column name in pipe {operator} exists more than once in input table: {}",
-        to_identifier_literal(&scope.columns[second].name)
-    ))
+    for name in names.clone().filter(|_| operator != "DROP") {
+        if let Some(second) = scope.columns.positions(&name.name).nth(1) {
+            reject!(
+                name.span,
+                "Column name in pipe {operator} exists more than once in input table: {}",
+                to_identifier_literal(&scope.columns[second].name)
+            );
+        }
+    }
+    names.try_for_each(|name| check_pipe_column(scope, name, operator, verb))
 }
 
 fn check_pipe_column(
