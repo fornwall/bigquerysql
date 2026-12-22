@@ -275,7 +275,8 @@ pub(super) fn group_by_modifier_calls(expr: &ast::Expr, src: &str) -> Option<Cal
 }
 
 /// Whether the SELECT list may resolve twice: an aggregating list resolves again after grouping,
-/// and a list with analytic calls resolves again for its analytic scan.
+/// and a list with analytic calls resolves again for its analytic scan. What a FROM or WHERE
+/// clause calls belongs to a subquery there.
 fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
     if !kind.allows_aggregation() && !kind.allows_analytic() {
         return false;
@@ -297,17 +298,28 @@ fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
     {
         return false;
     }
-    select.descendants().any(|node| match node {
-        Node::Expr(ast::Expr::FunctionCall { name, .. }) if kind.allows_aggregation() => {
-            let [name] = name.names.as_slice() else {
-                return true;
-            };
-            BuiltinFunction::lookup(&[name.as_str()])
-                .is_none_or(|function| function.kind() == FunctionKind::Aggregate)
+    let mut descendants = select.descendants();
+    while let Some(node) = descendants.next() {
+        let resolves_twice = match node {
+            Node::FromClause(_) | Node::WhereClause(_) => {
+                descendants.skip_children();
+                false
+            }
+            Node::Expr(ast::Expr::FunctionCall { name, .. }) if kind.allows_aggregation() => {
+                let [name] = name.names.as_slice() else {
+                    return true;
+                };
+                BuiltinFunction::lookup(&[name.as_str()])
+                    .is_none_or(|function| function.kind() == FunctionKind::Aggregate)
+            }
+            Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => kind.allows_analytic(),
+            _ => false,
+        };
+        if resolves_twice {
+            return true;
         }
-        Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => kind.allows_analytic(),
-        _ => false,
-    })
+    }
+    false
 }
 
 fn reject_no_from_clauses(select: &ast::Select, order_by: Option<&ast::OrderBy>) -> Result<()> {
