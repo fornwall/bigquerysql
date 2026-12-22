@@ -29,7 +29,9 @@ fn unsupported(node: Node<'_>) -> Option<&'static str> {
             if is_agg_call(call)
                 && !matches!(
                     call.args.as_slice(),
-                    [r::Expr::ColumnRef { .. } | r::Expr::GetStructField { .. }]
+                    [r::Expr::ColumnRef { .. }
+                        | r::Expr::GetStructField { .. }
+                        | r::Expr::CatalogColumnRef { .. }]
                 ) =>
         {
             Some(

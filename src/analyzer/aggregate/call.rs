@@ -13,15 +13,6 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let (span, modifiers) = (call.span, call.modifiers);
-        if self.expr_context.is_graph_measure {
-            let measure = self.graph_measure.as_ref().expect("measure context");
-            if measure.aggregate_depth != 0 {
-                return Err(Error::unsupported("nested aggregates in a graph measure"));
-            }
-            if modifiers.is_some() {
-                return Err(Error::unsupported("aggregate modifiers in a graph measure"));
-            }
-        }
         if let Some(argument) = self.take_provisional_grouping_call(&function, span) {
             return self.finish_grouping_call(span, argument);
         }
@@ -32,6 +23,14 @@ impl Analyzer<'_> {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
                 analyzer.resolve_aggregate_call_unhoisted(function, call, scope)
             });
+        }
+        if function == Function::Builtin(BuiltinFunction::Agg)
+            && self.own_multi_level_grouping().is_some()
+        {
+            reject!(
+                span,
+                "AGG cannot be nested inside another aggregate function."
+            );
         }
         let call = match modifiers.and_then(|modifiers| modifiers.group_by.as_ref()) {
             Some(group_by) => {
@@ -117,6 +116,12 @@ impl Analyzer<'_> {
             if builtin == BuiltinFunction::Grouping {
                 if self.aggregates_into(AggregationOutput::GraphReturn) {
                     reject!(call.span, "GROUPING function is not allowed in RETURN");
+                }
+                if self.expr_context.is_graph_measure {
+                    reject!(
+                        call.span,
+                        "GROUPING function is not supported in a MEASURE expression"
+                    );
                 }
                 if self
                     .block
@@ -317,14 +322,22 @@ impl Analyzer<'_> {
                 .block
                 .aggregation
                 .as_ref()
-                .map_or(0, |agg| agg.aggregate_list.len()),
+                .map_or(0, |agg| agg.aggregate_list.len())
+                + self
+                    .graph_measure
+                    .as_ref()
+                    .map_or(0, |measure| measure.aggregates),
             analytic: self.num_analytic_functions(),
         }
     }
 
     fn hoist_aggregate_call(&mut self, call: r::Expr, span: Span) -> Result<r::Expr> {
-        if self.expr_context.is_graph_measure || !matches!(call, r::Expr::AggregateFunctionCall(_))
-        {
+        if !matches!(call, r::Expr::AggregateFunctionCall(_)) {
+            return Ok(call);
+        }
+        if self.expr_context.is_graph_measure {
+            let context = self.graph_measure.as_mut().expect("measure context");
+            context.aggregates += 1;
             return Ok(call);
         }
         let Some(agg) = &self.block.aggregation else {
@@ -425,14 +438,7 @@ impl Analyzer<'_> {
             select_item: None,
             ..self.expr_context
         };
-        if let Some(measure) = &mut self.graph_measure {
-            measure.aggregate_depth += 1;
-        }
-        let resolved = self.in_context(context, f);
-        if let Some(measure) = &mut self.graph_measure {
-            measure.aggregate_depth -= 1;
-        }
-        resolved
+        self.in_context(context, f)
     }
 
     /// Rejects the aggregate and analytic calls among an aggregate's arguments and modifiers.

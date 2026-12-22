@@ -3,7 +3,7 @@ use crate::analyzer::expr::suggestion::closest_name;
 use crate::analyzer::{Analyzer, Lookup, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
@@ -22,7 +22,7 @@ impl Analyzer<'_> {
         &mut self,
         path: &ast::PathExpression,
         scope: &Scope,
-        mut arrays: Option<&mut FlattenedArrays>,
+        arrays: Option<&mut FlattenedArrays>,
     ) -> Result<r::Expr> {
         let Some(first) = path.names.first() else {
             return Err(Error::unsupported(
@@ -30,7 +30,8 @@ impl Analyzer<'_> {
             ));
         };
         if self.expr_context.is_graph_measure {
-            return self.resolve_graph_measure_path(path, scope);
+            let property = self.resolve_name_in_graph_measure(path, scope)?;
+            return self.resolve_fields(property, &path.names[1..], arrays);
         }
         let first = &first.name;
         let path_string = || path.to_sql();
@@ -153,12 +154,7 @@ impl Analyzer<'_> {
                     None => match self.resolve_constant(path)? {
                         Some(constant) => (constant, 1),
                         None => {
-                            let mut message =
-                                format!("Unrecognized name: {}", to_identifier_literal(first));
-                            if let Some(suggestion) = suggest_name(scope, first) {
-                                let _ = write!(message, "; Did you mean {suggestion}?");
-                            }
-                            return Err(Error::name_not_found(path.span, message));
+                            return Err(unrecognized_name(scope, first, path.span));
                         }
                     },
                 }
@@ -168,98 +164,67 @@ impl Analyzer<'_> {
             self.note_row_range(&scope.lookup(first), &path.names[0])?;
         }
         expr = self.horizontal_aggregate_column(expr, path.span)?;
-        let tail = &path.names[consumed..];
-        if !self
-            .recursion
-            .has_room_at(self.recursion.expr_depth + tail.len())
-        {
+        expr = self.resolve_fields(expr, &path.names[consumed..], arrays)?;
+        self.post_grouping_argument(expr, path)
+    }
+
+    /// Reads `fields` one in another, and through arrays where `arrays` is there to take them.
+    fn resolve_fields(
+        &mut self,
+        mut expr: r::Expr,
+        fields: &[ast::Identifier],
+        mut arrays: Option<&mut FlattenedArrays>,
+    ) -> Result<r::Expr> {
+        let depth = self.recursion.expr_depth + fields.len();
+        if !self.recursion.has_room_at(depth) {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
-        for name in tail {
+        for name in fields {
             if let Some(arrays) = &mut arrays {
                 expr = self.element_of(expr, arrays);
             }
             expr = self.resolve_field_access(expr, name)?;
         }
-        self.post_grouping_argument(expr, path)
+        Ok(expr)
     }
 
-    fn resolve_graph_measure_path(
-        &self,
+    /// The property that the first name of a path in a measure is. The columns of the table are
+    /// not in reach, except as properties of their own name.
+    fn resolve_name_in_graph_measure(
+        &mut self,
         path: &ast::PathExpression,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if path.names.len() != 1 {
-            return Err(Error::unsupported(
-                "qualified or nested paths in a graph measure",
-            ));
-        }
-        let first = &path.names[0];
+        let first = &path.names[0].name;
         let context = self.graph_measure.as_ref().expect("measure context");
-        let property = context
-            .properties
-            .iter()
-            .find(|property| property.name.eq_ignore_case(&first.name));
-        match scope.lookup(&first.name) {
-            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Column(_) | Lookup::FieldOf(_) => {
-                match property {
-                    Some(property) if property.same_name_column => {}
-                    Some(_) => {
-                        reject!(
-                            path.span,
-                            "Name {} is ambiguous because it exists as both a column and a graph \
-                             property",
-                            path.to_sql()
-                        );
-                    }
-                    None => {
-                        reject!(
-                            path.span,
-                            "Columns are not supported in graph measure property expressions"
-                        );
-                    }
-                }
-            }
-            Lookup::Range(_) => {
-                return Err(Error::unsupported(
-                    "qualified source columns in a graph measure",
-                ));
-            }
-            Lookup::NotFound => {}
-            Lookup::Ambiguous | Lookup::AccessError(_) => {
-                return Err(Error::unsupported(
-                    "ambiguous source names in a graph measure",
-                ));
+        let mut properties = context.properties.iter();
+        let property = properties.find(|property| property.name.eq_ignore_case(first));
+        if !matches!(scope.lookup(first), Lookup::NotFound) {
+            match property {
+                Some(property) if property.same_name_column => {}
+                Some(_) => reject!(
+                    path.span,
+                    "Name {} is ambiguous because it exists as both a column and a graph property",
+                    path.to_sql()
+                ),
+                None => reject!(
+                    path.span,
+                    "Columns are not supported in graph measure property expressions"
+                ),
             }
         }
-        let expr = match self.resolve_constant(path)? {
-            Some(constant) => constant,
-            None => match property {
-                Some(property) => r::Expr::CatalogColumnRef {
-                    name: first.name.as_str().into(),
-                    ty: property.ty.clone(),
-                },
-                None if context
-                    .measure_names
-                    .iter()
-                    .any(|name| name.eq_ignore_case(&first.name)) =>
-                {
-                    return Err(Error::unsupported(
-                        "derived graph measures referencing other measures",
-                    ));
-                }
-                None => {
-                    return Err(Error::name_not_found(
-                        path.span,
-                        format!("Unrecognized name: {}", to_identifier_literal(&first.name)),
-                    ));
-                }
-            },
-        };
-        if !self.recursion.has_room_at(self.recursion.expr_depth) {
-            return Err(crate::stack::out_of_stack_space_resolving());
+        if let Some(constant) = self.resolve_constant(path)? {
+            return Ok(constant);
         }
-        Ok(expr)
+        if let Some(property) = property {
+            return Ok(r::Expr::CatalogColumnRef {
+                name: first.as_str().into(),
+                ty: property.ty.clone(),
+            });
+        }
+        let context = self.graph_measure.as_mut().expect("measure context");
+        context.unrecognized = Some(first.clone());
+        Err(unrecognized_name(scope, first, path.span))
     }
 
     pub(super) fn resolve_field_access(
@@ -375,6 +340,14 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
             Err(Error::name_not_found(field.span, message))
         }
     }
+}
+
+fn unrecognized_name(scope: &Scope, name: &str, span: Span) -> Error {
+    let mut message = format!("Unrecognized name: {}", to_identifier_literal(name));
+    if let Some(suggestion) = suggest_name(scope, name) {
+        let _ = write!(message, "; Did you mean {suggestion}?");
+    }
+    Error::name_not_found(span, message)
 }
 
 fn suggest_name<'a>(scope: &'a Scope, mistyped_name: &str) -> Option<&'a str> {

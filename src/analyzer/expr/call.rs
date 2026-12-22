@@ -407,14 +407,6 @@ impl Analyzer<'_> {
         is_safe: bool,
         span: Span,
     ) -> Result<Option<Function>> {
-        if self.expr_context.is_graph_measure
-            && let [name] = names
-            && name.eq_ignore_case("AGG")
-        {
-            return Err(Error::unsupported(
-                "derived graph measures referencing other measures",
-            ));
-        }
         if let Some(function) = BuiltinFunction::lookup(names) {
             if self.enclosing.request_option
                 && function.definition().constant_expression

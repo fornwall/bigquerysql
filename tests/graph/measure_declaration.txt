@@ -12,14 +12,6 @@ CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantit
 CREATE PROPERTY GRAPH g NODE TABLES (nodes AS n KEY(key) PROPERTIES(key, quantity, MEASURE(SUM(quantity)) AS metric), nodes AS m KEY(key) PROPERTIES(key, unknown_name AS metric))
   Unrecognized name: unknown_name at [1:155]
 
-# Collated graph properties are explicitly unimplemented with measures
-CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, COLLATE(CAST(quantity AS STRING), 'und:ci') AS q, MEASURE(MAX(q)) AS metric))
-  unsupported: collation metadata on graph properties in a graph with measures
-CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, MEASURE(MAX(q)) AS metric, COLLATE(CAST(quantity AS STRING), 'und:ci') AS q))
-  unsupported: collation metadata on graph properties in a graph with measures
-CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(key, CAST(quantity AS STRING) AS q, MEASURE(COLLATE(MAX(q), 'und:ci')) AS metric))
-  unsupported: collation metadata on graph properties in a graph with measures
-
 # A measure reads the properties of its table, declared before or after it, and keeps their columns
 CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(key) PROPERTIES(MEASURE(SUM(q) / SUM(price)) AS ratio, quantity AS q, price))
   tree: CreatePropertyGraphStmt name_path=[g]

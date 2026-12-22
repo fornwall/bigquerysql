@@ -163,6 +163,8 @@ impl<'a> Walk<'a, '_> {
                 differential_privacy::option_values(self.stmt, scan)?;
             }
             Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,
+            // BigQuery applies these rules to the query that reads a property.
+            Node::GraphPropertyDefinition(_) => return Ok(()),
             _ => {}
         }
         if matches!(

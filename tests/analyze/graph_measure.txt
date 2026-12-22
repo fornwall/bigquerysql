@@ -1,0 +1,109 @@
+# BigQuery dry runs of 2026-12-22
+
+# A measure reads the properties of its table, whatever their order, and the fields of their values
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_struct AS s, MEASURE(SUM(s.x)) AS m, MEASURE(MAX(c_int64)) AS n, c_int64))
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SUM(c_int64 + @@script.num_child_jobs)) AS m, MEASURE(WITH(a AS 1, SUM(c_int64))) AS n))
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SAFE.SUM(c_int64)) AS m, MEASURE((SUM(c_int64))) AS n))
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SAFE.MEASURE(SUM(c_int64))) AS m))
+  Function not found: MEASURE at [1:90]
+
+# A property has no collation in a measure
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (COLLATE(c_string, 'und:ci') AS s, MEASURE(COUNT(REGEXP_CONTAINS(s, 'a'))) AS m, MEASURE(COLLATE(MIN(s), 'und:ci')) AS n))
+
+# A measure reads other measures with AGG, declared before or after it
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(AGG(m2) + 1) AS m, MEASURE(SUM(c_int64)) AS m2, MEASURE([AGG(M2)][OFFSET(0)]) AS m3))
+  tree: CreatePropertyGraphStmt name_path=[sq, g]
+    node_table_list: alias=sweep key_list=[ColumnRef(sweep.c_int64#2 INT64)] label_name_list=[sweep]
+      input_scan: table=sweep path=sweep column_list=[sweep.c_int64#2] column_index_list=[1]
+      property_definition_list: expr=ColumnRef(sweep.c_int64#2 INT64) sql=c_int64 property_declaration_name=c_int64
+      property_definition_list: is_measure expr=FunctionCall($add, args=[AggregateFunctionCall(AGG, args=[CatalogColumnRef(m2, MEASURE<INT64>)], INT64), Literal(Int64(1), INT64)], INT64) sql="AGG(m2) + 1" property_declaration_name=m
+      property_definition_list: is_measure expr=AggregateFunctionCall(sum, args=[CatalogColumnRef(c_int64, INT64)], INT64) sql="SUM(c_int64)" property_declaration_name=m2
+      property_definition_list: is_measure expr=FunctionCall($array_at_offset, args=[FunctionCall($make_array, args=[AggregateFunctionCall(AGG, args=[CatalogColumnRef(M2, MEASURE<INT64>)], INT64)], ARRAY<INT64>), Literal(Int64(0), INT64)], INT64) sql="[AGG(M2)][OFFSET(0)]" property_declaration_name=m3
+    label_list: name=sweep property_declaration_name_list=[c_int64, m, m2, m3]
+    property_declaration_list: name=c_int64 ty=INT64
+    property_declaration_list: name=m ty=INT64
+    property_declaration_list: name=m2 ty=INT64
+    property_declaration_list: name=m3 ty=INT64
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SUM(c_int64)) AS m2, MEASURE(SUM(m2)) AS m))
+  MEASURE-typed arguments are only permitted in the AGG function at [1:123]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SUM(c_int64)) AS m2, MEASURE(SUM(c_int64) + m2) AS m))
+  MEASURE-typed arguments are only permitted in the AGG function at [1:134]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(AGG(c_int64)) AS m))
+  No matching signature for aggregate function AGG
+    Argument types: INT64
+    Signature: AGG(MEASURE<T1>)
+      Argument 1: expected MEASURE<T1>, found INT64 at [1:90]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SUM(c_int64)) AS m2, m2 AS k))
+  Unrecognized name: m2 at [1:111]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SUM(c_int64)) AS m2, MEASURE(SUM(AGG(m2) GROUP BY c_int64)) AS m))
+  AGG cannot be nested inside another aggregate function. at [1:123]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(AGG(m)) AS m))
+  The column m is recursive at [1:82]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(AGG(b)) AS A, MEASURE(AGG(C)) AS B, MEASURE(AGG(a)) AS c))
+  Recursive dependencies detected when resolving column A, which include objects (A, B, c) at [1:87]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(AGG(m1)) AS m0, MEASURE(AGG(m2)) AS m1, MEASURE(AGG(m3)) AS m2, MEASURE(AGG(m4)) AS m3, MEASURE(AGG(m5)) AS m4, MEASURE(AGG(m6)) AS m5, MEASURE(AGG(m7)) AS m6, MEASURE(AGG(m8)) AS m7, MEASURE(AGG(m9)) AS m8, MEASURE(SUM(k)) AS m9))
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(AGG(m1)) AS m0, MEASURE(AGG(m2)) AS m1, MEASURE(AGG(m3)) AS m2, MEASURE(AGG(m4)) AS m3, MEASURE(AGG(m5)) AS m4, MEASURE(AGG(m6)) AS m5, MEASURE(AGG(m7)) AS m6, MEASURE(AGG(m8)) AS m7, MEASURE(AGG(m9)) AS m8, MEASURE(AGG(m10)) AS m9, MEASURE(SUM(k)) AS m10))
+  Graph measure dependency chain is too deep: 11 (limit: 10) at [1:328]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(AGG(m0) + AGG(m1) + AGG(m2) + AGG(m3) + AGG(m4) + AGG(m5) + AGG(m6) + AGG(m7) + AGG(m8) + AGG(m9) + AGG(m10) + AGG(m11) + AGG(m12) + AGG(m13) + AGG(m14) + AGG(m15) + AGG(m16) + AGG(m17) + AGG(m18)) AS top, MEASURE(SUM(k)) AS m0, MEASURE(SUM(k)) AS m1, MEASURE(SUM(k)) AS m2, MEASURE(SUM(k)) AS m3, MEASURE(SUM(k)) AS m4, MEASURE(SUM(k)) AS m5, MEASURE(SUM(k)) AS m6, MEASURE(SUM(k)) AS m7, MEASURE(SUM(k)) AS m8, MEASURE(SUM(k)) AS m9, MEASURE(SUM(k)) AS m10, MEASURE(SUM(k)) AS m11, MEASURE(SUM(k)) AS m12, MEASURE(SUM(k)) AS m13, MEASURE(SUM(k)) AS m14, MEASURE(SUM(k)) AS m15, MEASURE(SUM(k)) AS m16, MEASURE(SUM(k)) AS m17, MEASURE(SUM(k)) AS m18))
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(AGG(m0) + AGG(m1) + AGG(m2) + AGG(m3) + AGG(m4) + AGG(m5) + AGG(m6) + AGG(m7) + AGG(m8) + AGG(m9) + AGG(m10) + AGG(m11) + AGG(m12) + AGG(m13) + AGG(m14) + AGG(m15) + AGG(m16) + AGG(m17) + AGG(m18) + AGG(m19)) AS top, MEASURE(SUM(k)) AS m0, MEASURE(SUM(k)) AS m1, MEASURE(SUM(k)) AS m2, MEASURE(SUM(k)) AS m3, MEASURE(SUM(k)) AS m4, MEASURE(SUM(k)) AS m5, MEASURE(SUM(k)) AS m6, MEASURE(SUM(k)) AS m7, MEASURE(SUM(k)) AS m8, MEASURE(SUM(k)) AS m9, MEASURE(SUM(k)) AS m10, MEASURE(SUM(k)) AS m11, MEASURE(SUM(k)) AS m12, MEASURE(SUM(k)) AS m13, MEASURE(SUM(k)) AS m14, MEASURE(SUM(k)) AS m15, MEASURE(SUM(k)) AS m16, MEASURE(SUM(k)) AS m17, MEASURE(SUM(k)) AS m18, MEASURE(SUM(k)) AS m19))
+  Graph measure top has too many dependencies (limit: 20) at [1:87]
+
+# A measure reads no column of the table
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(c_json)) AS m))
+  Columns are not supported in graph measure property expressions at [1:99]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(WITH(a AS 1, SUM(k) + a)) AS m))
+  Columns are not supported in graph measure property expressions at [1:117]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS c_string, MEASURE(SUM(c_string)) AS m))
+  Name c_string is ambiguous because it exists as both a column and a graph property at [1:106]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (sweep.c_int64 AS k))
+  Unrecognized name: sweep at [1:73]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(c_int6)) AS m))
+  Unrecognized name: c_int6; Did you mean c_int64? at [1:99]
+
+# A measure is one call of MEASURE with an alias, checked before the properties resolve
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (nosuch AS k, MEASURE(SUM(k))))
+  alias is required for MEASURE property at [1:86]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (nosuch AS k, MEASURE(DISTINCT SUM(k)) AS m))
+  MEASURE expression cannot contain clauses such as GROUP BY, HAVING MIN/MAX etc. at [1:86]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (nosuch AS k, MEASURE(SUM(k) HAVING MAX k) AS m))
+  MEASURE expression cannot contain clauses such as GROUP BY, HAVING MIN/MAX etc. at [1:86]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(nosuch)) AS m, MEASURE(SUM(k)) AS m))
+  Duplicate graph property name m at [1:114]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(k)) AS k))
+  Duplicate graph property name k at [1:87]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS i, c_int64 AS i, MEASURE(SUM(i)) AS m))
+  Duplicate graph property name i at [1:61]
+
+# Every property that a measure reads is within an aggregate, which has no modifiers of its own
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(k HAVING MAX k) + k) AS m))
+  Graph properties in a measure expression can only be referenced within an aggregate function call: SUM(k HAVING MAX k) + k at [1:87]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(k HAVING MAX k)) AS m))
+  Measure expression must not contain an aggregate function with a HAVING MIN/MAX clause: SUM(k HAVING MAX k) at [1:87]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(ARRAY_AGG(k ORDER BY k)) AS m))
+  Measure expression must not contain an aggregate function with an ORDER BY clause: ARRAY_AGG(k ORDER BY k) at [1:87]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64, MEASURE(SUM(c_int64 WHERE c_int64 > 1)) AS m))
+  Measure expression must not contain an aggregate function with a WHERE filter clause: SUM(c_int64 WHERE c_int64 > 1) at [1:82]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(MAX(k) GROUP BY k HAVING MAX(k) > 1)) AS m))
+  Measure expression must not contain an aggregate function with a HAVING filter clause: SUM(MAX(k) GROUP BY k HAVING MAX(k) > 1) at [1:87]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(MAX_BY(k, k)) AS m))
+  Measure expression for column m must not reference UDA; found: max_by at [1:87]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(SUM(k))) AS m))
+  Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. at [1:95]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(GROUPING(k)) AS m))
+  GROUPING function is not supported in a MEASURE expression at [1:95]
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(k HAVING MAX k)) AS m OPTIONS (description = 1)))
+  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:144]
+
+# BigQuery refuses these after a statement resolved, in the order of the aggregates
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(MAX(k) GROUP BY k) + STDDEV(k)) AS m))
+  GROUP BY is not allowed in a measure expression in BigQuery.
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(STDDEV(k) + SUM(MAX(k) GROUP BY k)) AS m))
+  Aggregate function stddev is not allowed in a measure expression in BigQuery.
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_string AS k, MEASURE(HLL_COUNT.INIT(k)) AS m))
+  Aggregate function init is not allowed in a measure expression in BigQuery.
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(SUM(k) + COUNT(*)) AS m, MEASURE(1) AS n))
+  COUNT(*) is not allowed in a measure expression in BigQuery. Please specify a column, e.g., COUNT(<column_name>).
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_struct, MEASURE(COUNT(DISTINCT c_struct) + COUNT(*)) AS m))
+  Measure 'm' cannot be used in a query: aggregate functions with DISTINCT do not support arguments of type STRUCT<x INT64>.
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (c_int64 AS k, MEASURE(1) AS m, MEASURE(STDDEV(k)) AS n))
+  Invalid measure expression 'm'. A measure expression must contain at least one aggregate function referencing a graph property.

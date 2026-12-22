@@ -1,25 +1,37 @@
 use super::{create_mode_of, identifier_vector, is_temp};
+use crate::analyzer::aggregate::AggregationOutput;
 use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::resolved::visit::Visitable;
-use crate::types::GraphElementKind;
+use crate::types::{Collation, GraphElementKind, MeasureType, Type};
 
+/// The measures of an element table while they resolve.
 pub(crate) struct GraphMeasureContext {
-    pub(crate) properties: Vec<MeasureScalarProperty>,
-    pub(crate) measure_names: Vec<String>,
-    pub(crate) aggregate_depth: usize,
+    /// The properties that a measure can read by now.
+    pub(crate) properties: Vec<MeasureInput>,
+    /// The name, if any, for which the measure being resolved failed.
+    pub(crate) unrecognized: Option<String>,
+    /// The number of aggregate calls resolved so far, which stay where they are written.
+    pub(crate) aggregates: usize,
 }
 
-pub(crate) struct MeasureScalarProperty {
+pub(crate) struct MeasureInput {
     pub(crate) name: String,
-    pub(crate) ty: crate::Type,
+    pub(crate) ty: Type,
+    /// Whether the property is the column of the same name.
     pub(crate) same_name_column: bool,
 }
+
+/// How many measures one measure can read that are written after it, and how long a chain of
+/// them can be.
+const MAX_MEASURE_DEPENDENCIES: usize = 20;
+const MAX_MEASURE_CHAIN: usize = 10;
 
 const PROPERTIES_CLAUSE: &str = "PROPERTIES clause";
 
@@ -34,6 +46,7 @@ impl GraphElementKind {
 
 struct PropertyDeclaration {
     resolved: r::GraphPropertyDeclaration,
+    collation: Collation,
     span: Span,
     is_measure: bool,
 }
@@ -115,20 +128,6 @@ impl Analyzer<'_> {
             );
         }
 
-        let definitions = || {
-            node_table_list
-                .iter()
-                .chain(&edge_table_list)
-                .flat_map(|table| &table.property_definition_list)
-        };
-        if definitions().any(|definition| definition.is_measure)
-            && definitions().any(|definition| definition.expr.value_collation().is_specified())
-        {
-            return Err(Error::unsupported(
-                "collation metadata on graph properties in a graph with measures",
-            ));
-        }
-
         Ok(r::Statement::CreatePropertyGraph(
             r::CreatePropertyGraphStmt {
                 hint_list: Vec::new(),
@@ -184,7 +183,7 @@ impl Analyzer<'_> {
             }
         };
 
-        let scope = self.operand_scope(Some(alias.clone()), names);
+        let scope = self.scope_of(names.columns);
         let earlier_labels = declarations.labels.len();
         let (label_name_list, property_definition_list) = self.resolve_labels_and_properties(
             ast_table,
@@ -298,6 +297,7 @@ impl Analyzer<'_> {
                 property_names.push(declaration.name.clone());
                 declarations.properties.push(PropertyDeclaration {
                     resolved: declaration,
+                    collation: definition.expr.value_collation(),
                     span,
                     is_measure: definition.is_measure,
                 });
@@ -338,6 +338,9 @@ impl Analyzer<'_> {
                     .collect())
             }
             ast::GraphPropertiesKind::Derived(list) => {
+                for property in list {
+                    reject_measure_syntax(property)?;
+                }
                 let (measures, others): (Vec<_>, Vec<_>) = list
                     .iter()
                     .partition(|property| measured_expr(&property.expr).is_some());
@@ -345,36 +348,111 @@ impl Analyzer<'_> {
                     .into_iter()
                     .map(|property| self.resolve_derived_property(property, scope))
                     .collect::<Result<Vec<_>>>()?;
-                let context = GraphMeasureContext {
-                    properties: resolved
-                        .iter()
-                        .map(|(definition, _)| {
-                            let name = &definition.property_declaration_name;
-                            let same_name_column = matches!(&definition.expr,
-                            r::Expr::ColumnRef { column, .. } if column.name.eq_ignore_case(name));
-                            MeasureScalarProperty {
-                                name: name.clone(),
-                                ty: definition.expr.ty().clone(),
-                                same_name_column,
-                            }
-                        })
-                        .collect(),
-                    measure_names: measures
-                        .iter()
-                        .map(|property| property_name(property))
-                        .collect::<Result<_>>()?,
-                    aggregate_depth: 0,
+                if measures.is_empty() {
+                    return Ok(resolved);
+                }
+                let mut context = GraphMeasureContext {
+                    properties: Vec::with_capacity(list.len()),
+                    unrecognized: None,
+                    aggregates: 0,
                 };
+                for (definition, _) in &resolved {
+                    let ty = definition.expr.ty().clone();
+                    context.add_property(definition, ty, properties.span)?;
+                }
                 let saved = self.graph_measure.replace(context);
-                let measures = measures
-                    .into_iter()
-                    .map(|property| self.resolve_derived_property(property, scope))
-                    .collect::<Result<Vec<_>>>();
+                let measures = self.resolve_graph_measures(&measures, scope);
                 self.graph_measure = saved;
                 resolved.extend(measures?);
                 Ok(resolved)
             }
         }
+    }
+
+    /// Resolves measures, each after the ones that it reads.
+    fn resolve_graph_measures(
+        &mut self,
+        measures: &[&ast::GraphDerivedProperty],
+        scope: &Scope,
+    ) -> Result<Vec<(r::GraphPropertyDefinition, Span)>> {
+        let mut names: Vec<String> = Vec::with_capacity(measures.len());
+        for property in measures {
+            let name = property_name(property)?;
+            if names.iter().any(|earlier| earlier.eq_ignore_case(&name)) {
+                reject!(property.span, "Duplicate graph property name {name}");
+            }
+            names.push(name);
+        }
+        let mut resolved: Vec<Option<(r::GraphPropertyDefinition, Span)>> =
+            measures.iter().map(|_| None).collect();
+        for first in 0..measures.len() {
+            // Each is read by the one before it; with how often it has been tried.
+            let mut chain = vec![(first, 0)];
+            while let Some((current, attempts)) = chain.last_mut() {
+                let (current, property) = (*current, measures[*current]);
+                if resolved[current].is_some() {
+                    chain.pop();
+                    continue;
+                }
+                *attempts += 1;
+                if *attempts > MAX_MEASURE_DEPENDENCIES {
+                    reject!(
+                        property.span,
+                        "Graph measure {} has too many dependencies (limit: \
+                         {MAX_MEASURE_DEPENDENCIES})",
+                        names[current]
+                    );
+                }
+                self.measure_context().unrecognized = None;
+                self.begin_aggregation(scope, None, Vec::new(), AggregationOutput::Sql);
+                let error = match self.resolve_derived_property(property, scope) {
+                    Ok(measure) => {
+                        let ty = MeasureType::new(measure.0.expr.ty().clone());
+                        let ty = Type::Measure(ty.into());
+                        let context = self.measure_context();
+                        context.add_property(&measure.0, ty, property.span)?;
+                        resolved[current] = Some(measure);
+                        continue;
+                    }
+                    Err(error) => error,
+                };
+                let unrecognized = self.measure_context().unrecognized.take();
+                let Some(next) = unrecognized
+                    .and_then(|name| names.iter().position(|other| other.eq_ignore_case(&name)))
+                else {
+                    return Err(error);
+                };
+                let span = measures[next].span;
+                if chain.iter().any(|(open, _)| *open == next) {
+                    let chain: Vec<&str> = chain.iter().map(|(open, _)| &*names[*open]).collect();
+                    match chain[..] {
+                        [name] => reject!(span, "The column {name} is recursive"),
+                        _ => reject!(
+                            span,
+                            "Recursive dependencies detected when resolving column {}, which \
+                             include objects ({})",
+                            chain[0],
+                            chain.join(", ")
+                        ),
+                    }
+                }
+                chain.push((next, 0));
+                if chain.len() > MAX_MEASURE_CHAIN {
+                    reject!(
+                        span,
+                        "Graph measure dependency chain is too deep: {} (limit: \
+                         {MAX_MEASURE_CHAIN})",
+                        chain.len()
+                    );
+                }
+            }
+        }
+        self.block.aggregation = None;
+        Ok(resolved.into_iter().flatten().collect())
+    }
+
+    fn measure_context(&mut self) -> &mut GraphMeasureContext {
+        self.graph_measure.as_mut().expect("measure context")
     }
 
     fn resolve_derived_property(
@@ -396,19 +474,41 @@ impl Analyzer<'_> {
             scope,
         )?;
         validate_property_value_expr(&expr, input.span())?;
-        if is_measure {
-            validate_measure_property_value(&expr, input.span().text(self.src), property.span)?;
-        }
         let target = Some(OptionTarget::GraphProperty);
         let option_list = self.resolve_options_list(property.options.as_ref(), target)?;
+        let sql = input.span().text(self.src).to_string();
+        if is_measure {
+            validate_measure(&name, &expr, &sql, property.span)?;
+        }
         let definition = r::GraphPropertyDefinition {
             is_measure,
-            sql: input.span().text(self.src).to_string(),
+            sql,
             expr,
             property_declaration_name: name,
             option_list,
         };
         Ok((definition, property.expr.span()))
+    }
+}
+
+impl GraphMeasureContext {
+    fn add_property(
+        &mut self,
+        definition: &r::GraphPropertyDefinition,
+        ty: Type,
+        span: Span,
+    ) -> Result<()> {
+        let name = &definition.property_declaration_name;
+        if (self.properties.iter()).any(|earlier| earlier.name.eq_ignore_case(name)) {
+            reject!(span, "Duplicate graph property name {name}");
+        }
+        self.properties.push(MeasureInput {
+            name: name.clone(),
+            ty,
+            same_name_column: matches!(&definition.expr, r::Expr::ColumnRef { column, .. }
+                if column.name.eq_ignore_case(name)),
+        });
+        Ok(())
     }
 }
 
@@ -511,30 +611,73 @@ fn property_name(property: &ast::GraphDerivedProperty) -> Result<String> {
     }
 }
 
-fn validate_measure_property_value(expr: &r::Expr, sql: &str, span: Span) -> Result<()> {
-    if expr.descendants().any(|node| {
-        matches!(
-            node.as_expr(),
-            Some(r::Expr::WithExpr(_) | r::Expr::Parameter { .. } | r::Expr::SystemVariable { .. })
-        )
-    }) {
-        return Err(Error::unsupported(
-            "local variables or parameters in a graph measure",
-        ));
-    }
+/// Checks what the aggregates of a measure hold, and that they hold every property it reads.
+fn validate_measure(name: &str, expr: &r::Expr, sql: &str, span: Span) -> Result<()> {
     let mut pending = vec![r::visit::Node::Expr(expr)];
     while let Some(node) = pending.pop() {
         match node.as_expr() {
-            Some(r::Expr::AggregateFunctionCall(_)) => continue,
-            Some(r::Expr::CatalogColumnRef { .. }) => {
-                reject!(
-                    span,
-                    "Graph properties in a measure expression can only be referenced within an \
-                     aggregate function call: {sql}"
-                );
-            }
+            Some(r::Expr::AggregateFunctionCall(_)) => {}
+            Some(r::Expr::CatalogColumnRef { .. }) => reject!(
+                span,
+                "Graph properties in a measure expression can only be referenced within an \
+                 aggregate function call: {sql}"
+            ),
             _ => node.children(&mut pending),
         }
+    }
+    let calls = expr.descendants().filter_map(|node| match node.as_expr() {
+        Some(r::Expr::AggregateFunctionCall(call)) => Some(call),
+        _ => None,
+    });
+    for call in calls {
+        let clause = if call.having_modifier.is_some() {
+            "a HAVING MIN/MAX"
+        } else if !call.order_by_item_list.is_empty() {
+            "an ORDER BY"
+        } else if call.where_expr.is_some() {
+            "a WHERE filter"
+        } else if (call.multi_level.as_ref()).is_some_and(|level| level.having_expr.is_some()) {
+            "a HAVING filter"
+        } else {
+            // BigQuery defines these two in SQL.
+            if matches!(&call.function, Function::Builtin(function)
+                if !matches!(function, BuiltinFunction::MaxBy | BuiltinFunction::MinBy))
+            {
+                continue;
+            }
+            reject!(
+                span,
+                "Measure expression for column {name} must not reference UDA; found: {}",
+                call.function.name()
+            );
+        };
+        reject!(
+            span,
+            "Measure expression must not contain an aggregate function with {clause} clause: {sql}"
+        );
+    }
+    Ok(())
+}
+
+fn reject_measure_syntax(property: &ast::GraphDerivedProperty) -> Result<()> {
+    if measured_expr(&property.expr).is_none() {
+        return Ok(());
+    }
+    if property.alias.is_none() {
+        reject!(property.span, "alias is required for MEASURE property");
+    }
+    if let ast::Expr::FunctionCall {
+        span,
+        distinct,
+        modifiers,
+        ..
+    } = property.expr.unparenthesized()
+        && (*distinct || modifiers.is_some())
+    {
+        reject!(
+            *span,
+            "MEASURE expression cannot contain clauses such as GROUP BY, HAVING MIN/MAX etc."
+        );
     }
     Ok(())
 }
@@ -630,7 +773,15 @@ fn unique_property_declarations(
                     current.name
                 );
             }
-            Some(earlier) if earlier.resolved.ty == current.ty => {}
+            Some(earlier) if earlier.resolved.ty == current.ty => {
+                if earlier.collation != declaration.collation {
+                    reject!(
+                        declaration.span,
+                        "The property declaration of '{}' has type annotation conflicts",
+                        current.name
+                    );
+                }
+            }
             Some(earlier) => {
                 reject!(
                     declaration.span,

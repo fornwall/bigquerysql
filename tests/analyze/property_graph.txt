@@ -122,10 +122,6 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC LABEL (name))
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC PROPERTIES (name))
   Dynamic properties are not supported at [1:80]
 
-# A derived measure property is unsupported
-CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id, MEASURE(SUM(id)) AS total, MEASURE(AGG(total)) AS derived))
-  unsupported: derived graph measures referencing other measures
-
 # A bare create may not name one of its own element tables
 # The graph's name collides with an element table only when their written paths match, segment
 # for segment and case for case.
@@ -2041,3 +2037,9 @@ CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) PROPERTIES (Key OPTIO
   Unsupported option 'use_longest_match' in property OPTIONS
 CREATE PROPERTY GRAPH ds.g NODE TABLES (KeyValue KEY (Key) OPTIONS (synonyms = ['a', NULL]))
   NULL elements are not allowed; failed to set 'synonyms' in label OPTIONS
+
+# The rules for a query, such as those on SAFE and the names of collations, are not for a property
+# Dry runs of 2026-12-22
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep KEY (c_int64) PROPERTIES (SAFE.LOWER(c_string) AS s, COLLATE(c_string, 'nosuch') AS c))
+CREATE PROPERTY GRAPH sq.g NODE TABLES (sweep AS a KEY (c_int64) LABEL P PROPERTIES (c_string AS x), sweep AS b KEY (c_int64) LABEL P PROPERTIES (COLLATE(c_string, 'und:ci') AS x))
+  The property declaration of 'x' has type annotation conflicts at [1:147]

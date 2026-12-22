@@ -170,7 +170,11 @@ impl Analyzer<'_> {
             let ast::GroupingItemKind::Expr(expr) = &item.kind else {
                 unreachable!("validated aggregate grouping item");
             };
-            let key = self.resolve_expr_in("GROUP BY inside aggregate", expr, &scope)?;
+            let context = ExprContext {
+                is_graph_measure: self.expr_context.is_graph_measure,
+                ..ExprContext::from("GROUP BY inside aggregate")
+            };
+            let key = self.resolve_expr_in(context, expr, &scope)?;
             if let Some(description) = types::ungroupable_description(key.ty()) {
                 return Err(Error::type_mismatch(
                     item.span,
@@ -250,6 +254,7 @@ impl Analyzer<'_> {
             ExprContext {
                 clause: "multi-level aggregate",
                 allows_aggregation: true,
+                is_graph_measure: self.expr_context.is_graph_measure,
                 analytic: AnalyticContext::Forbidden,
                 post_group_by: true,
                 ..ExprContext::default()
