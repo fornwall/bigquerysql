@@ -112,7 +112,7 @@ impl Analyzer<'_> {
                 a.resolve_query_and_output_columns(
                     query,
                     object_type,
-                    match &self_reference {
+                    match self_reference {
                         Some(name) => QueryProducer::RecursiveView(name),
                         None => QueryProducer::Named("$view"),
                     },

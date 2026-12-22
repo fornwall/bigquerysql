@@ -5,9 +5,8 @@ use super::{
 };
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::types::implicitly_coerces_to;
-use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryName, SubqueryState};
-use crate::analyzer::{Analyzer, NameList, SharedNames, functions};
-use crate::ascii::EqIgnoreCase as _;
+use crate::analyzer::with::{NamedSubquery, SubqueryName, SubqueryState, WithClauses};
+use crate::analyzer::{Analyzer, NameList, SharedNames, functions, no_columns};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
@@ -17,17 +16,19 @@ use crate::types::Collation;
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_recursive_query(
         &mut self,
-        name: &SubqueryName,
+        name: SubqueryName,
         query: &ast::Query,
         unique_alias: String,
     ) -> Result<(r::Scan, SharedNames)> {
         let syntax = recursive_union(query)?;
-        self.with_clauses
-            .subqueries
-            .push(NamedSubquery::in_non_recursive_term(
-                name.clone(),
-                unique_alias.clone(),
-            ));
+        let own = self.with_clauses.subqueries.len();
+        self.with_clauses.subqueries.push(NamedSubquery {
+            name,
+            unique_alias,
+            column_list: Vec::new(),
+            namelist: no_columns(),
+            state: SubqueryState::NonRecursiveTerm,
+        });
         let op_type = operation_type(syntax.first());
         let by_name = syntax.first().column_match.is_some();
         let mut seeds = Vec::new();
@@ -65,11 +66,7 @@ impl Analyzer<'_> {
             self.union_of_seeds(&syntax, seeds, &column_list, op_type)
         };
 
-        let active = self
-            .with_clauses
-            .subqueries
-            .last_mut()
-            .expect("the recursive placeholder was just inserted");
+        let active = &mut self.with_clauses.subqueries[own];
         active.column_list.clone_from(&column_list);
         active.namelist.clone_from(&namelist);
         active.state = SubqueryState::RecursiveTerm;
@@ -77,16 +74,8 @@ impl Analyzer<'_> {
         let first_reference = self.with_clauses.recursive_refs.len();
         let mut branch =
             self.resolve_set_operation_input(syntax.inputs, recursive_input, op_type)?;
-        self.with_clauses
-            .subqueries
-            .last_mut()
-            .expect("the active recursive entry remains registered")
-            .state = SubqueryState::Resolved;
-        validate_recursive_term(
-            &branch.scan,
-            &self.with_clauses.recursive_refs[first_reference..],
-            &unique_alias,
-        )?;
+        validate_recursive_term(&branch.scan, &self.with_clauses, first_reference)?;
+        self.with_clauses.subqueries.truncate(own);
 
         let at = syntax.branch_span(seed_count);
         if by_name {
@@ -334,13 +323,16 @@ impl RecursionBarrier {
     }
 }
 
+/// Checks the references to recursive queries in the recursive term `scan` of the innermost
+/// one, which `with` records from `first_reference` on.
 fn validate_recursive_term(
     scan: &r::Scan,
-    references: &[RecursiveRefInfo],
-    recursive_query_name: &str,
+    with: &WithClauses,
+    first_reference: usize,
 ) -> Result<()> {
     use r::visit::Node;
 
+    let own = with.subqueries.len() - 1;
     let mut seen_recursive_reference = false;
     let mut stack = vec![(Node::Scan(scan), None::<RecursionBarrier>)];
     let mut children = Vec::new();
@@ -352,15 +344,12 @@ fn validate_recursive_term(
                     .first()
                     .expect("a recursive reference has at least one column")
                     .id;
-                let info = references
+                let info = with.recursive_refs[first_reference..]
                     .iter()
                     .find(|info| info.first_column_id == first_column_id)
                     .expect("every RecursiveRefScan has analyzer source information");
-                let table = &info.sql_name;
-                let is_outer = !info
-                    .recursive_query_name
-                    .eq_ignore_case(recursive_query_name);
-                let message = if is_outer {
+                let table = &with.subqueries[info.subquery].name.sql;
+                let message = if info.subquery != own {
                     RecursionBarrier::NestedWithEntry.message(table)
                 } else if seen_recursive_reference {
                     format!("Multiple recursive references to table '{table}' are not allowed")

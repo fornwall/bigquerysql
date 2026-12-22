@@ -1,5 +1,5 @@
 use crate::analyzer::query::QueryRole;
-use crate::analyzer::{Analyzer, Scope, SharedNames, no_columns, shared_names, wrap_in_with};
+use crate::analyzer::{Analyzer, Scope, SharedNames, shared_names, wrap_in_with};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -29,7 +29,6 @@ impl SubqueryName {
     }
 }
 
-#[derive(Clone)]
 pub(super) struct NamedSubquery {
     pub(super) name: SubqueryName,
     pub(super) unique_alias: String,
@@ -45,18 +44,6 @@ pub(super) enum SubqueryState {
     NonRecursiveTerm,
     /// The recursive term of the entry is resolving, whose reads of it are recursive references.
     RecursiveTerm,
-}
-
-impl NamedSubquery {
-    pub(super) fn in_non_recursive_term(name: SubqueryName, unique_alias: String) -> Self {
-        NamedSubquery {
-            name,
-            unique_alias,
-            column_list: Vec::new(),
-            namelist: no_columns(),
-            state: SubqueryState::NonRecursiveTerm,
-        }
-    }
 }
 
 /// The WITH entries in scope and what resolving them recorded.
@@ -79,12 +66,11 @@ impl WithClauses {
     }
 }
 
-#[derive(Debug, Clone)]
 pub(super) struct RecursiveRefInfo {
     pub(super) first_column_id: usize,
     pub(super) span: crate::Span,
-    pub(super) recursive_query_name: String,
-    pub(super) sql_name: String,
+    /// The place in [`WithClauses::subqueries`] of the query referred to.
+    pub(super) subquery: usize,
 }
 
 impl Analyzer<'_> {
@@ -124,31 +110,16 @@ impl Analyzer<'_> {
             }
             let unique_alias = self.with_clauses.unique_alias(&entry.name.name);
             let (scan, namelist) = if self_recursive {
-                let inner_entries =
-                    self.resolve_with_clause(entry.query.with_clause.as_deref(), false)?;
+                let inner = entry.query.with_clause.as_deref();
+                let outer_count = self.with_clauses.subqueries.len();
+                let inner_entries = self.resolve_with_clause(inner, false)?;
                 let (scan, namelist) = self.resolve_recursive_query(
-                    &SubqueryName::single(&entry.name.name),
+                    SubqueryName::single(&entry.name.name),
                     &entry.query,
                     unique_alias.clone(),
                 )?;
-                let scan = if inner_entries.is_empty() {
-                    scan
-                } else {
-                    let recursive_entry = self
-                        .with_clauses
-                        .subqueries
-                        .pop()
-                        .expect("recursive resolution leaves its entry registered");
-                    self.pop_named_subqueries(inner_entries.len());
-                    self.with_clauses.subqueries.push(recursive_entry);
-                    let recursive = entry
-                        .query
-                        .with_clause
-                        .as_ref()
-                        .is_some_and(|with| with.recursive);
-                    wrap_in_with(scan, inner_entries, recursive)
-                };
-                (scan, namelist)
+                self.with_clauses.subqueries.truncate(outer_count);
+                (wrap_in_with(scan, inner, inner_entries), namelist)
             } else {
                 let (scan, scope) =
                     self.resolve_query(&entry.query, &entry.name.name, QueryRole::Nested)?;
@@ -157,24 +128,13 @@ impl Analyzer<'_> {
             let column_list = scan.column_list().to_vec();
             self.recorded_column_access
                 .extend(column_list.iter().map(|c| c.id));
-            if self_recursive {
-                let active = self
-                    .with_clauses
-                    .subqueries
-                    .last_mut()
-                    .expect("recursive resolution leaves its entry registered");
-                debug_assert!(active.name.sql.eq_ignore_case(&entry.name.name));
-                active.column_list.clone_from(&column_list);
-                active.namelist.clone_from(&namelist);
-            } else {
-                self.with_clauses.subqueries.push(NamedSubquery {
-                    name: SubqueryName::single(&entry.name.name),
-                    unique_alias: unique_alias.clone(),
-                    column_list,
-                    namelist,
-                    state: SubqueryState::Resolved,
-                });
-            }
+            self.with_clauses.subqueries.push(NamedSubquery {
+                name: SubqueryName::single(&entry.name.name),
+                unique_alias: unique_alias.clone(),
+                column_list,
+                namelist,
+                state: SubqueryState::Resolved,
+            });
             if self.privacy_policy.read_by(&scan) {
                 self.privacy_policy.with_entries.push(unique_alias.clone());
             }
@@ -186,15 +146,6 @@ impl Analyzer<'_> {
         Ok(entries)
     }
 
-    pub(super) fn pop_named_subqueries(&mut self, count: usize) {
-        let kept = self.named_subquery_count() - count;
-        self.with_clauses.subqueries.truncate(kept);
-    }
-
-    pub(super) fn named_subquery_count(&self) -> usize {
-        self.with_clauses.subqueries.len()
-    }
-
     pub(super) fn find_named_subquery(&self, names: &[&str]) -> Option<usize> {
         self.with_clauses
             .subqueries
@@ -204,14 +155,11 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_recursive_view_query(
         &mut self,
-        name: &SubqueryName,
+        name: SubqueryName,
         query: &ast::Query,
     ) -> Result<(r::Scan, SharedNames)> {
         let unique_alias = self.with_clauses.unique_alias("$view");
-        let registered = self.named_subquery_count();
-        let resolved = self.resolve_recursive_query(name, query, unique_alias);
-        self.pop_named_subqueries(self.named_subquery_count() - registered);
-        resolved
+        self.resolve_recursive_query(name, query, unique_alias)
     }
 
     pub(super) fn starts_from_named_subquery(&self, names: &[&str]) -> bool {
@@ -266,8 +214,7 @@ impl Analyzer<'_> {
             self.with_clauses.recursive_refs.push(RecursiveRefInfo {
                 first_column_id,
                 span,
-                recursive_query_name: subquery.unique_alias.clone(),
-                sql_name: subquery.name.sql.clone(),
+                subquery: index,
             });
             r::Scan::RecursiveRef(r::RecursiveRefScan {
                 hint_list: Vec::new(),
@@ -348,7 +295,6 @@ fn sort_recursive_entries<'a>(
         .collect();
     let mut state = vec![0_u8; entries.len()];
     let mut chain: Vec<usize> = Vec::new();
-    let mut self_recursive = vec![false; entries.len()];
     let mut sorted = Vec::with_capacity(entries.len());
 
     #[derive(Clone, Copy)]
@@ -382,19 +328,14 @@ fn sort_recursive_entries<'a>(
                 state[index] = 1;
                 chain.push(index);
                 stack.push(Task::Finish(index));
-                for &dependency in &references[index] {
-                    if dependency == index {
-                        self_recursive[index] = true;
-                    } else {
-                        stack.push(Task::Start(dependency));
-                    }
-                }
+                let others = references[index].iter().filter(|&&read| read != index);
+                stack.extend(others.map(|&read| Task::Start(read)));
             }
             Task::Finish(index) => {
                 debug_assert_eq!(chain.last(), Some(&index));
                 chain.pop();
                 state[index] = 2;
-                sorted.push((entries[index], self_recursive[index]));
+                sorted.push((entries[index], references[index].contains(&index)));
             }
         }
     }
@@ -510,6 +451,7 @@ pub(super) fn references_table_path(query: &ast::Query, target: &[String]) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analyzer::no_columns;
     use crate::parse;
     use crate::{AnalyzeOptions, SimpleCatalog};
 
@@ -571,13 +513,13 @@ mod tests {
                 ast::visit::Node::Query(&statement.query),
                 &options,
             );
-            analyzer
-                .with_clauses
-                .subqueries
-                .push(NamedSubquery::in_non_recursive_term(
-                    SubqueryName::single("q"),
-                    "outer".to_string(),
-                ));
+            analyzer.with_clauses.subqueries.push(NamedSubquery {
+                name: SubqueryName::single("q"),
+                unique_alias: "outer".to_string(),
+                column_list: Vec::new(),
+                namelist: no_columns(),
+                state: SubqueryState::Resolved,
+            });
 
             let Err(error) = analyzer.resolve_query(&statement.query, "$query", QueryRole::Nested)
             else {
@@ -585,7 +527,7 @@ mod tests {
             };
 
             assert_eq!(error.message(), "Unrecognized name: missing", "{sql}");
-            assert_eq!(analyzer.named_subquery_count(), 1, "{sql}");
+            assert_eq!(analyzer.with_clauses.subqueries.len(), 1, "{sql}");
             assert_eq!(analyzer.find_named_subquery(&["q"]), Some(0), "{sql}");
         }
     }

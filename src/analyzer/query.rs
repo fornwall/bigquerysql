@@ -60,23 +60,17 @@ impl Analyzer<'_> {
         role: QueryRole,
         operators: &[ast::PipeOperator],
     ) -> Result<(r::Scan, Scope)> {
-        let named_subquery_count = self.named_subquery_count();
+        let outer_count = self.with_clauses.subqueries.len();
         let resolved = self
             .resolve_with_clause(query.with_clause.as_deref(), role == QueryRole::Statement)
             .and_then(|entries| {
                 self.resolve_query_after_with(query, alias, operators)
                     .map(|resolved| (entries, resolved))
             });
-        self.pop_named_subqueries(self.named_subquery_count() - named_subquery_count);
+        self.with_clauses.subqueries.truncate(outer_count);
         let (entries, (scan, scope)) = resolved?;
-        if entries.is_empty() {
-            return Ok((scan, scope));
-        }
-        let recursive = query
-            .with_clause
-            .as_ref()
-            .is_some_and(|with| with.recursive);
-        Ok((wrap_in_with(scan, entries, recursive), scope))
+        let scan = wrap_in_with(scan, query.with_clause.as_deref(), entries);
+        Ok((scan, scope))
     }
 
     fn resolve_query_after_with(

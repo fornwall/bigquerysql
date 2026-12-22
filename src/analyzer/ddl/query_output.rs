@@ -321,10 +321,9 @@ pub(super) enum DeclaredColumns<'a> {
     },
 }
 
-#[derive(Clone, Copy)]
 pub(in crate::analyzer) enum QueryProducer<'a> {
     Named(&'a str),
-    RecursiveView(&'a SubqueryName),
+    RecursiveView(SubqueryName),
 }
 
 pub(in crate::analyzer) struct QueryOutput {

@@ -32,27 +32,27 @@ impl Analyzer<'_> {
         scope: Scope,
         operators: &[ast::PipeOperator],
     ) -> Result<(r::Scan, Scope)> {
-        let named_start = self.named_subquery_count();
+        let outer_count = self.with_clauses.subqueries.len();
         let mut pending_with = Vec::new();
         let resolved = operators
             .iter()
             .try_fold((scan, scope), |(scan, scope), operator| {
                 self.resolve_pipe_operator(scan, scope, operator, &mut pending_with)
             });
-        self.pop_named_subqueries(self.named_subquery_count() - named_start);
+        self.with_clauses.subqueries.truncate(outer_count);
         let (mut scan, scope) = resolved?;
-        for (entries, recursive) in pending_with.into_iter().rev() {
-            scan = wrap_in_with(scan, entries, recursive);
+        for (with, entries) in pending_with.into_iter().rev() {
+            scan = wrap_in_with(scan, Some(with), entries);
         }
         Ok((scan, scope))
     }
 
-    fn resolve_pipe_operator(
+    fn resolve_pipe_operator<'a>(
         &mut self,
         scan: r::Scan,
         scope: Scope,
-        operator: &ast::PipeOperator,
-        pending_with: &mut Vec<(Vec<r::WithEntry>, bool)>,
+        operator: &'a ast::PipeOperator,
+        pending_with: &mut Vec<(&'a ast::WithClause, Vec<r::WithEntry>)>,
     ) -> Result<(r::Scan, Scope)> {
         let at = operator.span;
         let not_enabled = |message: &'static str| -> Result<(r::Scan, Scope)> {
@@ -128,7 +128,7 @@ impl Analyzer<'_> {
             ast::PipeOperatorKind::With(with) => {
                 super::with::reject_pipe_with_group_rows(with)?;
                 let entries = self.resolve_with_clause(Some(with), true)?;
-                pending_with.push((entries, with.recursive));
+                pending_with.push((with, entries));
                 Ok((scan, scope))
             }
             ast::PipeOperatorKind::SetOperation { metadata, inputs } => {

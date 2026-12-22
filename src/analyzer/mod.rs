@@ -619,14 +619,21 @@ pub(crate) fn project_scan(
     })
 }
 
-fn wrap_in_with(query: r::Scan, entries: Vec<r::WithEntry>, recursive: bool) -> r::Scan {
-    let column_list = query.column_list().to_vec();
+/// `query` reading the `entries` that its WITH clause resolved to, if it has any.
+fn wrap_in_with(
+    query: r::Scan,
+    with: Option<&ast::WithClause>,
+    entries: Vec<r::WithEntry>,
+) -> r::Scan {
+    if entries.is_empty() {
+        return query;
+    }
     r::Scan::With(r::WithScan {
         entries,
         is_ordered: query.is_ordered(),
+        column_list: query.column_list().to_vec(),
         query: Box::new(query),
-        column_list,
-        recursive,
+        recursive: with.is_some_and(|with| with.recursive),
     })
 }
 
