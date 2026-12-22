@@ -37,6 +37,36 @@ SELECT f(x) OVER () AS r FROM t
 SELECT scalar(x) OVER () AS r FROM t
   Function scalar does not support an OVER clause at [1:8]
 
+# A scalar routine takes no modifier and no SAFE prefix
+SELECT scalar(DISTINCT nosuch)
+  Non-aggregate function scalar cannot be called with DISTINCT at [1:8]
+SELECT SAFE.scalar(DISTINCT 1)
+  Non-aggregate function scalar cannot be called with DISTINCT at [1:8]
+SELECT scalar(1 IGNORE NULLS LIMIT 1)
+  IGNORE NULLS and RESPECT NULLS are not supported on scalar functions at [1:8]
+SELECT scalar(1 ORDER BY 1 LIMIT 1)
+  ORDER BY in arguments is not supported on scalar functions at [1:17]
+SELECT scalar(1 HAVING MIN 1 LIMIT 1)
+  HAVING MAX and HAVING MIN are not supported on scalar functions at [1:17]
+SELECT scalar(1 WHERE TRUE)
+  WHERE in arguments is not supported on scalar functions at [1:17]
+SELECT SAFE.scalar(1)
+  SAFE with function scalar is not supported.
+SELECT SAFE.scalar(nosuch)
+  Unrecognized name: nosuch at [1:20]
+SELECT SAFE.scalar(1), nosuch
+  Unrecognized name: nosuch at [1:24]
+SELECT SAFE.scalar(CAST(SAFE.NET.HOST('a') AS INT64))
+  SAFE with function scalar is not supported.
+SELECT SAFE.NET.HOST(CAST(SAFE.scalar(1) AS STRING))
+  SAFE with function net.host is not supported.
+SELECT SAFE.NET.HOST('a') FROM (SELECT SAFE.scalar(1))
+  SAFE with function scalar is not supported.
+SELECT SAFE.scalar(1), LAG(x, 1, y) OVER (ORDER BY x) FROM UNNEST([1]) x, UNNEST([2]) y
+  SAFE with function scalar is not supported.
+SELECT SAFE.scalar(1), f(x WHERE x > 1) AS r FROM t
+  SQL function inliner cannot inline aggregate function f with WHERE filter modifier at [1:24]
+
 # A templated aggregate declaration is refused unpositioned
 CREATE AGGREGATE FUNCTION d.f(x ANY TYPE) AS (SUM(x))
   InvalidClause: ANY TYPE arguments are not supported for aggregate functions

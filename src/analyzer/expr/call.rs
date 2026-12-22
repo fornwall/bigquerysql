@@ -190,16 +190,16 @@ impl CallTarget {
             FunctionKind::Aggregate => CallTarget::UserAggregate(function),
             FunctionKind::Analytic => CallTarget::UserDefined(function),
             FunctionKind::Scalar => {
-                if call.error_mode == r::ErrorMode::SafeErrorMode {
-                    return Err(Error::unsupported(
-                        "`SAFE.` on a user-defined function (BigQuery does not support it)",
+                if call.distinct {
+                    return Err(Error::invalid_clause_argument(
+                        Some(call.span),
+                        format!(
+                            "Non-aggregate function {} cannot be called with DISTINCT",
+                            function.sql_name()
+                        ),
                     ));
                 }
-                if call.distinct || call.modifiers.is_some() {
-                    return Err(Error::unsupported(
-                        "aggregate modifiers on a user-defined function",
-                    ));
-                }
+                reject_modifiers_on_scalar_call(call)?;
                 CallTarget::UserDefined(function)
             }
         })
@@ -241,6 +241,10 @@ fn reject_scalar_call_modifiers(
             function, call.name, call.span,
         ));
     }
+    reject_modifiers_on_scalar_call(call)
+}
+
+fn reject_modifiers_on_scalar_call(call: &UnresolvedCall<'_>) -> Result<()> {
     if let Some(modifiers) = call.modifiers {
         if modifiers.null_handling.is_some() {
             return Err(Error::invalid_clause_argument(
@@ -295,11 +299,9 @@ fn reject_unsupported_modifiers(
         return Err(Error::invalid_clause_argument(Some(call.span), message));
     }
     let builtin = found.builtin;
+    let user_defined = found.user_defined.as_ref().map(|function| function.kind());
     let is_aggregate = builtin.is_some_and(BuiltinFunction::is_aggregate_call)
-        || found
-            .user_defined
-            .as_ref()
-            .is_some_and(|f| f.kind() == FunctionKind::Aggregate);
+        || user_defined == Some(FunctionKind::Aggregate);
     if call.error_mode == r::ErrorMode::SafeErrorMode
         && (is_aggregate
             || count_star
@@ -314,7 +316,7 @@ fn reject_unsupported_modifiers(
     let rejected_with_the_scalar_modifiers = builtin.is_some_and(|f| {
         (f.is_resolvable() || f == BuiltinFunction::PropertyExists)
             && matches!(f.dispatch(), Dispatch::Scalar | Dispatch::AnalyticOnly)
-    });
+    }) || user_defined == Some(FunctionKind::Scalar);
     if call.modifiers.is_some_and(|m| m.null_handling.is_some())
         && !(is_aggregate || count_star || rejected_with_the_scalar_modifiers)
     {
@@ -628,7 +630,7 @@ impl Analyzer<'_> {
             .iter()
             .map(|arg| argument_value(arg).span())
             .collect();
-        let resolved = self.resolve_user_defined_call(
+        let mut resolved = self.resolve_user_defined_call(
             function,
             call.path,
             resolved_args,
@@ -636,6 +638,9 @@ impl Analyzer<'_> {
             &spans,
             call.span,
         )?;
+        if let r::Expr::FunctionCall { error_mode, .. } = &mut resolved {
+            *error_mode = call.error_mode;
+        }
         attach_call_hints(resolved, call.hint_list)
     }
 

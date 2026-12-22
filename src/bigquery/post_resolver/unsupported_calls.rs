@@ -2,10 +2,10 @@ use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
 
-/// The `SAFE.` prefix of a builtin call, which BigQuery checks before reading the arguments.
+/// The `SAFE.` prefix of a call, which BigQuery checks before reading the arguments.
 pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     let r::Expr::FunctionCall {
-        function: function @ Function::Builtin(builtin),
+        function,
         alias,
         args,
         error_mode: r::ErrorMode::SafeErrorMode,
@@ -14,7 +14,8 @@ pub(super) fn safe_prefix(expr: &r::Expr) -> Result<()> {
     else {
         return Ok(());
     };
-    if builtin.supports_safe_prefix()
+    if let Function::Builtin(builtin) = function
+        && builtin.supports_safe_prefix()
         && !args
             .first()
             .is_some_and(|first| overload_does_not_support_safe(*builtin, first.ty()))
