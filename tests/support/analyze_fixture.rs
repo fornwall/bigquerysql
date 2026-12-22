@@ -5,6 +5,7 @@ use bigquerysql::catalog::{
     TableKind, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
+use bigquerysql::column_schema::{PartitionKind, TimeGranularity};
 use bigquerysql::resolved::Value;
 use bigquerysql::types::StructField;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
@@ -59,8 +60,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
     for table in [
         table("t", "x INT64, label STRING"),
         SimpleTable {
-            is_partitioned: true,
-            ..table("PartitionedTable", "d DATE")
+            partitioning: Some(PartitionKind::TimeColumn {
+                column: "d".to_owned(),
+                granularity: TimeGranularity::Day,
+            }),
+            ..table("PartitionedTable", "d DATE, s STRING")
         },
         table("nested", "arr ARRAY<INT64>, st STRUCT<a INT64, b STRING>"),
         table(

@@ -1,9 +1,11 @@
+mod layout;
 mod plan;
 
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::materialized_view_sources::read_resolved;
 use crate::bigquery::option_setting::failed_to_evaluate;
+use crate::encoding::interval::Interval;
 use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
 use crate::resolved::visit::{Node, Visitable as _};
 use plan::{Plan, Step};
@@ -24,35 +26,61 @@ pub(super) fn evaluate_options(
     Ok(())
 }
 
-pub(super) fn non_incremental_definition_without_max_staleness(
-    view: &r::CreateMaterializedViewStmt,
+/// The rules on how often a materialized view is refreshed and how old its data may be.
+pub(super) fn refresh_options(
+    stmt: &r::Statement,
+    catalog: &dyn crate::Catalog,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    if !allows_non_incremental(&view.base.option_list)? {
-        return Ok(());
-    }
-    match named_option(&view.base.option_list, "max_staleness").map(|option| &option.value) {
-        None => Err(invalid!(
-            "The max_staleness must be set for non-incremental materialized views."
-        )),
-        Some(value) if is_interval_literal(value) => Ok(()),
-        Some(_) => Err(Error::unsupported(
-            "a non-incremental materialized view whose max_staleness is not a written INTERVAL",
-        )),
-    }
-}
-
-fn is_interval_literal(value: &r::Expr) -> bool {
-    let non_null_literal = |arg: &r::Expr| arg.as_literal().is_some_and(|v| *v != r::Value::Null);
-    match value {
-        r::Expr::Literal { value, .. } => matches!(value, r::Value::Interval(_)),
-        r::Expr::FunctionCall { function, args, .. } => {
-            matches!(
-                function,
-                Function::Builtin(BuiltinFunction::InternalInterval)
-            ) && args.iter().all(non_null_literal)
+    let (options, is_created) = match stmt {
+        S::CreateMaterializedView(view) => (&view.base.option_list, true),
+        S::AlterObject(alter) if alter.object == ast::AlterObject::MaterializedView => {
+            let path = Vec::from_iter(alter.name_path.iter().map(String::as_str));
+            match &*alter.alter_action_list {
+                [r::AlterAction::SetOptions { option_list }]
+                    if catalog.find_table(&path).is_ok() =>
+                {
+                    (option_list, false)
+                }
+                _ => return Ok(()),
+            }
         }
-        _ => false,
+        _ => return Ok(()),
+    };
+    let mut value = |name| match named_option(options, name) {
+        Some(option) => values.value(option, &OptionTarget::MaterializedView.into()),
+        None => Ok(Some(Cow::Owned(r::Value::Null))),
+    };
+    let refreshes =
+        !is_created || value("enable_refresh")?.as_deref() != Some(&r::Value::Bool(false));
+    if let Some(r::Value::Float64(minutes)) = value("refresh_interval_minutes")?.as_deref()
+        && refreshes
+    {
+        let interval = (minutes * 60_000.0) as i64;
+        if !(60_000..=604_800_000).contains(&interval) {
+            reject!(
+                "Materialized view refresh interval in milliseconds ({interval}) must be between \
+                 60000 and 604800000"
+            );
+        }
     }
+    match value("max_staleness")?.as_deref() {
+        Some(r::Value::Interval(staleness)) if *staleness != Interval::default() => {
+            let days = i128::from(staleness.months() * 30 + staleness.days());
+            let nanos = days * 86_400_000_000_000 + staleness.nanos();
+            if !(1_800_000_000_000..=259_200_000_000_000).contains(&nanos) {
+                reject!(
+                    "Materialized view max_staleness in milliseconds ({staleness}) must be between \
+                     1800000 and 259200000"
+                );
+            }
+        }
+        Some(_) if allows_non_incremental(options)? => {
+            reject!("The max_staleness must be set for non-incremental materialized views.")
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// The rules on the query of a materialized view. BigQuery refreshes a view incrementally, from the
@@ -60,6 +88,7 @@ fn is_interval_literal(value: &r::Expr) -> bool {
 pub(super) fn query(
     view: &r::CreateMaterializedViewStmt,
     catalog: &dyn crate::Catalog,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let Some(query) = &view.base.query else {
         return Ok(());
@@ -124,6 +153,7 @@ pub(super) fn query(
     if plan.has_an_unfiltered_cross_join(&conjuncts) {
         reject!("{UNSUPPORTED_JOIN_KIND}");
     }
+    layout::validate(view, &plan, values)?;
     plan.hidden_grouping_key(&view.base.output_column_list)
 }
 

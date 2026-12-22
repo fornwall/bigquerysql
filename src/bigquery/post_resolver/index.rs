@@ -1,5 +1,5 @@
 use super::option_values::{OptionValueChecker, OptionsClause, check_options, constant_options};
-use super::partition_by::is_partition_expression;
+use super::partition_by::partition_by;
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::invalid_option_value;
@@ -43,8 +43,8 @@ fn vector_index_partitioning(
     create: &r::CreateIndexStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let partition_by = &create.partition_by_list;
-    if partition_by.is_empty() {
+    let entries = &create.partition_by_list;
+    if entries.is_empty() {
         return Ok(());
     }
     let mut options = create.option_list.iter();
@@ -57,13 +57,13 @@ fn vector_index_partitioning(
         Some(r::Value::String(ty)) if ty.eq_ignore_case("IVF") => Err(invalid!(
             "Partition by clause is not supported for IVF index type."
         )),
-        Some(_) if partition_by.len() > 1 => Err(invalid!(
+        Some(_) if entries.len() > 1 => Err(invalid!(
             "Only one partition by expression is supported when creating vector index."
         )),
-        Some(_) if !is_partition_expression(&partition_by[0], |_, _| true) => {
+        Some(_) if partition_by(&entries[0], |_, _| true).is_none() => {
             Err(invalid!("Invalid Partition By expression"))
         }
-        Some(_) if !create.table_scan.table.is_partitioned => Err(invalid!(
+        Some(_) if create.table_scan.table.partitioning.is_none() => Err(invalid!(
             "The base table and vector index must have the same partitioning configuration."
         )),
         _ => Err(Error::unsupported(

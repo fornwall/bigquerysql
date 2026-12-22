@@ -165,7 +165,7 @@ impl Analyzer<'_> {
                 reject!("ALTER TABLE on temporary tables is not supported");
             }
             if let Ok(table) = &alter.table
-                && !table.is_partitioned
+                && table.partitioning.is_none()
             {
                 let options = option_list.iter().rev();
                 self.deferred_errors.defer(

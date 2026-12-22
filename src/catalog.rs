@@ -8,6 +8,7 @@
 //! as its documentation shows.
 
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::column_schema::PartitionKind;
 use crate::resolved::{Expr, ProcedureSignature, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use crate::{AnalysisKind, Error};
@@ -786,9 +787,9 @@ pub struct SimpleTable {
     /// Whether the table has a privacy unit column, as queries with differential privacy or an
     /// aggregation threshold require.
     pub has_privacy_unit_column: bool,
-    /// Whether the table is partitioned, which decides whether an `ALTER TABLE` of it, and a
-    /// `CREATE TABLE` that is `LIKE`, clones or copies it, may set partitioning options.
-    pub is_partitioned: bool,
+    /// How the table is partitioned, which decides whether a statement that alters or copies it may
+    /// set partitioning options, and how a materialized view over it may be partitioned.
+    pub partitioning: Option<PartitionKind>,
     /// Whether this is an object table over Cloud Storage objects, as
     /// `EXTERNAL_OBJECT_TRANSFORM` requires.
     pub is_external_object_table: bool,
@@ -814,7 +815,7 @@ impl SimpleTable {
             kind: TableKind::BaseTable,
             primary_key: Vec::new(),
             has_privacy_unit_column: false,
-            is_partitioned: false,
+            partitioning: None,
             is_external_object_table: false,
             embedded_columns: Vec::new(),
             change_history_enabled: false,

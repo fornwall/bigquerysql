@@ -33,7 +33,7 @@ pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
             created.declares_schema() && pseudo.name.eq_ignore_case(pseudo_column)
         })
     };
-    if is_partition_expression(&entries[0], names) {
+    if partition_by(&entries[0], names).is_some() {
         return Ok(());
     }
     Err(invalid!(
@@ -59,16 +59,24 @@ pub(super) fn partition_by_identity_column(created: Created<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Whether BigQuery partitions by `expr`, where `names` tells whether a column may stand for the
-/// pseudo-column of the given name.
-pub(super) fn is_partition_expression(
+/// What a `PARTITION BY` expression divides a table by.
+pub(super) enum PartitionBy<'a> {
+    Time(DateTimestampPart),
+    /// The arguments of `GENERATE_ARRAY`.
+    Range(&'a [r::Expr]),
+}
+
+/// The column that `expr` partitions by, and how, where `names` tells whether a column may stand for
+/// the pseudo-column of the given name. `None` if BigQuery does not partition by such an expression.
+pub(super) fn partition_by(
     expr: &r::Expr,
     names: impl Fn(&r::ResolvedColumn, &str) -> bool,
-) -> bool {
+) -> Option<(&r::ResolvedColumn, PartitionBy<'_>)> {
     use BuiltinFunction as B;
     use DateTimestampPart as P;
     if let Some(column) = column_entry(expr) {
-        return column.ty == Type::Date && names(column, "_partitiondate");
+        let is_a_partition = column.ty == Type::Date && names(column, "_partitiondate");
+        return is_a_partition.then_some((column, PartitionBy::Time(P::Day)));
     }
     let r::Expr::FunctionCall {
         function: Function::Builtin(function),
@@ -76,27 +84,26 @@ pub(super) fn is_partition_expression(
         ..
     } = expr
     else {
-        return false;
+        return None;
     };
-    let Some(column) = args.first().and_then(column_entry) else {
-        return false;
-    };
-    names(column, "_partitiontime")
-        && match (function, &column.ty, &args[1..]) {
-            (B::Date, Type::Timestamp | Type::Datetime, []) => true,
-            (B::DateTrunc | B::TimestampTrunc | B::DatetimeTrunc, Type::Date, [part]) => {
-                date_part_is(part, &[P::Month, P::Year])
-            }
-            (
-                B::DateTrunc | B::TimestampTrunc | B::DatetimeTrunc,
-                Type::Datetime | Type::Timestamp,
-                [part],
-            ) => date_part_is(part, &[P::Day, P::Hour, P::Month, P::Year]),
-            (B::RangeBucket, Type::Int64, [boundaries]) => {
-                generate_array_of_constant_bounds(boundaries)
-            }
-            _ => false,
+    let (column, args) = args.split_first()?;
+    let column = column_entry(column).filter(|column| names(column, "_partitiontime"))?;
+    let by = match (function, &column.ty, args) {
+        (B::Date, Type::Timestamp | Type::Datetime, []) => PartitionBy::Time(P::Day),
+        (B::DateTrunc | B::TimestampTrunc | B::DatetimeTrunc, ty, [part]) => {
+            let parts: &[P] = match ty {
+                Type::Date => &[P::Month, P::Year],
+                Type::Datetime | Type::Timestamp => &[P::Day, P::Hour, P::Month, P::Year],
+                _ => return None,
+            };
+            PartitionBy::Time(date_part(part).filter(|part| parts.contains(part))?)
         }
+        (B::RangeBucket, Type::Int64, [boundaries]) => {
+            PartitionBy::Range(generate_array_of_constant_bounds(boundaries)?)
+        }
+        _ => return None,
+    };
+    Some((column, by))
 }
 
 pub(super) fn partitions_by_integer_range(entries: &[r::Expr]) -> bool {
@@ -109,17 +116,21 @@ pub(super) fn partitions_by_integer_range(entries: &[r::Expr]) -> bool {
     )
 }
 
-fn generate_array_of_constant_bounds(expr: &r::Expr) -> bool {
+fn generate_array_of_constant_bounds(expr: &r::Expr) -> Option<&[r::Expr]> {
     let r::Expr::FunctionCall { function, args, .. } = expr else {
-        return false;
+        return None;
     };
-    *function == Function::Builtin(BuiltinFunction::GenerateArray)
+    (*function == Function::Builtin(BuiltinFunction::GenerateArray)
         && (args.iter())
-            .all(|bound| is_constant_expression(bound) && !calls_a_user_defined_function(bound))
+            .all(|bound| is_constant_expression(bound) && !calls_a_user_defined_function(bound)))
+    .then_some(args)
 }
 
-fn date_part_is(expr: &r::Expr, allowed: &[DateTimestampPart]) -> bool {
-    matches!(expr.as_literal(), Some(r::Value::DatePart(part)) if allowed.contains(part))
+pub(super) fn date_part(expr: &r::Expr) -> Option<DateTimestampPart> {
+    match expr.as_literal() {
+        Some(r::Value::DatePart(part)) => Some(*part),
+        _ => None,
+    }
 }
 
 /// The table that a clone or copy is made of.
@@ -147,7 +158,7 @@ pub(super) fn partition_only_table_options(
         || table
             .like_table
             .as_ref()
-            .is_some_and(|like| like.table.is_partitioned);
+            .is_some_and(|like| like.table.partitioning.is_some());
     if is_partitioned || is_a_clone_or_copy {
         return Ok(());
     }
@@ -165,7 +176,7 @@ pub(super) fn clone_or_copy_partition_options(create: &r::CreateTableStmt) -> Re
     let Some(source) = clone_or_copy_source(create) else {
         return Ok(());
     };
-    if source.table.is_partitioned {
+    if source.table.partitioning.is_some() {
         return Ok(());
     }
     let error = option_of_unpartitioned_table(&create.base.option_list, &source.table.name);

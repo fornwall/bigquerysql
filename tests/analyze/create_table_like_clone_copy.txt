@@ -52,7 +52,7 @@ CREATE TABLE d.t2 CLONE PartitionedTable OPTIONS(require_partition_filter=true)
 CREATE TABLE d.t2 COPY PartitionedTable OPTIONS(partition_expiration_days=10)
 CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=NULL)
 CREATE TABLE d.t2 (a INT64) OPTIONS(require_partition_filter=NULL)
-CREATE TABLE d.t2 LIKE PartitionedTable OPTIONS(require_partition_filter=true) AS SELECT DATE '2024-01-01' AS a
+CREATE TABLE d.t2 LIKE PartitionedTable OPTIONS(require_partition_filter=true) AS SELECT DATE '2024-01-01' AS a, 's' AS s
 # CLONE and COPY pass the analyzer and are rejected at table creation, naming the source.
 CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=true)
   require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause

@@ -44,23 +44,36 @@ impl<'c> OptionValueChecker<'c> {
         option: &'v r::ResolvedOption,
         list: &OptionsClause<'_>,
     ) -> Result<Option<Cow<'v, r::Value>>> {
-        if let Some(value) = option.value.as_literal() {
+        self.evaluated(&option.value, |error| {
+            match list.error_suffix(&option.name) {
+                Some(suffix) => Err(invalid!("{error}; {suffix}")),
+                None => Ok(None),
+            }
+        })
+    }
+
+    /// The value of a constant, or `None` where the catalog does not evaluate it or it fails.
+    pub(super) fn constant<'v>(&mut self, expr: &'v r::Expr) -> Result<Option<Cow<'v, r::Value>>> {
+        self.evaluated(expr, |_| Ok(None))
+    }
+
+    fn evaluated<'v>(
+        &mut self,
+        expr: &'v r::Expr,
+        failure: impl FnOnce(String) -> Result<Option<Cow<'v, r::Value>>>,
+    ) -> Result<Option<Cow<'v, r::Value>>> {
+        if let Some(value) = expr.as_literal() {
             return Ok(Some(Cow::Borrowed(value)));
         }
         let evaluation = match self.request_catalog {
-            Some(catalog) => crate::catalog::evaluated_constant(
-                catalog,
-                &option.value,
-                ConstantEvaluator::Statement,
-            )?,
+            Some(catalog) => {
+                crate::catalog::evaluated_constant(catalog, expr, ConstantEvaluator::Statement)?
+            }
             None => ConstantEvaluation::NotEvaluated,
         };
         match evaluation {
             ConstantEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
-            ConstantEvaluation::EvaluationError(error) => match list.error_suffix(&option.name) {
-                Some(suffix) => Err(invalid!("{error}; {suffix}")),
-                None => Ok(None),
-            },
+            ConstantEvaluation::EvaluationError(error) => failure(error),
             ConstantEvaluation::NotEvaluated => {
                 self.skipped_a_value = true;
                 Ok(None)

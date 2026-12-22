@@ -1,0 +1,129 @@
+# Partitions follow a copy of the column that partitions the table
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT d FROM sq_scratch.lcc_src GROUP BY d
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT v.d FROM (SELECT d, id FROM sq_scratch.lcc_src WHERE id > 1) v JOIN sq_scratch.sweep s ON v.id = s.c_int64
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT SAFE_CAST(d AS DATE) x FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT * FROM (SELECT d, id, s FROM sq_scratch.lcc_src) PIVOT(MAX(id) FOR s IN ('a', 'b'))
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT d FROM sq_scratch.lcc_src UNION ALL SELECT d FROM sq_scratch.zz_lcc_part
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT a.d x FROM sq_scratch.lcc_src a LEFT JOIN sq_scratch.sweep b ON a.d = b.c_date
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY pd AS SELECT _PARTITIONDATE pd FROM sq_scratch.zzrev_store_5
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM sq_scratch.sq_pf_int
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 90+10, 10)) AS SELECT id FROM sq_scratch.sq_pf_int
+
+# Another column, or a computed one, partitions no view
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE_ADD(c_date, INTERVAL 1 DAY) x FROM sq_scratch.sweep
+  Partitioning column of the incremental materialized view must either match partitioning column or pseudo-column of the base table, or be a TIMESTAMP_TRUNC over it.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE '2020-01-01' x FROM sq_scratch.sq_pf_int WHERE id > 1
+  Partitioning column of the incremental materialized view must either match …
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT MAX(d) x FROM sq_scratch.lcc_src
+  Partitioning column of the incremental materialized view must either match …
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT e d FROM sq_scratch.lcc_src, UNNEST([d]) e
+  Partitioning column of the incremental materialized view must either match …
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE(d) x FROM sq_scratch.lcc_src
+  Partitioning column of the incremental materialized view must either match …
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT d FROM sq_scratch.lcc_src UNION ALL SELECT DATE '2020-01-01' FROM sq_scratch.sweep
+  Partitioning column of the incremental materialized view must either match …
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT x id FROM sq_scratch.sq_pf_int WHERE id > 1
+  Partitioning column of the incremental materialized view must either match …
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT IF(1 = 1, d, NULL) x FROM sq_scratch.lcc_src
+  Partitioning column of the incremental materialized view must either match …
+  BigQuery: accepted
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT STRUCT(d AS a).a x FROM sq_scratch.lcc_src
+  Partitioning column of the incremental materialized view must either match …
+  BigQuery: accepted
+
+# The table must be partitioned, and in the same way
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE_TRUNC(c_date, DAY) x FROM sq_scratch.sweep
+  Partitioned incremental materialized view must be created on top of partitioned managed storage base table.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY c_date AS SELECT c_date, COUNT(*) n FROM sq_scratch.sweep GROUP BY c_date, c_int64
+  Partitioned incremental materialized view must be created on top of partitioned managed storage base table.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT d FROM sq_scratch.lcc_src UNION ALL SELECT c_date FROM sq_scratch.sweep
+  Partitioned incremental materialized view must be created on top of partitioned managed storage base table.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM sq_scratch.lcc_src
+  Incremental materialized view and the base table must be either both time partitioned or range partitioned.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(a, GENERATE_ARRAY(0, 100, 10)) AS SELECT a FROM sq_scratch.zzrev_store_5
+  Incremental materialized view and the base table must be either both time partitioned or range partitioned.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY TIMESTAMP_TRUNC(d, MONTH) AS SELECT d FROM sq_scratch.sq_layout_part
+  Incremental materialized view and the base table must be partitioned with the same granularity.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY DATE_TRUNC(pd, MONTH) AS SELECT _PARTITIONDATE pd FROM sq_scratch.zzrev_store_5
+  Incremental materialized view and the base table must be partitioned with the same granularity.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 20)) AS SELECT id FROM sq_scratch.sq_pf_int
+  Range partitioning options (start, end, interval) must exactly match between incremental materialized view and the base table.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100)) AS SELECT id FROM sq_scratch.sq_pf_int
+  Range partitioning options (start, end, interval) must exactly match between incremental materialized view and the base table.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT b.c_date x FROM sq_scratch.lcc_src a LEFT JOIN sq_scratch.sweep b ON a.d = b.c_date
+  Incremental materialized view may not be partitioned by a field from the right side of a left outer join
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE_TRUNC(b.d, DAY) x FROM sq_scratch.sweep a LEFT JOIN sq_scratch.lcc_src b ON b.d = a.c_date
+  Incremental materialized view may not be partitioned by a field from the right side of a left outer join
+
+# One truncation of the column by a part as fine as the partitions
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE_TRUNC(d, DAY) x, SUM(id) n FROM sq_scratch.lcc_src GROUP BY x
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT SAFE.DATE_TRUNC(d, DAY) x FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY d AS SELECT DATE_TRUNC(d, DAY) d FROM sq_scratch.lcc_src UNION ALL SELECT DATE_TRUNC(d, DAY) FROM sq_scratch.zz_lcc_part
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY DATE(d) AS SELECT DATE_TRUNC(d, HOUR) d FROM sq_scratch.sq_layout_part
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY DATE(d) AS SELECT TIMESTAMP_TRUNC(TIMESTAMP_TRUNC(d, HOUR), DAY) d FROM sq_scratch.sq_layout_part
+  Partitioning column of the incremental materialized view must either match …
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY x AS SELECT DATE_TRUNC(d, WEEK) x, SUM(id) n FROM sq_scratch.lcc_src GROUP BY x
+  The DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC expression used for the incremental materialized view's partitioning column needs to be more granular than the partitioning granularity and it can only be one of YEAR, QUARTER, MONTH, DAY, HOUR, MINUTE, SECOND, MILLISECOND, MICROSECOND, NANOSECOND.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY TIMESTAMP_TRUNC(d, HOUR) AS SELECT TIMESTAMP_TRUNC(d, DAY) d FROM sq_scratch.sq_layout_part
+  Incremental materialized view and the base table must be partitioned with the same granularity.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY TIMESTAMP_TRUNC(d, HOUR) AS SELECT TIMESTAMP_TRUNC(d, DAY, 'UTC') d FROM sq_scratch.sq_layout_part
+  Incremental materialized view cannot be partitioned by TIMESTAMP_TRUNC with time zone specified.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY TIMESTAMP_TRUNC(pt, HOUR) AS SELECT TIMESTAMP_TRUNC(_PARTITIONTIME, HOUR) pt FROM sq_scratch.zzrev_store_5
+  Incremental materialized view and the base table must be partitioned with the same granularity.
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY TIMESTAMP_TRUNC(pt, DAY) AS SELECT TIMESTAMP_TRUNC(_PARTITIONTIME, HOUR) pt FROM sq_scratch.zzrev_store_5
+  Materialized view cannot be partitioned by truncated _PARTITIONTIME because _PARTITIONTIME already has same granularity as partitioning interval.
+
+# The result of an aggregate function clusters no view
+CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY x AS SELECT c_int64 + 1 x FROM sq_scratch.sweep
+CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY e AS SELECT e FROM sq_scratch.sweep, UNNEST(c_arr_int64) e
+CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY c_int64, n AS SELECT c_int64, COUNT(*) n FROM sq_scratch.sweep GROUP BY 1
+  Invalid clustering column 'n'. Incremental materialized views can not be clustered on an aggregated value.
+CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY N AS SELECT c_int64, COUNT(*) AS n FROM sq_scratch.sweep GROUP BY 1
+  Invalid clustering column 'n'. Incremental materialized views can not be clustered on an aggregated value.
+CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY n AS SELECT c_int64, n FROM (SELECT c_int64, COUNT(*) n FROM sq_scratch.sweep GROUP BY 1)
+  Invalid clustering column 'n'. Incremental materialized views can not be clustered on an aggregated value.
+CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY a AS SELECT * FROM (SELECT id, s FROM sq_scratch.lcc_src) PIVOT(MAX(id) FOR s IN ('a', 'b'))
+  Invalid clustering column 'a'. Incremental materialized views can not be clustered on an aggregated value.
+
+# A view that is not refreshed incrementally is partitioned and clustered freely
+CREATE MATERIALIZED VIEW sq_scratch.m PARTITION BY c_date CLUSTER BY n OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 DAY) AS SELECT c_date, COUNT(*) n FROM sq_scratch.sweep GROUP BY 1
+
+# The refresh interval is between a minute and a week
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 1) AS SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 10080.00001) AS SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 0.99999) AS SELECT id FROM sq_scratch.lcc_src
+  Materialized view refresh interval in milliseconds (59999) must be between 60000 and 604800000
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 10080.1) AS SELECT id FROM sq_scratch.lcc_src
+  Materialized view refresh interval in milliseconds (604806000) must be between 60000 and 604800000
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 1e300) AS SELECT id FROM sq_scratch.lcc_src
+  Materialized view refresh interval in milliseconds (9223372036854775807) must be between 60000 and 604800000
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = NULL) AS SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 0, enable_refresh = FALSE) AS SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(refresh_interval_minutes = 0, max_staleness = INTERVAL '0:0:1' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src
+  Materialized view refresh interval in milliseconds (0) must be between 60000 and 604800000
+CREATE MATERIALIZED VIEW sq_scratch.m CLUSTER BY n OPTIONS(refresh_interval_minutes = 0) AS SELECT COUNT(*) n FROM sq_scratch.lcc_src
+  Invalid clustering column 'n'. Incremental materialized views can not be clustered on an aggregated value.
+
+# The staleness is nothing or between half an hour and three days
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(max_staleness = INTERVAL '0:0:1' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src
+  Materialized view max_staleness in milliseconds (0-0 0 0:0:1) must be between 1800000 and 259200000
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(max_staleness = INTERVAL '-1:0:0' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src
+  Materialized view max_staleness in milliseconds (0-0 0 -1:0:0) must be between 1800000 and 259200000
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(max_staleness = INTERVAL '0-1' YEAR TO MONTH) AS SELECT id FROM sq_scratch.lcc_src
+  Materialized view max_staleness in milliseconds (0-1 0 0:0:0) must be between 1800000 and 259200000
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(max_staleness = INTERVAL '0:30:0' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(max_staleness = INTERVAL '72:0:0' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(max_staleness = INTERVAL '0:0:0' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL '0:0:0' HOUR TO SECOND) AS SELECT id FROM sq_scratch.lcc_src
+  The max_staleness must be set for non-incremental materialized views.
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = NULL) AS SELECT id FROM sq_scratch.lcc_src
+  The max_staleness must be set for non-incremental materialized views.
+CREATE MATERIALIZED VIEW sq_scratch.m OPTIONS(allow_non_incremental_definition = TRUE, max_staleness = INTERVAL 1 DAY + INTERVAL 1 DAY) AS SELECT id FROM sq_scratch.lcc_src
+
+# The options of an existing view are checked alike
+ALTER MATERIALIZED VIEW a_view SET OPTIONS(refresh_interval_minutes = 0, enable_refresh = FALSE)
+  Materialized view refresh interval in milliseconds (0) must be between 60000 and 604800000
+ALTER MATERIALIZED VIEW a_view SET OPTIONS(max_staleness = INTERVAL '0:0:1' HOUR TO SECOND)
+  Materialized view max_staleness in milliseconds (0-0 0 0:0:1) must be between 1800000 and 259200000
+ALTER MATERIALIZED VIEW a_view SET OPTIONS(max_staleness = NULL, refresh_interval_minutes = NULL)
+ALTER MATERIALIZED VIEW IF EXISTS nosuch SET OPTIONS(refresh_interval_minutes = 0)

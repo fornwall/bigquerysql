@@ -179,7 +179,7 @@ fn rules(
         _ => None,
     };
     match materialized_view {
-        Some(view) => materialized_view::query(view, context.catalog)?,
+        Some(view) => materialized_view::query(view, context.catalog, values)?,
         None if contents.sample && checks_body => tablesample::sampled_table_read_again(stmt)?,
         None => {}
     }
@@ -214,11 +214,7 @@ fn rules(
     }
     deferred.report(Before::Names)?;
     constraints::columns_of_keys(stmt)?;
-    if let Some(view) = materialized_view
-        && context.request_catalog.is_none()
-    {
-        materialized_view::non_incremental_definition_without_max_staleness(view)?;
-    }
+    materialized_view::refresh_options(stmt, context.catalog, values)?;
     let name = |path: &[String], error: fn(&[&str]) -> Option<String>| {
         reject_value_if(error(&path.iter().map(String::as_str).collect::<Vec<_>>()))
     };

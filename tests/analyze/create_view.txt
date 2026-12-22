@@ -201,14 +201,14 @@ CREATE MATERIALIZED VIEW mv AS SELECT Key AS k FROM KeyValue
       input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A partitioning expression of a materialized view names the created columns
-CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT d, s FROM dated
-  tree: CreateMaterializedViewStmt name_path=[mv] sql="SELECT d, s FROM dated" partition_by_list=[ColumnRef(mv.d#3 DATE)] cluster_by_list=[ColumnRef(mv.s#4 STRING)]
-    output_column_list: name=d column=dated.d#1 DATE
-    output_column_list: name=s column=dated.s#2 STRING
+CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT d, s FROM PartitionedTable
+  tree: CreateMaterializedViewStmt name_path=[mv] sql="SELECT d, s FROM PartitionedTable" partition_by_list=[ColumnRef(mv.d#3 DATE)] cluster_by_list=[ColumnRef(mv.s#4 STRING)]
+    output_column_list: name=d column=PartitionedTable.d#1 DATE
+    output_column_list: name=s column=PartitionedTable.s#2 STRING
     column_definition_list: name=d ty=DATE column=mv.d#3 DATE
     column_definition_list: name=s ty=STRING column=mv.s#4 STRING
-    query: ProjectScan column_list=[dated.d#1, dated.s#2]
-      input: TableScan table=dated path=dated column_list=[dated.d#1, dated.s#2] column_index_list=[0, 1]
+    query: ProjectScan column_list=[PartitionedTable.d#1, PartitionedTable.s#2]
+      input: TableScan table=PartitionedTable path=PartitionedTable column_list=[PartitionedTable.d#1, PartitionedTable.s#2] column_index_list=[0, 1]
 CREATE MATERIALIZED VIEW mv PARTITION BY zz AS SELECT Key AS k FROM KeyValue
   Unrecognized name: zz at [1:42]
 

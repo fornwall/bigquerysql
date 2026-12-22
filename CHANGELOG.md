@@ -273,6 +273,8 @@ experimental: any release may change its API.
 - `AlterAction::AddReplica` and `DropReplica`, for `ALTER SCHEMA`.
 - `CREATE FUNCTION ... LANGUAGE python` and custom masking routines, those with the option
   `data_governance_type`, resolve.
+- `SimpleTable::partitioning`, in place of `is_partitioned`, says how a table is partitioned,
+  which the partitions of an incremental materialized view over it have to match.
 - `GENERATED ... AS IDENTITY` in `CREATE TABLE` and `ALTER COLUMN ... SET GENERATED`:
   `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
   `AlterAction` has the variant `AlterColumnSetGenerated`.

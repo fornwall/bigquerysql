@@ -28,6 +28,7 @@ mod hint;
 mod join;
 mod labels;
 mod match_recognize;
+mod materialized_view_layout;
 mod namespace_ddl;
 #[path = "../support/nest.rs"]
 mod nest;
@@ -105,6 +106,7 @@ fn case_files_have_their_recorded_outcomes() {
             "from_clause" => from_clause::catalog(),
             "function_call" => function_call::catalog(),
             "generated_column" => generated_column::catalog(),
+            "materialized_view_layout" => materialized_view_layout::catalog(),
             "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
             "table_valued_function" => table_valued_function::catalog(),
             "time_travel" => time_travel::catalog(),

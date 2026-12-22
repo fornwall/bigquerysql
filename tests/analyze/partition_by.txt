@@ -127,12 +127,6 @@ CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE
 CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(GENERATE_UUID()), 10))
   PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 
-# Unimplemented partition errors are accepted
-# The materialized view rule turns on whether the base table is partitioned, which
-# `SimpleTable` does not model.
-CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM sq_scratch.gt_person
-  BigQuery: Partitioned incremental materialized view must be created on top of partitioned managed storage base table.
-
 # Partition expiration needs a time partitioned table
 CREATE TABLE t PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) OPTIONS(partition_expiration_days = 1) AS SELECT 1 AS x
   partition_expiration_days in table OPTIONS is only supported for time partitioned tables.

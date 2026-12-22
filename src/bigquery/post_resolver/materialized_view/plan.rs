@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// A column by the view in whose query it is, 0 for the materialized view itself, and its id.
-type Column = (usize, usize);
+pub(super) type Column = (usize, usize);
 
 /// A scan of the query, or of a view or `WITH` entry that it reads.
 pub(super) struct Step<'a> {
@@ -20,7 +20,7 @@ pub(super) struct Step<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Place {
     parent: Option<usize>,
-    view: usize,
+    pub(super) view: usize,
     /// How many scans that compute something are above it.
     level: usize,
     pub(super) in_subquery: bool,
@@ -93,6 +93,10 @@ impl<'a> Plan<'a> {
                     plan.steps.push(Step { scan, place });
                     place.parent = Some(plan.steps.len() - 1);
                     place.level += 1;
+                    for computed in computed_columns(scan) {
+                        let input = copied_column(&computed.expr);
+                        plan.copy(place, place, input.map(|input| (&computed.column, input)));
+                    }
                     match scan {
                         r::Scan::WithRef(reference) => {
                             let entry = with_entries[&(place.view, &*reference.with_query_name)];
@@ -128,16 +132,8 @@ impl<'a> Plan<'a> {
                             continue;
                         }
                         r::Scan::Project(project) => {
-                            let mut computes = false;
-                            for computed in &project.exprs {
-                                match copied_column(&computed.expr) {
-                                    Some(input) => {
-                                        plan.copy(place, place, [(&computed.column, input)]);
-                                    }
-                                    None => computes = true,
-                                }
-                            }
-                            if computes {
+                            let mut exprs = project.exprs.iter().map(|computed| &computed.expr);
+                            if exprs.any(|expr| copied_column(expr).is_none()) {
                                 place.read_by = place.read_by.max(Reader::Projection);
                             } else {
                                 place.level -= 1;
@@ -211,10 +207,49 @@ impl<'a> Plan<'a> {
         self.steps.iter().any(|step| is(step.scan))
     }
 
+    pub(super) fn is_copy(&self, column: Column) -> bool {
+        self.copies.contains_key(&column)
+    }
+
+    /// The columns that are `NULL` in the rows for which a left join finds no match.
+    pub(super) fn outer_joined_columns(&self) -> impl Iterator<Item = Column> {
+        self.steps.iter().flat_map(|step| {
+            let right = match step.scan {
+                r::Scan::Join(join) if join.join_type == r::JoinType::Left => {
+                    join.right.column_list()
+                }
+                _ => &[],
+            };
+            right.iter().map(|column| (step.place.view, column.id))
+        })
+    }
+
+    /// Whether `column` of the materialized view holds the result of an aggregate function.
+    pub(super) fn is_aggregated(&self, column: &r::ResolvedColumn) -> bool {
+        let origins = self.origins(0, [column.id]);
+        self.steps.iter().any(|step| {
+            let is_read =
+                |column: &r::ResolvedColumn| origins.contains(&(step.place.view, column.id));
+            match step.scan {
+                r::Scan::Aggregate(aggregate) => {
+                    (aggregate.base.aggregate_list.iter()).any(|computed| is_read(&computed.column))
+                }
+                r::Scan::Pivot(pivot) => {
+                    (pivot.pivot_column_list.iter()).any(|pivoted| is_read(&pivoted.column))
+                }
+                _ => false,
+            }
+        })
+    }
+
     /// `columns` of `view` and those that they are copies of.
-    fn origins(&self, view: usize, columns: impl Iterator<Item = usize>) -> HashSet<Column> {
+    pub(super) fn origins(
+        &self,
+        view: usize,
+        columns: impl IntoIterator<Item = usize>,
+    ) -> HashSet<Column> {
         let mut origins = HashSet::new();
-        let mut pending: Vec<Column> = columns.map(|id| (view, id)).collect();
+        let mut pending: Vec<Column> = columns.into_iter().map(|id| (view, id)).collect();
         while let Some(column) = pending.pop() {
             if origins.insert(column) {
                 pending.extend(self.copies.get(&column).into_iter().flatten());
@@ -242,9 +277,8 @@ impl<'a> Plan<'a> {
         let outputs = self.origins(0, outputs.iter().map(|output| output.column.id));
         for Step { scan, place } in &self.steps {
             let keys = match scan {
-                r::Scan::Aggregate(aggregate) => &aggregate.base.group_by_list,
-                r::Scan::Pivot(pivot) => &pivot.group_by_list,
-                _ => continue,
+                r::Scan::Project(_) => continue,
+                _ => computed_columns(scan),
             };
             let is_hidden =
                 |key: &r::ComputedColumn| !outputs.contains(&(place.view, key.column.id));
@@ -339,6 +373,16 @@ impl<'a> Plan<'a> {
                     sides.iter().all(|side| !side.is_disjoint(&read))
                 })
         })
+    }
+}
+
+/// The columns that a scan computes for each row or group of its input.
+pub(super) fn computed_columns(scan: &r::Scan) -> &[r::ComputedColumn] {
+    match scan {
+        r::Scan::Project(project) => &project.exprs,
+        r::Scan::Aggregate(aggregate) => &aggregate.base.group_by_list,
+        r::Scan::Pivot(pivot) => &pivot.group_by_list,
+        _ => &[],
     }
 }
 
