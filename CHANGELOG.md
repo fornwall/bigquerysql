@@ -128,6 +128,9 @@ experimental: any release may change its API.
   `Type` by default, and converts it with `try_map()`.
 - `service::system_variable` checks an assignment with
   `SystemVariable::check_writable()` and `SystemVariable::assigned_text()`.
+- In `service::script`, `procedure_statement_analysis` is `statement_check` and
+  `ProcedureStatementAnalysis` is `StatementCheck`: BigQuery's dry run of a
+  script ends its check at the same statements.
 - `types::EnumType` is one of a few builtin types, such as `ROUNDING_MODE`:
   `Type::Enum` holds a `&'static EnumType`, `descriptor_name()` is `name()`, and
   `values()` lists names with their numbers in place of `EnumValue`.

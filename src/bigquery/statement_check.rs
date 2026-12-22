@@ -1,9 +1,10 @@
 use crate::ast::{self, StatementKind as S};
 
-/// How far BigQuery checks a strict-mode procedure body at creation, which it does
-/// statement by statement until one ends the check.
+/// How BigQuery's check of a script treats one of its statements. A dry run of the script, and the
+/// creation of a strict-mode procedure with it as its body, check statement by statement until
+/// one ends the check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProcedureStatementAnalysis {
+pub enum StatementCheck {
     /// The check ends before this statement.
     Skip,
     /// This statement is checked and the check moves on to the next.
@@ -12,12 +13,12 @@ pub enum ProcedureStatementAnalysis {
     Stop,
 }
 
-/// How BigQuery's creation-time check of a strict-mode procedure body treats
-/// `statement`.
-pub fn procedure_statement_analysis(statement: &ast::Statement) -> ProcedureStatementAnalysis {
-    use ProcedureStatementAnalysis::{Continue, Skip, Stop};
+/// How the check of a script treats `statement`: it ends at one that may change what the later
+/// statements read.
+pub fn statement_check(statement: &ast::Statement) -> StatementCheck {
+    use StatementCheck::{Continue, Skip, Stop};
     match &statement.kind {
-        S::Hinted(hint) => procedure_statement_analysis(&hint.statement),
+        S::Hinted(hint) => statement_check(&hint.statement),
         S::Query(_)
         | S::Insert(_)
         | S::Delete(_)
@@ -42,17 +43,33 @@ pub fn procedure_statement_analysis(statement: &ast::Statement) -> ProcedureStat
         | S::Call(_)
         | S::Raise(_)
         | S::ExecuteImmediate(_) => Stop,
-        S::Drop(drop) => drop_analysis(drop.object_kind),
-        S::DropObject(drop) => drop_analysis(drop.kind),
+        S::Drop(drop) => drop_check(drop.object_kind),
+        S::DropObject(drop) => drop_check(drop.kind),
         S::Alter(alter) => match alter.kind {
-            ast::AlterKind::Table | ast::AlterKind::View => Stop,
+            ast::AlterKind::Table | ast::AlterKind::View
+                if alter.actions.iter().any(changes_columns_or_name) =>
+            {
+                Stop
+            }
+            ast::AlterKind::Table | ast::AlterKind::View => Continue,
             _ => Skip,
         },
         _ => Skip,
     }
 }
 
-fn drop_analysis(kind: ast::SchemaObjectKind) -> ProcedureStatementAnalysis {
+fn changes_columns_or_name(action: &ast::AlterAction) -> bool {
+    use ast::AlterAction as A;
+    match action {
+        A::AlterColumn(column) => matches!(column.kind, ast::AlterColumnKind::SetDataType { .. }),
+        A::AddColumn(_) | A::DropColumn { .. } | A::RenameColumn { .. } | A::RenameTo { .. } => {
+            true
+        }
+        _ => false,
+    }
+}
+
+fn drop_check(kind: ast::SchemaObjectKind) -> StatementCheck {
     use ast::SchemaObjectKind as K;
     match kind {
         K::Table
@@ -61,7 +78,7 @@ fn drop_analysis(kind: ast::SchemaObjectKind) -> ProcedureStatementAnalysis {
         | K::View
         | K::Model
         | K::Function
-        | K::Procedure => ProcedureStatementAnalysis::Stop,
-        _ => ProcedureStatementAnalysis::Skip,
+        | K::Procedure => StatementCheck::Stop,
+        _ => StatementCheck::Skip,
     }
 }

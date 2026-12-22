@@ -229,11 +229,9 @@ pub mod script {
         resolved,
     };
 
-    pub use crate::bigquery::procedure::{
-        ProcedureStatementAnalysis, procedure_statement_analysis,
-    };
     pub use crate::bigquery::procedure_strict_mode_is_off;
     pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
+    pub use crate::bigquery::statement_check::{StatementCheck, statement_check};
     pub use crate::script::{
         SuppliedParameters, declared_variable, declares_temporary_function,
         query_after_temporary_functions, reject_missing_parameters, reject_mixed_using,
