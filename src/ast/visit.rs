@@ -5,6 +5,7 @@
 //! below the node it last yielded. [`Visitable::debug_string`] renders a tree
 //! with the source text of each node.
 
+pub use super::catalog_paths::PrefetchedDescendants;
 pub use crate::descendants::Descendants;
 
 use super::dump::render;

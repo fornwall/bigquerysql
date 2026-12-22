@@ -1,11 +1,12 @@
 //! The tables a statement or expression reads from the catalog, found as BigQuery collects
-//! them before analysis: every table path except references to a `WITH` entry and paths
-//! rooted in a range variable in scope, such as `t.arr`.
+//! them before analysis: every table path except references to a `WITH` entry or a table
+//! parameter and paths rooted in a range variable in scope, such as `t.arr`.
 
 use super::visit::{Descendants, Node};
 use super::{
-    Alias, Expr, ForVersionClause, PathExpression, PipeOperator, PipeOperatorKind, Statement,
-    StatementKind, TableClauseSource, TablePathBase, WindowClause, WithClause,
+    Alias, Expr, ForVersionClause, FunctionDeclaration, PathExpression, PipeOperator,
+    PipeOperatorKind, Statement, StatementKind, TableClauseSource, TablePathBase, WindowClause,
+    WithClause,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::stable_sort;
@@ -64,20 +65,7 @@ impl Statement {
     }
 }
 
-impl Expr {
-    /// Catalog table paths read by this expression, excluding CTEs and paths
-    /// rooted in local range variables such as implicit array scans.
-    pub(crate) fn catalog_table_paths(&self) -> Vec<&PathExpression> {
-        Node::Expr(self).catalog_paths()
-    }
-}
-
-/// A preorder walk over the nodes in which BigQuery looks up the objects a statement names
-/// before it analyzes the statement, as [`service::prefetch::descendants`] returns it: the
-/// walk [`Node::descendants`] makes, leaving out the `QUALIFY` and `WINDOW` clauses of each
-/// `SELECT`, but not a pipe operator's `WINDOW` clause.
-///
-/// [`service::prefetch::descendants`]: crate::service::prefetch::descendants
+/// The walk that [`Node::prefetched_descendants`] returns.
 #[derive(Debug)]
 pub struct PrefetchedDescendants<'a> {
     walk: Descendants<Node<'a>>,
@@ -125,25 +113,24 @@ impl<'a> Iterator for PrefetchedDescendants<'a> {
 }
 
 impl<'a> Node<'a> {
-    /// Walks this node and its descendants, leaving out the clauses [`PrefetchedDescendants`]
-    /// skips.
-    pub(crate) fn prefetched_descendants(self) -> PrefetchedDescendants<'a> {
+    /// Walks the nodes in which BigQuery looks up the objects a statement names before it
+    /// analyzes the statement: the walk [`Node::descendants`] makes, leaving out the `QUALIFY`
+    /// and `WINDOW` clauses of each `SELECT`, but not a pipe operator's `WINDOW` clause.
+    pub fn prefetched_descendants(self) -> PrefetchedDescendants<'a> {
         PrefetchedDescendants {
             walk: self.descendants(),
             pipe_window_clauses: Vec::new(),
         }
     }
 
-    pub(crate) fn catalog_table_paths(
-        self,
-        relation_arguments: &[&'a str],
-    ) -> Vec<CatalogTablePath<'a>> {
-        self.table_paths(relation_arguments).catalog
+    pub(crate) fn catalog_table_paths(self) -> Vec<CatalogTablePath<'a>> {
+        self.table_paths().catalog
     }
 
-    /// The paths of the catalog tables under this node.
-    pub(crate) fn catalog_paths(self) -> Vec<&'a PathExpression> {
-        self.catalog_table_paths(&[])
+    /// The paths under this node that name catalog tables, in the order BigQuery collects them:
+    /// every table path but the [local ones](Self::local_table_paths).
+    pub fn catalog_paths(self) -> Vec<&'a PathExpression> {
+        self.catalog_table_paths()
             .into_iter()
             .map(|table| table.path)
             .collect()
@@ -153,20 +140,18 @@ impl<'a> Node<'a> {
     /// collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead of its
     /// other clauses.
     pub(crate) fn first_string_literal_table(self) -> Option<&'a Expr> {
-        self.table_paths(&[]).literals.first().copied()
+        self.table_paths().literals.first().copied()
     }
 
-    /// Table paths under this node that name no catalog object: references to
-    /// a CTE and paths rooted in a range variable in scope, such as `t.arr`.
-    pub(crate) fn local_table_paths(self) -> Vec<&'a PathExpression> {
-        self.table_paths(&[]).local
+    /// The table paths under this node that name no catalog table: references to a `WITH` entry
+    /// or a table parameter, and paths that start with a range variable in scope, such as
+    /// `t.arr`.
+    pub fn local_table_paths(self) -> Vec<&'a PathExpression> {
+        self.table_paths().local
     }
 
-    fn table_paths(self, relation_arguments: &[&'a str]) -> TablePaths<'a> {
-        let mut scope = Scope {
-            ctes: relation_arguments.to_vec(),
-            ..Scope::default()
-        };
+    fn table_paths(self) -> TablePaths<'a> {
+        let mut scope = Scope::default();
         if let Node::Statement(statement) = self {
             scope.aliases.extend(statement.dml_target_alias());
         }
@@ -208,6 +193,18 @@ impl<'a> Node<'a> {
                 Node::WithClause(with) => {
                     push_with_entries(&mut stack, &mut scopes[scope], with, scope);
                     continue;
+                }
+                Node::CreateFunctionStatement(super::CreateFunctionStatement {
+                    declaration,
+                    ..
+                })
+                | Node::CreateTableFunctionStatement(super::CreateTableFunctionStatement {
+                    declaration,
+                    ..
+                }) => {
+                    scopes.push(scopes[scope].clone());
+                    scope = scopes.len() - 1;
+                    scopes[scope].ctes.extend(table_parameters(declaration));
                 }
                 Node::PipeOperator(PipeOperator {
                     kind:
@@ -349,6 +346,14 @@ fn push_with_entries<'a>(
     }
 }
 
+/// The names of the parameters that stand for a table in the function's body.
+fn table_parameters(declaration: &FunctionDeclaration) -> impl Iterator<Item = &str> {
+    let parameters = declaration.parameters.parameters.iter();
+    parameters
+        .filter(|parameter| parameter.is_table())
+        .filter_map(|parameter| Some(parameter.name.as_ref()?.as_str()))
+}
+
 pub(super) fn path(expr: &Expr) -> Option<&PathExpression> {
     match expr.unparenthesized() {
         Expr::Path(path) => Some(path),
@@ -373,10 +378,12 @@ fn push_children<'a>(stack: &mut Vec<Action<'a>>, children: &[Node<'a>], scope: 
 
 #[cfg(test)]
 mod tests {
+    use super::Node;
+
     fn paths(sql: &str) -> Vec<String> {
         let statement = crate::parse(sql).unwrap();
-        let paths = crate::service::prefetch::dml_table_paths(&statement).unwrap();
-        paths.iter().map(ToString::to_string).collect()
+        let reads = Node::Statement(&statement).catalog_paths();
+        reads.iter().map(ToString::to_string).collect()
     }
 
     /// Queries, and the catalog tables each reads in the `WHERE` clause of a `DELETE`.
@@ -422,13 +429,19 @@ mod tests {
     fn a_dml_statement_reads_the_catalog_tables_its_scopes_do_not_name() {
         for (query, tables) in QUERIES {
             let found = paths(&format!("DELETE FROM ds.target WHERE EXISTS({query})"));
-            assert_eq!(found[0], "ds.target");
-            assert_eq!(found[1..], **tables, "{query}");
+            assert_eq!(found, **tables, "{query}");
         }
         let update = "UPDATE ds.target SET a = (SELECT x.a FROM x.arr) FROM ds.source x WHERE true";
-        assert_eq!(paths(update), ["ds.target", "ds.source"]);
+        assert_eq!(paths(update), ["ds.source"]);
         let merge = "MERGE ds.target t USING ds.source s ON t.a = s.a \
                      WHEN MATCHED AND EXISTS(SELECT 1 FROM s.arr) THEN DELETE";
-        assert_eq!(paths(merge), ["ds.target", "ds.source"]);
+        assert_eq!(paths(merge), ["ds.source"]);
+    }
+
+    #[test]
+    fn a_table_parameter_is_no_catalog_table_in_the_body_of_its_function() {
+        let function = "CREATE TABLE FUNCTION ds.f(x TABLE<a INT64>, y INT64) AS \
+                        (SELECT * FROM X, y, ds.source)";
+        assert_eq!(paths(function), ["y", "ds.source"]);
     }
 }

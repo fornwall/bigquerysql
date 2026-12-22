@@ -1,0 +1,17 @@
+# BigQuery looks the tables of these statements up before it analyzes them (measured 2026-12-22,
+# the temporary table by running it in a script).
+SELECT 1 FROM UNNEST(nosuch), ds.missing
+  Table not found: ds.missing at [1:31]
+CREATE TABLE ds.c AS SELECT 1 AS a FROM UNNEST(nosuch), ds.missing
+  Table not found: ds.missing at [1:57]
+CREATE VIEW ds.v AS SELECT 1 AS a FROM UNNEST(nosuch), ds.missing
+  Table not found: ds.missing at [1:56]
+CREATE TEMP TABLE c AS SELECT 1 AS a FROM UNNEST(nosuch), ds.missing
+  Unrecognized name: nosuch at [1:50]
+  BigQuery: Table not found: ds.missing at [1:59]
+CREATE TABLE FUNCTION ds.f() AS (SELECT 1 AS a FROM UNNEST(nosuch), ds.missing)
+  Unrecognized name: nosuch at [1:60]
+  BigQuery: Table not found: ds.missing at [1:69]
+INSERT INTO t (x) SELECT 1 FROM UNNEST(nosuch), ds.missing
+  Unrecognized name: nosuch at [1:40]
+  BigQuery: Table not found: ds.missing at [1:49]

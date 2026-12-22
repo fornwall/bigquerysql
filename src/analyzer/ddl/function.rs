@@ -180,7 +180,7 @@ impl Analyzer<'_> {
                 "Temporary function name contains a period, which is not allowed",
             ));
         }
-        self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
+        self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE FUNCTION")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE FUNCTION")?;
         if stmt.is_remote || stmt.connection.is_some() {
@@ -220,7 +220,7 @@ impl Analyzer<'_> {
         }
         let templated = is_templated(&arguments);
         if templated && let Some(sql) = sql_body {
-            let mut paths = sql.expression.catalog_table_paths();
+            let mut paths = ast::visit::Node::Expr(&sql.expression).catalog_paths();
             crate::analyzer::table_prefetch::sort_in_path_order(&mut paths);
             for path in paths {
                 self.find_table(path)?;
@@ -326,7 +326,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
-        self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
+        self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE TABLE FUNCTION")?;
         let is_temp = is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection
@@ -658,7 +658,7 @@ impl Analyzer<'_> {
                 ));
             }
             if kind == DeclarationKind::Procedure
-                && is_table_parameter(parameter)
+                && parameter.is_table()
                 && matches!(
                     parameter.mode,
                     ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
@@ -682,7 +682,7 @@ impl Analyzer<'_> {
                     format!("Duplicate argument name {}", name.name),
                 ));
             }
-            if is_table_parameter(parameter) {
+            if parameter.is_table() {
                 if kind == DeclarationKind::ScalarFunction {
                     return Err(Error::invalid_clause(
                         Some(parameter.span),
@@ -806,7 +806,7 @@ impl Analyzer<'_> {
                 },
             ));
         }
-        if is_table_parameter(parameter) {
+        if parameter.is_table() {
             return Err(Error::unsupported(
                 "a table argument in DROP FUNCTION (BigQuery returns internal error 21631273 for \
                  both `ANY TABLE` and `TABLE<...>` arguments, so there is no behavior to follow)",
@@ -1128,16 +1128,6 @@ fn string_literal_value(expr: &ast::Expr) -> Result<String> {
         _ => Err(Error::unsupported(
             "a non-literal function code body (the grammar admits only a string literal)",
         )),
-    }
-}
-
-pub(in crate::analyzer) fn is_table_parameter(parameter: &ast::FunctionParameter) -> bool {
-    match &parameter.ty {
-        ast::FunctionParameterType::Table(_) => true,
-        ast::FunctionParameterType::Templated(templated) => {
-            templated.kind == ast::TemplatedTypeKind::AnyTable
-        }
-        ast::FunctionParameterType::Simple(_) => false,
     }
 }
 

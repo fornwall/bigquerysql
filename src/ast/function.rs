@@ -110,6 +110,17 @@ node! {
     },
 }
 
+impl FunctionParameter {
+    /// Whether the parameter stands for a table, by a table type or `ANY TABLE`.
+    pub(crate) fn is_table(&self) -> bool {
+        match &self.ty {
+            FunctionParameterType::Table(_) => true,
+            FunctionParameterType::Templated(ty) => ty.kind == TemplatedTypeKind::AnyTable,
+            FunctionParameterType::Simple(_) => false,
+        }
+    }
+}
+
 labelled_enum! {
     /// The mode of a procedure parameter.
     #[derive(Default)]

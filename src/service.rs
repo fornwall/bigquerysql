@@ -3,7 +3,7 @@
 //!
 //! The crate root analyzes SQL as the BigQuery language defines it. A program that also runs
 //! requests needs the rules BigQuery applies around that analysis, with the exact messages it
-//! returns: what it evaluates in a request and [looks up](prefetch) before analyzing it, how
+//! returns: what it evaluates in a request and looks up before analyzing it, how
 //! it [analyzes again](stored_body) the stored query of a view and the body of a routine when a
 //! statement reads them, which statement type a job reports, how [scripts](script),
 //! [sessions](session), [system variables](system_variable), [locations](location) and
@@ -115,108 +115,44 @@ pub fn validate_procedure_options(
     )
 }
 
-/// The objects BigQuery looks up in its catalog before it analyzes a statement, for an executor
-/// that fetches their metadata ahead of analysis or checks their names first, as BigQuery
-/// does.
-///
-/// A table path names a catalog table unless it refers to a `WITH` entry or starts with a range
-/// variable in scope, such as `t.arr`.
-pub mod prefetch {
-    use crate::ast::visit::Node;
-    use crate::ast::{PathExpression, Statement};
-
-    pub use crate::ast::catalog_paths::PrefetchedDescendants;
-
-    /// Walks `node` and its descendants in depth-first preorder, leaving out the clauses
-    /// BigQuery does not look objects up in before analysis.
-    pub fn descendants(node: Node<'_>) -> PrefetchedDescendants<'_> {
-        node.prefetched_descendants()
-    }
-
-    /// The paths under `node` that name catalog tables, in the order BigQuery collects them.
-    pub fn catalog_table_paths(node: Node<'_>) -> Vec<&PathExpression> {
-        node.catalog_paths()
-    }
-
-    /// The table paths under `node` that name no catalog table: references to a `WITH` entry
-    /// and paths that start with a range variable in scope.
-    pub fn local_table_paths(node: Node<'_>) -> Vec<&PathExpression> {
-        node.local_table_paths()
-    }
-
-    /// For a DML statement, the table it writes to followed by every catalog table it reads;
-    /// `None` for any other statement.
-    pub fn dml_table_paths(statement: &Statement) -> Option<Vec<&PathExpression>> {
-        let target = statement.dml_target_path()?;
-        let mut paths = vec![target];
-        paths.extend(Node::Statement(statement).catalog_paths());
-        Some(paths)
-    }
-
-    /// The table paths [`analyze_request`](super::analyze_request) looks up before it analyzes
-    /// `statement`, as BigQuery does for a query, `CREATE TABLE AS SELECT`, `CREATE VIEW` and
-    /// `CREATE MATERIALIZED VIEW`; empty for any other statement.
-    pub fn tables_looked_up_before_analysis(statement: &Statement) -> Vec<&PathExpression> {
-        crate::analyzer::table_prefetch::tables_looked_up_first(statement)
-    }
-}
-
 /// Stored bodies: the queries of views and the statements of routines that a statement reads,
 /// which BigQuery analyzes again when they are read, and the errors a
 /// reading statement reports for them.
 pub mod stored_body {
     use crate::analyzer::{self, Request};
-    use crate::{Analysis, AnalyzeOptions, Catalog, Result, ast};
+    use crate::ast::StatementKind;
+    use crate::{Analysis, AnalyzeOptions, Catalog, Result};
 
-    pub use crate::analyzer::stored_body_reads::{NamedObjects, named_objects};
     pub use crate::bigquery::materialized_view_sources::MAX_NESTING_DEPTH;
     pub use crate::error::stored_body::{
         function_error, names_the_body, positioned_in_script, table_function_error,
         too_deeply_nested, unpositioned_in_script, view_error,
     };
 
-    /// Analyzes a stored view's query as a statement reading the view does: the tables it names
-    /// and the views among them first, then the query.
-    ///
-    /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
-    pub fn analyze_view(
-        sql: &str,
-        catalog: &dyn Catalog,
-        options: &AnalyzeOptions,
-    ) -> Result<Analysis> {
-        let statement = crate::parse(sql)?;
-        if let Some(reads) =
-            crate::bigquery::tables_before_analysis::tables_looked_up_before_analysis(&statement)
-        {
-            Request {
-                statement: &statement,
-                sql,
-                catalog,
-                options,
-            }
-            .look_up_tables(&reads)?;
-        }
-        analyzer::analyze(&statement, sql, catalog, options)
-    }
-
-    /// Analyzes a stored routine's statement as a call reads it: what it names first, then the
-    /// body.
+    /// Analyzes the stored `CREATE` statement of a function or table function as a call reads it:
+    /// what the statement names first, then its body. Its options, which were evaluated when it
+    /// ran, are left out.
     ///
     /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
     pub fn analyze_routine(
-        statement: &ast::Statement,
         sql: &str,
         catalog: &dyn Catalog,
         options: &AnalyzeOptions,
     ) -> Result<Analysis> {
+        let mut statement = crate::parse(sql)?;
+        match &mut statement.kind {
+            StatementKind::CreateFunction(create) => create.options = None,
+            StatementKind::CreateTableFunction(create) => create.options = None,
+            _ => {}
+        }
         Request {
-            statement,
+            statement: &statement,
             sql,
             catalog,
             options,
         }
         .look_up_routine_reads()?;
-        analyzer::analyze(statement, sql, catalog, options)
+        analyzer::analyze(&statement, sql, catalog, options)
     }
 }
 

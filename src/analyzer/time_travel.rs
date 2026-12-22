@@ -10,10 +10,8 @@ impl Analyzer<'_> {
     pub(super) fn preflight_query_snapshot_parameters(
         &mut self,
         root: ast::visit::Node<'_>,
-        parameters: &ast::FunctionParameters,
     ) -> Result<()> {
-        let relation_arguments = relation_arguments(parameters);
-        let tables = root.catalog_table_paths(&relation_arguments);
+        let tables = root.catalog_table_paths();
         for (_, clause) in ast::catalog_paths::snapshots_in_source_order(&tables) {
             if clause.expr.descendants().any(|node| {
                 matches!(
@@ -144,13 +142,4 @@ fn snapshot_cast_to_timestamp(expression: &r::Expr) -> Option<r::Expr> {
         return None;
     }
     Some(r::Expr::cast(expression.clone(), Type::Timestamp))
-}
-
-pub(super) fn relation_arguments(parameters: &ast::FunctionParameters) -> Vec<&str> {
-    parameters
-        .parameters
-        .iter()
-        .filter(|parameter| super::ddl::function::is_table_parameter(parameter))
-        .filter_map(|parameter| parameter.name.as_ref().map(ast::Identifier::as_str))
-        .collect()
 }

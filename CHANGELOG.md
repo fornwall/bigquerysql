@@ -59,6 +59,11 @@ experimental: any release may change its API.
   `service::stored_body::analyze_property_graph`.
 - `service::alter_statement_error` replaces `alter_table_if_exists_error` and
   `alter_view_action_error`.
+- The walks of `service::prefetch` are the methods `prefetched_descendants()`,
+  `catalog_paths()` and `local_table_paths()` of `ast::visit::Node`. A table parameter
+  of a function is a local path in the function's body.
+- `service::stored_body::analyze_routine` takes the stored statement as text and
+  leaves out its options.
 - `service::request_statement_type` replaces `request_shape` and `RequestShape`; the
   type of a script is `StatementType::Script`.
 - `service::script::validate` takes the names of the variables that the session
@@ -144,6 +149,12 @@ experimental: any release may change its API.
   `is_unregistered_differential_privacy_function`, `encoding::range::UNBOUNDED`,
   `encoding::temporal::nanos_of_day` and `TIMESTAMP_PICOS`.
 - `service::resource::ConstraintOrigin` and `ForeignKeyTarget`.
+- `service::prefetch::dml_table_paths`; chain `dml_target_path()` and
+  `catalog_paths()`.
+- `service::stored_body::analyze_view`; `service::analyze_request` does the same for
+  the view's query.
+- `service::prefetch::tables_looked_up_before_analysis`, and `named_objects` and
+  `NamedObjects` of `service::stored_body`.
 - What only a program that runs scripts needs: `service::defines_procedure` and, in
   `service::script`, `declared_variable`, the `reject_*` functions for the variables
   and parameters of a statement, and `SuppliedParameters`.

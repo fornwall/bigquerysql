@@ -8,6 +8,7 @@ use crate::reference::dump::{
     upstream_debug_string, upstream_error, upstream_expression_debug_string, upstream_warning,
 };
 use bigquerysql as fe;
+use bigquerysql::ast::{CreateScope, StatementKind, visit::Node};
 use bigquerysql::types::{
     Collation, StructField, TypeParameterTree, TypeParameters, struct_type_name,
 };
@@ -231,7 +232,15 @@ fn missing_table(case: &Case) -> Option<(Reason, String)> {
         return None;
     }
     let statement = fe::parse(&case.sql).ok()?;
-    let tables = fe::service::prefetch::tables_looked_up_before_analysis(&statement);
+    let query = match &statement.kind {
+        StatementKind::Query(statement) => &statement.query,
+        StatementKind::CreateTable(create) if create.scope == CreateScope::Default => {
+            create.query.as_ref()?
+        }
+        StatementKind::CreateView(create) => create.query.as_ref()?,
+        _ => return None,
+    };
+    let tables = Node::Query(query).catalog_paths();
     tables.into_iter().find_map(|path| {
         let [name] = &path.names[..] else {
             return None;

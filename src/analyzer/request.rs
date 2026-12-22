@@ -166,7 +166,7 @@ impl<'a> Request<'a> {
     fn check_snapshot_windows(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
         analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
-        let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);
+        let mut tables = Node::Query(reads.query).catalog_table_paths();
         sort_tables_in_path_order(&mut tables);
         for table in tables {
             if let Some(clause) = table.for_system_time {
@@ -246,7 +246,7 @@ pub(crate) fn read_expression_snapshot_times(
 ) -> Result<()> {
     let node = Node::Expr(expression);
     let mut analyzer = Analyzer::new(catalog, sql, node, options);
-    evaluate_snapshot_times(&mut analyzer, node, &node.catalog_table_paths(&[]))
+    evaluate_snapshot_times(&mut analyzer, node, &node.catalog_table_paths())
         .map_err(|error| error.with_source(sql))
 }
 

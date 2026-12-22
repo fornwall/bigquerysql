@@ -127,6 +127,7 @@ fn case_files_have_their_recorded_outcomes() {
             "called_body" => called_body::tree(sql),
             "default_time_zone" => default_time_zone::tree(sql),
             "in_a_script" => cluster_by::tree_in_a_script(sql),
+            "in_a_script_request" => cluster_by::request_tree_in_a_script(sql),
             "nesting_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
             "column_default_call" => tree(&catalog, &column_default::calling(sql)),

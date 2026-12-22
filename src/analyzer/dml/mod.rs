@@ -254,7 +254,7 @@ impl Analyzer<'_> {
         self.prefetch
             .root
             .into_iter()
-            .flat_map(|root| root.catalog_table_paths(&[]))
+            .flat_map(ast::visit::Node::catalog_table_paths)
             .find_map(|table| self.find_table(table.path).err())
     }
 

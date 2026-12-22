@@ -1,4 +1,3 @@
-use super::time_travel::relation_arguments;
 use super::{Analyzer, name_parts};
 use crate::ascii;
 use crate::ast;
@@ -23,34 +22,15 @@ pub(super) struct Prefetch<'a> {
     skipped_clauses: Vec<Span>,
 }
 
-pub(crate) fn tables_looked_up_first(stmt: &ast::Statement) -> Vec<&ast::PathExpression> {
-    tables_looked_up_before_analysis(stmt).map_or_else(Vec::new, |reads| {
-        catalog_tables_read_first(&reads)
-            .into_iter()
-            .map(|table| table.path)
-            .collect()
-    })
-}
-
 fn catalog_tables_read_first<'a>(reads: &TableLookup<'a>) -> Vec<CatalogTablePath<'a>> {
-    let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);
+    let mut tables = Node::Query(reads.query).catalog_table_paths();
     remove_self_references(&mut tables, reads);
     tables
 }
 
-/// The catalog tables a statement names, less the relation arguments it declares and a
-/// recursive view's reference to itself.
+/// The catalog tables a statement names, less a recursive view's reference to itself.
 pub(super) fn statement_catalog_tables(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
-    let relation_arguments = match &stmt.kind {
-        ast::StatementKind::CreateFunction(create) => {
-            relation_arguments(&create.declaration.parameters)
-        }
-        ast::StatementKind::CreateTableFunction(create) => {
-            relation_arguments(&create.declaration.parameters)
-        }
-        _ => Vec::new(),
-    };
-    let mut tables = Node::Statement(stmt).catalog_table_paths(&relation_arguments);
+    let mut tables = Node::Statement(stmt).catalog_table_paths();
     if let Some(reads) = tables_looked_up_before_analysis(stmt) {
         remove_self_references(&mut tables, &reads);
     }
@@ -257,12 +237,10 @@ fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression
         Node::ForeignKeyReference(reference) => Some(&reference.path),
         _ => None,
     });
-    target.into_iter().chain(referenced).chain(
-        unhinted
-            .catalog_table_paths(&[])
-            .into_iter()
-            .map(|table| table.path),
-    )
+    target
+        .into_iter()
+        .chain(referenced)
+        .chain(unhinted.catalog_paths())
 }
 
 pub(super) fn sort_in_path_order(paths: &mut [&ast::PathExpression]) {

@@ -158,42 +158,6 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
 }
 
 #[test]
-fn tables_looked_up_before_analysis_are_a_reading_statements_paths() {
-    let looked_up = |sql: &str| {
-        let stmt = parse(sql).expect("parses");
-        let mut paths = bigquerysql::service::prefetch::tables_looked_up_before_analysis(&stmt)
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>();
-        paths.sort();
-        paths
-    };
-    assert_eq!(
-        looked_up(
-            "WITH w AS (SELECT 1 AS a) SELECT * FROM w, ds.t AS t, t.arr, \
-             (SELECT 1 FROM ds.u), ds.f()"
-        ),
-        ["ds.t", "ds.u"],
-    );
-    assert_eq!(
-        looked_up("CREATE TABLE ds.c AS SELECT * FROM ds.t"),
-        ["ds.t"]
-    );
-    assert_eq!(
-        looked_up("CREATE VIEW ds.v AS SELECT * FROM ds.t"),
-        ["ds.t"]
-    );
-    for sql in [
-        "INSERT INTO ds.t SELECT * FROM ds.u",
-        "CREATE TEMP TABLE c AS SELECT * FROM ds.t",
-        "CREATE TABLE FUNCTION ds.f() AS (SELECT * FROM ds.t)",
-        "SELECT 1",
-    ] {
-        assert!(looked_up(sql).is_empty(), "for `{sql}`");
-    }
-}
-
-#[test]
 fn request_entry_points_reject_a_string_literal_table_before_any_lookup() {
     // BigQuery, 2026-12-05: `SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF 1, 'a.csv'`
     // answers at the literal; without it, the snapshot time is refused as no TIMESTAMP.

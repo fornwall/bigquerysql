@@ -43,7 +43,6 @@ mod select;
 mod set_op;
 pub(crate) mod standalone;
 mod statement;
-pub(crate) mod stored_body_reads;
 mod table_op;
 pub(crate) mod table_prefetch;
 mod table_scan;

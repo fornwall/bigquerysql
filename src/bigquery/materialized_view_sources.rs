@@ -15,7 +15,7 @@ pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persisten
 
 pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
     let mut sources = Sources::of(catalog);
-    for source in ast::visit::Node::Query(query).catalog_table_paths(&[]) {
+    for source in ast::visit::Node::Query(query).catalog_table_paths() {
         let path = source.path.name_strs();
         if let Ok(table) = catalog.find_table(&path) {
             sources.read_view(&*table, &path.join("."), 1)?;
