@@ -129,8 +129,6 @@ impl Analyzer<'_> {
     pub(super) fn resolve_aliased_query_expression(
         &mut self,
         aliased: &ast::AliasedQueryExpression,
-        order_by: Option<&ast::OrderBy>,
-        limit_offset: Option<&ast::LimitOffset>,
     ) -> Result<(r::Scan, Scope)> {
         let alias = &aliased.alias.name.name;
         let (scan, names) = self.resolve_query_names(
@@ -171,18 +169,16 @@ impl Analyzer<'_> {
                     .collect(),
             ));
         }
-        let scan = self.resolve_query_order_by_and_limit(scan, &scope, order_by, limit_offset)?;
         Ok((scan, scope))
     }
 
-    pub(super) fn resolve_query_order_by_and_limit(
+    fn resolve_query_order_by_and_limit(
         &mut self,
         mut scan: r::Scan,
         scope: &Scope,
-        order_by: Option<&ast::OrderBy>,
-        limit_offset: Option<&ast::LimitOffset>,
+        query: &ast::Query,
     ) -> Result<r::Scan> {
-        if let Some(order_by) = order_by {
+        if let Some(order_by) = &query.order_by {
             let clause = "ORDER BY clause after set operation";
             self.begin_analytic();
             self.disable_named_windows(clause);
@@ -205,31 +201,10 @@ impl Analyzer<'_> {
             let column_list = scan.column_list().to_vec();
             scan = wrap_in_order_by(scan, plan, column_list);
         }
-        if let Some(limit_offset) = limit_offset {
+        if let Some(limit_offset) = &query.limit_offset {
             scan = self.resolve_limit_offset_scan(scan, limit_offset)?;
         }
         Ok(scan)
-    }
-
-    fn resolve_parenthesized_query(
-        &mut self,
-        query: &ast::Query,
-        inner: &ast::Query,
-        alias: &str,
-    ) -> Result<(r::Scan, QueryNames)> {
-        let (scan, names) =
-            self.resolve_query_names(inner, alias, QueryRole::Nested, &inner.pipe_operators)?;
-        if query.order_by.is_none() && query.limit_offset.is_none() {
-            return Ok((scan, names));
-        }
-        let scope = names.into_scope(self.correlation.clone());
-        let scan = self.resolve_query_order_by_and_limit(
-            scan,
-            &scope,
-            query.order_by.as_deref(),
-            query.limit_offset.as_deref(),
-        )?;
-        Ok((scan, QueryNames::Scope(scope)))
     }
 
     fn resolve_query_expr(
@@ -237,47 +212,43 @@ impl Analyzer<'_> {
         query: &ast::Query,
         alias: &str,
     ) -> Result<(r::Scan, QueryNames)> {
-        let (scan, namelist) = match &query.body {
-            ast::QueryBody::Primary(ast::QueryPrimary::Select(select)) => self.resolve_select(
-                select,
-                query.order_by.as_deref(),
-                query.limit_offset.as_deref(),
-                alias,
-                query.is_pivot_input,
-            ),
-            ast::QueryBody::Primary(ast::QueryPrimary::Parenthesized(inner)) => {
-                return self.resolve_parenthesized_query(query, &inner.query, alias);
+        let columns = |(scan, columns)| (scan, QueryNames::Columns(columns));
+        let (scan, scope) = match &query.body {
+            ast::QueryBody::Primary(ast::QueryPrimary::Select(select)) => {
+                let order_by = query.order_by.as_deref();
+                let limit_offset = query.limit_offset.as_deref();
+                return self
+                    .resolve_select(select, order_by, limit_offset, alias, query.is_pivot_input)
+                    .map(columns);
             }
-            ast::QueryBody::SetOperation(op) => self.resolve_set_operation(
-                op,
-                query.order_by.as_deref(),
-                query.limit_offset.as_deref(),
-            ),
-            ast::QueryBody::From(from_query) => {
-                debug_assert!(
-                    query.order_by.is_none() && query.limit_offset.is_none(),
-                    "the parser rejects ORDER BY and LIMIT after a standalone FROM query"
-                );
-                let (scan, scope) = self.resolve_from(&from_query.from_clause)?;
-                return Ok((scan, QueryNames::Scope(scope)));
+            ast::QueryBody::Gql(gql) => {
+                return self.resolve_graph_table(&gql.graph_table).map(columns);
+            }
+            ast::QueryBody::GqlGraphPattern(gql) => {
+                return self.resolve_graph_pattern_exists_subquery(gql).map(columns);
+            }
+            ast::QueryBody::GqlLinearOps(gql) => {
+                return self.resolve_graph_linear_exists_subquery(gql).map(columns);
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Table(table))
-            | ast::QueryBody::Table(table) => {
-                return Err(set_op::table_statement_error(table));
+            | ast::QueryBody::Table(table) => return Err(set_op::table_statement_error(table)),
+            ast::QueryBody::Primary(ast::QueryPrimary::Parenthesized(inner)) => {
+                let inner = &inner.query;
+                let (scan, names) = self.resolve_query_names(
+                    inner,
+                    alias,
+                    QueryRole::Nested,
+                    &inner.pipe_operators,
+                )?;
+                (scan, names.into_scope(self.correlation.clone()))
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Aliased(aliased)) => {
-                return self
-                    .resolve_aliased_query_expression(
-                        aliased,
-                        query.order_by.as_deref(),
-                        query.limit_offset.as_deref(),
-                    )
-                    .map(|(scan, scope)| (scan, QueryNames::Scope(scope)));
+                self.resolve_aliased_query_expression(aliased)?
             }
-            ast::QueryBody::Gql(gql) => self.resolve_graph_table(&gql.graph_table),
-            ast::QueryBody::GqlGraphPattern(gql) => self.resolve_graph_pattern_exists_subquery(gql),
-            ast::QueryBody::GqlLinearOps(gql) => self.resolve_graph_linear_exists_subquery(gql),
-        }?;
-        Ok((scan, QueryNames::Columns(namelist)))
+            ast::QueryBody::SetOperation(op) => self.resolve_set_operation(op)?,
+            ast::QueryBody::From(from_query) => self.resolve_from(&from_query.from_clause)?,
+        };
+        let scan = self.resolve_query_order_by_and_limit(scan, &scope, query)?;
+        Ok((scan, QueryNames::Scope(scope)))
     }
 }

@@ -2,6 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 mod by_name;
 mod recursive;
 
+use crate::analyzer::query::QueryNames;
 use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::types::{
     add_cast_or_convert_literal, is_untyped_null, lit, set_operation_column_supertype,
@@ -134,16 +135,8 @@ impl Analyzer<'_> {
     pub(super) fn resolve_set_operation(
         &mut self,
         op: &ast::SetOperation,
-        order_by: Option<&ast::OrderBy>,
-        limit_offset: Option<&ast::LimitOffset>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let (scan, scope) =
-            self.resolve_set_operation_scan(&SetOperationSyntax::standard(op), None)?;
-        let scan = self.resolve_query_order_by_and_limit(scan, &scope, order_by, limit_offset)?;
-        Ok((
-            scan,
-            std::rc::Rc::unwrap_or_clone(scope.columns).into_entries(),
-        ))
+    ) -> Result<(r::Scan, Scope)> {
+        self.resolve_set_operation_scan(&SetOperationSyntax::standard(op), None)
     }
 
     pub(super) fn resolve_pipe_set_operation(
@@ -200,13 +193,8 @@ impl Analyzer<'_> {
                 ast::QueryPrimary::Parenthesized(p) => self.resolve_query(&p.query, &alias),
                 ast::QueryPrimary::Table(table) => Err(table_statement_error(table)),
                 ast::QueryPrimary::Aliased(aliased) => self
-                    .resolve_aliased_query_expression(aliased, None, None)
-                    .map(|(scan, scope)| {
-                        (
-                            scan,
-                            std::rc::Rc::unwrap_or_clone(scope.columns).into_entries(),
-                        )
-                    }),
+                    .resolve_aliased_query_expression(aliased)
+                    .map(|(scan, scope)| (scan, QueryNames::Scope(scope).into_columns())),
             },
             Inputs::Pipe(arguments) => match &arguments[index] {
                 ast::PipeSetInput::Query(query) => self.resolve_query(query, &alias),
