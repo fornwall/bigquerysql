@@ -499,9 +499,9 @@ impl<'a> Analyzer<'a> {
         let arg_span = |index| args.get(index).map(ast::Expr::span);
         let call = super::functions::Call {
             source_name: lookup,
+            names: args.written_names(),
             ..super::functions::Call::new(builtin, resolved_args, &arg_span, span, self.fold_env())
-        }
-        .bind_names(args, call_span)?;
+        };
         let matched = super::functions::match_analytic_call(call, distinct)?;
         args.reject_alias(found.name)?;
         Ok(MatchedWindowFunction {

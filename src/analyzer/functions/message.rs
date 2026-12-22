@@ -9,7 +9,7 @@ use crate::stable_sort;
 use crate::types::Type;
 
 use super::argument_set::argument_type_set;
-use super::named::{ArgumentName, ArgumentNames};
+use super::named::ArgumentName;
 use super::signature::{CallInput, NoMatch, Render, Signature, extract_argument_text};
 use crate::function::BuiltinFunction;
 use std::fmt::Write as _;
@@ -69,25 +69,18 @@ pub(in crate::analyzer) fn set_member_name(e: &r::Expr) -> String {
 
 fn argument_types_text(args: &[r::Expr], input: CallInput<'_>) -> String {
     let mut text = String::new();
-    let mut push = |argument: usize, name: Option<&str>| {
-        let first = text.is_empty();
-        if !first {
+    for (index, arg) in args.iter().enumerate() {
+        if index > 0 {
             text.push_str(", ");
         }
-        if let Some(name) = name {
-            text.push_str(name);
+        if let Some(name) = input.name(index) {
+            text.push_str(name.name);
             text.push_str(" => ");
         }
-        text.push_str(&argument_user_facing_name(&args[argument]));
-        if first && input.chained {
+        text.push_str(&argument_user_facing_name(arg));
+        if index == 0 && input.chained {
             text.push_str(" (from chained function call input)");
         }
-    };
-    match input.names {
-        Some(names) => names
-            .iter_source_order()
-            .for_each(|(argument, name)| push(argument, name)),
-        None => (0..args.len()).for_each(|argument| push(argument, None)),
     }
     text
 }
@@ -158,7 +151,7 @@ pub(super) fn no_matching_signature(
                     argument_types_text(
                         args,
                         CallInput {
-                            names: None,
+                            names: &[],
                             ..input
                         }
                     )
@@ -220,7 +213,11 @@ pub(super) fn no_matching_signature(
     };
     let signature_name = sql.signature_sql_name(source_name);
     append_signatures(&mut message, b, reasons, |signature| {
-        signature.user_facing_text(sql, &signature_name, input.has_names())
+        signature.user_facing_text(
+            sql,
+            &signature_name,
+            input.names.iter().any(Option::is_some),
+        )
     });
     Error::no_matching_signature(Some(span), message)
 }
@@ -234,7 +231,7 @@ pub(in crate::analyzer) fn no_matching_user_defined_call(
     no_matching_call(kind, name, args, "\n  Argument types: ", || {
         let input = CallInput {
             chained: false,
-            names: Some(&ArgumentNames::in_source_order(names.to_vec())),
+            names,
         };
         argument_types_text(args, input)
     })

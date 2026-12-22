@@ -64,6 +64,16 @@ impl<'a> CallArguments<'a> {
             .collect()
     }
 
+    /// [`Self::names`], or an empty list when no argument has a name.
+    pub(in crate::analyzer) fn written_names(self) -> Vec<Option<ArgumentName<'a>>> {
+        let is_named = |arg| matches!(arg, &ast::Expr::NamedArgument { .. });
+        if self.iter().any(is_named) {
+            self.names()
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Rejects an argument's alias, which no function takes, in a call to `name`. BigQuery reports
     /// it once the arguments match a signature.
     pub(in crate::analyzer) fn reject_alias(self, name: &ast::PathExpression) -> Result<()> {

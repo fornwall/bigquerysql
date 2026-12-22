@@ -125,7 +125,8 @@ pub(super) struct Call<'a> {
     pub(super) source_name: &'a str,
     pub(super) args: Vec<r::Expr>,
     pub(super) arg_spans: ArgumentSpans<'a>,
-    pub(super) names: Option<named::ArgumentNames<'a>>,
+    /// The name of each argument that has one; empty when none does.
+    pub(super) names: Vec<Option<ArgumentName<'a>>>,
     pub(super) chained: bool,
     pub(super) span: Span,
     pub(super) env: FoldEnv<'a>,
@@ -145,7 +146,7 @@ impl<'a> Call<'a> {
             source_name: function.name(),
             args,
             arg_spans: ArgumentSpans::With(arg_span),
-            names: None,
+            names: Vec::new(),
             chained: false,
             span,
             env,
@@ -334,14 +335,15 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     } = call;
     let input = CallInput {
         chained,
-        names: names.as_ref(),
+        names: &names,
     };
     let arg_span: &dyn Fn(usize) -> Option<Span> = &|index| arg_spans.at(index);
     reject_measure_arguments(Some(b), &args, arg_span, span)?;
+    named::check_named_arguments(b, input.names, span)?;
     if let Some(check) = b.definition().argument_check {
         check.check(b, &args, span)?;
     }
-    let matched = find_signature(b, &args, input)?
+    let matched = find_signature(b, &args, input)
         .map_err(|reasons| no_matching_signature(b, source_name, &args, &reasons, span, input))?;
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
     if let Some(check) = b.definition().coerced_argument_check {

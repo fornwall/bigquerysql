@@ -170,16 +170,15 @@ impl Analyzer<'_> {
         } = *aggregate;
         let span = context.span;
         let arg_span = |index| args.get(index).map(ast::Expr::span);
-        functions::reject_measure_arguments(Some(function), &resolved_args, &arg_span, span)?;
         if context.multi_level {
             self.reject_nested_grouping(span)?;
         }
         let call = functions::Call {
             source_name: name,
+            names: args.written_names(),
             chained: args.chained_base().is_some(),
             ..functions::Call::new(function, resolved_args, &arg_span, span, self.fold_env())
-        }
-        .bind_names(args, span)?;
+        };
         let call = functions::resolve_aggregate_call(call, context.distinct, context.error_mode)?;
         args.reject_alias(context.path)?;
         self.uses.measure_aggregate |= function == BuiltinFunction::Agg;

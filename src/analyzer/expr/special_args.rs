@@ -105,26 +105,16 @@ impl Analyzer<'_> {
             Some(_) => ArgumentSpans::Each(spans),
             None => ArgumentSpans::Source(call.args),
         };
-        functions::reject_measure_arguments(
-            Some(function),
-            &args,
-            &|index| match special {
-                Some(_) => arg_spans.at(index),
-                None => call.args.get(index).map(ast::Expr::span),
-            },
-            call.span,
-        )?;
-        functions::Call {
+        Ok(functions::Call {
             function,
             source_name: call.name,
             args,
             arg_spans,
-            names: None,
+            names: call.args.written_names(),
             chained: call.args.chained_base().is_some(),
             span: call.span,
             env: self.fold_env(),
-        }
-        .bind_names(call.args, call.span)
+        })
     }
 
     fn resolve_interval_argument(

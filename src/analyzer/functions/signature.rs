@@ -3,12 +3,11 @@ use crate::ascii::AsciiCase as _;
 use crate::error::plural;
 use crate::function::{ArgumentCardinality, FunctionKind};
 use crate::resolved as r;
-use crate::stable_sort;
 use crate::types::Type;
 
 use super::argument_type::{BuiltinArgumentType, Templated};
 use super::constraint::ArgConstraint;
-use super::named::{ArgumentName, ArgumentNames, position_of_name};
+use super::named::{ArgumentName, position_of_name};
 use BuiltinArgumentNameKind::{
     NamedOnly, PositionalOnlyNamed, PositionalOnlyUnnamed, PositionalOrNamed,
 };
@@ -42,16 +41,13 @@ impl Explain {
 pub(in crate::analyzer) struct CallInput<'a> {
     /// Whether the first argument is the expression a chained call follows.
     pub(super) chained: bool,
-    pub(super) names: Option<&'a ArgumentNames<'a>>,
+    /// The name of each argument that has one; empty when none does.
+    pub(super) names: &'a [Option<ArgumentName<'a>>],
 }
 
 impl<'a> CallInput<'a> {
     pub(super) fn name(self, argument: usize) -> Option<ArgumentName<'a>> {
-        self.names?.get(argument)
-    }
-
-    pub(super) fn has_names(self) -> bool {
-        self.names.is_some_and(ArgumentNames::any)
+        *self.names.get(argument)?
     }
 
     fn argument_count_note(self) -> &'static str {
@@ -148,10 +144,6 @@ impl Param {
             default: Some(default),
             ..self
         }
-    }
-
-    pub(super) fn is_repeated(self) -> bool {
-        self.cardinality == ArgumentCardinality::Repeated
     }
 
     pub(super) fn argument_name(self) -> Option<&'static str> {
@@ -284,13 +276,24 @@ impl Signature {
     }
 
     /// How often `arguments` arguments repeat the repeated parameters.
-    pub(super) fn repetitions(&self, arguments: usize) -> usize {
+    fn repetitions(&self, arguments: usize) -> usize {
         if self.repeated == 0 {
             return 0;
         }
         arguments
             .saturating_sub(self.required() + self.optional())
             .div_ceil(self.repeated())
+    }
+
+    /// How many of `arguments` arguments the required and the repeated parameters take.
+    pub(super) fn repeated_end(&self, arguments: usize) -> usize {
+        self.required() + self.repeated() * self.repetitions(arguments)
+    }
+
+    /// Whether the number of required, repeated and optional parameters allows for `arguments`
+    /// arguments.
+    pub(super) fn takes(&self, arguments: usize) -> bool {
+        (self.required()..=self.repeated_end(arguments) + self.optional()).contains(&arguments)
     }
 }
 
@@ -308,159 +311,166 @@ pub(super) enum Constraint {
 }
 
 impl Constraint {
+    /// Checks the arguments; the error is why they do not match the signature.
     pub(super) fn check(
         self,
         layout: &ArgumentLayout,
         args: &[r::Expr],
         explain: Explain,
-    ) -> Option<String> {
-        let any = |pred: fn(&Type) -> bool| args.iter().any(|a| pred(a.ty()));
-        let unless =
-            |ok: bool, reason: &'static str| (!ok).then(|| explain.say(|| reason.to_string()));
-        match self {
-            Constraint::FloatingPoint => unless(
-                any(|t| *t == Type::Float64),
+    ) -> std::result::Result<(), String> {
+        let any = |ty: Type| args.iter().any(|arg| *arg.ty() == ty);
+        let is_decimal = |arg: &r::Expr| matches!(arg.ty(), Type::Numeric | Type::BigNumeric);
+        let no_string =
+            |what: &str, refuses: &dyn Fn(&Param, &r::Expr) -> bool| {
+                let refused = |(index, param, arg)| refuses(param, arg).then_some(index);
+                match layout.arguments(args).find_map(refused) {
+                    Some(index) => Err(explain
+                        .say(|| format!("Argument {}: no {what} can be provided", index + 1))),
+                    None => Ok(()),
+                }
+            };
+        let (holds, reason) = match self {
+            Constraint::FloatingPoint => (
+                any(Type::Float64),
                 "At least one argument must have a floating point type",
             ),
-            Constraint::Numeric => unless(
-                any(|t| *t == Type::Numeric),
+            Constraint::Numeric => (
+                any(Type::Numeric),
                 "At least one argument must have NUMERIC type",
             ),
-            Constraint::BigNumeric => unless(
-                any(|t| *t == Type::BigNumeric),
+            Constraint::BigNumeric => (
+                any(Type::BigNumeric),
                 "At least one argument must have BigNumeric type",
             ),
-            Constraint::AllArgumentsNumericOrBigNumeric => unless(
-                args.iter()
-                    .all(|a| matches!(a.ty(), Type::Numeric | Type::BigNumeric)),
+            Constraint::AllArgumentsNumericOrBigNumeric => (
+                args.iter().all(is_decimal),
                 "All arguments must have NUMERIC or BIGNUMERIC type",
             ),
-            Constraint::LastArgumentNumericOrBigNumeric => unless(
-                args.last()
-                    .is_some_and(|a| matches!(a.ty(), Type::Numeric | Type::BigNumeric)),
+            Constraint::LastArgumentNumericOrBigNumeric => (
+                args.last().is_some_and(is_decimal),
                 "Last argument must have NUMERIC or BIGNUMERIC type",
             ),
-            Constraint::Interval => unless(
-                any(|t| *t == Type::Interval),
+            Constraint::Interval => (
+                any(Type::Interval),
                 "At least one argument must have INTERVAL type",
             ),
-            Constraint::NoStringLiterals => args.iter().enumerate().find_map(|(i, a)| {
-                is_string_literal(a).then(|| {
-                    explain.say(|| format!("Argument {}: no string literal can be provided", i + 1))
-                })
-            }),
-            Constraint::NoStringCoercion => args.iter().enumerate().find_map(|(i, a)| {
-                let is_string = is_string_literal(a)
-                    || matches!(a, r::Expr::Parameter { .. }) && *a.ty() == Type::String;
-                let coerced = layout.param(i)?.ty != BuiltinArgumentType::String;
-                (is_string && coerced).then(|| {
-                    explain.say(|| {
-                        format!(
-                            "Argument {}: no literal or query parameter string can be provided",
-                            i + 1
-                        )
-                    })
-                })
-            }),
+            Constraint::NoStringLiterals => {
+                return no_string("string literal", &|_, arg| is_string_literal(arg));
+            }
+            Constraint::NoStringCoercion => {
+                return no_string("literal or query parameter string", &|param, arg| {
+                    let is_parameter = matches!(arg, r::Expr::Parameter { .. });
+                    param.ty != BuiltinArgumentType::String
+                        && *arg.ty() == Type::String
+                        && (is_parameter || is_string_literal(arg))
+                });
+            }
+        };
+        if holds {
+            Ok(())
+        } else {
+            Err(explain.say(|| reason.to_owned()))
         }
     }
 }
 
-/// The parameter each argument of a call fills: the required ones, then each repetition of the
-/// repeated ones, then the optional ones, unless `params` says otherwise.
+/// What each parameter of a call takes, in the order of the parameters.
 #[derive(Clone)]
 pub(super) struct ArgumentLayout {
     pub(super) signature: &'static Signature,
     pub(super) repetitions: usize,
     optionals: usize,
-    params: Option<Vec<usize>>,
+    /// The parameter in each place, with the argument it takes or `None` for its default; without
+    /// it the arguments follow the parameters.
+    places: Option<Vec<(usize, Option<usize>)>>,
 }
 
 impl ArgumentLayout {
-    pub(super) fn param(&self, argument: usize) -> Option<&'static Param> {
-        self.signature.params.get(self.param_index(argument)?)
-    }
-
     fn len(&self) -> usize {
-        self.repeated_end() + self.optionals
+        let laid_out = || self.repeated_end() + self.optionals;
+        self.places.as_ref().map_or_else(laid_out, Vec::len)
     }
 
     fn repeated_end(&self) -> usize {
         self.signature.required() + self.signature.repeated() * self.repetitions
     }
 
-    fn param_index(&self, argument: usize) -> Option<usize> {
-        if let Some(params) = &self.params {
-            return params.get(argument).copied();
+    fn place(&self, place: usize) -> Option<(usize, Option<usize>)> {
+        if let Some(places) = &self.places {
+            return places.get(place).copied();
         }
         let (required, repeated) = (self.signature.required(), self.signature.repeated());
-        if argument < required {
-            Some(argument)
-        } else if argument < self.repeated_end() {
-            Some(required + (argument - required) % repeated)
-        } else if argument < self.len() {
-            Some(required + repeated + argument - self.repeated_end())
+        let param = if place < required {
+            place
+        } else if place < self.repeated_end() {
+            required + (place - required) % repeated
+        } else if place < self.len() {
+            required + repeated + place - self.repeated_end()
         } else {
-            None
-        }
-    }
-
-    fn param_indices(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.len()).map_while(|argument| self.param_index(argument))
-    }
-
-    pub(super) fn first_argument(&self, param: usize) -> Option<usize> {
-        self.param_indices().position(|index| index == param)
-    }
-
-    /// Finds an argument given by position to a parameter that takes one by name only.
-    fn positional_for_named_only(&self) -> Option<(usize, &'static str)> {
-        if !self.signature.has_named_only {
             return None;
+        };
+        Some((param, Some(place)))
+    }
+
+    fn places(&self) -> impl Iterator<Item = (usize, Option<usize>)> + Clone + '_ {
+        (0..self.len()).map_while(|place| self.place(place))
+    }
+
+    pub(super) fn param(&self, place: usize) -> Option<&'static Param> {
+        self.signature.params.get(self.place(place)?.0)
+    }
+
+    /// The position, in the SQL, of the argument in `place`; `None` for a default.
+    pub(super) fn argument(&self, place: usize) -> Option<usize> {
+        self.place(place)?.1
+    }
+
+    /// The first place of the parameter at `param`.
+    pub(super) fn first_place(&self, param: usize) -> Option<usize> {
+        self.places().position(|(filled, _)| filled == param)
+    }
+
+    /// The arguments of `args` with their positions there and their parameters.
+    pub(super) fn arguments<'a>(
+        &'a self,
+        args: &'a [r::Expr],
+    ) -> impl Iterator<Item = (usize, &'static Param, &'a r::Expr)> + Clone {
+        self.places().filter_map(|(param, argument)| {
+            let argument = argument?;
+            Some((argument, &self.signature.params[param], &args[argument]))
+        })
+    }
+
+    /// Gives a place to each default of a parameter the call leaves out.
+    pub(super) fn add_defaults(&mut self) {
+        for (index, param) in self.signature.params.iter().enumerate() {
+            if param.default.is_some() && self.first_place(index).is_none() {
+                let mut places: Vec<_> = self.places().collect();
+                places.insert(
+                    places.partition_point(|(param, _)| *param < index),
+                    (index, None),
+                );
+                self.places = Some(places);
+            }
         }
-        self.param_indices()
-            .enumerate()
-            .find_map(
-                |(argument, param)| match self.signature.params[param].name {
-                    NamedOnly(name) => Some((argument, name)),
-                    _ => None,
-                },
-            )
     }
 
-    pub(super) fn append_optional(&mut self, param: usize) {
-        let mut params: Vec<usize> = self.param_indices().collect();
-        params.push(param);
-        self.params = Some(params);
-        self.optionals += 1;
-    }
-
-    /// Reorders the arguments to follow the parameters, returning the position each now holds
-    /// came from; `None` when they already do.
-    pub(super) fn canonicalize(&mut self) -> Option<Vec<usize>> {
-        let params = self.params.as_ref()?;
-        let (required, repeated) = (self.signature.required(), self.signature.repeated());
-        let mut occurrences = vec![0; repeated];
-        let keys: Vec<usize> = params
+    /// The expression in each place, `args` in the order of the SQL.
+    pub(super) fn bind(&self, args: Vec<r::Expr>) -> Vec<r::Expr> {
+        let Some(places) = &self.places else {
+            return args;
+        };
+        let mut args: Vec<_> = args.into_iter().map(Some).collect();
+        let default = |param: usize| self.signature.params[param].default;
+        places
             .iter()
-            .map(|&param| {
-                if param < required {
-                    param
-                } else if let Some(occurrence) = occurrences.get_mut(param - required) {
-                    *occurrence += 1;
-                    param + (*occurrence - 1) * repeated
-                } else {
-                    self.repeated_end() + param - required - repeated
-                }
+            .map(|(param, argument)| match argument {
+                Some(argument) => args[*argument]
+                    .take()
+                    .expect("a place has its own argument"),
+                None => default(*param).expect("the place takes a default").expr(),
             })
-            .collect();
-        let mut order: Vec<usize> = (0..params.len()).collect();
-        stable_sort::sort_by_key(&mut order, |index| keys[*index]);
-        if order.is_sorted() {
-            return None;
-        }
-        self.params = Some(order.iter().map(|index| params[*index]).collect());
-        Some(order)
+            .collect()
     }
 }
 
@@ -528,51 +538,45 @@ impl Signature {
             signature: self,
             repetitions,
             optionals,
-            params: None,
+            places: None,
         };
-        let bound = input.names.is_some_and(ArgumentNames::is_bound);
-        if !input.has_names() {
-            if !bound && let Some((argument, name)) = layout.positional_for_named_only() {
-                return Err(explain.say(|| super::named::requires_argument_name(name, argument)));
-            }
+        let positional = input.names.iter().position(Option::is_some);
+        if positional.is_none() && !self.has_named_only {
             return Ok(layout);
         }
-        let mut params = Vec::with_capacity(n);
-        for (index, in_order) in layout.param_indices().enumerate() {
-            let given = input.name(index);
-            let formal = given
-                .and_then(|given| {
-                    let declared = self.params.iter().map(|param| param.named_argument_name());
-                    position_of_name(declared, given.name)
-                })
-                .unwrap_or(in_order);
-            let param = &self.params[formal];
-            if !bound {
-                if given.is_none()
-                    && let NamedOnly(name) = param.name
-                {
-                    return Err(explain.say(|| super::named::requires_argument_name(name, index)));
-                }
-                if let Some(declared) = param.named_argument_name()
-                    && given.is_some()
-                    && params.contains(&formal)
-                    && !param.is_repeated()
+        let positional = positional.unwrap_or(n);
+        let mut places = Vec::with_capacity(n);
+        let filled = (0..consumed).map(|place| layout.place(place).expect("the place is filled").0);
+        for (place, index) in filled
+            .chain(required + repeated..self.params.len())
+            .enumerate()
+        {
+            let param = &self.params[index];
+            let declared = param.named_argument_name();
+            let by_name = declared.and_then(|declared| {
+                let names = input.names.iter().map(|name| name.map(|name| name.name));
+                position_of_name(names, declared)
+            });
+            if place < positional {
+                if let Some(declared) = declared
+                    && by_name.is_some()
                 {
                     return Err(explain
-                        .say(|| super::named::duplicates_positional_argument(declared, formal)));
+                        .say(|| super::named::duplicates_positional_argument(declared, place)));
                 }
+                if let NamedOnly(name) = param.name {
+                    return Err(explain.say(|| super::named::requires_argument_name(name, place)));
+                }
+                places.push((index, Some(place)));
+            } else if by_name.is_some() {
+                places.push((index, by_name));
+            } else if param.cardinality == ArgumentCardinality::Required {
+                return Err(explain
+                    .say(|| super::named::required_argument_is_not_provided(declared, place)));
             }
-            params.push(formal);
         }
-        if !bound && let Some(missing) = (0..required).find(|param| !params.contains(param)) {
-            return Err(explain.say(|| {
-                super::named::required_argument_is_not_provided(
-                    self.params[missing].named_argument_name(),
-                    missing,
-                )
-            }));
-        }
-        layout.params = Some(params);
+        debug_assert_eq!(places.len(), n, "every argument has a place");
+        layout.places = Some(places);
         Ok(layout)
     }
 
@@ -865,9 +869,7 @@ mod tests {
         let span = Span::new(0, 1);
         let name = |name: &Option<&'static str>| name.map(|name| ArgumentName { name, span });
         let input = CallInput {
-            names: Some(&ArgumentNames::in_source_order(
-                names.iter().map(name).collect(),
-            )),
+            names: &names.iter().map(name).collect::<Vec<_>>(),
             chained: false,
         };
         signature.lay_out(names.len(), Explain::Yes, input)
@@ -881,12 +883,9 @@ mod tests {
             named_opt(Int64, "second"),
             named_opt(Bytes, "third"),
         ] -> Bool);
-        let mut slots = lay_out(&SIGNATURES[0], &[None, Some("third"), Some("second")]).unwrap();
-        assert_eq!(slots.param(1).unwrap().argument_name(), Some("third"));
-        assert_eq!(slots.canonicalize(), Some(vec![0, 2, 1]));
-        assert_eq!(slots.first_argument(1), None);
-        assert_eq!(slots.first_argument(2), Some(1));
-        assert_eq!(slots.first_argument(3), Some(2));
+        let layout = lay_out(&SIGNATURES[0], &[None, Some("third"), Some("second")]).unwrap();
+        let places: Vec<_> = layout.places().collect();
+        assert_eq!(places, [(0, Some(0)), (2, Some(2)), (3, Some(1))]);
     }
 
     #[test]

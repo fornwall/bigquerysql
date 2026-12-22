@@ -1,19 +1,12 @@
-use crate::ascii::EqIgnoreCase as _;
-use std::borrow::Cow;
-
-use super::Call;
-use super::signature::BuiltinArgumentNameKind;
 use crate::analyzer::expr::CallArguments;
 use crate::ascii;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::catalog::TableValuedFunctionArgument;
 use crate::error::{Error, Result, Span};
-use crate::function::{ArgumentCardinality, BuiltinFunction};
-use crate::resolved as r;
+use crate::function::BuiltinFunction;
 
-use super::signature::{
-    BIGQUERY_GROUP, DefaultArgument, Param, Signature, accepts_at_most, requires_at_least,
-};
+use super::signature::{BIGQUERY_GROUP, Param, accepts_at_most, requires_at_least};
 
 /// The name in `name => value`.
 #[derive(Clone, Copy)]
@@ -22,268 +15,39 @@ pub(in crate::analyzer) struct ArgumentName<'a> {
     pub(in crate::analyzer) span: Span,
 }
 
-/// The name each argument of a call has, if any.
-pub(in crate::analyzer) struct ArgumentNames<'a> {
-    names: Vec<Option<ArgumentName<'a>>>,
-    /// The position of each argument the SQL gives, in source order, once the arguments follow
-    /// the parameters and include their defaults.
-    source_order: Option<Vec<usize>>,
-}
-
-impl<'a> ArgumentNames<'a> {
-    pub(in crate::analyzer) fn in_source_order(names: Vec<Option<ArgumentName<'a>>>) -> Self {
-        ArgumentNames {
-            names,
-            source_order: None,
-        }
+/// Rejects a repeated name, an argument by position after a named one and an incomplete run of
+/// repeated arguments, where a signature of `builtin` declares the names and takes as many
+/// arguments.
+pub(super) fn check_named_arguments(
+    builtin: BuiltinFunction,
+    names: &[Option<ArgumentName<'_>>],
+    span: Span,
+) -> Result<()> {
+    let Some(positional) = names.iter().position(Option::is_some) else {
+        return Ok(());
+    };
+    let mut candidates = (builtin.definition().signatures.iter())
+        .filter(|signature| undeclared_name(signature.params, names).is_none())
+        .filter(|signature| signature.takes(names.len()))
+        .peekable();
+    if candidates.peek().is_none() {
+        return Ok(());
     }
-
-    pub(super) fn get(&self, argument: usize) -> Option<ArgumentName<'a>> {
-        *self.names.get(argument)?
+    if let Some(misplaced) = misplaced_argument(names) {
+        return Err(misplaced.error(&full_name(builtin)));
     }
-
-    /// Whether the arguments already follow the parameters.
-    pub(super) fn is_bound(&self) -> bool {
-        self.source_order.is_some()
-    }
-
-    pub(super) fn any(&self) -> bool {
-        self.names.iter().any(Option::is_some)
-    }
-
-    /// The position and name of each argument the SQL gives, in source order.
-    pub(super) fn iter_source_order(&self) -> impl Iterator<Item = (usize, Option<&'a str>)> + '_ {
-        let order = self.source_order.as_ref();
-        (0..order.map_or(self.names.len(), Vec::len)).map(move |index| {
-            let argument = order.map_or(index, |order| order[index]);
-            (argument, self.get(argument).map(|name| name.name))
-        })
-    }
-
-    /// The first name `params` does not declare.
-    pub(super) fn absent_from(&self, params: &[Param]) -> Option<&'a str> {
-        undeclared_name(
-            params,
-            self.iter_source_order().filter_map(|(_, name)| name),
-        )
-    }
-}
-
-fn declared_layout(builtin: BuiltinFunction) -> Option<&'static Signature> {
-    let mut signatures = builtin.definition().signatures.iter();
-    let first = signatures.next()?;
-    if !first
-        .params
-        .iter()
-        .any(|param| param.named_argument_name().is_some())
-    {
-        return None;
-    }
-    if !signatures.all(|signature| {
-        signature.params.len() == first.params.len()
-            && signature
-                .params
-                .iter()
-                .zip(first.params)
-                .all(|(a, b)| a.name == b.name && a.cardinality == b.cardinality)
+    if candidates.any(|signature| {
+        signature.repeated() > 0 && signature.repeated_end(names.len()) > positional
     }) {
-        return None;
+        return Err(Error::invalid_clause_argument(
+            Some(span),
+            format!(
+                "Call to function {} is missing repeated arguments.",
+                full_name(builtin)
+            ),
+        ));
     }
-    assert!(
-        first
-            .params
-            .iter()
-            .filter(|param| param.cardinality == ArgumentCardinality::Repeated)
-            .all(|param| param.named_argument_name().is_none()),
-        "`{}` declares a shared argument layout, whose repeated slots must remain positional",
-        builtin.name(),
-    );
-    Some(first)
-}
-
-fn layout(builtin: BuiltinFunction, arguments: usize) -> Option<Cow<'static, [Param]>> {
-    let signature = declared_layout(builtin)?;
-    let params = signature.params;
-    if signature.repeated() == 0 {
-        return Some(Cow::Borrowed(params));
-    }
-    let (required, rest) = params.split_at(signature.required());
-    let (repeated, optional) = rest.split_at(signature.repeated());
-    let repeated = repeated.repeat(signature.repetitions(arguments));
-    Some(Cow::Owned([required, &repeated, optional].concat()))
-}
-
-/// What a call gives a parameter.
-#[derive(Clone, Copy)]
-enum Source {
-    Argument(usize),
-    Default(DefaultArgument),
-}
-
-impl Call<'_> {
-    /// Moves the arguments to the parameters `source` names them for, and gives the parameters it
-    /// leaves out their defaults.
-    pub(in crate::analyzer) fn bind_names<'a>(
-        self,
-        source: CallArguments<'a>,
-        span: Span,
-    ) -> Result<Call<'a>>
-    where
-        Self: 'a,
-    {
-        let named = source
-            .iter()
-            .any(|arg| matches!(arg, ast::Expr::NamedArgument { .. }));
-        if !named && declared_layout(self.function).is_none() {
-            return Ok(self);
-        }
-        let names = source.names();
-        let Some(sources) = self.parameter_sources(&names, span)? else {
-            return Ok(Call {
-                names: named.then(|| ArgumentNames::in_source_order(names)),
-                ..self
-            });
-        };
-        let mut source_order = vec![usize::MAX; names.len()];
-        for (position, from) in sources.iter().enumerate() {
-            if let Source::Argument(index) = from {
-                source_order[*index] = position;
-            }
-        }
-        assert!(
-            !source_order.contains(&usize::MAX),
-            "`{}` dropped an argument",
-            self.function.name(),
-        );
-        Ok(Call {
-            arg_spans: ArgumentSpans::Each(from_sources(&sources, |index| {
-                source.get(index).map(ast::Expr::span)
-            })),
-            names: Some(ArgumentNames {
-                names: from_sources(&sources, |index| names[index]),
-                source_order: Some(source_order),
-            }),
-            args: bind(&sources, self.args),
-            ..self
-        })
-    }
-
-    /// What each parameter takes; `None` leaves the arguments in place for each signature to
-    /// match on its own.
-    fn parameter_sources(
-        &self,
-        names: &[Option<ArgumentName<'_>>],
-        span: Span,
-    ) -> Result<Option<Vec<Source>>> {
-        let builtin = self.function;
-        let accepts = |params: &[Param]| {
-            let given = names.iter().flatten().map(|name| name.name);
-            undeclared_name(params, given).is_none() && allows_arity(params, names.len())
-        };
-        let Some(params) = layout(builtin, names.len()) else {
-            return match misplaced_argument(names) {
-                Some(misplaced)
-                    if builtin
-                        .definition()
-                        .signatures
-                        .iter()
-                        .any(|signature| accepts(signature.params)) =>
-                {
-                    Err(misplaced.error(&full_name(builtin)))
-                }
-                _ => Ok(None),
-            };
-        };
-        if !accepts(&params) {
-            return Ok(None);
-        }
-        if let Some(misplaced) = misplaced_argument(names) {
-            return Err(misplaced.error(&full_name(builtin)));
-        }
-        let no_match = |reason: String| {
-            Err(super::message::no_matching_signature(
-                builtin,
-                self.source_name,
-                &self.args,
-                &vec![reason; builtin.signatures().len()],
-                span,
-                super::CallInput {
-                    chained: self.chained,
-                    names: Some(&ArgumentNames::in_source_order(names.to_vec())),
-                },
-            ))
-        };
-        let positional = names.iter().take_while(|name| name.is_none()).count();
-        let all_positional = positional == names.len();
-        let mut sources = Vec::with_capacity(params.len());
-        let mut used = 0;
-        for (slot, param) in params.iter().enumerate() {
-            let declared = param.named_argument_name();
-            let by_name = declared.and_then(|declared| {
-                position_of_name(
-                    names.iter().map(|name| name.map(|name| name.name)),
-                    declared,
-                )
-            });
-            if (all_positional || used < positional) && (used < names.len() || declared.is_none()) {
-                if let Some(declared) = declared {
-                    if by_name.is_some() {
-                        return no_match(duplicates_positional_argument(declared, used));
-                    }
-                    if matches!(param.name, BuiltinArgumentNameKind::NamedOnly(_)) {
-                        return no_match(requires_argument_name(declared, used));
-                    }
-                }
-                if used < names.len() {
-                    sources.push(Source::Argument(used));
-                    used += 1;
-                    continue;
-                }
-            } else if let Some(index) = by_name {
-                sources.push(Source::Argument(index));
-                continue;
-            } else if param.cardinality == ArgumentCardinality::Repeated {
-                return Err(Error::invalid_clause_argument(
-                    Some(span),
-                    format!(
-                        "Call to function {} is missing repeated arguments.",
-                        full_name(builtin)
-                    ),
-                ));
-            } else if param.cardinality == ArgumentCardinality::Required {
-                return no_match(required_argument_is_not_provided(declared, slot));
-            }
-            sources.extend(param.default.copied().map(Source::Default));
-        }
-        Ok(Some(sources))
-    }
-}
-
-fn from_sources<T>(sources: &[Source], argument: impl Fn(usize) -> Option<T>) -> Vec<Option<T>> {
-    sources
-        .iter()
-        .map(|from| match from {
-            Source::Argument(index) => argument(*index),
-            Source::Default(_) => None,
-        })
-        .collect()
-}
-
-fn bind(sources: &[Source], args: Vec<r::Expr>) -> Vec<r::Expr> {
-    let in_place = |(position, from): (usize, &Source)| matches!(from, Source::Argument(index) if *index == position);
-    if sources.iter().enumerate().all(in_place) {
-        return args;
-    }
-    let mut args: Vec<Option<r::Expr>> = args.into_iter().map(Some).collect();
-    sources
-        .iter()
-        .map(|from| match from {
-            Source::Argument(index) => args[*index]
-                .take()
-                .expect("an argument is given to one parameter"),
-            Source::Default(default) => default.expr(),
-        })
-        .collect()
+    Ok(())
 }
 
 /// Where each argument of a call is in the SQL.
@@ -296,7 +60,7 @@ pub(in crate::analyzer) enum ArgumentSpans<'a> {
 impl ArgumentSpans<'_> {
     pub(in crate::analyzer) fn at(&self, index: usize) -> Option<Span> {
         match self {
-            ArgumentSpans::Source(args) => args.get(index).map(|arg| argument_value(arg).span()),
+            ArgumentSpans::Source(args) => args.get(index).map(ast::Expr::span),
             ArgumentSpans::Each(spans) => *spans.get(index)?,
             ArgumentSpans::With(span) => span(index),
         }
@@ -321,21 +85,17 @@ pub(in crate::analyzer) fn position_of_name<'n>(
         .position(|declared| declared.is_some_and(|declared| declared.eq_ignore_case(name)))
 }
 
-fn undeclared_name<'a>(
+/// The first of `names` that `params` does not declare.
+pub(super) fn undeclared_name<'a>(
     params: &[Param],
-    mut names: impl Iterator<Item = &'a str>,
+    names: &[Option<ArgumentName<'a>>],
 ) -> Option<&'a str> {
-    names.find(|name| {
-        position_of_name(params.iter().map(|param| param.named_argument_name()), name).is_none()
-    })
-}
-
-fn allows_arity(params: &[Param], arguments: usize) -> bool {
-    let required = params
+    let declared = || params.iter().map(|param| param.named_argument_name());
+    names
         .iter()
-        .filter(|param| param.cardinality == ArgumentCardinality::Required)
-        .count();
-    (required..=params.len()).contains(&arguments)
+        .flatten()
+        .map(|name| name.name)
+        .find(|name| position_of_name(declared(), name).is_none())
 }
 
 pub(in crate::analyzer) enum Misplaced<'a> {
@@ -594,67 +354,4 @@ pub(in crate::analyzer) fn bind_tvf_arguments(
         ));
     }
     Ok(slots)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn positional_arguments_reuse_their_buffer() {
-        let mut args = Vec::with_capacity(8);
-        args.push(DefaultArgument::String("value").expr());
-        let pointer = args.as_ptr();
-        let capacity = args.capacity();
-        let bound = bind(&[Source::Argument(0)], args);
-        assert_eq!(bound.as_ptr(), pointer);
-        assert_eq!(bound.capacity(), capacity);
-    }
-
-    #[test]
-    fn named_arguments_and_defaults_keep_their_declared_slots() {
-        for count in 0..=6_i64 {
-            for defaults in 0..(1 << count) {
-                let is_default = |slot: &i64| defaults & (1 << slot) != 0;
-                let mut given: Vec<_> = (0..count).filter(|slot| !is_default(slot)).collect();
-                given.reverse();
-                let sources: Vec<_> = (0..count)
-                    .map(|slot| match given.iter().position(|given| *given == slot) {
-                        Some(index) => Source::Argument(index),
-                        None => Source::Default(DefaultArgument::Int64(slot)),
-                    })
-                    .collect();
-                let given = given
-                    .iter()
-                    .map(|slot| DefaultArgument::Int64(*slot).expr());
-                let bound = bind(&sources, given.collect());
-                let expected: Vec<_> = (0..count)
-                    .map(|slot| DefaultArgument::Int64(slot).expr())
-                    .collect();
-                assert_eq!(bound, expected);
-            }
-        }
-    }
-
-    #[test]
-    fn a_default_has_no_span_and_a_reordered_argument_keeps_its_own() {
-        let spans = [Span::new(10, 14), Span::new(30, 32)];
-        let sources = [
-            Source::Argument(1),
-            Source::Default(DefaultArgument::Int64(1000)),
-            Source::Argument(0),
-            Source::Default(DefaultArgument::Int64(1)),
-        ];
-        assert_eq!(
-            from_sources(&sources, |index| spans.get(index).copied()),
-            [Some(spans[1]), None, Some(spans[0]), None],
-        );
-    }
-
-    #[test]
-    fn shared_named_layouts_keep_repeated_arguments_positional() {
-        for &builtin in BuiltinFunction::ALL {
-            let _ = declared_layout(builtin);
-        }
-    }
 }
