@@ -186,7 +186,7 @@ fn expand_graph(
     let valid_edges: Vec<DirectedEdge<'_>> = graph
         .edge_tables()
         .iter()
-        .filter_map(|edge| edge_direction(edge).map(|direction| DirectedEdge { edge, direction }))
+        .filter_map(DirectedEdge::of)
         .collect();
     if node_tables.len() > 1 && valid_edges.is_empty() {
         return Err(graph_expand_invalid_graph(
@@ -278,22 +278,22 @@ fn expand_graph(
             } else {
                 Vec::new()
             };
-            let left = followed.left();
-            let values = columns.add_element(left.element())?;
-            let entered_keys = join_keys(edge, followed.direction.entered(edge))?;
-            let left_keys = join_keys(edge, followed.direction.left(edge))?;
-            Some(r::GraphExpandJoin::new(
-                Arc::clone(edge),
-                followed.direction,
+            let node_table = followed.to.node_table();
+            Some(r::GraphExpandJoin {
+                edge_table: Arc::clone(edge),
                 edge_values,
-                Arc::clone(left),
-                values,
-                entered_keys,
-                left_keys,
-            ))
+                node_table: Arc::clone(node_table),
+                values: columns.add_element(node_table.element())?,
+                from_keys: join_keys(edge, followed.from)?,
+                to_keys: join_keys(edge, followed.to)?,
+            })
         }
     };
-    let call = r::GraphExpandCall::new(Arc::clone(root), values, joined);
+    let call = r::GraphExpandCall {
+        node_table: Arc::clone(root),
+        values,
+        joined,
+    };
     Ok((columns.schema, call))
 }
 
@@ -308,7 +308,7 @@ fn expansion_root<'g>(
         .filter(|node| {
             !valid_edges
                 .iter()
-                .any(|edge| Arc::ptr_eq(edge.left(), node))
+                .any(|edge| Arc::ptr_eq(edge.to.node_table(), node))
         })
         .collect();
     if roots.is_empty() && !node_tables.is_empty() {
@@ -356,19 +356,31 @@ fn expansion_root<'g>(
     }
 }
 
+/// An edge table, followed from the many side of its relationship to the one side.
 #[derive(Clone, Copy)]
 struct DirectedEdge<'g> {
     edge: &'g Arc<GraphEdgeTable>,
-    direction: r::GraphEdgeDirection,
+    from: &'g GraphNodeTableReference,
+    to: &'g GraphNodeTableReference,
 }
 
 impl<'g> DirectedEdge<'g> {
-    fn entered(self) -> &'g Arc<GraphNodeTable> {
-        self.direction.entered(self.edge).node_table()
-    }
-
-    fn left(self) -> &'g Arc<GraphNodeTable> {
-        self.direction.left(self.edge).node_table()
+    fn of(edge: &'g Arc<GraphEdgeTable>) -> Option<Self> {
+        let (source, destination) = (edge.source(), edge.destination());
+        if !references_node_key(source) || !references_node_key(destination) {
+            return None;
+        }
+        let key = edge.element().key_columns();
+        let (from, to) = if same_columns(key, source.edge_columns()) {
+            (source, destination)
+        } else if same_columns(key, destination.edge_columns())
+            && !Arc::ptr_eq(source.node_table(), destination.node_table())
+        {
+            (destination, source)
+        } else {
+            return None;
+        };
+        Some(Self { edge, from, to })
     }
 }
 
@@ -394,9 +406,9 @@ impl<'g> Walk<'g> {
         self.reached.push(node);
         self.path.push(node);
         for edge in valid_edges {
-            if Arc::ptr_eq(edge.entered(), node) {
+            if Arc::ptr_eq(edge.from.node_table(), node) {
                 self.followed.push(*edge);
-                if let Some(repeated) = self.follow(edge.left(), valid_edges) {
+                if let Some(repeated) = self.follow(edge.to.node_table(), valid_edges) {
                     return Some(repeated);
                 }
             }
@@ -478,22 +490,6 @@ impl ResultColumns<'_> {
 
 fn folded(name: &str) -> String {
     name.to_lowercase()
-}
-
-fn edge_direction(edge: &GraphEdgeTable) -> Option<r::GraphEdgeDirection> {
-    if !references_node_key(edge.source()) || !references_node_key(edge.destination()) {
-        return None;
-    }
-    let key = edge.element().key_columns();
-    if same_columns(key, edge.source().edge_columns()) {
-        Some(r::GraphEdgeDirection::Forward)
-    } else if same_columns(key, edge.destination().edge_columns())
-        && !Arc::ptr_eq(edge.source().node_table(), edge.destination().node_table())
-    {
-        Some(r::GraphEdgeDirection::Reverse)
-    } else {
-        None
-    }
 }
 
 fn references_node_key(reference: &GraphNodeTableReference) -> bool {

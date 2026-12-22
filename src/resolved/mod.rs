@@ -93,9 +93,9 @@ pub use shared_columns::SharedColumns;
 pub use spine::ScanSpine;
 pub use statements::*;
 pub use tvf::{
-    ConcreteTvfArgument, ConcreteTvfSignature, DescriptorArgument, GraphEdgeDirection,
-    GraphExpandCall, GraphExpandJoin, GraphExpandJoinKey, HistoryBounds, HistoryBoundsEvaluation,
-    HistoryInput, RelationArgument, TableValuedFunctionIdentity, TvfArgument, TvfScan,
+    ConcreteTvfArgument, ConcreteTvfSignature, DescriptorArgument, GraphExpandCall,
+    GraphExpandJoin, GraphExpandJoinKey, HistoryBounds, HistoryBoundsEvaluation, HistoryInput,
+    RelationArgument, TableValuedFunctionIdentity, TvfArgument, TvfScan,
 };
 
 use crate::ast::{

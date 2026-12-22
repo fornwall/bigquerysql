@@ -1,5 +1,6 @@
 use super::{IdSet, Named, Scope, Validator, ViolationKind};
 use crate::bigquery::time_travel::unsupported_snapshot_expression;
+use crate::catalog::{GraphNodeTableReference, GraphPropertyValue};
 use crate::resolved::*;
 use crate::types::{GraphElementKind, Type};
 use std::iter;
@@ -205,6 +206,38 @@ impl Validator<'_> {
         }
     }
 
+    fn check_graph_expansion(&mut self, call: &GraphExpandCall, result_width: usize) {
+        let mut parts = vec![(call.node_table.element(), &call.values)];
+        if let Some(joined) = &call.joined {
+            parts.push((joined.edge_table.element(), &joined.edge_values));
+            parts.push((joined.node_table.element(), &joined.values));
+            let edge = &joined.edge_table;
+            let ends = [edge.source(), edge.destination()].map(GraphNodeTableReference::node_table);
+            let is_between = |from, to| Arc::ptr_eq(ends[0], from) && Arc::ptr_eq(ends[1], to);
+            let (from, to) = (&call.node_table, &joined.node_table);
+            report! { self, "TvfScan",
+                BadGraphReference if !is_between(from, to) && !is_between(to, from) =>
+                    "GRAPH_EXPAND joins {} to {} over the edge table {}, which joins other tables",
+                    from.name(), to.name(), edge.name();
+            }
+        }
+        let mut width = 0;
+        for (element, values) in parts {
+            width += values.len();
+            let columns = element.input_table().columns().len();
+            for value in values {
+                report! { self, "TvfScan",
+                    TableIndexMismatch if matches!(value, GraphPropertyValue::InputColumn(index) if *index >= columns) =>
+                        "GRAPH_EXPAND reads {value:?} of {}, which has {columns}", element.name();
+                }
+            }
+        }
+        report! { self, "TvfScan",
+            LengthMismatch if width != result_width =>
+                "GRAPH_EXPAND input columns has {width} entries and result_schema has {result_width}";
+        }
+    }
+
     fn check_tvf_scan(&mut self, tvf: &TvfScan) {
         let arguments = &tvf.argument_list;
         let declared = &tvf.function_call_signature.arguments;
@@ -214,11 +247,7 @@ impl Validator<'_> {
         "argument_list": arguments, "signature arguments": tvf.signature.arguments }
         self.check_history_bounds(tvf);
         if let TableValuedFunctionIdentity::GraphExpand(call) = &tvf.tvf {
-            let (width, schema) = (call.result_width(), tvf.signature.result_schema.len());
-            report! { self, "TvfScan",
-                LengthMismatch if width != schema =>
-                    "GRAPH_EXPAND input columns has {width} entries and result_schema has {schema}";
-            }
+            self.check_graph_expansion(call, tvf.signature.result_schema.len());
         }
         let may_omit_the_rest = matches!(tvf.tvf, TableValuedFunctionIdentity::Catalog(_))
             && declared.get(arguments.len()..).is_some_and(|rest| {

@@ -2,7 +2,8 @@ use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use std::sync::Arc;
 
-use bigquerysql::resolved::visit::{Node, Visitable};
+use bigquerysql::resolved::validate::{ViolationKind, validate};
+use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
 use bigquerysql::{
     AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type, analyze,
     catalog::{
@@ -561,9 +562,9 @@ fn a_tvf_scans_unread_output_columns_are_pruned_with_their_ordinals() {
     ] {
         let statement = analyzed(sql);
         assert!(
-            r::validate::validate(&statement).is_empty(),
+            validate(&statement).is_empty(),
             "{sql}: {:?}",
-            r::validate::validate(&statement)
+            validate(&statement)
         );
     }
 }
@@ -676,9 +677,9 @@ fn graph_expand_uses_the_static_catalog_graph_schema() {
     let r::TableValuedFunctionIdentity::GraphExpand(call) = &scan.tvf else {
         panic!("GRAPH_EXPAND resolves to its own identity");
     };
-    assert_eq!(call.node_table().name(), "PersonTable");
+    assert_eq!(call.node_table.name(), "PersonTable");
     assert_eq!(
-        call.values(),
+        call.values,
         [input_column(0), input_column(0)],
         "the identity carries the element table column each result column reads, so the lowering \
          projects a list rather than re-deriving the schema rule; the key `person_id` is published \
@@ -710,7 +711,7 @@ fn graph_expand_orders_its_result_columns_by_property_name() {
         panic!("GRAPH_EXPAND resolves to its own identity");
     };
     assert_eq!(
-        call.values(),
+        call.values,
         [input_column(2), input_column(0), input_column(1)]
     );
 }
@@ -1027,15 +1028,61 @@ fn graph_expand_joins_two_node_tables_over_a_many_to_one_edge() {
         panic!("GRAPH_EXPAND resolves to its own identity");
     };
     let joined = call
-        .joined()
+        .joined
+        .as_ref()
         .expect("a two-node-table expansion carries the edge it joins over");
-    assert_eq!(call.node_table().name(), "PersonTable");
-    assert_eq!(joined.node_table().name(), "OtherTable");
-    assert_eq!(joined.edge_table().name(), "LinkTable");
-    assert_eq!(call.values(), [input_column(0)]);
-    assert_eq!(joined.edge_values(), [input_column(0), input_column(1)]);
-    assert_eq!(joined.values(), [input_column(0)]);
-    assert_eq!(joined.direction(), r::GraphEdgeDirection::Forward);
+    assert_eq!(call.node_table.name(), "PersonTable");
+    assert_eq!(joined.node_table.name(), "OtherTable");
+    assert_eq!(joined.edge_table.name(), "LinkTable");
+    assert_eq!(call.values, [input_column(0)]);
+    assert_eq!(joined.edge_values, [input_column(0), input_column(1)]);
+    assert_eq!(joined.values, [input_column(0)]);
+}
+
+#[test]
+fn graph_expand_reads_and_joins_the_element_tables_it_names() {
+    type Change = fn(&mut r::GraphExpandCall, &mut r::GraphExpandJoin);
+    for (change, expected) in [
+        (
+            (|call, _| call.values[0] = input_column(9)) as Change,
+            &[ViolationKind::TableIndexMismatch][..],
+        ),
+        (
+            |_, joined| joined.edge_values[1] = input_column(9),
+            &[ViolationKind::TableIndexMismatch],
+        ),
+        (
+            |_, joined| joined.values.push(input_column(0)),
+            &[ViolationKind::LengthMismatch],
+        ),
+        (
+            |call, joined| std::mem::swap(&mut call.node_table, &mut joined.node_table),
+            &[],
+        ),
+        (
+            |call, joined| call.node_table = Arc::clone(&joined.node_table),
+            &[ViolationKind::BadGraphReference],
+        ),
+    ] {
+        let mut statement = super::support::analyzed_against(
+            &graph_expand_edge_catalog(2, vec![1]),
+            "SELECT * FROM GRAPH_EXPAND('ds.g')",
+        );
+        statement.for_each_node_mut(|node| {
+            if let NodeMut::Scan(r::Scan::Tvf(scan)) = node
+                && let r::TableValuedFunctionIdentity::GraphExpand(call) = &mut scan.tvf
+            {
+                let mut joined = call.joined.take().expect("the graph has an edge");
+                change(call, &mut joined);
+                call.joined = Some(joined);
+            }
+        });
+        let kinds: Vec<_> = validate(&statement)
+            .iter()
+            .map(|found| found.kind)
+            .collect();
+        assert_eq!(kinds, expected);
+    }
 }
 
 #[test]

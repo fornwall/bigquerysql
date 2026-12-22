@@ -1,8 +1,8 @@
 use super::tree_types::tree_types;
 use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, ScanSpine, Value};
 use crate::catalog::{
-    Column, Connection, GraphEdgeTable, GraphElementTable, GraphNodeTable, GraphNodeTableReference,
-    GraphPropertyValue, Model, TableValuedFunction, TableValuedFunctionSignature,
+    Column, Connection, GraphEdgeTable, GraphNodeTable, GraphPropertyValue, Model,
+    TableValuedFunction, TableValuedFunctionSignature,
 };
 use crate::labelled_enum::labelled_enum;
 use crate::types::Type;
@@ -70,39 +70,31 @@ pub enum TableValuedFunctionIdentity {
 /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
 /// node table, optionally joined over one edge table to a second node table.
 ///
+/// The result columns are `values`, then the `edge_values` and `values` of `joined`.
 /// Equality compares element tables by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone, PartialEq)]
-pub struct GraphExpandCall {
-    node_table: Arc<GraphNodeTable>,
-    values: Vec<GraphPropertyValue>,
-    joined: Option<GraphExpandJoin>,
-}
-
-/// Which way an expansion walks an edge: a reversed edge is entered at its
-/// destination node table and left at its source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum GraphEdgeDirection {
-    Forward,
-    Reverse,
+pub struct GraphExpandCall {
+    pub node_table: Arc<GraphNodeTable>,
+    pub values: Vec<GraphPropertyValue>,
+    pub joined: Option<GraphExpandJoin>,
 }
 
-impl GraphEdgeDirection {
-    /// The edge's reference to the node table the walk enters it from.
-    pub fn entered(self, edge: &GraphEdgeTable) -> &GraphNodeTableReference {
-        match self {
-            Self::Forward => edge.source(),
-            Self::Reverse => edge.destination(),
-        }
-    }
-
-    /// The edge's reference to the node table the walk leaves it for.
-    pub fn left(self, edge: &GraphEdgeTable) -> &GraphNodeTableReference {
-        match self {
-            Self::Forward => edge.destination(),
-            Self::Reverse => edge.source(),
-        }
-    }
+/// The edge a [`GraphExpandCall`] follows from its node table to a second one.
+///
+/// Equality compares element tables by identity (`Arc::ptr_eq`).
+#[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
+pub struct GraphExpandJoin {
+    pub edge_table: Arc<GraphEdgeTable>,
+    pub edge_values: Vec<GraphPropertyValue>,
+    /// The node table the edge leads to.
+    pub node_table: Arc<GraphNodeTable>,
+    pub values: Vec<GraphPropertyValue>,
+    /// The equalities that join the edge to the node table the expansion starts from.
+    pub from_keys: Vec<GraphExpandJoinKey>,
+    /// The equalities that join the edge to `node_table`.
+    pub to_keys: Vec<GraphExpandJoinKey>,
 }
 
 /// One equality of a join: a value of a node table against a value of the edge.
@@ -111,158 +103,6 @@ impl GraphEdgeDirection {
 pub struct GraphExpandJoinKey {
     pub node: GraphPropertyValue,
     pub edge: GraphPropertyValue,
-}
-
-/// The edge a [`GraphExpandCall`] follows from its node table to a second one.
-///
-/// Equality compares element tables by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct GraphExpandJoin {
-    edge_table: Arc<GraphEdgeTable>,
-    direction: GraphEdgeDirection,
-    edge_values: Vec<GraphPropertyValue>,
-    node_table: Arc<GraphNodeTable>,
-    values: Vec<GraphPropertyValue>,
-    entered_keys: Vec<GraphExpandJoinKey>,
-    left_keys: Vec<GraphExpandJoinKey>,
-}
-
-impl GraphExpandCall {
-    /// An expansion of `node_table` publishing `values`, optionally joined to a second table.
-    ///
-    /// # Panics
-    ///
-    /// If a value reads a column its element table lacks, or if `joined` does
-    /// not walk from `node_table` to its own node table.
-    pub fn new(
-        node_table: Arc<GraphNodeTable>,
-        values: Vec<GraphPropertyValue>,
-        joined: Option<GraphExpandJoin>,
-    ) -> Self {
-        assert_reads_own_columns(node_table.element(), &values);
-        if let Some(joined) = &joined {
-            assert_reads_own_columns(joined.edge_table.element(), &joined.edge_values);
-            assert_reads_own_columns(joined.node_table.element(), &joined.values);
-            let edge = &joined.edge_table;
-            let entered = joined.direction.entered(edge).node_table();
-            let left = joined.direction.left(edge).node_table();
-            assert!(
-                Arc::ptr_eq(entered, &node_table) && Arc::ptr_eq(left, &joined.node_table),
-                "GRAPH_EXPAND joins `{}` to `{}` over the edge table `{}`, which that direction \
-                 walks from `{}` to `{}`: a call naming any other pair would return columns in \
-                 an order BigQuery does not",
-                node_table.name(),
-                joined.node_table.name(),
-                edge.name(),
-                entered.name(),
-                left.name(),
-            );
-        }
-        GraphExpandCall {
-            node_table,
-            values,
-            joined,
-        }
-    }
-
-    /// The node table the expansion starts from.
-    pub fn node_table(&self) -> &Arc<GraphNodeTable> {
-        &self.node_table
-    }
-
-    /// The values published from the starting node table, in result column order.
-    pub fn values(&self) -> &[GraphPropertyValue] {
-        &self.values
-    }
-
-    /// The edge followed to a second node table, if any.
-    pub fn joined(&self) -> Option<&GraphExpandJoin> {
-        self.joined.as_ref()
-    }
-
-    /// The number of result columns: the starting table's values, then the
-    /// edge's and the second table's.
-    pub fn result_width(&self) -> usize {
-        self.values.len()
-            + self
-                .joined
-                .as_ref()
-                .map_or(0, |joined| joined.edge_values.len() + joined.values.len())
-    }
-}
-
-impl GraphExpandJoin {
-    /// A join over `edge_table`, walked in `direction`, to `node_table`.
-    ///
-    /// `entered_keys` join the edge to the node table it is entered from and
-    /// `left_keys` to `node_table`; `edge_values` and `values` are published.
-    pub fn new(
-        edge_table: Arc<GraphEdgeTable>,
-        direction: GraphEdgeDirection,
-        edge_values: Vec<GraphPropertyValue>,
-        node_table: Arc<GraphNodeTable>,
-        values: Vec<GraphPropertyValue>,
-        entered_keys: Vec<GraphExpandJoinKey>,
-        left_keys: Vec<GraphExpandJoinKey>,
-    ) -> Self {
-        GraphExpandJoin {
-            edge_table,
-            direction,
-            edge_values,
-            node_table,
-            values,
-            entered_keys,
-            left_keys,
-        }
-    }
-
-    /// The edge table followed.
-    pub fn edge_table(&self) -> &Arc<GraphEdgeTable> {
-        &self.edge_table
-    }
-
-    /// Which way the edge is walked.
-    pub fn direction(&self) -> GraphEdgeDirection {
-        self.direction
-    }
-
-    /// The values published from the edge table.
-    pub fn edge_values(&self) -> &[GraphPropertyValue] {
-        &self.edge_values
-    }
-
-    /// The node table reached.
-    pub fn node_table(&self) -> &Arc<GraphNodeTable> {
-        &self.node_table
-    }
-
-    /// The values published from the node table reached.
-    pub fn values(&self) -> &[GraphPropertyValue] {
-        &self.values
-    }
-
-    /// The equalities joining the edge to the node table it is entered from.
-    pub fn entered_keys(&self) -> &[GraphExpandJoinKey] {
-        &self.entered_keys
-    }
-
-    /// The equalities joining the edge to the node table reached.
-    pub fn left_keys(&self) -> &[GraphExpandJoinKey] {
-        &self.left_keys
-    }
-}
-
-fn assert_reads_own_columns(element: &GraphElementTable, values: &[GraphPropertyValue]) {
-    let width = element.input_table().columns().len();
-    for value in values {
-        if let GraphPropertyValue::InputColumn(column) = value {
-            assert!(
-                *column < width,
-                "GRAPH_EXPAND reads column {column} of element table `{}`, which publishes {width}",
-                element.name(),
-            );
-        }
-    }
 }
 
 /// One argument of a table-valued function call, as its concrete signature records it.
