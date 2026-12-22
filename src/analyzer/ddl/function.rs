@@ -190,7 +190,7 @@ impl Analyzer<'_> {
         if stmt.scope == ast::CreateScope::Temporary
             && (name.names.len() > 1 || name.names.iter().any(|id| id.name.contains('.')))
         {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(name.span),
                 "Temporary function name contains a period, which is not allowed",
             ));
@@ -515,7 +515,7 @@ impl Analyzer<'_> {
             "CREATE PROCEDURE",
         )?;
         if is_temp(stmt.span, stmt.scope, "CREATE PROCEDURE")? {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(stmt.span),
                 "CREATE TEMP PROCEDURE is not supported",
             ));
@@ -555,7 +555,7 @@ impl Analyzer<'_> {
                 ));
             }
             if !is_spark_language(&language.name) {
-                return Err(Error::product_restriction(
+                return Err(Error::bigquery_restriction(
                     Some(language.span),
                     format!("CREATE PROCEDURE does not support {}", language.name),
                 ));
@@ -578,7 +578,7 @@ impl Analyzer<'_> {
                     .name
                     .as_ref()
                     .expect("`resolve_function_parameters` requires every parameter's name");
-                return Err(Error::product_restriction(
+                return Err(Error::bigquery_restriction(
                     Some(parameter.span),
                     format!(
                         "ANY TYPE parameter can only be used with procedure having \

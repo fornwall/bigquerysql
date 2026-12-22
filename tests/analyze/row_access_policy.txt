@@ -52,10 +52,10 @@ ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
 ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
   Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2
-  ProductRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+  BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
-  ProductRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+  BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
-  ProductRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+  BigQueryRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL
-  ProductRestriction: Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]
+  BigQueryRestriction: Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]

@@ -104,7 +104,7 @@ fn changed_collation(
 }
 
 fn reject_schema_mismatch<T>(name_path: &[String], detail: impl Into<String>) -> Result<T> {
-    Err(Error::product_restriction(None, detail)
+    Err(Error::bigquery_restriction(None, detail)
         .with_object_path(name_path.iter().map(String::as_str)))
 }
 
@@ -256,7 +256,7 @@ pub(super) fn alter_object_mixed_actions(stmt: &r::Statement) -> Result<()> {
     }
     reject(format!(
         "ALTER {} does not support mixing {} actions",
-        alter.object.written(),
+        alter.object.sql(),
         groups.join(" and ")
     ))
 }
@@ -272,7 +272,7 @@ pub(super) fn action_after_set_options(stmt: &r::Statement) -> Result<()> {
     let (object, supported) = match alter.object {
         r::AlterObject::MaterializedView => ("MATERIALIZED_VIEW", "SET OPTIONS"),
         r::AlterObject::Schema => ("SCHEMA", "SET OPTIONS or SET DEFAULT COLLATE"),
-        object => (object.written(), "SET OPTIONS"),
+        object => (object.sql(), "SET OPTIONS"),
     };
     reject(format!(
         "ALTER {object} supports only one {supported} action"

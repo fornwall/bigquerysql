@@ -162,7 +162,7 @@ pub(crate) fn validate(
         &mut deferred,
         &mut values,
     );
-    values.settle(outcome)
+    values.unsupported_after_a_skipped_value(outcome)
 }
 
 fn rules_from_table_option_values(
@@ -457,7 +457,7 @@ fn bare_called_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
 }
 
 fn reject<T>(message: impl Into<String>) -> Result<T> {
-    Err(Error::product_restriction(None, message))
+    Err(Error::bigquery_restriction(None, message))
 }
 
 fn reject_if(message: Option<impl Into<String>>) -> Result<()> {

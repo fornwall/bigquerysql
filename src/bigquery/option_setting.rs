@@ -82,7 +82,7 @@ pub(crate) fn constant_value_set_before_analysis(
          list"
     );
     match first_non_constant_part(&option.value, OptionEvaluator::Request) {
-        Some(part) => Err(Error::product_restriction(
+        Some(part) => Err(Error::bigquery_restriction(
             None,
             part.message(&failed_to_set(&option.name)),
         )),

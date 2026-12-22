@@ -34,7 +34,7 @@ pub fn validate_session<'a>(
 
 /// Whether BigQuery runs a query request as a script or as a single statement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RequestShape {
+pub enum RequestKind {
     /// The request runs as a multi-statement script.
     Script,
     /// The request runs as one statement of this type; `None` if the request does not
@@ -46,21 +46,21 @@ pub enum RequestShape {
 /// type: one statement that is not a script step, or temporary function declarations
 /// followed by such a statement, is a statement; anything else that validates is a
 /// script.
-pub fn request_shape(sql: &str) -> RequestShape {
+pub fn request_kind(sql: &str) -> RequestKind {
     let Ok(script) = crate::parse_script(sql) else {
-        return RequestShape::Statement(None);
+        return RequestKind::Statement(None);
     };
     if validate(&script, sql).is_err() {
-        return RequestShape::Statement(None);
+        return RequestKind::Statement(None);
     }
     let statements: Vec<&ast::Statement> = script.statements.iter().collect();
     match statements.as_slice() {
         [statement] if !is_a_script_step(statement) => {
-            RequestShape::Statement(statement.kind.statement_type())
+            RequestKind::Statement(statement.kind.statement_type())
         }
-        _ => match query_behind_temporary_functions(&statements) {
-            Some(statement) => RequestShape::Statement(statement.kind.statement_type()),
-            None => RequestShape::Script,
+        _ => match query_after_temporary_functions(&statements) {
+            Some(statement) => RequestKind::Statement(statement.kind.statement_type()),
+            None => RequestKind::Script,
         },
     }
 }
@@ -78,7 +78,7 @@ pub fn defines_procedure(sql: &str) -> bool {
 
 fn is_a_script_step(statement: &ast::Statement) -> bool {
     let kind = &statement.unhinted().kind;
-    statement_kind_rejected_by_dynamic_sql(kind).is_some()
+    unsupported_dynamic_statement(kind).is_some()
         || matches!(
             kind,
             S::ParameterAssignment(_)
@@ -92,7 +92,7 @@ fn is_a_script_step(statement: &ast::Statement) -> bool {
 /// The final statement of `statements` when every statement before it, at least one,
 /// declares a temporary function and the final one is neither such a declaration nor a
 /// script step; BigQuery runs such a request as that one statement.
-pub fn query_behind_temporary_functions<'a>(
+pub fn query_after_temporary_functions<'a>(
     statements: &[&'a ast::Statement],
 ) -> Option<&'a ast::Statement> {
     let [declarations @ .., query] = statements else {
@@ -137,9 +137,9 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
 /// The node name BigQuery reports for a statement kind `EXECUTE IMMEDIATE` may not run,
 /// such as `IfStatement`; `None` for a kind it runs.
 #[must_use]
-pub fn statement_kind_rejected_by_dynamic_sql(kind: &ast::StatementKind) -> Option<&'static str> {
+pub fn unsupported_dynamic_statement(kind: &ast::StatementKind) -> Option<&'static str> {
     match kind {
-        S::Hinted(hinted) => statement_kind_rejected_by_dynamic_sql(&hinted.statement.kind),
+        S::Hinted(hinted) => unsupported_dynamic_statement(&hinted.statement.kind),
         S::BeginEndBlock(_) => Some("BeginEndBlock"),
         S::If(_) => Some("IfStatement"),
         S::Case(_) => Some("CaseStatement"),
@@ -283,7 +283,7 @@ pub enum SuppliedParameters<'a> {
 
 /// Rejects a statement that uses a positional parameter beyond those supplied, or a
 /// named parameter that was not supplied.
-pub fn reject_unsupplied_placeholders(
+pub fn reject_missing_parameters(
     statement: &ast::Statement,
     sql: &str,
     supplied: SuppliedParameters<'_>,
@@ -502,7 +502,7 @@ fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
         let is_scripting_statement = match kind {
             S::Break(_) | S::Continue(_) => true,
             S::Call(_) | S::ExecuteImmediate(_) => false,
-            _ => statement_kind_rejected_by_dynamic_sql(kind).is_some(),
+            _ => unsupported_dynamic_statement(kind).is_some(),
         };
         if depth > MAX_NESTING && is_scripting_statement {
             return Err(Error::resource_exhausted(

@@ -75,7 +75,7 @@ impl CatalogAnswers for FailingView {
         assert_eq!(view.name(), "v");
         self.reads.set(self.reads.get() + 1);
         Err(Error::analysis(
-            AnalysisKind::ProductRestriction,
+            AnalysisKind::BigQueryRestriction,
             BODY_ERROR,
         ))
     }

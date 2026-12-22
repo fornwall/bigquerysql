@@ -34,7 +34,7 @@ impl Analyzer<'_> {
                 .iter()
                 .find(|entry| entry.name.name == STRICT_MODE && !may_be_literal(&entry.value))
         {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(entry.value.span()),
                 "strict_mode must be literal true or false",
             ));
@@ -77,11 +77,11 @@ impl Analyzer<'_> {
             &Type::Bool,
             types::CoercionMode::ImplicitCoercion,
             Some(value.span()),
-            AnalysisKind::ProductRestriction,
+            AnalysisKind::BigQueryRestriction,
             &|expected, found| expected_type_failed_to_set(expected, found, STRICT_MODE),
         )?;
         if reads_subquery(&resolved) {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 format!(
                     "{NOT_A_CONSTANT_EXPRESSION}; {}",
@@ -280,10 +280,10 @@ fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
         None => return Ok(()),
         Some(
             ast::Expr::NamedParameter { span, .. } | ast::Expr::PositionalParameter { span, .. },
-        ) => Error::product_restriction(Some(*span), "Parameters are not supported"),
+        ) => Error::bigquery_restriction(Some(*span), "Parameters are not supported"),
         Some(_) => match missing_function(value) {
             Some((name, span)) => {
-                Error::product_restriction(Some(span), format!("Function not found: {name}"))
+                Error::bigquery_restriction(Some(span), format!("Function not found: {name}"))
             }
             None => Error::unsupported(
                 "a procedure option value that calls a function or operator in a shape whose \

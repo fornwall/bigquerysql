@@ -76,7 +76,7 @@ impl TypeContext<'_> {
         let resolved = crate::analyzer::type_parameters::resolve(parameters, ty)?;
         if let TypeContext::Cast(parameters_error) = self {
             parameters_error.get_or_insert_with(|| {
-                Error::product_restriction(
+                Error::bigquery_restriction(
                     None,
                     "Parameterized types are not allowed in CAST expressions.",
                 )

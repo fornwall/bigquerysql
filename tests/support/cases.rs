@@ -13,7 +13,7 @@
 //! what becomes of it; a line indented further continues the one above.
 //!
 //! - An error is its message with its position. Its kind may come first, and must when it is
-//!   `Lex` or when an error without a position is not a `ProductRestriction`.
+//!   `Lex` or when an error without a position is not a `BigQueryRestriction`.
 //! - Without an error the input must be accepted. `tree: ` is a line fragment its tree
 //!   contains, or its whole tree when that has several lines.
 //! - `BigQuery: ` is how BigQuery is known to answer differently: its error, or `accepted`.
@@ -110,7 +110,7 @@ fn outcome<T>(result: &Result<T, Error>) -> String {
     };
     match error.kind() {
         ErrorKind::Analysis(kind)
-            if kind != AnalysisKind::ProductRestriction && error.span().is_none() =>
+            if kind != AnalysisKind::BigQueryRestriction && error.span().is_none() =>
         {
             with_kind(error)
         }

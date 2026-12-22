@@ -229,7 +229,7 @@ impl Analyzer<'_> {
                 r::visit::Node::Expr(r::Expr::Constant { constant, .. })
                     if constant.is_script_variable() =>
                 {
-                    return Err(Error::product_restriction(
+                    return Err(Error::bigquery_restriction(
                         None,
                         format!(
                             "Invalid reference to script variable {}; in templated function {name}",
@@ -238,7 +238,7 @@ impl Analyzer<'_> {
                     ));
                 }
                 r::visit::Node::Expr(r::Expr::SystemVariable { name_path, .. }) => {
-                    return Err(Error::product_restriction(
+                    return Err(Error::bigquery_restriction(
                         None,
                         format!(
                             "Invalid reference to system variable @@{}; in templated function {name}",

@@ -54,7 +54,7 @@ fn a_nested_statement_resolves_before_the_bigquery_refusal() {
     .unwrap_err();
     assert_eq!(
         error.kind(),
-        ErrorKind::Analysis(AnalysisKind::ProductRestriction)
+        ErrorKind::Analysis(AnalysisKind::BigQueryRestriction)
     );
 }
 

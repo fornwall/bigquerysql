@@ -115,7 +115,7 @@ fn check(call: &BuiltinCall<'_>) -> Result<()> {
         _ => None,
     };
     check_arguments(call, is_generated)
-        .map_err(|reason| Error::product_restriction(None, reason))?;
+        .map_err(|reason| Error::bigquery_restriction(None, reason))?;
     if let Some(r::Value::Array(values)) = call.literal(LEXICAL_COLUMNS)
         && values.contains(&r::Value::Null)
     {

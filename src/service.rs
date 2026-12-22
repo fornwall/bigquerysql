@@ -16,7 +16,7 @@ use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, ast};
 
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::bigquery::statement_type::{StatementCategory, StatementType};
-pub use crate::script::{RequestShape, defines_procedure, request_shape};
+pub use crate::script::{RequestKind, defines_procedure, request_kind};
 
 /// Analyzes a parsed statement as BigQuery does when a request runs it: as
 /// [`analyze_parsed`](crate::analyze_parsed) does, after the lookups and evaluations BigQuery
@@ -301,9 +301,9 @@ pub mod script {
     pub use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::script::{
         SuppliedParameters, declared_variable, declares_temporary_function,
-        query_behind_temporary_functions, reject_mixed_using, reject_repeated_assignment_targets,
-        reject_repeated_into_targets, reject_unsupplied_placeholders,
-        statement_kind_rejected_by_dynamic_sql, validate, validate_session,
+        query_after_temporary_functions, reject_missing_parameters, reject_mixed_using,
+        reject_repeated_assignment_targets, reject_repeated_into_targets,
+        unsupported_dynamic_statement, validate, validate_session,
     };
 
     /// Analyzes an expression a script statement evaluates, such as the value a `SET`
@@ -345,9 +345,7 @@ pub mod script {
 
 /// Sessions: how paths name the `_SESSION` dataset that holds a session's temporary tables.
 pub mod session {
-    pub use crate::bigquery::temporary_table::{
-        SessionReading, session_reading, temporary_table_name,
-    };
+    pub use crate::bigquery::temporary_table::{SessionPath, session_path, temporary_table_name};
 }
 
 /// System variables such as `@@time_zone`: their types, which are writable, and how
@@ -404,7 +402,7 @@ pub mod message {
     pub use crate::bigquery::table_schema::{
         CLUSTERING_WITHOUT_FIELDS, snapshot_is_immutable, value_over_maximum_length,
     };
-    pub use crate::bigquery::temporary_table::SESSION_IS_NOT_ALLOWED_HERE;
+    pub use crate::bigquery::temporary_table::SESSION_NOT_ALLOWED;
     pub use crate::bigquery::time_travel::{
         TABLE_SNAPSHOT_OF_WILDCARD, table_snapshot_failed_to_evaluate,
         table_snapshot_invalid_timestamp, table_snapshot_is_null,

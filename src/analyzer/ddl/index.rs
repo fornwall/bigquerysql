@@ -17,7 +17,7 @@ impl Analyzer<'_> {
             .index_type
             .check_statement(DdlVerb::Create, stmt.span)?;
         if let Some(message) = kind.unsupported_create_clause(stmt) {
-            return Err(Error::product_restriction(Some(stmt.span), message));
+            return Err(Error::bigquery_restriction(Some(stmt.span), message));
         }
         let create_mode = create_mode(
             stmt.span,
@@ -81,7 +81,7 @@ impl Analyzer<'_> {
     ) -> Result<Vec<r::ResolvedOption>> {
         let entries = option_entries(options);
         if kind == r::IndexType::Vector && entries.is_empty() {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 "Vector Index options cannot be empty.",
             ));
@@ -93,7 +93,7 @@ impl Analyzer<'_> {
                 .iter()
                 .any(|option| option.name.eq_ignore_case("index_type"))
         {
-            return Err(Error::product_restriction(None, "Index type is required."));
+            return Err(Error::bigquery_restriction(None, "Index type is required."));
         }
         Ok(resolved)
     }
@@ -106,7 +106,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<(bool, Vec<r::IndexItem>)> {
         if kind == r::IndexType::Vector && items.len() != 1 {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(items.span),
                 " One and only one column is required to be indexed when creating vector index",
             ));
@@ -140,7 +140,7 @@ impl Analyzer<'_> {
                 }
             };
             if !matches!(item.expr.unparenthesized(), ast::Expr::Path(_)) {
-                return Err(Error::product_restriction(
+                return Err(Error::bigquery_restriction(
                     Some(item.span),
                     "Non-path index key expression for CREATE INDEX is not supported yet",
                 ));
@@ -278,7 +278,7 @@ fn reject_unsupported_index_clause(
     }
     if let Some(partition_by) = &stmt.partition_by {
         return Err(match kind {
-            r::IndexType::Search => Error::product_restriction(
+            r::IndexType::Search => Error::bigquery_restriction(
                 Some(partition_by.span),
                 format!("PARTITION BY is not supported for CREATE {}.", kind.sql()),
             ),
@@ -301,7 +301,7 @@ fn reject_index_item_modifier(kind: r::IndexType, item: &ast::OrderingExpression
         ("NULL order", item.null_order.is_some()),
     ] {
         if is_present {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(item.expr.span()),
                 format!(
                     "Key expression with {modifier} option for CREATE {} is not allowed",
@@ -333,7 +333,7 @@ fn reject_unsupported_alter_index_action(
     match action {
         ast::AlterAction::RenameTo { .. }
         | ast::AlterAction::SetCollate { .. }
-        | ast::AlterAction::SetAs { .. } => Err(Error::product_restriction(
+        | ast::AlterAction::SetAs { .. } => Err(Error::bigquery_restriction(
             Some(action.span()),
             kind.unsupported_alter_action(&crate::analyzer::alter::action_name(action)),
         )),

@@ -106,13 +106,13 @@ fn resolve_object_type(
 ) -> Result<Vec<String>> {
     let words: Vec<&str> = object_type.iter().map(ast::Identifier::as_str).collect();
     if words.is_empty() {
-        return Err(Error::product_restriction(
+        return Err(Error::bigquery_restriction(
             Some(span),
             "object_type is required, but missing",
         ));
     }
     if dcl::dcl_object_kind(&words).is_none() {
-        return Err(Error::product_restriction(
+        return Err(Error::bigquery_restriction(
             Some(span),
             dcl::invalid_object_type(&words, verb),
         ));

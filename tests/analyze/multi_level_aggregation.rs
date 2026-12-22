@@ -301,7 +301,7 @@ fn body_traversal_checks_nested_aggregate_definitions() {
     let error = bigquerysql::analyze("SELECT wrapper()", &catalog).unwrap_err();
     assert_eq!(
         error.kind(),
-        ErrorKind::Analysis(bigquerysql::AnalysisKind::ProductRestriction)
+        ErrorKind::Analysis(bigquerysql::AnalysisKind::BigQueryRestriction)
     );
     assert_eq!(
         error.message(),

@@ -63,7 +63,7 @@ pub(crate) fn unimplemented_function(builtin: BuiltinFunction) -> Option<Error> 
             | BuiltinFunction::TimestampFromUnixSeconds
     )
     .then(|| {
-        Error::product_restriction(
+        Error::bigquery_restriction(
             None,
             format!(
                 "Function {} is not yet implemented",
@@ -140,7 +140,7 @@ macro_rules! unanalyzed_statements {
                 $(StatementKind::$kind(_) => $name,)+
                 _ => return None,
             };
-            Some(Error::product_restriction(
+            Some(Error::bigquery_restriction(
                 Some(statement.span),
                 format!("Statement not supported: {name}"),
             ))

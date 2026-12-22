@@ -28,7 +28,7 @@ pub(crate) struct DeferredErrors {
 
 impl DeferredErrors {
     pub(crate) fn defer(&mut self, priority: ErrorPriority, message: impl Into<String>) {
-        self.defer_error(priority, Error::product_restriction(None, message));
+        self.defer_error(priority, Error::bigquery_restriction(None, message));
     }
 
     pub(crate) fn defer_error(&mut self, priority: ErrorPriority, error: Error) {

@@ -653,17 +653,19 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-/// The object kind an [`AlterObjectStmt`] alters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum AlterObject {
-    Table,
-    View,
-    MaterializedView,
-    Schema,
-    ExternalSchema,
-    Connection,
-    Model,
+labelled_enum! {
+    /// The object kind an [`AlterObjectStmt`] alters.
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
+    pub enum AlterObject {
+        Table => "TABLE",
+        View => "VIEW",
+        MaterializedView => "MATERIALIZED VIEW",
+        Schema => "SCHEMA",
+        ExternalSchema => "EXTERNAL SCHEMA",
+        Connection => "CONNECTION",
+        Model => "MODEL",
+    }
+    pub fn sql(self) -> &'static str;
 }
 
 impl AlterObject {
@@ -680,21 +682,8 @@ impl AlterObject {
         }
     }
 
-    /// The object kind as SQL writes it, such as `MATERIALIZED VIEW`.
-    pub fn written(self) -> &'static str {
-        match self {
-            AlterObject::Table => "TABLE",
-            AlterObject::View => "VIEW",
-            AlterObject::MaterializedView => "MATERIALIZED VIEW",
-            AlterObject::Schema => "SCHEMA",
-            AlterObject::ExternalSchema => "EXTERNAL SCHEMA",
-            AlterObject::Connection => "CONNECTION",
-            AlterObject::Model => "MODEL",
-        }
-    }
-
     /// Whether an `ALTER` of this object kind may perform `action`.
-    pub fn admits(self, action: &AlterAction) -> bool {
+    pub fn supports(self, action: &AlterAction) -> bool {
         match action {
             AlterAction::SetOptions { .. } => true,
             AlterAction::AddConstraint(_)
@@ -722,8 +711,8 @@ impl AlterObject {
 }
 
 impl AlterAction {
-    /// The action as SQL writes it, such as `ADD COLUMN`.
-    pub fn written(&self) -> &'static str {
+    /// The action in SQL, such as `ADD COLUMN`.
+    pub fn sql(&self) -> &'static str {
         match self {
             AlterAction::SetOptions { .. } => "SET OPTIONS",
             AlterAction::AddConstraint(_) => "ADD CONSTRAINT",

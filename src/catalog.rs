@@ -130,7 +130,7 @@ pub use tvf::{
     TableValuedFunctionSignature,
 };
 
-pub use crate::bigquery::temporary_table::written_path_segments;
+pub use crate::bigquery::temporary_table::path_segments;
 pub use crate::function::{
     CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, TemplatedFunctionBody,
     UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunction,
@@ -291,7 +291,7 @@ pub trait Catalog {
         path: &[&'a str],
         project: &'a str,
     ) -> Result<Vec<&'a str>, CatalogError> {
-        let mut path = crate::catalog::written_path_segments(path).into_owned();
+        let mut path = crate::catalog::path_segments(path).into_owned();
         if path.len() == 2 {
             path.insert(0, project);
         }

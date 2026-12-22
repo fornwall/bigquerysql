@@ -35,7 +35,7 @@ impl Analyzer<'_> {
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {
                 self.property_graph_named(&crate::analyzer::name_strs(graph), Some(graph.span))?;
             }
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 "training options cannot be empty",
             ));

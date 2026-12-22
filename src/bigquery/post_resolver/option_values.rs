@@ -11,21 +11,23 @@ use crate::error::{AnalysisKind, ErrorKind};
 
 pub(super) struct OptionValueChecker<'c> {
     request_catalog: Option<&'c dyn crate::Catalog>,
-    passed_an_unevaluated_value: bool,
+    skipped_a_value: bool,
 }
 
 impl<'c> OptionValueChecker<'c> {
     pub(super) fn new(request_catalog: Option<&'c dyn crate::Catalog>) -> Self {
         OptionValueChecker {
             request_catalog,
-            passed_an_unevaluated_value: false,
+            skipped_a_value: false,
         }
     }
 
-    pub(super) fn settle<T>(&self, outcome: Result<T>) -> Result<T> {
+    /// `outcome`, or that analysis cannot tell the error once it has skipped a value, which
+    /// BigQuery may report first.
+    pub(super) fn unsupported_after_a_skipped_value<T>(&self, outcome: Result<T>) -> Result<T> {
         match outcome {
             Err(error)
-                if self.passed_an_unevaluated_value
+                if self.skipped_a_value
                     && error.kind() != ErrorKind::Unsupported
                     && error.analysis_kind() != Some(AnalysisKind::CatalogFailure) =>
             {
@@ -57,7 +59,7 @@ impl<'c> OptionValueChecker<'c> {
                 None => Ok(None),
             },
             DdlOptionEvaluation::NotEvaluated => {
-                self.passed_an_unevaluated_value = true;
+                self.skipped_a_value = true;
                 Ok(None)
             }
         }

@@ -32,7 +32,7 @@ fn reject_correlated(root: Node<'_>, clause: &str) -> Result<()> {
         matches!(node, Node::Expr(r::Expr::SubqueryExpr(subquery))
             if !subquery.parameter_list.is_empty())
     }) {
-        return Err(Error::product_restriction(
+        return Err(Error::bigquery_restriction(
             None,
             format!("Correlated Subquery is unsupported in {clause} clause."),
         ));

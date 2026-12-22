@@ -29,7 +29,7 @@ impl Analyzer<'_> {
         stmt: &ast::DropStatement,
     ) -> Result<r::Statement> {
         if drop_statement_type(stmt.object_kind).is_none() {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(stmt.span),
                 format!(
                     "Unsupported target type {} in DROP statement",

@@ -184,7 +184,7 @@ impl Analyzer<'_> {
         path: &[&str],
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<ResolvedTvfCall> {
-        let segments = crate::catalog::written_path_segments(path);
+        let segments = crate::catalog::path_segments(path);
         let owned = match (self.templated_functions.default_project, segments.as_ref()) {
             (Some(project), [dataset, function]) => Some([project, *dataset, *function]),
             _ => None,

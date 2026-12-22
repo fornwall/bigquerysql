@@ -637,7 +637,7 @@ pub(crate) fn reject_struct_group_by_key(key: &r::Expr) -> Result<()> {
         return Ok(());
     }
     let reject = |what: &str| {
-        Err(Error::product_restriction(
+        Err(Error::bigquery_restriction(
             None,
             format!(
                 "Struct {what} are not supported within group by keys of type {}.",

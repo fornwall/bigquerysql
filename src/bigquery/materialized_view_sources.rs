@@ -175,7 +175,7 @@ fn first_reached_at(
     depths: &mut HashMap<String, usize>,
 ) -> Result<bool> {
     if depth >= MAX_NESTING_DEPTH {
-        return Err(Error::product_restriction(
+        return Err(Error::bigquery_restriction(
             None,
             TOO_MANY_NESTED_STORED_BODIES,
         ));

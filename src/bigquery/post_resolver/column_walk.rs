@@ -150,7 +150,7 @@ impl ColumnWalk<'_, '_> {
             if option.name.eq_ignore_case("asynchronous") {
                 deferred = match value.as_deref() {
                     Some(r::Value::Null) => None,
-                    Some(r::Value::Bool(true)) => Some(Error::product_restriction(
+                    Some(r::Value::Bool(true)) => Some(Error::bigquery_restriction(
                         None,
                         "asynchronous option is only supported for generated columns.",
                     )),

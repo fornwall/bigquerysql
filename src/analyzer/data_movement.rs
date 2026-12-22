@@ -35,7 +35,7 @@ impl Analyzer<'_> {
             "EXPORT DATA doesn't support using a Connection for the current storage",
         )?;
         if !sets_option(entries, "uri") {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 "Option 'uri' is missing or empty.",
             ));
@@ -90,7 +90,7 @@ impl Analyzer<'_> {
             "EXPORT METADATA statement does not support WITH CONNECTION clause.",
         )?;
         self.scan_table(&stmt.name, None)?;
-        Err(Error::product_restriction(
+        Err(Error::bigquery_restriction(
             None,
             "EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg",
         ))
@@ -111,14 +111,14 @@ impl Analyzer<'_> {
             .iter()
             .any(|name| sets_option(options, name))
         {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 "Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.",
             ));
         }
         if stmt.is_temp {
             return Err(match self.analyze_options.temporary_table_holder() {
-                crate::TemporaryTableHolder::None => Error::product_restriction(
+                crate::TemporaryTableHolder::None => Error::bigquery_restriction(
                     None,
                     "Use of LOAD DATA statement with TEMP TABLE requires a script or session",
                 ),
@@ -128,7 +128,7 @@ impl Analyzer<'_> {
             });
         }
         if !sets_option(from_files, "uris") {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 "required option uris missing",
             ));
@@ -176,7 +176,7 @@ fn reject_connection(
     message: &'static str,
 ) -> Result<()> {
     match clause {
-        Some(_) => Err(Error::product_restriction(None, message)),
+        Some(_) => Err(Error::bigquery_restriction(None, message)),
         None => Ok(()),
     }
 }

@@ -273,7 +273,7 @@ impl Analyzer<'_> {
         stmt: &ast::TruncateStatement,
     ) -> Result<r::Statement> {
         if stmt.where_expr.is_some() {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(stmt.span),
                 "TRUNCATE TABLE with WHERE clause is not supported.",
             ));

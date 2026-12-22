@@ -508,7 +508,7 @@ impl Analyzer<'_> {
         {
             None
         } else {
-            let segments = crate::catalog::written_path_segments(names);
+            let segments = crate::catalog::path_segments(names);
             match (self.templated_functions.default_project, segments.as_ref()) {
                 (Some(_), [_]) => None,
                 (Some(project), [dataset, name]) => crate::analyzer::catalog_hit(
@@ -696,7 +696,7 @@ impl Analyzer<'_> {
         }
         if function.templated_body().is_some() {
             let path_names = super::super::name_strs(path);
-            let path_names = crate::catalog::written_path_segments(&path_names);
+            let path_names = crate::catalog::path_segments(&path_names);
             let mut name: Vec<_> = function.name_path().iter().map(String::as_str).collect();
             if name.len() == 2 && path_names.len() == 3 {
                 name.insert(0, path_names[0]);

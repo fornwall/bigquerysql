@@ -7,7 +7,7 @@ pub(super) fn pivot_expression_restrictions(stmt: &r::Statement) -> Result<()> {
             continue;
         };
         if pivot.for_expr.expr.value_collation().is_specified() {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(pivot.for_expr.parse_location),
                 CLAUSE_COLLATION,
             ));
@@ -17,7 +17,7 @@ pub(super) fn pivot_expression_restrictions(stmt: &r::Statement) -> Result<()> {
                 continue;
             };
             if let Some(message) = rewriter_error(call) {
-                return Err(Error::product_restriction(
+                return Err(Error::bigquery_restriction(
                     Some(pivot_expr.parse_location),
                     message,
                 ));

@@ -115,7 +115,7 @@ impl Analyzer<'_> {
 
 pub(in crate::analyzer) fn check_dataset_name(name_path: &[String]) -> Result<()> {
     match dataset_name_error(name_path) {
-        Some(message) => Err(Error::product_restriction(None, message)),
+        Some(message) => Err(Error::bigquery_restriction(None, message)),
         None => Ok(()),
     }
 }

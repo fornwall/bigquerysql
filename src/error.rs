@@ -238,8 +238,8 @@ analysis_kinds! {
         ParameterNotFound => parameter_not_found,
         /// A query parameter where parameters are not allowed.
         ParameterNotAllowed => parameter_not_allowed,
-        /// A BigQuery-specific restriction on otherwise resolvable SQL.
-        ProductRestriction => product_restriction,
+        /// A restriction of BigQuery on otherwise resolvable SQL.
+        BigQueryRestriction => bigquery_restriction,
         /// A column default value that does not fit its column.
         InvalidColumnDefault => invalid_column_default,
         /// An `OPTIONS` value that is invalid for its option, or for the statement it configures,
@@ -553,7 +553,7 @@ impl Error {
     /// The error for a cycle of stored bodies, or a chain of them nested deeper than BigQuery
     /// allows, which a statement reports ahead of its own name resolution.
     pub(crate) fn too_many_nested_stored_bodies() -> Self {
-        let mut error = Error::product_restriction(
+        let mut error = Error::bigquery_restriction(
             None,
             crate::service::message::TOO_MANY_NESTED_STORED_BODIES,
         );
@@ -1161,7 +1161,7 @@ mod end_to_end {
                 "CREATE TABLE d.t (x STRING(2) DEFAULT 'abc')",
                 "Field x: STRING(2) has maximum length 2 but got a value with length 3",
             ),
-            AnalysisKind::ProductRestriction => (
+            AnalysisKind::BigQueryRestriction => (
                 "CREATE TABLE d.t (a INT64) OPTIONS(description='x', description='y')",
                 "'description' is specified more than once in table OPTIONS",
             ),
@@ -1179,7 +1179,7 @@ mod end_to_end {
         for &(kind, constructor) in AnalysisKind::ALL {
             assert_eq!(
                 constructor,
-                snake_case(&format!("{kind:?}")),
+                snake_case(&format!("{kind:?}").replace("BigQuery", "Bigquery")),
                 "Error::{constructor} is not the snake-case name of AnalysisKind::{kind:?}"
             );
 

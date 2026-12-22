@@ -223,11 +223,11 @@ impl Entity {
     pub(crate) fn check_statement(&self, verb: DdlVerb, span: Span) -> Result<()> {
         match self.support(verb) {
             Supported(_) | UnsupportedOnceResolved => Ok(()),
-            Unsupported => Err(Error::product_restriction(
+            Unsupported => Err(Error::bigquery_restriction(
                 Some(span),
                 self.unsupported_statement(verb),
             )),
-            UnsupportedExploreDdl => Err(Error::product_restriction(
+            UnsupportedExploreDdl => Err(Error::bigquery_restriction(
                 None,
                 "EXPLORE DDL is not supported",
             )),

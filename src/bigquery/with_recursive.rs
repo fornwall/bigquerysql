@@ -76,7 +76,7 @@ pub(crate) fn check_placement(
             _ => None,
         });
     match message {
-        Some(message) => Err(Error::product_restriction(None, message)),
+        Some(message) => Err(Error::bigquery_restriction(None, message)),
         None => Ok(()),
     }
 }

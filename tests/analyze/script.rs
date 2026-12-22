@@ -1,8 +1,8 @@
 use super::{analyzed, assert_cases, assert_well_formed, catalog};
 use bigquerysql::resolved as r;
 use bigquerysql::service::script::{
-    declared_variable, reject_repeated_assignment_targets, statement_kind_rejected_by_dynamic_sql,
-    validate, validate_session,
+    declared_variable, reject_repeated_assignment_targets, unsupported_dynamic_statement, validate,
+    validate_session,
 };
 use bigquerysql::types::type_is_assignable;
 use bigquerysql::{AnalyzeOptions, Type, analyze_type, ast, parse_script, parse_type};
@@ -231,7 +231,7 @@ fn dynamic_sql_refuses_every_statement_the_script_executor_owns() {
             panic!("`{sql}` is one statement");
         };
         assert_eq!(
-            statement_kind_rejected_by_dynamic_sql(&statement.kind),
+            unsupported_dynamic_statement(&statement.kind),
             node,
             "for `{sql}`"
         );

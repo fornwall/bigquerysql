@@ -22,7 +22,7 @@ impl ast::IndexType {
                 (None, format!("{} AI INDEX is not supported", verb.sql()))
             }
         };
-        Err(Error::product_restriction(span, message))
+        Err(Error::bigquery_restriction(span, message))
     }
 }
 
@@ -69,7 +69,7 @@ impl IndexType {
     }
 
     pub(crate) fn missing_on_clause(self, verb: DdlVerb) -> Error {
-        Error::product_restriction(
+        Error::bigquery_restriction(
             None,
             format!(
                 "{} {} statement must have the ON <table> clause.",

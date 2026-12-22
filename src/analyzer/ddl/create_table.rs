@@ -11,7 +11,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::temporary_table::{
-    SESSION_IS_NOT_ALLOWED_HERE, names_its_temporary_table, names_nothing,
+    SESSION_NOT_ALLOWED, names_its_temporary_table, names_nothing,
     places_a_table_in_the_session_dataset,
 };
 use crate::error::{Error, Result, Span};
@@ -30,7 +30,7 @@ impl Analyzer<'_> {
         {
             return Err(Error::invalid_clause(
                 Some(stmt.name.span),
-                SESSION_IS_NOT_ALLOWED_HERE,
+                SESSION_NOT_ALLOWED,
             ));
         }
         let source = CloneOrCopySource::of(stmt);
@@ -135,7 +135,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateExternalTableStatement,
     ) -> Result<r::Statement> {
         if stmt.scope == ast::CreateScope::Temporary {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(stmt.span),
                 "CREATE TEMP EXTERNAL TABLE is not supported",
             ));
@@ -278,7 +278,7 @@ impl Analyzer<'_> {
         let is_temp = is_temp(ast.span, ast.scope, ast.statement)?;
         let option_list = self.resolve_options_list(ast.options, Some(ast.option_target))?;
         if is_temp && !option_list.is_empty() {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 "OPTIONS on temporary tables are not supported",
             ));
@@ -457,7 +457,7 @@ impl Analyzer<'_> {
         if scope == ast::CreateScope::Temporary
             && self.analyze_options.temporary_table_holder() == crate::TemporaryTableHolder::None
         {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 None,
                 format!(
                     "Use of CREATE TEMPORARY {} requires a script or session",

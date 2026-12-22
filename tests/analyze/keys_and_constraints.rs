@@ -121,7 +121,7 @@ fn an_alter_foreign_key_cannot_reference_its_own_table() {
         ));
     assert_eq!(
         tree(&catalog, SELF_REFERENCE).unwrap_err().kind(),
-        ErrorKind::Analysis(AnalysisKind::ProductRestriction)
+        ErrorKind::Analysis(AnalysisKind::BigQueryRestriction)
     );
     assert_cases(
         |sql| tree(&catalog, sql),

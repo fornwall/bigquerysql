@@ -16,7 +16,7 @@ pub(crate) fn aggregation_threshold_error(
     options: &[r::ResolvedOption],
     reads_a_policy: bool,
 ) -> Option<Error> {
-    let error = |message: &str| Some(Error::product_restriction(None, message));
+    let error = |message: &str| Some(Error::bigquery_restriction(None, message));
     for option in options {
         match (lower(&option.name).as_str(), &option.value) {
             (name @ ("max_groups_contributed" | "max_rows_contributed"), _) => {
@@ -49,7 +49,7 @@ pub(crate) fn missing_privacy_unit_column(
     projecting_query: Option<Span>,
 ) -> Option<Error> {
     (!has_option(options, "privacy_unit_column")).then(|| {
-        Error::product_restriction(
+        Error::bigquery_restriction(
             projecting_query,
             "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy \
              unit column",
@@ -73,7 +73,7 @@ pub(crate) fn differential_privacy_option_error(option: &r::ResolvedOption) -> O
         .to_owned(),
         name => unsupported_option("DIFFERENTIAL_PRIVACY", name),
     };
-    Some(Error::product_restriction(None, message))
+    Some(Error::bigquery_restriction(None, message))
 }
 
 pub(crate) fn option_value_error(option: &r::ResolvedOption) -> Option<String> {
@@ -129,7 +129,7 @@ pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option
             let entry = list
                 .iter()
                 .find(|entry| entry.name.name.eq_ignore_case(name))?;
-            Some(Error::product_restriction(
+            Some(Error::bigquery_restriction(
                 Some(Span::new(list.span.start, list.span.start)),
                 format!("{} is not supported", entry.name.name),
             ))
@@ -149,7 +149,7 @@ pub(crate) fn option_value_not_enabled(
     if let Some((entry, option)) = named("max_groups_contributed")
         && !is_a_contribution_bound(&option.value)
     {
-        return Some(Error::product_restriction(
+        return Some(Error::bigquery_restriction(
             Some(entry.name.span),
             "Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647",
         ));
@@ -167,14 +167,14 @@ pub(crate) fn option_value_not_enabled(
             _ => Some("must be a non-NULL enum literal"),
         };
         if let Some(problem) = problem {
-            return Some(Error::product_restriction(
+            return Some(Error::bigquery_restriction(
                 Some(entry.name.span),
                 format!("Differential privacy option group_selection_strategy {problem}"),
             ));
         }
     }
     named("group_selection_epsilon").map(|(entry, _)| {
-        Error::product_restriction(
+        Error::bigquery_restriction(
             projecting_query,
             format!("Option {} is not supported", entry.name.name),
         )

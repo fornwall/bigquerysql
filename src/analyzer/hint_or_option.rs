@@ -55,7 +55,7 @@ impl Analyzer<'_> {
                 if ddl_option::lookup(target, &entry.name.name).is_none() {
                     self.deferred_errors.defer_error(
                         ErrorPriority::RoutineOptionName,
-                        Error::product_restriction(
+                        Error::bigquery_restriction(
                             Some(entry.name.span),
                             unknown_option_message(&entry.name),
                         ),
@@ -132,7 +132,7 @@ impl Analyzer<'_> {
                     ..
                 } => {}
                 r::Expr::Literal { .. } => {
-                    return Err(Error::product_restriction(
+                    return Err(Error::bigquery_restriction(
                         Some(entry.name.span),
                         library_is_mistyped(ty),
                     ));
@@ -257,7 +257,7 @@ pub(super) fn reject_unpositioned_option_names(
             continue;
         }
         if let Some(message) = target.unknown_name_error(&entry.name.name) {
-            return Err(Error::product_restriction(None, message));
+            return Err(Error::bigquery_restriction(None, message));
         }
     }
     Ok(())

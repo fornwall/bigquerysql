@@ -33,7 +33,7 @@ pub const TABLE_SNAPSHOT_OF_WILDCARD: &str =
     "FOR SYSTEM_TIME AS OF is not supported with table wildcards";
 
 pub(crate) fn invalid_snapshot_cast(path: &str, from: &Type) -> Error {
-    Error::product_restriction(
+    Error::bigquery_restriction(
         None,
         table_snapshot_invalid_timestamp(
             &format!(
@@ -46,7 +46,7 @@ pub(crate) fn invalid_snapshot_cast(path: &str, from: &Type) -> Error {
 }
 
 pub(crate) fn null_snapshot(path: &str) -> Error {
-    Error::product_restriction(None, table_snapshot_is_null(path))
+    Error::bigquery_restriction(None, table_snapshot_is_null(path))
 }
 
 pub(crate) enum UnsupportedSnapshotExpression {
@@ -147,7 +147,7 @@ pub(crate) fn unsupported_snapshot_function(name: &str) -> Error {
 
 pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> Result<()> {
     match unsupported_snapshot_expression(expression) {
-        Some(UnsupportedSnapshotExpression::Rejected(message)) => Err(Error::product_restriction(
+        Some(UnsupportedSnapshotExpression::Rejected(message)) => Err(Error::bigquery_restriction(
             None,
             table_snapshot_failed_to_evaluate(&message, path),
         )),

@@ -308,7 +308,7 @@ impl Validator<'_> {
         for action in actions {
             report! { self, node,
                 MalformedAlterAction if !is_supported(action) =>
-                    "the action {} on {target}", action.written();
+                    "the action {} on {target}", action.sql();
             }
         }
     }
@@ -320,9 +320,9 @@ impl Validator<'_> {
         let mut dropped = NameSet::default();
         for action in actions {
             report! { self, node,
-                MalformedAlterAction if !alter.object.admits(action) =>
+                MalformedAlterAction if !alter.object.supports(action) =>
                     "ALTER {} does not support the action {}",
-                    alter.object.written(), action.written();
+                    alter.object.sql(), action.sql();
             }
             match action {
                 AlterAction::AddColumn(add) => {

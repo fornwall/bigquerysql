@@ -34,7 +34,7 @@ fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Res
             crate::analyzer::alter::action_name(action)
         ),
     };
-    Err(Error::product_restriction(
+    Err(Error::bigquery_restriction(
         Some(action.span()),
         format!("ALTER {} {restriction}", entity.sql),
     ))
@@ -47,7 +47,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
         if let Some(clause) = &stmt.with_condition {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(clause.span),
                 "WITH CONDITION is not supported.",
             ));
@@ -107,7 +107,7 @@ impl Analyzer<'_> {
         if entity.alter_actions == AlterActions::ExactlyOneSetOptions
             && !matches!(actions[..], [ast::AlterAction::SetOptions { .. }])
         {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(stmt.span),
                 format!(
                     "ALTER {} statements accept and require exactly one action which must be SET \
@@ -118,7 +118,7 @@ impl Analyzer<'_> {
             ));
         }
         if stmt.name.is_none() && entity.alter_requires_a_name() {
-            return Err(Error::product_restriction(
+            return Err(Error::bigquery_restriction(
                 Some(stmt.actions.span),
                 format!("ALTER {} statements require a path expression.", entity.sql),
             ));

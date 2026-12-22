@@ -228,7 +228,7 @@ impl<'a> Request<'a> {
                 if crate::service::location::canonical_location(text).is_none() =>
             {
                 let start = self.statement.span.start;
-                Err(Error::product_restriction(
+                Err(Error::bigquery_restriction(
                     Some(Span::new(start, start)),
                     invalid_location(text),
                 ))

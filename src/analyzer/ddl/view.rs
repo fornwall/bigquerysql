@@ -18,7 +18,7 @@ impl Analyzer<'_> {
                 base: self.resolve_create_view_base(stmt, "VIEW", OptionTarget::View)?,
             })),
             ast::ViewKind::Materialized => self.resolve_create_materialized_view(stmt),
-            ast::ViewKind::Approx => Err(Error::product_restriction(
+            ast::ViewKind::Approx => Err(Error::bigquery_restriction(
                 None,
                 "CREATE APPROX VIEW is not supported",
             )),

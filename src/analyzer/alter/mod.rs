@@ -64,7 +64,7 @@ fn unsupported_action(object: r::AlterObject, action: &ast::AlterAction) -> Opti
         ast::AlterAction::SetAs { .. } | ast::AlterAction::AlterConstraint { .. } => {
             return Some(Error::feature_not_enabled(
                 Some(action.span()),
-                format!("ALTER {} {name} is not supported", object.written()),
+                format!("ALTER {} {name} is not supported", object.sql()),
             ));
         }
         ast::AlterAction::Rebuild { .. } => false,
@@ -84,7 +84,7 @@ fn unsupported_action(object: r::AlterObject, action: &ast::AlterAction) -> Opti
     (!is_supported).then(|| {
         Error::feature_not_enabled(
             Some(action.span()),
-            format!("{name} not supported in ALTER {}", object.written()),
+            format!("{name} not supported in ALTER {}", object.sql()),
         )
     })
 }
@@ -128,7 +128,7 @@ impl Analyzer<'_> {
             && let [r::AlterAction::SetOptions { option_list }] = alter_action_list.as_mut_slice()
         {
             if alter.table.as_ref().is_ok_and(|table| table.is_temporary()) {
-                return Err(Error::product_restriction(
+                return Err(Error::bigquery_restriction(
                     None,
                     "ALTER TABLE on temporary tables is not supported",
                 ));
@@ -263,7 +263,7 @@ impl Analyzer<'_> {
                 "adding, altering or dropping a nested object in ALTER {} (BigQuery reports \
                  `<type> is not a supported nested object type` for every type tried so far, and \
                  which types it supports is not known)",
-                alter.object.written(),
+                alter.object.sql(),
             ))),
             ast::AlterAction::Rebuild { .. }
             | ast::AlterAction::SetAs { .. }
@@ -374,7 +374,7 @@ impl Alter<'_> {
             return Err(Error::unsupported(format!(
                 "a constraint dropped by ALTER {} IF EXISTS beside no ALTER COLUMN or SET \
                  OPTIONS action (real BigQuery answers internal error 80038528)",
-                self.object.written()
+                self.object.sql()
             )));
         }
         Ok(())
