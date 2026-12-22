@@ -1,12 +1,12 @@
 use super::{ResolvedColumn, Scan};
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
 
 const FLAT_COLUMN_LIMIT: usize = 64;
 
 /// An ordered column schema whose large concatenated inputs share their storage.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct SharedColumns(Storage);
 
 #[derive(Clone)]
@@ -15,30 +15,79 @@ enum Storage {
     Shared(Arc<ColumnTree>),
 }
 
-impl Default for Storage {
-    fn default() -> Self {
-        Self::Flat(Vec::new())
-    }
-}
-
-#[derive(Clone)]
 struct ColumnTree {
     len: usize,
     parts: Parts,
-    flat: OnceLock<ColumnSlice>,
+    /// The columns of a concatenation that something has read: the slice it shares with the
+    /// concatenations around it, and where its columns start in it.
+    flat: OnceLock<(Arc<[ResolvedColumn]>, usize)>,
 }
 
-#[derive(Clone)]
 enum Parts {
     Leaf(Vec<ResolvedColumn>),
-    Concat(SharedColumns, SharedColumns),
+    Concat(Arc<ColumnTree>, Arc<ColumnTree>),
 }
 
-#[derive(Clone)]
-struct ColumnSlice {
-    columns: Arc<[ResolvedColumn]>,
-    start: usize,
-    end: usize,
+impl ColumnTree {
+    fn new(len: usize, parts: Parts) -> Arc<Self> {
+        Arc::new(Self {
+            len,
+            parts,
+            flat: OnceLock::new(),
+        })
+    }
+
+    fn leaf(columns: Vec<ResolvedColumn>) -> Arc<Self> {
+        Self::new(columns.len(), Parts::Leaf(columns))
+    }
+
+    fn concat(left: Arc<Self>, right: Arc<Self>) -> Arc<Self> {
+        Self::new(left.len + right.len, Parts::Concat(left, right))
+    }
+
+    fn columns(&self) -> &[ResolvedColumn] {
+        if let Parts::Leaf(columns) = &self.parts {
+            return columns;
+        }
+        let (columns, start) = self.flat.get_or_init(|| {
+            let mut columns = Vec::with_capacity(self.len);
+            let mut concats = Vec::new();
+            let mut pending = vec![self];
+            while let Some(tree) = pending.pop() {
+                match &tree.parts {
+                    Parts::Leaf(leaf) => columns.extend_from_slice(leaf),
+                    Parts::Concat(left, right) => {
+                        concats.push((tree, columns.len()));
+                        pending.extend([&**right, &**left]);
+                    }
+                }
+            }
+            let columns: Arc<[ResolvedColumn]> = columns.into();
+            for (tree, start) in &concats[1..] {
+                let _ = tree.flat.set((Arc::clone(&columns), *start));
+            }
+            (columns, 0)
+        });
+        &columns[*start..start + self.len]
+    }
+}
+
+impl Drop for ColumnTree {
+    /// Drops the trees below in a loop: a chain of joins is as deep as it is long.
+    fn drop(&mut self) {
+        let take = |parts: &mut Parts| std::mem::replace(parts, Parts::Leaf(Vec::new()));
+        let mut pending = Vec::new();
+        let mut parts = take(&mut self.parts);
+        loop {
+            if let Parts::Concat(left, right) = parts {
+                pending.extend([left, right].into_iter().filter_map(Arc::into_inner));
+            }
+            let Some(mut tree) = pending.pop() else {
+                return;
+            };
+            parts = take(&mut tree.parts);
+        }
+    }
 }
 
 impl SharedColumns {
@@ -50,35 +99,11 @@ impl SharedColumns {
         if len(left) + len(right) <= FLAT_COLUMN_LIMIT {
             return [left.column_list(), right.column_list()].concat().into();
         }
-        Self::concat(Self::from_scan(left), Self::from_scan(right))
-    }
-
-    fn from_scan(scan: &Scan) -> Self {
-        match scan {
+        let columns = |scan: &Scan| match scan {
             Scan::Join(join) => join.column_list.clone(),
             _ => scan.column_list().to_vec().into(),
-        }
-    }
-
-    fn root(&self) -> Option<&Arc<ColumnTree>> {
-        match &self.0 {
-            Storage::Shared(root) => Some(root),
-            Storage::Flat(_) => None,
-        }
-    }
-
-    fn into_shared(mut self) -> Self {
-        if matches!(self.0, Storage::Flat(_)) {
-            let Storage::Flat(columns) = std::mem::take(&mut self.0) else {
-                unreachable!("flat storage checked above")
-            };
-            self.0 = Storage::Shared(Arc::new(ColumnTree {
-                len: columns.len(),
-                parts: Parts::Leaf(columns),
-                flat: OnceLock::new(),
-            }));
-        }
-        self
+        };
+        Self::concat(columns(left), columns(right))
     }
 
     fn concat(left: Self, right: Self) -> Self {
@@ -88,31 +113,18 @@ impl SharedColumns {
         if right.is_empty() {
             return left;
         }
-        if left.len() + right.len() <= FLAT_COLUMN_LIMIT {
-            return [left.as_slice(), right.as_slice()].concat().into();
-        }
-        Self::concat_shared(left, right)
-    }
-
-    fn concat_shared(left: Self, right: Self) -> Self {
-        if left.is_empty() {
-            return right;
-        }
-        if right.is_empty() {
-            return left;
-        }
-        Self(Storage::Shared(Arc::new(ColumnTree {
-            len: left.len() + right.len(),
-            parts: Parts::Concat(left.into_shared(), right.into_shared()),
-            flat: OnceLock::new(),
-        })))
+        let tree = |columns: Self| match columns.0 {
+            Storage::Flat(columns) => ColumnTree::leaf(columns),
+            Storage::Shared(tree) => tree,
+        };
+        Self(Storage::Shared(ColumnTree::concat(tree(left), tree(right))))
     }
 
     /// The number of columns.
     pub fn len(&self) -> usize {
         match &self.0 {
             Storage::Flat(columns) => columns.len(),
-            Storage::Shared(root) => root.len,
+            Storage::Shared(tree) => tree.len,
         }
     }
 
@@ -122,57 +134,13 @@ impl SharedColumns {
     }
 
     pub(crate) fn make_mut(&mut self) -> &mut Vec<ResolvedColumn> {
-        if matches!(self.0, Storage::Shared(_)) {
-            *self = self.as_slice().to_vec().into();
+        if let Storage::Shared(tree) = &self.0 {
+            *self = tree.columns().to_vec().into();
         }
         let Storage::Flat(columns) = &mut self.0 else {
             unreachable!("mutable schemas are flat")
         };
         columns
-    }
-
-    fn as_slice(&self) -> &[ResolvedColumn] {
-        let root = match &self.0 {
-            Storage::Flat(columns) => return columns,
-            Storage::Shared(root) => &**root,
-        };
-        if let Parts::Leaf(columns) = &root.parts {
-            return columns;
-        }
-        if root.flat.get().is_none() {
-            let mut columns = Vec::with_capacity(root.len);
-            let mut pending = vec![root];
-            while let Some(node) = pending.pop() {
-                match &node.parts {
-                    Parts::Leaf(leaf) => columns.extend_from_slice(leaf),
-                    Parts::Concat(left, right) => {
-                        pending.push(right.root().expect("shared concat input"));
-                        pending.push(left.root().expect("shared concat input"));
-                    }
-                }
-            }
-            let columns: Arc<[ResolvedColumn]> = columns.into();
-            let mut pending = vec![(root, 0)];
-            while let Some((node, start)) = pending.pop() {
-                if let Parts::Concat(left, right) = &node.parts {
-                    let _ = node.flat.set(ColumnSlice {
-                        columns: Arc::clone(&columns),
-                        start,
-                        end: start + node.len,
-                    });
-                    pending.push((
-                        right.root().expect("shared concat input"),
-                        start + left.len(),
-                    ));
-                    pending.push((left.root().expect("shared concat input"), start));
-                }
-            }
-        }
-        let flat = root
-            .flat
-            .get()
-            .expect("concatenated schema materialized above");
-        &flat.columns[flat.start..flat.end]
     }
 }
 
@@ -182,55 +150,41 @@ impl From<Vec<ResolvedColumn>> for SharedColumns {
     }
 }
 
+impl Default for SharedColumns {
+    fn default() -> Self {
+        Vec::new().into()
+    }
+}
+
 impl Deref for SharedColumns {
     type Target = [ResolvedColumn];
 
     fn deref(&self) -> &Self::Target {
-        self.as_slice()
+        match &self.0 {
+            Storage::Flat(columns) => columns,
+            Storage::Shared(tree) => tree.columns(),
+        }
     }
 }
 
 impl std::fmt::Debug for SharedColumns {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.as_slice().fmt(f)
+        (**self).fmt(f)
     }
 }
 
 impl PartialEq for SharedColumns {
     fn eq(&self, other: &Self) -> bool {
-        self.as_slice() == other.as_slice()
+        **self == **other
     }
 }
 
-impl Drop for SharedColumns {
-    fn drop(&mut self) {
-        let Storage::Shared(root) = std::mem::take(&mut self.0) else {
-            return;
-        };
-        let Some(node) = Arc::into_inner(root) else {
-            return;
-        };
-        if matches!(node.parts, Parts::Leaf(_)) {
-            return;
-        }
-        let mut pending = vec![node];
-        while let Some(node) = pending.pop() {
-            if let Parts::Concat(mut left, mut right) = node.parts {
-                for storage in [std::mem::take(&mut left.0), std::mem::take(&mut right.0)] {
-                    if let Storage::Shared(root) = storage
-                        && let Some(node) = Arc::into_inner(root)
-                    {
-                        pending.push(node);
-                    }
-                }
-            }
-        }
-    }
-}
-
+/// Prunes the columns of a statement's joins, each shared tree once.
 #[derive(Default)]
 pub(crate) struct ColumnPruner {
-    retained: HashMap<usize, (SharedColumns, SharedColumns)>,
+    /// Each pruned tree and what is left of it. Holding the tree keeps its address, the key,
+    /// from being used again.
+    pruned: FastMap<usize, (Arc<ColumnTree>, Option<Arc<ColumnTree>>)>,
 }
 
 impl ColumnPruner {
@@ -239,66 +193,49 @@ impl ColumnPruner {
         columns: &mut SharedColumns,
         keep: impl Fn(&ResolvedColumn) -> bool,
     ) {
-        if let Storage::Flat(flat) = &mut columns.0 {
-            flat.retain(keep);
-            return;
-        }
-        let key = Arc::as_ptr(columns.root().expect("shared storage checked above")) as usize;
-        if let Some((_, retained)) = self.retained.get(&key) {
-            *columns = retained.clone();
-            return;
-        }
-        let mut pending = vec![(columns.clone(), false)];
-        while let Some((input, visited)) = pending.pop() {
-            let root = input.root().expect("shared concat input");
-            let key = Arc::as_ptr(root) as usize;
-            if self.retained.contains_key(&key) {
+        let root = match &mut columns.0 {
+            Storage::Flat(columns) => return columns.retain(keep),
+            Storage::Shared(root) => Arc::clone(root),
+        };
+        let key = |tree: &Arc<ColumnTree>| Arc::as_ptr(tree).addr();
+        let mut pending = vec![(Arc::clone(&root), false)];
+        while let Some((tree, are_parts_pruned)) = pending.pop() {
+            if self.pruned.contains_key(&key(&tree)) {
                 continue;
             }
-            let output = match &root.parts {
-                Parts::Leaf(leaf) => {
-                    if leaf.iter().all(&keep) {
-                        input.clone()
-                    } else {
-                        let kept: Vec<_> =
-                            leaf.iter().filter(|column| keep(column)).cloned().collect();
-                        if kept.is_empty() {
-                            SharedColumns::default()
-                        } else {
-                            SharedColumns::from(kept).into_shared()
-                        }
-                    }
+            let pruned = match &tree.parts {
+                Parts::Leaf(columns) if columns.iter().all(&keep) => Some(Arc::clone(&tree)),
+                Parts::Leaf(columns) => {
+                    let kept = columns.iter().filter(|column| keep(column));
+                    let kept: Vec<_> = kept.cloned().collect();
+                    (!kept.is_empty()).then(|| ColumnTree::leaf(kept))
                 }
-                Parts::Concat(left, right) if !visited => {
-                    pending.push((input.clone(), true));
-                    pending.push((right.clone(), false));
-                    pending.push((left.clone(), false));
-                    continue;
+                Parts::Concat(left, right) if are_parts_pruned => {
+                    let pruned = |part| self.pruned[&key(part)].1.clone();
+                    match (pruned(left), pruned(right)) {
+                        (Some(new_left), Some(new_right)) => Some(
+                            if Arc::ptr_eq(&new_left, left) && Arc::ptr_eq(&new_right, right) {
+                                Arc::clone(&tree)
+                            } else {
+                                ColumnTree::concat(new_left, new_right)
+                            },
+                        ),
+                        (left, right) => left.or(right),
+                    }
                 }
                 Parts::Concat(left, right) => {
-                    let retained = |columns: &SharedColumns| {
-                        let key =
-                            Arc::as_ptr(columns.root().expect("shared concat input")) as usize;
-                        &self.retained[&key].1
-                    };
-                    let kept_left = retained(left);
-                    let kept_right = retained(right);
-                    let same_root = |before: &SharedColumns, after: &SharedColumns| {
-                        before
-                            .root()
-                            .zip(after.root())
-                            .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
-                    };
-                    if same_root(left, kept_left) && same_root(right, kept_right) {
-                        input.clone()
-                    } else {
-                        SharedColumns::concat_shared(kept_left.clone(), kept_right.clone())
-                    }
+                    let parts = [Arc::clone(right), Arc::clone(left)];
+                    pending.push((tree, true));
+                    pending.extend(parts.map(|part| (part, false)));
+                    continue;
                 }
             };
-            self.retained.insert(key, (input, output));
+            self.pruned.insert(key(&tree), (tree, pruned));
         }
-        *columns = self.retained[&key].1.clone();
+        columns.0 = match &self.pruned[&key(&root)].1 {
+            Some(tree) => Storage::Shared(Arc::clone(tree)),
+            None => Storage::Flat(Vec::new()),
+        };
     }
 }
 
@@ -336,7 +273,7 @@ mod tests {
             let (columns, prefixes) = prefixes(count);
             assert!(stored_handles(&columns) <= count + FLAT_PREFIX_HANDLES);
             for (index, prefix) in prefixes.iter().enumerate().rev() {
-                assert_eq!(prefix.as_slice(), &columns[..=index]);
+                assert_eq!(**prefix, columns[..=index]);
             }
             assert!(stored_handles(&columns) <= 2 * count + FLAT_PREFIX_HANDLES);
         }
@@ -361,7 +298,7 @@ mod tests {
                         let statement = crate::analyze(&sql, &crate::SimpleCatalog::new())
                             .unwrap()
                             .into_statement();
-                        let mut columns = HashMap::new();
+                        let mut columns = std::collections::HashMap::new();
                         let mut buffers = std::collections::HashSet::new();
                         let mut joins = 0;
                         for node in statement.descendants() {
@@ -370,10 +307,10 @@ mod tests {
                                 for column in join.column_list.iter() {
                                     columns.insert(column.id, column);
                                 }
-                                if let Some(root) = join.column_list.root()
-                                    && let Some(flat) = root.flat.get()
+                                if let Storage::Shared(tree) = &join.column_list.0
+                                    && let Some((columns, _)) = tree.flat.get()
                                 {
-                                    buffers.insert(flat.columns.as_ptr());
+                                    buffers.insert(columns.as_ptr());
                                 }
                             }
                         }
@@ -414,7 +351,7 @@ mod tests {
         let mut pruner = ColumnPruner::default();
         pruner.retain(&mut repeated, |_| false);
         assert!(repeated.is_empty());
-        assert_eq!(repeated.as_slice(), []);
+        assert_eq!(*repeated, []);
         assert_eq!(&**prefixes.last().unwrap(), columns);
         let empty_left = SharedColumns::concat(repeated.clone(), prefixes.last().unwrap().clone());
         let empty_right = SharedColumns::concat(prefixes.last().unwrap().clone(), repeated);
@@ -443,7 +380,7 @@ mod tests {
                 .filter(|column| column.id % 7 == 0)
                 .cloned()
                 .collect::<Vec<_>>();
-            assert_eq!(prefix.as_slice(), expected);
+            assert_eq!(**prefix, *expected);
         }
         assert!(stored_handles(&columns) <= 2 * count.div_ceil(7) + FLAT_PREFIX_HANDLES);
     }

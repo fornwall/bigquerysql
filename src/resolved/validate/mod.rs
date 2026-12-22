@@ -14,10 +14,10 @@
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 
+use crate::hash::{FastMap, FastSet};
 use crate::labelled_enum::labelled_enum;
 use crate::resolved::{Expr, OutputColumn, RecursiveScan, ResolvedColumn, Statement};
 use crate::types::{Collation, CollationName, Type};
-use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
 
@@ -225,12 +225,12 @@ impl Scope<'_> {
 #[derive(Default)]
 struct Validator<'stmt> {
     /// Each column by id, as its definition has it.
-    defined: HashMap<usize, &'stmt ResolvedColumn>,
-    with_entries: HashMap<&'stmt str, &'stmt [ResolvedColumn]>,
+    defined: FastMap<usize, &'stmt ResolvedColumn>,
+    with_entries: FastMap<&'stmt str, &'stmt [ResolvedColumn]>,
     /// The expressions in a position that takes one of the kind.
-    measure_properties: HashSet<*const Expr>,
-    aggregate_calls: HashSet<*const Expr>,
-    analytic_calls: HashSet<*const Expr>,
+    measure_properties: FastSet<*const Expr>,
+    aggregate_calls: FastSet<*const Expr>,
+    analytic_calls: FastSet<*const Expr>,
     out: Vec<Violation>,
     #[cfg(test)]
     walked: Vec<(&'static str, *const ())>,
