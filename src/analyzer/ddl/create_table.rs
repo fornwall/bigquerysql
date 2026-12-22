@@ -1,6 +1,7 @@
 use super::clone_or_copy::{CloneOrCopySource, reject_conflicting_sources};
 use super::columns::{
-    column_attributes, column_definitions, resolve_default_collation, table_constraints,
+    column_attributes, column_definitions, reject_generated_columns, resolve_default_collation,
+    table_constraints,
 };
 use super::keys::ColumnIndex;
 use super::query_output::{CREATE_AS_PRODUCER, DeclaredColumns, QueryOutput, QueryProducer};
@@ -431,14 +432,17 @@ impl Analyzer<'_> {
             };
             return Err(Error::feature_not_enabled(Some(span), message));
         }
+        let columns = column_definitions(elements);
+        let column_definition_list = self.resolve_column_definitions(
+            &columns,
+            table_name,
+            ast.statement,
+            ast.column_option_target,
+            already_defined,
+        )?;
+        reject_generated_columns(&columns, "WITH PARTITION COLUMNS")?;
         Ok(r::WithPartitionColumns {
-            column_definition_list: self.resolve_column_definitions(
-                &column_definitions(elements),
-                table_name,
-                ast.statement,
-                ast.column_option_target,
-                already_defined,
-            )?,
+            column_definition_list,
         })
     }
 

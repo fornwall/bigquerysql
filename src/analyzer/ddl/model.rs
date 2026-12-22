@@ -1,4 +1,4 @@
-use super::columns::column_definitions;
+use super::columns::{column_definitions, reject_generated_columns};
 use super::{
     CREATE_AS_PRODUCER, QueryOutput, QueryProducer, create_mode, identifier_vector, is_temp,
 };
@@ -113,13 +113,16 @@ impl Analyzer<'_> {
             !list.has_constraints(),
             "the parser rejects constraints in INPUT and OUTPUT",
         );
-        self.resolve_column_definitions(
-            &column_definitions(list),
+        let columns = column_definitions(list);
+        let resolved = self.resolve_column_definitions(
+            &columns,
             model_name,
             "CREATE MODEL",
             OptionTarget::Column,
             &[],
-        )
+        )?;
+        reject_generated_columns(&columns, "INPUT and OUTPUT of a model")?;
+        Ok(resolved)
     }
 }
 

@@ -26,6 +26,7 @@ mod extract_and_quantified;
 mod from_clause;
 mod function_call;
 mod function_declaration;
+mod generated_column;
 mod grant;
 mod group_by;
 mod hint;
@@ -125,6 +126,7 @@ fn case_files_have_their_recorded_outcomes() {
             "aggregate_user_defined_call" => aggregate_user_defined_call::catalog(),
             "dml_nested" => dml_nested::catalog(),
             "dml_writability" => dml_writability::catalog(),
+            "generated_column" => generated_column::catalog(),
             "privacy_policy" => privacy::catalog_with_a_privacy_policy(),
             "table_valued_function" => table_valued_function::catalog(),
             "type_spelling" => type_spelling::catalog(),

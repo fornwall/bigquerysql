@@ -24,6 +24,8 @@ pub(crate) enum ErrorPriority {
 pub(crate) struct DeferredErrors {
     first: Option<(ErrorPriority, usize, Error)>,
     last_reported: Option<ErrorPriority>,
+    /// The error of each generated column, by the column's id.
+    generated_columns: Vec<(usize, &'static str)>,
 }
 
 impl DeferredErrors {
@@ -44,6 +46,17 @@ impl DeferredErrors {
         {
             self.first = Some((priority, offset, error));
         }
+    }
+
+    pub(crate) fn defer_generated_column(&mut self, column_id: usize, message: &'static str) {
+        self.generated_columns.push((column_id, message));
+    }
+
+    /// The error of the column, if it is a generated one.
+    pub(crate) fn generated_column(&self, column_id: usize) -> Option<Error> {
+        let mut columns = self.generated_columns.iter();
+        let (_, message) = columns.find(|(id, _)| *id == column_id)?;
+        Some(Error::bigquery_restriction(None, *message))
     }
 
     pub(crate) fn report(&mut self, priority: ErrorPriority) -> Result<()> {

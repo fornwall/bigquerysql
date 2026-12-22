@@ -10,9 +10,11 @@ use crate::bigquery::ddl_option::OptionTarget;
 pub(super) fn column_annotations(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
+    deferred: &DeferredErrors,
 ) -> Result<()> {
     let mut walk = ColumnWalk {
         values,
+        deferred,
         target: match stmt {
             r::Statement::CreateExternalTable(_) => OptionTarget::ExternalTableColumn,
             r::Statement::LoadData(_) => OptionTarget::LoadDataColumn,
@@ -36,6 +38,7 @@ pub(super) fn column_annotations(
 
 struct ColumnWalk<'w, 'c> {
     values: &'w mut OptionValueChecker<'c>,
+    deferred: &'w DeferredErrors,
     target: OptionTarget,
 }
 
@@ -51,9 +54,7 @@ impl ColumnWalk<'_, '_> {
         reject_hidden(&base.column_definition_list)?;
         let written = unsupported_collate_specs(stmt);
         for column in base.column_definition_list.iter().rev() {
-            if let Some(annotations) = &column.annotations {
-                self.annotated_field(&column.name, &column.ty, annotations)?;
-            }
+            self.column(column)?;
             reject_if(
                 unsupported_spec_of_column(&column.column.collation, &written)
                     .map(unsupported_collation),
@@ -63,12 +64,20 @@ impl ColumnWalk<'_, '_> {
     }
 
     fn annotated_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
-        for column in columns.iter().rev() {
-            if let Some(annotations) = &column.annotations {
-                self.annotated_field(&column.name, &column.ty, annotations)?;
+        columns
+            .iter()
+            .rev()
+            .try_for_each(|column| self.column(column))
+    }
+
+    fn column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
+        let generated = self.deferred.generated_column(column.column.id);
+        match &column.annotations {
+            Some(annotations) => {
+                self.annotated_field(&column.name, &column.ty, annotations, generated)
             }
+            None => generated.map_or(Ok(()), Err),
         }
-        Ok(())
     }
 
     fn altered_columns(&mut self, alter: &r::AlterObjectStmt) -> Result<()> {
@@ -77,7 +86,7 @@ impl ColumnWalk<'_, '_> {
                 r::AlterAction::AddColumn(add) => self.added_column(&add.column_definition)?,
                 r::AlterAction::AlterColumnSetDataType(set) => {
                     if let Some(annotations) = &set.updated_annotations {
-                        self.annotated_field(&set.column, &set.updated_type, annotations)?;
+                        self.annotated_field(&set.column, &set.updated_type, annotations, None)?;
                     }
                 }
                 _ => {}
@@ -88,9 +97,7 @@ impl ColumnWalk<'_, '_> {
 
     fn added_column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
         reject_hidden(std::slice::from_ref(column))?;
-        if let Some(annotations) = &column.annotations {
-            self.annotated_field(&column.name, &column.ty, annotations)?;
-        }
+        self.column(column)?;
         reject_if(declared_field_error(&column.name, &column.ty))?;
         if column
             .annotations
@@ -110,22 +117,23 @@ impl ColumnWalk<'_, '_> {
         path: &str,
         ty: &Type,
         annotations: &r::ColumnAnnotations,
+        generated: Option<Error>,
     ) -> Result<()> {
         reject_if(not_null_array(path, ty, annotations))?;
         reject_if(max_type_parameter(path, annotations))?;
         reject_if(array_element_options(path, ty, annotations))?;
-        let deferred = self.field_options(path, &annotations.option_list)?;
+        let asynchronous = self.field_options(path, &annotations.option_list)?;
         reject_if(
             annotations
                 .collation_name
                 .unsupported_name()
                 .map(unsupported_collation),
         )?;
-        if let Some(error) = deferred {
+        if let Some(error) = generated.or(asynchronous) {
             return Err(error);
         }
         for (path, ty, child) in fields_last_to_first(path, ty, annotations) {
-            self.annotated_field(&path, ty, child)?;
+            self.annotated_field(&path, ty, child, None)?;
         }
         Ok(())
     }

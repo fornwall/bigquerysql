@@ -1,7 +1,7 @@
 mod columns;
 
-use super::Analyzer;
 use super::ddl::{ColumnIndex, identifier_vector, resolve_default_collation};
+use super::{Analyzer, NamedColumn};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
@@ -109,6 +109,7 @@ impl Analyzer<'_> {
             earlier_actions: &[],
             renamed_columns: NameSet::default(),
             new_column_names: Vec::new(),
+            added_columns: Vec::new(),
         };
         if object == r::AlterObject::View
             && let Ok(view) = &alter.table
@@ -321,6 +322,8 @@ struct Alter<'a> {
     renamed_columns: NameSet<'a>,
     /// The present names of the columns that earlier actions renamed.
     new_column_names: Vec<&'a str>,
+    /// The columns that earlier actions add.
+    added_columns: Vec<NamedColumn>,
 }
 
 impl Alter<'_> {

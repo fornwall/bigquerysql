@@ -1,5 +1,7 @@
 use super::{Alter, column_action_name, column_named};
-use crate::analyzer::{Analyzer, column_default, types};
+use crate::analyzer::{
+    Analyzer, NamedColumn, Scope, column_default, join, range_variable_name, types,
+};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -8,13 +10,14 @@ use crate::bigquery::field_name::reserved_column_name_error;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
+use std::rc::Rc;
 use std::sync::Arc;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_add_column(
         &mut self,
         add: &ast::AddColumnAction,
-        alter: &Alter<'_>,
+        alter: &mut Alter<'_>,
     ) -> Result<r::AlterAction> {
         let table = alter.table_or_none()?;
         let name = &add.definition.name;
@@ -83,21 +86,41 @@ impl Analyzer<'_> {
             ));
         }
 
-        let default_scope = column_default::scope_rejecting_every_column(
-            table
-                .into_iter()
-                .flat_map(|table| table.columns())
-                .map(|column| column.name.as_ref())
-                .chain(alter.added_columns())
-                .chain([name.as_str()])
-                .filter(|name| !alter.drops(name)),
-        );
+        let scope = match schema.info.as_deref() {
+            None => Scope::default(),
+            Some(ast::ColumnInfo::Default(_)) => column_default::scope_rejecting_every_column(
+                table
+                    .into_iter()
+                    .flat_map(|table| table.columns())
+                    .map(|column| column.name.as_ref())
+                    .chain(alter.added_columns.iter().map(|added| &*added.name))
+                    .chain([name.as_str()])
+                    .filter(|name| !alter.drops(name)),
+            ),
+            Some(ast::ColumnInfo::Generated(generated)) => {
+                if matches!(generated.value, ast::GeneratedColumnValue::Identity(_)) {
+                    return Err(Error::invalid_clause(
+                        Some(name.span),
+                        "ALTER TABLE ADD COLUMN does not support generated identity columns yet",
+                    ));
+                }
+                let (_, table) = self.scan_table(&alter.stmt.name, None)?;
+                let table_name = alter.stmt.name.names.last().map(ast::Identifier::as_str);
+                let range_variable = range_variable_name(None, table_name);
+                let mut scope = join::operand_scope(range_variable, table.columns, Vec::new());
+                Rc::make_mut(&mut scope.columns).extend(alter.added_columns.iter().cloned());
+                scope
+            }
+        };
         let column_definition = self.resolve_column_definition(
             &add.definition,
             &alter.stmt.name.to_sql(),
-            &default_scope,
+            &scope,
             OptionTarget::Column,
         )?;
+        alter
+            .added_columns
+            .push(NamedColumn::explicit_of(column_definition.column.clone()));
         if !(exists && add.is_if_not_exists) {
             self.defer_field_name_error(reserved_column_name_error(
                 &column_definition.name,
@@ -196,7 +219,7 @@ impl Analyzer<'_> {
                     },
                 )))
             }
-            ast::AlterColumnKind::SetGenerated(_) => Err(Error::unsupported("generated columns")),
+            ast::AlterColumnKind::SetGenerated(_) => Err(Error::unsupported("identity columns")),
         }
     }
 
@@ -299,18 +322,10 @@ fn keep_struct_field_case(existing: &Type, updated: &mut Type) {
 }
 
 impl<'a> Alter<'a> {
-    /// The columns that earlier actions add.
-    fn added_columns(&self) -> impl Iterator<Item = &'a str> {
-        self.earlier_actions
-            .iter()
-            .filter_map(|action| match action {
-                ast::AlterAction::AddColumn(add) => Some(add.definition.name.as_str()),
-                _ => None,
-            })
-    }
-
+    /// Whether an earlier action adds the column.
     fn adds(&self, name: &str) -> bool {
-        self.added_columns().any(|added| added.eq_ignore_case(name))
+        let mut added = self.added_columns.iter();
+        added.any(|added| added.name.eq_ignore_case(name))
     }
 
     /// Whether an earlier action drops the column.

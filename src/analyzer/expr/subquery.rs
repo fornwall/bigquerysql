@@ -111,11 +111,8 @@ impl Analyzer<'_> {
         span: crate::Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if self.enclosing.column_default {
-            return Err(Error::invalid_clause(
-                Some(span),
-                crate::analyzer::column_default::A_SUBQUERY,
-            ));
+        if let Some(message) = self.enclosing.subquery_error {
+            return Err(Error::invalid_clause(Some(span), message));
         }
         self.reject_horizontal_aggregate_subquery(span)?;
         let hint_list = self.resolve_hint(hint)?;

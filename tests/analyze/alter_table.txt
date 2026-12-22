@@ -89,7 +89,7 @@ ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 OPTIONS(description='d
 ALTER TABLE KeyValue ALTER COLUMN nope DROP GENERATED
   Column not found: nope at [1:35]
 ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
-  unsupported: generated columns
+  unsupported: identity columns
   BigQuery: accepted
 
 # A computed rounding mode leaves later errors unsupported

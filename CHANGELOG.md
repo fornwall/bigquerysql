@@ -186,6 +186,9 @@ experimental: any release may change its API.
     `SELECT WITH DIFFERENTIAL_PRIVACY`;
   - `EXPORT DATA` of a value table, and a table read by a subquery in a join
     condition.
+- A generated column gives BigQuery's error, such as the unknown name in its
+  expression or `Unsupported generated column expression.`, where analysis
+  answered `Unsupported`. Identity columns are still unsupported.
 
 ## 0.2.0 - 2026-12-09
 

@@ -196,7 +196,7 @@ fn rules_from_table_option_values(
     deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
     option_values::snapshot_table_option_values(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        column_walk::column_annotations(stmt, values)?;
+        column_walk::column_annotations(stmt, values, deferred)?;
         external_table::declared_schema(stmt, values)?;
     }
     option_values::view_option_values(stmt)?;

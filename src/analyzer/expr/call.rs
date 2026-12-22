@@ -605,7 +605,18 @@ impl Analyzer<'_> {
         call: UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        let must_not_vary = self.enclosing.stored_column;
         let resolved = self.resolve_call_arguments(function, &call, scope)?;
+        if must_not_vary && function.is_volatile() {
+            return Err(Error::invalid_clause(
+                Some(call.span),
+                format!(
+                    "Function {} is not allowed in expressions that are stored as each \
+                     invocation might return a different value",
+                    function.sql_name()
+                ),
+            ));
+        }
         if function.dispatch() == Dispatch::AnalyticOnly {
             functions::match_analytic_call(resolved, call.distinct)?;
             call.args.reject_alias(call.path)?;

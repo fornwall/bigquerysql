@@ -10,11 +10,6 @@ pub(super) const CLAUSE: &str = "a column default expression";
 
 pub(super) const A_COLUMN_REFERENCE: &str = "Default value expressions cannot reference columns";
 
-pub(super) const A_SUBQUERY: &str = "A column default expression must not include a subquery";
-
-pub(super) const AN_ANALYTIC_CALL: &str =
-    "Analytic functions cannot be used inside a column default expression";
-
 pub(super) fn scope_rejecting_every_column<'a>(
     column_names: impl IntoIterator<Item = &'a str>,
 ) -> Scope {
@@ -38,7 +33,10 @@ impl Analyzer<'_> {
         let written = expr.span();
         let resolved = self.enclosed(
             |enclosing| {
-                enclosing.column_default = true;
+                enclosing.subquery_error =
+                    Some("A column default expression must not include a subquery");
+                enclosing.analytic_call_error =
+                    Some("Analytic functions cannot be used inside a column default expression");
                 enclosing.query_parameter_error =
                     Some("Query parameters cannot be used inside a column default expression");
             },

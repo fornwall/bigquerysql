@@ -7,16 +7,6 @@ use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
 use std::mem::discriminant;
 
-/// The order in which column definitions are resolved: plain columns, those with a default,
-/// then generated ones.
-fn resolution_pass(column: &ast::ColumnDefinition) -> u8 {
-    match column.schema.info.as_deref() {
-        None => 0,
-        Some(ast::ColumnInfo::Default(_)) => 1,
-        Some(ast::ColumnInfo::Generated(_)) => 2,
-    }
-}
-
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_column_definitions(
         &mut self,
@@ -34,51 +24,95 @@ impl Analyzer<'_> {
         for definition in already_defined {
             names.insert(&definition.name);
         }
-        for pass in 0..=2 {
-            for (at, column) in columns.iter().enumerate() {
-                if pass == 0 && !names.insert(&column.name.name) {
-                    return Err(Error::duplicate_name(
-                        Some(column.span),
-                        format!("Duplicate column name {} in {statement}", column.name.name),
-                    ));
-                }
-                if resolution_pass(column) == pass {
-                    resolved[at] = Some(self.resolve_column_definition(
-                        column,
-                        table_name,
-                        &default_scope,
-                        option_target,
-                    )?);
-                }
+        for (at, column) in columns.iter().enumerate() {
+            if !names.insert(&column.name.name) {
+                return Err(Error::duplicate_name(
+                    Some(column.span),
+                    format!("Duplicate column name {} in {statement}", column.name.name),
+                ));
             }
+            if column.schema.info.is_none() {
+                let scope = Scope::default();
+                resolved[at] = Some(self.resolve_column_definition(
+                    column,
+                    table_name,
+                    &scope,
+                    option_target,
+                )?);
+            }
+        }
+        for (at, column) in columns.iter().enumerate() {
+            if let Some(ast::ColumnInfo::Default(_)) = column.schema.info.as_deref() {
+                resolved[at] = Some(self.resolve_column_definition(
+                    column,
+                    table_name,
+                    &default_scope,
+                    option_target,
+                )?);
+            }
+        }
+        if resolved.iter().any(Option::is_none) {
+            self.enclosed(
+                |enclosing| {
+                    enclosing.subquery_error =
+                        Some("Generated column expression must not include a subquery");
+                    enclosing.analytic_call_error =
+                        Some("Analytic functions cannot be used inside generated columns");
+                    enclosing.query_parameter_error =
+                        Some("Query parameters cannot be used inside generated columns");
+                },
+                |analyzer| {
+                    analyzer.resolve_generated_columns(
+                        columns,
+                        &mut resolved,
+                        table_name,
+                        option_target,
+                    )
+                },
+            )?;
         }
         Ok(resolved.into_iter().flatten().collect())
     }
 
+    /// Resolves a column whose default or generated expression reads `scope`.
     pub(in crate::analyzer) fn resolve_column_definition(
         &mut self,
         column: &ast::ColumnDefinition,
         table_name: &str,
-        default_scope: &Scope,
+        scope: &Scope,
         option_target: OptionTarget,
     ) -> Result<r::ColumnDefinition> {
-        let default = match column.schema.info.as_deref() {
-            Some(ast::ColumnInfo::Generated(_)) => {
-                return Err(Error::unsupported("generated columns"));
-            }
-            Some(ast::ColumnInfo::Default(expr)) => Some(expr),
-            None => None,
+        let schema = &column.schema;
+        let (default, generated) = match schema.info.as_deref() {
+            Some(ast::ColumnInfo::Default(expr)) => (Some(expr), None),
+            Some(ast::ColumnInfo::Generated(generated)) => (None, Some(generated)),
+            None => (None, None),
         };
-        let (ty, annotations) = self.resolve_column_schema(&column.schema, true, option_target)?;
+        let (ty, annotations) = match generated {
+            Some(generated) => {
+                self.resolve_inferable_schema(schema, true, option_target, &mut |analyzer| {
+                    let expression = analyzer.resolve_generated_expression(generated, scope)?;
+                    Ok(expression.ty().clone())
+                })?
+            }
+            None => self.resolve_column_schema(schema, true, option_target)?,
+        };
         let default_value = default
-            .map(|expr| self.resolve_column_default_value(expr, Some(&ty), default_scope))
+            .map(|expr| self.resolve_column_default_value(expr, Some(&ty), scope))
             .transpose()?;
         let resolved = self.new_column(table_name, column.name.name.clone(), ty.clone());
+        if let Some(generated) = generated {
+            let declared = (!matches!(schema.kind, ast::ColumnSchemaKind::Inferred))
+                .then_some((&ty, annotations.as_ref()));
+            let error = self.generated_column_error(generated, declared, scope)?;
+            self.deferred_errors
+                .defer_generated_column(resolved.id, error);
+        }
         Ok(r::ColumnDefinition {
             name: column.name.name.clone(),
             ty,
             annotations,
-            is_hidden: column_attributes(&column.schema)
+            is_hidden: column_attributes(schema)
                 .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. })),
             column: resolved,
             default_value,
@@ -92,6 +126,23 @@ impl Analyzer<'_> {
         schema: &ast::ColumnSchema,
         annotations_allowed: bool,
         option_target: OptionTarget,
+    ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
+        self.resolve_inferable_schema(schema, annotations_allowed, option_target, &mut |_| {
+            Err(Error::invalid_clause(
+                Some(schema.span),
+                "Column must have a type",
+            ))
+        })
+    }
+
+    /// Like [`Self::resolve_column_schema`], with the type `infer_type` returns for a column
+    /// written without one.
+    fn resolve_inferable_schema(
+        &mut self,
+        schema: &ast::ColumnSchema,
+        annotations_allowed: bool,
+        option_target: OptionTarget,
+        infer_type: &mut dyn FnMut(&mut Self) -> Result<Type>,
     ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
         if !annotations_allowed {
             if let Some(attributes) = &schema.attributes {
@@ -147,12 +198,7 @@ impl Analyzer<'_> {
                 }
                 Type::Struct(resolved.into())
             }
-            ast::ColumnSchemaKind::Inferred => {
-                return Err(Error::invalid_clause(
-                    Some(schema.span),
-                    "Column must have a type",
-                ));
-            }
+            ast::ColumnSchemaKind::Inferred => infer_type(self)?,
             ast::ColumnSchemaKind::Range(element) => {
                 let (element_ty, element_annotations) =
                     self.resolve_column_schema(element, false, option_target)?;
@@ -273,6 +319,23 @@ pub(super) fn column_definitions(elements: &[ast::TableElement]) -> Vec<&ast::Co
             ast::TableElement::Constraint(_) => None,
         })
         .collect()
+}
+
+/// Rejects generated columns in `list`, where a dry run does not show how BigQuery treats them.
+pub(super) fn reject_generated_columns(
+    columns: &[&ast::ColumnDefinition],
+    list: &str,
+) -> Result<()> {
+    let is_generated = |column: &&ast::ColumnDefinition| {
+        matches!(
+            column.schema.info.as_deref(),
+            Some(ast::ColumnInfo::Generated(_))
+        )
+    };
+    if columns.iter().any(is_generated) {
+        return Err(Error::unsupported(format!("generated columns in {list}")));
+    }
+    Ok(())
 }
 
 pub(super) fn table_constraints(

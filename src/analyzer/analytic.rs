@@ -335,11 +335,8 @@ impl<'a> Analyzer<'a> {
         let call_span = super::expr::call_error_span(base, name, *call_span);
         let span = super::expr::call_error_span(base, name, span);
         let args = super::expr::CallArguments::new(base, args);
-        if self.enclosing.column_default {
-            return Err(Error::invalid_clause(
-                Some(span),
-                super::column_default::AN_ANALYTIC_CALL,
-            ));
+        if let Some(message) = self.enclosing.analytic_call_error {
+            return Err(Error::invalid_clause(Some(span), message));
         }
         match self.expr_context.analytic {
             AnalyticContext::Allowed => {}

@@ -24,6 +24,7 @@ mod dml;
 mod expr;
 mod float_literals;
 pub(crate) mod functions;
+mod generated_column;
 mod graph;
 mod hint_or_option;
 mod index;
@@ -90,10 +91,16 @@ use with::WithClauses;
 struct EnclosingConstruct {
     /// A CREATE statement's PARTITION BY or CLUSTER BY, by name, which may not scan a table.
     partitioning: Option<&'static str>,
-    /// A column default, which may hold no subquery or analytic call.
-    column_default: bool,
-    /// The error a query parameter gives in a stored body that may not read one.
+    /// The error a subquery gives in a column's default or generated expression, but not the
+    /// one on the right of `IN`.
+    subquery_error: Option<&'static str>,
+    /// The error an analytic call gives in a column's default or generated expression.
+    analytic_call_error: Option<&'static str>,
+    /// The error a query parameter gives in a stored body or a column's expression that may not
+    /// read one.
     query_parameter_error: Option<&'static str>,
+    /// The expression of a `STORED` generated column, which may call no volatile function.
+    stored_column: bool,
     /// A FOR SYSTEM_TIME AS OF expression, which may read declared query parameters even inside
     /// a stored body.
     query_snapshot: bool,

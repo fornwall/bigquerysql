@@ -349,6 +349,19 @@ BigQuery does not drop these objects (dry runs, 2026-09-17).
 + Unsupported target type * in DROP statement [at *]
 
 [configuration]
+BigQuery generates embeddings alone, and reports any other expression that resolves without a
+position (dry runs, 2026-12-22).
++ Unsupported generated column expression.
+- tree
+- * not supported [at *]
+- * does not support generated columns [at *]
+
+[configuration]
+BigQuery adds a column with a default value to a new table alone (dry runs, 2026-12-22).
++ Add field with default value to an existing table schema is not supported; *
+- tree
+
+[configuration]
 BigQuery allows no templated argument in an aggregate function.
 + ANY TYPE arguments are not supported for aggregate functions
 
