@@ -414,6 +414,7 @@ impl<'a> Analyzer<'a> {
         let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
         let matched =
             self.match_user_defined_call(&function, resolved_args, &args.names(), span)?;
+        args.reject_alias(found.name)?;
         Ok(MatchedWindowFunction {
             subject: WindowedFunction::Catalog(Arc::clone(&function)),
             support,
@@ -505,6 +506,7 @@ impl<'a> Analyzer<'a> {
         }
         .bind_names(args, call_span)?;
         let matched = super::functions::match_analytic_call(call, distinct)?;
+        args.reject_alias(found.name)?;
         Ok(MatchedWindowFunction {
             subject: WindowedFunction::Builtin {
                 function: builtin,

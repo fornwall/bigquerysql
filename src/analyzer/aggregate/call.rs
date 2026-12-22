@@ -35,14 +35,6 @@ impl Analyzer<'_> {
         } else {
             None
         };
-        for arg in call.args.iter() {
-            if let ast::Expr::ExpressionWithAlias { alias, .. } = arg {
-                return Err(Error::invalid_clause_argument(
-                    Some(alias.span),
-                    format!("Unexpected function call argument alias found at {name}"),
-                ));
-            }
-        }
         if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::Forbidden {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
                 analyzer.resolve_aggregate_call_unhoisted(function, call, scope, false, None)
@@ -111,6 +103,7 @@ impl Analyzer<'_> {
         match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
         let UnresolvedCall {
+            path,
             name,
             args,
             distinct,
@@ -118,7 +111,6 @@ impl Analyzer<'_> {
             error_mode,
             modifiers,
             hint_list,
-            ..
         } = call;
         let aggregate = BuiltinAggregate::under_privacy_mode(
             function,
@@ -130,6 +122,7 @@ impl Analyzer<'_> {
         )?;
         let pre_scope = self.aggregation.as_ref().map(|a| a.pre_scope.clone());
         let context = CallContext {
+            path,
             modifiers: modifiers.unwrap_or(&NO_MODIFIERS),
             distinct,
             span,
@@ -188,6 +181,7 @@ impl Analyzer<'_> {
         }
         .bind_names(args, span)?;
         let call = functions::resolve_aggregate_call(call, context.distinct, context.error_mode)?;
+        args.reject_alias(context.path)?;
         self.uses.measure_aggregate |= function == BuiltinFunction::Agg;
 
         let has_analytic_argument = self.num_analytic_functions() > context.before.analytic;
@@ -381,13 +375,14 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let UnresolvedCall {
+            path,
+            name: _,
             args,
             distinct,
             span,
             error_mode,
             modifiers,
             hint_list,
-            ..
         } = call;
         if modifiers.is_some_and(|modifiers| modifiers.group_by.is_some()) {
             return Err(Error::invalid_clause_argument(
@@ -404,6 +399,7 @@ impl Analyzer<'_> {
 
         let pre_scope = self.aggregation.as_ref().map(|a| a.pre_scope.clone());
         let context = CallContext {
+            path,
             modifiers,
             distinct,
             span,
@@ -421,6 +417,7 @@ impl Analyzer<'_> {
         let name = function.name_path().join(".");
         let matched =
             self.match_user_defined_aggregate(&function, &name, args, resolved_args, span)?;
+        args.reject_alias(path)?;
         match function.catalog_function_options() {
             Some(options) => {
                 self.finish_catalog_aggregate_call(function, options, matched, context)
@@ -753,6 +750,7 @@ static NO_MODIFIERS: ast::CallModifiers = ast::CallModifiers {
 
 /// What an aggregate call has besides its function and arguments, and where it resolves.
 pub(super) struct CallContext<'a> {
+    path: &'a ast::PathExpression,
     modifiers: &'a ast::CallModifiers,
     pub(super) distinct: bool,
     span: Span,

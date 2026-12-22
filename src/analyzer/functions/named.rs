@@ -309,6 +309,7 @@ impl ArgumentSpans<'_> {
 pub(in crate::analyzer) fn argument_value(arg: &ast::Expr) -> &ast::Expr {
     match arg {
         ast::Expr::NamedArgument { value, .. } => value,
+        ast::Expr::ExpressionWithAlias { expr, .. } => expr,
         _ => arg,
     }
 }

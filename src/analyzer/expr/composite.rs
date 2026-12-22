@@ -277,6 +277,12 @@ impl Analyzer<'_> {
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        if let ast::Expr::FunctionCall { name, .. } = position
+            && let Some((element, args @ [_])) = subscript_call(position)
+            && element_function(element).is_some()
+        {
+            super::CallArguments::new(None, args).reject_alias(name)?;
+        }
         if let Type::Struct(fields) = base.ty() {
             let fields = Arc::clone(fields);
             return self.resolve_struct_subscript(base, &fields, position, scope);

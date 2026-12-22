@@ -500,3 +500,79 @@ CREATE TEMP TABLE zz_aid_tt AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT
 # before this rule.
 CREATE TABLE sq_scratch.zz_aid_fk2 (a INT64, b BOOL, FOREIGN KEY (a) REFERENCES sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT 1 AS a, ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b
   BigQuery: Table sq_scratch.gt_person does not have Primary Key constraints
+
+# An aliased argument is reported once the call matches a signature
+SELECT ABS(1 AS z)
+  Unexpected function call argument alias found at ABS at [1:14]
+SELECT ABS(1 AS z) + 'a'
+  Unexpected function call argument alias found at ABS at [1:14]
+SELECT ABS(nosuch AS z)
+  Unrecognized name: nosuch at [1:12]
+SELECT ABS('a' AS z)
+  No matching signature for function ABS
+    Argument types: STRING
+    Signature: ABS(INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: ABS(FLOAT64)
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: ABS(NUMERIC)
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: ABS(BIGNUMERIC)
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC at [1:8]
+SELECT ABS(1 AS z) OVER () FROM UNNEST([1]) x
+  Function ABS does not support an OVER clause at [1:8]
+SELECT GENERATE_ARRAY(1 AS a, 2 AS b)
+  Unexpected function call argument alias found at GENERATE_ARRAY at [1:25]
+SELECT SAFE.ABS(1 AS z)
+  Unexpected function call argument alias found at SAFE.ABS at [1:19]
+SELECT NET.HOST('a' AS z)
+  Unexpected function call argument alias found at NET.HOST at [1:21]
+SELECT IF(TRUE AS z, 1, 2)
+  Unexpected function call argument alias found at `IF` at [1:16]
+SELECT RIGHT('a', 1 AS z)
+  Unexpected function call argument alias found at `RIGHT` at [1:21]
+SELECT TO_JSON(1 AS z, stringify_wide_numbers => TRUE)
+  Unexpected function call argument alias found at TO_JSON at [1:18]
+SELECT ABS(1 AS z), nosuch
+  Unexpected function call argument alias found at ABS at [1:14]
+SELECT ABS(1 AS z) FROM (SELECT ABS(2 AS y))
+  Unexpected function call argument alias found at ABS at [1:39]
+SELECT SUM(nosuch AS z) FROM UNNEST([1]) x
+  Unrecognized name: nosuch at [1:12]
+SELECT SUM('a' AS z) FROM UNNEST([1]) x
+  No matching signature for aggregate function SUM
+    Argument types: STRING
+    Signature: SUM(INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: SUM(FLOAT64)
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: SUM(NUMERIC)
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: SUM(BIGNUMERIC)
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: SUM(INTERVAL)
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+SELECT SAFE.SUM(x AS z) FROM UNNEST([1]) x
+  Unexpected function call argument alias found at SAFE.SUM at [1:19]
+SELECT GROUPING(x AS z) FROM UNNEST([1]) x GROUP BY x
+  Unexpected function call argument alias found at `GROUPING` at [1:19]
+SELECT HLL_COUNT.INIT(x AS z) FROM UNNEST([1]) x
+  Unexpected function call argument alias found at HLL_COUNT.INIT at [1:25]
+SELECT 1 FROM UNNEST([1]) x WHERE SUM(x AS z) = 1
+  Unexpected function call argument alias found at SUM at [1:41]
+SELECT ARRAY_AGG(x AS z ORDER BY nosuch) FROM UNNEST([1]) x
+  Unexpected function call argument alias found at ARRAY_AGG at [1:20]
+SELECT SUM(x AS z) OVER (ORDER BY nosuch) FROM UNNEST([1]) x
+  Unexpected function call argument alias found at SUM at [1:14]
+SELECT LAG(x AS z) FROM UNNEST([1]) x
+  Unexpected function call argument alias found at LAG at [1:14]
+SELECT LAG(x AS z, x) OVER (ORDER BY x) FROM UNNEST([1]) x
+  Argument 2 to LAG must be a literal or query parameter at [1:20]
+SELECT [1, 2][OFFSET(nosuch AS z)]
+  Unexpected function call argument alias found at OFFSET at [1:29]
+SELECT 'a'[Offset(0 AS z)]
+  Unexpected function call argument alias found at Offset at [1:21]
+SELECT STRUCT(1)[KEY(0 AS z)]
+  Unexpected function call argument alias found at KEY at [1:24]
+SELECT nosuch[OFFSET(1 AS z)]
+  Unrecognized name: nosuch at [1:8]

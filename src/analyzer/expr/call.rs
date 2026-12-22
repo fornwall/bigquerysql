@@ -64,6 +64,25 @@ impl<'a> CallArguments<'a> {
             .collect()
     }
 
+    /// Rejects an argument's alias, which no function takes, in a call to `name`. BigQuery reports
+    /// it once the arguments match a signature.
+    pub(in crate::analyzer) fn reject_alias(self, name: &ast::PathExpression) -> Result<()> {
+        let alias = self.iter().find_map(|arg| match arg {
+            ast::Expr::ExpressionWithAlias { alias, .. } => Some(alias),
+            _ => None,
+        });
+        match alias {
+            Some(alias) => Err(Error::invalid_clause_argument(
+                Some(alias.span),
+                format!(
+                    "Unexpected function call argument alias found at {}",
+                    name.to_sql()
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
+
     pub(in crate::analyzer) fn starts_with_star(self) -> bool {
         matches!(self.get(0), Some(ast::Expr::Star { .. }))
     }
@@ -591,14 +610,14 @@ impl Analyzer<'_> {
         let resolved = self.resolve_call_arguments(function, &call, scope)?;
         if function.dispatch() == Dispatch::AnalyticOnly {
             functions::match_analytic_call(resolved, call.distinct)?;
+            call.args.reject_alias(call.path)?;
             return Err(functions::analytic_called_without_over(
                 function, call.name, call.span,
             ));
         }
-        attach_call_hints(
-            functions::resolve_builtin_call(resolved, call.error_mode)?,
-            call.hint_list,
-        )
+        let resolved = functions::resolve_builtin_call(resolved, call.error_mode)?;
+        call.args.reject_alias(call.path)?;
+        attach_call_hints(resolved, call.hint_list)
     }
 
     /// Resolves a call to a user-defined scalar function. A call to an analytic one is rejected
@@ -617,6 +636,7 @@ impl Analyzer<'_> {
         let names = call.args.names();
         if function.kind() == FunctionKind::Analytic {
             self.match_user_defined_call(&function, resolved_args, &names, call.span)?;
+            call.args.reject_alias(call.path)?;
             return Err(Error::invalid_clause(
                 Some(call.span),
                 format!(
@@ -638,6 +658,7 @@ impl Analyzer<'_> {
             &spans,
             call.span,
         )?;
+        call.args.reject_alias(call.path)?;
         if let r::Expr::FunctionCall { error_mode, .. } = &mut resolved {
             *error_mode = call.error_mode;
         }
