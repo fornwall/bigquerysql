@@ -10,7 +10,6 @@ use super::{
 use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::CaseInsensitiveName;
-use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::{FastMap, FastSet};
@@ -200,32 +199,20 @@ impl Analyzer<'_> {
         let mut computed: Vec<r::ComputedColumn> = Vec::with_capacity(items.len());
         for item in items {
             let name = item.name.name.as_str();
-            reject_internal_alias(name, item.name.span, "SET")?;
+            reject_internal_alias(&item.name, "SET")?;
             let expr = self.in_context(context.clone(), |a| a.resolve_expr(&item.value, &scope))?;
             let column = self.new_column_for_expr(PIPE_SET_PRODUCER, name.to_string(), &expr);
             self.recorded_column_access.insert(column.id);
-            reject_duplicate_pipe_column(
-                position_of
-                    .insert(CaseInsensitiveName(name), names.len())
-                    .is_some(),
-                name,
-                item.name.span,
-                "SET",
-            )?;
+            let earlier = position_of.insert(CaseInsensitiveName(name), names.len());
+            reject_duplicate_pipe_column(earlier.is_some(), &item.name, "SET")?;
             names.push(name);
             computed.push(r::ComputedColumn { column, expr });
         }
         for item in items {
-            reject_ambiguous_pipe_column(&scope, item.name.name.as_str(), item.name.span, "SET")?;
+            reject_ambiguous_pipe_column(&scope, &item.name, "SET")?;
         }
         for item in items {
-            check_pipe_column_exists(
-                &scope,
-                item.name.name.as_str(),
-                item.name.span,
-                "SET",
-                "update",
-            )?;
+            check_pipe_column(&scope, &item.name, "SET", "update")?;
         }
         let replaced = shared_names(scope.columns.iter().map(|entry| {
             match position_of.get(&CaseInsensitiveName(&entry.name)) {
@@ -356,22 +343,17 @@ fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>
 }
 
 fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Result<Scope> {
-    let mut names: Vec<&str> = Vec::with_capacity(list.items.len());
+    let mut names: Vec<&ast::Identifier> = Vec::with_capacity(list.items.len());
     let mut dropped: FastSet<CaseInsensitiveName<'_>> = FastSet::default();
     for item in &list.items {
-        let identifier = super::select::star::listed_identifier(item)?;
-        let name = identifier.name.as_str();
-        reject_internal_alias(name, identifier.span, "DROP")?;
-        reject_duplicate_pipe_column(
-            !dropped.insert(CaseInsensitiveName(name)),
-            name,
-            identifier.span,
-            "DROP",
-        )?;
+        let name = super::select::star::listed_identifier(item)?;
+        reject_internal_alias(name, "DROP")?;
+        let is_new = dropped.insert(CaseInsensitiveName(&name.name));
+        reject_duplicate_pipe_column(!is_new, name, "DROP")?;
         names.push(name);
     }
-    for (item, name) in list.items.iter().zip(&names) {
-        check_pipe_column_exists(&scope, name, item.span(), "DROP", "drop")?;
+    for name in &names {
+        check_pipe_column(&scope, name, "DROP", "drop")?;
     }
     let is_kept = |entry: &&NamedColumn| !dropped.contains(&CaseInsensitiveName(&entry.name));
     let kept = shared_names(scope.columns.iter().filter(is_kept).cloned());
@@ -381,34 +363,26 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
             "Pipe DROP dropped all columns in the input table",
         ));
     }
+    let names: Vec<&str> = names.iter().map(|name| name.name.as_str()).collect();
     Ok(scope.with_columns_shadowing(&names, kept))
 }
 
 fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
     let mut renames: FastMap<CaseInsensitiveName<'_>, &str> = FastMap::default();
     for item in items {
-        let old = item.old_name.name.as_str();
-        let new = item.new_name.name.as_str();
-        reject_internal_alias(old, item.old_name.span, "RENAME")?;
-        reject_internal_alias(new, item.new_name.span, "RENAME")?;
-        reject_duplicate_pipe_column(
-            renames.contains_key(&CaseInsensitiveName(old)),
-            old,
-            item.old_name.span,
-            "RENAME",
-        )?;
-        renames.insert(CaseInsensitiveName(old), new);
+        reject_internal_alias(&item.old_name, "RENAME")?;
+        reject_internal_alias(&item.new_name, "RENAME")?;
+        let earlier = renames.insert(
+            CaseInsensitiveName(&item.old_name.name),
+            &item.new_name.name,
+        );
+        reject_duplicate_pipe_column(earlier.is_some(), &item.old_name, "RENAME")?;
     }
     for item in items {
-        reject_ambiguous_pipe_column(
-            &scope,
-            item.old_name.name.as_str(),
-            item.old_name.span,
-            "RENAME",
-        )?;
+        reject_ambiguous_pipe_column(&scope, &item.old_name, "RENAME")?;
     }
     for item in items {
-        check_pipe_rename_target(&scope, item.old_name.name.as_str(), item.old_name.span)?;
+        check_pipe_column(&scope, &item.old_name, "RENAME", "rename")?;
     }
     let columns = shared_names(scope.columns.iter().cloned().map(|mut entry| {
         if let Some(new) = renames.get(&CaseInsensitiveName(&entry.name)) {
@@ -448,67 +422,49 @@ fn pipe_aggregate_ordering(
     output: &[NamedColumn],
     column_widths: &[usize],
 ) -> Result<r::Scan> {
-    let aggregate_count: usize = column_widths.iter().sum();
-    let group_count = output
-        .len()
-        .checked_sub(aggregate_count)
-        .ok_or_else(|| Error::unsupported("malformed pipe AGGREGATE output"))?;
+    let (grouped, mut aggregated) =
+        output.split_at(output.len() - column_widths.iter().sum::<usize>());
     let mut items = Vec::new();
     if let Some(group_by) = &select.group_by
         && let ast::GroupByKind::Items(groups) = &group_by.kind
     {
-        let mut output_index = 0;
-        for group in groups {
-            let ast::GroupingItemKind::Expr(expr) = &group.kind else {
-                continue;
-            };
-            let column = output
-                .get(output_index)
-                .ok_or_else(|| Error::unsupported("malformed pipe AGGREGATE grouping output"))?
-                .column
-                .clone();
-            if group_by.and_order_by || group.order.is_some() {
-                items.push(pipe_order_by_item(
-                    column,
-                    group.order.as_ref(),
-                    expr.span(),
-                )?);
+        let keys = groups.iter().filter_map(|group| match &group.kind {
+            ast::GroupingItemKind::Expr(expr) => Some((expr.span(), group.order.as_ref())),
+            _ => None,
+        });
+        for ((at, order), named) in keys.zip(grouped) {
+            if group_by.and_order_by || order.is_some() {
+                items.push(pipe_order_by_item(&named.column, order, at)?);
             }
-            output_index += 1;
         }
     }
-    let mut output_index = group_count;
-    for (column, width) in select.select_list.iter().zip(column_widths) {
-        if let ast::SelectColumn::Expr {
-            expr,
-            order: Some(order),
-            ..
-        } = column
+    for (item, width) in select.select_list.iter().zip(column_widths) {
+        let (columns, rest) = aggregated.split_at(*width);
+        aggregated = rest;
+        if let ast::SelectColumn::Expr { expr, order, .. } = item
+            && order.is_some()
         {
-            let column = output
-                .get(output_index)
-                .ok_or_else(|| Error::unsupported("malformed pipe AGGREGATE list output"))?
-                .column
-                .clone();
-            items.push(pipe_order_by_item(column, Some(order), expr.span())?);
+            items.push(pipe_order_by_item(
+                &columns[0].column,
+                order.as_ref(),
+                expr.span(),
+            )?);
         }
-        output_index += width;
     }
     if items.is_empty() {
         return Ok(scan);
     }
-    let column_list = columns_of(output);
     Ok(r::Scan::OrderBy(r::OrderByScan {
         hint_list: Vec::new(),
         input: r::ScanSpine::new(scan),
         items,
-        column_list,
+        column_list: columns_of(output),
         is_ordered: true,
     }))
 }
 
 fn pipe_order_by_item(
-    column: r::ResolvedColumn,
+    column: &r::ResolvedColumn,
     order: Option<&ast::GroupingItemOrder>,
     at: Span,
 ) -> Result<r::OrderByItem> {
@@ -517,142 +473,88 @@ fn pipe_order_by_item(
         Some(order) => (order.direction, order.null_order.as_ref()),
         None => (ast::OrderingDirection::Unspecified, None),
     };
-    let column = r::KeyColumnRef::local(column);
+    let column = r::KeyColumnRef::local(column.clone());
     Ok(order_by_item(column, direction, null_order))
 }
 
-fn reject_duplicate_pipe_column(seen: bool, name: &str, at: Span, operator: &str) -> Result<()> {
+fn reject_duplicate_pipe_column(seen: bool, name: &ast::Identifier, operator: &str) -> Result<()> {
     if !seen {
         return Ok(());
     }
     Err(Error::invalid_clause_argument(
-        Some(at),
+        Some(name.span),
         format!(
             "Duplicate column name in pipe {operator}: {}",
-            to_identifier_literal(name)
+            to_identifier_literal(&name.name)
         ),
     ))
 }
 
-fn reject_internal_alias(name: &str, at: Span, operator: &str) -> Result<()> {
-    if !is_internal_alias(name) {
+fn reject_internal_alias(name: &ast::Identifier, operator: &str) -> Result<()> {
+    if !is_internal_alias(&name.name) {
         return Ok(());
     }
     Err(Error::invalid_clause_argument(
-        Some(at),
+        Some(name.span),
         format!(
             "Cannot use pipe {operator} with internal alias {}",
-            to_identifier_literal(name)
+            to_identifier_literal(&name.name)
         ),
     ))
 }
 
-fn check_pipe_column_exists(
+fn reject_ambiguous_pipe_column(
     scope: &Scope,
-    name: &str,
-    at: Span,
+    name: &ast::Identifier,
     operator: &str,
-    verb: &str,
 ) -> Result<()> {
-    if !matches!(scope.columns.lookup(name), Lookup::NotFound) {
-        return Ok(());
-    }
-    match pipe_target_kind(scope, name) {
-        Some(kind) => Err(non_column_pipe_target(
-            name,
-            at,
-            operator,
-            verb,
-            kind.name(),
-        )),
-        None => Err(Error::name_not_found(
-            Some(at),
-            format!(
-                "Column name in pipe {operator} not found in input table: {}",
-                to_identifier_literal(name)
-            ),
-        )),
-    }
-}
-
-fn reject_ambiguous_pipe_column(scope: &Scope, name: &str, at: Span, operator: &str) -> Result<()> {
-    if !matches!(scope.columns.lookup(name), Lookup::Ambiguous) {
-        return Ok(());
-    }
-    let mut matches = scope
-        .columns
-        .iter()
-        .filter(|entry| entry.name.eq_ignore_case(name));
-    let (Some(_), Some(second)) = (matches.next(), matches.next()) else {
+    let Some(second) = scope.columns.positions(&name.name).nth(1) else {
         return Ok(());
     };
     Err(Error::invalid_clause_argument(
-        Some(at),
+        Some(name.span),
         format!(
             "Column name in pipe {operator} exists more than once in input table: {}",
-            to_identifier_literal(&second.name)
+            to_identifier_literal(&scope.columns[second].name)
         ),
     ))
 }
 
-fn check_pipe_rename_target(scope: &Scope, name: &str, at: Span) -> Result<()> {
-    match scope.columns.lookup(name) {
-        Lookup::Ambiguous | Lookup::NotFound => {
-            check_pipe_column_exists(scope, name, at, "RENAME", "rename")
-        }
-        _ => match pipe_target_kind(scope, name) {
-            Some(PipeTargetKind::Column) | None => Ok(()),
-            Some(kind) => Err(non_column_pipe_target(
-                name,
-                at,
-                "RENAME",
-                "rename",
-                kind.name(),
-            )),
-        },
+fn check_pipe_column(
+    scope: &Scope,
+    name: &ast::Identifier,
+    operator: &str,
+    verb: &str,
+) -> Result<()> {
+    let is_column = scope.columns.first(&name.name).is_some();
+    if is_column && operator != "RENAME" {
+        return Ok(());
     }
-}
-
-fn non_column_pipe_target(name: &str, at: Span, operator: &str, verb: &str, kind: &str) -> Error {
-    Error::invalid_clause_argument(
-        Some(at),
+    let kind = if scope.range_var(&name.name).is_some() {
+        "a table alias"
+    } else {
+        match scope.lookup_unqualified(&name.name) {
+            Lookup::Column(_) if is_column => return Ok(()),
+            Lookup::Column(_) => "present but is not a column on the pipe input table",
+            Lookup::FieldOf(_) => "a field inside a value table",
+            Lookup::Ambiguous => "ambiguous",
+            Lookup::AccessError(_) => "present but is not a column",
+            Lookup::NotFound => {
+                return Err(Error::name_not_found(
+                    Some(name.span),
+                    format!(
+                        "Column name in pipe {operator} not found in input table: {}",
+                        to_identifier_literal(&name.name)
+                    ),
+                ));
+            }
+        }
+    };
+    Err(Error::invalid_clause_argument(
+        Some(name.span),
         format!(
             "Name in pipe {operator} is {kind}; {operator} can only {verb} columns: {}",
-            to_identifier_literal(name)
+            to_identifier_literal(&name.name)
         ),
-    )
-}
-
-#[derive(Clone, Copy)]
-enum PipeTargetKind {
-    TableAlias,
-    FieldOfValueTable,
-    Column,
-    Ambiguous,
-    Other,
-}
-
-impl PipeTargetKind {
-    const fn name(self) -> &'static str {
-        match self {
-            PipeTargetKind::TableAlias => "a table alias",
-            PipeTargetKind::FieldOfValueTable => "a field inside a value table",
-            PipeTargetKind::Column => "present but is not a column on the pipe input table",
-            PipeTargetKind::Ambiguous => "ambiguous",
-            PipeTargetKind::Other => "present but is not a column",
-        }
-    }
-}
-
-fn pipe_target_kind(scope: &Scope, name: &str) -> Option<PipeTargetKind> {
-    if scope.range_var(name).is_some() {
-        return Some(PipeTargetKind::TableAlias);
-    }
-    match scope.lookup_unqualified(name) {
-        Lookup::Column(_) => Some(PipeTargetKind::Column),
-        Lookup::FieldOf(_) => Some(PipeTargetKind::FieldOfValueTable),
-        Lookup::Ambiguous => Some(PipeTargetKind::Ambiguous),
-        Lookup::AccessError(_) => Some(PipeTargetKind::Other),
-        Lookup::NotFound => None,
-    }
+    ))
 }
