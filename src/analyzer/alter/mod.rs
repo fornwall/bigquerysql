@@ -138,8 +138,8 @@ impl Analyzer<'_> {
             }
             if let Ok(table) = &alter.table
                 && !table.is_partitioned()
-                && let Some(error) = (option_list.iter().rev())
-                    .find_map(|option| option_of_unpartitioned_table(option, table.name()))
+                && let Some(error) =
+                    option_of_unpartitioned_table(option_list.iter().rev(), table.name())
             {
                 self.deferred_errors
                     .defer_error(ErrorPriority::AlteredPartitionOption, error);

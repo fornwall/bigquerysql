@@ -1,8 +1,7 @@
 use super::cluster_by::{column_entry, definition_of};
 use super::*;
 use crate::analyzer::is_constant_expression;
-use crate::ascii::AsciiCase as _;
-use crate::bigquery::option_setting::{is_partition_option, option_of_unpartitioned_table};
+use crate::bigquery::option_setting::{option_of_unpartitioned_table, partition_options};
 use crate::function::{BuiltinFunction, Function};
 use crate::types::DateTimestampPart;
 
@@ -55,57 +54,46 @@ pub(super) fn partition_by_identity_column(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-fn partition_expr_allowed(table: Created<'_>, expr: &r::Expr) -> bool {
+fn partition_expr_allowed(created: Created<'_>, expr: &r::Expr) -> bool {
+    use BuiltinFunction as B;
+    use DateTimestampPart as P;
+    let names = |column: &r::ResolvedColumn, pseudo_column: &str| {
+        let mut pseudo_columns = created.pseudo_column_list().iter();
+        match pseudo_columns.find(|pseudo| pseudo.id == column.id) {
+            Some(pseudo) => created.declares_schema && pseudo.name.eq_ignore_case(pseudo_column),
+            None => true,
+        }
+    };
     if let Some(column) = column_entry(expr) {
-        return column.ty == Type::Date
-            && (is_regular_ddl_column(table, column)
-                || table.declares_schema && is_ddl_pseudo(table, column, "_partitiondate"));
+        return column.ty == Type::Date && names(column, "_partitiondate");
     }
-    let r::Expr::FunctionCall { function, args, .. } = expr else {
+    let r::Expr::FunctionCall {
+        function: Function::Builtin(function),
+        args,
+        ..
+    } = expr
+    else {
         return false;
     };
-    match (function, args.as_slice()) {
-        (Function::Builtin(BuiltinFunction::Date), [arg]) => {
-            column_entry(arg).is_some_and(|column| {
-                is_regular_ddl_column(table, column)
-                    && matches!(column.ty, Type::Timestamp | Type::Datetime)
-                    || table.declares_schema && is_ddl_pseudo(table, column, "_partitiontime")
-            })
-        }
-        (
-            Function::Builtin(
-                BuiltinFunction::DateTrunc
-                | BuiltinFunction::TimestampTrunc
-                | BuiltinFunction::DatetimeTrunc,
-            ),
-            [arg, part],
-        ) => {
-            let Some(column) = column_entry(arg) else {
-                return false;
-            };
-            if column.ty == Type::Date {
-                return is_regular_ddl_column(table, column)
-                    && date_part_is(part, &[DateTimestampPart::Month, DateTimestampPart::Year]);
+    let Some(column) = args.first().and_then(column_entry) else {
+        return false;
+    };
+    names(column, "_partitiontime")
+        && match (function, &column.ty, &args[1..]) {
+            (B::Date, Type::Timestamp | Type::Datetime, []) => true,
+            (B::DateTrunc | B::TimestampTrunc | B::DatetimeTrunc, Type::Date, [part]) => {
+                date_part_is(part, &[P::Month, P::Year])
             }
-            (is_regular_ddl_column(table, column)
-                && matches!(column.ty, Type::Datetime | Type::Timestamp)
-                || table.declares_schema && is_ddl_pseudo(table, column, "_partitiontime"))
-                && date_part_is(
-                    part,
-                    &[
-                        DateTimestampPart::Day,
-                        DateTimestampPart::Hour,
-                        DateTimestampPart::Month,
-                        DateTimestampPart::Year,
-                    ],
-                )
+            (
+                B::DateTrunc | B::TimestampTrunc | B::DatetimeTrunc,
+                Type::Datetime | Type::Timestamp,
+                [part],
+            ) => date_part_is(part, &[P::Day, P::Hour, P::Month, P::Year]),
+            (B::RangeBucket, Type::Int64, [boundaries]) => {
+                generate_array_of_constant_bounds(boundaries)
+            }
+            _ => false,
         }
-        (Function::Builtin(BuiltinFunction::RangeBucket), [point, boundaries]) => {
-            direct_regular_column_of_type(table, point, &Type::Int64)
-                && generate_array_of_constant_bounds(boundaries)
-        }
-        _ => false,
-    }
 }
 
 pub(super) fn partitions_by_integer_range(entries: &[r::Expr]) -> bool {
@@ -123,39 +111,8 @@ fn generate_array_of_constant_bounds(expr: &r::Expr) -> bool {
         return false;
     };
     *function == Function::Builtin(BuiltinFunction::GenerateArray)
-        && args.iter().all(is_foldable_bound)
-}
-
-fn is_foldable_bound(expr: &r::Expr) -> bool {
-    is_constant_expression(expr)
-        && !r::visit::Node::Expr(expr).descendants().any(|node| {
-            matches!(
-                node.as_expr(),
-                Some(r::Expr::FunctionCall {
-                    function: Function::UserDefined(_),
-                    ..
-                })
-            )
-        })
-}
-
-fn direct_regular_column_of_type(table: Created<'_>, expr: &r::Expr, ty: &Type) -> bool {
-    column_entry(expr)
-        .is_some_and(|column| column.ty == *ty && is_regular_ddl_column(table, column))
-}
-
-fn is_regular_ddl_column(table: Created<'_>, column: &r::ResolvedColumn) -> bool {
-    !table
-        .pseudo_column_list()
-        .iter()
-        .any(|pseudo| pseudo.id == column.id)
-}
-
-fn is_ddl_pseudo(table: Created<'_>, column: &r::ResolvedColumn, name: &str) -> bool {
-    table
-        .pseudo_column_list()
-        .iter()
-        .any(|pseudo| pseudo.id == column.id && pseudo.name.eq_ignore_case(name))
+        && (args.iter())
+            .all(|bound| is_constant_expression(bound) && !calls_a_user_defined_function(bound))
 }
 
 fn date_part_is(expr: &r::Expr, allowed: &[DateTimestampPart]) -> bool {
@@ -198,16 +155,14 @@ pub(super) fn partition_only_table_options(
     if is_partitioned || is_a_clone_or_copy {
         return Ok(());
     }
-    for option in &table.option_list {
-        let name = option.name.to_lower();
-        if is_partition_option(&name) && !option.value.is_null_literal() {
-            return reject(format!(
-                "{name} value in table OPTIONS is only supported for a CREATE TABLE statement \
-                 with a PARTITION BY clause"
-            ));
-        }
-    }
-    Ok(())
+    let mut options = partition_options(&table.option_list);
+    let set = options.find(|(option, _)| !option.value.is_null_literal());
+    reject_if(set.map(|(_, name)| {
+        format!(
+            "{name} value in table OPTIONS is only supported for a CREATE TABLE statement with a \
+             PARTITION BY clause"
+        )
+    }))
 }
 
 pub(super) fn clone_or_copy_partition_options(create: &r::CreateTableStmt) -> Result<()> {
@@ -217,7 +172,6 @@ pub(super) fn clone_or_copy_partition_options(create: &r::CreateTableStmt) -> Re
     if source.table.is_partitioned() {
         return Ok(());
     }
-    (create.base.option_list.iter())
-        .find_map(|option| option_of_unpartitioned_table(option, source.table.name()))
-        .map_or(Ok(()), Err)
+    let error = option_of_unpartitioned_table(&create.base.option_list, source.table.name());
+    error.map_or(Ok(()), Err)
 }

@@ -1,4 +1,4 @@
-use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ascii::EqIgnoreCase as _;
 
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::error::{Error, Result};
@@ -51,25 +51,27 @@ pub fn option_evaluation_failed(error: &str, option: &str, list: &str) -> String
 pub const PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE: &str =
     "partition_expiration_days value in table OPTIONS must be positive";
 
-/// The error of `option` when it is set on `table`, which is not partitioned.
-pub(crate) fn option_of_unpartitioned_table(
-    option: &r::ResolvedOption,
-    table: &str,
-) -> Option<Error> {
-    let name = option.name.to_lower();
-    is_partition_option(&name).then(|| {
-        Error::invalid_value(
-            None,
-            format!("Cannot set the {name} option for table {table}, which is not partitioned"),
-        )
+/// The options that only a partitioned table takes, each with its name in lower case.
+pub(crate) fn partition_options<'o>(
+    options: impl IntoIterator<Item = &'o r::ResolvedOption>,
+) -> impl Iterator<Item = (&'o r::ResolvedOption, &'static str)> {
+    const NAMES: [&str; 2] = ["require_partition_filter", "partition_expiration_days"];
+    options.into_iter().filter_map(|option| {
+        let mut names = NAMES.into_iter();
+        Some((option, names.find(|name| option.name.eq_ignore_case(name))?))
     })
 }
 
-pub(crate) fn is_partition_option(lowercase_name: &str) -> bool {
-    matches!(
-        lowercase_name,
-        "require_partition_filter" | "partition_expiration_days"
-    )
+/// The error of the first of `options` that `table`, which is not partitioned, does not take.
+pub(crate) fn option_of_unpartitioned_table<'o>(
+    options: impl IntoIterator<Item = &'o r::ResolvedOption>,
+    table: &str,
+) -> Option<Error> {
+    let (_, name) = partition_options(options).next()?;
+    Some(Error::invalid_value(
+        None,
+        format!("Cannot set the {name} option for table {table}, which is not partitioned"),
+    ))
 }
 
 pub(crate) const NOT_A_CONSTANT_EXPRESSION: &str =

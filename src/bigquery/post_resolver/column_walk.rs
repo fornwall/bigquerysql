@@ -85,10 +85,8 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
 
     fn column(&mut self, column: &r::ColumnDefinition) -> Result<()> {
         let generated = self.deferred.generated_column(column.column.id);
-        match &column.annotations {
-            Some(annotations) => {
-                self.annotated_field(&column.name, &column.ty, annotations, generated)
-            }
+        match DeclaredField::of(column) {
+            Some(field) => self.field(&field, generated),
             None => generated.map_or(Ok(()), Err),
         }
     }
@@ -99,7 +97,8 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                 r::AlterAction::AddColumn(add) => self.added_column(&add.column_definition)?,
                 r::AlterAction::AlterColumnSetDataType(set) => {
                     if let Some(annotations) = &set.updated_annotations {
-                        self.annotated_field(&set.column, &set.updated_type, annotations, None)?;
+                        let (column, ty) = (&set.column, &set.updated_type);
+                        self.field(&DeclaredField::new(column, ty, annotations), None)?;
                     }
                 }
                 _ => {}
@@ -125,25 +124,32 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         reject_if(added_column_default(column))
     }
 
-    fn annotated_field(
-        &mut self,
-        path: &str,
-        ty: &Type,
-        annotations: &r::ColumnAnnotations,
-        generated: Option<Error>,
-    ) -> Result<()> {
-        reject_if(not_null_array(path, ty, annotations))?;
-        reject_if(max_type_parameter(path, annotations))?;
-        reject_if(array_element_options(path, ty, annotations))?;
+    fn field(&mut self, field: &DeclaredField<'_>, generated: Option<Error>) -> Result<()> {
+        let (path, annotations) = (&*field.path, field.annotations);
+        let is_array = matches!(field.ty, Type::Array(_));
+        if is_array && annotations.not_null {
+            return reject(format!(
+                "NOT NULL cannot be applied to ARRAY field '{path}'. NULL arrays are always \
+                 stored as an empty array."
+            ));
+        }
+        if annotations.type_parameters.is_max() {
+            return reject(format!("Field '{path}' has unsupported type parameter MAX"));
+        }
+        let mut children = annotations.child_list.iter();
+        if is_array && children.any(|element| !element.option_list.is_empty()) {
+            return reject(format!(
+                "OPTIONS cannot be applied to the ARRAY element in field '{path}'; please move \
+                 it to after ARRAY<>."
+            ));
+        }
         let asynchronous = self.field_options(path, &annotations.option_list)?;
         collation::supported(&annotations.collation_name)?;
         if let Some(error) = generated.or(asynchronous) {
             return Err(error);
         }
-        for (path, ty, child) in fields_last_to_first(path, ty, annotations) {
-            self.annotated_field(&path, ty, child, None)?;
-        }
-        Ok(())
+        let mut last_to_first = field.children().rev();
+        last_to_first.try_for_each(|field| self.field(&field, None))
     }
 
     fn field_options(
@@ -180,59 +186,4 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
         })?;
         Ok(deferred)
     }
-}
-
-fn not_null_array(path: &str, ty: &Type, annotations: &r::ColumnAnnotations) -> Option<String> {
-    (annotations.not_null && matches!(ty, Type::Array(_))).then(|| {
-        format!(
-            "NOT NULL cannot be applied to ARRAY field '{path}'. NULL arrays are always stored \
-             as an empty array."
-        )
-    })
-}
-
-fn max_type_parameter(path: &str, annotations: &r::ColumnAnnotations) -> Option<String> {
-    annotations
-        .type_parameters
-        .is_max()
-        .then(|| format!("Field '{path}' has unsupported type parameter MAX"))
-}
-
-fn array_element_options(
-    path: &str,
-    ty: &Type,
-    annotations: &r::ColumnAnnotations,
-) -> Option<String> {
-    (matches!(ty, Type::Array(_))
-        && annotations
-            .child_list
-            .first()
-            .is_some_and(|element| !element.option_list.is_empty()))
-    .then(|| {
-        format!(
-            "OPTIONS cannot be applied to the ARRAY element in field '{path}'; please move it to \
-             after ARRAY<>."
-        )
-    })
-}
-
-fn fields_last_to_first<'a>(
-    path: &'a str,
-    ty: &'a Type,
-    annotations: &'a r::ColumnAnnotations,
-) -> impl Iterator<Item = (String, &'a Type, &'a r::ColumnAnnotations)> {
-    annotations
-        .child_list
-        .iter()
-        .enumerate()
-        .rev()
-        .filter_map(move |(index, child)| match ty {
-            Type::Struct(fields) => {
-                let field = fields.get(index)?;
-                let name = field.name.as_deref().unwrap_or_default();
-                Some((format!("{path}.{name}"), &field.ty, child))
-            }
-            Type::Array(element) => Some((path.to_string(), &**element, child)),
-            _ => None,
-        })
 }

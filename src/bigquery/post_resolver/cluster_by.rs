@@ -1,4 +1,5 @@
 use super::*;
+use crate::bigquery::table_schema::{repeated_clustering_field, too_many_clustering_columns};
 use crate::types::CollationName;
 
 pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
@@ -29,8 +30,8 @@ pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
 }
 
 pub(super) fn cluster_by_field_count(stmt: &r::Statement) -> Result<()> {
-    crate::bigquery::table_schema::too_many_clustering_columns(cluster_by_columns(stmt).count())
-        .map_or(Ok(()), reject_value)
+    let count = cluster_by_columns(stmt).count();
+    reject_value_if(too_many_clustering_columns(count))
 }
 
 /// A column clustered twice by a query-defined table, which its query job rejects
@@ -66,7 +67,7 @@ pub(super) fn repeated_column_of_a_schema(stmt: &r::Statement) -> Result<()> {
     let names: Vec<String> = cluster_by_columns(stmt)
         .map(|column| column.name.to_string())
         .collect();
-    crate::bigquery::table_schema::repeated_clustering_field(&names).map_or(Ok(()), reject_value)
+    reject_value_if(repeated_clustering_field(&names))
 }
 
 /// The first column that a table cannot cluster by.
@@ -121,21 +122,10 @@ fn definition_has_collation(
             return !matches!(collation, CollationName::Empty);
         }
     }
-    definition
-        .annotations
-        .as_ref()
-        .is_some_and(annotations_have_collation)
-        || definition.column.collation.is_specified()
-}
-
-fn annotations_have_collation(annotations: &r::ColumnAnnotations) -> bool {
-    !matches!(
-        annotations.collation_name,
-        CollationName::Unspecified | CollationName::Empty
-    ) || annotations
-        .child_list
-        .iter()
-        .any(annotations_have_collation)
+    declared_fields(definition).any(|field| {
+        let collation = &field.annotations.collation_name;
+        !matches!(collation, CollationName::Unspecified | CollationName::Empty)
+    }) || definition.column.collation.is_specified()
 }
 
 fn cluster_by_list(stmt: &r::Statement) -> &[r::Expr] {

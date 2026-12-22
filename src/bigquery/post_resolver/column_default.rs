@@ -6,58 +6,29 @@ pub(super) fn declared_column_default(column: &r::ColumnDefinition) -> Result<()
         return Ok(());
     };
     unsupported_call(&column.name, default)?;
-    let (Some(annotations), r::Expr::Literal { value, .. }) =
-        (&column.annotations, &default.expression)
+    let (Some(field), r::Expr::Literal { value, .. }) =
+        (DeclaredField::of(column), &default.expression)
     else {
         return Ok(());
     };
-    match first_overlong_value(&column.name, &column.ty, annotations, value) {
-        Some(message) => reject_value(message),
-        None => Ok(()),
-    }
+    reject_value_if(first_overlong_value(&field, value))
 }
 
-fn first_overlong_value(
-    path: &str,
-    ty: &Type,
-    annotations: &r::ColumnAnnotations,
-    value: &r::Value,
-) -> Option<String> {
-    match (ty, value) {
-        (Type::String, r::Value::String(text)) => overlong(
-            path,
-            "STRING",
-            annotations.type_parameters,
-            text.chars().count(),
-        ),
-        (Type::Bytes, r::Value::Bytes(bytes)) => {
-            overlong(path, "BYTES", annotations.type_parameters, bytes.len())
+fn first_overlong_value(field: &DeclaredField<'_>, value: &r::Value) -> Option<String> {
+    let (type_name, length) = match value {
+        r::Value::String(text) => ("STRING", text.chars().count()),
+        r::Value::Bytes(bytes) => ("BYTES", bytes.len()),
+        r::Value::Struct(values) => {
+            let mut fields = field.children().zip(values);
+            return fields.find_map(|(field, value)| first_overlong_value(&field, value));
         }
-        (Type::Struct(fields), r::Value::Struct(values)) => fields
-            .iter()
-            .zip(values)
-            .zip(&annotations.child_list)
-            .find_map(|((field, value), child)| {
-                let name = field.name.as_deref().unwrap_or_default();
-                first_overlong_value(&format!("{path}.{name}"), &field.ty, child, value)
-            }),
-        (Type::Array(element), r::Value::Array(values)) => {
-            let child = annotations.child_list.first()?;
-            values
-                .iter()
-                .find_map(|value| first_overlong_value(path, element, child, value))
+        r::Value::Array(values) => {
+            let element = field.children().next()?;
+            return (values.iter()).find_map(|value| first_overlong_value(&element, value));
         }
-        _ => None,
-    }
-}
-
-fn overlong(
-    path: &str,
-    type_name: &str,
-    parameters: TypeParameters,
-    length: usize,
-) -> Option<String> {
-    let TypeParameters::StringLength(max) = parameters else {
+        _ => return None,
+    };
+    let TypeParameters::StringLength(max) = field.annotations.type_parameters else {
         return None;
     };
     i64::try_from(length)
@@ -65,7 +36,7 @@ fn overlong(
         .then(|| {
             let violation =
                 crate::service::message::value_over_maximum_length(type_name, max, length);
-            format!("Field {path}: {violation}")
+            format!("Field {}: {violation}", field.path)
         })
 }
 
@@ -94,18 +65,9 @@ pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Option<Strin
 
 fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
     use crate::ast::visit::{Node, Visitable as _};
-    r::visit::Node::Expr(&default.expression)
-        .descendants()
-        .any(|node| {
-            matches!(
-                node,
-                r::visit::Node::Expr(r::Expr::FunctionCall {
-                    function: Function::UserDefined(_),
-                    ..
-                })
-            )
-        })
-        .then_some(())?;
+    if !calls_a_user_defined_function(&default.expression) {
+        return None;
+    }
     let written = crate::parser::parse_expression(&default.sql).ok()?;
     written.as_node().descendants().find_map(|node| match node {
         Node::Expr(crate::ast::Expr::FunctionCall { name, .. }) => {

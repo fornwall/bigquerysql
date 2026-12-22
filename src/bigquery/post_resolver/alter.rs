@@ -1,3 +1,4 @@
+use super::fields::field_name_of;
 use super::*;
 use crate::bigquery::table_schema::schema_type_name;
 
@@ -35,10 +36,8 @@ pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> 
                 ),
             );
         }
-        if !parameter_trees_widen(
-            existing_type,
+        if !parameters_widen(
             &set.existing_type_parameters,
-            &set.updated_type,
             &set.updated_type_parameter_tree,
         ) {
             let detail = if existing_type.nests_fields() {
@@ -74,7 +73,7 @@ fn changed_collation(
         }
         Type::Struct(fields) => fields.iter().enumerate().find_map(|(index, field)| {
             changed_collation(
-                &format!("{path}.{}", field.name.as_deref().unwrap_or_default()),
+                &format!("{path}.{}", field_name_of(field)),
                 &field.ty,
                 old_child(index),
                 new_child(index),
@@ -113,16 +112,10 @@ fn type_change_allowed(from: &Type, to: &Type) -> bool {
         return false;
     };
     from_fields.len() == to_fields.len()
-        && from_fields.iter().zip(to_fields.iter()).all(|(from, to)| {
-            from.name
-                .as_deref()
-                .unwrap_or("")
-                .eq_ignore_case(to.name.as_deref().unwrap_or(""))
+        && from_fields.iter().zip(&**to_fields).all(|(from, to)| {
+            field_name_of(from).eq_ignore_case(field_name_of(to))
+                && type_change_allowed(&from.ty, &to.ty)
         })
-        && from_fields
-            .iter()
-            .zip(to_fields.iter())
-            .all(|(from, to)| type_change_allowed(&from.ty, &to.ty))
 }
 
 fn allowed_scalar_widening(from: &Type, to: &Type) -> bool {
@@ -135,66 +128,24 @@ fn allowed_scalar_widening(from: &Type, to: &Type) -> bool {
     )
 }
 
-fn parameter_trees_widen(
-    from_type: &Type,
-    from: &TypeParameterTree,
-    to_type: &Type,
-    to: &TypeParameterTree,
-) -> bool {
-    match (from_type, to_type) {
-        (Type::Array(from_type), Type::Array(to_type)) => {
-            from_type.equals(to_type)
-                && parameter_trees_widen(from_type, from.child(0), to_type, to.child(0))
-        }
-        (Type::Struct(from_fields), Type::Struct(to_fields))
-            if from_fields.len() == to_fields.len() =>
-        {
-            from_fields.iter().zip(to_fields.iter()).enumerate().all(
-                |(index, (from_field, to_field))| {
-                    parameter_trees_widen(
-                        &from_field.ty,
-                        from.child(index),
-                        &to_field.ty,
-                        to.child(index),
-                    )
-                },
-            )
-        }
-        _ => parameters_widen(from_type, from.parameters, to_type, to.parameters),
-    }
-}
-
-fn parameters_widen(
-    from_type: &Type,
-    from: TypeParameters,
-    to_type: &Type,
-    to: TypeParameters,
-) -> bool {
-    if to.is_max() || !to.is_specified() {
-        return true;
-    }
-    match (from, to) {
-        (TypeParameters::StringLength(from), TypeParameters::StringLength(to))
-            if from_type == to_type && matches!(from_type, Type::String | Type::Bytes) =>
-        {
-            to >= from
-        }
+/// Whether a type with parameters `to` holds every value of one with `from`, where
+/// [`type_change_allowed`] allows the change of the type itself.
+fn parameters_widen(from: &TypeParameterTree, to: &TypeParameterTree) -> bool {
+    use TypeParameters as P;
+    let widens = match (from.parameters, to.parameters) {
+        (_, to) if to.is_max() || !to.is_specified() => true,
+        (P::StringLength(from), P::StringLength(to)) => to >= from,
         (
-            TypeParameters::NumericDigits {
-                precision: from_precision,
-                scale: from_scale,
-            },
-            TypeParameters::NumericDigits {
+            P::NumericDigits { precision, scale },
+            P::NumericDigits {
                 precision: to_precision,
                 scale: to_scale,
             },
-        ) if matches!(from_type, Type::Numeric | Type::BigNumeric)
-            && matches!(to_type, Type::Numeric | Type::BigNumeric) =>
-        {
-            to_scale >= from_scale && to_precision - to_scale >= from_precision - from_scale
-        }
+        ) => to_scale >= scale && to_precision - to_scale >= precision - scale,
         _ => false,
-    }
+    };
+    let mut children = to.children.iter().enumerate();
+    widens && children.all(|(at, to)| parameters_widen(from.child(at), to))
 }
 
 pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {

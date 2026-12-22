@@ -10,6 +10,7 @@ mod column_walk;
 mod composite_grouping;
 mod connection_and_schema;
 mod constraints;
+mod declared_field;
 mod differential_privacy;
 mod dml;
 mod dml_subquery;
@@ -58,6 +59,7 @@ use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
 use crate::bigquery::statement_type::StatementCategory;
 use column_walk::ColumnWalk;
+use declared_field::{DeclaredField, declared_fields};
 use option_values::OptionValueChecker;
 use walk::{
     Contents, nodes_except_options, nodes_through_called_bodies, push_children_except_options,
@@ -481,6 +483,17 @@ fn reject_value<T>(message: impl Into<String>) -> Result<T> {
 
 fn reject_if(message: Option<impl Into<String>>) -> Result<()> {
     message.map_or(Ok(()), reject)
+}
+
+fn reject_value_if(message: Option<impl Into<String>>) -> Result<()> {
+    message.map_or(Ok(()), reject_value)
+}
+
+fn calls_a_user_defined_function(expr: &r::Expr) -> bool {
+    r::visit::Node::Expr(expr).descendants().any(|node| {
+        matches!(node.as_expr(), Some(r::Expr::FunctionCall { function, .. })
+            if matches!(function, Function::UserDefined(_)))
+    })
 }
 
 fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {

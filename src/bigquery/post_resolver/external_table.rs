@@ -131,13 +131,11 @@ pub(super) fn declared_schema(
                 column.name
             ));
         }
-        if let Some(annotations) = &column.annotations
-            && let Some(field) = first_collated_field(&column.name, &column.ty, annotations)
-        {
-            return reject(format!(
-                "Field {field} has collation, but it is not allowed to be specified."
-            ));
-        }
+        let mut fields = declared_fields(column);
+        let collated = fields.find(|field| field.annotations.collation_name.is_specified());
+        reject_if(collated.map(|DeclaredField { name, .. }| {
+            format!("Field {name} has collation, but it is not allowed to be specified.")
+        }))?;
     }
     for column in columns {
         reserved_column_name_error(&column.name, &column.ty).map_or(Ok(()), reject_value)?;
@@ -149,28 +147,4 @@ pub(super) fn declared_schema(
             column.name
         )
     }))
-}
-
-/// The name of the first field, depth first, that writes a collation; an array element
-/// reports its array's name.
-fn first_collated_field<'a>(
-    name: &'a str,
-    ty: &'a Type,
-    annotations: &'a r::ColumnAnnotations,
-) -> Option<&'a str> {
-    if annotations.collation_name.is_specified() {
-        return Some(name);
-    }
-    annotations
-        .child_list
-        .iter()
-        .enumerate()
-        .find_map(|(index, child)| match ty {
-            Type::Struct(fields) => {
-                let field = fields.get(index)?;
-                first_collated_field(field.name.as_deref().unwrap_or_default(), &field.ty, child)
-            }
-            Type::Array(element) => first_collated_field(name, element, child),
-            _ => None,
-        })
 }

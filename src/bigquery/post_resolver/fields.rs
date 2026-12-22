@@ -76,16 +76,11 @@ fn nested_field_error(path: &str, ty: &Type) -> Option<String> {
 
 pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> {
     if let r::Statement::AlterObject(alter) = stmt {
-        return alter
-            .alter_action_list
-            .iter()
-            .find_map(|action| match action {
-                r::AlterAction::AddColumn(add) => {
-                    repeated_field_error(None, &add.column_definition.ty)
-                }
-                _ => None,
-            })
-            .map_or(Ok(()), reject_value);
+        let mut actions = alter.alter_action_list.iter();
+        return reject_value_if(actions.find_map(|action| match action {
+            r::AlterAction::AddColumn(add) => repeated_field_error(None, &add.column_definition.ty),
+            _ => None,
+        }));
     }
     declared_field_repeated_in_another_case(declared_columns(stmt).unwrap_or_default())
 }
@@ -98,9 +93,7 @@ pub(super) fn declared_field_repeated_in_another_case(
         if !earlier.insert(UpperCaseless(&column.name)) {
             return reject_value(already_exists(&column.name));
         }
-        if let Some(message) = repeated_field_error(Some(&column.name), &column.ty) {
-            return reject_value(message);
-        }
+        reject_value_if(repeated_field_error(Some(&column.name), &column.ty))?;
     }
     Ok(())
 }
@@ -231,7 +224,7 @@ fn lower_case_equal(left: &str, right: &str) -> bool {
         .eq(right.chars().flat_map(char::to_lowercase))
 }
 
-fn field_name_of(field: &crate::types::StructField) -> &str {
+pub(super) fn field_name_of(field: &crate::types::StructField) -> &str {
     field.name.as_deref().unwrap_or_default()
 }
 
@@ -282,7 +275,7 @@ pub(super) fn reserved_field_name_then_column_default(stmt: &r::Statement) -> Re
         return column_default::first_altered_column_default(stmt);
     };
     for column in columns {
-        reserved_column_name_error(&column.name, &column.ty).map_or(Ok(()), reject_value)?;
+        reject_value_if(reserved_column_name_error(&column.name, &column.ty))?;
         column_default::declared_column_default(column)?;
     }
     Ok(())
