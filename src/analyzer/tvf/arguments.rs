@@ -1,4 +1,5 @@
 use super::*;
+use crate::analyzer::CorrelationScope;
 use crate::catalog::TableValuedFunctionArgument;
 
 pub(super) struct BoundArguments {
@@ -213,12 +214,10 @@ fn finish_resolving_descriptors(
             ));
         };
         let argument_scope = Scope {
-            columns: Rc::new(NameList::new(table.relation_columns.clone())),
+            columns: Rc::clone(&table.relation_columns),
+            correlated: Some(Rc::new(CorrelationScope::new(scope.clone()))),
             ..Scope::default()
-        }
-        .correlated_by(Some(Rc::new(
-            crate::analyzer::scope::CorrelationScope::new(scope.clone()),
-        )));
+        };
         let resolution = &mut resolutions[position(at)];
         let r::TvfArgument::Descriptor(descriptor) = &mut resolution.argument else {
             unreachable!("a descriptor slot resolved to a descriptor argument")

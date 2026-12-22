@@ -1,33 +1,12 @@
 use super::index::Names;
 use super::{
-    AnalyticContext, Analyzer, CorrelationScope, ExprContext, NameList, NamedColumn, Scope, join,
-    pipe, select::select_as, set_op, wrap_in_order_by, wrap_in_with,
+    AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, TableNames, set_op, shared_names,
+    wrap_in_order_by, wrap_in_with,
 };
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;
 use std::rc::Rc;
-
-pub(super) enum QueryNames {
-    Columns(Vec<NamedColumn>),
-    Scope(Scope),
-}
-
-impl QueryNames {
-    pub(super) fn into_columns(self) -> Vec<NamedColumn> {
-        match self {
-            Self::Columns(columns) => columns,
-            Self::Scope(scope) => Rc::unwrap_or_clone(scope.columns).into_list(),
-        }
-    }
-
-    fn into_scope(self, correlation: Option<Rc<CorrelationScope>>) -> Scope {
-        match self {
-            Self::Columns(columns) => pipe::input_scope(columns).correlated_by(correlation),
-            Self::Scope(scope) => scope,
-        }
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum QueryRole {
@@ -41,37 +20,20 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::Query,
         alias: &str,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.resolve_query_in(query, alias, QueryRole::Nested)
-    }
-
-    pub(super) fn resolve_statement_query(
-        &mut self,
-        query: &ast::Query,
-        alias: &str,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.resolve_query_in(query, alias, QueryRole::Statement)
-    }
-
-    pub(super) fn resolve_query_in(
-        &mut self,
-        query: &ast::Query,
-        alias: &str,
         role: QueryRole,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.resolve_query_names(query, alias, role, &query.pipe_operators)
-            .map(|(scan, names)| (scan, names.into_columns()))
+    ) -> Result<(r::Scan, Scope)> {
+        self.resolve_query_with_operators(query, alias, role, &query.pipe_operators)
     }
 
     /// Resolves `query` followed by `operators`, the query's own pipe operators or a leading
     /// part of them.
-    pub(super) fn resolve_query_names(
+    pub(super) fn resolve_query_with_operators(
         &mut self,
         query: &ast::Query,
         alias: &str,
         role: QueryRole,
         operators: &[ast::PipeOperator],
-    ) -> Result<(r::Scan, QueryNames)> {
+    ) -> Result<(r::Scan, Scope)> {
         self.enclosed(
             |enclosing| {
                 enclosing.expression_subquery = role == QueryRole::ExpressionSubquery;
@@ -97,7 +59,7 @@ impl Analyzer<'_> {
         alias: &str,
         role: QueryRole,
         operators: &[ast::PipeOperator],
-    ) -> Result<(r::Scan, QueryNames)> {
+    ) -> Result<(r::Scan, Scope)> {
         let named_subquery_count = self.named_subquery_count();
         let resolved = self
             .resolve_with_clause(query.with_clause.as_deref(), role == QueryRole::Statement)
@@ -106,15 +68,15 @@ impl Analyzer<'_> {
                     .map(|resolved| (entries, resolved))
             });
         self.pop_named_subqueries(self.named_subquery_count() - named_subquery_count);
-        let (entries, (scan, names)) = resolved?;
+        let (entries, (scan, scope)) = resolved?;
         if entries.is_empty() {
-            return Ok((scan, names));
+            return Ok((scan, scope));
         }
         let recursive = query
             .with_clause
             .as_ref()
             .is_some_and(|with| with.recursive);
-        Ok((wrap_in_with(scan, entries, recursive), names))
+        Ok((wrap_in_with(scan, entries, recursive), scope))
     }
 
     fn resolve_query_after_with(
@@ -122,14 +84,9 @@ impl Analyzer<'_> {
         query: &ast::Query,
         alias: &str,
         operators: &[ast::PipeOperator],
-    ) -> Result<(r::Scan, QueryNames)> {
-        let (scan, names) = self.resolve_query_expr(query, alias)?;
-        if operators.is_empty() {
-            return Ok((scan, names));
-        }
-        let scope = names.into_scope(self.correlation.clone());
+    ) -> Result<(r::Scan, Scope)> {
+        let (scan, scope) = self.resolve_query_expr(query, alias)?;
         self.resolve_pipe_operators(scan, scope, operators)
-            .map(|(scan, scope)| (scan, QueryNames::Scope(scope)))
     }
 
     pub(super) fn resolve_aliased_query_expression(
@@ -137,26 +94,19 @@ impl Analyzer<'_> {
         aliased: &ast::AliasedQueryExpression,
     ) -> Result<(r::Scan, Scope)> {
         let alias = &aliased.alias.name.name;
-        let (scan, names) = self.resolve_query_names(
-            &aliased.query,
-            alias,
-            QueryRole::Nested,
-            &aliased.query.pipe_operators,
-        )?;
-        let scope = names.into_scope(self.correlation.clone());
-        let value_table = select_as::is_value_table(&scope.columns);
-        let mut columns = Rc::unwrap_or_clone(scope.columns).into_list();
+        let (scan, mut scope) = self.resolve_query(&aliased.query, alias, QueryRole::Nested)?;
+        let value_table = scope.columns.is_value_table();
         if !value_table {
-            for column in &mut columns {
-                column.has_implicit_value_table_fields = false;
-            }
+            scope.columns = shared_names(scope.columns.iter().map(|column| NamedColumn {
+                has_implicit_value_table_fields: false,
+                ..column.clone()
+            }));
         }
-        let mut scope = join::operand_scope(
-            alias.clone(),
-            columns,
-            Rc::unwrap_or_clone(scope.pseudo_columns).into_list(),
-        )
-        .correlated_by(self.correlation.clone());
+        let names = TableNames {
+            columns: scope.columns,
+            pseudo_columns: scope.pseudo_columns,
+        };
+        let mut scope = self.operand_scope(Some(alias.clone()), names);
         if !value_table
             && scope
                 .columns
@@ -164,11 +114,10 @@ impl Analyzer<'_> {
                 .any(|column| !column.excluded_field_names.is_empty())
         {
             let mut range = scope.range_vars[0].clone();
-            let columns = range.columns.iter().map(|column| NamedColumn {
+            range.columns = shared_names(range.columns.iter().map(|column| NamedColumn {
                 excluded_field_names: Vec::new(),
                 ..column.clone()
-            });
-            range.columns = Rc::new(NameList::new(columns.collect()));
+            }));
             scope.range_vars = Rc::new(Names::new(vec![range]));
         }
         Ok((scan, scope))
@@ -209,48 +158,40 @@ impl Analyzer<'_> {
         Ok(scan)
     }
 
-    fn resolve_query_expr(
-        &mut self,
-        query: &ast::Query,
-        alias: &str,
-    ) -> Result<(r::Scan, QueryNames)> {
-        let columns = |(scan, columns)| (scan, QueryNames::Columns(columns));
+    fn resolve_query_expr(&mut self, query: &ast::Query, alias: &str) -> Result<(r::Scan, Scope)> {
         let (scan, scope) = match &query.body {
             ast::QueryBody::Primary(ast::QueryPrimary::Select(select)) => {
                 let order_by = query.order_by.as_deref();
                 let limit_offset = query.limit_offset.as_deref();
-                return self
-                    .resolve_select(select, order_by, limit_offset, alias, query.is_pivot_input)
-                    .map(columns);
+                return self.resolve_select(
+                    select,
+                    order_by,
+                    limit_offset,
+                    alias,
+                    query.is_pivot_input,
+                );
             }
-            ast::QueryBody::Gql(gql) => {
-                return self.resolve_graph_table(&gql.graph_table).map(columns);
-            }
+            ast::QueryBody::Gql(gql) => return self.resolve_graph_table(&gql.graph_table),
             ast::QueryBody::GqlGraphPattern(gql) => {
-                return self.resolve_graph_pattern_exists_subquery(gql).map(columns);
+                return self.resolve_graph_pattern_exists_subquery(gql);
             }
             ast::QueryBody::GqlLinearOps(gql) => {
-                return self.resolve_graph_linear_exists_subquery(gql).map(columns);
+                return self.resolve_graph_linear_exists_subquery(gql);
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Table { table, .. })
             | ast::QueryBody::Table(table) => return Err(set_op::table_statement_error(table)),
             ast::QueryBody::Primary(ast::QueryPrimary::Parenthesized(inner)) => {
-                let inner = &inner.query;
-                let (scan, names) = self.resolve_query_names(
-                    inner,
-                    alias,
-                    QueryRole::Nested,
-                    &inner.pipe_operators,
-                )?;
-                (scan, names.into_scope(self.correlation.clone()))
+                self.resolve_query(&inner.query, alias, QueryRole::Nested)?
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Aliased(aliased)) => {
                 self.resolve_aliased_query_expression(aliased)?
             }
             ast::QueryBody::SetOperation(op) => self.resolve_set_operation(op)?,
-            ast::QueryBody::From(from_query) => self.resolve_from(&from_query.from_clause)?,
+            ast::QueryBody::From(from_query) => {
+                self.resolve_table_expr(&from_query.from_clause.table)?
+            }
         };
         let scan = self.resolve_query_order_by_and_limit(scan, &scope, query)?;
-        Ok((scan, QueryNames::Scope(scope)))
+        Ok((scan, scope))
     }
 }

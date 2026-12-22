@@ -24,8 +24,10 @@ use super::functions::named::{
     tvf_argument_slots,
 };
 use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
-use super::scope::{Lookup, NameList};
-use super::{Analyzer, NamedColumn, Scope, columns_of, types};
+use super::query::QueryRole;
+use super::{
+    Analyzer, Lookup, NamedColumn, Scope, SharedNames, columns_of, no_columns, shared_names, types,
+};
 
 mod arguments;
 mod builtins;
@@ -73,7 +75,7 @@ impl ArgumentSlot {
 struct TvfArgumentResolution {
     argument: r::TvfArgument,
     /// The columns of a relation argument, none for another kind.
-    relation_columns: Vec<NamedColumn>,
+    relation_columns: SharedNames,
     is_descriptor_name_scope: bool,
     span: Option<Span>,
 }
@@ -91,7 +93,7 @@ impl Analyzer<'_> {
         &mut self,
         tvf: &ast::Tvf,
         scope: &Scope,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         self.resolve_tvf_with_implicit_relation(tvf, scope, None)
     }
 
@@ -100,23 +102,18 @@ impl Analyzer<'_> {
         tvf: &ast::Tvf,
         input: r::Scan,
         input_scope: &Scope,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let argument_scope = Scope::default().correlated_by(self.correlation.clone());
-        self.resolve_tvf_with_input_relation(
-            tvf,
-            input,
-            input_scope.columns.to_vec(),
-            &argument_scope,
-        )
+    ) -> Result<(r::Scan, SharedNames)> {
+        let names = Rc::clone(&input_scope.columns);
+        self.resolve_tvf_with_input_relation(tvf, input, names, &self.scope_of(no_columns()))
     }
 
     pub(super) fn resolve_tvf_with_input_relation(
         &mut self,
         tvf: &ast::Tvf,
         input: r::Scan,
-        names: Vec<NamedColumn>,
+        names: SharedNames,
         argument_scope: &Scope,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         if let Some(span) = tvf.args.iter().find_map(|argument| match argument.value {
             ast::TvfArgumentValue::Expr(ast::Expr::InputTableArgument { span }) => Some(span),
             _ => None,
@@ -135,7 +132,7 @@ impl Analyzer<'_> {
         tvf: &ast::Tvf,
         scope: &Scope,
         implicit_relation: Option<TvfArgumentResolution>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         self.check_postfix_table_operators(tvf.pivot.is_some(), &tvf.postfix)?;
         let hint_list = self.resolve_hint(tvf.hint.as_deref())?;
         let path = tvf.name.name_strs();
@@ -252,7 +249,7 @@ impl Analyzer<'_> {
         &mut self,
         producer: &str,
         schema: &[Column],
-    ) -> (Vec<r::ResolvedColumn>, Vec<NamedColumn>) {
+    ) -> (Vec<r::ResolvedColumn>, SharedNames) {
         let column_list: Vec<_> = schema
             .iter()
             .map(|column| {
@@ -264,11 +261,7 @@ impl Analyzer<'_> {
                 )
             })
             .collect();
-        let names = column_list
-            .iter()
-            .cloned()
-            .map(NamedColumn::explicit_of)
-            .collect();
+        let names = shared_names(column_list.iter().cloned().map(NamedColumn::explicit_of));
         (column_list, names)
     }
 
@@ -427,8 +420,8 @@ impl Analyzer<'_> {
                          only after EXISTS",
                     );
                     let alias = self.new_subquery_producer();
-                    let (scan, names) = self.resolve_query(query, &alias)?;
-                    Ok(relation_argument(scan, names, true))
+                    let (scan, scope) = self.resolve_query(query, &alias, QueryRole::Nested)?;
+                    Ok(relation_argument(scan, scope.columns, true))
                 }
                 ArgumentSlot::Model
                 | ArgumentSlot::Connection
@@ -460,7 +453,7 @@ impl Analyzer<'_> {
         &mut self,
         clause: &ast::TableClause,
         scope: &Scope,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         if clause.where_clause.is_some() {
             return Err(Error::invalid_clause(
                 Some(clause.span),
@@ -477,8 +470,7 @@ impl Analyzer<'_> {
                         .expect("a path expression always has a last name")
                         .to_string();
                     let (scan, scope) = self.with_ref_scan(index, range_var, path.span)?;
-                    let names = scope.columns.to_vec();
-                    (scan, names)
+                    (scan, scope.columns)
                 } else {
                     let (scan, table_names) = self.scan_table(path, None)?;
                     self.read_view_body(path, &*scan.table)?;
@@ -534,7 +526,7 @@ impl Analyzer<'_> {
         let input = std::mem::replace(&mut *relation.scan, r::Scan::SingleRow);
         *relation.scan = super::project_scan(input, exprs, column_list.clone());
         relation.argument_column_list = column_list;
-        resolution.relation_columns = names;
+        resolution.relation_columns = shared_names(names);
     }
 }
 
@@ -618,7 +610,7 @@ fn argument_span(argument: &ast::TvfArgument) -> Span {
 fn plain(argument: r::TvfArgument) -> TvfArgumentResolution {
     TvfArgumentResolution {
         argument,
-        relation_columns: Vec::new(),
+        relation_columns: no_columns(),
         is_descriptor_name_scope: false,
         span: None,
     }
@@ -626,7 +618,7 @@ fn plain(argument: r::TvfArgument) -> TvfArgumentResolution {
 
 fn relation_argument(
     scan: r::Scan,
-    names: Vec<NamedColumn>,
+    names: SharedNames,
     is_descriptor_name_scope: bool,
 ) -> TvfArgumentResolution {
     TvfArgumentResolution {
@@ -672,7 +664,7 @@ fn match_relation_schema(
              collation or type parameters",
         ));
     }
-    let provided_is_value_table = provided.len() == 1 && provided[0].is_value_table_column;
+    let provided_is_value_table = resolution.relation_columns.is_value_table();
     let mut supplying: Vec<(&str, usize)> = Vec::with_capacity(required.len());
     for (provided_index, column) in provided.iter().enumerate() {
         if !required

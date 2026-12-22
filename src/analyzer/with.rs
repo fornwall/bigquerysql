@@ -1,4 +1,5 @@
-use crate::analyzer::{Analyzer, NamedColumn, Scope, join::operand_scope, wrap_in_with};
+use crate::analyzer::query::QueryRole;
+use crate::analyzer::{Analyzer, Scope, SharedNames, no_columns, shared_names, wrap_in_with};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -33,7 +34,7 @@ pub(super) struct NamedSubquery {
     pub(super) name: SubqueryName,
     pub(super) unique_alias: String,
     pub(super) column_list: Vec<r::ResolvedColumn>,
-    pub(super) namelist: Vec<NamedColumn>,
+    pub(super) namelist: SharedNames,
     pub(super) state: SubqueryState,
 }
 
@@ -52,7 +53,7 @@ impl NamedSubquery {
             name,
             unique_alias,
             column_list: Vec::new(),
-            namelist: Vec::new(),
+            namelist: no_columns(),
             state: SubqueryState::NonRecursiveTerm,
         }
     }
@@ -149,7 +150,9 @@ impl Analyzer<'_> {
                 };
                 (scan, namelist)
             } else {
-                self.resolve_query(&entry.query, &entry.name.name)?
+                let (scan, scope) =
+                    self.resolve_query(&entry.query, &entry.name.name, QueryRole::Nested)?;
+                (scan, scope.columns)
             };
             let column_list = scan.column_list().to_vec();
             self.recorded_column_access
@@ -203,7 +206,7 @@ impl Analyzer<'_> {
         &mut self,
         name: &SubqueryName,
         query: &ast::Query,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         let unique_alias = self.with_clauses.unique_alias("$view");
         let registered = self.named_subquery_count();
         let resolved = self.resolve_recursive_query(name, query, unique_alias);
@@ -229,7 +232,7 @@ impl Analyzer<'_> {
             ));
         }
         let mut names = FastMap::default();
-        for named in &subquery.namelist {
+        for named in subquery.namelist.iter() {
             names.entry(named.column.id).or_insert(&named.name);
         }
         let first_id = self.next_column_id;
@@ -250,11 +253,10 @@ impl Analyzer<'_> {
             .extend(columns.iter().map(|c| c.id));
         let column_ids = subquery.column_list.iter().map(|old| old.id);
         let renewed: FastMap<usize, &r::ResolvedColumn> = column_ids.zip(&columns).collect();
-        let namelist: Vec<NamedColumn> = subquery
-            .namelist
-            .iter()
-            .map(|nc| nc.with_column((*renewed.get(&nc.column.id).unwrap_or(&&nc.column)).clone()))
-            .collect();
+        let namelist = shared_names(subquery.namelist.iter().map(|named| {
+            let column = renewed.get(&named.column.id).copied();
+            named.with_column(column.unwrap_or(&named.column).clone())
+        }));
 
         let scan = if subquery.state == SubqueryState::RecursiveTerm {
             let first_column_id = columns
@@ -280,7 +282,7 @@ impl Analyzer<'_> {
                 node_source: None,
             })
         };
-        Ok((scan, operand_scope(range_var, namelist, Vec::new())))
+        Ok((scan, self.operand_scope(Some(range_var), namelist)))
     }
 }
 
@@ -577,7 +579,8 @@ mod tests {
                     "outer".to_string(),
                 ));
 
-            let Err(error) = analyzer.resolve_query(&statement.query, "$query") else {
+            let Err(error) = analyzer.resolve_query(&statement.query, "$query", QueryRole::Nested)
+            else {
                 panic!("the malformed query resolved: {sql}")
             };
 

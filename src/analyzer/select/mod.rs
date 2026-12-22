@@ -8,8 +8,8 @@ use super::index::Named;
 use super::order_by::{OrderByOrdinals, OrderByPlan};
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
-    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn, Scope,
-    SharedNames, columns_of, is_internal_alias, project_scan, types, wrap_in_filter,
+    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NamedColumn, Scope, SharedNames,
+    columns_of, is_internal_alias, no_columns, project_scan, shared_names, types, wrap_in_filter,
     wrap_in_order_by, wrap_in_project,
 };
 use crate::ast;
@@ -29,8 +29,6 @@ pub(super) struct SelectInput<'a> {
     pub(super) kind: SelectKind,
     pub(super) scan: r::Scan,
     pub(super) scope: &'a Scope,
-    /// Input columns that stay ahead of the list's own.
-    pub(super) kept_columns: Vec<NamedColumn>,
     /// The producer of the columns the list computes.
     pub(super) query_alias: &'a str,
     /// Whether every item computes a column, even one that passes an input column through.
@@ -130,12 +128,14 @@ impl SelectKind {
         }
     }
 
+    /// Whether the input's columns stay ahead of the list's own.
+    pub(super) const fn keeps_input_columns(self) -> bool {
+        matches!(self, Self::PipeExtend | Self::PipeWindow)
+    }
+
     /// Whether a list that computes nothing leaves the input scan as it is.
     const fn keeps_input_scan(self) -> bool {
-        matches!(
-            self,
-            Self::PipeExtend | Self::PipeWindow | Self::PipeAggregate
-        )
+        self.keeps_input_columns() || matches!(self, Self::PipeAggregate)
     }
 
     /// The producer of the columns of a DISTINCT, and what is wrong with a type it cannot group.
@@ -382,7 +382,7 @@ impl Analyzer<'_> {
         limit_offset: Option<&ast::LimitOffset>,
         query_alias: &str,
         force_output_columns: bool,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, Scope)> {
         self.in_own_select_projects(|analyzer| {
             analyzer.skip_clauses_in_prefetch(select);
             let hints = analyzer.resolve_hint(select.hint.as_ref())?;
@@ -390,11 +390,11 @@ impl Analyzer<'_> {
             let (kind, scan, scope) = match &select.from {
                 None => {
                     reject_no_from_clauses(select, order_by)?;
-                    let scope = Scope::default().correlated_by(analyzer.correlation.clone());
+                    let scope = analyzer.scope_of(no_columns());
                     (SelectKind::QueryWithoutFrom, r::Scan::SingleRow, scope)
                 }
                 Some(from) => {
-                    let (mut scan, scope) = analyzer.resolve_from(from)?;
+                    let (mut scan, scope) = analyzer.resolve_table_expr(&from.table)?;
                     if let Some(clause) = &select.where_clause {
                         scan = analyzer.filter_by_where_clause(scan, &clause.expr, &scope)?;
                     }
@@ -419,7 +419,6 @@ impl Analyzer<'_> {
                 kind,
                 scan,
                 scope: &scope,
-                kept_columns: Vec::new(),
                 query_alias,
                 force_output_columns,
                 privacy,
@@ -435,7 +434,7 @@ impl Analyzer<'_> {
                 None => (scan, names),
                 Some(select_as) => analyzer.resolve_select_as(select_as, scan, names)?,
             };
-            Ok((hinted_scan(scan, hints), names))
+            Ok((hinted_scan(scan, hints), analyzer.scope_of(names)))
         })
     }
 
@@ -469,7 +468,7 @@ impl Analyzer<'_> {
         select: &ast::Select,
         order_by: Option<&ast::OrderBy>,
         mut input: SelectInput<'_>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         let privacy_mode = input.privacy.as_ref().map(|(mode, _)| *mode);
         if input.kind != SelectKind::QueryWithoutFrom {
             let options = input.privacy.take().map_or_default(|(_, options)| options);
@@ -485,10 +484,6 @@ impl Analyzer<'_> {
             self.set_window_clause(window_clause)?;
         }
         let items = self.resolve_select_list(select, order_by, &input)?;
-        if input.kind == SelectKind::PipeAggregate {
-            input.kept_columns =
-                std::mem::take(&mut self.select_projects.pipe_aggregate_group_columns);
-        }
         input.scan = wrap_in_project(
             input.scan,
             std::mem::take(&mut self.select_projects.before_aggregation),
@@ -897,7 +892,7 @@ impl Analyzer<'_> {
             };
             aliases.push(NamedColumn::explicit(name, column));
         }
-        let qualify_scope = scope.with_select_aliases(&Rc::new(NameList::new(aliases)));
+        let qualify_scope = scope.with_select_aliases(&shared_names(aliases));
         let context = ExprContext {
             clause: "SELECT",
             allows_aggregation: true,
@@ -919,12 +914,17 @@ impl Analyzer<'_> {
         order_by: Option<&ast::OrderBy>,
         input: SelectInput<'_>,
         items: Vec<SelectOutput>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         let SelectInput {
             kind, scan, scope, ..
         } = input;
         let mut exprs = Vec::with_capacity(items.len());
-        let mut columns = input.kept_columns;
+        // The columns that stay ahead of the list's own.
+        let mut columns = if kind.keeps_input_columns() {
+            scope.columns.to_vec()
+        } else {
+            std::mem::take(&mut self.select_projects.pipe_aggregate_group_columns)
+        };
         columns.reserve_exact(items.len());
         let mut calls = Vec::new();
         let mut item_spans = Vec::new();
@@ -940,7 +940,7 @@ impl Analyzer<'_> {
         }
         self.recorded_column_access
             .extend(columns.iter().map(|named| named.column.id));
-        let mut columns: SharedNames = Rc::new(NameList::new(columns));
+        let mut columns = shared_names(columns);
 
         let enclosing = std::mem::replace(&mut self.select_column_calls, calls);
         let clauses = self.resolve_clauses_over_select_list(
@@ -981,7 +981,7 @@ impl Analyzer<'_> {
             let (distinct, distinct_columns) =
                 self.distinct_aggregate(scan, &columns, producer, problem, |at| item_spans[at])?;
             scan = distinct;
-            columns = Rc::new(NameList::new(distinct_columns));
+            columns = distinct_columns;
             order = order_by
                 .map(|order_by| {
                     let sources = std::mem::take(&mut self.select_projects.distinct_sources);
@@ -999,7 +999,7 @@ impl Analyzer<'_> {
             None if select.distinct || exprs.is_empty() && kind.keeps_input_scan() => scan,
             None => project_scan(scan, exprs, column_list()),
         };
-        Ok((scan, Rc::unwrap_or_clone(columns).into_list()))
+        Ok((scan, columns))
     }
 
     /// Resolves HAVING, QUALIFY and ORDER BY, which read the select list's `columns`.
@@ -1055,7 +1055,7 @@ impl Analyzer<'_> {
         producer: &'static str,
         problem: &str,
         at: impl Fn(usize) -> Span,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         let mut group_by_list: Vec<r::ComputedColumn> = Vec::new();
         let mut remapped = Vec::with_capacity(names.len());
         let mut by_input: FastMap<usize, r::ResolvedColumn> = FastMap::default();
@@ -1106,7 +1106,7 @@ impl Analyzer<'_> {
                     column_list,
                 },
             })),
-            remapped,
+            shared_names(remapped),
         ))
     }
 }

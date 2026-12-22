@@ -2,7 +2,7 @@ use super::aggregate::GROUP_BY_PRODUCER;
 use super::expr::literal::parse_int_literal;
 use super::scope::NamedColumn;
 use super::select::star::unpack_is_not_supported;
-use super::{Analyzer, ExprContext, Scope, functions, join, types};
+use super::{Analyzer, ExprContext, Scope, functions, shared_names, types};
 use crate::ast;
 use crate::encoding::civil::civil_from_days;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -39,13 +39,11 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         reject_value_table(&input_scope, "PIVOT", pivot.span)?;
 
-        let pivot_scope = input_scope.clone().correlated_by(self.correlation.clone());
-
         let mut pivot_expr_list = Vec::with_capacity(pivot.exprs.len());
         let mut pre_aggregate = Vec::new();
         for item in &pivot.exprs {
             let (expr, mut before_aggregate) =
-                self.resolve_pivot_aggregate(&item.expr, &pivot_scope)?;
+                self.resolve_pivot_aggregate(&item.expr, &input_scope)?;
             pre_aggregate.append(&mut before_aggregate);
             pivot_expr_list.push(r::PivotExpr {
                 expr,
@@ -56,7 +54,7 @@ impl Analyzer<'_> {
 
         let context = ExprContext::clause("PIVOT");
         let for_expr =
-            self.in_context(context, |a| a.resolve_expr(&pivot.for_expr, &pivot_scope))?;
+            self.in_context(context, |a| a.resolve_expr(&pivot.for_expr, &input_scope))?;
         if let Some(no_grouping_type) = types::ungroupable_description(for_expr.ty()) {
             return Err(Error::type_mismatch(
                 Some(pivot.for_expr.span()),
@@ -74,7 +72,7 @@ impl Analyzer<'_> {
         for value in &pivot.values {
             let context = ExprContext::clause("IN clause");
             let resolved =
-                self.in_context(context, |a| a.resolve_expr(&value.expr, &pivot_scope))?;
+                self.in_context(context, |a| a.resolve_expr(&value.expr, &input_scope))?;
             if !super::ddl::is_constant_expression(&resolved) {
                 return Err(Error::invalid_clause_argument(
                     Some(value.expr.span()),
@@ -152,7 +150,7 @@ impl Analyzer<'_> {
             .map(|key| key.column.clone())
             .chain(pivot_column_list.iter().map(|pivot| pivot.column.clone()))
             .collect();
-        let output_scope = output_scope(pivot.alias.as_ref(), &column_list);
+        let output_scope = self.table_op_scope(pivot.alias.as_ref(), &column_list);
         Ok((
             r::Scan::Pivot(Box::new(r::PivotScan {
                 input: r::ScanSpine::new(input),
@@ -181,7 +179,6 @@ impl Analyzer<'_> {
             ));
         }
 
-        let scope = input_scope.clone().correlated_by(self.correlation.clone());
         let input_ids = input
             .column_list()
             .iter()
@@ -210,7 +207,7 @@ impl Analyzer<'_> {
                 };
                 column_names.extend(path.names.last().map(|name| name.name.as_str()));
                 let context = ExprContext::clause("IN clause");
-                let resolved = self.in_context(context, |a| a.resolve_expr(expr, &scope))?;
+                let resolved = self.in_context(context, |a| a.resolve_expr(expr, &input_scope))?;
                 let r::Expr::ColumnRef {
                     column,
                     is_correlated,
@@ -313,7 +310,7 @@ impl Analyzer<'_> {
             .chain([&label_column])
             .cloned()
             .collect();
-        let output_scope = output_scope(unpivot.alias.as_ref(), &column_list);
+        let output_scope = self.table_op_scope(unpivot.alias.as_ref(), &column_list);
         Ok((
             r::Scan::Unpivot(Box::new(r::UnpivotScan {
                 input: r::ScanSpine::new(input),
@@ -348,12 +345,12 @@ impl Analyzer<'_> {
             })
             .collect()
     }
-}
 
-fn output_scope(alias: Option<&ast::Alias>, columns: &[r::ResolvedColumn]) -> Scope {
-    let names = columns.iter().cloned().map(NamedColumn::explicit_of);
-    let alias = alias.map(|alias| alias.name.name.clone());
-    join::aliased_operand_scope(alias, names.collect())
+    fn table_op_scope(&self, alias: Option<&ast::Alias>, columns: &[r::ResolvedColumn]) -> Scope {
+        let names = columns.iter().cloned().map(NamedColumn::explicit_of);
+        let alias = alias.map(|alias| alias.name.name.clone());
+        self.operand_scope(alias, shared_names(names))
+    }
 }
 
 fn reject_value_table(scope: &Scope, operator: &str, at: Span) -> Result<()> {

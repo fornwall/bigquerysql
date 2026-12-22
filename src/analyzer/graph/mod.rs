@@ -1,4 +1,4 @@
-use super::{Analyzer, NamedColumn};
+use super::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::catalog::PropertyGraph;
@@ -71,7 +71,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_graph_table(
         &mut self,
         query: &ast::GraphTableQuery,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, Scope)> {
         let graph = self.graph_of_table_query(query)?;
         let (scan, names) =
             self.with_active_property_graph(graph.clone(), |analyzer| match &query.body {
@@ -90,7 +90,7 @@ impl Analyzer<'_> {
                 names_span: query.span,
             },
         )?;
-        Ok((resolved.scan, resolved.names))
+        Ok((resolved.scan, self.scope_of(resolved.names)))
     }
 
     fn graph_of_table_query(&self, query: &ast::GraphTableQuery) -> Result<Arc<dyn PropertyGraph>> {

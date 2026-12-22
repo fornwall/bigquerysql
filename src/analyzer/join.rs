@@ -1,7 +1,8 @@
 use crate::analyzer::array::ArraySource;
 use crate::analyzer::index::Names;
-use crate::analyzer::scope::{self, NameList, SharedNames};
-use crate::analyzer::{Analyzer, NamedColumn, RangeVariable, Scope, types};
+use crate::analyzer::query::QueryRole;
+use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
+use crate::analyzer::{Analyzer, NamedColumn, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
@@ -96,7 +97,7 @@ impl Analyzer<'_> {
     #[inline(never)]
     fn resolve_tvf_operand(&mut self, tvf: &ast::Tvf) -> Result<(r::Scan, Scope)> {
         let scope = if super::tvf::calls_graph_expand(tvf) {
-            Scope::default().correlated_by(self.correlation.clone())
+            self.scope_of(no_columns())
         } else {
             Scope::default()
         };
@@ -111,7 +112,7 @@ impl Analyzer<'_> {
             ));
         }
         let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
-        let scope = aliased_operand_scope(alias, names);
+        let scope = self.operand_scope(alias, names);
         let (scan, scope) = match tvf.pivot.as_deref() {
             Some(pivot) => self.resolve_pivot_or_unpivot(scan, scope, pivot)?,
             None => (scan, scope),
@@ -125,8 +126,8 @@ impl Analyzer<'_> {
         graph: &ast::GraphTableQuery,
     ) -> Result<(r::Scan, Scope)> {
         let alias = graph.alias.as_ref().map(|alias| alias.name.name.clone());
-        let (scan, names) = self.resolve_graph_table(graph)?;
-        Ok((scan, aliased_operand_scope(alias, names)))
+        let (scan, scope) = self.resolve_graph_table(graph)?;
+        Ok((scan, self.operand_scope(alias, scope.columns)))
     }
 
     fn reject_group_rows(
@@ -159,8 +160,8 @@ impl Analyzer<'_> {
         let query_alias = alias
             .clone()
             .unwrap_or_else(|| self.new_subquery_producer());
-        let (scan, namelist) = self.resolve_query(&ts.query, &query_alias)?;
-        self.finish_table_subquery(ts, alias, scan, namelist)
+        let (scan, scope) = self.resolve_query(&ts.query, &query_alias, QueryRole::Nested)?;
+        self.finish_table_subquery(ts, alias, scan, scope.columns)
     }
 
     fn finish_table_subquery(
@@ -168,10 +169,10 @@ impl Analyzer<'_> {
         ts: &ast::TableSubquery,
         alias: Option<String>,
         mut scan: r::Scan,
-        namelist: Vec<NamedColumn>,
+        columns: SharedNames,
     ) -> Result<(r::Scan, Scope)> {
         scan.clear_is_ordered();
-        let scope = aliased_operand_scope(alias, namelist);
+        let scope = self.operand_scope(alias, columns);
         let (scan, scope) = match ts.pivot.as_deref() {
             Some(clause) => self.resolve_pivot_or_unpivot(scan, scope, clause),
             None => Ok((scan, scope)),
@@ -201,7 +202,7 @@ impl Analyzer<'_> {
         mut left_scan: r::Scan,
         left_scope: Scope,
     ) -> Result<(r::Scan, Scope)> {
-        if let Some(source) = self.array_operand(&join.right, &left_scope) {
+        if let Some(source) = ArraySource::of_operand(&join.right, &left_scope) {
             return self.add_array_scan(join, source, left_scan, left_scope);
         }
         let (mut right_scan, right_scope) = self.resolve_table_expr_in(&join.right, false)?;
@@ -222,8 +223,7 @@ impl Analyzer<'_> {
                 (using.scope, Some(using.join_expr), using.full_join_columns)
             } else {
                 let scope =
-                    merge_scopes(left_scope, right_scope, &[], alias_location(&join.right))?
-                        .correlated_by(self.correlation.clone());
+                    merge_scopes(left_scope, right_scope, &[], alias_location(&join.right))?;
                 let expr = match &join.condition {
                     Some(ast::JoinCondition::On { expr, span }) => {
                         self.resolve_on_condition(expr, *span, &kind, &scope)?
@@ -322,7 +322,7 @@ impl Analyzer<'_> {
             output.push(NamedColumn::explicit(name.name.clone(), column));
         }
 
-        let scope = self.finish_using_scope(left, right, &seen, output, using_at)?;
+        let scope = finish_using_scope(left, right, &seen, output, using_at)?;
         let join_expr = self
             .conjunction(predicates, names[0].span)?
             .expect("USING names a column");
@@ -333,35 +333,6 @@ impl Analyzer<'_> {
             left_fields,
             right_fields,
         })
-    }
-
-    fn finish_using_scope(
-        &self,
-        left: Scope,
-        right: Scope,
-        seen: &[String],
-        mut output: Vec<NamedColumn>,
-        using_at: Span,
-    ) -> Result<Scope> {
-        for column in left.columns.iter().chain(right.columns.iter()) {
-            if !seen.iter().any(|name| column.name.eq_ignore_case(name)) {
-                output.push(scope::exclude_using_fields(column, seen));
-            }
-        }
-        let pseudo_columns = left
-            .pseudo_columns
-            .iter()
-            .chain(right.pseudo_columns.iter());
-        let pseudo_columns = scope::shared_names(
-            pseudo_columns
-                .filter(|column| !seen.iter().any(|key| column.name.eq_ignore_case(key)))
-                .cloned()
-                .collect(),
-        );
-        let mut merged = merge_scopes(left, right, seen, using_at)?;
-        merged.columns = Rc::new(NameList::new(output));
-        merged.pseudo_columns = pseudo_columns;
-        Ok(merged.correlated_by(self.correlation.clone()))
     }
 
     /// The `AND` of `predicates`, or `None` without any.
@@ -522,7 +493,6 @@ impl Analyzer<'_> {
             ));
         }
         let hint_list = self.resolve_join_hints(join)?;
-        let outer = left_scope.clone().correlated_by(self.correlation.clone());
         let ast::TableExpr::Path(tp) = &join.right else {
             unreachable!("an array operand is always a table path expression")
         };
@@ -535,7 +505,6 @@ impl Analyzer<'_> {
                 is_outer: join.join_type == AstJoinType::Left,
                 hint_list,
             }),
-            &outer,
         )
     }
 
@@ -605,6 +574,34 @@ fn is_lateral(te: &ast::TableExpr) -> bool {
     }
 }
 
+fn finish_using_scope(
+    left: Scope,
+    right: Scope,
+    seen: &[String],
+    mut output: Vec<NamedColumn>,
+    using_at: Span,
+) -> Result<Scope> {
+    for column in left.columns.iter().chain(right.columns.iter()) {
+        if !seen.iter().any(|name| column.name.eq_ignore_case(name)) {
+            output.push(scope::exclude_using_fields(column, seen));
+        }
+    }
+    let pseudo_columns = left
+        .pseudo_columns
+        .iter()
+        .chain(right.pseudo_columns.iter());
+    let pseudo_columns = shared_names(
+        pseudo_columns
+            .filter(|column| !seen.iter().any(|key| column.name.eq_ignore_case(key)))
+            .cloned(),
+    );
+    Ok(Scope {
+        columns: shared_names(output),
+        pseudo_columns,
+        ..merge_scopes(left, right, seen, using_at)?
+    })
+}
+
 fn merge_scopes(
     left: Scope,
     right: Scope,
@@ -656,40 +653,5 @@ fn alias_location(te: &ast::TableExpr) -> Span {
         | ast::TableExpr::Join(_)
         | ast::TableExpr::GraphTable(_)
         | ast::TableExpr::PipeJoinLhsPlaceholder { .. } => te.span(),
-    }
-}
-
-pub(super) fn aliased_operand_scope(alias: Option<String>, columns: Vec<NamedColumn>) -> Scope {
-    match alias {
-        Some(alias) => operand_scope(alias, columns, Vec::new()),
-        None => super::pipe::input_scope(columns),
-    }
-}
-
-pub(super) fn operand_scope(
-    name: String,
-    mut columns: Vec<NamedColumn>,
-    pseudo_columns: Vec<NamedColumn>,
-) -> Scope {
-    let value_table = super::select::select_as::is_value_table(&columns);
-    if value_table {
-        let [only] = &mut columns[..] else {
-            unreachable!("a value table namelist is exactly one value table column")
-        };
-        only.name = name.as_str().into();
-    }
-    let columns: SharedNames = Rc::new(NameList::new(columns));
-    let pseudo_columns = scope::shared_names(pseudo_columns);
-    Scope {
-        range_vars: Rc::new(Names::new(vec![RangeVariable {
-            name,
-            columns: Rc::clone(&columns),
-            pseudo_columns: Rc::clone(&pseudo_columns),
-            value_table,
-            pattern_variable: false,
-        }])),
-        columns,
-        pseudo_columns,
-        ..Scope::default()
     }
 }

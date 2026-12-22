@@ -1,7 +1,6 @@
 use super::{Branch, SetOperationSyntax, is_by_name, propagation_mode, propagation_mode_name};
-use crate::analyzer::index::Names;
 use crate::analyzer::select::star::listed_identifier;
-use crate::analyzer::{NamedColumn, is_internal_alias};
+use crate::analyzer::{NameList, is_internal_alias};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::ColumnPropagationMode as P;
@@ -12,15 +11,12 @@ use std::sync::Arc;
 pub(super) struct BranchNames<'a> {
     /// The branch's place in the set operation.
     branch: usize,
-    columns: Names<&'a [NamedColumn]>,
+    columns: &'a NameList,
 }
 
 impl<'a> BranchNames<'a> {
-    pub(super) fn new(branch: usize, columns: &'a [NamedColumn]) -> Self {
-        BranchNames {
-            branch,
-            columns: Names::new(columns),
-        }
+    pub(super) fn new(branch: usize, columns: &'a NameList) -> Self {
+        BranchNames { branch, columns }
     }
 
     /// The position of the first column named `name`.

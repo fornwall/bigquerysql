@@ -12,7 +12,7 @@ use super::super::GRAPH_TABLE_PRODUCER;
 use super::{WorkingTable, check_unambiguous};
 use crate::analyzer::functions::array_element_collation;
 use crate::analyzer::set_op::{Branch, column_supertypes, operation_type};
-use crate::analyzer::{Analyzer, NamedColumn};
+use crate::analyzer::{Analyzer, NamedColumn, shared_names};
 
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_for(
@@ -41,7 +41,7 @@ impl Analyzer<'_> {
             array_element_collation(array.value_collation()),
         );
         let mut names = input.names;
-        names.push(NamedColumn::explicit(element_name, element.clone()));
+        Rc::make_mut(&mut names).push(NamedColumn::explicit(element_name, element.clone()));
 
         let offset = if let Some(with_offset) = &for_op.with_offset {
             let (name, span): (&str, crate::Span) = match &with_offset.alias {
@@ -51,7 +51,7 @@ impl Analyzer<'_> {
             self.reject_graph_capture_redeclaration(name, span)?;
             let name: Arc<str> = name.into();
             let column = self.new_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), Type::Int64);
-            names.push(NamedColumn::explicit(name, column.clone()));
+            Rc::make_mut(&mut names).push(NamedColumn::explicit(name, column.clone()));
             Some(column)
         } else {
             None
@@ -84,7 +84,7 @@ impl Analyzer<'_> {
     ) -> Result<WorkingTable> {
         let mut resolved = self.resolve_graph_sample_clause(&sample_op.sample, input)?;
         resolved.names_span = sample_op.span;
-        for named in &resolved.names {
+        for named in resolved.names.iter() {
             self.reject_graph_capture_redeclaration(&named.name, sample_op.span)?;
         }
         Ok(resolved)
@@ -117,7 +117,7 @@ impl Analyzer<'_> {
         let (scan, scope) = self.resolve_tablesample(sample, input.scan, scope)?;
         Ok(WorkingTable {
             scan,
-            names: Rc::unwrap_or_clone(scope.columns).into_list(),
+            names: scope.columns,
             ..input
         })
     }
@@ -161,11 +161,7 @@ impl Analyzer<'_> {
             )?;
             self.recorded_column_access
                 .extend(resolved.names.iter().map(|named| named.column.id));
-            branches.push(Branch {
-                scan: resolved.scan,
-                namelist: resolved.names,
-                positions: None,
-            });
+            branches.push(Branch::new((resolved.scan, resolved.names)));
         }
 
         let names = align_graph_set_branches(&mut branches, first.op.span)?;
@@ -181,20 +177,19 @@ impl Analyzer<'_> {
         let targets: Vec<&Type> = supertypes.iter().collect();
         let mut input_item_list = Vec::with_capacity(branches.len());
         for (index, mut branch) in branches.into_iter().enumerate() {
-            let producer = format!("$graph_set_op{}_cast", index + 1);
-            let (casts, columns) =
-                self.cast_columns(&branch.scan, &branch.namelist, &targets, &producer)?;
+            let (casts, columns) = self.cast_columns(
+                &branch.scan,
+                &branch.namelist,
+                &targets,
+                ("$graph_set_op", index),
+            )?;
             attach_graph_projection(&mut branch.scan, casts, columns.clone());
             input_item_list.push(r::SetOperationItem {
                 scan: r::ScanSpine::new(branch.scan),
                 output_column_list: columns,
             });
         }
-        let names = column_list
-            .iter()
-            .cloned()
-            .map(NamedColumn::explicit_of)
-            .collect();
+        let names = shared_names(column_list.iter().cloned().map(NamedColumn::explicit_of));
         Ok(WorkingTable {
             scan: r::Scan::SetOperation(r::SetOperationScan {
                 hint_list: Vec::new(),
@@ -232,7 +227,7 @@ fn align_graph_set_branches(
         };
         let aligned: Option<Vec<NamedColumn>> = first_names.iter().map(find).collect();
         match aligned.filter(|_| branch.namelist.len() == first_names.len()) {
-            Some(aligned) => branch.namelist = aligned,
+            Some(aligned) => branch.namelist = shared_names(aligned),
             None => {
                 return Err(Error::invalid_clause(
                     Some(error_location),

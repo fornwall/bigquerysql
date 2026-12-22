@@ -1,7 +1,7 @@
 use super::{create_mode, identifier_vector, is_temp};
+use crate::analyzer::query::QueryRole;
 use crate::analyzer::{
-    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan,
-    select::select_as, types,
+    Analyzer, QUERY_PRODUCER, Scope, aggregate, functions, is_internal_alias, project_scan, types,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
@@ -458,15 +458,16 @@ impl Analyzer<'_> {
         arguments: &[FunctionArgument],
         declared_schema: Option<Vec<Column>>,
     ) -> Result<(r::Scan, Vec<r::OutputColumn>, Vec<Column>)> {
-        let (scan, namelist) = self.with_function_arguments(arguments, |analyzer| {
-            analyzer.resolve_query(query, QUERY_PRODUCER)
+        let (scan, scope) = self.with_function_arguments(arguments, |analyzer| {
+            analyzer.resolve_query(query, QUERY_PRODUCER, QueryRole::Nested)
         })?;
-        let body_is_value_table = select_as::is_value_table(&namelist);
+        let body_is_value_table = scope.columns.is_value_table();
         let returns_value_table = body_is_value_table
             || declared_schema
                 .as_ref()
                 .is_some_and(|schema| is_value_table_schema(schema));
-        let output_column_list: Vec<r::OutputColumn> = namelist
+        let output_column_list: Vec<r::OutputColumn> = scope
+            .columns
             .iter()
             .map(|named| r::OutputColumn {
                 name: if returns_value_table && !is_internal_alias(&named.name) {

@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;
@@ -7,8 +5,7 @@ use crate::types::Type;
 
 use super::super::limit::{LimitOperandClause, limit_offset_scan};
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, NameList, OrderByOrdinals, columns_of, types,
-    wrap_in_order_by,
+    AnalyticContext, Analyzer, ExprContext, OrderByOrdinals, columns_of, types, wrap_in_order_by,
 };
 use super::operator::WorkingTable;
 
@@ -20,7 +17,6 @@ impl Analyzer<'_> {
     ) -> Result<WorkingTable> {
         if let Some(order_by) = &order_page.order_by {
             let scope = self.graph_scope(&input.names);
-            let names = Rc::new(NameList::new(input.names.clone()));
             let context = ExprContext {
                 clause: "GQL standalone ORDER BY",
                 analytic: AnalyticContext::Allowed,
@@ -28,7 +24,7 @@ impl Analyzer<'_> {
             };
             let ordinals = OrderByOrdinals::RejectedInGql;
             let plan = self.in_graph_context(context, |analyzer| {
-                analyzer.resolve_order_by(order_by, &scope, &names, ordinals)
+                analyzer.resolve_order_by(order_by, &scope, &scope.columns, ordinals)
             })?;
             input.scan = wrap_in_order_by(input.scan, plan, columns_of(&input.names));
         }

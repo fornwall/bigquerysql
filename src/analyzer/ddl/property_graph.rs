@@ -1,5 +1,5 @@
 use super::{create_mode, identifier_vector, is_temp};
-use crate::analyzer::{Analyzer, ExprContext, Scope, join};
+use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
 use crate::ast;
@@ -207,7 +207,7 @@ impl Analyzer<'_> {
             }
         };
 
-        let scope = join::operand_scope(alias.clone(), names.columns, names.pseudo_columns);
+        let scope = self.operand_scope(Some(alias.clone()), names);
         let (label_name_list, property_definition_list) = self.resolve_labels_and_properties(
             ast_table,
             &alias,

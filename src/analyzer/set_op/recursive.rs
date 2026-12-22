@@ -6,7 +6,7 @@ use super::{
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::types::implicitly_coerces_to;
 use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryName, SubqueryState};
-use crate::analyzer::{Analyzer, NamedColumn, functions};
+use crate::analyzer::{Analyzer, NameList, SharedNames, functions};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -20,7 +20,7 @@ impl Analyzer<'_> {
         name: &SubqueryName,
         query: &ast::Query,
         unique_alias: String,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         let syntax = recursive_union(query)?;
         self.with_clauses
             .subqueries
@@ -32,7 +32,7 @@ impl Analyzer<'_> {
         let by_name = syntax.first().column_match.is_some();
         let mut seeds = Vec::new();
         if let Inputs::Pipe(arguments) = syntax.inputs {
-            let (scan, names) = self.resolve_query_names(
+            let (scan, scope) = self.resolve_query_with_operators(
                 query,
                 &format!("{}1", op_type.producer()),
                 QueryRole::Nested,
@@ -45,7 +45,7 @@ impl Analyzer<'_> {
                      only one query argument",
                 ));
             }
-            seeds.push(Branch::new((scan, names.into_columns())));
+            seeds.push(Branch::new((scan, scope.columns)));
         }
         validate_operators(&syntax, true)?;
         let hint_list = self.resolve_hint(syntax.first().hint.as_ref())?;
@@ -112,8 +112,8 @@ impl Analyzer<'_> {
         reject_uncoercible_recursive_columns(&branch, &namelist, at)?;
         self.recorded_column_access
             .extend(branch.namelist.iter().map(|c| c.column.id));
-        let producer = format!("{}{}_cast", op_type.producer(), seed_count + 1);
-        let recursive_term = self.cast_branch(branch, &column_list, &producer)?;
+        let recursive_term =
+            self.cast_branch(branch, &column_list, (op_type.producer(), seed_count))?;
         let recursive_term = self.finish_item(recursive_term, &column_list);
         check_recursive_scan_collations(
             syntax.span,
@@ -200,7 +200,7 @@ fn recursive_union(query: &ast::Query) -> Result<SetOperationSyntax<'_>> {
 /// non-recursive term.
 fn reject_uncoercible_recursive_columns(
     branch: &Branch,
-    non_recursive: &[NamedColumn],
+    non_recursive: &NameList,
     at: Span,
 ) -> Result<()> {
     let computed = computed_exprs(&branch.scan);

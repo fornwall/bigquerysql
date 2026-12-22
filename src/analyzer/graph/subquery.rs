@@ -10,7 +10,7 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::scope::{CorrelationScope, Lookup};
-use super::super::{Analyzer, NameList, NamedColumn, Scope, project_scan, types};
+use super::super::{Analyzer, NamedColumn, Scope, project_scan, shared_names, types};
 use super::operator::{WorkingTable, check_unambiguous};
 use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
@@ -48,7 +48,7 @@ impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_graph_pattern_exists_subquery(
         &mut self,
         query: &ast::GqlGraphPatternQuery,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, Scope)> {
         let graph = self.graph_for_subquery(query.graph.as_ref())?;
         self.with_active_property_graph(graph.clone(), |analyzer| {
             let (mut pattern, _) =
@@ -62,7 +62,7 @@ impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_graph_linear_exists_subquery(
         &mut self,
         query: &ast::GqlLinearOpsQuery,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, Scope)> {
         let graph = self.graph_for_subquery(query.graph.as_ref())?;
         self.with_active_property_graph(graph.clone(), |analyzer| {
             let input = WorkingTable::single_row(query.span);
@@ -76,7 +76,7 @@ impl Analyzer<'_> {
         &mut self,
         graph: Arc<dyn PropertyGraph>,
         input: r::Scan,
-    ) -> (r::Scan, Vec<NamedColumn>) {
+    ) -> (r::Scan, Scope) {
         let name: Arc<str> = "literal_true".into();
         let column = self.new_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), Type::Bool);
         self.recorded_column_access.insert(column.id);
@@ -112,7 +112,10 @@ impl Analyzer<'_> {
             shape_expr_list: Vec::new(),
             column_list: vec![column.clone()],
         });
-        (scan, vec![NamedColumn::implicit(name, column)])
+        (
+            scan,
+            self.scope_of(shared_names([NamedColumn::implicit(name, column)])),
+        )
     }
 
     pub(super) fn resolve_graph_inline_call(
@@ -203,7 +206,7 @@ impl Analyzer<'_> {
         parameters.dedup_by_key(|parameter| parameter.column.id);
 
         let capture_scope = Scope {
-            columns: Rc::new(NameList::new(captures.clone())),
+            columns: shared_names(captures.iter().cloned()),
             ..Scope::default()
         };
         let outer_correlation = self
@@ -220,7 +223,7 @@ impl Analyzer<'_> {
         let resolved = resolved?;
 
         let mut names = input.names;
-        names.extend(resolved.names);
+        Rc::make_mut(&mut names).extend(resolved.names.iter().cloned());
         self.reject_graph_output_capture_collisions(&names, input.names_span)?;
         check_unambiguous(&names, call.subquery.span)?;
         let subquery_columns = resolved.scan.column_list().to_vec();

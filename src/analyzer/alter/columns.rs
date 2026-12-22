@@ -1,7 +1,5 @@
 use super::{Alter, column_action_name, column_named};
-use crate::analyzer::{
-    Analyzer, NamedColumn, Scope, column_default, join, range_variable_name, types,
-};
+use crate::analyzer::{Analyzer, NamedColumn, Scope, column_default, range_variable_name, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -107,7 +105,7 @@ impl Analyzer<'_> {
                 let (_, table) = self.scan_table(&alter.stmt.name, None)?;
                 let table_name = alter.stmt.name.names.last().map(ast::Identifier::as_str);
                 let range_variable = range_variable_name(None, table_name);
-                let mut scope = join::operand_scope(range_variable, table.columns, Vec::new());
+                let mut scope = self.operand_scope(Some(range_variable), table.columns);
                 Rc::make_mut(&mut scope.columns).extend(alter.added_columns.iter().cloned());
                 scope
             }

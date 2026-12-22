@@ -2,7 +2,9 @@ use crate::analyzer::aggregate::{Aggregation, EnclosingQuery};
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, add_cast_or_convert_literal};
-use crate::analyzer::{Analyzer, ExprContext, NamedColumn, Scope, functions, project_scan};
+use crate::analyzer::{
+    Analyzer, ExprContext, NamedColumn, Scope, SharedNames, functions, project_scan,
+};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::hash::FastMap;
@@ -33,7 +35,7 @@ pub(in crate::analyzer) struct SelectSubqueries {
 struct ResolvedSubquery {
     span: crate::Span,
     scan: r::Scan,
-    names: Vec<NamedColumn>,
+    names: SharedNames,
     correlated: bool,
 }
 
@@ -78,7 +80,7 @@ impl SelectSubqueries {
         self.replaying = true;
     }
 
-    fn take(&mut self, query: &ast::Query) -> Option<(r::Scan, Vec<NamedColumn>)> {
+    fn take(&mut self, query: &ast::Query) -> Option<(r::Scan, SharedNames)> {
         if !self.replaying {
             return None;
         }
@@ -87,14 +89,14 @@ impl SelectSubqueries {
         Some((resolved.scan, resolved.names))
     }
 
-    fn record(&mut self, query: &ast::Query, scan: &r::Scan, names: &[NamedColumn]) {
+    fn record(&mut self, query: &ast::Query, scan: &r::Scan, names: &SharedNames) {
         if self.recording {
             self.queries.insert(
                 std::ptr::from_ref(query).addr(),
                 ResolvedSubquery {
                     span: query.span,
                     scan: scan.clone(),
-                    names: names.to_vec(),
+                    names: Rc::clone(names),
                     correlated: !free_columns(scan).is_empty(),
                 },
             );
@@ -132,7 +134,7 @@ impl Analyzer<'_> {
         hint_list: Vec<r::ResolvedOption>,
         span: crate::Span,
         mut subquery: r::Scan,
-        namelist: Vec<NamedColumn>,
+        namelist: SharedNames,
     ) -> Result<r::Expr> {
         let ty = if subquery_type == r::SubqueryType::Exists {
             Type::Bool
@@ -234,7 +236,7 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::Query,
         scope: &Scope,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         if let Some(resolved) = self.select_projects.subqueries.take(query) {
             return Ok(resolved);
         }
@@ -243,8 +245,9 @@ impl Analyzer<'_> {
         let mut outer_analytic = std::mem::take(&mut self.analytic);
         let mut outer_horizontal_input = self.horizontal_aggregate_input.take();
         let resolved = self.in_context(ExprContext::default(), |analyzer| {
-            analyzer.resolve_query_in(query, EXPR_SUBQUERY_PRODUCER, QueryRole::ExpressionSubquery)
+            analyzer.resolve_query(query, EXPR_SUBQUERY_PRODUCER, QueryRole::ExpressionSubquery)
         });
+        let resolved = resolved.map(|(scan, scope)| (scan, scope.columns));
         self.restore_subquery_aggregation();
         self.match_recognize.leave(outer_match_recognize);
         // Swapping back, unlike assigning, adds no temporary copy to this recursive

@@ -1,4 +1,4 @@
-use super::{Analyzer, QUERY_PRODUCER, Scope, output_columns, select::select_as, table_prefetch};
+use super::{Analyzer, QUERY_PRODUCER, Scope, output_columns, query::QueryRole, table_prefetch};
 use crate::analysis::Analysis;
 use crate::ast;
 use crate::ast::visit::Node;
@@ -83,11 +83,12 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         }
         ast::StatementKind::Query(qs) => {
             analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
-            let (query, namelist) = analyzer.resolve_statement_query(&qs.query, QUERY_PRODUCER)?;
+            let (query, Scope { columns, .. }) =
+                analyzer.resolve_query(&qs.query, QUERY_PRODUCER, QueryRole::Statement)?;
             let query = r::QueryStmt {
                 hint_list: Vec::new(),
-                output_columns: output_columns(&namelist),
-                is_value_table: select_as::is_value_table(&namelist),
+                output_columns: output_columns(&columns),
+                is_value_table: columns.is_value_table(),
                 query,
             };
             Ok(r::Statement::Query(query))

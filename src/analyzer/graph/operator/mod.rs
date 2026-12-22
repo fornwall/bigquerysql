@@ -1,4 +1,3 @@
-use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -9,12 +8,12 @@ use crate::error::{Error, Result};
 use crate::resolved as r;
 
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NameList, NamedColumn,
-    Scope, SelectInput, SelectKind, columns_of,
+    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope,
+    SelectInput, SelectKind, SharedNames, columns_of,
     index::Names,
-    project_scan,
-    scope::{RangeVariable, is_internal_alias, no_columns},
-    wrap_in_filter,
+    no_columns, project_scan,
+    scope::{RangeVariable, is_internal_alias},
+    shared_names, wrap_in_filter,
 };
 
 mod extended;
@@ -23,7 +22,7 @@ use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
 pub(super) struct WorkingTable {
     pub(super) scan: r::Scan,
-    pub(super) names: Vec<NamedColumn>,
+    pub(super) names: SharedNames,
     pub(super) names_span: crate::Span,
 }
 
@@ -31,7 +30,7 @@ impl WorkingTable {
     pub(super) fn single_row(span: crate::Span) -> Self {
         WorkingTable {
             scan: r::Scan::SingleRow,
-            names: Vec::new(),
+            names: no_columns(),
             names_span: span,
         }
     }
@@ -119,7 +118,7 @@ impl Analyzer<'_> {
         &mut self,
         property_graph: Arc<dyn PropertyGraph>,
         ops: &ast::GqlOperatorList,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         let input = WorkingTable::single_row(ops.span);
         let resolved = self.resolve_graph_operator_list(property_graph.as_ref(), ops, input)?;
         let column_list = resolved.scan.column_list().to_vec();
@@ -249,7 +248,6 @@ impl Analyzer<'_> {
             kind,
             scan: input.scan,
             scope: &scope,
-            kept_columns: Vec::new(),
             query_alias: GRAPH_TABLE_PRODUCER,
             force_output_columns: true,
             privacy: None,
@@ -318,7 +316,7 @@ impl Analyzer<'_> {
                 column: column.clone(),
                 expr: resolved,
             });
-            names.push(NamedColumn::explicit(name, column));
+            Rc::make_mut(&mut names).push(NamedColumn::explicit(name, column));
         }
         check_unambiguous(&names, let_op.defs.span)?;
 
@@ -345,25 +343,25 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(super) fn graph_scope(&self, names: &[NamedColumn]) -> Scope {
-        let mut scope = Scope {
-            columns: Rc::new(NameList::new(names.to_vec())),
-            ..Scope::default()
-        };
-        if names.iter().any(|named| named.is_value_table_column) {
-            let range_vars = names
-                .iter()
-                .filter(|named| named.is_value_table_column && !is_internal_alias(&named.name))
-                .map(|named| RangeVariable {
-                    name: named.name.to_string(),
-                    columns: Rc::new(NameList::new(vec![named.clone()])),
-                    pseudo_columns: no_columns(),
-                    value_table: true,
-                    pattern_variable: false,
-                });
-            scope.range_vars = Rc::new(Names::new(range_vars.collect()));
+    /// The scope of an operator over `names`, in which the weight of a sample is a range
+    /// variable too.
+    pub(super) fn graph_scope(&self, names: &SharedNames) -> Scope {
+        let mut scope = self.scope_of(Rc::clone(names));
+        let weights = names.value_tables();
+        let weights: Vec<_> = weights
+            .filter(|weight| !is_internal_alias(&weight.name))
+            .map(|weight| RangeVariable {
+                name: weight.name.to_string(),
+                columns: shared_names([weight.clone()]),
+                pseudo_columns: no_columns(),
+                value_table: true,
+                pattern_variable: false,
+            })
+            .collect();
+        if !weights.is_empty() {
+            scope.range_vars = Rc::new(Names::new(weights));
         }
-        scope.correlated_by(self.correlation.clone())
+        scope
     }
 
     fn resolve_graph_operator_expr(
@@ -425,17 +423,11 @@ fn advanced_grouping_span(select: &ast::Select) -> Option<crate::Span> {
 }
 
 fn restore_multiply_declared_names(
-    mut working_names: Vec<NamedColumn>,
-    merged_names: Vec<NamedColumn>,
-) -> Vec<NamedColumn> {
-    let added: Vec<NamedColumn> = merged_names
-        .into_iter()
-        .filter(|named| {
-            !working_names
-                .iter()
-                .any(|working| working.name.eq_ignore_case(&named.name))
-        })
-        .collect();
-    working_names.extend(added);
+    mut working_names: SharedNames,
+    merged_names: SharedNames,
+) -> SharedNames {
+    let is_new = |named: &&NamedColumn| working_names.first(&named.name).is_none();
+    let added: Vec<_> = merged_names.iter().filter(is_new).cloned().collect();
+    Rc::make_mut(&mut working_names).extend(added);
     working_names
 }

@@ -8,7 +8,7 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::super::{
-    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope,
+    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope, shared_names,
 };
 
 impl Analyzer<'_> {
@@ -17,7 +17,7 @@ impl Analyzer<'_> {
         names: &[NamedColumn],
         working_names: &[NamedColumn],
     ) -> Scope {
-        let mut scope = self.graph_scope(names);
+        let mut scope = self.graph_scope(&shared_names(names.iter().cloned()));
         let blocked: Vec<_> = self
             .graph
             .call_captures

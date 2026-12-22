@@ -1,7 +1,8 @@
 use super::{
     Analyzer, Error, ErrorPriority, NamedColumn, Result, Scope, Type, UpdateItemAndPath,
-    are_field_paths_overlapping, ast, is_same_field_path, join, r, reject_on_conflict,
+    are_field_paths_overlapping, ast, is_same_field_path, r, reject_on_conflict,
 };
+use crate::analyzer::shared_names;
 
 pub(super) enum UpdateValue {
     Set(r::DmlValue),
@@ -86,11 +87,8 @@ impl Analyzer<'_> {
             |alias| alias.name.name.as_str(),
         );
         let element = self.new_column("$array", alias, (**element_type).clone());
-        let scope = join::operand_scope(
-            alias.to_string(),
-            vec![NamedColumn::value_table_of(element.clone())],
-            Vec::new(),
-        );
+        let names = shared_names([NamedColumn::value_table_of(element.clone())]);
+        let scope = self.operand_scope(Some(alias.to_string()), names);
         if let Some(hint) = nested.hint {
             return Err(Error::invalid_clause(
                 Some(hint.span),

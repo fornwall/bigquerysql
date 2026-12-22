@@ -2,18 +2,22 @@ use crate::ascii::EqIgnoreCase as _;
 mod by_name;
 mod recursive;
 
-use crate::analyzer::query::QueryNames;
+use crate::analyzer::query::QueryRole;
 use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::types::{
     add_cast_or_convert_literal, is_untyped_null, lit, set_operation_column_supertype,
 };
-use crate::analyzer::{Analyzer, NamedColumn, Scope, columns_of, functions, project_scan};
+use crate::analyzer::{
+    Analyzer, NameList, NamedColumn, Scope, SharedNames, columns_of, functions, project_scan,
+    shared_names,
+};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// A set operation in standard or pipe syntax.
 struct SetOperationSyntax<'a> {
@@ -93,14 +97,14 @@ impl<'a> SetOperationSyntax<'a> {
 
 pub(super) struct Branch {
     pub(super) scan: r::Scan,
-    pub(super) namelist: Vec<NamedColumn>,
+    pub(super) namelist: SharedNames,
     /// The position in `namelist` of each column of the set operation, or `None` where this
     /// branch pads it with NULL. Unset, the columns match by position.
     pub(super) positions: Option<Vec<Option<usize>>>,
 }
 
 impl Branch {
-    fn new((scan, namelist): (r::Scan, Vec<NamedColumn>)) -> Self {
+    pub(super) fn new((scan, namelist): (r::Scan, SharedNames)) -> Self {
         Branch {
             scan,
             namelist,
@@ -119,16 +123,10 @@ impl Branch {
     }
 }
 
-struct CastBranch {
-    scan: r::Scan,
-    columns: Vec<r::ResolvedColumn>,
-    positions: Option<Vec<Option<usize>>>,
-}
-
 struct CombinedBranches {
     items: Vec<r::SetOperationItem>,
     column_list: Vec<r::ResolvedColumn>,
-    namelist: Vec<NamedColumn>,
+    namelist: SharedNames,
 }
 
 impl Analyzer<'_> {
@@ -149,7 +147,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         self.resolve_set_operation_scan(
             &SetOperationSyntax::pipe(metadata, arguments, operator),
-            Some(Branch::new((scan, scope.columns.to_vec()))),
+            Some(Branch::new((scan, scope.columns))),
         )
     }
 
@@ -174,8 +172,7 @@ impl Analyzer<'_> {
             combined.items,
             combined.column_list,
         );
-        let scope = super::pipe::input_scope(combined.namelist);
-        Ok((scan, scope.correlated_by(self.correlation.clone())))
+        Ok((scan, self.scope_of(combined.namelist)))
     }
 
     fn resolve_set_operation_input(
@@ -185,23 +182,27 @@ impl Analyzer<'_> {
         op_type: r::SetOperationType,
     ) -> Result<Branch> {
         let alias = format!("{}{}", op_type.producer(), index + 1);
-        let resolved = match inputs {
+        let (scan, scope) = match inputs {
             Inputs::Standard(inputs) => match &inputs[index] {
                 ast::QueryPrimary::Select(select) => {
                     self.resolve_select(select, None, None, &alias, false)
                 }
-                ast::QueryPrimary::Parenthesized(p) => self.resolve_query(&p.query, &alias),
+                ast::QueryPrimary::Parenthesized(p) => {
+                    self.resolve_query(&p.query, &alias, QueryRole::Nested)
+                }
                 ast::QueryPrimary::Table { table, .. } => Err(table_statement_error(table)),
-                ast::QueryPrimary::Aliased(aliased) => self
-                    .resolve_aliased_query_expression(aliased)
-                    .map(|(scan, scope)| (scan, QueryNames::Scope(scope).into_columns())),
+                ast::QueryPrimary::Aliased(aliased) => {
+                    self.resolve_aliased_query_expression(aliased)
+                }
             },
             Inputs::Pipe(arguments) => match &arguments[index] {
-                ast::PipeSetInput::Query(query) => self.resolve_query(query, &alias),
+                ast::PipeSetInput::Query(query) => {
+                    self.resolve_query(query, &alias, QueryRole::Nested)
+                }
                 ast::PipeSetInput::Table(table) => Err(table_statement_error(table)),
             },
-        };
-        resolved.map(Branch::new)
+        }?;
+        Ok(Branch::new((scan, scope.columns)))
     }
 
     /// Matches the branches' columns and casts each branch to the types they share.
@@ -240,36 +241,32 @@ impl Analyzer<'_> {
         )?;
         let collations = merge_collations(syntax, &branches, names.len())?;
 
-        let value_table = super::select::select_as::is_value_table(&branches[0].namelist);
-        let namelist: Vec<NamedColumn> = names
+        let value_table = branches[0].namelist.is_value_table();
+        let columns = names
             .into_iter()
             .zip(supertypes.into_iter().zip(collations))
-            .enumerate()
-            .map(|(index, (name, (ty, collation)))| {
-                let column =
-                    self.new_column_with_collation(op_type.producer(), name.clone(), ty, collation);
-                match branches[0].column(index) {
-                    None => NamedColumn::implicit_of(column),
-                    Some(_) if value_table => NamedColumn::value_table_of(column),
-                    Some(source) => NamedColumn::as_explicit_as(source, name, column),
-                }
-            })
-            .collect();
+            .enumerate();
+        let namelist = shared_names(columns.map(|(index, (name, (ty, collation)))| {
+            let column =
+                self.new_column_with_collation(op_type.producer(), name.clone(), ty, collation);
+            match branches[0].column(index) {
+                None => NamedColumn::implicit_of(column),
+                Some(_) if value_table => NamedColumn::value_table_of(column),
+                Some(source) => NamedColumn::as_explicit_as(source, name, column),
+            }
+        }));
         let column_list: Vec<r::ResolvedColumn> = columns_of(&namelist);
         self.recorded_column_access
             .extend(column_list.iter().map(|c| c.id));
 
-        let cast = branches
-            .into_iter()
-            .enumerate()
-            .map(|(index, branch)| {
-                let producer = format!("{}{}_cast", op_type.producer(), index + 1);
-                self.cast_branch(branch, &column_list, &producer)
-            })
-            .collect::<Result<Vec<_>>>()?;
+        // Every branch is cast before one is padded, which the column ids show.
+        let mut cast = Vec::with_capacity(branches.len());
+        for (index, branch) in branches.into_iter().enumerate() {
+            cast.push(self.cast_branch(branch, &column_list, (op_type.producer(), index))?);
+        }
         let items = cast
             .into_iter()
-            .map(|item| self.finish_item(item, &column_list))
+            .map(|branch| self.finish_item(branch, &column_list))
             .collect();
         Ok(CombinedBranches {
             items,
@@ -279,13 +276,13 @@ impl Analyzer<'_> {
     }
 
     /// Casts the columns `branch` gives the set operation to the types of `column_list`, keeping
-    /// the others.
+    /// the others. Returns the branch's own columns and their positions, if they match by name.
     fn cast_branch(
         &mut self,
         branch: Branch,
         column_list: &[r::ResolvedColumn],
-        producer: &str,
-    ) -> Result<CastBranch> {
+        producer: (&str, usize),
+    ) -> Result<(r::SetOperationItem, Option<Vec<Option<usize>>>)> {
         let mut targets: Vec<&Type> = branch.namelist.iter().map(|nc| &nc.column.ty).collect();
         for (index, column) in column_list.iter().enumerate() {
             if let Some(at) = branch.position(index) {
@@ -294,33 +291,26 @@ impl Analyzer<'_> {
         }
         let (exprs, columns) =
             self.cast_columns(&branch.scan, &branch.namelist, &targets, producer)?;
-        Ok(CastBranch {
-            scan: if exprs.is_empty() {
-                branch.scan
-            } else {
-                project_scan(branch.scan, exprs, columns.clone())
-            },
-            columns,
-            positions: branch.positions,
-        })
+        let scan = if exprs.is_empty() {
+            branch.scan
+        } else {
+            project_scan(branch.scan, exprs, columns.clone())
+        };
+        let item = r::SetOperationItem {
+            scan: r::ScanSpine::new(scan),
+            output_column_list: columns,
+        };
+        Ok((item, branch.positions))
     }
 
-    /// Pads and reorders the columns of a branch that matches by name.
+    /// Pads and reorders the columns of a cast branch that matches by name.
     fn finish_item(
         &mut self,
-        branch: CastBranch,
+        (item, positions): (r::SetOperationItem, Option<Vec<Option<usize>>>),
         column_list: &[r::ResolvedColumn],
     ) -> r::SetOperationItem {
-        let CastBranch {
-            scan,
-            columns,
-            positions,
-        } = branch;
         let Some(positions) = positions else {
-            return r::SetOperationItem {
-                scan: r::ScanSpine::new(scan),
-                output_column_list: columns,
-            };
+            return item;
         };
         let mut exprs = Vec::new();
         let output_column_list: Vec<r::ResolvedColumn> = column_list
@@ -328,7 +318,7 @@ impl Analyzer<'_> {
             .zip(positions)
             .map(|(column, at)| {
                 if let Some(at) = at {
-                    return columns[at].clone();
+                    return item.output_column_list[at].clone();
                 }
                 let null = self.new_column(
                     "$null_column_for_outer_set_op",
@@ -343,19 +333,21 @@ impl Analyzer<'_> {
                 null
             })
             .collect();
-        let scan = if output_column_list == scan.column_list() {
+        if output_column_list == item.scan.column_list() {
             debug_assert!(exprs.is_empty(), "a padded branch cannot already match");
-            scan
-        } else {
-            r::Scan::Project(r::ProjectScan {
-                hint_list: Vec::new(),
-                is_ordered: scan.is_ordered(),
-                input: r::ScanSpine::new(scan),
-                exprs,
-                column_list: output_column_list.clone(),
-                node_source: Some(r::NodeSource::SetOperationCorresponding),
-            })
-        };
+            return r::SetOperationItem {
+                output_column_list,
+                ..item
+            };
+        }
+        let scan = r::Scan::Project(r::ProjectScan {
+            hint_list: Vec::new(),
+            is_ordered: item.scan.is_ordered(),
+            input: item.scan,
+            exprs,
+            column_list: output_column_list.clone(),
+            node_source: Some(r::NodeSource::SetOperationCorresponding),
+        });
         r::SetOperationItem {
             scan: r::ScanSpine::new(scan),
             output_column_list,
@@ -363,17 +355,19 @@ impl Analyzer<'_> {
     }
 
     /// Computes a cast for each of a branch's columns that is not of its target type, returning
-    /// the casts and the columns that then hold the branch's values.
+    /// the casts and the columns that then hold the branch's values. The operation's producer and
+    /// the branch's place in it name the producer of the casts.
     pub(super) fn cast_columns(
         &mut self,
         scan: &r::Scan,
         namelist: &[NamedColumn],
         targets: &[&Type],
-        producer: &str,
+        (producer, index): (&str, usize),
     ) -> Result<(Vec<r::ComputedColumn>, Vec<r::ResolvedColumn>)> {
         let mut columns: Vec<_> = columns_of(namelist);
         let mut casts = Vec::new();
         let mut computed = None;
+        let mut cast_producer: Option<Arc<str>> = None;
         for (column, target) in columns.iter_mut().zip(targets) {
             if column.ty.equals(target) {
                 continue;
@@ -392,8 +386,10 @@ impl Analyzer<'_> {
                 };
                 add_cast_or_convert_literal(source, target, self.fold_env(), literal_at)?
             };
+            let cast_producer =
+                cast_producer.get_or_insert_with(|| format!("{producer}{}_cast", index + 1).into());
             let cast = self.new_column_with_collation(
-                producer,
+                Arc::clone(cast_producer),
                 column.name.clone(),
                 (*target).clone(),
                 column.collation.clone(),
@@ -668,8 +664,8 @@ fn mismatched_column_count(
     at: Span,
     op_type: r::SetOperationType,
     syntax: &SetOperationSyntax<'_>,
-    first: &[NamedColumn],
-    (index, branch): (usize, &[NamedColumn]),
+    first: &NameList,
+    (index, branch): (usize, &NameList),
 ) -> Error {
     Error::invalid_clause(
         Some(at),
@@ -704,8 +700,8 @@ fn check_same_column_number(
     Ok(())
 }
 
-fn format_column_count(namelist: &[NamedColumn]) -> String {
-    if super::select::select_as::is_value_table(namelist) {
+fn format_column_count(namelist: &NameList) -> String {
+    if namelist.is_value_table() {
         return " is value table with 1 column".to_string();
     }
     match namelist.len() {

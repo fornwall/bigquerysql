@@ -1,4 +1,4 @@
-use crate::analyzer::scope::NamedColumn;
+use crate::analyzer::scope::{NamedColumn, SharedNames, shared_names};
 use crate::analyzer::{Analyzer, is_internal_alias, project_scan, types};
 use crate::ast;
 use crate::error::{Error, Result};
@@ -10,17 +10,13 @@ const MAKE_STRUCT_PRODUCER: &str = "$make_struct";
 const STRUCT_COLUMN: &str = "$struct";
 const VALUE_COLUMN: &str = "$value_column";
 
-pub(in crate::analyzer) fn is_value_table(namelist: &[NamedColumn]) -> bool {
-    matches!(namelist, [only] if only.is_value_table_column)
-}
-
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_select_as(
         &mut self,
         select_as: &ast::SelectAs,
         scan: r::Scan,
-        namelist: Vec<NamedColumn>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+        namelist: SharedNames,
+    ) -> Result<(r::Scan, SharedNames)> {
         match &select_as.mode {
             ast::SelectAsMode::Struct => {
                 if namelist
@@ -42,7 +38,10 @@ impl Analyzer<'_> {
                     ));
                 };
                 let column = only.column.clone();
-                Ok((scan, vec![NamedColumn::value_table(VALUE_COLUMN, column)]))
+                Ok((
+                    scan,
+                    shared_names([NamedColumn::value_table(VALUE_COLUMN, column)]),
+                ))
             }
             ast::SelectAsMode::TypeName(path) => {
                 types::resolve_type_path(
@@ -85,13 +84,16 @@ impl Analyzer<'_> {
         &mut self,
         scan: r::Scan,
         namelist: &[NamedColumn],
-    ) -> (r::Scan, Vec<NamedColumn>) {
+    ) -> (r::Scan, SharedNames) {
         let (make_struct, column) = self.make_struct_from_namelist(namelist);
         let computed = r::ComputedColumn {
             column: column.clone(),
             expr: make_struct,
         };
         let scan = project_scan(scan, vec![computed], vec![column.clone()]);
-        (scan, vec![NamedColumn::value_table(STRUCT_COLUMN, column)])
+        (
+            scan,
+            shared_names([NamedColumn::value_table(STRUCT_COLUMN, column)]),
+        )
     }
 }

@@ -1,5 +1,7 @@
+use super::array::{self, path_starts_from_preceding_scan};
 use super::{
-    Analyzer, NamedColumn, Scope, TableNames, array, catalog_hit, ddl, join, range_variable_name,
+    Analyzer, NamedColumn, Scope, TableNames, catalog_hit, ddl, no_columns, range_variable_name,
+    shared_names,
 };
 use crate::ast;
 use crate::catalog::TableValuedFunctionArgumentKind;
@@ -9,33 +11,22 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_from(&mut self, from: &ast::FromClause) -> Result<(r::Scan, Scope)> {
-        let (scan, scope) = self.resolve_table_expr(&from.table)?;
-        Ok((scan, scope.correlated_by(self.correlation.clone())))
-    }
-
     pub(super) fn resolve_table_path(
         &mut self,
         tp: &ast::TablePathExpression,
     ) -> Result<(r::Scan, Scope)> {
         self.check_postfix_table_operators(tp.pivot.is_some(), &tp.postfix)?;
-        let outer = Scope::default().correlated_by(self.correlation.clone());
         let path = match &tp.base {
             ast::TablePathBase::Unnest(unnest) => {
-                return self.resolve_array_scan(
-                    tp,
-                    array::ArraySource::Unnest(unnest),
-                    None,
-                    &outer,
-                );
+                return self.resolve_array_scan(tp, array::ArraySource::Unnest(unnest), None);
             }
             ast::TablePathBase::StringLiteral(literal) => {
                 return Err(crate::bigquery::tables_before_analysis::string_literal_table(literal));
             }
             ast::TablePathBase::Path(path) => path,
         };
-        if self.path_starts_from_preceding_scan(path, &outer) {
-            return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), None, &outer);
+        if path_starts_from_preceding_scan(path, &self.scope_of(no_columns())) {
+            return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), None);
         }
         let hints = self.resolve_hint(tp.hint.as_deref())?;
         let names = path.name_strs();
@@ -95,8 +86,7 @@ impl Analyzer<'_> {
                 scan.for_system_time_expr = for_system_time_expr;
                 (r::Scan::Table(Box::new(scan)), names)
             };
-            let scope = join::operand_scope(range_var, names.columns, names.pseudo_columns);
-            (scan, scope)
+            (scan, self.operand_scope(Some(range_var), names))
         };
         scan.set_hint_list(hints);
         let (scan, scope) = match tp.pivot.as_deref() {
@@ -166,7 +156,7 @@ impl Analyzer<'_> {
         let is_value_table = ddl::function::is_value_table_schema(columns);
         let producer: Arc<str> = argument.name.as_str().into();
         let mut resolved = Vec::with_capacity(columns.len());
-        let mut names = TableNames::default();
+        let mut names = Vec::with_capacity(columns.len());
         for (index, column) in columns.iter().enumerate() {
             let name: &str = if is_value_table && index == 0 {
                 "$value_column"
@@ -180,7 +170,7 @@ impl Analyzer<'_> {
                 column.collation().clone(),
             );
             resolved.push(column.clone());
-            names.columns.push(if is_value_table && index == 0 {
+            names.push(if is_value_table && index == 0 {
                 NamedColumn::value_table_of(column)
             } else {
                 NamedColumn::explicit_of(column)
@@ -192,7 +182,7 @@ impl Analyzer<'_> {
                 is_value_table,
                 column_list: resolved,
             }),
-            names,
+            shared_names(names).into(),
         )
     }
 
@@ -207,10 +197,7 @@ impl Analyzer<'_> {
             path.names.last().map(|name| name.name.as_str()),
         );
         let (scan, names) = self.scan_table(path, alias)?;
-        Ok((
-            scan,
-            join::operand_scope(range_var, names.columns, names.pseudo_columns),
-        ))
+        Ok((scan, self.operand_scope(Some(range_var), names)))
     }
 
     pub(super) fn scan_table(
@@ -238,7 +225,7 @@ impl Analyzer<'_> {
             .collect();
         let column_index_list: Vec<usize> = (0..columns.len()).collect();
 
-        let mut names = TableNames::default();
+        let (mut names, mut pseudo_columns) = (Vec::with_capacity(columns.len()), Vec::new());
         for (index, (catalog_column, column)) in table.columns().iter().zip(&columns).enumerate() {
             let named = if index == 0 && table.is_value_table() {
                 NamedColumn::value_table_of(column.clone())
@@ -246,9 +233,9 @@ impl Analyzer<'_> {
                 NamedColumn::implicit_of(column.clone())
             };
             if catalog_column.is_pseudo_column() {
-                names.pseudo_columns.push(named);
+                pseudo_columns.push(named);
             } else {
-                names.columns.push(named);
+                names.push(named);
             }
         }
         Ok((
@@ -262,7 +249,10 @@ impl Analyzer<'_> {
                 column_index_list,
                 node_source: None,
             },
-            names,
+            TableNames {
+                columns: shared_names(names),
+                pseudo_columns: shared_names(pseudo_columns),
+            },
         ))
     }
 }

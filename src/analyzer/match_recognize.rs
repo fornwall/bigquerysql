@@ -2,7 +2,7 @@ use super::analytic::{ANALYTIC_PRODUCER, PARTITION_BY_PRODUCER};
 use super::expr::name::implicit_field_name;
 use super::index::Names;
 use super::scope::RangeVariable;
-use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope};
+use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope, shared_names};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
@@ -703,7 +703,7 @@ impl Analyzer<'_> {
             .iter()
             .filter(|named| !overridden(&named.name))
             .map(|named| super::scope::exclude_using_fields(named, &excluded));
-        let columns = overriding.chain(kept).collect();
+        let columns = shared_names(overriding.chain(kept));
         (input, scope.with_columns_shadowing(names, columns))
     }
 
@@ -725,7 +725,6 @@ impl Analyzer<'_> {
         input_scope: Scope,
         clause: &ast::MatchRecognizeClause,
     ) -> Result<(r::Scan, Scope)> {
-        let input_scope = input_scope.correlated_by(self.correlation.clone());
         let option_list = self.resolve_match_recognize_options(clause.options.as_ref())?;
         let input_columns: FastSet<usize> =
             input.column_list().iter().map(|column| column.id).collect();
@@ -871,7 +870,7 @@ impl Analyzer<'_> {
         let alias = clause.alias.as_ref().map(|alias| alias.name.name.clone());
         Ok((
             output,
-            super::join::aliased_operand_scope(alias, output_names),
+            self.operand_scope(alias, shared_names(output_names)),
         ))
     }
 

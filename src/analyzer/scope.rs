@@ -1,3 +1,4 @@
+use super::Analyzer;
 use super::index::{Named, Names};
 use super::prune::ColumnIdSet;
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
@@ -229,11 +230,12 @@ impl NameList {
         self.names.push(column);
     }
 
-    pub(super) fn into_list(self) -> Vec<NamedColumn> {
-        self.names.into_list()
+    /// Whether the columns are one value table.
+    pub(super) fn is_value_table(&self) -> bool {
+        self.len() == 1 && self.value_tables.len() == 1
     }
 
-    fn value_tables(&self) -> impl Iterator<Item = &NamedColumn> {
+    pub(super) fn value_tables(&self) -> impl Iterator<Item = &NamedColumn> {
         self.value_tables.iter().map(|&at| &self.names[at])
     }
 }
@@ -254,10 +256,19 @@ impl Deref for NameList {
 
 pub(super) type SharedNames = Rc<NameList>;
 
-#[derive(Default)]
+/// The columns of a FROM operand.
 pub(super) struct TableNames {
-    pub(super) columns: Vec<NamedColumn>,
-    pub(super) pseudo_columns: Vec<NamedColumn>,
+    pub(super) columns: SharedNames,
+    pub(super) pseudo_columns: SharedNames,
+}
+
+impl From<SharedNames> for TableNames {
+    fn from(columns: SharedNames) -> Self {
+        TableNames {
+            columns,
+            pseudo_columns: no_columns(),
+        }
+    }
 }
 
 /// What a name stands for.
@@ -318,7 +329,8 @@ pub(super) fn no_columns() -> SharedNames {
     EMPTY.with(|empty| Rc::clone(&empty.columns))
 }
 
-pub(super) fn shared_names(columns: Vec<NamedColumn>) -> SharedNames {
+pub(super) fn shared_names(columns: impl IntoIterator<Item = NamedColumn>) -> SharedNames {
+    let columns = Vec::from_iter(columns);
     if columns.is_empty() {
         no_columns()
     } else {
@@ -330,13 +342,58 @@ pub(super) fn columns_of(names: &[NamedColumn]) -> Vec<r::ResolvedColumn> {
     names.iter().map(|named| named.column.clone()).collect()
 }
 
+impl Analyzer<'_> {
+    /// The scope of an operator over `columns`, within the enclosing query.
+    pub(super) fn scope_of(&self, columns: SharedNames) -> Scope {
+        Scope {
+            columns,
+            correlated: self.correlation.clone(),
+            ..Scope::default()
+        }
+    }
+
+    /// The scope of a FROM operand without an alias that names it.
+    pub(super) fn operand_scope(
+        &self,
+        name: Option<String>,
+        names: impl Into<TableNames>,
+    ) -> Scope {
+        let TableNames {
+            mut columns,
+            pseudo_columns,
+        } = names.into();
+        let Some(name) = name else {
+            return self.scope_of(columns);
+        };
+        let value_table = columns.is_value_table();
+        if value_table {
+            columns = shared_names(columns.iter().map(|column| NamedColumn {
+                name: name.as_str().into(),
+                ..column.clone()
+            }));
+        }
+        let range_variable = RangeVariable {
+            name,
+            columns: Rc::clone(&columns),
+            pseudo_columns: Rc::clone(&pseudo_columns),
+            value_table,
+            pattern_variable: false,
+        };
+        Scope {
+            range_vars: Rc::new(Names::new(vec![range_variable])),
+            pseudo_columns,
+            ..self.scope_of(columns)
+        }
+    }
+}
+
 impl Scope {
     /// This scope with `columns` as its columns, without the range variables and
     /// pseudo-columns that one of `names` shadows.
     pub(super) fn with_columns_shadowing(
         self,
         names: &[impl AsRef<str>],
-        columns: Vec<NamedColumn>,
+        columns: SharedNames,
     ) -> Scope {
         let shadowed = |candidate: &str| {
             names
@@ -349,15 +406,14 @@ impl Scope {
             .filter(|range| !shadowed(&range.name))
             .cloned()
             .collect();
+        let pseudo_columns = self.pseudo_columns.iter();
         let pseudo_columns = shared_names(
-            self.pseudo_columns
-                .iter()
+            pseudo_columns
                 .filter(|entry| !shadowed(&entry.name))
-                .cloned()
-                .collect(),
+                .cloned(),
         );
         Scope {
-            columns: Rc::new(NameList::new(columns)),
+            columns,
             range_vars: Rc::new(Names::new(range_vars)),
             pseudo_columns,
             ..self
@@ -389,11 +445,6 @@ impl Scope {
             .iter()
             .find(|(alias, _)| alias.eq_ignore_case(name))
             .map(|(_, message)| message.as_ref())
-    }
-
-    pub(super) fn correlated_by(mut self, outer: Option<Rc<CorrelationScope>>) -> Scope {
-        self.correlated = outer;
-        self
     }
 
     pub(super) fn local_range_var(&self, name: &str) -> Option<&RangeVariable> {
@@ -466,18 +517,6 @@ impl Scope {
         Scope {
             select_aliases: Rc::clone(select_columns),
             alias_errors: EMPTY.with(|empty| Rc::clone(&empty.alias_errors)),
-            ..self.clone()
-        }
-    }
-
-    pub(super) fn with_aggregate_aliases(
-        &self,
-        aliases: Vec<NamedColumn>,
-        alias_errors: Vec<(String, Cow<'static, str>)>,
-    ) -> Scope {
-        Scope {
-            select_aliases: Rc::new(NameList::new(aliases)),
-            alias_errors: Rc::new(alias_errors),
             ..self.clone()
         }
     }
@@ -658,7 +697,7 @@ mod tests {
             let capacity = entries.capacity();
             let names = NameList::new(entries);
             assert_eq!(names.as_ptr(), pointer);
-            assert_eq!(names.into_list().capacity(), capacity);
+            assert_eq!(names.names.into_list().capacity(), capacity);
         }
     }
 
@@ -676,7 +715,10 @@ mod tests {
             ..Scope::default()
         };
         for _ in 0..512 {
-            scope = Scope::default().correlated_by(Some(Rc::new(CorrelationScope::new(scope))));
+            scope = Scope {
+                correlated: Some(Rc::new(CorrelationScope::new(scope))),
+                ..Scope::default()
+            };
         }
         assert!(
             matches!(scope.lookup_unqualified("X"), Lookup::Column(named) if named.column.id == 1)

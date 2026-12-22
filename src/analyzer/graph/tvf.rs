@@ -10,7 +10,7 @@ use crate::resolved as r;
 use crate::resolved::visit::{NodeMut, VisitableMut};
 
 use super::super::expr::subquery::free_columns;
-use super::super::{Analyzer, NamedColumn, Scope};
+use super::super::{Analyzer, NamedColumn, Scope, SharedNames, shared_names};
 use super::operator::WorkingTable;
 use super::operator::check_unambiguous;
 use super::subquery::graph_call_scan;
@@ -70,9 +70,9 @@ impl Analyzer<'_> {
             )?;
             self.recorded_column_access
                 .extend(scan.column_list().iter().map(|column| column.id));
-            let names = yield_names(call, &tvf_names)?;
+            let names = yield_names(call, tvf_names)?;
             let mut seen = NameSet::default();
-            for named in &names {
+            for named in names.iter() {
                 if super::super::is_internal_alias(&named.name) {
                     return Err(Error::invalid_clause(
                         Some(call.tvf.span),
@@ -101,7 +101,7 @@ impl Analyzer<'_> {
         let (mut subquery, tvf_names) = self.resolve_tvf(&call.tvf, &scope)?;
         self.recorded_column_access
             .extend(subquery.column_list().iter().map(|column| column.id));
-        let names = yield_names(call, &tvf_names)?;
+        let names = yield_names(call, tvf_names)?;
         self.reject_graph_output_capture_collisions(&names, call.span)?;
         check_unambiguous(&names, call.span)?;
 
@@ -115,7 +115,7 @@ impl Analyzer<'_> {
             .collect();
         mark_parameter_references_correlated(&mut subquery, &parameters);
         let mut output_names = input.names;
-        output_names.extend(names);
+        Rc::make_mut(&mut output_names).extend(names.iter().cloned());
         check_unambiguous(&output_names, call.span)?;
 
         Ok(WorkingTable {
@@ -126,9 +126,9 @@ impl Analyzer<'_> {
     }
 }
 
-fn yield_names(call: &ast::GqlNamedCall, names: &[NamedColumn]) -> Result<Vec<NamedColumn>> {
+fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNames> {
     let Some(yield_items) = &call.yield_items else {
-        return Ok(names.to_vec());
+        return Ok(names);
     };
     let mut yielded = Vec::with_capacity(yield_items.items.len());
     for item in &yield_items.items {
@@ -171,7 +171,7 @@ fn yield_names(call: &ast::GqlNamedCall, names: &[NamedColumn]) -> Result<Vec<Na
             source.column.clone(),
         ));
     }
-    Ok(yielded)
+    Ok(shared_names(yielded))
 }
 
 fn mark_parameter_references_correlated(subquery: &mut r::Scan, parameters: &[r::KeyColumnRef]) {

@@ -1,4 +1,4 @@
-use super::{Analyzer, Scope, value};
+use super::{Analyzer, Scope, no_columns, value};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -39,7 +39,7 @@ impl Analyzer<'_> {
         input: r::Scan,
         limit_offset: &ast::LimitOffset,
     ) -> Result<r::Scan> {
-        let scope = &Scope::default().correlated_by(self.correlation.clone());
+        let scope = &self.scope_of(no_columns());
         let limit = self.resolve_limit(&limit_offset.limit, scope)?;
         let offset = limit_offset
             .offset

@@ -1,10 +1,11 @@
 use super::index::Names;
 use super::scope::{
-    Lookup, NameList, NamedColumn, RangeVariable, Scope, columns_of, is_internal_alias, no_columns,
+    Lookup, NameList, NamedColumn, RangeVariable, Scope, TableNames, columns_of, is_internal_alias,
+    no_columns, shared_names,
 };
 use super::{
-    AnalyticContext, Analyzer, ExprContext, SelectInput, SelectKind, join, order_by_item,
-    wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_with,
+    AnalyticContext, Analyzer, ExprContext, SelectInput, SelectKind, order_by_item, wrap_in_filter,
+    wrap_in_order_by, wrap_in_project, wrap_in_with,
 };
 use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
@@ -24,13 +25,6 @@ const PIPE_SET_CLAUSE: &str = "pipe SET clause";
 const PIPE_SET_PRODUCER: &str = "$pipe_set";
 const PIPE_DISTINCT_PRODUCER: &str = "$pipe_distinct";
 
-pub(super) fn input_scope(namelist: Vec<NamedColumn>) -> Scope {
-    Scope {
-        columns: Rc::new(NameList::new(namelist)),
-        ..Scope::default()
-    }
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_pipe_operators(
         &mut self,
@@ -40,17 +34,11 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let named_start = self.named_subquery_count();
         let mut pending_with = Vec::new();
-        let resolved = 'operators: {
-            let (mut scan, mut scope) = (scan, scope);
-            for operator in operators {
-                let input = scope.correlated_by(self.correlation.clone());
-                match self.resolve_pipe_operator(scan, input, operator, &mut pending_with) {
-                    Ok(next) => (scan, scope) = next,
-                    Err(error) => break 'operators Err(error),
-                }
-            }
-            Ok((scan, scope))
-        };
+        let resolved = operators
+            .iter()
+            .try_fold((scan, scope), |(scan, scope), operator| {
+                self.resolve_pipe_operator(scan, scope, operator, &mut pending_with)
+            });
         self.pop_named_subqueries(self.named_subquery_count() - named_start);
         let (mut scan, scope) = resolved?;
         for (entries, recursive) in pending_with.into_iter().rev() {
@@ -135,9 +123,7 @@ impl Analyzer<'_> {
             ast::PipeOperatorKind::Call(tvf) => {
                 let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
                 let (scan, names) = self.resolve_pipe_call(tvf, scan, &scope)?;
-                let scope = join::aliased_operand_scope(alias, names)
-                    .correlated_by(self.correlation.clone());
-                Ok((scan, scope))
+                Ok((scan, self.operand_scope(alias, names)))
             }
             ast::PipeOperatorKind::With(with) => {
                 super::with::reject_pipe_with_group_rows(with)?;
@@ -193,10 +179,11 @@ impl Analyzer<'_> {
     }
 
     fn pipe_as(&mut self, scope: Scope, alias: &ast::Alias) -> Scope {
-        let columns = scope.columns.to_vec();
-        let pseudo_columns = scope.pseudo_columns.to_vec();
-        join::operand_scope(alias.name.name.clone(), columns, pseudo_columns)
-            .correlated_by(self.correlation.clone())
+        let names = TableNames {
+            columns: scope.columns,
+            pseudo_columns: scope.pseudo_columns,
+        };
+        self.operand_scope(Some(alias.name.name.clone()), names)
     }
 
     fn resolve_pipe_set(
@@ -238,20 +225,14 @@ impl Analyzer<'_> {
                 "update",
             )?;
         }
-        let replaced: Vec<NamedColumn> = scope
-            .columns
-            .iter()
-            .map(|entry| {
-                let replacement = position_of.get(&CaseInsensitiveName(&entry.name)).copied();
-                match replacement {
-                    None => entry.clone(),
-                    Some(index) => NamedColumn::explicit(
-                        Arc::clone(&entry.name),
-                        computed[index].column.clone(),
-                    ),
+        let replaced = shared_names(scope.columns.iter().map(|entry| {
+            match position_of.get(&CaseInsensitiveName(&entry.name)) {
+                None => entry.clone(),
+                Some(&index) => {
+                    NamedColumn::explicit(Arc::clone(&entry.name), computed[index].column.clone())
                 }
-            })
-            .collect();
+            }
+        }));
         let scan = self.finish_analytic(scan)?;
         let scan = wrap_in_project(scan, computed);
         Ok((scan, scope.with_columns_shadowing(&names, replaced)))
@@ -273,24 +254,20 @@ impl Analyzer<'_> {
         let distinct_column_of: FastMap<usize, &r::ResolvedColumn> = scope
             .columns
             .iter()
-            .zip(&remapped)
+            .zip(remapped.iter())
             .map(|(old, new)| (old.column.id, &new.column))
             .collect();
-        let remap = |entries: &[NamedColumn]| {
-            entries
-                .iter()
-                .filter_map(|entry| {
-                    distinct_column_of
-                        .get(&entry.column.id)
-                        .map(|&column| entry.with_column(column.clone()))
-                })
-                .collect::<Vec<_>>()
+        let remap = |entries: &NameList| {
+            shared_names(entries.iter().filter_map(|entry| {
+                let &column = distinct_column_of.get(&entry.column.id)?;
+                Some(entry.with_column(column.clone()))
+            }))
         };
         let range_vars = scope
             .range_vars
             .iter()
             .map(|range| RangeVariable {
-                columns: Rc::new(NameList::new(remap(&range.columns))),
+                columns: remap(&range.columns),
                 pseudo_columns: no_columns(),
                 ..range.clone()
             })
@@ -298,7 +275,7 @@ impl Analyzer<'_> {
         Ok((
             scan,
             Scope {
-                columns: Rc::new(NameList::new(remapped)),
+                columns: remapped,
                 range_vars: Rc::new(Names::new(range_vars)),
                 pseudo_columns: no_columns(),
                 ..scope
@@ -314,21 +291,16 @@ impl Analyzer<'_> {
         select: &ast::Select,
         kind: SelectKind,
     ) -> Result<(r::Scan, Scope)> {
-        let (query_alias, keeps_input) = match kind {
-            SelectKind::PipeExtend => ("$pipe_extend", true),
-            SelectKind::PipeWindow => ("$pipe_window", true),
-            SelectKind::PipeAggregate => ("$aggregate", false),
-            _ => ("$pipe_select", false),
+        let query_alias = match kind {
+            SelectKind::PipeExtend => "$pipe_extend",
+            SelectKind::PipeWindow => "$pipe_window",
+            SelectKind::PipeAggregate => "$aggregate",
+            _ => "$pipe_select",
         };
         let input = SelectInput {
             kind,
             scan,
             scope: &scope,
-            kept_columns: if keeps_input {
-                scope.columns.to_vec()
-            } else {
-                Vec::new()
-            },
             query_alias,
             force_output_columns: false,
             privacy: None,
@@ -347,13 +319,13 @@ impl Analyzer<'_> {
                 None => Ok((scan, names)),
             }
         })?;
-        let scope = if keeps_input {
+        let scope = if kind.keeps_input_columns() {
             Scope {
-                columns: Rc::new(NameList::new(names)),
+                columns: names,
                 ..scope
             }
         } else {
-            input_scope(names).correlated_by(self.correlation.clone())
+            self.scope_of(names)
         };
         Ok((scan, scope))
     }
@@ -399,12 +371,8 @@ fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Resu
     for (item, name) in list.items.iter().zip(&names) {
         check_pipe_column_exists(&scope, name, item.span(), "DROP", "drop")?;
     }
-    let kept: Vec<NamedColumn> = scope
-        .columns
-        .iter()
-        .filter(|entry| !dropped.contains(&CaseInsensitiveName(&entry.name)))
-        .cloned()
-        .collect();
+    let is_kept = |entry: &&NamedColumn| !dropped.contains(&CaseInsensitiveName(&entry.name));
+    let kept = shared_names(scope.columns.iter().filter(is_kept).cloned());
     if kept.is_empty() {
         return Err(Error::invalid_clause(
             Some(at),
@@ -440,16 +408,13 @@ fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
     for item in items {
         check_pipe_rename_target(&scope, item.old_name.name.as_str(), item.old_name.span)?;
     }
-    let mut renamed: Vec<NamedColumn> = scope.columns.to_vec();
-    for entry in &mut renamed {
+    let columns = shared_names(scope.columns.iter().cloned().map(|mut entry| {
         if let Some(new) = renames.get(&CaseInsensitiveName(&entry.name)) {
             entry.name = Arc::from(*new);
         }
-    }
-    Ok(Scope {
-        columns: Rc::new(NameList::new(renamed)),
-        ..scope
-    })
+        entry
+    }));
+    Ok(Scope { columns, ..scope })
 }
 
 fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {

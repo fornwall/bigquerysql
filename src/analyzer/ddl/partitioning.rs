@@ -19,20 +19,11 @@ impl Analyzer<'_> {
             return Ok((Vec::new(), Vec::new()));
         }
         let scope = Scope {
-            columns: shared_names(
-                columns
-                    .iter()
-                    .map(|definition| {
-                        NamedColumn::explicit(definition.name.as_str(), definition.column.clone())
-                    })
-                    .collect(),
-            ),
+            columns: shared_names(columns.iter().map(|definition| {
+                NamedColumn::explicit(definition.name.as_str(), definition.column.clone())
+            })),
             pseudo_columns: shared_names(
-                pseudo_columns
-                    .iter()
-                    .cloned()
-                    .map(NamedColumn::implicit_of)
-                    .collect(),
+                pseudo_columns.iter().cloned().map(NamedColumn::implicit_of),
             ),
             ..Scope::default()
         };

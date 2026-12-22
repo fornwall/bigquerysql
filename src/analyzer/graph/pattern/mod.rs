@@ -8,7 +8,9 @@ use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::Type;
 
-use super::super::{Analyzer, HorizontalAggregationContext, NamedColumn, columns_of};
+use super::super::{
+    Analyzer, HorizontalAggregationContext, NamedColumn, SharedNames, columns_of, shared_names,
+};
 use crate::analyzer::expr::literal::int_literal;
 
 mod cost;
@@ -49,7 +51,7 @@ impl Analyzer<'_> {
         graph: &dyn PropertyGraph,
         pattern: &ast::GraphPattern,
         working_names: &[NamedColumn],
-    ) -> Result<(Box<r::GraphPatternScan>, Vec<NamedColumn>)> {
+    ) -> Result<(Box<r::GraphPatternScan>, SharedNames)> {
         self.validate_graph_pattern(pattern)?;
         let labels = label::NamedLabels::for_pattern(graph, pattern)?;
         let mut input_scan_list = Vec::with_capacity(pattern.paths.len());
@@ -70,6 +72,7 @@ impl Analyzer<'_> {
         reject_redeclared_group_variable(working_names, &path_names, pattern.span)?;
         let (names, working_filter) =
             self.merge_reversed_multiply_declared_names(path_names, working_names, pattern.span)?;
+        let names = shared_names(names);
         let where_filter = self.resolve_graph_where_clause(
             pattern.where_clause.as_deref(),
             &self.graph_scope(&names),

@@ -1,6 +1,6 @@
 use super::*;
 use crate::analyzer::NamedColumn;
-use crate::analyzer::scope::RangeVariable;
+use crate::analyzer::scope::{RangeVariable, shared_names};
 use crate::analyzer::select::SelectOutput;
 
 impl Analyzer<'_> {
@@ -205,9 +205,9 @@ impl Analyzer<'_> {
         items: &[SelectItem<'_>],
         outputs: &[SelectOutput],
     ) {
-        let Some(agg) = self.aggregation.as_ref() else {
+        if self.aggregation.is_none() {
             return;
-        };
+        }
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
         let mut alias_errors = Vec::new();
         let names = Names::new(items);
@@ -227,8 +227,9 @@ impl Analyzer<'_> {
                 alias_errors.push((name.to_string(), message.into()));
             }
         }
-        let scope = agg.pre_scope.with_aggregate_aliases(aliases, alias_errors);
-        self.aggregation_mut().pre_scope = scope;
+        let scope = &mut self.aggregation_mut().pre_scope;
+        scope.select_aliases = shared_names(aliases);
+        scope.alias_errors = Rc::new(alias_errors);
     }
 
     pub(in crate::analyzer) fn resolve_having(

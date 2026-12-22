@@ -1,6 +1,7 @@
 use super::ddl::AssignedColumn;
 use super::{
-    Analyzer, ExprContext, LimitOperandClause, NamedColumn, Scope, TableNames, join, prune, types,
+    Analyzer, ExprContext, LimitOperandClause, NamedColumn, Scope, TableNames, columns_of, prune,
+    query::QueryRole, types,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
@@ -157,8 +158,8 @@ impl Analyzer<'_> {
         query: &ast::Query,
         insert_columns: &[r::ResolvedColumn],
     ) -> Result<(r::Scan, Vec<r::ResolvedColumn>)> {
-        let (scan, namelist) = self.resolve_statement_query(query, INSERT_PRODUCER)?;
-        let output: Vec<r::ResolvedColumn> = namelist.into_iter().map(|nc| nc.column).collect();
+        let (scan, scope) = self.resolve_query(query, INSERT_PRODUCER, QueryRole::Statement)?;
+        let output = columns_of(&scope.columns);
         if output.len() != insert_columns.len() {
             return Err(wrong_column_count(
                 query.span,

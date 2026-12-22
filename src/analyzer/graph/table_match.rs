@@ -1,4 +1,3 @@
-use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ast;
@@ -8,8 +7,8 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NameList, NamedColumn,
-    Scope, columns_of, names_itself, output_name, unnamed_column,
+    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, SharedNames,
+    columns_of, names_itself, output_name, shared_names, unnamed_column,
 };
 use super::GRAPH_TABLE_PRODUCER;
 use super::operator::check_unambiguous;
@@ -20,7 +19,7 @@ impl Analyzer<'_> {
         property_graph: Arc<dyn PropertyGraph>,
         match_op: &ast::GqlMatch,
         shape: Option<&ast::Select>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(r::Scan, SharedNames)> {
         if match_op.optional {
             return Err(Error::unsupported(
                 "OPTIONAL MATCH in the direct GRAPH_TABLE form",
@@ -32,7 +31,7 @@ impl Analyzer<'_> {
             self.resolve_graph_pattern(property_graph.as_ref(), &match_op.pattern, &[])?;
         pattern.hint_list = hint_list;
         let (shape_expr_list, names) = match shape {
-            Some(shape) => self.resolve_graph_table_shape(shape, &pattern_names)?,
+            Some(shape) => self.resolve_graph_table_shape(shape, pattern_names)?,
             None => (Vec::new(), pattern_names),
         };
         let column_list = columns_of(&names);
@@ -52,8 +51,8 @@ impl Analyzer<'_> {
     fn resolve_graph_table_shape(
         &mut self,
         shape: &ast::Select,
-        pattern_names: &[NamedColumn],
-    ) -> Result<(Vec<r::ComputedColumn>, Vec<NamedColumn>)> {
+        pattern_names: SharedNames,
+    ) -> Result<(Vec<r::ComputedColumn>, SharedNames)> {
         if shape.select_list.is_empty() {
             return Err(Error::invalid_clause(
                 Some(shape.select_list.span),
@@ -61,11 +60,7 @@ impl Analyzer<'_> {
             ));
         }
 
-        let scope = Scope {
-            columns: Rc::new(NameList::new(pattern_names.to_vec())),
-            ..Scope::default()
-        }
-        .correlated_by(self.correlation.clone());
+        let scope = self.scope_of(pattern_names);
         let context = ExprContext {
             clause: "graph table shape",
             horizontal_aggregation: HorizontalAggregationContext::Allowed,
@@ -149,7 +144,7 @@ impl Analyzer<'_> {
             ));
         }
         check_unambiguous(&names, shape.select_list.span)?;
-        Ok((exprs, names))
+        Ok((exprs, shared_names(names)))
     }
 
     fn add_graph_table_shape_column(

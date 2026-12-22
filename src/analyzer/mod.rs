@@ -74,7 +74,7 @@ use order_by::{
 pub(crate) use request::Request;
 use scope::{
     CorrelationScope, Lookup, NameList, NamedColumn, RangeVariable, Scope, SharedNames, TableNames,
-    columns_of, is_internal_alias,
+    columns_of, is_internal_alias, no_columns, shared_names,
 };
 use select::dot_star::DeferredDotStar;
 use select::star::{StarNames, StarReplacements};
@@ -540,11 +540,11 @@ impl FunctionNameErrors {
     }
 }
 
-fn output_columns(namelist: &[NamedColumn]) -> Vec<r::OutputColumn> {
+fn output_columns(namelist: &NameList) -> Vec<r::OutputColumn> {
     namelist
         .iter()
         .map(|nc| r::OutputColumn {
-            name: if select::select_as::is_value_table(namelist) && !is_internal_alias(&nc.name) {
+            name: if namelist.is_value_table() && !is_internal_alias(&nc.name) {
                 "$value".into()
             } else {
                 Arc::clone(&nc.name)

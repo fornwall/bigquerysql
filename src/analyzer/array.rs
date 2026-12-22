@@ -1,7 +1,7 @@
 use crate::analysis::DeprecationKind;
 use crate::analyzer::functions::array_element_collation;
 use crate::analyzer::join::UsingRight;
-use crate::analyzer::scope::{NameList, SharedNames};
+use crate::analyzer::scope::{no_columns, shared_names};
 use crate::analyzer::{Analyzer, ExprContext, Lookup, NamedColumn, RangeVariable, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -31,47 +31,37 @@ impl ArraySource<'_> {
     }
 }
 
-impl Analyzer<'_> {
-    pub(super) fn array_operand<'a>(
-        &self,
-        te: &'a ast::TableExpr,
-        scope: &Scope,
-    ) -> Option<ArraySource<'a>> {
+pub(super) fn path_starts_from_preceding_scan(path: &ast::PathExpression, scope: &Scope) -> bool {
+    path.names.len() >= 2 && scope.has_name(&path.names[0].name)
+}
+
+impl<'a> ArraySource<'a> {
+    /// The array that `te` scans after the operands in `scope`, if it scans one.
+    pub(super) fn of_operand(te: &'a ast::TableExpr, scope: &Scope) -> Option<Self> {
         let ast::TableExpr::Path(tp) = te else {
             return None;
         };
         match &tp.base {
             ast::TablePathBase::Unnest(unnest) => Some(ArraySource::Unnest(unnest)),
-            ast::TablePathBase::Path(path) => self
-                .path_starts_from_preceding_scan(path, scope)
-                .then_some(ArraySource::FieldPath(path)),
+            ast::TablePathBase::Path(path) => {
+                path_starts_from_preceding_scan(path, scope).then_some(ArraySource::FieldPath(path))
+            }
             ast::TablePathBase::StringLiteral(_) => None,
         }
     }
+}
 
-    pub(super) fn path_starts_from_preceding_scan(
-        &self,
-        path: &ast::PathExpression,
-        scope: &Scope,
-    ) -> bool {
-        if path.names.len() < 2 {
-            return false;
-        }
-        let head = &path.names[0].name;
-        scope.has_name(head)
-            || self
-                .correlation
-                .as_deref()
-                .is_some_and(|outer| outer.has_name(head))
-    }
-
+impl Analyzer<'_> {
     pub(super) fn resolve_array_scan(
         &mut self,
         tp: &ast::TablePathExpression,
         source: ArraySource<'_>,
         join: Option<ArrayJoin<'_>>,
-        outer_scope: &Scope,
     ) -> Result<(r::Scan, Scope)> {
+        let mut scope = match &join {
+            Some(join) => join.input.1.clone(),
+            None => self.scope_of(no_columns()),
+        };
         let mut hint_list = match &join {
             Some(join) => join.hint_list.clone(),
             None => Vec::new(),
@@ -124,12 +114,12 @@ impl Analyzer<'_> {
             ArraySource::Unnest(unnest) => {
                 self.validate_unnest_arity(unnest)?;
                 let arg = &unnest.args[0];
-                self.resolve_expr_in_clause(UNNEST_CLAUSE, &arg.expr, outer_scope)?
+                self.resolve_expr_in_clause(UNNEST_CLAUSE, &arg.expr, &scope)?
             }
             ArraySource::FieldPath(path) => {
-                reject_array_path_with_invalid_head(path, outer_scope)?;
+                reject_array_path_with_invalid_head(path, &scope)?;
                 self.in_context(ExprContext::clause(FROM_CLAUSE), |analyzer| {
-                    analyzer.resolve_path(path, outer_scope)
+                    analyzer.resolve_path(path, &scope)
                 })?
             }
         };
@@ -190,10 +180,6 @@ impl Analyzer<'_> {
             )
         });
 
-        let mut scope = match join.as_ref().map(|j| &j.input) {
-            Some((_, left_scope)) => left_scope.clone(),
-            None => Scope::default(),
-        };
         let mut right_scope = Scope::default();
         let condition = join.as_ref().and_then(|join| join.condition);
         let produced_into = if matches!(condition, Some(ast::JoinCondition::Using { .. })) {
@@ -205,7 +191,6 @@ impl Analyzer<'_> {
         if let Some((column, name, at)) = &offset {
             add_value_table_column(produced_into, name, column, *at)?;
         }
-        let mut scope = scope.correlated_by(self.correlation.clone());
 
         let is_outer = join.as_ref().is_some_and(|join| join.is_outer);
         let input = join.map(|join| join.input.0);
@@ -334,11 +319,11 @@ pub(super) fn add_value_table_column(
     let named = NamedColumn::value_table_of(column.clone());
     Rc::make_mut(&mut scope.columns).push(named.clone());
     if !super::is_internal_alias(name) {
-        let columns: SharedNames = Rc::new(NameList::new(vec![named]));
+        let columns = shared_names([named]);
         Rc::make_mut(&mut scope.range_vars).push(RangeVariable {
             name: name.to_string(),
             columns,
-            pseudo_columns: super::scope::no_columns(),
+            pseudo_columns: no_columns(),
             value_table: true,
             pattern_variable: false,
         });

@@ -1,7 +1,7 @@
 use super::columns::column_annotations_collation;
 use crate::analyzer::with::SubqueryName;
 use crate::analyzer::{
-    Analyzer, NamedColumn, columns_of, is_internal_alias, output_columns, types,
+    Analyzer, NamedColumn, columns_of, is_internal_alias, output_columns, query::QueryRole, types,
 };
 use crate::ascii::NameSet;
 use crate::ast;
@@ -43,9 +43,12 @@ impl Analyzer<'_> {
     ) -> Result<(QueryOutput, Vec<r::ColumnDefinition>)> {
         let (scan, namelist) = match producer {
             QueryProducer::RecursiveView(name) => self.resolve_recursive_view_query(name, query)?,
-            QueryProducer::Named(producer) => self.resolve_statement_query(query, producer)?,
+            QueryProducer::Named(producer) => {
+                let (scan, scope) = self.resolve_query(query, producer, QueryRole::Statement)?;
+                (scan, scope.columns)
+            }
         };
-        let is_value_table = crate::analyzer::select::select_as::is_value_table(&namelist);
+        let is_value_table = namelist.is_value_table();
 
         let mut seen = NameSet::default();
         let mut check_duplicate = |name, span: Span| -> Result<()> {
@@ -159,11 +162,12 @@ impl Analyzer<'_> {
         definitions: &[r::ColumnDefinition],
         declared: DeclaredColumns<'_>,
     ) -> Result<QueryOutput> {
-        let (scan, namelist) = self.resolve_statement_query(query, CREATE_AS_PRODUCER)?;
+        let (scan, scope) = self.resolve_query(query, CREATE_AS_PRODUCER, QueryRole::Statement)?;
+        let namelist = scope.columns;
         let (span, columns) = match declared {
             DeclaredColumns::LikeTable(path) => (path.span, "LIKE table"),
             DeclaredColumns::List { span, .. } => {
-                if crate::analyzer::select::select_as::is_value_table(&namelist) {
+                if namelist.is_value_table() {
                     return Err(Error::invalid_clause(
                         Some(span),
                         "Column definition list cannot be specified when creating a value table",
