@@ -277,7 +277,7 @@ fn declaration(
             routine::declared_table_columns(function)
         }
         S::CreateExternalTable(create) => {
-            external_table::default_collation(create)?;
+            external_table::unsupported_clause(create)?;
             let time_zones = context.options.time_zone_offsets.as_deref();
             let files = external_table::options(create, values, time_zones)?;
             let columns = &create.base.column_definition_list;

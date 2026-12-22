@@ -166,6 +166,14 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE '' OPTIONS (f
   DEFAULT COLLATE is unsupported on external tables.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE 'und:ci' OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'], nope = 1)
   Unknown option: nope at [1:141]
+# Before any option value come a primary key and then a default collation. A foreign key is accepted.
+CREATE EXTERNAL TABLE sq_scratch.et (x INT64, PRIMARY KEY (x) NOT ENFORCED) OPTIONS(format='nope')
+  PRIMARY KEY is unsupported for external tables.
+CREATE OR REPLACE EXTERNAL TABLE sq_scratch.et (x STRING, y STRING, PRIMARY KEY(x)) DEFAULT COLLATE 'und:ci' OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
+  PRIMARY KEY is unsupported for external tables.
+CREATE EXTERNAL TABLE sq_scratch.et (x INT64, PRIMARY KEY (nope) NOT ENFORCED) OPTIONS(format='CSV', uris=['gs://x/y.csv'])
+  Unsupported primary key column nope either does not exist or is a pseudocolumn at [1:60]
+CREATE EXTERNAL TABLE sq_scratch.et (x INT64, FOREIGN KEY (x) REFERENCES `sq_scratch.pk_one` (k) NOT ENFORCED) OPTIONS(format='CSV', uris=['gs://x/y.csv'])
 # `format` and the lists of strings are checked as each option is set, in order.
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'csv', uris = ['gs://sq-probe-bucket/b.csv'])
 CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'Parquet', uris = ['gs://sq-probe-bucket/b.csv'])

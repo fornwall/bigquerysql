@@ -15,8 +15,11 @@ use std::borrow::Cow;
 /// The formats whose files carry their own schema, so a table in them declares no columns.
 const SELF_DESCRIBING_FORMATS: [&str; 3] = ["DATASTORE_BACKUP", "DELTA_LAKE", "ICEBERG"];
 
-/// An external table takes no `DEFAULT COLLATE`; BigQuery reports it before any option value.
-pub(super) fn default_collation(create: &r::CreateExternalTableStmt) -> Result<()> {
+/// The clauses an external table does not take, which BigQuery reports before any option value.
+pub(super) fn unsupported_clause(create: &r::CreateExternalTableStmt) -> Result<()> {
+    if create.base.primary_key.is_some() {
+        return reject("PRIMARY KEY is unsupported for external tables.");
+    }
     if create.base.collation_name.is_specified() {
         return reject("DEFAULT COLLATE is unsupported on external tables.");
     }
