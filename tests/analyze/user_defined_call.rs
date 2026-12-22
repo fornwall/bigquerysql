@@ -295,24 +295,6 @@ fn a_udf_call_keeps_its_overloads_names_and_cardinalities() {
 }
 
 #[test]
-fn signature_argument_names_compare_by_content() {
-    let borrowed = SignatureArgument::required(Type::String).named(Some("shared_name"));
-    let owned =
-        SignatureArgument::required(Type::String).named_owned(Some("shared_name".to_owned()));
-    assert_eq!(borrowed, owned);
-    assert_eq!(owned.name(), Some("shared_name"));
-    let absent = SignatureArgument::required(Type::String);
-    let empty = SignatureArgument::required(Type::String).named_owned(Some(String::new()));
-    assert_eq!(absent.name(), None);
-    assert_eq!(empty.name(), Some(""));
-    assert_ne!(absent, empty);
-    assert_eq!(
-        empty,
-        SignatureArgument::required(Type::String).named(Some(""))
-    );
-}
-
-#[test]
 fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
     #[derive(Debug)]
     struct NamedFunction {

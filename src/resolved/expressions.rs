@@ -245,34 +245,7 @@ pub struct SignatureArgument {
     pub cardinality: ArgumentCardinality,
     /// How many of the call's arguments this parameter matched.
     pub occurrences: usize,
-    name: SignatureArgumentName,
-}
-
-#[derive(Clone)]
-enum SignatureArgumentName {
-    Static(&'static str),
-    Owned(Option<Arc<String>>),
-}
-
-impl SignatureArgumentName {
-    fn as_deref(&self) -> Option<&str> {
-        match self {
-            Self::Static(name) => Some(name),
-            Self::Owned(name) => name.as_deref().map(String::as_str),
-        }
-    }
-}
-
-impl std::fmt::Debug for SignatureArgumentName {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.as_deref().fmt(f)
-    }
-}
-
-impl PartialEq for SignatureArgumentName {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_deref() == other.as_deref()
-    }
+    name: Option<Arc<str>>,
 }
 
 impl SignatureArgument {
@@ -285,7 +258,7 @@ impl SignatureArgument {
             ty: Some(ty),
             cardinality,
             occurrences,
-            name: SignatureArgumentName::Owned(None),
+            name: None,
         }
     }
 
@@ -309,27 +282,15 @@ impl SignatureArgument {
             ty: None,
             cardinality,
             occurrences: 0,
-            name: SignatureArgumentName::Owned(None),
+            name: None,
         }
     }
 
     /// Sets or clears the parameter's name.
     #[must_use]
-    pub fn named(self, name: Option<&'static str>) -> SignatureArgument {
+    pub fn named(self, name: Option<&str>) -> SignatureArgument {
         SignatureArgument {
-            name: name.map_or(
-                SignatureArgumentName::Owned(None),
-                SignatureArgumentName::Static,
-            ),
-            ..self
-        }
-    }
-
-    /// Sets or clears the parameter's name from an owned string.
-    #[must_use]
-    pub fn named_owned(self, name: Option<String>) -> SignatureArgument {
-        SignatureArgument {
-            name: SignatureArgumentName::Owned(name.map(Arc::new)),
+            name: name.map(Arc::from),
             ..self
         }
     }
@@ -350,16 +311,12 @@ impl SignatureArgument {
     }
 }
 
-/// The signature a function call matched, stored compactly when each parameter
-/// is required, unnamed and typed exactly as its argument.
+/// The signature a function call matched.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CallSignature(CallSignatureRepr);
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) enum CallSignatureRepr {
-    EachArgumentRequired,
-    Concrete(Box<[SignatureArgument]>),
-}
+pub struct CallSignature(
+    /// `None` when each parameter is required, unnamed and typed exactly as its argument.
+    pub(super) Option<Box<[SignatureArgument]>>,
+);
 
 impl CallSignature {
     pub(crate) fn of(arguments: Vec<SignatureArgument>, args: &[Expr]) -> CallSignature {
@@ -370,30 +327,23 @@ impl CallSignature {
                     && argument.ty.as_ref() == Some(arg.ty())
                     && argument.name().is_none()
             });
-        if each_argument_required {
-            return CallSignature::each_argument_required();
-        }
-        CallSignature(CallSignatureRepr::Concrete(arguments.into()))
+        CallSignature((!each_argument_required).then(|| arguments.into()))
     }
 
     /// The signature with one required parameter per argument, typed as the argument.
     pub fn each_argument_required() -> CallSignature {
-        CallSignature(CallSignatureRepr::EachArgumentRequired)
+        CallSignature(None)
     }
 
     /// The signature's parameters, given the call's arguments.
     pub fn arguments(&self, args: &[Expr]) -> Vec<SignatureArgument> {
         match &self.0 {
-            CallSignatureRepr::EachArgumentRequired => args
+            None => args
                 .iter()
                 .map(|arg| SignatureArgument::required(arg.ty().clone()))
                 .collect(),
-            CallSignatureRepr::Concrete(arguments) => arguments.to_vec(),
+            Some(arguments) => arguments.to_vec(),
         }
-    }
-
-    pub(super) fn repr(&self) -> &CallSignatureRepr {
-        &self.0
     }
 }
 
@@ -431,38 +381,16 @@ struct CallCollation {
 }
 
 impl OperationCollation {
-    /// A call with no collation, as most calls are.
-    pub const fn new() -> Self {
-        Self(None)
-    }
-
-    /// A call operating under `collation`, with an uncollated result.
-    pub fn one(collation: Collation) -> Self {
-        Self(Some(Box::new(CallCollation {
-            operation: Some(collation),
-            result: Collation::Unspecified,
-        })))
-    }
-
-    /// Replaces the result collation.
-    #[must_use]
-    pub fn with_result(mut self, collation: Collation) -> Self {
-        if collation.is_specified() {
-            self.0
-                .get_or_insert_with(|| {
-                    Box::new(CallCollation {
-                        operation: None,
-                        result: Collation::Unspecified,
-                    })
-                })
-                .result = collation;
-        } else if let Some(state) = &mut self.0 {
-            state.result = Collation::Unspecified;
-            if state.operation.is_none() {
-                self.0 = None;
-            }
-        }
-        self
+    /// The collations of a call that compares under `operation` and returns `result`.
+    pub fn new(operation: Collation, result: Collation) -> Self {
+        let [operation, result] =
+            [operation, result].map(|collation| collation.is_specified().then_some(collation));
+        Self((operation.is_some() || result.is_some()).then(|| {
+            Box::new(CallCollation {
+                operation,
+                result: result.unwrap_or_default(),
+            })
+        }))
     }
 
     /// The collation of the call's result.
@@ -610,29 +538,21 @@ impl Expr {
         match self {
             Expr::ColumnRef { column, .. } => column.collation.clone(),
             Expr::Cast { collation, .. } => collation.clone(),
-            Expr::ArgumentRef { .. } | Expr::CatalogColumnRef { .. } => Collation::Unspecified,
             Expr::FunctionCall { collation_list, .. } => collation_list.result().clone(),
             Expr::AggregateFunctionCall(call) => call.collation_list.result().clone(),
             Expr::ArrayAggregate(array) => array.aggregate.value_collation(),
             Expr::AnalyticFunctionCall(call) => call.collation_list.result().clone(),
-            Expr::MakeStruct { fields, .. } => Collation::Children(
-                fields
-                    .iter()
-                    .map(Self::value_collation)
-                    .collect::<Vec<_>>()
-                    .into(),
-            ),
-            Expr::MakeProto { .. } => Collation::Unspecified,
+            Expr::MakeStruct { fields, .. } => {
+                Collation::Children(fields.iter().map(Self::value_collation).collect())
+            }
             Expr::GetStructField {
                 expr, field_idx, ..
             } => match expr.value_collation() {
-                Collation::Children(children) => children
-                    .get(*field_idx)
-                    .cloned()
-                    .unwrap_or(Collation::Unspecified),
+                Collation::Children(children) => {
+                    children.get(*field_idx).cloned().unwrap_or_default()
+                }
                 _ => Collation::Unspecified,
             },
-            Expr::GetProtoField { .. } => Collation::Unspecified,
             Expr::SubqueryExpr(subquery) => {
                 let output = || {
                     subquery
@@ -649,9 +569,13 @@ impl Expr {
             }
             Expr::WithExpr(with_expr) => with_expr.expr.value_collation(),
             Expr::Literal { .. }
+            | Expr::ArgumentRef { .. }
+            | Expr::CatalogColumnRef { .. }
             | Expr::Parameter { .. }
             | Expr::Constant { .. }
             | Expr::SystemVariable { .. }
+            | Expr::MakeProto { .. }
+            | Expr::GetProtoField { .. }
             | Expr::GetJsonField { .. }
             | Expr::GraphGetElementProperty(_) => Collation::Unspecified,
         }

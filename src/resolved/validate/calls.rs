@@ -2,7 +2,7 @@ use super::{Validator, ViolationKind};
 use crate::Type;
 use crate::analyzer::functions::matches_fixed_signature;
 use crate::function::{ArgumentCardinality, Function, FunctionKind};
-use crate::resolved::{CallSignature, CallSignatureRepr, Expr, SignatureArgument};
+use crate::resolved::{CallSignature, Expr, SignatureArgument};
 
 fn supports_windows(function: &Function) -> bool {
     match function {
@@ -38,7 +38,7 @@ impl Validator<'_> {
             TypeMismatch if matches_a_signature == Some(false) =>
                 "{function} argument and result types match no fixed registry signature";
         }
-        if let CallSignatureRepr::Concrete(arguments) = signature.repr() {
+        if let Some(arguments) = &signature.0 {
             self.check_call_signature(node, arguments, args);
         }
     }
@@ -51,7 +51,7 @@ impl Validator<'_> {
     ) {
         report! { self, node,
             LengthMismatch if arguments.is_empty() =>
-                "a Concrete signature is empty, which EachArgumentRequired already says";
+                "a signature lists no parameters, which each_argument_required already says";
         }
         for (index, argument) in arguments.iter().enumerate() {
             let (cardinality, occurrences) = (argument.cardinality, argument.occurrences);

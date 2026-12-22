@@ -362,7 +362,7 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
         else {
             unreachable!("`ArgumentCheck::Collate` requires a string literal");
         };
-        r::OperationCollation::new().with_result(Collation::named(spec))
+        r::OperationCollation::new(Collation::default(), Collation::named(spec))
     } else {
         resolve_call_collations(b, &coerced, &ret, sql_name, span, distinct, Some(&matched))?
     };

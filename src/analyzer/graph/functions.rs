@@ -105,7 +105,7 @@ impl Analyzer<'_> {
             args: vec![resolved_element, name_literal],
             ty: Type::Bool,
             error_mode: r::ErrorMode::DefaultErrorMode,
-            collation_list: r::OperationCollation::new(),
+            collation_list: r::OperationCollation::default(),
         })
     }
 }

@@ -212,7 +212,7 @@ pub(super) fn resolve_call_collations(
         CollationUse::Operates | CollationUse::OperatesOnCaseComparands
     ) || distinct;
     if !propagates && !operates && collation_use != CollationUse::Rejects {
-        return Ok(r::OperationCollation::new());
+        return Ok(r::OperationCollation::default());
     }
     if collation_use == CollationUse::Rejects {
         for (index, arg) in args.iter().enumerate() {
@@ -274,10 +274,5 @@ pub(super) fn resolve_call_collations(
         result = Collation::Children(vec![result].into());
     }
     debug_assert!(result.is_compatible_with(ret));
-    let resolved = if operation.is_specified() {
-        r::OperationCollation::one(operation)
-    } else {
-        r::OperationCollation::new()
-    };
-    Ok(resolved.with_result(result))
+    Ok(r::OperationCollation::new(operation, result))
 }

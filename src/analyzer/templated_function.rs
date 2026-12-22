@@ -157,7 +157,7 @@ impl Analyzer<'_> {
                 .zip(parameters)
                 .map(|(argument, parameter)| {
                     r::SignatureArgument::required(argument.ty().clone())
-                        .named_owned(Some(parameter.name.clone()))
+                        .named(Some(&parameter.name))
                 })
                 .collect(),
             &coerced,

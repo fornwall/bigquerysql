@@ -400,7 +400,7 @@ mod tests {
     }
 
     fn collated_call(function: B, args: &[r::Expr]) -> r::Expr {
-        let und_ci = r::OperationCollation::one(Collation::UndCi);
+        let und_ci = r::OperationCollation::new(Collation::UndCi, Collation::default());
         call_with(function, args, und_ci, r::ErrorMode::DefaultErrorMode)
     }
 

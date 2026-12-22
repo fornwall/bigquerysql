@@ -65,14 +65,8 @@ const _: () = assert!(
 const _: () = assert!(size_of::<resolved::Statement>() <= 544);
 const _: () = assert!(
     size_of::<resolved::SignatureArgument>() <= 48,
-    "a concrete call signature is a Box<[SignatureArgument]> behind CallSignature, so this type \
-     is heap-only and costs nothing in resolved::Expr, which stays 112 bytes. Carrying the \
-     registry's argument name took it from 32 to 48: Option<Type> already fills the first 16 \
-     bytes, cardinality and occurrences the next 16, and the name needs a third word pair \
-     that the 7 bytes of tail padding cannot hold. Registry names borrow a &'static str \
-     without allocating; catalog names share an owned String through an Arc. \
-     CallSignature::each_argument_required still stores no arguments at all, and it is what \
-     every call whose parameters are unnamed and all-required keeps using"
+    "a call whose parameters are unnamed and all required stores no signature arguments, and \
+     every other call boxes them, so this type costs nothing in resolved::Expr"
 );
 
 macro_rules! row {

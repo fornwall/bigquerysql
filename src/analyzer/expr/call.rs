@@ -831,7 +831,7 @@ impl Analyzer<'_> {
                 }
                 None => r::SignatureArgument::any_type(parameter.cardinality),
             }
-            .named_owned(parameter.name.clone())
+            .named(parameter.name.as_deref())
         });
         Ok(Ok(UserDefinedMatch {
             signature: r::CallSignature::of(concrete.collect(), &coerced),
