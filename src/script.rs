@@ -166,7 +166,7 @@ pub(crate) fn validate_procedure_body<'a>(
             .parameters
             .parameters
             .iter()
-            .filter_map(|parameter| parameter.name.as_ref())
+            .filter_map(|parameter| Some(&*parameter.name.as_ref()?.name))
             .collect(),
         ..DeclaredVariables::default()
     };
@@ -323,40 +323,26 @@ pub fn reject_missing_parameters(
 
 #[derive(Default)]
 struct DeclaredVariables<'a> {
-    arguments: Vec<&'a ast::Identifier>,
-    variables: Vec<&'a ast::Identifier>,
-    first_shadowed_argument: Option<&'a ast::Identifier>,
+    arguments: Vec<&'a str>,
+    variables: Vec<&'a str>,
+    /// The variables of the session that only a `DECLARE` at the start of the script replaces.
     session_variables: &'a [&'a str],
-    scope_depth: usize,
+    first_shadowed_argument: Option<&'a ast::Identifier>,
 }
 
 impl<'a> DeclaredVariables<'a> {
-    fn declare(
-        &mut self,
-        name: &'a ast::Identifier,
-        replaces_session_variable: bool,
-    ) -> Result<()> {
-        let is_among = |declared: &[&ast::Identifier]| {
-            declared
-                .iter()
-                .any(|other| other.name.eq_ignore_case(&name.name))
-        };
+    fn declare(&mut self, name: &'a ast::Identifier) -> Result<()> {
+        let is_among = |names: &[&str]| names.iter().any(|other| other.eq_ignore_case(&name.name));
         if self.first_shadowed_argument.is_none() && is_among(&self.arguments) {
             self.first_shadowed_argument = Some(name);
         }
-        if is_among(&self.variables)
-            || (!replaces_session_variable
-                && self
-                    .session_variables
-                    .iter()
-                    .any(|variable| variable.eq_ignore_case(&name.name)))
-        {
+        if is_among(&self.variables) {
             return Err(Error::duplicate_name(
                 Some(name.span),
                 format!("Variable '{}' redeclaration", name.name),
             ));
         }
-        self.variables.push(name);
+        self.variables.push(&name.name);
         Ok(())
     }
 }
@@ -366,7 +352,6 @@ fn check_declarations<'a>(
     allowed_at_the_start: bool,
     declared: &mut DeclaredVariables<'a>,
 ) -> Result<()> {
-    declared.scope_depth += 1;
     let mut allowed = allowed_at_the_start;
     let enclosing_variables = declared.variables.len();
     for statement in list {
@@ -381,20 +366,22 @@ fn check_declarations<'a>(
             ));
         }
         for name in &declaration.names {
-            declared.declare(name, declared.scope_depth == 1)?;
+            declared.declare(name)?;
         }
     }
+    let session_variables = std::mem::take(&mut declared.session_variables);
+    declared.variables.extend(session_variables);
     for statement in list {
         let statement = statement.unhinted();
         match &statement.kind {
             S::CreateProcedure(_) => {
                 let mut declared = DeclaredVariables::default();
-                for body in nested_lists(statement) {
-                    check_declarations(body, false, &mut declared)?;
-                }
+                check_nested_lists(statement, |body| {
+                    check_declarations(body, false, &mut declared)
+                })?;
             }
             S::ForIn(for_in) => {
-                declared.declare(&for_in.variable, false)?;
+                declared.declare(&for_in.variable)?;
                 check_declarations(&for_in.statements, false, declared)?;
                 declared.variables.pop();
             }
@@ -405,14 +392,13 @@ fn check_declarations<'a>(
                 }
             }
             _ => {
-                for nested in nested_lists(statement) {
-                    check_declarations(nested, false, declared)?;
-                }
+                check_nested_lists(statement, |nested| {
+                    check_declarations(nested, false, declared)
+                })?;
             }
         }
     }
     declared.variables.truncate(enclosing_variables);
-    declared.scope_depth -= 1;
     Ok(())
 }
 
@@ -425,47 +411,44 @@ fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
         if matches!(statement.kind, S::CreateProcedure(_)) {
             continue;
         }
-        for nested in nested_lists(statement) {
-            check_statement_kinds(nested)?;
-        }
+        check_nested_lists(statement, check_statement_kinds)?;
     }
     Ok(())
 }
 
-/// The statement lists directly inside a statement, in source order.
-fn nested_lists(statement: &ast::Statement) -> impl Iterator<Item = &ast::StatementList> {
-    let (first, elseifs, whens, last) = match &statement.unhinted().kind {
+/// Checks the statement lists directly inside a statement, in source order.
+fn check_nested_lists<'a>(
+    statement: &'a ast::Statement,
+    mut check: impl FnMut(&'a ast::StatementList) -> Result<()>,
+) -> Result<()> {
+    match &statement.unhinted().kind {
         S::BeginEndBlock(block) => {
-            let handler = block.handlers.as_ref().map(|list| &list.handler.statements);
-            (Some(&block.statements), &[][..], &[][..], handler)
+            check(&block.statements)?;
+            let mut handlers = block.handlers.iter();
+            handlers.try_for_each(|list| check(&list.handler.statements))
         }
         S::If(branches) => {
-            let elseifs = branches.elseif_clauses.as_ref();
-            (
-                Some(&branches.then_list),
-                elseifs.map_or(&[][..], |list| &list[..]),
-                &[][..],
-                branches.else_list.as_ref(),
-            )
+            check(&branches.then_list)?;
+            for clause in branches.elseif_clauses.iter().flatten() {
+                check(&clause.statements)?;
+            }
+            branches.else_list.iter().try_for_each(check)
         }
-        S::Case(branches) => (
-            None,
-            &[][..],
-            &branches.when_then[..],
-            branches.else_list.as_ref(),
-        ),
-        S::While(loop_) => (Some(&loop_.statements), &[][..], &[][..], None),
-        S::Repeat(loop_) => (Some(&loop_.statements), &[][..], &[][..], None),
-        S::ForIn(loop_) => (Some(&loop_.statements), &[][..], &[][..], None),
+        S::Case(branches) => {
+            for clause in &branches.when_then {
+                check(&clause.statements)?;
+            }
+            branches.else_list.iter().try_for_each(check)
+        }
+        S::While(loop_) => check(&loop_.statements),
+        S::Repeat(loop_) => check(&loop_.statements),
+        S::ForIn(loop_) => check(&loop_.statements),
         S::CreateProcedure(procedure) => {
-            let body = procedure.body.as_ref().map(|body| &body.statements);
-            (body, &[][..], &[][..], None)
+            let mut body = procedure.body.iter();
+            body.try_for_each(|body| check(&body.statements))
         }
-        _ => (None, &[][..], &[][..], None),
-    };
-    let elseifs = elseifs.iter().map(|clause| &clause.statements);
-    let whens = whens.iter().map(|clause| &clause.statements);
-    first.into_iter().chain(elseifs).chain(whens).chain(last)
+        _ => Ok(()),
+    }
 }
 
 fn check_re_raises(list: &ast::StatementList, in_handler: bool) -> Result<()> {
@@ -485,9 +468,7 @@ fn check_re_raises(list: &ast::StatementList, in_handler: bool) -> Result<()> {
             }
             S::CreateProcedure(_) => {}
             _ => {
-                for nested in nested_lists(statement) {
-                    check_re_raises(nested, in_handler)?;
-                }
+                check_nested_lists(statement, |nested| check_re_raises(nested, in_handler))?;
             }
         }
     }
@@ -517,9 +498,7 @@ fn check_nesting(list: &ast::StatementList, depth: usize) -> Result<()> {
             S::CreateProcedure(_) => depth,
             _ => depth + 1,
         };
-        for nested in nested_lists(statement) {
-            check_nesting(nested, nested_depth)?;
-        }
+        check_nested_lists(statement, |nested| check_nesting(nested, nested_depth))?;
     }
     Ok(())
 }
@@ -549,7 +528,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
                 check_jump(
                     statement.span,
                     jump.keyword.keyword(),
-                    jump.label.as_ref(),
+                    &jump.label,
                     false,
                     labels,
                 )?;
@@ -559,7 +538,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
                 check_jump(
                     statement.span,
                     jump.keyword.keyword(),
-                    jump.label.as_ref(),
+                    &jump.label,
                     true,
                     labels,
                 )?;
@@ -582,9 +561,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
             labels.enclosing.push((&label.name, is_loop));
         }
         labels.loops += usize::from(is_loop);
-        for nested in nested_lists(statement) {
-            check_labels(nested, labels)?;
-        }
+        check_nested_lists(statement, |nested| check_labels(nested, labels))?;
         labels.loops -= usize::from(is_loop);
         if label.is_some() {
             labels.enclosing.pop();
@@ -596,7 +573,7 @@ fn check_labels<'a>(list: &'a ast::StatementList, labels: &mut Labels<'a>) -> Re
 fn check_jump(
     span: Span,
     keyword: &str,
-    label: Option<&ast::Label>,
+    label: &Option<ast::Label>,
     is_continue: bool,
     labels: &Labels<'_>,
 ) -> Result<()> {
