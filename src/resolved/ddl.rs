@@ -622,21 +622,6 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-labelled_enum! {
-    /// The object kind an [`AlterObjectStmt`] alters.
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum AlterObject {
-        Table => "TABLE",
-        View => "VIEW",
-        MaterializedView => "MATERIALIZED VIEW",
-        Schema => "SCHEMA",
-        ExternalSchema => "EXTERNAL SCHEMA",
-        Connection => "CONNECTION",
-        Model => "MODEL",
-    }
-    pub fn sql(self) -> &'static str;
-}
-
 impl ColumnDefinition {
     /// The type parameters of the column and of the types nested in it.
     pub fn type_parameter_tree(&self) -> TypeParameterTree {

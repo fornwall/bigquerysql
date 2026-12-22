@@ -28,7 +28,7 @@ pub(crate) mod unicode;
 pub(crate) mod with_recursive;
 
 use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
-use crate::ast::{AlterKind, Statement, StatementKind};
+use crate::ast::NotSupportedStatement;
 use crate::error::Error;
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
@@ -82,6 +82,14 @@ pub(crate) fn syntax_error_hint(error: &Error) -> &'static str {
     }
 }
 
+pub(crate) fn statement_not_supported(statement: &NotSupportedStatement) -> Error {
+    invalid!(
+        statement.span,
+        "Statement not supported: {}",
+        statement.name
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DdlVerb {
     Create,
@@ -118,84 +126,10 @@ pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
         .any(|known| name.eq_ignore_case(known))
 }
 
-macro_rules! unanalyzed_statements {
-    (Alter { $($alter_name:literal => $alter_kind:ident,)+ } $($name:literal => $kind:ident,)+) => {
-        /// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
-        /// rejects with `Statement not supported`, as BigQuery does.
-        #[cfg(test)]
-        const UNANALYZED_STATEMENT_KINDS: &[&str] = &[$($alter_name,)+ $($name),+];
-
-        /// The pattern of the statement kinds in the table, for a match that names the others.
-        macro_rules! unanalyzed_statement {
-            () => { $($crate::ast::StatementKind::$kind(_))|+ };
-        }
-        pub(crate) use unanalyzed_statement;
-
-        pub(crate) fn unanalyzed_statement_error(statement: &Statement) -> Option<Error> {
-            let name = match &statement.kind {
-                StatementKind::Alter(alter) => match alter.kind {
-                    $(AlterKind::$alter_kind => $alter_name,)+
-                    _ => return None,
-                },
-                $(StatementKind::$kind(_) => $name,)+
-                _ => return None,
-            };
-            Some(invalid!(statement.span, "Statement not supported: {name}"))
-        }
-    };
-}
-
-unanalyzed_statements! {
-    Alter {
-        "AlterApproxViewStatement" => ApproxView,
-        "AlterDatabaseStatement" => Database,
-        "AlterSequenceStatement" => Sequence,
-    }
-    "AbortBatchStatement" => AbortBatch,
-    "AlterAllRowAccessPoliciesStatement" => AlterAllRowAccessPolicies,
-    "AlterPrivilegeRestrictionStatement" => AlterPrivilegeRestriction,
-    "AlterRowAccessPolicyStatement" => AlterRowAccessPolicy,
-    "AnalyzeStatement" => Analyze,
-    "CloneDataStatement" => CloneData,
-    "CreateConstantStatement" => CreateConstant,
-    "CreateDatabaseStatement" => CreateDatabase,
-    "CreateLiveTableStatement" => CreateLiveTable,
-    "CreatePrivilegeRestrictionStatement" => CreatePrivilegeRestriction,
-    "CreatePropertyGraphTypeStatement" => CreatePropertyGraphType,
-    "CreateSequenceStatement" => CreateSequence,
-    "CreateSnapshotStatement" => CreateSnapshot,
-    "DefineTableStatement" => DefineTable,
-    "DescribeStatement" => Describe,
-    "DropPrivilegeRestrictionStatement" => DropPrivilegeRestriction,
-    "ExplainStatement" => Explain,
-    "ImportStatement" => Import,
-    "ModuleStatement" => Module,
-    "ParameterAssignment" => ParameterAssignment,
-    "RenameStatement" => Rename,
-    "RunBatchStatement" => RunBatch,
-    "SetTransactionStatement" => SetTransaction,
-    "ShowStatement" => Show,
-    "StartBatchStatement" => StartBatch,
-}
-
 /// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case
 /// BigQuery does not check the body's statements when the procedure is created.
 pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
     options.iter().any(|option| {
         option.name == "strict_mode" && option.value.as_literal() == Some(&r::Value::Bool(false))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
-        let cases = include_str!("../../tests/analyze/statement_support.txt");
-        for kind in UNANALYZED_STATEMENT_KINDS {
-            let error = format!("Statement not supported: {kind} at ");
-            assert!(cases.contains(&error), "no statement reaches {kind}");
-        }
-    }
 }

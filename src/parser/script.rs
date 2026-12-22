@@ -22,6 +22,7 @@ impl Parser<'_> {
                     items: Vec::new(),
                     span: at_end,
                 },
+                parameters: Vec::new(),
                 span: at_end,
             });
         }
@@ -44,6 +45,7 @@ impl Parser<'_> {
         let span = statements[0].span.to(end);
         Ok(Script {
             statements: (statements, span).into(),
+            parameters: std::mem::take(&mut self.parameters),
             span,
         })
     }

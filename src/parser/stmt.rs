@@ -53,25 +53,25 @@ impl Parser<'_> {
             Some(kw::TRUNCATE) => self.parse_truncate_statement(),
             Some(kw::MERGE) => self.parse_merge_statement(),
             Some(kw::SET) => self.parse_set_statement(),
-            Some(kw::START) if self.at_nth(1, kw::BATCH) => self.parse_start_batch_statement(),
+            Some(kw::START) if self.at_nth(1, kw::BATCH) => self.parse_start_batch(),
             Some(kw::BEGIN | kw::START) => self.parse_begin_statement(),
-            Some(kw::RUN) => self.parse_run_statement(),
-            Some(kw::ABORT) => self.parse_abort_batch_statement(),
-            Some(kw::CLONE) => self.parse_clone_data_statement(),
-            Some(kw::EXPLAIN) => self.parse_explain_statement(),
-            Some(kw::ANALYZE) => self.parse_analyze_statement(),
-            Some(kw::DEFINE) => self.parse_define_statement(),
-            Some(kw::RENAME) => self.parse_rename_statement(),
+            Some(kw::RUN) => self.parse_run(),
+            Some(kw::ABORT) => self.parse_abort_batch(),
+            Some(kw::CLONE) => self.parse_clone_data(),
+            Some(kw::EXPLAIN) => self.parse_explain(),
+            Some(kw::ANALYZE) => self.parse_analyze(),
+            Some(kw::DEFINE) => self.parse_define(),
+            Some(kw::RENAME) => self.parse_rename(),
             Some(kw::COMMIT) => self.parse_commit_statement(),
             Some(kw::ROLLBACK) => self.parse_rollback_statement(),
             Some(kw::ASSERT) => self.parse_assert_statement(),
             Some(kw::CALL) => self.parse_call_statement(),
             Some(kw::EXECUTE) => self.parse_execute_immediate_statement(),
-            Some(kw::IMPORT) => self.parse_import_statement(),
-            Some(kw::MODULE) => self.parse_module_statement(),
+            Some(kw::IMPORT) => self.parse_import(),
+            Some(kw::MODULE) => self.parse_module(),
             Some(kw::EXPORT) => self.parse_export_statement(),
-            Some(kw::DESCRIBE | kw::DESC) => self.parse_describe_statement(),
-            Some(kw::SHOW) => self.parse_show_statement(),
+            Some(kw::DESCRIBE | kw::DESC) => self.parse_describe(),
+            Some(kw::SHOW) => self.parse_show(),
             _ => Err(self.unexpected()),
         }
     }
@@ -101,22 +101,6 @@ impl Parser<'_> {
             start.to(self.prev_span()),
             "Pipe operators are not supported on this statement",
         ))
-    }
-
-    fn parse_explain_statement(&mut self) -> Result<Statement> {
-        let explain_at = self.mark();
-        let start = self.bump();
-        if self.valid_previous_token_to_sql_statement(explain_at) {
-            self.override_lookback(explain_at);
-        } else {
-            self.statement_start_unknown_to_lexer = Some(self.mark());
-        }
-        let statement = self.recurse(Self::parse_statement)?;
-        Ok(ExplainStatement {
-            span: start.to(statement.span),
-            statement: Box::new(statement),
-        }
-        .into())
     }
 
     fn parse_assert_statement(&mut self) -> Result<Statement> {

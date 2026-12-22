@@ -26,14 +26,10 @@ impl Parser<'_> {
     pub(super) fn parse_set_transaction_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
         self.bump();
-        let Some(modes) = self.parse_transaction_modes()? else {
+        if self.parse_transaction_modes()?.is_none() {
             return Err(self.expected([TokenKind::Comma, TokenKind::Eq]));
-        };
-        Ok(SetTransactionStatement {
-            span: start.to(modes.span),
-            modes,
         }
-        .into())
+        Ok(self.not_supported("SetTransactionStatement", start))
     }
 
     pub(super) fn parse_commit_statement(&mut self) -> Result<Statement> {

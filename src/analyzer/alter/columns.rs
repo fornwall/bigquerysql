@@ -147,7 +147,7 @@ impl Analyzer<'_> {
                 "ALTER TABLE does not support multiple SET GENERATED actions"
             );
         }
-        if alter.object == r::AlterObject::MaterializedView {
+        if alter.object == ast::AlterObject::MaterializedView {
             alter.table_or_none()?;
             reject!(
                 action.span,
@@ -177,7 +177,7 @@ impl Analyzer<'_> {
         match &action.kind {
             ast::AlterColumnKind::SetOptions(options) => {
                 let target = match alter.object {
-                    r::AlterObject::View => OptionTarget::ViewColumn,
+                    ast::AlterObject::View => OptionTarget::ViewColumn,
                     _ => OptionTarget::AlterTableSetOptions,
                 };
                 Ok(r::AlterAction::AlterColumnOptions {

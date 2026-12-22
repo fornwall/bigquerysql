@@ -1,8 +1,5 @@
 use super::node::node;
-use super::{
-    ForVersionClause, FunctionParameters, Identifier, OptionsList, PathExpression, Privileges,
-    SchemaObjectKind,
-};
+use super::{ForVersionClause, FunctionParameters, OptionsList, PathExpression, SchemaObjectKind};
 use crate::labelled_enum::labelled_enum;
 
 node! {
@@ -66,9 +63,4 @@ node! {
     },
     /// `DROP ALL ROW [ACCESS] POLICIES ON target`.
     DropAllRowAccessPoliciesStatement { target: PathExpression, -has_access_keyword: bool },
-    /// `DROP PRIVILEGE RESTRICTION [IF EXISTS] ON privileges ON object_type name`.
-    DropPrivilegeRestrictionStatement {
-        privileges: Privileges, object_type: Identifier, name: PathExpression,
-        -is_if_exists: bool,
-    },
 }

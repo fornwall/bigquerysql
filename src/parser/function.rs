@@ -149,13 +149,18 @@ impl Parser<'_> {
 
         let (mut body, mut language, mut code) = (None, None, None);
         if let Some(begin) = self.eat_span(kw::BEGIN) {
+            let parameters_before = self.parameters.len();
             let block = self.parse_begin_end_block(begin, None, HeadLookback::Unknown)?;
             let span = block.span;
             let statements = StatementList {
                 items: vec![block],
                 span,
             };
-            body = Some(Script { statements, span });
+            body = Some(Script {
+                statements,
+                parameters: self.parameters[parameters_before..].to_vec(),
+                span,
+            });
         } else if let Some(start) = self.eat_span(kw::LANGUAGE) {
             let mut name = self.parse_identifier()?;
             name.span = start.to(name.span);

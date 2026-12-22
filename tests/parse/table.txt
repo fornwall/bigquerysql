@@ -105,30 +105,9 @@ CREATE TABLE t (a INT64) LIKE t2 DEFAULT COLLATE 'und:ci' PARTITION BY a CLUSTER
           SelectColumn [127-128] [1]
             IntLiteral(1) [127-128] [1]
 
-# Create live table dumps its own node over the shared clause tail
+# Create live table takes the clauses of a table
 CREATE OR REPLACE LIVE TABLE IF NOT EXISTS s.t (x INT64) CLUSTER BY x OPTIONS(a=1) AS SELECT 1
-  tree: CreateLiveTableStatement(is_or_replace, is_if_not_exists) [0-94] [CREATE OR...AS SELECT 1]
-    PathExpression [43-46] [s.t]
-      Identifier(s) [43-44] [s]
-      Identifier(t) [45-46] [t]
-    TableElementList [47-56] [(x INT64)]
-      ColumnDefinition [48-55] [x INT64]
-        Identifier(x) [48-49] [x]
-        SimpleColumnSchema [50-55] [INT64]
-          PathExpression [50-55] [INT64]
-            Identifier(INT64) [50-55] [INT64]
-    ClusterBy [57-69] [CLUSTER BY x]
-      PathExpression [68-69] [x]
-        Identifier(x) [68-69] [x]
-    OptionsList [77-82] [(a=1)]
-      OptionsEntry [78-81] [a=1]
-        Identifier(a) [78-79] [a]
-        IntLiteral(1) [80-81] [1]
-    Query [86-94] [SELECT 1]
-      Select [86-94] [SELECT 1]
-        SelectList [93-94] [1]
-          SelectColumn [93-94] [1]
-            IntLiteral(1) [93-94] [1]
+  tree: CreateLiveTableStatement [0-94] [CREATE OR...AS SELECT 1]
 
 # Create snapshot table dumps its clone source and options
 CREATE OR REPLACE SNAPSHOT TABLE IF NOT EXISTS a.b CLONE c-d.e FOR SYSTEM_TIME AS OF ts WHERE x = 1 OPTIONS(z=1)
@@ -153,22 +132,9 @@ CREATE OR REPLACE SNAPSHOT TABLE IF NOT EXISTS a.b CLONE c-d.e FOR SYSTEM_TIME A
         Identifier(z) [108-109] [z]
         IntLiteral(1) [110-111] [1]
 
-# Create snapshot schema dumps as upstreams own node kind
+# Create snapshot schema takes the clauses of a snapshot table
 CREATE OR REPLACE SNAPSHOT SCHEMA IF NOT EXISTS s.t CLONE u FOR SYSTEM_TIME AS OF ts OPTIONS(x=1)
-  tree: CreateSnapshotStatement(is_or_replace, is_if_not_exists) [0-97] [CREATE OR...OPTIONS(x=1)]
-    PathExpression [48-51] [s.t]
-      Identifier(s) [48-49] [s]
-      Identifier(t) [50-51] [t]
-    CloneDataSource [58-84] [u FOR SYSTEM_TIME AS OF ts]
-      PathExpression [58-59] [u]
-        Identifier(u) [58-59] [u]
-      ForVersionClause(version_type=SYSTEM_TIME) [60-84] [FOR SYSTEM_TIME AS OF ts]
-        PathExpression [82-84] [ts]
-          Identifier(ts) [82-84] [ts]
-    OptionsList [92-97] [(x=1)]
-      OptionsEntry [93-96] [x=1]
-        Identifier(x) [93-94] [x]
-        IntLiteral(1) [95-96] [1]
+  tree: CreateSnapshotStatement [0-97] [CREATE OR...OPTIONS(x=1)]
 
 # Constraint tails name their expected keywords
 CREATE TABLE t (x INT64, PRIMARY KEY x)

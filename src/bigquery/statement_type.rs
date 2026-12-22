@@ -1,4 +1,4 @@
-use crate::ast::{AlterKind, Identifier, IndexType, SchemaObjectKind, StatementKind, ViewKind};
+use crate::ast::{AlterObject, Identifier, IndexType, SchemaObjectKind, StatementKind, ViewKind};
 use crate::bigquery::DdlVerb;
 use crate::bigquery::dcl::{self, DclVerb};
 use crate::bigquery::entity::Entity;
@@ -174,15 +174,14 @@ impl StatementKind {
             StatementKind::Drop(s) => drop_statement_type(s.object_kind)?,
             StatementKind::DropObject(s) => drop_statement_type(s.kind)?,
             StatementKind::DropRowAccessPolicy(_) => StatementType::DropRowAccessPolicy,
-            StatementKind::Alter(s) => match s.kind {
-                AlterKind::Table => StatementType::AlterTable,
-                AlterKind::View => StatementType::AlterView,
-                AlterKind::MaterializedView => StatementType::AlterMaterializedView,
-                AlterKind::Schema => StatementType::AlterSchema,
-                AlterKind::Model => StatementType::AlterModel,
-                AlterKind::ExternalSchema => StatementType::AlterExternalSchema,
-                AlterKind::Connection => StatementType::AlterConnection,
-                AlterKind::ApproxView | AlterKind::Database | AlterKind::Sequence => return None,
+            StatementKind::Alter(s) => match s.object {
+                AlterObject::Table => StatementType::AlterTable,
+                AlterObject::View => StatementType::AlterView,
+                AlterObject::MaterializedView => StatementType::AlterMaterializedView,
+                AlterObject::Schema => StatementType::AlterSchema,
+                AlterObject::Model => StatementType::AlterModel,
+                AlterObject::ExternalSchema => StatementType::AlterExternalSchema,
+                AlterObject::Connection => StatementType::AlterConnection,
             },
             StatementKind::Insert(_) => StatementType::Insert,
             StatementKind::Delete(_) => StatementType::Delete,

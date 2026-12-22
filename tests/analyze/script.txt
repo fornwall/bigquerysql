@@ -1,6 +1,9 @@
-# A statement kind the analyzer lacks is rejected by the script pass
+# A procedure's body may hold a statement BigQuery lacks but not a parameter in one
 CREATE PROCEDURE sq_scratch.p_setp() BEGIN SET @p = 1; END
   Query parameter is not allowed in the body of procedure 'sq_scratch.p_setp': @p at [1:48]
+CREATE PROCEDURE sq_scratch.p_setp() BEGIN EXPLAIN SELECT 1; END
+CREATE PROCEDURE sq_scratch.p_setp() BEGIN CREATE CONSTANT c = ?; END
+  Query parameter is not allowed in the body of procedure 'sq_scratch.p_setp': ? at [1:64]
 
 # An assert expression must be bool
 # `(SELECT NULL)` is INT64: the subquery resolves before ASSERT asks for a BOOL.

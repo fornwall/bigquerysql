@@ -97,8 +97,8 @@ pub use tvf::{
 };
 
 use crate::ast::{
-    AssignmentOp, BoundaryType, ColumnPropagationMode, DeterminismLevel, DropMode, EdgeOrientation,
-    FrameUnit, GeneratedMode, GraphLabelOp, GraphPathModeKind, HavingModifierKind,
+    AlterObject, AssignmentOp, BoundaryType, ColumnPropagationMode, DeterminismLevel, DropMode,
+    EdgeOrientation, FrameUnit, GeneratedMode, GraphLabelOp, GraphPathModeKind, HavingModifierKind,
     LoadInsertionMode, MergeMatchType, ProcedureParameterMode, RowPatternAnchor, RowPatternOp,
     SampleUnit, SqlSecurity,
 };

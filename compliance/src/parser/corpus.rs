@@ -175,5 +175,66 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
     {
         lines = &lines[1..];
     }
-    expected_from_lines(lines)
+    Some(match expected_from_lines(lines)? {
+        Expected::Tree(tree) => Expected::Tree(without_unread_content(&tree)),
+        error @ Expected::Error(_) => error,
+    })
+}
+
+/// The nodes that bigquerysql reads for their syntax errors only, of which its tree has the name
+/// and the span: the statements BigQuery lacks.
+const NODES_WITHOUT_CONTENT: &[&str] = &[
+    "AbortBatchStatement",
+    "AlterAllRowAccessPoliciesStatement",
+    "AlterApproxViewStatement",
+    "AlterDatabaseStatement",
+    "AlterPrivilegeRestrictionStatement",
+    "AlterRowAccessPolicyStatement",
+    "AlterSequenceStatement",
+    "AnalyzeStatement",
+    "CloneDataStatement",
+    "CreateConstantStatement",
+    "CreateDatabaseStatement",
+    "CreateLiveTableStatement",
+    "CreatePrivilegeRestrictionStatement",
+    "CreatePropertyGraphTypeStatement",
+    "CreateSequenceStatement",
+    "CreateSnapshotStatement",
+    "DefineTableStatement",
+    "DescribeStatement",
+    "DropPrivilegeRestrictionStatement",
+    "ExplainStatement",
+    "ImportStatement",
+    "ModuleStatement",
+    "ParameterAssignment",
+    "RenameStatement",
+    "RunBatchStatement",
+    "SetTransactionStatement",
+    "ShowStatement",
+    "StartBatchStatement",
+];
+
+/// GoogleSQL's `tree` without what is in the nodes whose name and span alone the parser keeps.
+pub fn without_unread_content(tree: &str) -> String {
+    let mut lines = Vec::new();
+    let mut unread_node_indent = None;
+    for line in tree.lines() {
+        let node = line.trim_start();
+        let indent = line.len() - node.len();
+        // Not a node, but the rest of a literal with a line break.
+        let continues = !node.starts_with(|c: char| c.is_ascii_uppercase() || c == '-');
+        if unread_node_indent.is_some_and(|unread| indent > unread || continues) {
+            continue;
+        }
+        let (name, rest) = node.split_at(node.find(['(', ' ']).unwrap_or(node.len()));
+        let is_unread = NODES_WITHOUT_CONTENT.contains(&name);
+        unread_node_indent = is_unread.then_some(indent);
+        let span = rest.find(" [").map_or("", |at| &rest[at..]);
+        lines.push(if is_unread {
+            format!("{}{name}{span}", &line[..indent])
+        } else {
+            line.to_owned()
+        });
+    }
+    lines.join("\n")
 }

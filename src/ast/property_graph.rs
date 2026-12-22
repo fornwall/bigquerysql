@@ -1,5 +1,5 @@
 use super::node::node;
-use super::{Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression, Type};
+use super::{Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression};
 use crate::labelled_enum::labelled_enum;
 
 node! {
@@ -40,27 +40,6 @@ node! {
         +kind: GraphNodeReferenceKind, table: Identifier, edge_columns: ColumnList,
         node_columns: Option<ColumnList>,
     },
-    /// `CREATE PROPERTY GRAPH TYPE name NODE TYPES (...) [EDGE TYPES (...)]`.
-    CreatePropertyGraphTypeStatement {
-        name: PathExpression, node_types: GraphElementTypeList,
-        edge_types: Option<GraphElementTypeList>, options: Option<OptionsList>,
-        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
-    },
-    /// The node or edge types of a property graph type.
-    list GraphElementTypeList { GraphElementType },
-    /// One node or edge type of a property graph type; edge types set `source` and
-    /// `destination`.
-    GraphElementType {
-        name: Identifier, source: Option<GraphNodeTypeReference>,
-        destination: Option<GraphNodeTypeReference>,
-        properties: Option<GraphPropertyDeclarationList>, options: Option<OptionsList>,
-    },
-    /// The declared properties of a graph element type.
-    list GraphPropertyDeclarationList { GraphPropertyDeclaration },
-    /// One `name type` property declaration.
-    GraphPropertyDeclaration { name: Identifier, ty: Type, options: Option<OptionsList> },
-    /// The node type an edge type's `SOURCE` or `DESTINATION` names.
-    GraphNodeTypeReference { +kind: GraphNodeReferenceKind, name: Identifier },
     /// The labels of a graph element table, each with its properties.
     list GraphElementLabelAndPropertiesList { GraphElementLabelAndProperties },
     /// `LABEL name [properties]`; `label` is `None` for `DEFAULT LABEL` and for properties

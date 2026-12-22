@@ -25,19 +25,8 @@ CREATE PROPERTY GRAPH IF NOT EXISTS TYPE NODE TABLES (t)
   BigQuery: PropertyGraph "TYPE" must be qualified with a dataset (e.g. dataset.property_graph).
 CREATE PROPERTY GRAPH TYPE g NODE TYPES (t)
   tree: CreatePropertyGraphTypeStatement [0-43]
-  tree: PathExpression [27-28]
-CREATE PROPERTY GRAPH TYPE IF NOT EXISTS g NODE TYPES (t)
-  tree: CreatePropertyGraphTypeStatement(is_if_not_exists) [0-57]
-  tree: PathExpression [41-42]
-CREATE OR REPLACE PROPERTY GRAPH TYPE g NODE TYPES (t)
-  tree: CreatePropertyGraphTypeStatement(is_or_replace) [0-54]
-  tree: PathExpression [38-39]
-CREATE TEMP PROPERTY GRAPH TYPE g NODE TYPES (t)
-  tree: CreatePropertyGraphTypeStatement(is_temp) [0-48]
-  tree: PathExpression [32-33]
 CREATE PROPERTY GRAPH TYPE TYPE NODE TYPES (t)
   tree: CreatePropertyGraphTypeStatement [0-46]
-  tree: PathExpression [27-31]
 
 # Every element table clause lands in upstreams child order
 CREATE OR REPLACE TEMP PROPERTY GRAPH IF NOT EXISTS g.h NODE TABLES (n1 AS a KEY (id) LABEL person PROPERTIES (id, name AS nm OPTIONS(x=1)), n2 NO PROPERTIES) EDGE TABLES (e KEY (k) SOURCE KEY (a) REFERENCES n1 (b) DESTINATION KEY (c) REFERENCES n2 OPTIONS(o=2) DEFAULT LABEL OPTIONS(p=3) PROPERTIES ARE ALL COLUMNS EXCEPT (z)) OPTIONS (opt='v')

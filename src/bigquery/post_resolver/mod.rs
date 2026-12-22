@@ -314,13 +314,13 @@ fn altered_object(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     alter::mixed_actions(alter)?;
-    if alter.object == r::AlterObject::Connection {
+    if alter.object == ast::AlterObject::Connection {
         connection_and_schema::connection_name(&alter.name_path)?;
     }
     deferred.report(Before::Declaration)?;
     option_values::altered_option_values(alter, values)?;
     alter::action_after_set_options(alter)?;
-    if alter.object == r::AlterObject::Schema {
+    if alter.object == ast::AlterObject::Schema {
         return schema_options::altered_schema(&alter.alter_action_list, values);
     }
     alter::conflicting_column_actions(alter)?;

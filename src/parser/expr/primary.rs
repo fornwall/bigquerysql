@@ -317,10 +317,12 @@ impl Parser<'_> {
             TokenKind::PositionalParameter => {
                 self.bump();
                 let position = self.next_positional_parameter();
-                Ok(Expr::PositionalParameter {
+                let parameter = Expr::PositionalParameter {
                     position,
                     span: start,
-                })
+                };
+                self.parameters.push(parameter.clone());
+                Ok(parameter)
             }
             TokenKind::SystemVariable | TokenKind::DoubleAt => self.parse_system_variable(),
             _ => Err(self.unexpected()),
@@ -384,7 +386,9 @@ impl Parser<'_> {
     pub(crate) fn parse_named_parameter(&mut self) -> Result<Expr> {
         let (start, name) = self.parse_name_after_at_signs(1)?;
         let span = start.to(name.span);
-        Ok(Expr::NamedParameter { name, span })
+        let parameter = Expr::NamedParameter { name, span };
+        self.parameters.push(parameter.clone());
+        Ok(parameter)
     }
 
     pub(crate) fn parse_system_variable(&mut self) -> Result<Expr> {

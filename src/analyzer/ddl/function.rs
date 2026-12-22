@@ -5,7 +5,7 @@ use crate::analyzer::{
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::ast::visit::Visitable;
+use crate::ast::visit::{Node, Visitable};
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::Before;
 use crate::bigquery::routine_language::{
@@ -198,7 +198,7 @@ impl Analyzer<'_> {
 
         if let Some(sql) = sql_body {
             reject_query_parameter_in_body(
-                ast::visit::Node::Expr(&sql.expression),
+                sql.expression.descendants().filter_map(Node::as_expr),
                 SQL_FUNCTION,
                 &stmt.declaration.name.to_sql(),
             )?;
@@ -366,7 +366,7 @@ impl Analyzer<'_> {
 
         if let Some(query) = query {
             reject_query_parameter_in_body(
-                ast::visit::Node::Query(query),
+                query.descendants().filter_map(Node::as_expr),
                 SQL_FUNCTION,
                 &stmt.declaration.name.to_sql(),
             )?;
@@ -500,7 +500,8 @@ impl Analyzer<'_> {
         let procedure_body = match &stmt.body {
             None => String::new(),
             Some(body) => {
-                reject_query_parameter_in_body(body.as_node(), PROCEDURE, &stmt.name.to_sql())?;
+                let parameters = body.parameters.iter();
+                reject_query_parameter_in_body(parameters, PROCEDURE, &stmt.name.to_sql())?;
                 crate::script::validate_procedure_body(stmt, body)?;
                 self.src[body.span.start..body.span.end].to_string()
             }
@@ -1029,14 +1030,14 @@ fn is_templated(arguments: &[FunctionArgument]) -> bool {
     })
 }
 
-fn reject_query_parameter_in_body(
-    root: ast::visit::Node<'_>,
+fn reject_query_parameter_in_body<'a>(
+    mut body: impl Iterator<Item = &'a ast::Expr>,
     routine: &str,
     name: &str,
 ) -> Result<()> {
-    let parameter = root.descendants().find_map(|node| match node.as_expr() {
-        Some(ast::Expr::NamedParameter { name, span }) => Some((*span, format!("@{}", name.name))),
-        Some(ast::Expr::PositionalParameter { span, .. }) => Some((*span, "?".to_string())),
+    let parameter = body.find_map(|expr| match expr {
+        ast::Expr::NamedParameter { name, span } => Some((*span, format!("@{}", name.name))),
+        ast::Expr::PositionalParameter { span, .. } => Some((*span, "?".to_string())),
         _ => None,
     });
     match parameter {

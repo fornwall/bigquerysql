@@ -1,5 +1,4 @@
 use crate::ascii::EqIgnoreCase as _;
-use crate::ast::visit::{Node, Visitable};
 use crate::ast::{self, StatementKind as S};
 use crate::bigquery::statement_type::StatementType;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -55,11 +54,7 @@ fn is_script_step(statement: &ast::Statement) -> bool {
     unsupported_dynamic_statement(kind).is_some()
         || matches!(
             kind,
-            S::ParameterAssignment(_)
-                | S::SystemVariableAssignment(_)
-                | S::Break(_)
-                | S::Continue(_)
-                | S::CreateProcedure(_)
+            S::SystemVariableAssignment(_) | S::Break(_) | S::Continue(_) | S::CreateProcedure(_)
         )
 }
 
@@ -90,20 +85,12 @@ pub fn declares_temporary_function(statement: &ast::Statement) -> bool {
 }
 
 fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
-    let mut named = false;
-    let mut positional = false;
-    for node in script.descendants() {
-        match node {
-            Node::Expr(ast::Expr::NamedParameter { .. }) => named = true,
-            Node::Expr(ast::Expr::PositionalParameter { .. }) => positional = true,
-            _ => continue,
-        }
-        if named && positional {
-            reject!(
-                Span::new(script.span.start, script.span.start),
-                "Cannot mix named and positional parameters in scripts"
-            );
-        }
+    let is_named = |parameter: &ast::Expr| matches!(parameter, ast::Expr::NamedParameter { .. });
+    if script.parameters.iter().any(is_named) && !script.parameters.iter().all(is_named) {
+        reject!(
+            Span::new(script.span.start, script.span.start),
+            "Cannot mix named and positional parameters in scripts"
+        );
     }
     Ok(())
 }
@@ -261,8 +248,8 @@ fn check_location_is_set_first(list: &ast::StatementList, mut is_first: bool) ->
 fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
     for statement in list {
         let statement = statement.unhinted();
-        if let Some(error) = crate::bigquery::unanalyzed_statement_error(statement) {
-            return Err(error);
+        if let S::NotSupported(statement) = &statement.kind {
+            return Err(crate::bigquery::statement_not_supported(statement));
         }
         if matches!(statement.kind, S::CreateProcedure(_)) {
             continue;

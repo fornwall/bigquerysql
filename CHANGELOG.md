@@ -25,8 +25,8 @@ experimental: any release may change its API.
   does not exist, a wrong type, an exceeded limit, and what BigQuery reports other than as an
   invalid query. Every other broken rule is `Invalid`, in place of 15 kinds such as
   `InvalidClause`, `DuplicateName` and `ProductRestriction`.
-- An enum that the syntax tree and the resolved tree share, such as `DropMode`, is
-  in `ast` alone.
+- An enum that the syntax tree and the resolved tree share, such as `DropMode` or
+  `AlterObject`, is in `ast` alone.
 - Every line of a syntax tree's `debug_string` has a node, such as `Location` for
   `Join::op_loc`.
 - `Scan::is_ordered()` is true only while something reads the scan's order, as in
@@ -176,6 +176,10 @@ experimental: any release may change its API.
 - `TvfScan::signature` and `function_call_signature`, which repeated the function and the
   arguments of the call. `TvfScan::result_schema` and `RelationArgument::schema` have what
   they added.
+- The syntax nodes of the 28 statements that BigQuery lacks, such as `ExplainStatement` or
+  `CreateSequenceStatement`. `StatementKind::NotSupported` has the name and the span of any of
+  them, and the query parameters in a script are in `Script::parameters`.
+- `StatementKind::name()`; match on the variant.
 - `ScalarType::is_sql_type` and `ColumnType::unwritable_scalar`: every type can be
   written in SQL now.
 - `AnalyzeOptions::with_deferred_procedure_options` and `service::validate_procedure_options`:

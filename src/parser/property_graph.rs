@@ -32,27 +32,6 @@ impl Parser<'_> {
         .into())
     }
 
-    fn parse_create_property_graph_type(&mut self, head: CreateHead) -> Result<Statement> {
-        Ok(CreatePropertyGraphTypeStatement {
-            is_if_not_exists: self.parse_if_not_exists()?,
-            name: self.parse_path_expression()?,
-            node_types: {
-                self.expect_after_path(kw::NODE)?;
-                self.expect(kw::TYPES)?;
-                self.parse_graph_element_type_list()?
-            },
-            edge_types: self.parse_after(kw::EDGE, |p| {
-                p.expect(kw::TYPES)?;
-                p.parse_graph_element_type_list()
-            })?,
-            options: self.parse_optional_options_list()?,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            span: head.start.to(self.prev_span()),
-        }
-        .into())
-    }
-
     /// Whether `TYPE` after `PROPERTY GRAPH` makes the statement one about a graph type,
     /// rather than being the name of the graph.
     pub(super) fn at_graph_type_keyword(&self) -> bool {
@@ -63,63 +42,6 @@ impl Parser<'_> {
             || (self.at_nth(1, [kw::CASCADE, kw::RESTRICT]) && self.at_nth(2, END))
             || (self.at_nth(1, kw::NODE) && self.at_nth(2, kw::TABLES));
         self.at(kw::TYPE) && !is_graph_name
-    }
-
-    fn parse_graph_element_type_list(&mut self) -> Result<GraphElementTypeList> {
-        let start = self.expect(TokenKind::LParen)?;
-        let mut types = Vec::new();
-        if !self.at(TokenKind::RParen) {
-            (types, _) = self
-                .comma_separated_with_trailing_comma(Self::parse_graph_element_type, |p| {
-                    !p.at(TokenKind::RParen)
-                })?;
-        }
-        let end = self.expect_list_close(TokenKind::RParen)?;
-        Ok((types, start.to(end)).into())
-    }
-
-    fn parse_graph_element_type(&mut self) -> Result<GraphElementType> {
-        let start = self.span();
-        Ok(GraphElementType {
-            name: self.parse_identifier()?,
-            source: self.parse_graph_node_type(kw::FROM, GraphNodeReferenceKind::Source)?,
-            destination: self.parse_graph_node_type(kw::TO, GraphNodeReferenceKind::Destination)?,
-            options: self.parse_optional_options_list()?,
-            properties: self
-                .parse_at(kw::PROPERTIES, Self::parse_graph_property_declaration_list)?,
-            span: start.to(self.prev_span()),
-        })
-    }
-
-    fn parse_graph_node_type(
-        &mut self,
-        introducer: Keyword,
-        kind: GraphNodeReferenceKind,
-    ) -> Result<Option<GraphNodeTypeReference>> {
-        let start = self.span();
-        self.parse_after(introducer, |p| {
-            Ok(GraphNodeTypeReference {
-                kind,
-                name: p.parse_identifier()?,
-                span: start.to(p.prev_span()),
-            })
-        })
-    }
-
-    fn parse_graph_property_declaration_list(&mut self) -> Result<GraphPropertyDeclarationList> {
-        let start = self.bump();
-        let (declarations, parens) = self.comma_list_in_parens(|p| {
-            let name = p.parse_identifier()?;
-            let ty = p.parse_type()?;
-            let options = p.parse_optional_options_list()?;
-            Ok(GraphPropertyDeclaration {
-                span: name.span.to(p.prev_span()),
-                name,
-                ty,
-                options,
-            })
-        })?;
-        Ok((declarations, start.to(parens)).into())
     }
 
     fn parse_graph_element_table_list(&mut self) -> Result<GraphElementTableList> {

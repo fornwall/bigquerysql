@@ -428,7 +428,7 @@ pub(super) fn altered_option_values(
     alter: &mut r::AlterObjectStmt,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    if alter.object == r::AlterObject::Schema {
+    if alter.object == ast::AlterObject::Schema {
         let options = alter.alter_action_list.iter().filter_map(set_options_list);
         let mut locations = options
             .flatten()
@@ -449,7 +449,7 @@ pub(super) fn altered_option_values(
             }
             r::AlterAction::AlterColumnOptions { option_list, .. } => {
                 let target = match object {
-                    r::AlterObject::View => OptionTarget::ViewColumn,
+                    ast::AlterObject::View => OptionTarget::ViewColumn,
                     _ => OptionTarget::Column,
                 };
                 table_options(option_list, &target.into(), values)?;

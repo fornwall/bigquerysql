@@ -6,7 +6,12 @@ use crate::labelled_enum::labelled_enum;
 
 node! {
     /// A multi-statement script, as [`parse_script`](crate::parse_script) returns it.
-    Script { statements: StatementList },
+    Script {
+        statements: StatementList,
+        /// The query parameters in the script, those of its
+        /// [`NotSupportedStatement`](super::NotSupportedStatement)s included.
+        -parameters: Vec<Expr>,
+    },
     /// The statements of a script or of a block or loop body.
     list StatementList { Statement },
     /// `label:` before a block or loop, or the label a `BREAK` or `CONTINUE` names.

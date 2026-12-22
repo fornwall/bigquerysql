@@ -15,7 +15,7 @@ impl Parser<'_> {
                 return Err(self.error_unprefixed(table, "ALTER TABLE FUNCTION is not supported"));
             }
             return Ok(AlterStatement {
-                kind: AlterKind::Table,
+                object: AlterObject::Table,
                 is_if_exists,
                 name,
                 span: start.to(actions.span),
@@ -48,16 +48,16 @@ impl Parser<'_> {
             }
             .into());
         }
-        let alter_kind = match kind {
-            SchemaObjectKind::View => AlterKind::View,
-            SchemaObjectKind::MaterializedView => AlterKind::MaterializedView,
-            SchemaObjectKind::ApproxView => AlterKind::ApproxView,
-            SchemaObjectKind::Schema => AlterKind::Schema,
-            SchemaObjectKind::ExternalSchema => AlterKind::ExternalSchema,
-            SchemaObjectKind::Database => AlterKind::Database,
-            SchemaObjectKind::Connection => AlterKind::Connection,
-            SchemaObjectKind::Model => AlterKind::Model,
-            SchemaObjectKind::Sequence => AlterKind::Sequence,
+        let altered = match kind {
+            SchemaObjectKind::View => Ok(AlterObject::View),
+            SchemaObjectKind::MaterializedView => Ok(AlterObject::MaterializedView),
+            SchemaObjectKind::ApproxView => Err("AlterApproxViewStatement"),
+            SchemaObjectKind::Schema => Ok(AlterObject::Schema),
+            SchemaObjectKind::ExternalSchema => Ok(AlterObject::ExternalSchema),
+            SchemaObjectKind::Database => Err("AlterDatabaseStatement"),
+            SchemaObjectKind::Connection => Ok(AlterObject::Connection),
+            SchemaObjectKind::Model => Ok(AlterObject::Model),
+            SchemaObjectKind::Sequence => Err("AlterSequenceStatement"),
             other => {
                 let message = format!("ALTER {} is not supported", other.name());
                 return Err(self.error_unprefixed(kind_span, message));
@@ -66,13 +66,16 @@ impl Parser<'_> {
         if let Some(target) = on {
             return Err(self.on_clause_not_supported("ALTER", target.span, kind));
         }
-        Ok(AlterStatement {
-            kind: alter_kind,
-            is_if_exists,
-            name,
-            actions,
-            span,
-        }
-        .into())
+        Ok(match altered {
+            Ok(object) => AlterStatement {
+                object,
+                is_if_exists,
+                name,
+                actions,
+                span,
+            }
+            .into(),
+            Err(name) => self.not_supported(name, start),
+        })
     }
 }

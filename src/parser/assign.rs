@@ -14,12 +14,9 @@ impl Parser<'_> {
             return self.parse_variable_assignment(start);
         }
         if self.at([TokenKind::NamedParameter, TokenKind::AtSign]) && !self.at_hint() {
-            return Ok(ParameterAssignment {
-                parameter: self.parse_named_parameter()?,
-                value: self.parse_assigned_value()?,
-                span: start.to(self.prev_span()),
-            }
-            .into());
+            self.parse_named_parameter()?;
+            self.parse_assigned_value()?;
+            return Ok(self.not_supported("ParameterAssignment", start));
         }
         if self.at([TokenKind::SystemVariable, TokenKind::DoubleAt]) {
             return Ok(SystemVariableAssignment {

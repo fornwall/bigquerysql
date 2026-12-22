@@ -1,47 +1,30 @@
 use super::node::{Kind as _, node};
 use super::{
-    AddToRestricteeListClause, Collate, ColumnDefinition, ColumnSchema, Expr, FilterUsingClause,
-    GeneratedColumnInfo, GrantToClause, Identifier, IndexType, OptionsList, PathExpression,
-    RemoveFromRestricteeListClause, RestrictToClause, RevokeFromClause, TableConstraint,
+    Collate, ColumnDefinition, ColumnSchema, Expr, GeneratedColumnInfo, Identifier, IndexType,
+    OptionsList, PathExpression, TableConstraint,
 };
+use crate::labelled_enum::labelled_enum;
 
 node! {
     /// `ALTER object_kind [IF EXISTS] name action, ...`, such as `ALTER TABLE t ADD COLUMN c INT64`.
     AlterStatement {
-        -kind: AlterKind, +is_if_exists: bool, name: PathExpression, actions: AlterActionList,
-    } as kind.node_name(),
+        -object: AlterObject, +is_if_exists: bool, name: PathExpression, actions: AlterActionList,
+    } as format!("Alter{object:?}Statement"),
 }
 
-/// The kind of object an [`AlterStatement`] changes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AlterKind {
-    /// `ALTER TABLE`
-    Table,
-    /// `ALTER VIEW`
-    View,
-    /// `ALTER MATERIALIZED VIEW`
-    MaterializedView,
-    /// `ALTER APPROX VIEW`
-    ApproxView,
-    /// `ALTER SCHEMA`
-    Schema,
-    /// `ALTER EXTERNAL SCHEMA`
-    ExternalSchema,
-    /// `ALTER DATABASE`
-    Database,
-    /// `ALTER CONNECTION`
-    Connection,
-    /// `ALTER MODEL`
-    Model,
-    /// `ALTER SEQUENCE`
-    Sequence,
-}
-
-impl AlterKind {
-    /// The syntax node name of this kind's statement, such as `"AlterTableStatement"`.
-    pub fn node_name(self) -> String {
-        format!("Alter{self:?}Statement")
+labelled_enum! {
+    /// The kind of object an `ALTER` statement changes.
+    #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
+    pub enum AlterObject {
+        Table => "TABLE",
+        View => "VIEW",
+        MaterializedView => "MATERIALIZED VIEW",
+        Schema => "SCHEMA",
+        ExternalSchema => "EXTERNAL SCHEMA",
+        Connection => "CONNECTION",
+        Model => "MODEL",
     }
+    pub fn sql(self) -> &'static str;
 }
 
 node! {
@@ -99,18 +82,6 @@ node! {
         RenameTo { name: PathExpression } as "RenameToClause",
         /// `REBUILD`.
         Rebuild {} as "RebuildAction",
-        /// `GRANT TO (...)` of a row access policy.
-        GrantTo(GrantToClause),
-        /// `FILTER USING (...)` of a row access policy.
-        FilterUsing(FilterUsingClause),
-        /// `REVOKE FROM ...` of a row access policy.
-        RevokeFrom(RevokeFromClause),
-        /// `RESTRICT TO (...)` of a privilege restriction.
-        RestrictTo(RestrictToClause),
-        /// `ADD [IF NOT EXISTS] (...)` to a privilege restriction's restrictee list.
-        AddToRestricteeList(AddToRestricteeListClause),
-        /// `REMOVE [IF EXISTS] (...)` from a privilege restriction's restrictee list.
-        RemoveFromRestricteeList(RemoveFromRestricteeListClause),
         /// `ADD sub_entity_type ...` of a generic entity.
         AddSubEntity(Box<AddSubEntityAction>),
         /// `ALTER sub_entity_type ...` of a generic entity.

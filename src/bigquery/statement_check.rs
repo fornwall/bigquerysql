@@ -46,13 +46,13 @@ pub fn statement_check(statement: &ast::Statement) -> StatementCheck {
         | S::ExecuteImmediate(_) => Stop,
         S::Drop(drop) => drop_check(drop.object_kind),
         S::DropObject(drop) => drop_check(drop.kind),
-        S::Alter(alter) => match alter.kind {
-            ast::AlterKind::Table | ast::AlterKind::View
+        S::Alter(alter) => match alter.object {
+            ast::AlterObject::Table | ast::AlterObject::View
                 if alter.actions.iter().any(changes_columns_or_name) =>
             {
                 Stop
             }
-            ast::AlterKind::Table | ast::AlterKind::View => Continue,
+            ast::AlterObject::Table | ast::AlterObject::View => Continue,
             _ => Skip,
         },
         _ => Skip,

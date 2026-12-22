@@ -120,6 +120,8 @@ IF ? THEN SELECT @b; END IF
   Cannot mix named and positional parameters in scripts at [1:1]
 -- a comment⏎  SELECT ?, @b
   Cannot mix named and positional parameters in scripts at [2:3]
+SELECT 1; EXPLAIN SELECT @a, ?
+  Cannot mix named and positional parameters in scripts at [1:1]
 
 # Script rules check declarations then re raises then parameters then jumps
 SET @p = 1; DECLARE x INT64

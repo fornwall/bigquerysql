@@ -1,5 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
-use crate::resolved as r;
+use crate::ast;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
@@ -42,15 +42,15 @@ pub(crate) enum OptionTarget {
 
 impl OptionTarget {
     /// The options that `ALTER ... SET OPTIONS` sets on an `object`.
-    pub(crate) fn altered(object: r::AlterObject) -> Self {
+    pub(crate) fn altered(object: ast::AlterObject) -> Self {
         match object {
-            r::AlterObject::Table => OptionTarget::AlterTableSetOptions,
-            r::AlterObject::View => OptionTarget::View,
-            r::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
-            r::AlterObject::Schema => OptionTarget::Schema,
-            r::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
-            r::AlterObject::Connection => OptionTarget::AlterConnection,
-            r::AlterObject::Model => OptionTarget::AlterModel,
+            ast::AlterObject::Table => OptionTarget::AlterTableSetOptions,
+            ast::AlterObject::View => OptionTarget::View,
+            ast::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
+            ast::AlterObject::Schema => OptionTarget::Schema,
+            ast::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
+            ast::AlterObject::Connection => OptionTarget::AlterConnection,
+            ast::AlterObject::Model => OptionTarget::AlterModel,
         }
     }
 

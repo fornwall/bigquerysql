@@ -61,8 +61,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Ok(resolved);
     }
 
-    if let Some(error) = crate::bigquery::unanalyzed_statement_error(stmt) {
-        return Err(error);
+    if let ast::StatementKind::NotSupported(statement) = &stmt.kind {
+        return Err(crate::bigquery::statement_not_supported(statement));
     }
     let recursion_error = crate::bigquery::with_recursive::check_placement(
         stmt,
@@ -191,9 +191,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Continue(_) => unsupported("CONTINUE"),
         ast::StatementKind::Return(_) => unsupported("RETURN"),
         ast::StatementKind::Raise(_) => unsupported("RAISE"),
-        crate::bigquery::unanalyzed_statement!() => {
-            unreachable!("`unanalyzed_statement_error` reports these kinds first")
-        }
+        ast::StatementKind::NotSupported(_) => unreachable!("refused above"),
     }?;
     if let Some(error) = recursion_error {
         return Err(error);

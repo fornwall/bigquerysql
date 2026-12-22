@@ -143,28 +143,3 @@ fn a_node_found_on_a_walk_renders_as_it_does_in_its_statement() {
             .contains(&lines.map(|line| format!("          {line}\n")).concat())
     );
 }
-
-#[test]
-fn a_statement_kind_is_named_by_its_keywords() {
-    use bigquerysql::ast::StatementKind;
-
-    for (sql, name) in [
-        ("SELECT 1", "SELECT"),
-        ("@{a = 1} SELECT 1", "SELECT"),
-        ("INSERT INTO t (a) VALUES (1)", "INSERT"),
-        ("CREATE TABLE t (a INT64)", "CREATE TABLE"),
-        ("DROP TABLE t", "DROP"),
-        ("SET x = 1", "SET"),
-        (
-            "MERGE t USING u ON t.k = u.k WHEN MATCHED THEN DELETE",
-            "MERGE",
-        ),
-    ] {
-        let stmt = parse(sql);
-        assert_eq!(stmt.kind.name(), name, "{sql}");
-    }
-
-    let hinted = parse("@{a = 1} SELECT 1");
-    assert!(matches!(hinted.kind, StatementKind::Hinted(_)));
-    assert_eq!(hinted.kind.name(), "SELECT");
-}

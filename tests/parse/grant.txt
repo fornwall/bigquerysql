@@ -28,11 +28,6 @@ create or replace row access policy if not exists p1 on t1 filter using(true)
 # Alter all takes every action the policy statement takes
 alter all row access policies on t1 rename to p2
   tree: AlterAllRowAccessPoliciesStatement [0-48] [alter all...rename to p2]
-    PathExpression [33-35] [t1]
-      Identifier(t1) [33-35] [t1]
-    RenameToClause [36-48] [rename to p2]
-      PathExpression [46-48] [p2]
-        Identifier(p2) [46-48] [p2]
 
 # The object walk names the dot and the statements own keyword
 grant all on a b c d to 'x'

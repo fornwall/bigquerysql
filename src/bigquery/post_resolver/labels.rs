@@ -79,7 +79,7 @@ fn labelled_options(stmt: &r::Statement) -> Option<(OptionTarget, &[r::ResolvedO
             Some((OptionTarget::AlterTableSetOptions, &alter.option_list))
         }
         r::Statement::AlterObject(alter) => {
-            if alter.object == r::AlterObject::Schema {
+            if alter.object == ast::AlterObject::Schema {
                 return None;
             }
             // `alter::action_after_set_options` allows one SET OPTIONS action at most.

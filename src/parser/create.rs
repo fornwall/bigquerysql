@@ -3,7 +3,6 @@ use crate::ast::*;
 use crate::bigquery::entity::Entity;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{Keyword, kw};
-use crate::lexer::token::TokenKind;
 
 /// `CREATE [OR REPLACE] [TEMP | TEMPORARY | PUBLIC | PRIVATE]`, which starts every `CREATE`
 /// statement.
@@ -152,47 +151,12 @@ impl Parser<'_> {
         .into())
     }
 
-    fn parse_create_database(&mut self, head: CreateHead) -> Result<Statement> {
-        Ok(CreateDatabaseStatement {
-            name: self.parse_path_expression()?,
-            options: self.parse_optional_options_list()?,
-            span: head.start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    fn parse_create_sequence(&mut self, head: CreateHead) -> Result<Statement> {
-        Ok(CreateSequenceStatement {
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists: self.parse_if_not_exists()?,
-            name: self.parse_path_expression()?,
-            options: self.parse_optional_options_list()?,
-            span: head.start.to(self.prev_span()),
-        }
-        .into())
-    }
-
     fn parse_create_connection(&mut self, head: CreateHead) -> Result<Statement> {
         Ok(CreateConnectionStatement {
             is_or_replace: head.is_or_replace,
             is_if_not_exists: self.parse_if_not_exists()?,
             name: self.parse_path_expression()?,
             options: self.parse_optional_options_list()?,
-            span: head.start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    fn parse_create_constant(&mut self, head: CreateHead) -> Result<Statement> {
-        Ok(CreateConstantStatement {
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists: self.parse_if_not_exists()?,
-            name: self.parse_path_expression()?,
-            value: {
-                self.expect_after_path(TokenKind::Eq)?;
-                self.parse_expr(0)?
-            },
             span: head.start.to(self.prev_span()),
         }
         .into())

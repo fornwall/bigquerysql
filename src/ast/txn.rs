@@ -4,8 +4,6 @@ use super::node::node;
 node! {
     /// `BEGIN [TRANSACTION] [mode, ...]`.
     BeginStatement { modes: Option<TransactionModeList> },
-    /// `SET TRANSACTION mode, ...`.
-    SetTransactionStatement { modes: TransactionModeList },
     /// `COMMIT [TRANSACTION]`.
     #[derive(Copy)]
     CommitStatement { },

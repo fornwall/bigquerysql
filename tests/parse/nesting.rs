@@ -28,7 +28,7 @@ match_recognize.rs parse_row_pattern_factor row_pattern
 pipe.rs parse_subpipeline subpipeline
 query.rs parse_query query_paren
 script.rs parse_statement_list procedure
-stmt.rs parse_explain_statement explain
+not_supported.rs parse_explain explain
 tvf.rs parse_tvf_call tvf
 ty.rs parse_type_accepting_collate cast_type
 ";

@@ -63,18 +63,6 @@ node! {
         name: PathExpression, clone_from: CloneDataSource, options: Option<OptionsList>,
         +is_or_replace: bool, +is_if_not_exists: bool,
     },
-    /// `CREATE SNAPSHOT SCHEMA name CLONE source [OPTIONS (...)]`.
-    CreateSnapshotStatement {
-        name: PathExpression, clone_from: CloneDataSource, options: Option<OptionsList>,
-        +is_or_replace: bool, +is_if_not_exists: bool,
-    },
-    /// `CREATE LIVE TABLE name ... [AS query]`.
-    CreateLiveTableStatement {
-        name: PathExpression, elements: Option<TableElementList>, collate: Option<Collate>,
-        partition_by: Option<PartitionBy>, cluster_by: Option<ClusterBy>,
-        with_connection: Option<WithConnectionClause>, options: Option<OptionsList>,
-        query: Option<Query>, +is_or_replace: bool, +is_if_not_exists: bool,
-    },
     /// `CREATE [TEMP] EXTERNAL TABLE name [(elements)] ... OPTIONS (...)`.
     CreateExternalTableStatement {
         name: PathExpression, elements: Option<TableElementList>,
@@ -90,10 +78,6 @@ node! {
         path: PathExpression, for_system_time: Option<ForVersionClause>,
         where_clause: Option<WhereClause>,
     },
-    /// The `UNION ALL`-separated sources of `CLONE DATA`.
-    list CloneDataSourceList { CloneDataSource },
-    /// `CLONE DATA INTO target FROM source [UNION ALL source ...]`.
-    CloneDataStatement { target: PathExpression, sources: CloneDataSourceList },
     /// `COPY source [FOR SYSTEM_TIME AS OF ...] [WHERE ...]` of `CREATE TABLE`.
     CopyDataSource {
         path: PathExpression, for_system_time: Option<ForVersionClause>,

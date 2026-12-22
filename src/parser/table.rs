@@ -57,37 +57,6 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn parse_create_live_table(&mut self, head: CreateHead) -> Result<Statement> {
-        let is_if_not_exists = self.parse_if_not_exists()?;
-        let name = self.parse_maybe_dashed_path_expression()?;
-        let elements = self.parse_optional_table_element_list()?;
-        let collate = self.parse_default_collate_clause()?;
-        let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by()?;
-        let with_connection = self.parse_optional_with_connection_clause()?;
-        let options = self.parse_optional_options_list()?;
-        let query = self.parse_after(kw::AS, Self::parse_query_after_as)?;
-        if let Some(scope_span) = head.scope_span {
-            return Err(self.error(
-                scope_span,
-                "TEMP, TEMPORARY, PUBLIC, or PRIVATE modifiers are not supported for LIVE TABLE",
-            ));
-        }
-        Ok(CreateLiveTableStatement {
-            name,
-            elements,
-            collate,
-            partition_by,
-            cluster_by,
-            with_connection,
-            options,
-            query,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
-            span: head.start.to(self.prev_span()),
-        }
-        .into())
-    }
-
     pub(super) fn parse_create_external_table(&mut self, head: CreateHead) -> Result<Statement> {
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
@@ -128,67 +97,34 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_create_snapshot(&mut self, head: CreateHead) -> Result<Statement> {
-        if self.eat(kw::TABLE) {
-            return self.parse_create_snapshot_of(head, false);
-        }
-        let (kind, kind_span) = self.expect_schema_object_kind()?;
-        let statement = self.parse_create_snapshot_of(head, true)?;
-        if kind != SchemaObjectKind::Schema {
-            let message = format!("CREATE SNAPSHOT {} is not supported", kind.name());
-            return Err(self.error_unprefixed(kind_span, message));
-        }
-        Ok(statement)
-    }
-
-    fn parse_create_snapshot_of(&mut self, head: CreateHead, is_schema: bool) -> Result<Statement> {
-        let is_or_replace = head.is_or_replace;
+        let is_table = self.eat(kw::TABLE);
+        let object = self.parse_if(!is_table, Self::expect_schema_object_kind)?;
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
         self.expect(kw::CLONE)?;
         let clone_from = self.parse_clone_data_source()?;
         let options = self.parse_optional_options_list()?;
-        let span = head.start.to(self.prev_span());
-        Ok(if is_schema {
-            CreateSnapshotStatement {
+        match object {
+            None => Ok(CreateSnapshotTableStatement {
                 name,
                 clone_from,
                 options,
-                is_or_replace,
+                is_or_replace: head.is_or_replace,
                 is_if_not_exists,
-                span,
+                span: head.start.to(self.prev_span()),
             }
-            .into()
-        } else {
-            CreateSnapshotTableStatement {
-                name,
-                clone_from,
-                options,
-                is_or_replace,
-                is_if_not_exists,
-                span,
+            .into()),
+            Some((SchemaObjectKind::Schema, _)) => {
+                Ok(self.not_supported("CreateSnapshotStatement", head.start))
             }
-            .into()
-        })
+            Some((kind, kind_span)) => {
+                let message = format!("CREATE SNAPSHOT {} is not supported", kind.name());
+                Err(self.error_unprefixed(kind_span, message))
+            }
+        }
     }
 
-    pub(super) fn parse_clone_data_statement(&mut self) -> Result<Statement> {
-        let start = self.bump();
-        self.expect_all(&[kw::DATA, kw::INTO])?;
-        let target = self.parse_maybe_dashed_path_expression()?;
-        self.expect(kw::FROM)?;
-        let mut sources = vec![self.parse_clone_data_source()?];
-        while self.eat_all(&[kw::UNION, kw::ALL])? {
-            sources.push(self.parse_clone_data_source()?);
-        }
-        Ok(CloneDataStatement {
-            target,
-            sources: sources.into(),
-            span: start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    fn parse_clone_data_source(&mut self) -> Result<CloneDataSource> {
+    pub(super) fn parse_clone_data_source(&mut self) -> Result<CloneDataSource> {
         let start = self.span();
         Ok(CloneDataSource {
             path: self.parse_maybe_dashed_path_expression()?,

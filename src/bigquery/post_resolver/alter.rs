@@ -149,8 +149,8 @@ fn parameters_widen(from: &TypeParameterTree, to: &TypeParameterTree) -> bool {
 
 pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
     match alter.object {
-        r::AlterObject::Table | r::AlterObject::View | r::AlterObject::MaterializedView => {}
-        r::AlterObject::Connection
+        ast::AlterObject::Table | ast::AlterObject::View | ast::AlterObject::MaterializedView => {}
+        ast::AlterObject::Connection
             if !matches!(
                 alter.alter_action_list[..],
                 [r::AlterAction::SetOptions { .. }]
@@ -278,8 +278,8 @@ pub(super) fn action_after_set_options(alter: &r::AlterObjectStmt) -> Result<()>
         return Ok(());
     }
     let (object, supported) = match alter.object {
-        r::AlterObject::MaterializedView => ("MATERIALIZED_VIEW", "SET OPTIONS"),
-        r::AlterObject::Schema => ("SCHEMA", "SET OPTIONS or SET DEFAULT COLLATE"),
+        ast::AlterObject::MaterializedView => ("MATERIALIZED_VIEW", "SET OPTIONS"),
+        ast::AlterObject::Schema => ("SCHEMA", "SET OPTIONS or SET DEFAULT COLLATE"),
         object => (object.sql(), "SET OPTIONS"),
     };
     Err(invalid!(

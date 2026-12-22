@@ -1,8 +1,7 @@
 use super::Parser;
-use super::create::CreateHead;
 use crate::ast::visit::list_span;
 use crate::ast::*;
-use crate::error::{Result, Span};
+use crate::error::Result;
 use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 
@@ -38,112 +37,6 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn parse_create_privilege_restriction(
-        &mut self,
-        head: CreateHead,
-    ) -> Result<Statement> {
-        self.expect_all(&[kw::PRIVILEGE, kw::RESTRICTION])?;
-        let is_if_not_exists = self.parse_if_not_exists()?;
-        let (privileges, object_type, name) = self.parse_restricted_privileges()?;
-        Ok(CreatePrivilegeRestrictionStatement {
-            privileges,
-            object_type,
-            name,
-            restrict_to: self.parse_at(kw::RESTRICT, Self::parse_restrict_to_clause)?,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
-            span: head.start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    pub(super) fn parse_alter_privilege_restriction(&mut self, start: Span) -> Result<Statement> {
-        self.expect_all(&[kw::PRIVILEGE, kw::RESTRICTION])?;
-        let is_if_exists = self.parse_if_exists()?;
-        let (privileges, object_type, name) = self.parse_restricted_privileges()?;
-        Ok(AlterPrivilegeRestrictionStatement {
-            privileges,
-            object_type,
-            name,
-            actions: self
-                .parse_alter_action_list(Self::parse_privilege_restriction_alter_action)?,
-            is_if_exists,
-            span: start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    pub(super) fn parse_drop_privilege_restriction(&mut self, start: Span) -> Result<Statement> {
-        self.expect_all(&[kw::PRIVILEGE, kw::RESTRICTION])?;
-        let is_if_exists = self.parse_if_exists()?;
-        let (privileges, object_type, name) = self.parse_restricted_privileges()?;
-        Ok(DropPrivilegeRestrictionStatement {
-            privileges,
-            object_type,
-            name,
-            is_if_exists,
-            span: start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    /// Parses `ON privileges ON object_type name`.
-    fn parse_restricted_privileges(&mut self) -> Result<(Privileges, Identifier, PathExpression)> {
-        self.expect(kw::ON)?;
-        let privileges = self.parse_privilege_list()?;
-        self.expect(kw::ON)?;
-        let object_type = self.parse_identifier()?;
-        Ok((privileges, object_type, self.parse_path_expression()?))
-    }
-
-    fn parse_privilege_restriction_alter_action(&mut self) -> Result<AlterAction> {
-        if self.at(kw::RESTRICT) {
-            return self.parse_restrict_to_clause().map(AlterAction::RestrictTo);
-        }
-        if let Some(start) = self.eat_span(kw::ADD) {
-            return Ok(AlterAction::AddToRestricteeList(
-                AddToRestricteeListClause {
-                    is_if_not_exists: self.parse_if_not_exists()?,
-                    restrictees: self.parse_possibly_empty_grantee_list()?,
-                    span: start.to(self.prev_span()),
-                },
-            ));
-        }
-        if let Some(start) = self.eat_span(kw::REMOVE) {
-            return Ok(AlterAction::RemoveFromRestricteeList(
-                RemoveFromRestricteeListClause {
-                    is_if_exists: self.parse_if_exists()?,
-                    restrictees: self.parse_possibly_empty_grantee_list()?,
-                    span: start.to(self.prev_span()),
-                },
-            ));
-        }
-        Err(self.expected([kw::ADD, kw::REMOVE, kw::RESTRICT]))
-    }
-
-    fn parse_restrict_to_clause(&mut self) -> Result<RestrictToClause> {
-        let start = self.bump();
-        self.expect(kw::TO)?;
-        Ok(RestrictToClause {
-            restrictees: self.parse_possibly_empty_grantee_list()?,
-            span: start.to(self.prev_span()),
-        })
-    }
-
-    fn parse_possibly_empty_grantee_list(&mut self) -> Result<GranteeList> {
-        Ok(self
-            .parenthesized(|p| {
-                if p.at(TokenKind::RParen) {
-                    return Ok(Vec::new());
-                }
-                if !p.at_string_literal_or_parameter() {
-                    return Err(p.unexpected());
-                }
-                p.comma_separated(Self::parse_string_literal_or_parameter)
-            })?
-            .into())
-    }
-
     /// Parses the object of a `GRANT` or `REVOKE` and the keyword after it: up to two words
     /// that name its type, and its path.
     fn parse_grant_object(
@@ -176,7 +69,7 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_privilege_list(&mut self) -> Result<Privileges> {
+    pub(super) fn parse_privilege_list(&mut self) -> Result<Privileges> {
         let privileges = self.comma_separated(Self::parse_privilege)?;
         let span = list_span(&privileges);
         Ok(Privileges { privileges, span })

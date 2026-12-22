@@ -9,7 +9,7 @@ use crate::harness::outcome::Reason;
 use crate::harness::report::{not_regenerated, some_of};
 use crate::parser::Run;
 use crate::parser::applicability::{Cause, needs_override};
-use crate::parser::corpus::{Case, Expected, Root};
+use crate::parser::corpus::{Case, Expected, Root, without_unread_content};
 use crate::parser::outcome::{parse_as_googlesql_frontend, parse_case};
 use crate::reference::dump::upstream_error;
 
@@ -188,7 +188,12 @@ pub fn read_request_header() -> Option<String> {
 pub fn upstream_trees() -> BTreeMap<String, String> {
     read_upstream_trees()
         .into_iter()
-        .map(|row| (row.key, unescape_one_line(&row.tree)))
+        .map(|row| {
+            (
+                row.key,
+                without_unread_content(&unescape_one_line(&row.tree)),
+            )
+        })
         .collect()
 }
 

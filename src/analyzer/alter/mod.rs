@@ -26,15 +26,14 @@ fn column_named<'t>(table: &'t CatalogTable, name: &str) -> Option<&'t crate::ca
 
 /// The error BigQuery reports before it checks any name in `stmt`.
 pub(crate) fn statement_error(stmt: &ast::AlterStatement) -> Option<Error> {
-    let object = resolved_object(stmt.kind)?;
     let mut actions = stmt.actions.iter();
     actions
-        .find_map(|action| unsupported_action(object, action))
+        .find_map(|action| unsupported_action(stmt.object, action))
         .or_else(|| if_exists_error(stmt))
 }
 
 fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
-    if stmt.kind != ast::AlterKind::Table || !stmt.is_if_exists {
+    if stmt.object != ast::AlterObject::Table || !stmt.is_if_exists {
         return None;
     }
     let changes = stmt.actions.iter().find_map(|action| match action {
@@ -56,8 +55,8 @@ fn if_exists_error(stmt: &ast::AlterStatement) -> Option<Error> {
 }
 
 /// The error for an action that BigQuery does not support for the altered kind of object.
-fn unsupported_action(object: r::AlterObject, action: &ast::AlterAction) -> Option<Error> {
-    use r::AlterObject as O;
+fn unsupported_action(object: ast::AlterObject, action: &ast::AlterAction) -> Option<Error> {
+    use ast::AlterObject as O;
     let name = match action {
         ast::AlterAction::RenameColumn { .. } => "ALTER COLUMN RENAME COLUMN".into(),
         _ => action_name(action),
@@ -95,13 +94,12 @@ fn unsupported_action(object: r::AlterObject, action: &ast::AlterAction) -> Opti
 
 impl Analyzer<'_> {
     pub(super) fn resolve_alter(&mut self, stmt: &ast::AlterStatement) -> Result<r::Statement> {
-        let object = resolved_object(stmt.kind)
-            .expect("BigQuery has no ALTER statement for the other kinds of object");
+        let object = stmt.object;
         if let Some(error) = statement_error(stmt) {
             return Err(error);
         }
         let name_path = identifier_vector(&stmt.name);
-        if object == r::AlterObject::ExternalSchema {
+        if object == ast::AlterObject::ExternalSchema {
             super::ddl::schema::check_dataset_name(&name_path)?;
         }
 
@@ -115,7 +113,7 @@ impl Analyzer<'_> {
             new_column_names: Vec::new(),
             added_columns: Vec::new(),
         };
-        if object == r::AlterObject::View
+        if object == ast::AlterObject::View
             && let Ok(view) = &alter.table
             && alter.alters_a_column()
         {
@@ -129,7 +127,7 @@ impl Analyzer<'_> {
         }
         alter.reject_drop_with_unknown_result()?;
 
-        if object == r::AlterObject::Table
+        if object == ast::AlterObject::Table
             && let [r::AlterAction::SetOptions { option_list }] = alter_action_list.as_mut_slice()
         {
             if alter.table.as_ref().is_ok_and(|table| table.is_temporary) {
@@ -174,7 +172,7 @@ impl Analyzer<'_> {
             | ast::AlterAction::AddSubEntity(_)
             | ast::AlterAction::AlterSubEntity(_)
             | ast::AlterAction::DropSubEntity { .. }
-                if alter.object == r::AlterObject::Model =>
+                if alter.object == ast::AlterObject::Model =>
             {
                 Err(invalid!(
                     action.span(),
@@ -221,7 +219,7 @@ impl Analyzer<'_> {
                     );
                 }
                 let table = alter.constraint_table()?.cloned();
-                if alter.object != r::AlterObject::Table
+                if alter.object != ast::AlterObject::Table
                     && let ast::TableConstraint::ForeignKey(fk) = &**constraint
                 {
                     return Err(constraint_table_not_found(&fk.reference.path));
@@ -279,15 +277,9 @@ impl Analyzer<'_> {
             | ast::AlterAction::AlterConstraint { .. } => {
                 unreachable!("`unsupported_action` has an error for it")
             }
-            ast::AlterAction::SetCondition { .. }
-            | ast::AlterAction::GrantTo(_)
-            | ast::AlterAction::FilterUsing(_)
-            | ast::AlterAction::RevokeFrom(_)
-            | ast::AlterAction::RestrictTo(_)
-            | ast::AlterAction::AddToRestricteeList(_)
-            | ast::AlterAction::RemoveFromRestricteeList(_) => unreachable!(
-                "only ALTER ROW ACCESS POLICY and ALTER PRIVILEGE RESTRICTION parse these actions"
-            ),
+            ast::AlterAction::SetCondition { .. } => {
+                unreachable!("only ALTER DATA_POLICY parses this action")
+            }
         }
     }
 
@@ -321,7 +313,7 @@ impl Analyzer<'_> {
 /// An `ALTER` statement whose actions are being resolved in order.
 struct Alter<'a> {
     stmt: &'a ast::AlterStatement,
-    object: r::AlterObject,
+    object: ast::AlterObject,
     table: Result<CatalogTable>,
     /// The actions ahead of the one being resolved.
     earlier_actions: &'a [ast::AlterAction],
@@ -351,8 +343,8 @@ impl Alter<'_> {
     /// Whether BigQuery finds no table for the statement's constraint actions, as it does for
     /// a view unless the statement also alters a column.
     fn hides_table_from_constraints(&self) -> bool {
-        self.object == r::AlterObject::MaterializedView
-            || self.object == r::AlterObject::View && !self.alters_a_column()
+        self.object == ast::AlterObject::MaterializedView
+            || self.object == ast::AlterObject::View && !self.alters_a_column()
     }
 
     fn constraint_table(&self) -> Result<Option<&CatalogTable>> {
@@ -395,7 +387,7 @@ impl Alter<'_> {
         let Some(first) = self.earlier_actions.first() else {
             return Ok(());
         };
-        if self.object != r::AlterObject::Table || renames(first) == renames(action) {
+        if self.object != ast::AlterObject::Table || renames(first) == renames(action) {
             return Ok(());
         }
         let other = if renames(action) {
@@ -456,12 +448,6 @@ pub(super) fn action_name(action: &ast::AlterAction) -> Cow<'static, str> {
         },
         ast::AlterAction::RenameTo { .. } => "RENAME TO",
         ast::AlterAction::Rebuild { .. } => "REBUILD",
-        ast::AlterAction::GrantTo(_) => "GRANT TO",
-        ast::AlterAction::FilterUsing(_) => "FILTER USING",
-        ast::AlterAction::RevokeFrom(_) => "REVOKE FROM",
-        ast::AlterAction::RestrictTo(_) => "RESTRICT TO",
-        ast::AlterAction::AddToRestricteeList(_) => "ADD RESTRICTEES",
-        ast::AlterAction::RemoveFromRestricteeList(_) => "REMOVE RESTRICTEES",
         ast::AlterAction::AddSubEntity(a) => return format!("ADD {}", a.entity_type.name).into(),
         ast::AlterAction::AlterSubEntity(a) => {
             return format!("ALTER {}", a.entity_type.name).into();
@@ -471,20 +457,4 @@ pub(super) fn action_name(action: &ast::AlterAction) -> Cow<'static, str> {
         }
     };
     name.into()
-}
-
-/// The kind of object an `ALTER` statement changes, or `None` if BigQuery has no such statement.
-fn resolved_object(kind: ast::AlterKind) -> Option<r::AlterObject> {
-    Some(match kind {
-        ast::AlterKind::Table => r::AlterObject::Table,
-        ast::AlterKind::View => r::AlterObject::View,
-        ast::AlterKind::MaterializedView => r::AlterObject::MaterializedView,
-        ast::AlterKind::Schema => r::AlterObject::Schema,
-        ast::AlterKind::ExternalSchema => r::AlterObject::ExternalSchema,
-        ast::AlterKind::Connection => r::AlterObject::Connection,
-        ast::AlterKind::Model => r::AlterObject::Model,
-        ast::AlterKind::ApproxView | ast::AlterKind::Database | ast::AlterKind::Sequence => {
-            return None;
-        }
-    })
 }

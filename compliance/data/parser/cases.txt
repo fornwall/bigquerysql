@@ -1057,8 +1057,8 @@ clone_data.test :: CLONE DATA INTO a.b\nFROM ds.x UNION ALL ds.y UNION ALL ds.z\
 clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR SYSTEM TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{SYSTEM TIME}}	passing	
 clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{SYSTEM_TIME}}	passing	
 clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)\n    where location = 'US'\nUNION ALL baz FOR SYSTEM_TIME AS OF NOW() where type = 'premium'\nUNION ALL `zoo$1234`;\n	passing	
-clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR TIMESTAMP AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{TIMESTAMP}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 2:18] (want CloneDataStatement [0-104] [CLONE DATA...INTERVAL 1 HOUR)] ⏎   Path…
-clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR VERSION AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{VERSION}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 2:18] (want CloneDataStatement [0-102] [CLONE DATA...INTERVAL 1 HOUR)] ⏎   PathEx…
+clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR TIMESTAMP AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{TIMESTAMP}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 2:18] (want CloneDataStatement [0-104] [CLONE DATA...INTERVAL 1 HOUR)])
+clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR VERSION AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{VERSION}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 2:18] (want CloneDataStatement [0-102] [CLONE DATA...INTERVAL 1 HOUR)])
 clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar;\n	passing	
 clone_data.test :: CLONE DATA INTO ds.t\nFROM ds.s\nWHERE timestamp = NOW();\n	passing	
 clone_data.test :: CLONE DATA INTO t\nFROM src;\n	passing	
@@ -1067,9 +1067,9 @@ column_list_spec.test :: create aggregate function myfunc(cols COLUMN_LIST_SPEC 
 column_list_spec.test :: create aggregate function myfunc(cols COLUMN_LIST_SPEC DEFAULT COLUMNS(['a', 'b']) ) AS ( 1 );\n :: {{DEFAULT COLUMNS(['a', 'b'])}}	passing	
 column_list_spec.test :: create aggregate function myfunc(cols COLUMN_LIST_SPEC DEFAULT COLUMNS(['a', 'b']) ) LANGUAGE js AS '''1''';\n :: {{DEFAULT COLUMNS(['a', 'b'])}}	passing	
 column_list_spec.test :: create constant cols = (COLUMNS(['a']));\n	passing	
-column_list_spec.test :: create constant cols = COLUMNS(['a', 'b']);\n :: {{['a', 'b']}}	failing	wrong tree: got CreateConstantStatement [0-42] [create constant...'a', 'b'])] ⏎   PathExpression [16-20] [cols] ⏎     Identifier(cols) [16-20] [cols] ⏎   FunctionCall [23-42] [COLUMNS(['a', 'b'])] ⏎  …
-column_list_spec.test :: create constant cols = COLUMNS([]);\n :: {{[]}}	failing	wrong tree: got CreateConstantStatement [0-34] [create constant...COLUMNS([])] ⏎   PathExpression [16-20] [cols] ⏎     Identifier(cols) [16-20] [cols] ⏎   FunctionCall [23-34] [COLUMNS([])] ⏎     Path…
-column_list_spec.test :: create constant cols = COLUMNS(my_array);\n :: {{my_array}}	failing	wrong tree: got CreateConstantStatement [0-40] [create constant...(my_array)] ⏎   PathExpression [16-20] [cols] ⏎     Identifier(cols) [16-20] [cols] ⏎   FunctionCall [23-40] [COLUMNS(my_array)] ⏎    …
+column_list_spec.test :: create constant cols = COLUMNS(['a', 'b']);\n :: {{['a', 'b']}}	passing	
+column_list_spec.test :: create constant cols = COLUMNS([]);\n :: {{[]}}	passing	
+column_list_spec.test :: create constant cols = COLUMNS(my_array);\n :: {{my_array}}	passing	
 column_list_spec.test :: create function myfunc(cols COLUMN_LIST_SPEC  ) AS ( 1 );\n :: {{}}	passing	
 column_list_spec.test :: create function myfunc(cols COLUMN_LIST_SPEC  ) LANGUAGE js AS '''1''';\n :: {{}}	passing	
 column_list_spec.test :: create function myfunc(cols COLUMN_LIST_SPEC DEFAULT COLUMNS(['a', 'b']) ) AS ( 1 );\n :: {{DEFAULT COLUMNS(['a', 'b'])}}	passing	

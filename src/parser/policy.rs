@@ -4,7 +4,6 @@ use super::path::path_of;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_create_row_access_policy(&mut self, head: CreateHead) -> Result<Statement> {
@@ -43,7 +42,9 @@ impl Parser<'_> {
     }
 
     /// Parses `ROW ACCESS POLICY [IF EXISTS] name ON target`.
-    fn parse_existing_row_access_policy(&mut self) -> Result<(bool, Identifier, PathExpression)> {
+    pub(super) fn parse_existing_row_access_policy(
+        &mut self,
+    ) -> Result<(bool, Identifier, PathExpression)> {
         self.expect_all(&[kw::ROW, kw::ACCESS, kw::POLICY])?;
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_identifier()?;
@@ -79,46 +80,7 @@ impl Parser<'_> {
         .into())
     }
 
-    pub(super) fn parse_alter_row_access_policy(&mut self, start: Span) -> Result<Statement> {
-        let (is_if_exists, name, target) = self.parse_existing_row_access_policy()?;
-        Ok(AlterRowAccessPolicyStatement {
-            name,
-            target,
-            actions: self.parse_alter_action_list(Self::parse_row_access_policy_alter_action)?,
-            is_if_exists,
-            span: start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    pub(super) fn parse_alter_all_row_access_policies(&mut self, start: Span) -> Result<Statement> {
-        self.expect_all(&[kw::ALL, kw::ROW, kw::ACCESS, kw::POLICIES, kw::ON])?;
-        Ok(AlterAllRowAccessPoliciesStatement {
-            target: self.parse_path_expression()?,
-            action: self.parse_row_access_policy_alter_action()?,
-            span: start.to(self.prev_span()),
-        }
-        .into())
-    }
-
-    fn parse_row_access_policy_alter_action(&mut self) -> Result<AlterAction> {
-        let start = self.span();
-        match self.kind().keyword() {
-            Some(kw::GRANT) => Ok(AlterAction::GrantTo(self.parse_grant_to_clause()?)),
-            Some(kw::FILTER) => Ok(AlterAction::FilterUsing(self.parse_filter_using_clause()?)),
-            Some(kw::REVOKE) => Ok(AlterAction::RevokeFrom(self.parse_revoke_from_clause()?)),
-            Some(kw::RENAME) => {
-                self.expect_all(&[kw::RENAME, kw::TO])?;
-                Ok(AlterAction::RenameTo {
-                    name: path_of(self.parse_identifier()?),
-                    span: start.to(self.prev_span()),
-                })
-            }
-            _ => Err(self.unexpected()),
-        }
-    }
-
-    fn parse_grant_to_clause(&mut self) -> Result<GrantToClause> {
+    pub(super) fn parse_grant_to_clause(&mut self) -> Result<GrantToClause> {
         let start = self.expect(kw::GRANT)?;
         self.expect(kw::TO)?;
         let (grantees, parens) = self.parenthesized(Self::parse_grantee_list)?;
@@ -129,22 +91,7 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_revoke_from_clause(&mut self) -> Result<RevokeFromClause> {
-        let start = self.expect(kw::REVOKE)?;
-        self.expect(kw::FROM)?;
-        let is_all = self.eat(kw::ALL);
-        if !is_all && !self.at(TokenKind::LParen) {
-            return Err(self.expected_one_of(&["(", "ALL"]));
-        }
-        Ok(RevokeFromClause {
-            grantees: self
-                .parse_if(!is_all, |p| p.parenthesized(Self::parse_grantee_list))?
-                .map(|(grantees, _)| grantees),
-            span: start.to(self.prev_span()),
-        })
-    }
-
-    fn parse_filter_using_clause(&mut self) -> Result<FilterUsingClause> {
+    pub(super) fn parse_filter_using_clause(&mut self) -> Result<FilterUsingClause> {
         let start = self.span();
         let has_filter_keyword = self.eat(kw::FILTER);
         if !has_filter_keyword && !self.at(kw::USING) {

@@ -8,6 +8,7 @@
 //! [`Parser::override_script_label_lookback`] correct the tokens that follow.
 
 use super::query::DepthModifierWithoutOverride;
+use crate::ast::Expr;
 use crate::error::{Error, Result, Span};
 use crate::lexer;
 use crate::lexer::keyword::Keyword;
@@ -32,6 +33,8 @@ pub(super) struct Parser<'a> {
     depth: usize,
     stack: crate::stack::StackRoom,
     positional_param_count: u32,
+    /// The query parameters read so far.
+    pub(super) parameters: Vec<Expr>,
     /// The kind of input, such as `statement`, which messages name as in `end of statement`.
     pub(super) mode: &'static str,
     /// The token at which a statement starts without GoogleSQL's lexer knowing it.
@@ -116,6 +119,7 @@ impl<'a> Parser<'a> {
             depth: 0,
             stack: crate::stack::StackRoom::of_this_thread(),
             positional_param_count: 0,
+            parameters: Vec::new(),
             mode,
             statement_start_unknown_to_lexer: None,
             depth_modifier_without_override: None,

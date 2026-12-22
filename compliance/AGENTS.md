@@ -20,8 +20,9 @@ Scores the parser and analyzer against GoogleSQL corpora; reports track measured
 
 ## Tiers and reference tooling
 
-- Compare parser output byte-for-byte; substitute only evidence from BigQuery,
-  upstream tooling, or sibling corpora. Parser `ignored` rows cover only
+- Compare parser output byte-for-byte, except inside `NODES_WITHOUT_CONTENT` of
+  `src/parser/corpus.rs`, whose content bigquerysql does not keep; substitute only
+  evidence from BigQuery, upstream tooling, or sibling corpora. Parser `ignored` rows cover only
   unrepresentable Rust inputs or absent recorded output; growth is a regression.
 - Compare analyzer trees/errors byte-for-byte with `src/reference/`'s catalog.
   Explain a recording BigQuery contradicts by a rule in `src/analyzer/overrides.txt`
