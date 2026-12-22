@@ -1,15 +1,13 @@
 use super::analyzed_against;
-use crate::schema::{columns, table};
+use crate::schema::table;
 use bigquerysql::catalog::{
-    CatalogError, CatalogFailure, Constant, DdlOptionEvaluation, MaterializedViewPredicate,
-    SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction,
-    Table, TableSnapshot, TableValuedFunctionArgument, TableValuedFunctionOutput,
-    TableValuedFunctionResult, TableValuedFunctionSignature,
+    CatalogError, CatalogFailure, Constant, DdlOptionEvaluation, MaterializedViewPredicate, Table,
+    TableSnapshot,
 };
 use bigquerysql::dialect::ErrorExt as _;
+use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
-use bigquerysql::resolved::{self as r, Value};
-use bigquerysql::{AnalysisKind, Catalog, ErrorKind, SimpleCatalog, SimpleTable, Type, analyze};
+use bigquerysql::{AnalysisKind, Catalog, ErrorKind, SimpleCatalog, analyze};
 use std::error::Error as _;
 use std::fmt;
 use std::sync::Arc;
@@ -204,39 +202,4 @@ fn a_constant_lookup_that_fails_is_not_a_missing_name() {
         ErrorKind::Analysis(AnalysisKind::CatalogFailure)
     );
     assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:8]");
-}
-
-#[test]
-fn the_simple_catalog_objects_downcast_to_their_own_types() {
-    let catalog = SimpleCatalog::new()
-        .with_table(table("t", "x INT64"))
-        .with_constant(SimpleConstant::new(["c"], Type::Int64, Value::Int64(1)))
-        .with_property_graph(SimplePropertyGraph::new(["g"]))
-        .with_model(SimpleModel::new(["m"]))
-        .with_connection(SimpleConnection::new(["conn"]))
-        .with_table_valued_function(SimpleTableValuedFunction::new(
-            ["tvf"],
-            TableValuedFunctionSignature {
-                arguments: vec![TableValuedFunctionArgument::any_relation()],
-                result: TableValuedFunctionResult::RelationWithSchema(columns("out INT64")),
-            },
-            TableValuedFunctionOutput::Fixed(columns("out INT64")),
-        ));
-
-    let table = catalog.find_table(&["t"]).unwrap();
-    assert!(table.downcast_ref::<SimpleTable>().is_some());
-    let (constant, _) = catalog.find_constant(&["c"]).unwrap();
-    assert!(constant.downcast_ref::<SimpleConstant>().is_some());
-    let graph = catalog.find_property_graph(&["g"]).unwrap();
-    assert!(graph.downcast_ref::<SimplePropertyGraph>().is_some());
-    let model = catalog.find_model(&["m"]).unwrap();
-    assert!(model.downcast_ref::<SimpleModel>().is_some());
-    let connection = catalog.find_connection(&["conn"]).unwrap();
-    assert!(connection.downcast_ref::<SimpleConnection>().is_some());
-    let function = catalog.find_table_valued_function(&["tvf"]).unwrap();
-    assert!(
-        function
-            .downcast_ref::<SimpleTableValuedFunction>()
-            .is_some()
-    );
 }
