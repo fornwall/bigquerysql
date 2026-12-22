@@ -276,7 +276,14 @@ impl Analyzer<'_> {
         };
 
         let sql_security = stmt.sql_security;
-        reject_scoped_sql_security(stmt.scope, sql_security, stmt.span)?;
+        // `is_temp` accepts no other scope.
+        if stmt.scope != ast::CreateScope::Default && sql_security != ast::SqlSecurity::Unspecified
+        {
+            return Err(Error::invalid_clause(
+                Some(stmt.span),
+                "SQL SECURITY clause is not supported on statements with the TEMP modifier.",
+            ));
+        }
 
         if !stmt.is_aggregate && !is_temp && checks_library_while_resolving(&language_string) {
             self.reject_mistyped_library(stmt.options.as_ref())?;
@@ -326,9 +333,14 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
+        if is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")? {
+            return Err(Error::bigquery_restriction(
+                None,
+                "CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.",
+            ));
+        }
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE TABLE FUNCTION")?;
-        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection
             && stmt.language.is_none()
         {
@@ -401,7 +413,6 @@ impl Analyzer<'_> {
         };
 
         let sql_security = stmt.sql_security;
-        reject_scoped_sql_security(stmt.scope, sql_security, stmt.span)?;
 
         let option_list =
             self.resolve_routine_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
@@ -413,7 +424,6 @@ impl Analyzer<'_> {
             r::CreateTableFunctionStmt {
                 hint_list: Vec::new(),
                 name_path: identifier_vector(&stmt.declaration.name),
-                is_temp,
                 create_mode,
                 argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
                 signature: TableValuedFunctionSignature {
@@ -1052,21 +1062,6 @@ impl Analyzer<'_> {
         let column_list = outputs.iter().map(|o| o.column.clone()).collect();
         Ok((project_scan(scan, computed, column_list), outputs))
     }
-}
-
-fn reject_scoped_sql_security(
-    scope: ast::CreateScope,
-    sql_security: ast::SqlSecurity,
-    span: Span,
-) -> Result<()> {
-    if scope == ast::CreateScope::Default || sql_security == ast::SqlSecurity::Unspecified {
-        return Ok(());
-    }
-    // `is_temp` accepts no other scope.
-    Err(Error::invalid_clause(
-        Some(span),
-        "SQL SECURITY clause is not supported on statements with the TEMP modifier.",
-    ))
 }
 
 fn aggregate_argument_outside_aggregate(expr: &r::Expr) -> Option<(&str, Option<Span>)> {

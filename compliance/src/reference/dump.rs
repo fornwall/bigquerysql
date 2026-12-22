@@ -462,7 +462,7 @@ impl Tree for r::Statement {
                 property_declaration_list,
             ),
             r::Statement::CreateTableFunction(s) => fields!(
-                create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
+                create_header(node, &s.name_path, false, s.create_mode), s;
                 argument_name_list =
                     (!s.argument_name_list.is_empty()).then(|| names(&s.argument_name_list)),
                 signature = Text(tvf_signature_string(&s.signature, "ANY DESCRIPTOR")),

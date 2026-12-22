@@ -899,3 +899,9 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = '') L
   InvalidValue: Main class cannot be set for language PYTHON.
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', runtime_version = 'nope', container_image = '', jar_uris = ['w']) LANGUAGE python AS 'x'
   InvalidValue: Main class cannot be set for language PYTHON.
+
+# BigQuery refuses a temporary table function before it reads anything in it.
+CREATE TEMP TABLE FUNCTION f(x NOPE) AS SELECT 1 AS a
+  CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.
+CREATE TEMP TABLE FUNCTION tfopt4() OPTIONS(bogus_option='x') AS (SELECT 1 AS c)
+  CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.

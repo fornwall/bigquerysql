@@ -222,11 +222,6 @@ BigQuery reports a LIKE subquery before both operands (dry runs, 2026-10-24).
 despite: prune_unused_columns
 + The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. *
 
-[failing]
-Not measured.
-sql: create temp table function *
-~ of type MEASURE is not allowed [ => of type MEASURE is not allowed. Use AGG to aggregate MEASURE types. [
-
 [configuration]
 BigQuery leaves out the hint GoogleSQL d48c569 added (dry runs of queries, views, tables and
 functions returning a GRAPH_EXPAND measure, 2026-11-07).

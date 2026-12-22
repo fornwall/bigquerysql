@@ -248,7 +248,6 @@ tree_types! {
     pub struct CreateTableFunctionStmt {
         pub hint_list: Vec<ResolvedOption>,
         pub name_path: Vec<String>,
-        pub is_temp: bool,
         pub create_mode: CreateMode,
         pub argument_name_list: Vec<String>,
         pub signature: crate::catalog::TableValuedFunctionSignature,

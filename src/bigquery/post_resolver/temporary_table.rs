@@ -5,7 +5,7 @@ pub(super) fn stored_body_temporary_table(stmt: &r::Statement) -> Result<()> {
         r::Statement::CreateView(view) if !view.base.is_temp => "view",
         r::Statement::CreateMaterializedView(_) => "materialized view",
         r::Statement::CreateFunction(function) if !function.is_temp => "function",
-        r::Statement::CreateTableFunction(function) if !function.is_temp => "table function",
+        r::Statement::CreateTableFunction(_) => "table function",
         _ => return Ok(()),
     };
     let mut nodes = r::visit::Node::Statement(stmt).descendants();

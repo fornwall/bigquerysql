@@ -157,9 +157,6 @@ fn data_governance_type(value: &r::Expr) -> Result<()> {
 
 /// The language of a stored table function, then a column that its query returns twice.
 pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Result<()> {
-    if function.is_temp {
-        return Ok(());
-    }
     if function.language != SQL {
         return reject(unsupported_language(&function.language));
     }
@@ -179,9 +176,6 @@ pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Res
 /// A `TABLE<...>` that the signature declares needs a name for each of its columns, and distinct
 /// ones when compared with case.
 pub(super) fn declared_table_columns(function: &r::CreateTableFunctionStmt) -> Result<()> {
-    if function.is_temp {
-        return Ok(());
-    }
     for argument in &function.signature.arguments {
         if let TableValuedFunctionArgumentKind::RelationWithSchema { columns, .. } = &argument.kind
         {

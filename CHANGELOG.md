@@ -192,6 +192,8 @@ experimental: any release may change its API.
   does not take, and a missing `format`.
 - `EXPORT DATA` rejects a `uri`, a `format` and a `compression` that BigQuery does
   not take, and an option that the format does not have.
+- `CREATE TEMP TABLE FUNCTION` is refused, as BigQuery does before it reads anything
+  else in the statement. `CreateTableFunctionStmt::is_temp` is gone.
 - `CREATE EXTERNAL TABLE` checks its options by the same rules as `LOAD DATA`, with
   BigQuery's differences. Both reject declared columns together with
   `column_name_character_map` or `source_column_match = 'NAME'`.
