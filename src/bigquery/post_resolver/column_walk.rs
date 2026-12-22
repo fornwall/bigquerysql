@@ -171,15 +171,15 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             }
             if option.name.eq_ignore_case("asynchronous") {
                 deferred = match value.as_deref() {
-                    Some(r::Value::Null) => None,
+                    None => Some(Error::unsupported(
+                        "a column's `asynchronous` option whose value the catalog did not evaluate",
+                    )),
                     Some(r::Value::Bool(true)) => Some(Error::bigquery_restriction(
                         None,
                         "asynchronous option is only supported for generated columns.",
                     )),
-                    _ => Some(Error::unsupported(format!(
-                        "a column's `{}` option set to anything but TRUE or NULL",
-                        option.name
-                    ))),
+                    // `embedding_column` reads FALSE
+                    _ => None,
                 };
             }
             Ok(())

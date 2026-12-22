@@ -46,6 +46,32 @@ CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(kms_key_name = 'x
   Unsupported option 'kms_key_name' in OPTIONS for field a.b
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(asynchronous = true))
   asynchronous option is only supported for generated columns.
+# FALSE stands for a generated embedding column (measured 2026-10-24)
+CREATE TABLE sq_scratch.opt_probe_zz (a STRING OPTIONS(asynchronous = NULL))
+CREATE TABLE sq_scratch.opt_probe_zz (a STRING OPTIONS(asynchronous = (1 = 2)))
+  unsupported: a column's `asynchronous` option whose value the catalog did not evaluate
+CREATE TABLE sq_scratch.opt_probe_zz (a ARRAY<STRING> OPTIONS(asynchronous = false)) OPTIONS(labels = [('A', 'b')])
+  InvalidValue: Field a is specified as a generated embedding column, but only RECORD type is allowed.
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<x STRING OPTIONS(asynchronous = false)> OPTIONS(asynchronous = false))
+  InvalidValue: Field a is specified as a generated embedding column, but it must have exactly two subfields.
+CREATE TABLE sq_scratch.opt_probe_zz (a ARRAY<STRUCT<x INT64, y INT64>> OPTIONS(asynchronous = false))
+  InvalidValue: The first subfield of a generated embedding column must be a repeated FLOAT and named 'result'.
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<result ARRAY<FLOAT64>, STATUS STRING> OPTIONS(asynchronous = false))
+  InvalidValue: The second subfield of a generated embedding column must be a STRING and named 'status'.
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<result ARRAY<FLOAT64>, status STRING> OPTIONS(asynchronous = false))
+  InvalidValue: Generated mode must be set to GENERATED_ALWAYS for generated embedding columns.
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<x STRING OPTIONS(asynchronous = false)>, b STRING OPTIONS(asynchronous = false))
+  InvalidValue: Only columns (top level fields) can be generated columns, a sub field in a RECORD cannot be a generated column. Field x is a sub-field
+CREATE TABLE sq_scratch.opt_probe_zz (a STRING DEFAULT 'x' OPTIONS(asynchronous = false))
+  InvalidValue: Field a cannot be a generated column and have a default value.
+CREATE TABLE sq_scratch.opt_probe_zz (a STRING OPTIONS(asynchronous = false), b STRING(1) DEFAULT 'xx')
+  InvalidValue: Field a is specified as a generated embedding column, but only RECORD type is allowed.
+CREATE TABLE sq_scratch.opt_probe_zz (b STRING(1) DEFAULT 'xx', a STRING OPTIONS(asynchronous = false))
+  InvalidValue: Field b: STRING(1) has maximum length 1 but got a value with length 2
+ALTER TABLE KeyValue ADD COLUMN a STRING OPTIONS(asynchronous = false)
+  InvalidValue: Field a is specified as a generated embedding column, but only RECORD type is allowed.
+ALTER TABLE KeyValue ADD COLUMN a STRING OPTIONS(asynchronous = false), ADD COLUMN b INT64, ADD COLUMN c INT64 OPTIONS(asynchronous = false)
+  InvalidValue: Table `KeyValue` cannot add generated column `a`, `c` because only one generated column is allowed per table.
 # The table and schema sentences echo the written case; CREATE SCHEMA's lowers it.
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(USE_LONGEST_MATCH = true)
   Unsupported option 'USE_LONGEST_MATCH' in table OPTIONS

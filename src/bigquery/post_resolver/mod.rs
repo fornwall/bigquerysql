@@ -14,6 +14,7 @@ mod declared_field;
 mod differential_privacy;
 mod dml;
 mod dml_subquery;
+mod embedding_column;
 mod encryption;
 mod entity;
 mod external_table;
@@ -215,7 +216,8 @@ fn rules(
     if let Some(created) = created.filter(|created| created.table.is_some()) {
         rounding_mode::rounding_mode_outside_numeric(created, values)?;
     }
-    fields::reserved_field_name_then_column_default(stmt)?;
+    fields::reserved_field_name_then_column_default(stmt, values)?;
+    embedding_column::added_embedding_columns(stmt, values)?;
     deferred.report(ErrorPriority::AlteredFieldName)?;
     option_values::export_data_option_values(stmt, values)?;
     value_table::value_table_of_a_non_struct(stmt)?;

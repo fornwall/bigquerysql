@@ -270,13 +270,17 @@ fn unsupported(message: String) -> Result<()> {
     Err(Error::unsupported(message))
 }
 
-pub(super) fn reserved_field_name_then_column_default(stmt: &r::Statement) -> Result<()> {
+pub(super) fn reserved_field_name_then_column_default(
+    stmt: &r::Statement,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
     let Some(columns) = declared_columns(stmt) else {
         return column_default::first_altered_column_default(stmt);
     };
     for column in columns {
         reject_value_if(reserved_column_name_error(&column.name, &column.ty))?;
         column_default::declared_column_default(column)?;
+        embedding_column::first_embedding_column(column, values)?;
     }
     Ok(())
 }
