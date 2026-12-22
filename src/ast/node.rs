@@ -28,6 +28,7 @@ use super::{
 };
 use crate::error::Span;
 use crate::spine::{Spine, SpineNode};
+use std::borrow::Cow;
 
 macro_rules! node {
     ($(
@@ -281,11 +282,14 @@ macro_rules! first {
 pub(super) use {define_node, first, label, node};
 
 /// `label(modifier, modifier)`, or only the label without modifiers.
-pub(super) fn with_modifiers(label: impl Into<String>, modifiers: &[Option<&str>]) -> String {
+pub(super) fn with_modifiers<'a>(
+    label: impl Into<Cow<'a, str>>,
+    modifiers: &[Option<&str>],
+) -> String {
     let label = label.into();
     let modifiers: Vec<&str> = modifiers.iter().copied().flatten().collect();
     if modifiers.is_empty() {
-        label
+        label.into_owned()
     } else {
         format!("{label}({})", modifiers.join(", "))
     }
@@ -330,25 +334,25 @@ modifiers! {
 }
 
 /// The label a node definition gives after `as`.
-pub(super) trait Label {
-    fn text(self, sql: &str, span: Span) -> String;
+pub(super) trait Label<'a> {
+    fn text(self, sql: &str, span: Span) -> Cow<'a, str>;
 }
 
-impl Label for &str {
-    fn text(self, _: &str, _: Span) -> String {
-        self.to_string()
+impl<'a> Label<'a> for &'a str {
+    fn text(self, _: &str, _: Span) -> Cow<'a, str> {
+        self.into()
     }
 }
 
-impl Label for String {
-    fn text(self, _: &str, _: Span) -> String {
-        self
+impl Label<'_> for String {
+    fn text(self, _: &str, _: Span) -> Cow<'static, str> {
+        self.into()
     }
 }
 
-impl<F: FnOnce(&str, Span) -> String> Label for F {
-    fn text(self, sql: &str, span: Span) -> String {
-        self(sql, span)
+impl<F: FnOnce(&str, Span) -> String> Label<'_> for F {
+    fn text(self, sql: &str, span: Span) -> Cow<'static, str> {
+        self(sql, span).into()
     }
 }
 
