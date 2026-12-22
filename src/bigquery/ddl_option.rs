@@ -131,14 +131,6 @@ impl OptionTarget {
             OptionTarget::VectorIndex | OptionTarget::ExportModel | OptionTarget::LoadDataFromFiles
         )
     }
-
-    /// Whether the list takes `+=` and `-=` for the option `name`.
-    pub(crate) fn allows_alter_array_operators(self, name: &str) -> bool {
-        matches!(
-            self,
-            OptionTarget::AlterTableSetOptions | OptionTarget::AlterMaterializedView
-        ) && name.eq_ignore_case("tags")
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

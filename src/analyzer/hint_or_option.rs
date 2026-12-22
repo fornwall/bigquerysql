@@ -42,6 +42,17 @@ impl Analyzer<'_> {
             .collect()
     }
 
+    pub(super) fn resolve_altered_options(
+        &mut self,
+        list: &ast::OptionsList,
+        target: OptionTarget,
+    ) -> Result<Vec<r::ResolvedOption>> {
+        self.enclosed(
+            |enclosing| enclosing.altered_option = true,
+            |analyzer| analyzer.resolve_options_list(Some(list), Some(target)),
+        )
+    }
+
     /// Resolves the options of a routine, whose unknown names BigQuery reports after resolution.
     pub(super) fn resolve_routine_options_list(
         &mut self,
@@ -91,7 +102,7 @@ impl Analyzer<'_> {
         {
             value = self.coerce_option_value(value, name, &entry.value, &option)?;
             if entry.op != ast::AssignmentOp::Assign
-                && !target.allows_alter_array_operators(&name.name)
+                && !(self.enclosing.altered_option && name.name.eq_ignore_case("tags"))
             {
                 return Err(Error::invalid_clause_argument(
                     Some(name.span),

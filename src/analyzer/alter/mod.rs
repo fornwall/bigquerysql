@@ -185,7 +185,7 @@ impl Analyzer<'_> {
             ast::AlterAction::SetOptions { options, .. } => {
                 let target = OptionTarget::altered(alter.object);
                 Ok(r::AlterAction::SetOptions {
-                    option_list: self.resolve_options_list(Some(options), Some(target))?,
+                    option_list: self.resolve_altered_options(options, target)?,
                 })
             }
             ast::AlterAction::DropConstraint {

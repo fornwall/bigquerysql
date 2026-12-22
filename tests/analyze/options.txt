@@ -404,7 +404,6 @@ CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = NULL)
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(labels = [('k','v')])
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS()
 CREATE TABLE sq_scratch.opt_probe_zz (a NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
-ALTER TABLE sq_scratch.sweep SET OPTIONS(tags += [('a','b')])
 ALTER TABLE sq_scratch.sweep SET OPTIONS(tags -= [('a','b')])
 CREATE TABLE sq_scratch.opt_probe_zz OPTIONS(zzz_not_an_option = 1) AS SELECT zzz_no_such_column
   InvalidClauseArgument: Unknown option: zzz_not_an_option at [1:46]
@@ -448,3 +447,16 @@ CREATE TABLE tt (x INT64) OPTIONS (description = abc)
   tree: CreateTableStmt name_path=[tt]
     option_list: name=description value=Literal(String("abc"), STRING)
     column_definition_list: name=x ty=INT64 column=tt.x#1 INT64
+
+# ALTER adds and removes tags, but not those of a column
+ALTER VIEW IF EXISTS sq_scratch.nope SET OPTIONS(tags += [('a','b')])
+ALTER SCHEMA IF EXISTS nope SET OPTIONS(tags -= [('a','b')])
+ALTER EXTERNAL SCHEMA IF EXISTS nope SET OPTIONS(tags -= [('a','b')])
+ALTER VIEW IF EXISTS sq_scratch.nope ALTER COLUMN a SET OPTIONS(tags += [('a','b')])
+  Unsupported option 'tags' in ALTER COLUMN options
+ALTER VIEW IF EXISTS sq_scratch.nope SET OPTIONS(labels += [('a','b')])
+  InvalidClauseArgument: Operators '+=' and '-=' are not allowed for option labels at [1:50]
+ALTER TABLE KeyValue ADD COLUMN c INT64 OPTIONS(tags += [('a','b')])
+  InvalidClauseArgument: Operators '+=' and '-=' are not allowed for option tags at [1:49]
+CREATE VIEW sq_scratch.nope OPTIONS(tags += [('a','b')]) AS SELECT 1 AS a
+  InvalidClauseArgument: Operators '+=' and '-=' are not allowed for option tags at [1:37]

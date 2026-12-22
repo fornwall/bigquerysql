@@ -194,7 +194,7 @@ impl Analyzer<'_> {
                 Ok(r::AlterAction::AlterColumnOptions {
                     is_if_exists,
                     column,
-                    option_list: self.resolve_options_list(Some(options), Some(target))?,
+                    option_list: self.resolve_altered_options(options, target)?,
                 })
             }
             ast::AlterColumnKind::DropNotNull => Ok(r::AlterAction::AlterColumnDropNotNull {

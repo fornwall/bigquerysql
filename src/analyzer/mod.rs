@@ -107,6 +107,8 @@ struct EnclosingConstruct {
     query_snapshot: bool,
     /// A request option's value, where a builtin unavailable to options is not found.
     request_option: bool,
+    /// An option that an `ALTER` statement sets, where `tags` takes `+=` and `-=`.
+    altered_option: bool,
     /// Whether the innermost query is an expression subquery, the only one whose FROM clause
     /// may read GROUP ROWS.
     expression_subquery: bool,
