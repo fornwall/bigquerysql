@@ -58,15 +58,24 @@ pub(crate) fn analyze_expression(
         AnalysisRoot::Expression
     };
     let column = analyzer.new_column_for_expr("$query", "$col1", &resolved);
-    let mut projected = ExpressionAnalysis::new(r::ComputedColumn {
-        column,
-        expr: resolved,
-    })
-    .into_query()
-    .into_statement();
+    let mut projected = r::Statement::Query(r::QueryStmt {
+        hint_list: Vec::new(),
+        output_columns: vec![r::OutputColumn {
+            name: column.name.clone(),
+            column: column.clone(),
+        }],
+        is_value_table: false,
+        query: super::project_scan(
+            r::Scan::SingleRow,
+            vec![r::ComputedColumn {
+                column: column.clone(),
+                expr: resolved,
+            }],
+            vec![column],
+        ),
+    });
     analyzer.prune_columns(&mut projected);
-    super::statement::finish_analysis(analyzer, projected, src, root, None)
-        .map(ExpressionAnalysis::from_analysis)
+    super::statement::finish_analysis(analyzer, projected, src, root, None).map(ExpressionAnalysis)
 }
 
 impl super::Analyzer<'_> {

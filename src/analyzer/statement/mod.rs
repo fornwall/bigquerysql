@@ -47,11 +47,11 @@ pub(super) fn finish_analysis(
     };
     post_resolver::validate(&mut resolved, context, analyzer.deferred_errors)
         .map_err(|e| e.with_source(src))?;
-    Ok(Analysis::new(
-        resolved,
-        analyzer.warnings.into_warnings(),
+    Ok(Analysis {
+        statement: resolved,
+        deprecation_warnings: analyzer.warnings,
         undeclared_parameters,
-    ))
+    })
 }
 
 pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<r::Statement> {

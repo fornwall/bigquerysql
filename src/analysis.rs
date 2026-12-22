@@ -22,9 +22,9 @@ pub enum UndeclaredParameters {
 /// [`resolved`](crate::resolved) module describes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Analysis {
-    statement: r::Statement,
-    deprecation_warnings: Vec<DeprecationWarning>,
-    undeclared_parameters: Option<UndeclaredParameters>,
+    pub(crate) statement: r::Statement,
+    pub(crate) deprecation_warnings: Vec<DeprecationWarning>,
+    pub(crate) undeclared_parameters: Option<UndeclaredParameters>,
 }
 
 /// Selects the rules used when resolving an expression outside a statement.
@@ -39,89 +39,39 @@ pub(crate) enum ExpressionContext {
 /// The result of [`analyze_expression`](crate::analyze_expression): the resolved expression,
 /// with the types inferred for undeclared query parameters and any deprecation warnings.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ExpressionAnalysis {
-    expression: r::ComputedColumn,
-    deprecation_warnings: Vec<DeprecationWarning>,
-    undeclared_parameters: Option<UndeclaredParameters>,
-}
+pub struct ExpressionAnalysis(pub(crate) Analysis);
 
 impl ExpressionAnalysis {
-    pub(crate) fn new(expression: r::ComputedColumn) -> Self {
-        Self {
-            expression,
-            deprecation_warnings: Vec::new(),
-            undeclared_parameters: None,
-        }
-    }
-
-    pub(crate) fn from_analysis(analysis: Analysis) -> Self {
-        let r::Statement::Query(query) = analysis.statement else {
-            unreachable!("expression analysis builds a query projection")
-        };
-        let r::Scan::Project(mut project) = query.query else {
-            unreachable!("expression analysis builds a query projection")
-        };
-        assert_eq!(project.exprs.len(), 1);
-        Self {
-            expression: project.exprs.pop().expect("one projected expression"),
-            deprecation_warnings: analysis.deprecation_warnings,
-            undeclared_parameters: analysis.undeclared_parameters,
-        }
-    }
-
     /// The resolved expression, coerced to the type it is assigned to when one was given.
     pub fn expression(&self) -> &r::Expr {
-        &self.expression.expr
+        match &self.0.statement {
+            r::Statement::Query(r::QueryStmt {
+                query: r::Scan::Project(project),
+                ..
+            }) => &project.exprs[0].expr,
+            _ => unreachable!("expression analysis builds a query projection"),
+        }
     }
 
     /// The types inferred for query parameters the options leave undeclared; `None` unless
     /// the options allow undeclared parameters.
     pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
-        self.undeclared_parameters.as_ref()
+        self.0.undeclared_parameters()
     }
 
     /// The deprecated constructs the expression uses.
     pub fn deprecation_warnings(&self) -> &[DeprecationWarning] {
-        &self.deprecation_warnings
+        self.0.deprecation_warnings()
     }
 
     /// The analysis of `SELECT expression`: a query with one column, computed over one row,
     /// keeping the warnings and inferred parameter types.
     pub fn into_query(self) -> Analysis {
-        let column = self.expression.column.clone();
-        Analysis::new(
-            r::Statement::Query(r::QueryStmt {
-                hint_list: Vec::new(),
-                output_columns: vec![r::OutputColumn {
-                    name: column.name.clone(),
-                    column: column.clone(),
-                }],
-                is_value_table: false,
-                query: crate::analyzer::project_scan(
-                    r::Scan::SingleRow,
-                    vec![self.expression],
-                    vec![column],
-                ),
-            }),
-            self.deprecation_warnings,
-            self.undeclared_parameters,
-        )
+        self.0
     }
 }
 
 impl Analysis {
-    pub(crate) fn new(
-        statement: r::Statement,
-        deprecation_warnings: Vec<DeprecationWarning>,
-        undeclared_parameters: Option<UndeclaredParameters>,
-    ) -> Self {
-        Analysis {
-            statement,
-            deprecation_warnings,
-            undeclared_parameters,
-        }
-    }
-
     /// The types inferred for query parameters the options leave undeclared; `None` unless
     /// the options allow undeclared parameters.
     pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
@@ -199,27 +149,13 @@ impl Analysis {
 /// ordinal in a window's `ORDER BY`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeprecationWarning {
-    kind: DeprecationKind,
-    span: Span,
-    position: Position,
-    message: String,
+    pub(crate) kind: DeprecationKind,
+    pub(crate) span: Span,
+    pub(crate) position: Position,
+    pub(crate) message: String,
 }
 
 impl DeprecationWarning {
-    pub(crate) fn new(
-        kind: DeprecationKind,
-        span: Span,
-        position: Position,
-        message: &str,
-    ) -> Self {
-        DeprecationWarning {
-            kind,
-            span,
-            position,
-            message: message.to_string(),
-        }
-    }
-
     /// What is deprecated.
     pub fn kind(&self) -> DeprecationKind {
         self.kind
@@ -266,72 +202,4 @@ pub enum DeprecationKind {
     /// A `PIVOT` or `UNPIVOT` on an `UNNEST` or array path joined to earlier tables,
     /// which BigQuery ignores.
     PivotOrUnpivotOnArrayScan,
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct WarningSink {
-    warnings: Vec<DeprecationWarning>,
-}
-
-impl WarningSink {
-    pub(crate) fn add(
-        &mut self,
-        kind: DeprecationKind,
-        span: Span,
-        message: &str,
-        position: impl FnOnce() -> Position,
-    ) {
-        if self
-            .warnings
-            .iter()
-            .any(|w| w.kind == kind && w.message == message)
-        {
-            return;
-        }
-        self.warnings
-            .push(DeprecationWarning::new(kind, span, position(), message));
-    }
-
-    pub(crate) fn into_warnings(self) -> Vec<DeprecationWarning> {
-        self.warnings
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_sink_computes_positions_only_for_distinct_kind_and_message_pairs() {
-        let positions = std::cell::Cell::new(0);
-        let mut sink = WarningSink::default();
-        let src = "-- α\r\n\tβ 1\n\t2";
-        let first = src.find('1').unwrap();
-        let later = src.find('2').unwrap();
-        for (kind, at, message) in [
-            (DeprecationKind::OrdinalsInOverClause, first, "same"),
-            (DeprecationKind::OrdinalsInOverClause, later, "same"),
-            (DeprecationKind::OrdinalsInOverClause, later, "other"),
-            (DeprecationKind::PipeWindow, later, "same"),
-        ] {
-            sink.add(kind, Span::new(at, at + 1), message, || {
-                positions.set(positions.get() + 1);
-                Position::in_source(src, at)
-            });
-        }
-        let kept = sink.into_warnings();
-        assert_eq!(positions.get(), 3);
-        assert_eq!(kept.len(), 3, "{kept:?}");
-        assert_eq!(kept[0].span(), Span::new(first, first + 1));
-        assert_eq!(
-            kept[0].position(),
-            Position {
-                line: 2,
-                column: 11
-            }
-        );
-        assert_eq!(kept[1].position(), Position { line: 3, column: 9 });
-        assert_eq!(kept[1].message(), "other");
-        assert_eq!(kept[2].kind(), DeprecationKind::PipeWindow);
-    }
 }
