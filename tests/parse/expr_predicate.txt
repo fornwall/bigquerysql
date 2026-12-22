@@ -188,7 +188,7 @@ SELECT a NOT LIKE 'x'
 SELECT a NOT BETWEEN 1 AND 2
 CREATE TABLE t (a INT64, FOREIGN KEY (a) REFERENCES u (b) MATCH NOT DISTINCT)
 
-# The graph predicates take a closed left operand because their arms carry no gate
+# The graph predicates take a closed left operand because their arms carry no check
 SELECT 1 IS NULL IS SOURCE OF 2
 SELECT 1 IS NULL IS NOT DESTINATION OF 2
 SELECT 1 IS NULL IS LABELED M

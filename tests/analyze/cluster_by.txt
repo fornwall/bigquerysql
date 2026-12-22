@@ -3,7 +3,7 @@
 # times as clustering column`, a declared schema or materialized view after the count as
 # `Field can only appear once in clustering fields`.
 
-# Cluster by refuses unclusterable types
+# Cluster by rejects unclusterable types
 CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>) CLUSTER BY x
   CLUSTER BY columns may only have simple types, but column x has type ARRAY<INT64>
 CREATE TABLE sq_scratch.b_cl_probe (x STRUCT<a INT64, b INT64, c INT64, d INT64>) CLUSTER BY x
@@ -42,7 +42,7 @@ CREATE TABLE sq_scratch.b_cl_probe (x JSON, y ARRAY<INT64>) CLUSTER BY x, y
 CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<JSON>) CLUSTER BY x
   CLUSTER BY expression must be groupable, but type is ARRAY containing JSON at [1:63]
 
-# A collated cluster by column is refused
+# A collated cluster by column is rejected
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci') CLUSTER BY x
   Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE TABLE sq_scratch.zz_clc (x STRING) DEFAULT COLLATE 'und:ci' CLUSTER BY x
@@ -188,7 +188,7 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q O
   Unknown option: zzz_nope at [1:88]
 
 # A temporary table meets the rules only in a script
-# BigQuery refuses CREATE TEMP VIEW before it judges the view's options.
+# BigQuery rejects CREATE TEMP VIEW before it checks the view's options.
 CREATE TEMP VIEW sq_scratch.zz_x22_tv OPTIONS(description='x', description='y') AS SELECT 1 AS a
   CREATE TEMP VIEW is unsupported
 CREATE VIEW sq_scratch.zz_x22_v OPTIONS(description='x', description='y') AS SELECT 1 AS a
@@ -268,7 +268,7 @@ CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64) CLUSTER 
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) CLUSTER BY a, b, c, d, e OPTIONS(zzz_nope=1, zzz_nope=2)
   Unknown option: zzz_nope at [1:115]
 
-# A repeated cluster by column is refused
+# A repeated cluster by column is rejected
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b
   Same column cannot be used multiple times as clustering column: 'a'
 CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b

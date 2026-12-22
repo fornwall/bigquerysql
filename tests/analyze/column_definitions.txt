@@ -1,9 +1,9 @@
 # BigQuery validates a CREATE TABLE's field tree in one reverse walk that names the last
 # offending field, whatever rule it breaks. Within one field the rules rank NOT NULL on an
 # ARRAY, the MAX type parameter, OPTIONS on an ARRAY element, column OPTIONS (names and values
-# in written order), then COLLATE; a field is judged before its own subfields.
+# in written order), then COLLATE; a field is checked before its own subfields.
 
-# The max type parameter is refused on a ddl field
+# The max type parameter is rejected on a ddl field
 # The `_partitiondate` row orders this rule ahead of the reserved field name rule.
 CREATE TABLE sq_scratch.tp5 (s STRING(MAX))
   Field 's' has unsupported type parameter MAX
@@ -85,7 +85,7 @@ CREATE TABLE sq_scratch.rev_g3 (a STRING COLLATE 'binary' OPTIONS(friendly_name 
 CREATE TABLE sq_scratch.rev_g24 (a STRING COLLATE 'binary' OPTIONS(description = 'x', description = 'y'))
   'description' is specified more than once in OPTIONS for field a
 
-# A field is judged before its subfields
+# A field is checked before its subfields
 CREATE TABLE sq_scratch.rev_g19 (a STRUCT<x STRING(MAX)> OPTIONS(friendly_name = 'x'))
   Unsupported option 'friendly_name' in OPTIONS for field a
 CREATE TABLE sq_scratch.rev_g20 (a STRUCT<x STRING COLLATE 'binary'> OPTIONS(friendly_name = 'x'))
@@ -172,7 +172,7 @@ CREATE TABLE tt (x INT64) OPTIONS (description = (abc))
 CREATE TABLE tt (x INT64) OPTIONS (description = abc.def)
   Unrecognized name: abc at [1:50]
 
-# Field names and array nullability are refused unpositioned
+# Field names and array nullability are rejected unpositioned
 CREATE TABLE t (a ARRAY<INT64> NOT NULL)
   NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an empty array.
 CREATE TABLE t (s STRUCT<a ARRAY<INT64> NOT NULL>)
@@ -203,7 +203,7 @@ SELECT 1 AS `a‿b`
 SELECT 1 AS `a—b`
 SELECT STRUCT(1 AS `a.b`) AS s
 
-# Reserved field name prefixes are refused
+# Reserved field name prefixes are rejected
 CREATE TABLE t (`_PARTITIONx` INT64)
   Invalid field name "_PARTITIONx". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE t (`_TABLE_x` INT64)

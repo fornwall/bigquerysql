@@ -13,7 +13,7 @@ CREATE OR REPLACE MATERIALIZED VIEW mv OPTIONS(description = 'd') AS SELECT Key 
       ProjectScan [KeyValue.Key#1]
         TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
 
-# A recursive view resolves its body and is then refused
+# A recursive view resolves its body and is then rejected
 CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n
   CREATE RECURSIVE VIEW is not supported.
 CREATE OR REPLACE RECURSIVE VIEW a.b AS SELECT 1 AS n
@@ -51,7 +51,7 @@ CREATE MATERIALIZED RECURSIVE VIEW a.b (n) AS SELECT 1 AS n
 CREATE RECURSIVE VIEW a.b (x) AS SELECT 1 AS x UNION ALL SELECT undefined_fn() FROM a.b WHERE x < 3
   Function not found: undefined_fn at [1:65]
 
-# Create approx view is refused before resolution
+# Create approx view is rejected before resolution
 CREATE APPROX VIEW v AS SELECT 1 AS a
   CREATE APPROX VIEW is not supported
 CREATE OR REPLACE APPROX VIEW IF NOT EXISTS v AS SELECT 1 AS a
@@ -196,7 +196,7 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT CAST(NULL AS JSON)) AS 
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT PERCENTILE_CONT(DISTINCT y, 0.5) OVER () AS a FROM (SELECT 1 AS y)
   DISTINCT is not allowed for analytic function percentile_cont at [1:43]
 
-# A temporary view is refused before its options and body rules
+# A temporary view is rejected before its options and body rules
 CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c
   CREATE TEMP VIEW is unsupported
 CREATE TEMPORARY VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c

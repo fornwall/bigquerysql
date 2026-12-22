@@ -1,4 +1,4 @@
-# Every ported drop object kind dumps its own name
+# Each kind of object to drop dumps its own name
 drop view v
   tree: DropStatement VIEW [0-11]
 drop index i
@@ -26,7 +26,7 @@ drop property graph g
 drop property graph type
   tree: DropStatement PROPERTY GRAPH [0-24]
 
-# Drop forms real googlesql also rejects
+# Drop forms GoogleSQL also rejects
 drop
   Syntax error: Unexpected end of statement at [1:5]
 drop ;
@@ -48,7 +48,7 @@ drop aggregate function foo
 drop external table function foo
   EXTERNAL TABLE FUNCTION is not supported at [1:6]
 
-# Every shape undrop schema admits parses
+# Every form undrop schema allows parses
 UNDROP SCHEMA s.t
 UNDROP SCHEMA `p`.s
 UNDROP SCHEMA IF NOT EXISTS s

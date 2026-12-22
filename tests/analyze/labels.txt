@@ -1,5 +1,5 @@
 # Resource labels set through `OPTIONS(labels = ...)`, measured on BigQuery dry runs on
-# 2026-12-06. A refusal names no position; tables BigQuery reads are replaced by the fixture's.
+# 2026-12-06. An error names no position; tables BigQuery reads are replaced by the fixture's.
 
 # Every resource that keeps labels checks them
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])
@@ -150,7 +150,7 @@ ALTER SCHEMA sq_scratch SET OPTIONS(default_table_expiration_days=0.001, labels=
 ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)
   InvalidOptionValue: Label key "A" has invalid characters.
 
-# Some rules bigquery orders before labels are not modelled
+# Some rules BigQuery orders before labels are not modelled
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')], privacy_policy='x') AS SELECT 1 AS a
   InvalidOptionValue: Label key "A" has invalid characters.
   BigQuery: Privacy Policy JSON is malformed.

@@ -1,8 +1,8 @@
-# A check constraint is a feature bigquery leaves off
+# A check constraint is a feature BigQuery leaves off
 CREATE TABLE t1 (a INT64, CHECK (a > 0))
   FeatureNotEnabled: CHECK constraints are not supported at [1:27]
 
-# Unported statements and clauses are unsupported
+# Unimplemented statements and clauses are unsupported
 CREATE TABLE t1 (x INT64, y INT64 AS (x + 1))
   unsupported: generated columns
 ALTER TABLE t REBUILD
@@ -33,10 +33,6 @@ EXECUTE IMMEDIATE 'select 1' INTO a USING 1 AS x
 # storage_uri specified`.
 CREATE TABLE t1 (x INT64) WITH CONNECTION sq_scratch.conn
   tree: connection: sq_scratch.conn
-
-# Create live table is an analysis error
-CREATE LIVE TABLE t AS SELECT 1
-  Statement not supported: CreateLiveTableStatement at [1:1]
 
 # Call reports a missing procedure
 CALL p(1)

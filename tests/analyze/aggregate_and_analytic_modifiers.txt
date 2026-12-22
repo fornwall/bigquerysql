@@ -63,13 +63,13 @@ SELECT PERCENTILE_DISC(x, 0.5 WHERE missing) OVER () FROM UNNEST([1]) AS x
 # An ordered limited aggregate may sort by an unselected column
 SELECT ARRAY_CONCAT_AGG([Key] ORDER BY Value LIMIT 1) FROM KeyValue
 
-# An aggregate refuses an over clause or an analytic having
+# An aggregate rejects an over clause or an analytic having
 SELECT GROUPING(x) OVER () FROM UNNEST([1, 2]) AS x GROUP BY x
   Aggregate function GROUPING does not support an OVER clause at [1:8]
 SELECT ARRAY_AGG(Key HAVING MAX RANK() OVER (PARTITION BY Value ORDER BY Value)) FROM KeyValue
   Analytic functions cannot be arguments to aggregate functions at [1:8]
 
-# An analytic refusal spells its function three ways
+# An analytic error spells its function three ways
 SELECT COUNT(* RESPECT NULLS) OVER () FROM (SELECT 1 AS x)
   IGNORE NULLS and RESPECT NULLS are not allowed for analytic function COUNT(*) at [1:8]
 SELECT SUM(x RESPECT NULLS) OVER () FROM (SELECT 1 AS x)
@@ -85,7 +85,7 @@ SELECT STDDEV_SAMP(x IGNORE NULLS) OVER () FROM (SELECT 1.0 AS x)
 SELECT VAR_SAMP(x IGNORE NULLS) OVER () FROM (SELECT 1.0 AS x)
   IGNORE NULLS and RESPECT NULLS are not allowed for analytic function VAR_SAMP at [1:8]
 
-# An aggregate over a window refuses null handling after resolution
+# An aggregate over a window rejects null handling after resolution
 SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x
   Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
 SELECT ARRAY_AGG(x RESPECT NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
@@ -120,7 +120,7 @@ SELECT SUM(x IGNORE NULLS) OVER (ORDER BY y ROWS BETWEEN -1 PRECEDING AND CURREN
 SELECT SUM(x IGNORE NULLS) OVER (RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (SELECT 1 AS x)
   A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING window frame boundary requires an ORDER BY at [1:34]
 
-# An aggregate null handling refusal is lower case
+# An aggregate null handling error is lower case
 SELECT SUM(x IGNORE NULLS) FROM (SELECT 1 AS x)
   IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function sum at [1:8]
 SELECT SUM(x RESPECT NULLS) FROM (SELECT 1 AS x)
@@ -144,7 +144,7 @@ SELECT 1 FROM (SELECT 1 AS x) WHERE SUM(x IGNORE NULLS) = 1
 SELECT SUM(nosuch IGNORE NULLS) FROM (SELECT 1 AS x)
   Unrecognized name: nosuch at [1:12]
 
-# One sentence names each modifier an aggregate refuses
+# One sentence names each modifier an aggregate rejects
 SELECT GROUPING(DISTINCT x) FROM (SELECT 1 AS x) GROUP BY x
   Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]
 SELECT GROUPING(x HAVING MAX x) FROM (SELECT 1 AS x) GROUP BY x
@@ -322,7 +322,7 @@ SELECT ARRAY_AGG(x ORDER BY x DESC NULLS FIRST) AS a, ARRAY_AGG(x ORDER BY x ASC
   NULLS FIRST not supported with descending sort order in aggregate functions.
 
 # The null order rule ranks below safe and above having
-# a composite DISTINCT argument never meets this rule: the resolver refuses its ORDER BY first
+# a composite DISTINCT argument never meets this rule: the resolver rejects its ORDER BY first
 SELECT SAFE.ARRAY_AGG(x ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x
   SAFE is unsupported with aggregate function array_agg
 SELECT ARRAY_AGG(x HAVING MAX x ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
@@ -389,7 +389,7 @@ SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS p) PIVOT(MAX_BY(x, y) FOR p IN ('a'
 SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS p) PIVOT(MIN_BY(x, y) FOR p IN ('a'))
   Use of aggregate function BIGQUERYGOOGLESQL:MIN_BY as PIVOT expression is not supported at [1:55]
 
-# Count star distinct is refused in aggregate and analytic calls
+# Count star distinct is rejected in aggregate and analytic calls
 SELECT COUNT(DISTINCT *) FROM UNNEST([1])
   InvalidClause: COUNT(*) cannot be used with DISTINCT at [1:8]
 SELECT COUNT(DISTINCT *) OVER () FROM UNNEST([1])

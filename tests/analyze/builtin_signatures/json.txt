@@ -26,7 +26,7 @@ SELECT JSON_EXTRACT_STRING_ARRAY('["a"]', '$', '$')
 SELECT JSON_EXTRACT_STRING_ARRAY(COLLATE('["a"]', 'und:ci'))
   Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
 
-# Safe json and string verdicts are per overload
+# Safe json and string answers are per overload
 SELECT SAFE.JSON_EXTRACT_STRING_ARRAY(JSON '["a"]')
 SELECT SAFE.JSON_VALUE_ARRAY(JSON '[1]')
 SELECT SAFE.JSON_EXTRACT_ARRAY(JSON '[1]')

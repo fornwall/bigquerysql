@@ -1,4 +1,4 @@
-# Alter forms real googlesql also rejects
+# Alter forms GoogleSQL also rejects
 ALTER ;
   Syntax error: Unexpected ";" at [1:7]
 ALTER TABLE
@@ -45,7 +45,7 @@ ALTER MODEL foo SET OPTIONS()
 ALTER SEQUENCE foo SET OPTIONS()
   tree: AlterSequenceStatement [0-32]
 
-# BigQuery refuses only the plain ALTER INDEX while parsing
+# BigQuery rejects only the plain ALTER INDEX while parsing
 ALTER INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')
   ALTER INDEX is not supported at [1:7]
 ALTER SEARCH INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')

@@ -58,8 +58,8 @@ CREATE TABLE t (a JSON DEFAULT JSON '{"a":1}')
 CREATE TABLE t (a JSON DEFAULT JSON '{"a":1}'.a)
 CREATE TABLE t (a STRING DEFAULT CAST(CURRENT_DATE() AS STRING))
 
-# A refused default names its outermost refused call
-# An allowed call or constructor is descended into; a refused call answers before its
+# A rejected default names its outermost rejected call
+# An allowed call or constructor is descended into; a rejected call answers before its
 # arguments.
 CREATE TABLE t (a INT64 DEFAULT LENGTH(UPPER('a')))
   InvalidColumnDefault: Invalid default value expression for column a; Found unsupported function call 'LENGTH'

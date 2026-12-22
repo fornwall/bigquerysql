@@ -103,7 +103,7 @@ select f(with(1))
 select f(with x)
   Syntax error: Expected keyword REPORT but got identifier "x" at [1:15]
 
-# Scalar argument shapes bigquery rejects are rejected with its words
+# Scalar argument shapes BigQuery rejects are rejected with its words
 # BigQuery rejects these while parsing: TABLE and CONNECTION path arguments do not exist in
 # scalar call position, so the keyword parses as a plain identifier and the path after it is
 # the unexpected token.

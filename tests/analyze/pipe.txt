@@ -42,8 +42,8 @@ SELECT STRUCT(1 AS a) AS s |> AGGREGATE COUNT(*) GROUP AND ORDER BY s
 SELECT 1 AS x |> AGGREGATE ANY_VALUE(STRUCT(x AS a)) AS s ASC
   ORDER BY does not support expressions of type STRUCT<a INT64> at [1:28]
 
-# Pipe operators bigquery lacks are refused
-# BigQuery leaves each feature disabled, so the upstream gate error answers.
+# Pipe operators BigQuery lacks are rejected
+# BigQuery leaves each feature disabled, so the upstream check error answers.
 FROM t |> ASSERT x > 0
   Pipe ASSERT not supported at [1:8]
 FROM t |> DESCRIBE
@@ -71,14 +71,14 @@ FROM t |> RECURSIVE UNION ALL (|> WHERE x < 5)
 FROM t |> AGGREGATE WITH DIFFERENTIAL_PRIVACY COUNT(*) GROUP BY x
   AGGREGATE WITH DIFFERENTIAL_PRIVACY is not supported at [1:21]
 
-# Pipe aggregate with anonymization is always refused
+# Pipe aggregate with anonymization is always rejected
 # No feature enables a modifier other than DIFFERENTIAL_PRIVACY.
 FROM t |> AGGREGATE WITH ANONYMIZATION COUNT(*)
   AGGREGATE WITH ANONYMIZATION is not supported at [1:21]
 FROM t |> AGGREGATE WITH ANONYMIZATION COUNT(*)
   FeatureNotEnabled: AGGREGATE WITH ANONYMIZATION is not supported at [1:21]
 
-# Pipe drop rename and set refuse invalid names
+# Pipe drop rename and set reject invalid names
 FROM t |> DROP nope
   Column name in pipe DROP not found in input table: nope at [1:16]
 FROM t |> SET nope = 1
@@ -121,7 +121,7 @@ SELECT 1 x, 2 y, 3 z |> AGGREGATE sum(x)+y GROUP BY z
 SELECT x, label FROM t GROUP BY x
   SELECT list expression references column label which is neither grouped nor aggregated at [1:11]
 
-# A pipe target naming a table alias is refused
+# A pipe target naming a table alias is rejected
 FROM t AS kv |> DROP kv
   Name in pipe DROP is a table alias; DROP can only drop columns: kv at [1:22]
 FROM t AS kv |> RENAME kv AS xxx
@@ -162,12 +162,12 @@ WITH RECURSIVE t AS (SELECT 1 AS n |> INTERSECT ALL (SELECT n + 1 FROM t WHERE n
   Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] <recursive-term> at [1:21]
 
 # Recursive pipe seed with names expire before the recursive term
-# The resolver's refusal precedes BigQuery's nested WITH restriction.
+# The resolver's error precedes BigQuery's nested WITH restriction.
 WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT t.n + seed.n AS n FROM t, seed WHERE t.n < 3)) SELECT * FROM t
   Table not found: seed at [1:123]
 
-# A table statement is refused at its position
-# TOP_LEVEL_TABLE_STATEMENTS is off for BigQuery, so this is a positioned refusal.
+# A table statement is rejected at its position
+# TOP_LEVEL_TABLE_STATEMENTS is off for BigQuery, so this is a positioned error.
 TABLE sq_scratch.sweep
   TABLE statements are not supported at [1:1]
 SELECT * FROM (TABLE sq_scratch.sweep)

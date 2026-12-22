@@ -22,7 +22,7 @@ EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', URI = 'gs://b/y-*.csv') AS SELECT 1 
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', uri = 'gs://b/y-*.csv', format = 'CSV') AS SELECT * FROM no_such_table
   Table not found: no_such_table at [1:102]
 
-# Export data refuses a connection first
+# Export data rejects a connection first
 EXPORT DATA WITH CONNECTION c OPTIONS(zz_not_an_option = 1) AS SELECT 1
   EXPORT DATA doesn't support using a Connection for the current storage
 
@@ -72,8 +72,8 @@ EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimi
 EXPORT DATA OPTIONS(uri = IF(STRUCT(1 AS a) IS DISTINCT FROM STRUCT(2 AS a), 'gs://zq-bucket/x/*.csv', 'gs://zq-bucket/y/*.csv'), format = 'CSV') AS SELECT 1 AS x
 EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimiter = foo) AS SELECT 1 AS x
 
-# Export table metadata refuses connection then table
-# No catalog table is an Apache Iceberg table, so every resolved table is refused.
+# Export table metadata rejects connection then table
+# No catalog table is an Apache Iceberg table, so every resolved table is rejected.
 EXPORT TABLE METADATA FROM no_such_table WITH CONNECTION c
   EXPORT METADATA statement does not support WITH CONNECTION clause.
 EXPORT TABLE METADATA FROM no_such_table
@@ -93,7 +93,7 @@ LOAD DATA INTO ds.t OPTIONS(zz_not_an_option = 1) FROM FILES(format = 'CSV')
 LOAD DATA INTO ds.t OPTIONS(zz_not_an_option = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Unknown option: zz_not_an_option at [1:29]
 
-# Load data option lists admit different names
+# Load data option lists allow different names
 LOAD DATA INTO ds.t OPTIONS(field_delimiter = ',') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Unsupported option 'field_delimiter' in table OPTIONS
 LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', field_delimiter = 1)
@@ -136,7 +136,7 @@ LOAD DATA INTO ds.t (a INT64, a STRING) FROM FILES (uris = ['gs://zq-bucket/o.cs
 LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = LPAD('CSV', 3), zz_nope = 1)
   unsupported option zz_nope
 
-# Load data refuses a temp table after option names
+# Load data rejects a temp table after option names
 LOAD DATA INTO TEMP TABLE t FROM FILES(format = 'CSV', zz_not_an_option = 1)
   unsupported option zz_not_an_option
 LOAD DATA INTO TEMP TABLE t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
@@ -157,7 +157,7 @@ LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv']) WITH PARTITION COLUMNS (
 
 # Load data destination is checked after the front end
 # The service reads the destination right after the FROM FILES list; here the engine reads it
-# once analysis has passed, so only which of two refusals wins differs.
+# once analysis has passed, so only which of two errors wins differs.
 LOAD DATA INTO no_such_ds.t OPTIONS(zz_not_an_option = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Unknown option: zz_not_an_option at [1:37]
   BigQuery: Not found: Dataset bigquerytest-503519:no_such_ds was not found in location US
@@ -175,7 +175,7 @@ LOAD DATA INTO no_such_ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = 
 LOAD DATA INTO no_such_ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 
 # Option value domains are not checked
-# Unported: the accepted values are unmeasured beyond these spellings, so the rules are not
+# Unimplemented: the accepted values are unmeasured beyond these spellings, so the rules are not
 # closed over their input domain.
 EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'NOT_A_FORMAT') AS SELECT 1 AS a
   BigQuery: 'NOT_A_FORMAT' is not a valid value; failed to set 'format' in EXPORT DATA OPTIONS
@@ -190,7 +190,7 @@ LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'PARQUET', fiel
 EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'CSV') AS SELECT 1 AS a
   BigQuery: Invalid uri specification. Option 'uri' value must be a wild card URI.
 
-# Load data refuses iceberg table options by name
+# Load data rejects iceberg table options by name
 LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 LOAD DATA INTO ds.t OPTIONS(file_format = 'PARQUET') FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
@@ -250,7 +250,7 @@ LOAD DATA INTO ds.t (a STRING(MAX)) FROM FILES(uris = ['gs://b/x.csv'], format =
   Field 'a' has unsupported type parameter MAX
 LOAD DATA INTO ds.t (a INT64) COLLATE 'xx' FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
 
-# Load data refuses partition options without partitioning
+# Load data rejects partition options without partitioning
 LOAD DATA INTO ds.t (a INT64) OPTIONS(require_partition_filter = true) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')
   require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 LOAD DATA INTO ds.t (a INT64) OPTIONS(partition_expiration_days = 1) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')

@@ -8,7 +8,7 @@ SELECT f(x) AS r FROM t
         aggregate: r#2 := f(ColumnRef(t.x#1) [INT64]) [INT64]
         TableScan(t) [t.x#1] column_index_list=[0]
 
-# A routine call refuses modifiers and over clauses
+# A routine call rejects modifiers and over clauses
 # measured against temporary functions of the same shapes
 SELECT f(1) AS r
   Aggregate function f not allowed in SELECT without FROM clause at [1:8]
@@ -67,7 +67,7 @@ SELECT SAFE.scalar(1), LAG(x, 1, y) OVER (ORDER BY x) FROM UNNEST([1]) x, UNNEST
 SELECT SAFE.scalar(1), f(x WHERE x > 1) AS r FROM t
   SQL function inliner cannot inline aggregate function f with WHERE filter modifier at [1:24]
 
-# A templated aggregate declaration is refused unpositioned
+# A templated aggregate declaration is rejected unpositioned
 CREATE AGGREGATE FUNCTION d.f(x ANY TYPE) AS (SUM(x))
   InvalidClause: ANY TYPE arguments are not supported for aggregate functions
 CREATE TEMP AGGREGATE FUNCTION f(x ANY TYPE) AS (SUM(x))

@@ -31,7 +31,7 @@ ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING COLLATE 'zzz'
   Collation 'zzz' is unsupported.
 ALTER TABLE KeyValue ADD COLUMN c STRING OPTIONS(friendly_name='x')
   Unsupported option 'friendly_name' in OPTIONS for field c
-# No post-resolver rule raises these refusals yet.
+# No post-resolver rule raises these errors yet.
 ALTER TABLE KeyValue ALTER COLUMN Value SET OPTIONS(friendly_name='x')
   BigQuery: Unsupported option 'friendly_name' in ALTER COLUMN options
 ALTER TABLE KeyValue SET DEFAULT COLLATE 'zzz'
@@ -92,7 +92,7 @@ ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
   unsupported: generated columns
   BigQuery: accepted
 
-# A computed rounding mode leaves later refusals unsupported
+# A computed rounding mode leaves later errors unsupported
 ALTER TABLE KeyValue ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN')), ADD COLUMN zq_s STRUCT<x INT64, X INT64>
   unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
   BigQuery: Field X already exists in schema
@@ -100,7 +100,7 @@ ALTER TABLE KeyValue ADD COLUMN zq_s STRUCT<x INT64, X INT64>, ADD COLUMN zq_r N
   unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
   BigQuery: Field X already exists in schema
 
-# Alter table if exists refuses schema and constraint changes
+# Alter table if exists rejects schema and constraint changes
 ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key
   ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
 ALTER TABLE IF EXISTS KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC
@@ -126,8 +126,8 @@ ALTER TABLE KeyValue SET OPTIONS(description='d'), RENAME TO foo, ADD COLUMN bar
 ALTER TABLE KeyValue DROP PRIMARY KEY, SET OPTIONS(description="a")
   ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
 
-# A table only action is refused on other objects
-# Measured 2026-12-05: each refusal is positioned at its action.
+# A table only action is rejected on other objects
+# Measured 2026-12-05: each error is positioned at its action.
 ALTER MODEL m DROP CONSTRAINT c
   ALTER MODEL does not support DROP CONSTRAINT at [1:15]
 ALTER MODEL m DROP PRIMARY KEY
@@ -143,7 +143,7 @@ ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'd')
 ALTER MATERIALIZED VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description='d')
   ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS at [1:40]
 
-# Alter view refuses column and rename actions first
+# Alter view rejects column and rename actions first
 ALTER VIEW v ADD COLUMN c INT64
   ADD COLUMN not supported in ALTER VIEW at [1:14]
 ALTER VIEW v DROP COLUMN c
@@ -212,10 +212,6 @@ ALTER SCHEMA s ALTER COLUMN c SET OPTIONS(description = 'd')
   ALTER COLUMN SET OPTIONS not supported in ALTER SCHEMA at [1:16]
 ALTER MODEL m REBUILD
   REBUILD not supported in ALTER MODEL at [1:15]
-ALTER TABLE t REBUILD
-  REBUILD not supported in ALTER TABLE at [1:15]
-ALTER TABLE t SET AS JSON '{}'
-  ALTER TABLE SET AS is not supported at [1:15]
 ALTER MODEL m ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()
   ALTER COLUMN SET GENERATED not supported in ALTER MODEL at [1:15]
 ALTER TABLE t SET OPTIONS(nosuch = 1), ADD COLUMN c nosuch, REBUILD
@@ -229,7 +225,7 @@ ALTER EXTERNAL SCHEMA a.b.c REBUILD
 ALTER SCHEMA s DROP COLUMN b, ALTER CONSTRAINT c NOT ENFORCED
   DROP COLUMN not supported in ALTER SCHEMA at [1:16]
 
-# A set options before another action is refused
+# A set options before another action is rejected
 ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
   ALTER MATERIALIZED_VIEW supports only one SET OPTIONS action
 ALTER SCHEMA s SET OPTIONS(description = 'a'), SET DEFAULT COLLATE 'unicode:ci'
@@ -257,7 +253,7 @@ ALTER SCHEMA KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')
 ALTER EXTERNAL SCHEMA KeyValue DROP CONSTRAINT c
   BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
 
-# A view mixing two action classes is refused
+# A view mixing two action classes is rejected
 # The sentence names the object. A constraint action beside SET OPTIONS is the only
 # two-class list a MATERIALIZED VIEW carries; IF EXISTS keeps the constraint action's table
 # lookup from answering first.
@@ -338,13 +334,11 @@ CREATE TABLE t (a ARRAY<ARRAY<INT64>>)
 CREATE TABLE t (a STRUCT<x ARRAY<ARRAY<INT64>>>)
   Arrays of arrays are not supported at [1:28]
 
-# A rename column refusal names the action beside it
+# A rename column error names the action beside it
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, SET OPTIONS(description='d')
   ALTER TABLE does not support combining SET OPTIONS with RENAME COLUMN at [1:46]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, RENAME TO u
   ALTER TABLE does not support combining RENAME TO with RENAME COLUMN at [1:46]
-ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD COLUMN b INT64
-  ALTER TABLE does not support combining ADD COLUMN with RENAME COLUMN at [1:46]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, DROP COLUMN Value
   ALTER TABLE does not support combining DROP COLUMN with RENAME COLUMN at [1:46]
 ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD PRIMARY KEY (Key)

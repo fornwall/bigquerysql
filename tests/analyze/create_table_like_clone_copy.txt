@@ -2,7 +2,7 @@
 CREATE TABLE d.t2 LIKE t AS SELECT 1, 'a'
   tree: like_table: t
 
-# Like clone and copy refuse the clauses they cannot carry
+# Like clone and copy reject the clauses they cannot carry
 CREATE TABLE d.t2 LIKE t CLONE t
   CLONE and LIKE cannot both be used for CREATE TABLE at [1:1]
 CREATE TABLE d.t2 LIKE t COPY t
@@ -56,7 +56,7 @@ CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=NULL)
 CREATE TABLE d.t2 LIKE t OPTIONS(partition_expiration_days=NULL)
 CREATE TABLE d.t2 (a INT64) OPTIONS(require_partition_filter=NULL)
 CREATE TABLE d.t2 LIKE PartitionedTable OPTIONS(require_partition_filter=true) AS SELECT DATE '2024-01-01' AS a
-# CLONE and COPY pass the analyzer and are refused at table creation, naming the source.
+# CLONE and COPY pass the analyzer and are rejected at table creation, naming the source.
 CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=true)
   require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
 CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=false)
@@ -65,7 +65,7 @@ CREATE TABLE d.t2 CLONE t OPTIONS(require_partition_filter=true)
   Cannot set the require_partition_filter option for table t, which is not partitioned
 
 # A snapshot resolves in an empty scope
-# The source table's columns are not in scope; the engine judges the value.
+# The source table's columns are not in scope; the engine checks the value.
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF x
   Unrecognized name: x at [1:49]
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
@@ -73,7 +73,7 @@ CREATE TABLE d.t2 COPY t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'
 
-# A snapshot must be constant and the refusal names the source
+# A snapshot must be constant and the error names the source
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 CREATE TABLE d.t2 COPY t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())
@@ -87,7 +87,7 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF GENERATE_UUID()
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE,CURRENT_TIMESTAMP(),TIMESTAMP_SECONDS(CAST(RAND() AS INT64)))
   Found unsupported function call 'RAND'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 
-# A snapshot constness refusal is reported before other rules
+# A snapshot constness error is reported before other rules
 # Only a rejection raised inside the snapshot expression outranks it.
 CREATE TABLE d.t2 CLONE nosuch FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 'nosuch'
@@ -156,7 +156,7 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, '2026-09-16', '2026-09-
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP())
 
 # A snapshots missing cast is reported before other rules
-# Only the constness refusal and a rejection inside the snapshot expression outrank it.
+# Only the constness error and a rejection inside the snapshot expression outrank it.
 CREATE TABLE d.t2 CLONE nosuch FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)
   'FOR SYSTEM_TIME AS OF' expression for table 'nosuch' cannot be evaluated to a valid TIMESTAMP value: Unsupported cast from FLOAT64 to TIMESTAMP
 CREATE TABLE d.t2 (x INT64) CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)
@@ -193,7 +193,7 @@ CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:49]
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF '2026-09-16'
 
-# A null snapshot is refused before other rules
+# A null snapshot is rejected before other rules
 # The NULL sentence outranks the cast rule and the TIMESTAMP acceptance.
 CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF NULL
   'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.

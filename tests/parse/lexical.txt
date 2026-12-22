@@ -1,4 +1,4 @@
-# Bracket identifier hints follow the bigquery position only
+# Bracket identifier hints follow the BigQuery position only
 # Measured by dry runs on smallquery-billing on 2026-09-15; table, alias and type contexts
 # share the hint.
 UPDATE [foo] SET x=1 WHERE true

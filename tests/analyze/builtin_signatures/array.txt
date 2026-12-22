@@ -40,7 +40,7 @@ SELECT ARRAY_CONCAT([1], 2)
 SELECT ARRAY_IS_DISTINCT(1)
   ARRAY_IS_DISTINCT cannot be used on non-array type INT64 at [1:8]
 
-# Array is distinct refuses struct and ungroupable elements
+# Array is distinct rejects struct and ungroupable elements
 SELECT ARRAY_IS_DISTINCT(['a'])
 SELECT ARRAY_IS_DISTINCT([TRUE])
 SELECT ARRAY_IS_DISTINCT([b'a'])
@@ -68,11 +68,5 @@ SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>))
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 SELECT ARRAY_IS_DISTINCT(ARRAY<FLOAT64>[])
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
-SELECT ARRAY_IS_DISTINCT(CAST(NULL AS INT64))
-  ARRAY_IS_DISTINCT cannot be used on non-array type INT64 at [1:8]
-SELECT ARRAY_IS_DISTINCT(1)
-  ARRAY_IS_DISTINCT cannot be used on non-array type INT64 at [1:8]
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>))
-  Type ARRAY<STRUCT<x INT64>> is not supported by ARRAY_IS_DISTINCT function.
-SELECT ARRAY_IS_DISTINCT([STRUCT(1 AS x)])
   Type ARRAY<STRUCT<x INT64>> is not supported by ARRAY_IS_DISTINCT function.

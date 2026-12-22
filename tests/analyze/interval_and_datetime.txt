@@ -51,7 +51,7 @@ SELECT d - DATETIME '2020-01-01 00:00:00' FROM dated
   tree: $subtract(Cast(ColumnRef(dated.d#1) [DATE]) [DATETIME], Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]) [INTERVAL]
 
 # A date literal widened to datetime keeps its value
-# Upstream widens to the epoch instead (https://github.com/google/googlesql/issues/170).
+# Upstream widens to the epoch instead (https://github.com/google/GoogleSQL/issues/170).
 SELECT DATE '2020-01-01' = DATETIME '2020-01-01 00:00:00'
   tree: $equal(Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME], Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]) [BOOL]
 SELECT COALESCE(DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')

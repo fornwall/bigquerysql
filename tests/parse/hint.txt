@@ -1,4 +1,4 @@
-# Hints parse in every other ported position
+# Hints parse in every other position
 select @{key = 5} 1
 select exists @{a=1} (select 1)
 select 1 in @{a=1} (select 1)

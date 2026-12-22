@@ -1,6 +1,6 @@
 # Each line is a call in a SELECT WITH DIFFERENTIAL_PRIVACY, see `privacy::call`.
 
-# Dp aggregates bind named arguments through the shared binder
+# Differentially private aggregates bind named arguments through the shared binder
 COUNT(uid, contribution_bounds_per_group => (0,1), uid)
   Call to function GoogleSQL:$differential_privacy_count must not specify positional arguments after named arguments; named arguments must be specified last in the argument list at [1:129]
 COUNT(contribution_bounds_per_group => (0,1), uid)
@@ -26,7 +26,7 @@ PERCENTILE_CONT(d, 0.5, contribution_bounds_per_row => (0,1), d)
     Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64
       Signature accepts at most 3 arguments, found 4 arguments at [1:118]
 
-# Dp aggregates bind names against report signatures
+# Differentially private aggregates bind names against report signatures
 COUNT(uid, report_format => 'JSON', report_format => 'JSON')
   Duplicate named argument report_format found in call to function GoogleSQL:$differential_privacy_count at [1:154]
 COUNT(*, report_format => 'JSON', report_format => 'JSON')
@@ -80,7 +80,7 @@ SUM('x')
     Signature: SUM(NUMERIC, [contribution_bounds_per_group => STRUCT<NUMERIC, NUMERIC>]) -> NUMERIC
       Argument 1: Unable to coerce type STRING to expected type NUMERIC at [1:118]
 
-# Dp count lists its argument as the second template
+# Differentially private count lists its argument as the second template
 COUNT(uid, uid)
   No matching signature for aggregate operator COUNT in DIFFERENTIAL_PRIVACY context for argument types: INT64, INT64
     Signature: COUNT(T2, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) -> INT64
@@ -116,7 +116,7 @@ SUM(uid, contribution_bounds_per_group => (0, uid))
 COUNT(uid, contribution_bounds_per_group => (0, 1+1))
   Argument 'contribution_bounds_per_group' to COUNT must be a literal or query parameter at [1:129]
 
-# Dp contribution bounds coerce field by field
+# Differentially private contribution bounds coerce field by field
 AVG(uid, contribution_bounds_per_group => (0,100))
 AVG(d, contribution_bounds_per_group => (0, 1))
 AVG(d, contribution_bounds_per_group => STRUCT<a INT64, b INT64>(0, 1))
@@ -130,7 +130,7 @@ AVG(d, contribution_bounds_per_group => (0, d))
 PERCENTILE_CONT(d, 0.5, contribution_bounds_per_row => (0, d))
   Argument 'contribution_bounds_per_row' to PERCENTILE_CONT must be a literal or query parameter at [1:142]
 
-# A dp aggregate refuses argument modifiers as an aggregate operator
+# A dp aggregate rejects argument modifiers as an aggregate operator
 AVG(DISTINCT uid, contribution_bounds_per_group => (0, 1))
   Aggregate operator AVG does not support DISTINCT in arguments at [1:118]
 AVG(DISTINCT d)
@@ -142,7 +142,7 @@ SUM(uid LIMIT 1)
 SUM(uid HAVING MAX uid)
   Aggregate operator SUM does not support HAVING in arguments at [1:126]
 
-# Dp argument values resolve before their names are bound
+# Differentially private argument values resolve before their names are bound
 COUNT(uid, contribution_bounds_per_group => no_such, contribution_bounds_per_group => (0,1))
   Unrecognized name: no_such at [1:162]
 COUNT(no_such, contribution_bounds_per_group => (0,1), uid)

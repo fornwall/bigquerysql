@@ -31,11 +31,11 @@ GRAPH g MATCH (a:begin),(a:forum),(a:while),(a:loop),(a:repeat) RETURN a;
 SELECT NEW T {begin: 1};
 SELECT 1;⏎ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD ('a');
 
-# An unported construct is unsupported wherever it nests
+# An unimplemented construct is unsupported wherever it nests
 CREATE PROCEDURE p() BEGIN SELECT 1; END;⏎SELECT COUNT() WITHIN (RANGE FROM 1 TO 2) FROM t;
   unsupported: `WITHIN` estimator function call
 
-# A privilege restrictions tail is judged by its enclosing statement rule
+# A privilege restrictions tail is checked by its enclosing statement rule
 BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t; END
 
 # The rest after a statement is the error, not the text that is no token behind it

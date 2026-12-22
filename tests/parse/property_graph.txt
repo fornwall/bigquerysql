@@ -32,7 +32,7 @@ CREATE PROPERTY GRAPH g NODE TABLES (key KEY (key))
 CREATE PROPERTY GRAPH g NODE TABLES (label LABEL label)
 CREATE PROPERTY GRAPH node NODE TABLES (edge)
 
-# A static clause after a dynamic one or a duplicate dynamic is refused
+# A static clause after a dynamic one or a duplicate dynamic is rejected
 CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) LABEL l)
   Syntax error: Expected ")" or "," but got keyword LABEL at [1:58]
 # The sentence is upstream's own (parser/tm_parser_util.h's MergeDynamicLabelProperties), and

@@ -1,4 +1,4 @@
-# A pseudo column is refused wherever the star list is what is read
+# A pseudo column is rejected wherever the star list is what is read
 SELECT * FROM AllPseudoColumns
   SELECT * would expand to zero columns at [1:8]
 SELECT * EXCEPT (_PSEUDO) FROM PassthroughTableWithPseudoColumn
@@ -51,7 +51,7 @@ SELECT Key, Value FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)
 SELECT RepeatedValue FROM AllPseudoColumnsWithRepeated x JOIN AllPseudoColumnsWithRepeated y USING (Key)
   Column name RepeatedValue is ambiguous at [1:8]
 
-# An insert refuses a name the target carries twice in both branches
+# An insert rejects a name the target carries twice in both branches
 INSERT INTO DuplicateColumns (DuplicateColumn) VALUES (1)
   Column DuplicateColumn is ambiguous and cannot be referenced at [1:31]
 INSERT INTO DuplicateColumns (duplicatecolumn) VALUES (1)

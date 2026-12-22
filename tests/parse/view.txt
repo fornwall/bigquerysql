@@ -1,4 +1,4 @@
-# Create view forms real googlesql also rejects
+# Create view forms GoogleSQL also rejects
 create temporary approx view tt as select 2
   Syntax error: Unexpected keyword APPROX at [1:18]
 create RECURSIVE TEMP view t1 as select * from t1

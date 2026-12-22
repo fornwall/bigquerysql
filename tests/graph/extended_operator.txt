@@ -4,7 +4,7 @@ GRAPH g FOR x IN 1 RETURN x
 GRAPH g LET x = [1] FOR x IN x RETURN x
   Ambiguous name: x at [1:21]
 
-# Bigquery refuses every graph tablesample that resolves
+# BigQuery rejects every graph tablesample that resolves
 GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 PERCENT) RETURN x
   Unsupported sampling method BERNOULLI for TABLESAMPLE.
 GRAPH g LET x = 1 TABLESAMPLE SOME_RANDOM (5 PERCENT) RETURN x
@@ -30,7 +30,7 @@ SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) TABLESAMPLE SYSTEM (1 PERCENT) WITH W
 SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) TABLESAMPLE SYSTEM (1 PERCENT) TABLESAMPLE BERNOULLI (2 PERCENT)
   Unsupported sampling method BERNOULLI for TABLESAMPLE.
 
-# Tablesample operand gates are the ordinary clauses
+# Tablesample operand checks are the ordinary clauses
 GRAPH g TABLESAMPLE BERNOULLI (101 PERCENT) RETURN 1
   PERCENT value must be in the range [0, 100] at [1:32]
 GRAPH g TABLESAMPLE BERNOULLI (100.5 PERCENT) RETURN 1

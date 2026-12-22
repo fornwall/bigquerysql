@@ -6,7 +6,7 @@ DROP FUNCTION ds.f()
 DROP FUNCTION ds.f(x INT64, INT64 NOT AGGREGATE, a INT64 DEFAULT 1, x INT64)
   tree: DropFunctionStmt ds.f(INT64, INT64, INT64, INT64)
 
-# Drop function argument refusals point at the type
+# Drop function argument errors point at the type
 # The `abcdefgh` rows tell the type's start from the parameter's.
 DROP FUNCTION sq_scratch.f(abcdefgh STRING(10))
   Parameterized types are not supported in function arguments at [1:43]
@@ -31,7 +31,7 @@ DROP FUNCTION sq_scratch.f(ANY STRING)
 DROP FUNCTION ds.f(INT32)
   Type not found: INT32 at [1:20]
 
-# Drop table function refuses a signature
+# Drop table function rejects a signature
 DROP TABLE FUNCTION ds.f()
   Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table functions don't support overloading at [1:25]
 

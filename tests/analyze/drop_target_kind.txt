@@ -1,4 +1,4 @@
-# A target type bigquery lacks is refused at the statement
+# A target type BigQuery lacks is rejected at the statement
 DROP INDEX i
   Unsupported target type INDEX in DROP statement at [1:1]
 DROP CONSTANT c
@@ -19,7 +19,7 @@ DROP SEQUENCE IF EXISTS s
 @{a=1} DROP INDEX i
   Unsupported target type INDEX in DROP statement at [1:8]
 
-# The target type is refused before the name is read
+# The target type is rejected before the name is read
 DROP INDEX a.b.c.d.e
   Unsupported target type INDEX in DROP statement at [1:1]
 DROP DATABASE `a.b.c`
@@ -46,7 +46,7 @@ DROP SEQUENCE s (x)
 DROP TABLE t (x)
   Syntax error: Unexpected "(" at [1:14]
 
-# Every target type bigquery analyzes resolves
+# Every target type BigQuery analyzes resolves
 DROP TABLE t
 DROP TABLE IF EXISTS t
 DROP VIEW v

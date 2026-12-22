@@ -1,4 +1,4 @@
-# Enforced keys are refused
+# Enforced keys are rejected
 CREATE TABLE t1 (a INT64, PRIMARY KEY (a))
   Enforcement of primary keys is not supported
 CREATE TABLE t1 (a INT64, PRIMARY KEY (a) ENFORCED)
@@ -401,7 +401,7 @@ CREATE TABLE tt (PRIMARY KEY (x)) AS SELECT 1 AS x
 CREATE TABLE tt (FOREIGN KEY (x) REFERENCES KeyValue (Key)) AS SELECT 1 AS x
   Foreign key definition is only allowed with explicit column definitions in CREATE TABLE AS SELECT at [1:1]
 
-# An analytic distinct refusal defers to an unchecked foreign key
+# An analytic distinct error defers to an unchecked foreign key
 CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) AS n
 CREATE TABLE t1 (x INT64, y INT64, a INT64 REFERENCES t(x) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) AS n
 CREATE TABLE t1 (x INT64, y INT64, a INT64, b STRING, FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a, 'z' AS b FROM UNNEST([1,2]) AS n
@@ -414,7 +414,7 @@ CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES `sq_scrat
 CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x)) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) AS n
   Enforcement of foreign keys is not supported yet
 
-# Aggregate refusals defer to an unchecked foreign key
+# Aggregate errors defer to an unchecked foreign key
 CREATE TABLE t1 (x INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS SELECT SAFE.SUM(n) AS x, 1 AS a FROM UNNEST([1,2]) AS n
 CREATE TABLE t1 (x INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS SELECT COUNT(DISTINCT [n]) AS x, 1 AS a FROM UNNEST([1,2]) AS n
 CREATE TABLE t1 AS SELECT SAFE.SUM(n) AS x FROM UNNEST([1,2]) AS n

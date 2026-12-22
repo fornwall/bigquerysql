@@ -1,4 +1,4 @@
-# A nested statement resolves before the bigquery refusal
+# A nested statement resolves before the BigQuery error
 UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WHERE true) WHERE true
   Nested UPDATE not yet supported.
 UPDATE sq_scratch.codex_nested_dml_20260915 SET (UPDATE arr a SET a = 1 WHERE true) WHERE true
@@ -64,7 +64,7 @@ UPDATE sq_scratch.codex_nested_dml_20260915 SET (UPDATE items[0].ys SET ys = 2 W
 UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE missing[0] WHERE true) WHERE true
   The target of a nested DML statement cannot reference an array element at [1:65]
 
-# A nested statement body error precedes the bigquery refusal
+# A nested statement body error precedes the BigQuery error
 UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WITH OFFSET off WHERE true) WHERE true
   DELETE does not support WITH OFFSET at [1:61]
 UPDATE sq_scratch.codex_nested_dml_20260915 SET (UPDATE arr WITH OFFSET off SET arr = 1 WHERE true) WHERE true

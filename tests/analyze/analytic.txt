@@ -302,7 +302,7 @@ SELECT SAFE.IS_LAST(2) OVER () FROM UNNEST([1,2]) AS x
 SELECT COUNT(*) FROM UNNEST([1,2,3]) AS x WHERE IS_FIRST(2) OVER (ORDER BY x)
   Analytic function not allowed in WHERE clause at [1:49]
 
-# Analytic distinct is refused by function name
+# Analytic distinct is rejected by function name
 SELECT LEAD(DISTINCT x) OVER (ORDER BY x) AS c FROM UNNEST([1,2,3]) AS x
   DISTINCT is not allowed for analytic function lead at [1:8]
 SELECT CORR(DISTINCT x, x) OVER () AS c FROM UNNEST([1.0,2.0]) AS x
@@ -570,7 +570,7 @@ SELECT @{made_up_hint=5} SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM UNNES
 CREATE MATERIALIZED VIEW sq_scratch.anz_mv5 CLUSTER BY k, k AS SELECT id AS k, SUM(id) OVER (ORDER BY id ASC NULLS LAST) AS a FROM sq_scratch.gt_person
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
 
-# A window null order is refused by statement kind
+# A window null order is rejected by statement kind
 CREATE OR REPLACE VIEW sq_scratch.anz_v AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x
 CREATE OR REPLACE TABLE FUNCTION sq_scratch.zz_anz_tf() AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x
 CREATE MATERIALIZED VIEW sq_scratch.anz_mv5 AS SELECT id AS k, SUM(id) OVER (ORDER BY id ASC NULLS LAST) AS a FROM sq_scratch.gt_person

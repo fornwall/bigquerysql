@@ -21,7 +21,7 @@ UPDATE deep SET (UPDATE missing.(field)[0] SET x = 1 WHERE TRUE) WHERE TRUE
 UPDATE no_table SET missing.(field) = unknown_rhs WHERE TRUE
   Table not found: no_table at [1:8]
 
-# Update set refuses a subscripted or json field target
+# Update set rejects a subscripted or json field target
 UPDATE deep SET sarr[0].e = 1 WHERE true
   UPDATE ... SET does not support array modification with [] at [1:22]
 UPDATE deep SET sarr[OFFSET(0)] = STRUCT(1) WHERE true
@@ -41,13 +41,13 @@ UPDATE deep SET sarr[0].e = 1 WHERE true
 UPDATE deep SET n[0] = 1 WHERE true
   InvalidClause: UPDATE ... SET does not support value modification with [] for type INT64 at [1:19]
 
-# Update set on a whole row alias is refused
+# Update set on a whole row alias is rejected
 UPDATE KeyValue T SET T = STRUCT(1, 'x') WHERE true
   UPDATE ... SET does not support updating the entire row at [1:23]
 UPDATE KeyValue SET KeyValue = STRUCT(1, 'x') WHERE true
   UPDATE ... SET does not support updating the entire row at [1:21]
 
-# Overlapping update items are refused within one clause
+# Overlapping update items are rejected within one clause
 UPDATE deep SET st.a = 1, st.b.c = 2 WHERE true
 UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE true
 UPDATE deep SET st.a = 1, n = 2 WHERE true
@@ -80,7 +80,7 @@ MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED BY SOURCE AN
 MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED AND T.Key > 0 THEN INSERT ROW
   Unrecognized name: T at [1:73]
 
-# Insert modes and assert rows modified are bigquery restrictions
+# Insert modes and assert rows modified are BigQuery restrictions
 INSERT IGNORE INTO KeyValue (Key) VALUES (1)
   Unsupported INSERT statement mode.
 INSERT OR IGNORE INTO KeyValue (Key) VALUES (1)
@@ -168,7 +168,6 @@ INSERT INTO nested (st) VALUES (STRUCT(1 AS A, 'a' AS B))
 UPDATE nested SET st = STRUCT(1, 'a') WHERE true
 SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1)]
 SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1, 'a')]
-SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1 AS X)]
 SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1 AS y, 'a' AS x)]
 SELECT STRUCT<a ARRAY<STRUCT<x INT64>>>([STRUCT(1)])
 SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[STRUCT(STRUCT(1))]
@@ -236,7 +235,7 @@ CREATE TABLE tt (a GEOGRAPHY) AS SELECT NULL AS a
 CREATE TABLE tt (a ARRAY<STRUCT<x INT64>>) AS SELECT [] AS a
 INSERT INTO KeyValue (Key, Value) SELECT 1, NULL
 
-# Truncate tables where clause is refused before its target is resolved
+# Truncate tables where clause is rejected before its target is resolved
 TRUNCATE TABLE KeyValue WHERE Key > 3
   TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
 TRUNCATE TABLE KeyValue WHERE 3

@@ -52,7 +52,7 @@ SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVEN')
   tree: round(NUMERIC, INT64, ROUNDING_MODE) -> NUMERIC
 SELECT ROUND(BIGNUMERIC '1.5', 0, 'ROUND_HALF_AWAY_FROM_ZERO')
   tree: round(BIGNUMERIC, INT64, ROUNDING_MODE) -> BIGNUMERIC
-# An unknown mode is refused at the argument, suggesting only valid modes.
+# An unknown mode is rejected at the argument, suggesting only valid modes.
 SELECT ROUND(NUMERIC '1.5', 0, 'NOT_A_MODE')
   Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE at [1:32]
 SELECT ROUND(NUMERIC '1.5', 0, 'ROUNDING_MODE_UNSPECIFIED')

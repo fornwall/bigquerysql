@@ -60,7 +60,7 @@ SELECT CAST(m AS INT64) FROM measures
 SELECT STRUCT(m, 1 AS n).n FROM measures
 SELECT 1 FROM (SELECT m FROM measures)
 
-# Measure argument refusal follows resolution and precedes signature matching
+# Measure argument error follows resolution and precedes signature matching
 # BigQuery dry runs on 2026-10-24 via bq_oracle.py against the active graph fixture; named
 # arguments remain in written order
 SELECT EDIT_DISTANCE(m,'a',wrong=>1) FROM measures
@@ -90,7 +90,7 @@ SELECT IF(m,unknown_name,1) FROM measures
 SELECT ABS(m,missing) FROM measures
   Unrecognized name: missing at [1:14]
 
-# Nested measure signature refusal follows argument names and precedes unification
+# Nested measure signature error follows argument names and precedes unification
 # BigQuery dry runs on 2026-10-24 via bq_oracle.py against
 # sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
 SELECT ABS(wrong=>STRUCT(m)) FROM measures

@@ -1,6 +1,6 @@
 # Each line starts with how often its `«…»` repeat, see `nest`.
 
-# The fifty first nested scripting statement is refused
+# The fifty first nested scripting statement is rejected
 50 «BEGIN »SELECT 1;« END;»
 51 «BEGIN »SELECT 1;« END;»
   Script statement nesting level exceeds maximum supported limit of 50 at [1:301]

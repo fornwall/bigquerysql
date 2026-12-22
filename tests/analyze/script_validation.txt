@@ -41,7 +41,7 @@ LOOP CREATE PROCEDURE sq_scratch.zz_nope(x INT64) BEGIN DECLARE x INT64; END; EN
 DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe(x INT64) BEGIN SELECT 1; END
 DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe(y INT64) BEGIN END; SET x = 1;
 
-# A statement kind the analyzer lacks is refused by the script pass
+# A statement kind the analyzer lacks is rejected by the script pass
 # The script pass leaves a procedure body to the statement's own analysis.
 SET @p = 1
   Statement not supported: ParameterAssignment at [1:1]

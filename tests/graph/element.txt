@@ -18,7 +18,7 @@ CREATE FUNCTION sq.f() AS ((SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n) LIMIT
 EXPORT DATA OPTIONS(uri='gs://bucket/rows*.json', format='JSON') AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
   Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
 
-# Graph output rejection follows resolution and precedes bigquery output checks
+# Graph output rejection follows resolution and precedes BigQuery output checks
 GRAPH g MATCH(n) RETURN n, missing
   Unrecognized name: missing at [1:28]
 SELECT n, COLLATE('x','binary') AS c FROM GRAPH_TABLE(g MATCH(n) RETURN n)
@@ -145,7 +145,7 @@ GRAPH g MATCH CHEAPEST 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x
 GRAPH g MATCH ALL CHEAPEST (a:Person)-[e:Knows COST 1]->(b:Person) RETURN 1 AS x
   ALL CHEAPEST search is not supported at [1:15]
 
-# The name rules a graph pattern enforces keep upstreams words
+# The name rules a graph pattern enforces keep upstream's words
 GRAPH g MATCH ((a:Person)-[e:Knows]->(b:Person)){1} MATCH (x:Person)-[e:Knows]->(y:Person) RETURN 1 AS x
   `e` is not a graph element column and cannot be redeclared at [1:59]
 GRAPH g MATCH (a:Person)-[e:Knows]->(b:Person) MATCH ((x:Person)-[e:Knows]->(y:Person)){1} RETURN 1 AS x

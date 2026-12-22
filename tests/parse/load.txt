@@ -1,4 +1,4 @@
-# Every shape load data admits parses
+# Every form load data allows parses
 LOAD DATA INTO t FROM FILES(uris=['u'])
 LOAD DATA INTO t FROM FILES(uris=['u']);
 load data into t from files(uris=['u'])

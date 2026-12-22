@@ -55,7 +55,6 @@ l1: BEGIN END
   Syntax error: Unexpected "l1" at [1:1]
 
 # Accepted
-SELECT 1
 (SELECT 1)
 FROM t
 WITH q AS (SELECT 1) SELECT * FROM q
@@ -69,7 +68,7 @@ BEGIN TRANSACTION
 COMMIT
 ROLLBACK
 
-# An unported construct is unsupported wherever it nests
+# An unimplemented construct is unsupported wherever it nests
 SELECT COUNT() WITHIN (RANGE FROM 1 TO 2) FROM t
   unsupported: `WITHIN` estimator function call
 CREATE TABLE t AS select COUNT() WITHIN (RANGE FROM 1 TO 2)

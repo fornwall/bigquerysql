@@ -1,4 +1,4 @@
-# A value table is refused unpositioned
+# A value table is rejected unpositioned
 # The sentences are pinned in smallquery's spectests (testdata/query/value_table.yml).
 SELECT AS VALUE 5
   Only value tables of type struct are supported but result type is INT64
@@ -44,7 +44,7 @@ SELECT AS STRUCT 1 AS _partition_date
 SELECT AS VALUE STRUCT(STRUCT(1) AS a)
 SELECT AS VALUE STRUCT([STRUCT(1)] AS a)
 
-# A column definition list over a value table is refused
+# A column definition list over a value table is rejected
 CREATE TABLE tt (a INT64) AS SELECT AS STRUCT 1 AS a
   Column definition list cannot be specified when creating a value table at [1:17]
 

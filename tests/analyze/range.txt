@@ -330,7 +330,7 @@ SELECT GENERATE_RANGE_ARRAY(range_to_split => RANGE<DATE> '[2020-01-01, 2020-02-
     Signature: GENERATE_RANGE_ARRAY(RANGE<DATETIME>, INTERVAL, [BOOL])
       Named argument `range_to_split` does not exist in signature at [1:8]
 
-# Literal null is refused in range slots
+# Literal null is rejected in range slots
 SELECT RANGE_START(NULL)
   A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
 SELECT RANGE_END(NULL)

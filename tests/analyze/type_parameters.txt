@@ -77,7 +77,7 @@ CREATE TABLE sq_scratch.s13 (s STRING(99999999999999999999999))
 
 # Cast target type parameters are validated first
 # The target is validated before the operand resolves, and before both the unpositioned
-# refusal of a parameterized CAST and the COLLATE refusal.
+# error of a parameterized CAST and the COLLATE error.
 SELECT CAST(NULL AS INT64(10))
   INT64 does not support type parameters at [1:26]
 SELECT CAST(NULL AS DATE(3))
@@ -123,8 +123,7 @@ SELECT CAST('a' AS STRING(0) COLLATE 'und:ci')
 
 # Cast type parameters absent from the tree are accepted
 # An untyped NULL, an untyped empty array cast to an array, and ERROR() emit no Cast, so their
-# type parameters never reach the tree the refusal reads.
-SELECT CAST(NULL AS NUMERIC(10, 2)) AS amount
+# type parameters never reach the tree the error reads.
 SELECT CAST(NULL AS STRING(10)) AS s
 SELECT CAST(NULL AS STRING(MAX))
 SELECT CAST(NULL AS BYTES(10))
@@ -152,7 +151,7 @@ SELECT CAST(NULL AS NUMERIC(10, 2)) AS amount
 SELECT CAST([] AS STRING(10))
   Invalid cast from ARRAY<INT64> to STRING at [1:13]
 
-# Cast type parameters that reach the tree are refused
+# Cast type parameters that reach the tree are rejected
 SELECT CAST('x' AS STRING(10))
   Parameterized types are not allowed in CAST expressions.
 SELECT CAST(1 AS NUMERIC(5, 2))

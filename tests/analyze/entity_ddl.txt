@@ -1,6 +1,6 @@
 # A data policy name shape is checked before its option names
 # No entity's option set is measured, so its option names go unchecked and the name shape
-# answers where BigQuery refuses the unknown option first.
+# answers where BigQuery rejects the unknown option first.
 CREATE DATA_POLICY dp OPTIONS(x=1)
   Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>
   BigQuery: Unknown option: x at [1:31]
@@ -15,7 +15,7 @@ CREATE RESERVATION `p.region-us.r` OPTIONS(slot_capacity=(SELECT 100))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'slot_capacity' in Create Reservation OPTIONS
 ALTER PROJECT SET OPTIONS(`region-us.default_time_zone`=(SELECT 'America/Chicago'))
   Expected constant expression but found unsupported statement or clause; failed to evaluate 'region-us.default_time_zone' in project OPTIONS
-# BigQuery refuses these too, but the noun its sentence names is unmeasured.
+# BigQuery rejects these too, but the noun its sentence names is unmeasured.
 ALTER RESERVATION `p.region-us.r` SET OPTIONS(slot_capacity=(SELECT 100))
   tree: EntityStmt
 CREATE DATA_POLICY `p.region-us.dp` OPTIONS(x=(SELECT 1))

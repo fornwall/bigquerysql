@@ -34,7 +34,7 @@ SELECT STDDEV(flag) FROM t
     Signature: STDDEV(FLOAT64)
       Argument 1: Unable to coerce type BOOL to expected type FLOAT64 at [1:8]
 
-# Min and max refuse an unorderable argument in either call mode
+# Min and max reject an unorderable argument in either call mode
 SELECT MIN(s) FROM (SELECT STRUCT(1.0 AS a) AS s)
   MIN is not defined for arguments of type STRUCT<a DOUBLE> at [1:8]
 SELECT MIN(s) FROM (SELECT STRUCT(1 AS `a b`) AS s)
@@ -117,8 +117,8 @@ SELECT APPROX_TOP_SUM(i, s, 1) FROM t
     Signature: APPROX_TOP_SUM(T1, BIGNUMERIC, INT64)
       Argument 2: Unable to coerce type STRING to expected type BIGNUMERIC at [1:8]
 
-# The approx family gates its count argument
-# Signature inference refuses an array of arrays ahead of the ordering constraint, and the
+# The approx family checks its count argument
+# Signature inference rejects an array of arrays ahead of the ordering constraint, and the
 # runtime cap of 100000 quantiles is no analysis check.
 SELECT APPROX_QUANTILES(i, 0) FROM t
   Argument 2 to APPROX_QUANTILES must be at least 1 at [1:28]

@@ -17,10 +17,10 @@ GRAPH ds.g MATCH (n) CALL emit(n.id) YIELD value AS `a b`, label AS `a b` RETURN
   Name `a b` is already specified in the TVF output at [1:66]
 
 # Graph expand checks arity then the reference then the lookup then the signature
-# the arity gate admits one to three arguments and runs first; the graph reference alone must
+# the arity check allows one to three arguments and runs first; the graph reference alone must
 # be written as a STRING literal, query parameter or variable, and a second or third argument
 # reaches signature matching whatever it is; the reference is emptied of blank segments and
-# looked up before the signature decides. Whether a bare name is refused as unqualified is the
+# looked up before the signature decides. Whether a bare name is rejected as unqualified is the
 # catalog's own answer, and this one has no request project or default dataset to give it
 SELECT * FROM GRAPH_EXPAND()
   GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the optional start_node and flatten_results arguments. at [1:15]

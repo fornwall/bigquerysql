@@ -55,7 +55,7 @@ SELECT out FROM scalar_only((SELECT 1, 2), 3)
 SELECT * FROM tvf_one_relation_arg_with_fixed_output(GRAPH g)
   unsupported: graph TVF arguments
 
-# A connection property list is refused at the connection clause
+# A connection property list is rejected at the connection clause
 SELECT * FROM takes_a_connection(CONNECTION (key1="connection1", key2=connection2))
   Multiple connections in CONNECTION clause is not supported at [1:34]
 SELECT * FROM takes_a_connection(CONNECTION (key1="connection1", KEY1=connection2))
@@ -85,7 +85,7 @@ SELECT out FROM key_value_shaped(TABLE KeyValue)
 SELECT out FROM key_value_shape(TABLE KeyValue)
   Table-valued function not found: key_value_shape at [1:17]
 
-# An undeclared argument name is refused at the name
+# An undeclared argument name is rejected at the name
 # BigQuery answers GAP_FILL and VECTOR_SEARCH alike: at the name.
 SELECT * FROM tvf_one_relation_arg_with_fixed_output(x => (SELECT 1))
   Named argument x not found in signature for call to function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT at [1:54]
@@ -105,7 +105,7 @@ SELECT out FROM takes_a_model(TABLE KeyValue, model_arg => 1)
 SELECT * FROM named_relation_arg(table => 1)
   Table-valued function NAMED_RELATION_ARG argument 1 ('table') must be a relation (i.e. table subquery) at [1:43]
 
-# A relation of another shape is refused at the argument
+# A relation of another shape is rejected at the argument
 SELECT out FROM key_value_shaped((SELECT 1 AS Key))
   Required column "Value" not found in table passed as argument 1 of KEY_VALUE_SHAPED(TABLE<Key INT64, Value STRING>) at [1:34]
 SELECT out FROM key_value_shaped((SELECT 1 AS Key, 2 AS Value))
@@ -123,7 +123,7 @@ SELECT * FROM KeyValue JOIN tvf_append_columns((SELECT 'x' AS append_col_string)
   Invalid table-valued function tvf_append_columns at [1:29]
 
 # A history timestamp subquery in an insert is unsupported
-# BigQuery refuses a history timestamp subquery in a query, CREATE TABLE and CREATE
+# BigQuery rejects a history timestamp subquery in a query, CREATE TABLE and CREATE
 # MATERIALIZED VIEW, and accepts one in CREATE VIEW and CREATE TABLE FUNCTION; other statements
 # are unmeasured.
 INSERT INTO KeyValue (Key) SELECT Key FROM APPENDS(TABLE KeyValue, (SELECT CURRENT_TIMESTAMP()), NULL)

@@ -9,8 +9,8 @@ GRAPH g MATCH WALK (a)-[e]->(b) RETURN 1 AS x
 GRAPH g MATCH TRAIL (a)-[e]->(b) RETURN 1 AS x
 GRAPH g MATCH ACYCLIC (a)-[e]->(b) RETURN 1 AS x
 
-# Graph query refusals
-# SIMPLE is refused in every path pattern the statement holds, not only the outermost.
+# Graph query errors
+# SIMPLE is rejected in every path pattern the statement holds, not only the outermost.
 GRAPH g MATCH (a)-[e]->{1,}(b) RETURN 1 AS x
   Unbounded quantifier is not supported at [1:24]
 GRAPH g MATCH SIMPLE (a)-[e]->(b) RETURN 1 AS x
@@ -23,8 +23,6 @@ GRAPH absent INSERT (n:Person {id: 1})
   PropertyGraphNotFound: Not found: Property graph absent
 GRAPH g INSERT (n:Person {id: 1})
   FeatureNotEnabled: Graph INSERT is not supported at [1:9]
-GRAPH absent INSERT (n:Person {id: 1})
-  PropertyGraphNotFound: Not found: Property graph absent
 
 # Element table keys and labels are checked
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id, name))
@@ -107,7 +105,7 @@ CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (i
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES p(nope) DESTINATION KEY (b) REFERENCES p LABEL K PROPERTIES (c))
   Column 'nope' not found in table 'gt_person' at [1:162]
 
-# Dynamic labels and properties are refused
+# Dynamic labels and properties are rejected
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC LABEL (name))
   Dynamic label is not supported at [1:75]
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC PROPERTIES (name))
@@ -158,7 +156,7 @@ CREATE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTI
 # A label written in two cases is one label
 CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL X PROPERTIES (id), gt_person AS p2 KEY (id) LABEL x PROPERTIES (id))
 
-# Graph ddl refusals follow the element tables in order
+# Graph ddl errors follow the element tables in order
 # A missing table anywhere in the statement answers first; then each element table in turn
 # answers its DYNAMIC LABEL, its DYNAMIC PROPERTIES, its KEY, labels and properties, and last its
 # inlined edge.

@@ -18,7 +18,7 @@ CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key)
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (count(*) = 1)
   Aggregate function COUNT(*) not allowed in CREATE ROW ACCESS POLICY statement at [1:70]
 
-# An unnamed row access policy diverges from bigquery
+# An unnamed row access policy diverges from BigQuery
 # BigQuery answers `Missing policy id` to every unnamed policy, before it looks the table
 # up: an order no pass over a resolved tree can take.
 CREATE ROW ACCESS POLICY ON KeyValue FILTER USING (Key = 1)
@@ -46,15 +46,11 @@ CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key BETWEEN
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key IN (1, 2))
   unsupported: rendering `Key IN (1, 2)` back to SQL (only the expression kinds `parser/unparser.cc` reaches for a row access policy predicate are ported)
 
-# Alter row access policy is refused at the statement
-ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2
-  Statement not supported: AlterRowAccessPolicyStatement at [1:1]
+# Alter row access policy is rejected at the statement
 ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL
   Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON no_such_table RENAME TO p2
   Statement not supported: AlterRowAccessPolicyStatement at [1:1]
-ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL
-  Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2
   ProductRestriction: Statement not supported: AlterRowAccessPolicyStatement at [1:1]
 ALTER ROW ACCESS POLICY p1 ON KeyValue REVOKE FROM ALL

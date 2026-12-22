@@ -1,5 +1,5 @@
-# A hint the query plan keeps is refused by name
-# BigQuery refuses the hints its query plan keeps unpositioned, naming exactly one: the shorthand
+# A hint the query plan keeps is rejected by name
+# BigQuery rejects the hints its query plan keeps unpositioned, naming exactly one: the shorthand
 # `@5` by its long form, a qualified name without its qualifier, a quoted one without backquotes.
 SELECT @{made_up_hint=5} 1
   Unexpected identifier "made_up_hint"
@@ -102,7 +102,7 @@ SELECT @{h=(SELECT @{g=1} 1)} x FROM t @{t2=2}
   Hints (@{...}) are unsupported.
 
 # The query plan hint error is reported last and the ddl one first
-# The query-plan hint refusal is the last rule BigQuery reaches; the DDL-job one is the first.
+# The query-plan hint error is the last rule BigQuery reaches; the DDL-job one is the first.
 SELECT @{a=1} 1 AS x FROM (SELECT 1 AS y) TABLESAMPLE BERNOULLI (10 PERCENT)
   Unsupported sampling method BERNOULLI for TABLESAMPLE.
 SELECT @{a=1} 1 AS x FROM (SELECT 1 AS y) TABLESAMPLE SYSTEM (10 ROWS)

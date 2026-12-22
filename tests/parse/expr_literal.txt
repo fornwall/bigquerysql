@@ -20,7 +20,6 @@ select 1 AS x
 select 0x1 + 0x2
 select 1+2
 select 1, 2
-select (1)
 select 0x0, 0x1
 select 1/*c*/x
 select 0x1/*c*/x

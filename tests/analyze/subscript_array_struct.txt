@@ -192,7 +192,6 @@ SELECT struct<a int64>(1) IN UNNEST(x) FROM (SELECT [struct<c int64>(1)] AS x)
       ProjectScan [$subquery1.x#1]
         x#1 := Literal(Array([Struct([Int64(1)])]), has_explicit_type) [ARRAY<STRUCT<c INT64>>]
         SingleRowScan
-SELECT struct<a int64>(1) IN UNNEST(x) FROM (SELECT [struct<c int64>(1)] AS x)
 SELECT struct<a int64, b string>(1, 'a') IN UNNEST((SELECT ARRAY_AGG(struct<c int64, d string>(x, y)) FROM UNNEST([STRUCT(1 AS x, 'a' AS y)])))
 SELECT struct<a int64>(1) IN UNNEST([struct<c int64>(1)])
 SELECT struct<a int64>(1) NOT IN UNNEST([struct<c int64>(1)])

@@ -43,7 +43,7 @@ SELECT EDIT_DISTANCE('a', 'b', 2)
     Signature: EDIT_DISTANCE(BYTES, BYTES, [max_distance => INT64])
       Positional argument at 3 is invalid because argument `max_distance` can only be referred to by name at [1:8]
 
-# Googlesql functions bigquery lacks are not found
+# GoogleSQL functions BigQuery lacks are not found
 SELECT NO_SUCH_FUNC(1)
   Function not found: NO_SUCH_FUNC at [1:8]
 SELECT RADIANS(360)

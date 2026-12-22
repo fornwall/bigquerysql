@@ -72,9 +72,9 @@ SELECT CAST(NULL AS GEOGRAPHY) EXCEPT ALL SELECT CAST(NULL AS GEOGRAPHY)
   Column 1 in EXCEPT ALL has type that does not support set operation comparisons: GEOGRAPHY at [1:43]
 SELECT CAST(NULL AS GEOGRAPHY) UNION ALL SELECT CAST(NULL AS GEOGRAPHY)
 
-# A composite set operation column is refused unpositioned
-# the resolver accepts these; BigQuery's post-resolver refusal names the first offending
-# column's outer kind, and the ALL-quantifier refusal answers before it
+# A composite set operation column is rejected unpositioned
+# the resolver accepts these; BigQuery's post-resolver error names the first offending
+# column's outer kind, and the ALL-quantifier error answers before it
 SELECT [1] UNION DISTINCT SELECT [2]
   Type ARRAY is not supported in UNION DISTINCT operation
 SELECT STRUCT(1 AS a) UNION DISTINCT SELECT STRUCT(2 AS a)
@@ -118,9 +118,9 @@ SELECT CASE CAST(NULL AS ARRAY<GEOGRAPHY>) WHEN CAST(NULL AS ARRAY<GEOGRAPHY>) T
   Argument 1 to CASE must support equality; Type ARRAY<GEOGRAPHY> does not at [1:13]
 SELECT CASE STRUCT(1 AS a) WHEN STRUCT(1 AS a) THEN 1 END
 
-# Partitioning by a composite column is refused
-# the positioned resolver gate (the last two rows) lets an ARRAY or STRUCT of partitionable
-# elements through to BigQuery's own unpositioned refusal, which names the offending expression
+# Partitioning by a composite column is rejected
+# the positioned resolver check (the last two rows) lets an ARRAY or STRUCT of partitionable
+# elements through to BigQuery's own unpositioned error, which names the offending expression
 SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [1] AS x)
   Partitioning by expressions of type ARRAY is unsupported
 SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [STRUCT(1 AS a)] AS x)
@@ -148,7 +148,7 @@ SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT CAST(NULL AS STRUCT<g GEOGRAP
 SELECT COUNT(*) OVER (ORDER BY x) FROM (SELECT 1 AS x)
 SELECT 1 FROM (SELECT [1] AS x) WINDOW w AS (PARTITION BY x)
 
-# Select distinct and group by admit arrays and structs
+# Select distinct and group by allow arrays and structs
 SELECT DISTINCT x FROM (SELECT [1] AS x)
 SELECT DISTINCT x FROM (SELECT STRUCT(1 AS a) AS x)
 SELECT DISTINCT x FROM (SELECT [STRUCT(1 AS a)] AS x)
@@ -161,7 +161,7 @@ SELECT DISTINCT x FROM (SELECT CAST(NULL AS GEOGRAPHY) AS x)
 SELECT DISTINCT x FROM (SELECT CAST(NULL AS ARRAY<GEOGRAPHY>) AS x)
   Column x of type ARRAY containing GEOGRAPHY cannot be used in SELECT DISTINCT at [1:17]
 
-# Composite grouping refusals are reported in order
+# Composite grouping errors are reported in order
 # both violations sit in one query block, so a rule priority picks the winner
 SELECT COLLATE('a','binary') AS c, ([1] IS DISTINCT FROM [2]) AS b
   Collation 'binary' in collate function is not supported.
@@ -209,8 +209,8 @@ SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS y FROM (SELECT COLLATE
 SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a, [STRUCT(1 AS b)] AS c FROM UNNEST([1, 2]) x UNION DISTINCT SELECT [1], [STRUCT(2 AS b)]
   NULLS LAST not supported with ascending sort order in aggregate functions.
 
-# Array is distinct refuses element types in two families
-# the positioned resolver gate refuses an element type that cannot group, even where the
+# Array is distinct rejects element types in two families
+# the positioned resolver check rejects an element type that cannot group, even where the
 # unpositioned post-resolver rule (spelling FLOAT64 as DOUBLE) also applies, and whichever
 # select item comes first; a function body defers the unpositioned rule, as a view body does
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BOOL>))
@@ -256,7 +256,7 @@ SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)), ARRAY_IS_DISTINCT(CAST
   ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because the array's element type does not support grouping at [1:8]
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<RANGE<DATE>>))
   Array of element type RANGE is not supported by ARRAY_IS_DISTINCT
-# BigQuery has no FLOAT32 type name, so the refused set needs no FLOAT32 arm
+# BigQuery has no FLOAT32 type name, so the rejected set needs no FLOAT32 arm
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT32>))
   Type not found: FLOAT32 at [1:45]
 SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<ARRAY<INT64>>))

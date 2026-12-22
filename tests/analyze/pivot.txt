@@ -35,7 +35,7 @@ SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a AS 1, b))
 SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT((v1, v2) FOR k IN (a, b))
   The number of output value columns does not match the number of columns in each column group of the UNPIVOT IN clause at [1:42]
 
-# Unpivot spells scalar and nested collations like bigquery
+# Unpivot spells scalar and nested collations like BigQuery
 SELECT * FROM (SELECT COLLATE('a', 'und:ci') AS x) UNPIVOT(v FOR k IN (x))
   Collation "und:ci" in UNPIVOT IN clause is not supported at [1:72]
 SELECT * FROM (SELECT [COLLATE('a', 'und:ci')] AS x) UNPIVOT(v FOR k IN (x))
@@ -75,7 +75,7 @@ SELECT * FROM (SELECT 1 AS x, CAST(1 AS NUMERIC) AS y) PIVOT(SUM(x) FOR y IN (IE
 SELECT * FROM (SELECT 1 AS x, [1.5] AS y) PIVOT(SUM(x) FOR y IN ([LENGTH('ab')] AS z))
   PIVOT IN list item must be type ARRAY<FLOAT64> to match the PIVOT FOR expression; found ARRAY<INT64> at [1:66]
 
-# Pivot for and in expressions refuse aggregates and analytics
+# Pivot for and in expressions reject aggregates and analytics
 SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR label IN ('a'))
 SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR CONCAT(label, 'z') IN ('az'))
 SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR MAX(label) IN ('a'))
@@ -95,7 +95,7 @@ SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR label IN (MAX(label
 SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR label IN (ROW_NUMBER() OVER ()))
   Analytic function not allowed in IN clause at [1:72]
 
-# The parser gates an unpivot in list item
+# The parser checks an unpivot in list item
 SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (a, b))
 SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (MAX(a)))
   Syntax error: Expected ")" or "," but got "(" at [1:62]
@@ -120,8 +120,8 @@ SELECT * FROM measured PIVOT(COUNT(v) FOR v IN (LENGTH('ab') AS a))
 SELECT * FROM t PIVOT(SUM(x) FOR label IN (NULL AS a))
   tree: pivot_value: Literal(Null) [STRING]
 
-# The pivot rewriter refuses null respecting aggregates
-# the rewrite feeds NULL to the aggregate on unmatched rows. The refused names are BigQuery's,
+# The pivot rewriter rejects null respecting aggregates
+# the rewrite feeds NULL to the aggregate on unmatched rows. The rejected names are BigQuery's,
 # not upstream's kFunctionsNotIgnoreNullSet: ANY_VALUE is in that set and BigQuery accepts it
 SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))
   Use of aggregate function ARRAY_AGG as PIVOT expression is not supported unless IGNORE NULLS is specified at [1:45]
@@ -161,7 +161,7 @@ SELECT SUM(nosuchcolumn) FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FO
 CREATE VIEW sq_scratch.zzz_pivot_probe AS SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))
   Use of aggregate function ARRAY_AGG as PIVOT expression is not supported unless IGNORE NULLS is specified at [1:87]
 
-# The pivot rewriter refuses collations in measured order
+# The pivot rewriter rejects collations in measured order
 WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(count(*) FOR val IN ('a'))
   Collation is not supported in a PIVOT clause yet at [1:148]
 WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(count(val) FOR val IN ('a'))

@@ -23,7 +23,7 @@ from f(INPUT TABLE)
 select 1⏎|> call f(INPUT TABLE, 123, INPUT TABLE, xyx, name=>456)
 select 1⏎|> call f(INPUT TABLE, INPUT TABLE, named=>INPUT TABLE)
 
-# Connection property lists reach bigquery analysis in tvf and call arguments
+# Connection property lists reach BigQuery analysis in tvf and call arguments
 SELECT * FROM EXTERNAL_QUERY(CONNECTION (k1 = 'v1', k2 = 'v2'), 'SELECT 1')
 CALL BQ.REFRESH_MATERIALIZED_VIEW(CONNECTION (k1 = 'v1', k2 = 'v2'))
 

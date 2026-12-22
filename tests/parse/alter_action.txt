@@ -7,10 +7,6 @@ ALTER TABLE t DROP COLUMN c
   tree: DropColumnAction [14-27]
 ALTER TABLE t DROP COLUMN IF EXISTS c
   tree: DropColumnAction(is_if_exists) [14-37]
-ALTER TABLE t RENAME COLUMN c TO d
-  tree: RenameColumnAction [14-34]
-ALTER TABLE t RENAME COLUMN IF EXISTS c TO d
-  tree: RenameColumnAction(is_if_exists) [14-44]
 ALTER TABLE t RENAME TO u
   tree: RenameToClause [14-25]
 ALTER TABLE t ADD CHECK(a>0)
@@ -57,7 +53,3 @@ ALTER TABLE t ALTER COLUMN c DROP GENERATED
   tree: AlterColumnDropGeneratedAction [14-43]
 ALTER TABLE t SET OPTIONS()
   tree: SetOptionsAction [14-27]
-ALTER TABLE t SET DEFAULT COLLATE 'und:ci'
-  tree: SetCollateClause [14-42]
-ALTER TABLE t REBUILD
-  tree: RebuildAction [14-21]

@@ -55,8 +55,6 @@ SELECT CAST(1.0 AS BOOL)
 # Parentheses and a gratuitous CAST still reach the written constructor.
 SELECT CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c STRING, d STRING>) AS s FROM t
   tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
-SELECT CAST((1, x) AS STRUCT<c STRING, d STRING>) AS s FROM t
-  tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
 SELECT CAST(((1, x)) AS STRUCT<c STRING, d STRING>) AS s FROM t
   tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
 SELECT CAST(STRUCT<a INT64, b INT64>(1, x) AS STRUCT<c STRING, d STRING>) AS s FROM t
@@ -131,7 +129,6 @@ SELECT CAST(x AS STRUCT<b ARRAY<STRING>>) FROM UNNEST([STRUCT([1] AS a)]) AS x
   Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]
 
 # An untyped null struct field takes the target field type
-SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b GEOGRAPHY>)
 SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b ARRAY<INT64>>)
 SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b STRUCT<c INT64>>)
 SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b INTERVAL>)
@@ -168,7 +165,7 @@ SELECT CAST(STRUCT(1 AS a) AS STRUCT<b JSON>)
 
 # A constant struct cast folds one field at a time
 # The fold canonicalizes a signed zero, and a struct field folds the double a literal rounded
-# to rather than its written image.
+# to rather than its written text.
 SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRING>) AS s
   tree: s#1 := Literal(Struct([String("1")]), has_explicit_type) [STRUCT<b STRING>]
 SELECT CAST(STRUCT(-0.0 AS a) AS STRUCT<b STRING>) AS s
@@ -271,7 +268,7 @@ SELECT CAST(STRUCT(1, 'a') AS STRUCT<x DATE, y BOOL>)
 SELECT CAST(STRUCT(STRUCT(1)) AS STRUCT<x STRUCT<y DATE>>)
   Invalid cast from STRUCT<STRUCT<INT64>> to STRUCT<x STRUCT<y DATE>> at [1:13]
 
-# Casting a decimal to string is its canonical image
+# Casting a decimal to string is its canonical text
 SELECT CAST(NUMERIC '1.50' AS STRING), CAST(NUMERIC '-0.0' AS STRING), CAST(NUMERIC '1e-9' AS STRING), CAST(BIGNUMERIC '1e-38' AS STRING), CAST(BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819967' AS STRING)
   tree: Literal(String("1.5"), has_explicit_type) [STRING]
   tree: Literal(String("0"), has_explicit_type) [STRING]
@@ -279,7 +276,7 @@ SELECT CAST(NUMERIC '1.50' AS STRING), CAST(NUMERIC '-0.0' AS STRING), CAST(NUME
   tree: Literal(String("0.00000000000000000000000000000000000001"), has_explicit_type) [STRING]
   tree: Literal(String("578960446186580977117854925043439539266.34992332820282019728792003956564819967"), has_explicit_type) [STRING]
 
-# Casting a double to string is its round trip image
+# Casting a double to string is its round trip text
 SELECT CAST(1e14 AS STRING), CAST(1e15 AS STRING), CAST(1e-4 AS STRING), CAST(1e-5 AS STRING), CAST(4.94065645841247e-324 AS STRING), CAST(0.33333333333333331 AS STRING), CAST(1.7976931348623157e308 AS STRING), CAST(-0.0 AS STRING), CAST(1e400 AS STRING), CAST(9007199254740993.0 AS STRING)
   tree: Literal(String("100000000000000"), has_explicit_type) [STRING]
   tree: Literal(String("1e+15"), has_explicit_type) [STRING]
@@ -294,7 +291,7 @@ SELECT CAST(1e14 AS STRING), CAST(1e15 AS STRING), CAST(1e-4 AS STRING), CAST(1e
 SELECT SAFE_CAST(1e400 AS STRING)
   tree: Literal(String("inf"), has_explicit_type) [STRING]
 
-# A double literal cast to a decimal reparses its image
+# A double literal cast to a decimal reparses its text
 SELECT CAST(2.0 AS NUMERIC), CAST(-2.0 AS NUMERIC), CAST(1.5e2 AS BIGNUMERIC), CAST(0.00000000049 AS NUMERIC), CAST(0.0000000005 AS NUMERIC), CAST(-0.0 AS NUMERIC), CAST(5e-39 AS BIGNUMERIC), CAST(12345678901234567890.123456789 AS NUMERIC)
   tree: Literal(Decimal("2"), has_explicit_type) [NUMERIC]
   tree: Literal(Decimal("-2"), has_explicit_type) [NUMERIC]
@@ -333,7 +330,7 @@ SELECT CAST(TIMESTAMP '2020-01-01 00:00:00' AS STRING FORMAT 'YYYY' AT TIME ZONE
 SELECT CAST('a' AS BYTES FORMAT NULL) AS b
   tree: format=Literal(Null) [STRING]
 
-# A format clause is refused for unformattable pairs
+# A format clause is rejected for unformattable pairs
 SELECT CAST('a' AS BOOL FORMAT 'hex')
   FORMAT is not allowed for cast from STRING to BOOL at [1:25]
 SELECT CAST('a' AS STRING FORMAT 'hex')

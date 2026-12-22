@@ -6,13 +6,13 @@ SELECT REGEXP_CONTAINS(COLLATE('a', 'und:ci'), 'a')
 SELECT x, ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci') FROM UNNEST(['a']) AS x
   COLLATE is not supported at [1:41]
 
-# A temp table outside a script is refused before its collation
+# A temp table outside a script is rejected before its collation
 CREATE TEMP TABLE zz_tmp (x STRING COLLATE 'binary')
   Use of CREATE TEMPORARY TABLE requires a script or session
 CREATE TEMP TABLE zz_tmp AS SELECT COLLATE('a','binary') AS x
   Use of CREATE TEMPORARY TABLE requires a script or session
 
-# Bigquery collation specs are the empty one and und ci
+# BigQuery collation specs are the empty one and und ci
 SELECT COLLATE('a', '')
 SELECT COLLATE('a', 'und:ci')
 CREATE TABLE tt (x STRING COLLATE '')
@@ -20,7 +20,7 @@ CREATE TABLE tt (x STRING COLLATE 'und:ci')
 CREATE TABLE tt (x STRING) DEFAULT COLLATE ''
 CREATE SCHEMA ds DEFAULT COLLATE ''
 CREATE SCHEMA ds DEFAULT COLLATE 'und:ci'
-# The refusal is worded differently in COLLATE() and in a DDL spec.
+# The error is worded differently in COLLATE() and in a DDL spec.
 SELECT COLLATE('a', 'binary')
   Collation 'binary' in collate function is not supported.
 CREATE TABLE tt (x STRING COLLATE 'binary')
@@ -74,8 +74,8 @@ SELECT GREATEST(COLLATE('a','en:ci'), COLLATE('b','fr:ci'))
 SELECT PARSE_TIMESTAMP(COLLATE('%Y','und:ci'), COLLATE('2020','fr:ci'))
   Collation 'fr:ci' in collate function is not supported.
 
-# Array includes is refused once its statement resolves
-# The unpositioned refusal reads every call of the family, dead code included, and any
+# Array includes is rejected once its statement resolves
+# The unpositioned error reads every call of the family, dead code included, and any
 # resolver error wins over it.
 SELECT ARRAY_INCLUDES(['a'], 'b')
   Function ARRAY_INCLUDES is not yet implemented.
@@ -97,7 +97,7 @@ SELECT ARRAY_INCLUDES([1], 1), ARRAY_IS_DISTINCT([1.0])
   Function ARRAY_INCLUDES is not yet implemented.
 CREATE VIEW v2 AS SELECT ARRAY_INCLUDES([1], 1) AS a
 
-# A lambda argument is refused before collation rules
+# A lambda argument is rejected before collation rules
 # The collation tables are keyed by function name, where upstream keys them by signature;
 # ARRAY_INCLUDES's lambda overload must stay unmatchable for the two to agree.
 SELECT ARRAY_INCLUDES([COLLATE('a','und:ci')], e -> e = 'x')
@@ -109,8 +109,8 @@ SELECT [COLLATE('a','en:ci'), COLLATE('b','fr:ci')]
 SELECT ARRAY<STRING>[COLLATE('a','en:ci'), COLLATE('b','fr:ci')]
   Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function ARRAY[...] is not compatible with other arguments at [1:8]
 
-# Is distinct from is the one comparison und ci is refused on
-# The refusal is unpositioned, so a product rule: it exempts a stored view body, and BigQuery
+# Is distinct from is the one comparison und ci is rejected on
+# The error is unpositioned, so a product rule: it exempts a stored view body, and BigQuery
 # checks it before the COLLATE calls in its arguments (dry runs, 2026-12-06).
 SELECT COLLATE('a','und:ci') IS DISTINCT FROM COLLATE('A','und:ci')
   Function '$is_distinct_from' with collation 'und:ci' is not supported.
@@ -126,7 +126,7 @@ SELECT COLLATE('a','binary') IS DISTINCT FROM COLLATE('A','binary')
 SELECT COLLATE('a','und:ci') IS NOT DISTINCT FROM COLLATE('A','und:ci')
   Function '$is_not_distinct_from' with collation 'und:ci' is not supported.
 
-# A column built from the empty bigquery spec conflicts with nothing
+# A column built from the empty BigQuery spec conflicts with nothing
 # dry run of 2026-07-31
 SELECT 1 FROM (SELECT COLLATE('a', 'und:ci') AS k) a JOIN (SELECT COLLATE('b', '') AS k) b USING (k)
 
@@ -254,7 +254,7 @@ WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT CAST(COLLATE('b','und:ci')
 WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT SAFE_CAST(COLLATE('b','und:ci') AS STRING) FROM r WHERE false)SELECT * FROM r
 WITH RECURSIVE r AS (SELECT CAST(COLLATE('a','und:ci') AS STRING) AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r
 
-# A nested clustering column is refused for its type whatever its collation
+# A nested clustering column is rejected for its type whatever its collation
 # dry runs of 2026-08-08
 CREATE TABLE t (x STRING COLLATE 'und:ci') CLUSTER BY x
   Fields specified for clustering cannot have collation. Invalid field: x.

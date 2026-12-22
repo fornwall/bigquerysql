@@ -1,4 +1,4 @@
-# An unported construct is unsupported wherever it nests
+# An unimplemented construct is unsupported wherever it nests
 COUNT() WITHIN (RANGE FROM 1 TO 2)
   unsupported: `WITHIN` estimator function call
 

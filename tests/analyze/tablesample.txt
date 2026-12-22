@@ -21,13 +21,13 @@ SELECT x FROM t TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
 SELECT a FROM (SELECT 1 AS a) TABLESAMPLE SYSTEM (1 PERCENT)
   TABLESAMPLE SYSTEM can only be applied directly to base tables.
 
-# A table subquery resolves before its sample or pivot is refused
+# A table subquery resolves before its sample or pivot is rejected
 SELECT 1 FROM (SELECT nosuchcol FROM KeyValue) TABLESAMPLE SYSTEM (1 PERCENT)
   Unrecognized name: nosuchcol at [1:23]
 SELECT 1 FROM (SELECT nosuchcol FROM KeyValue) PIVOT(SUM(Key) FOR Key IN (1))
   Unrecognized name: nosuchcol at [1:23]
 
-# A view body refuses only the reservoir sampling method
+# A view body rejects only the reservoir sampling method
 # A materialized view body is exempt from nothing: BigQuery answers `Materialized view query
 # cannot use TABLESAMPLE operator.` there.
 CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
@@ -85,7 +85,7 @@ CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(name AS a) FROM sq_scr
 CREATE TABLE sq_scratch.zz_x22_t AS SELECT AS VALUE name FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 
-# A temporary view is refused after its sampling method and before its sampling shape
+# A temporary view is rejected after its sampling method and before its sampling shape
 CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)

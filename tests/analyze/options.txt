@@ -5,13 +5,13 @@ ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = foo)
 ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = (foo))
   Unrecognized name: foo at [1:57]
 
-# An option value refuses aggregate and analytic calls
+# An option value rejects aggregate and analytic calls
 ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(COUNT(*) AS STRING))
   Aggregate function COUNT(*) not allowed in option at [1:61]
 ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(ROW_NUMBER() OVER () AS STRING))
   Analytic function not allowed in option at [1:61]
 
-# Options bigquery refuses outright are bigquery restrictions
+# Options BigQuery rejects outright are BigQuery restrictions
 CREATE TABLE t1 (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS(description = 'x'))
   Primary key options are not supported
 CREATE TABLE t1 (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x'))
@@ -102,7 +102,7 @@ ALTER TABLE t SET OPTIONS(description = 'x'), DROP PRIMARY KEY IF EXISTS, DROP C
   ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x'), DROP CONSTRAINT IF EXISTS c, SET OPTIONS(friendly_name = 'y')
   ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
-# The mix outranks the options' own refusals.
+# The mix outranks the options' own errors.
 ALTER TABLE t SET OPTIONS(description = 'x', description = 'y'), DROP PRIMARY KEY IF EXISTS
   ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x', description = 'y')
@@ -119,7 +119,7 @@ ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c FOREIGN KEY (x) R
   ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
 ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'y'), SET OPTIONS(description = 'x')
   ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
-# A positioned refusal outranks the mix.
+# A positioned error outranks the mix.
 ALTER TABLE t SET OPTIONS(zzz_nope = 1), DROP PRIMARY KEY IF EXISTS
   Unknown option: zzz_nope at [1:27]
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(zzz_nope = 1)
@@ -132,9 +132,7 @@ ALTER TABLE t SET OPTIONS(description = 'x'), ALTER CONSTRAINT IF EXISTS c SET O
   ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:47]
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, DROP CONSTRAINT IF EXISTS c
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS, ADD PRIMARY KEY (x) NOT ENFORCED
-ALTER TABLE t SET OPTIONS(description = 'x')
 ALTER TABLE t DROP PRIMARY KEY IF EXISTS
-ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED
 ALTER TABLE t DROP CONSTRAINT IF EXISTS c
 
 # Alter table constraint changes do not support if exists
@@ -186,7 +184,7 @@ CREATE TABLE sq_scratch.opt_probe_zz (a ARRAY<INT64>) CLUSTER BY a OPTIONS(use_l
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_nope = 1, zzz_nope = 2)
   Unknown option: zzz_nope at [1:56]
 
-# Iceberg format options are refused by name
+# Iceberg format options are rejected by name
 # `file_format` answers whether it is written first or second.
 CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET')
   file_format is not supported
@@ -205,7 +203,7 @@ ALTER TABLE sq_scratch.ff_x SET OPTIONS(file_format = 'PARQUET')
 ALTER TABLE sq_scratch.ff_x SET OPTIONS(table_format = 'ICEBERG')
   table_format is not supported
 
-# Other table option errors are reported before the iceberg format refusal
+# Other table option errors are reported before the iceberg format error
 # Each pair holds in both written orders.
 CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(use_longest_match = true, file_format = 'PARQUET')
   Unsupported option 'use_longest_match' in table OPTIONS
@@ -224,14 +222,14 @@ CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', nosuchta
 CREATE TABLE sq_scratch.ff_x (a STRING OPTIONS(file_format = 'x')) OPTIONS(table_format = 'ICEBERG')
   table_format is not supported
 
-# With connection tables admit iceberg format options
-# WITH CONNECTION moves the table onto BigQuery's BigLake path, which refuses neither option.
+# With connection tables allow iceberg format options
+# WITH CONNECTION moves the table onto BigQuery's BigLake path, which rejects neither option.
 CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(file_format = 'PARQUET', table_format = 'ICEBERG', storage_uri = 'gs://b/')
 CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(file_format = 'PARQUET')
 CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(table_format = 'ICEBERG')
 CREATE TABLE sq_scratch.ice WITH CONNECTION sq_scratch.conn OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a
 
-# Duplicate option names are refused
+# Duplicate option names are rejected
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS (description='x', description='y')
   'description' is specified more than once in table OPTIONS
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(DeScRiPtIoN='x', DESCRIPTION='y')

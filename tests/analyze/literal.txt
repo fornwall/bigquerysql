@@ -1,4 +1,4 @@
-# Integer literals fold their sign and refuse overflow
+# Integer literals fold their sign and reject overflow
 SELECT -1.5 AS n
   tree: Literal(Float64(-1.5)) [FLOAT64]
 SELECT -0x1F AS n
@@ -38,7 +38,7 @@ SELECT COALESCE(CAST(1 AS BIGNUMERIC), CAST(2 AS NUMERIC)) AS n
 SELECT CASE WHEN true THEN CAST(1 AS NUMERIC) ELSE 2 END AS n
   tree: n := $query.n#1 [NUMERIC]
 
-# A float literal reaching a decimal reparses its written image
+# A float literal reaching a decimal reparses its written text
 SELECT CAST(1 AS NUMERIC) + 1.5 AS n
   tree: Decimal("1.5")
 SELECT CASE WHEN true THEN CAST(1 AS NUMERIC) ELSE 1.5 END AS n
@@ -55,7 +55,7 @@ SELECT [CAST(1 AS BIGNUMERIC), (1.1)]
   tree: Decimal("1.1")
 SELECT [CAST(1 AS BIGNUMERIC), .11e1]
   tree: Decimal("1.1")
-# Spellings of one double keep their own images, whichever resolves first.
+# Spellings of one double keep their own texts, whichever resolves first.
 SELECT CAST(1 AS NUMERIC) + 1.0000000005 AS a, 1.00000000049999999 AS b
   tree: Literal(Decimal("1.000000001")) [NUMERIC]
 SELECT 1.00000000049999999 AS b, CAST(1 AS NUMERIC) + 1.0000000005 AS a
@@ -293,7 +293,7 @@ SELECT CASE d WHEN s THEN 1 END FROM dated
   No matching signature for operator CASE
     Argument types: DATE, STRING, INT64, NULL at [1:8]
 
-# An unparseable literal is refused at the literal
+# An unparseable literal is rejected at the literal
 # A parenthesized operand reports the literal inside it.
 SELECT 'abc' + 1
   Could not cast literal "abc" to type DATE at [1:8]

@@ -90,7 +90,7 @@ SELECT 1 LIMIT CAST(CAST(2.0 AS NUMERIC) AS INT64)
 SELECT 1 LIMIT CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)
   tree: Literal(Int64(2), has_explicit_type)
 
-# A placement refusal names its clause
+# A placement error names its clause
 SELECT 1 LIMIT SUM(1)
   Aggregate function SUM not allowed in LIMIT OFFSET at [1:16]
 SELECT 1 LIMIT 1 OFFSET ROW_NUMBER() OVER ()
@@ -106,7 +106,7 @@ SELECT 1 FROM UNNEST([SUM(1)])
 SELECT 1 FROM UNNEST([ROW_NUMBER() OVER ()])
   Analytic function not allowed in UNNEST at [1:23]
 
-# A limit operand refusal names limit or offset
+# A limit operand error names limit or offset
 SELECT 1 LIMIT 'a'
   LIMIT expects an integer literal or parameter at [1:16]
 SELECT 1 LIMIT 1 OFFSET 'a'
@@ -126,9 +126,9 @@ SELECT x FROM t ORDER BY [1, 2]
 SELECT x FROM t ORDER BY (1, 2)
   Cannot ORDER BY literal values at [1:26]
 
-# An aggregate order by refuses a literal
+# An aggregate order by rejects a literal
 # the classification a query-level ORDER BY uses: an untyped literal that is not a positive
-# INT64 is refused at the ordering expression
+# INT64 is rejected at the ordering expression
 SELECT ARRAY_AGG(x ORDER BY 'abc') FROM UNNEST([1,2]) AS x
   Cannot ORDER BY literal values at [1:29]
 SELECT ARRAY_AGG(x ORDER BY '2020-01-01') FROM UNNEST([1,2]) AS x
@@ -195,7 +195,7 @@ CREATE OR REPLACE VIEW sq_scratch.v AS SELECT ARRAY_AGG(x ORDER BY 'abc') AS a F
   Cannot ORDER BY literal values at [1:68]
 
 # An aggregate order by range checks an ordinal first
-# the range check names the ordering expression; the later index refusal names the call's
+# the range check names the ordering expression; the later index error names the call's
 # ORDER BY
 SELECT ARRAY_AGG(x ORDER BY 1) FROM UNNEST([1,2]) AS x
   Aggregate functions do not allow ORDER BY by index in arguments at [1:20]
@@ -274,7 +274,7 @@ SELECT ARRAY_AGG(x ORDER BY x, x COLLATE 'und:ci', JSON '1') FROM UNNEST([1,2]) 
 SELECT ARRAY_AGG(x ORDER BY x, JSON '1', x COLLATE 'und:ci') FROM UNNEST([1,2]) AS x
   ORDER BY does not support expressions of type JSON at [1:32]
 
-# A query order by refuses a literal in every shape
+# A query order by rejects a literal in every shape
 SELECT x FROM UNNEST([1,2]) AS x ORDER BY NULL
   Cannot ORDER BY literal values at [1:43]
 SELECT x FROM UNNEST([1,2]) AS x ORDER BY TRUE

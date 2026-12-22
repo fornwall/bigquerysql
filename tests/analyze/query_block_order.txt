@@ -151,7 +151,7 @@ SELECT SUM(SUM(y) GROUP BY y HAVING SUM(y) > 0) AS a FROM (SELECT [1] AS x, 1 AS
 SELECT SUM(SUM(y) GROUP BY y HAVING SUM(y) > 0) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY SAFE.MD5('a')
   SAFE with function md5 is not supported.
 
-# Rewrite is first and aggregate only refusals are reported after every query block
+# Rewrite is first and aggregate only errors are reported after every query block
 # in that order: multi-level rewrites, the IS_FIRST count, the ST_NEAREST_NEIGHBORS
 # arguments, aggregate-only functions
 SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS a FROM (SELECT ELEMENTWISE_SUM(x) AS b, 1 AS y FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))
@@ -175,7 +175,7 @@ SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS m, ANY_VALUE(f) AS g FROM (SELECT ST_NEAR
 SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY CUBE(s,s,s,s,s,s,s,s,s,s,s,s,s)
   At most 4096 grouping sets are allowed, but 8192 were provided
 # BigQuery skips the rules on a column nobody reads. This analyzer does so for all but
-# aggregate-only functions, and refuses an IS_FIRST count when it cannot tell whether a
+# aggregate-only functions, and rejects an IS_FIRST count when it cannot tell whether a
 # column under an aggregation is read.
 SELECT ST_NEAREST_NEIGHBORS(y, ST_GEOGPOINT(0,0), ST_GEOGPOINT(y,1), 2) OVER () AS a, ELEMENTWISE_SUM(x) AS e FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY y
   Argument 3 to analytic function 'st_nearest_neighbors' has to be a constant. Found Function.

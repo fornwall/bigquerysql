@@ -28,7 +28,7 @@ SELECT missing FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()
 SELECT * FROM t FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')
   FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]
 
-# A null snapshot is refused with the null sentence
+# A null snapshot is rejected with the null sentence
 # The NULL rule outranks both the cast rule and the acceptance a TIMESTAMP would reach.
 SELECT x FROM t FOR SYSTEM_TIME AS OF NULL
   'FOR SYSTEM_TIME AS OF' expression for table 't' is NULL.
@@ -63,7 +63,7 @@ SELECT * FROM t FOR SYSTEM_TIME AS OF DATETIME '2026-09-16'
 SELECT * FROM t FOR SYSTEM_TIME AS OF '2026-09-16'
 SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP())
 
-# Snapshot evaluation refuses disallowed calls in any branch
+# Snapshot evaluation rejects disallowed calls in any branch
 SELECT * FROM t FOR SYSTEM_TIME AS OF RAND()
   Found unsupported function call 'RAND'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'
 SELECT * FROM t FOR SYSTEM_TIME AS OF GENERATE_UUID()
@@ -84,7 +84,7 @@ UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF IF(TRUE, CURRENT_TIMESTAMP(), TIMESTAMP_S
   Found unsupported function call 'ERROR'
 
 # An unevaluable snapshot time is unsupported
-# Only calls BigQuery is known to evaluate or refuse are answered, and a known refusal anywhere
+# Only calls BigQuery is known to evaluate or reject are answered, and a known error anywhere
 # in the expression outranks an unknown call.
 SELECT * FROM t FOR SYSTEM_TIME AS OF DATETIME_ADD(DATETIME '2024-01-01 00:00:00', INTERVAL 1 DAY)
   unsupported: DATETIME_ADD in a FOR SYSTEM_TIME AS OF expression, which BigQuery may not evaluate as a constant
@@ -121,7 +121,7 @@ SELECT * FROM t FOR SYSTEM_TIME AS OF MAX(CURRENT_TIMESTAMP()) OVER ()
 SELECT (SELECT COUNT(*) FROM t FOR SYSTEM_TIME AS OF outer_ts) FROM UNNEST([CURRENT_TIMESTAMP()]) outer_ts
   Unrecognized name: outer_ts at [1:54]
 
-# A non catalog operand refuses a snapshot first
+# A non catalog operand rejects a snapshot first
 WITH t AS (SELECT 1 x) SELECT * FROM t FOR SYSTEM_TIME AS OF missing
   FOR SYSTEM_TIME AS OF cannot be used with tables defined in WITH clause at [1:40]
 WITH t AS (SELECT 1 x) SELECT * FROM t WITH OFFSET FOR SYSTEM_TIME AS OF missing

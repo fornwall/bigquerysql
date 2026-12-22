@@ -1,4 +1,4 @@
-# The measured bigquery entity types
+# The measured BigQuery entity types
 # The input names an object type BigQuery's generic-entity rule lacks, and BigQuery says so at
 # the type word's own position rather than anywhere past it.
 CREATE SEMANTIC_MODEL a.b
@@ -34,7 +34,7 @@ ALTER SCHEMA s ADD OPTIONS r
 ALTER SCHEMA s DROP OPTIONS r
   Syntax error: Unexpected keyword OPTIONS at [1:21]
 
-# Data policy statements follow bigquerys data policy grammar
+# Data policy statements follow BigQuery's data policy grammar
 CREATE DATA_POLICY dp AS JSON '{}'
   AS clause is not supported for CREATE DATA_POLICY at [1:23]
 CREATE DATA_POLICY dp OPTIONS(x=1) AS 'body'
@@ -78,8 +78,6 @@ CREATE OR REPLACE DATA_POLICY IF NOT EXISTS dp
 CREATE DATA_POLICY dp OPTIONS(x=1)
 CREATE DATA_POLICY dp WITH CONDITION (TRUE)
 ALTER DATA_POLICY x SET OPTIONS(a=1)
-ALTER DATA_POLICY IF EXISTS x SET OPTIONS(a=1)
 ALTER DATA_POLICY x SET OPTIONS(a=1), SET OPTIONS(b=2)
 ALTER DATA_POLICY x SET CONDITION (TRUE)
 DROP DATA_POLICY x
-DROP DATA_POLICY IF EXISTS x

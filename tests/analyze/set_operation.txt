@@ -69,22 +69,16 @@ WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL CORRESPONDING SELECT a + 1 AS a FRO
 WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME ON (a) SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
   Only BY NAME is supported in recursive queries at [1:36]
 
-# Except all and intersect all are refused unpositioned
+# Except all and intersect all are rejected unpositioned
 SELECT 1 EXCEPT ALL SELECT 2
   FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
 SELECT 1 INTERSECT ALL SELECT 2
   FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 SELECT 1 UNION ALL SELECT 2
-SELECT 1 EXCEPT DISTINCT SELECT 2
-SELECT 1 INTERSECT DISTINCT SELECT 2
-SELECT 1 EXCEPT ALL SELECT 2
-  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
-SELECT 1 INTERSECT ALL SELECT 2
-  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
 
-# The all quantifier is refused once the statement resolves where the query walk meets it
-# dry runs against bigquerytest-503519, 2026-12-08: every resolver error and the refusals
-# checked before the query walk outrank the quantifier; the walk refuses it on reaching
+# The all quantifier is rejected once the statement resolves where the query walk meets it
+# dry runs against bigquerytest-503519, 2026-12-08: every resolver error and the errors
+# checked before the query walk outrank the quantifier; the walk rejects it on reaching
 # the operation, before its inputs, so an earlier sibling's violation wins and a later or
 # inner one loses, as do the rules checked after the walk
 SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) WHERE nope
@@ -146,7 +140,7 @@ CREATE VIEW sq_scratch.zz_ia_v AS SELECT 1 x INTERSECT ALL SELECT 1
 CREATE TABLE FUNCTION sq_scratch.zz_ia_tvf() AS SELECT 1 x INTERSECT ALL SELECT 1
 CREATE FUNCTION sq_scratch.zz_ia_f() AS ((SELECT 1 x INTERSECT ALL SELECT 1))
 
-# A graph set operation refuses the all quantifier like a query
+# A graph set operation rejects the all quantifier like a query
 # dry runs against bigquerytest-503519, 2026-12-08, over the fixture graph sq_scratch.g2,
 # whose nodes have an id property like these
 GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id
@@ -179,7 +173,7 @@ SELECT 1 EXCEPT ALL SELECT 2, 3
 SELECT 1 EXCEPT ALL SELECT 2 ORDER BY nonesuch
   Unrecognized name: nonesuch at [1:39]
 
-# An unpack in a list of names is refused before any query or other name is checked
+# An unpack in a list of names is rejected before any query or other name is checked
 SELECT 1 AS a UNION ALL CORRESPONDING BY (**a) SELECT 2 AS a
   Unpack expression (**) is not supported at [1:43]
 SELECT nosuch AS a FROM (SELECT 1 AS a) UNION ALL BY NAME ON (**a) SELECT 2 AS a
@@ -189,7 +183,7 @@ SELECT 1 AS a, 2 AS a UNION ALL BY NAME ON (a, **a) SELECT 2 AS a
 SELECT 1 AS a UNION ALL BY NAME ON (a, **a) SELECT 2 AS a UNION ALL BY NAME ON (b) SELECT 3 AS a
   Unpack expression (**) is not supported at [1:40]
 
-# Select as a type name is refused where the type is not a struct
+# Select as a type name is rejected where the type is not a struct
 SELECT AS MyProto x FROM t
   Type not found: MyProto at [1:11]
 SELECT AS INT64 x FROM t

@@ -1,5 +1,5 @@
-# A from query refuses a trailing order by or limit
-# The parser refuses these, so the analyzer's FROM-query path never sees either clause.
+# A from query rejects a trailing order by or limit
+# The parser rejects these, so the analyzer's FROM-query path never sees either clause.
 FROM t ORDER BY x
   Syntax error: ORDER BY not supported after FROM query; Consider using pipe operator `|> ORDER BY` or parentheses around the FROM query at [1:8]
 FROM t LIMIT 1
@@ -187,13 +187,11 @@ SELECT (SELECT SUM(e) FROM tt.arr AS e) FROM (SELECT [1,2] AS arr) AS tt
 SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s) AS tt, tt.s.a AS e
 SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s), s.a AS e
 
-# A path into a preceding scan is refused as a query error
+# A path into a preceding scan is rejected as a query error
 SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
   NameNotFound: Unrecognized name: no_such_col at [1:11]
-# A path into a preceding scan never reaches the catalog, so none of its refusals is a
+# A path into a preceding scan never reaches the catalog, so none of its errors is a
 # TableNotFound, which smallquery reports as a 404.
-SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
-  NameNotFound: Unrecognized name: no_such_col at [1:11]
 SELECT e FROM (SELECT 1 AS arr) AS tt, tt.arr AS e
   TypeMismatch: Values referenced in FROM clause must be arrays. tt.arr has type INT64 at [1:40]
 SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.no_such AS e
@@ -225,7 +223,7 @@ WITH q AS (SELECT STRUCT([1,2] AS sweep) AS sq_scratch) SELECT 1 FROM q, sq_scra
 SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), UNNEST(sq_scratch.sweep)
 SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt, UNNEST(sq_scratch.sweep)
 
-# A lateral operand is refused
+# A lateral operand is rejected
 SELECT * FROM KeyValue AS t, LATERAL (SELECT t.Key AS x)
   LATERAL join is not supported at [1:30]
 SELECT * FROM KeyValue AS t JOIN LATERAL (SELECT 1 AS x) ON TRUE
@@ -237,7 +235,7 @@ SELECT * FROM LATERAL (SELECT 1 AS x) CROSS JOIN KeyValue
 SELECT * FROM LATERAL (SELECT 1 AS x)
   LATERAL join is not supported at [1:15]
 
-# Group rows is refused
+# Group rows is rejected
 SELECT * FROM GROUP ROWS
   GROUP ROWS is not supported in this (sub)query. at [1:15]
 SELECT ARRAY(SELECT Key FROM GROUP ROWS) FROM KeyValue

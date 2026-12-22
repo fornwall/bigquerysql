@@ -53,7 +53,7 @@ SELECT 1 FROM UNNEST([1]) AS x GROUP BY SUM(x, x)
     Signature: SUM(INTERVAL)
       Signature accepts at most 1 argument, found 2 arguments at [1:41]
 
-# Safe is refused on an aggregate after the call resolves
+# Safe is rejected on an aggregate after the call resolves
 SELECT SAFE.SUM(nosuch) FROM (SELECT 1 AS x)
   Unrecognized name: nosuch at [1:17]
 SELECT SAFE.SUM(x, x) FROM (SELECT 1 AS x)
@@ -153,7 +153,7 @@ SELECT SUM(x, SUM(x)) FROM UNNEST([1]) AS x
     Signature: SUM(INTERVAL)
       Signature accepts at most 1 argument, found 2 arguments at [1:8]
 
-# Aggregates are refused in clauses that forbid them
+# Aggregates are rejected in clauses that forbid them
 SELECT SUM(1)
   Aggregate function SUM not allowed in SELECT without FROM clause at [1:8]
 SELECT COUNT(*)

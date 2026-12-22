@@ -10,7 +10,7 @@ REVOKE ALL ON PROJECT p FROM 'user:a@b.c'
     privilege_list: ALL
     grantee: Literal(String("user:a@b.c")) [STRING]
 
-# The five object types bigquery accepts resolve
+# The five object types BigQuery accepts resolve
 GRANT SELECT ON VIEW KeyValue TO 'g'
 GRANT SELECT ON MATERIALIZED VIEW KeyValue TO 'g'
 GRANT SELECT ON SCHEMA ds TO 'g'
@@ -18,7 +18,7 @@ GRANT SELECT ON PROJECT p TO 'g'
 REVOKE SELECT ON TABLE KeyValue FROM 'g'
 REVOKE SELECT ON MATERIALIZED VIEW KeyValue FROM 'g'
 
-# Another object type is refused at the statement start
+# Another object type is rejected at the statement start
 REVOKE SELECT ON MODEL ds.m FROM 'g'
   Invalid object type for REVOKE statement: MODEL at [1:1]
 GRANT SELECT ON EXTERNAL TABLE ds.t TO 'g'

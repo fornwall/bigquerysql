@@ -1,4 +1,4 @@
-# Create model refuses invalid clause combinations
+# Create model rejects invalid clause combinations
 CREATE MODEL m REMOTE OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))
   The aliased query cannot be used with REMOTE at [1:60]
 CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
@@ -28,7 +28,7 @@ CREATE MODEL m TRANSFORM (c) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS x
   tree: CreateModelStmt
 
-# A model without training options is refused after its lookups
+# A model without training options is rejected after its lookups
 CREATE MODEL m AS SELECT 1 AS x
   training options cannot be empty
 CREATE MODEL m
@@ -97,11 +97,11 @@ CREATE MODEL sq_scratch.m TRANSFORM(CONCAT(a, 'x') AS t) AS SELECT 'a' AS a
   unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
   BigQuery: training options cannot be empty
 
-# A duplicate aliased query is refused before any query resolves
+# A duplicate aliased query is rejected before any query resolves
 # googlesql-frontend answers `Unrecognized name: nosuchcol` instead.
 CREATE OR REPLACE MODEL sq_scratch.m OPTIONS(model_type='linear_reg') AS (a AS (SELECT nosuchcol), a AS (SELECT 1 AS x))
   Duplicate alias a for aliased query list at [1:100]
-# BigQuery resolves the modifier away; refusing it avoids dropping a clause silently.
+# BigQuery resolves the modifier away; rejecting it avoids dropping a clause silently.
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS (a AS (SELECT 1 AS x) WITH DEPTH)
   unsupported: a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` (GoogleSQL resolves the query without it)
   BigQuery: Invalid query alias: a.

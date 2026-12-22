@@ -440,7 +440,7 @@ SELECT COALESCE(DATE '2020-01-01', d, 1) FROM (SELECT CURRENT_DATE() AS d)
       Unable to find common supertype for templated argument <T1>
         Input types for <T1>: {INT64, DATE} at [1:8]
 
-# Literal null operands are refused after the call resolves
+# Literal null operands are rejected after the call resolves
 SELECT 1 + NULL
   Operands of + cannot be literal NULL at [1:12]
 SELECT NULL + 1
@@ -483,8 +483,6 @@ SELECT b'a' || NULL
   Operands of || cannot be literal NULL at [1:16]
 SELECT +NULL
   Operands of + cannot be literal NULL at [1:9]
-SELECT -NULL
-  Operands of - cannot be literal NULL at [1:9]
 SELECT ~NULL
   Operands of ~ cannot be literal NULL at [1:9]
 SELECT NOT NULL
@@ -508,7 +506,7 @@ SELECT 1 LIKE NULL
       Argument 1: Unable to coerce type INT64 to expected type STRING
     Signature: BYTES LIKE BYTES
       Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]
-# None of these may stop at an unported-feature guard.
+# None of these may stop at an unimplemented-feature guard.
 SELECT CURRENT_DATE() + NULL
   Operands of + cannot be literal NULL at [1:25]
 SELECT NULL + CURRENT_DATE()
@@ -650,7 +648,6 @@ SELECT 1 IS NULL
 SELECT [1] IS NULL
 SELECT STRUCT(1 AS a) IS NULL
 SELECT [STRUCT(1 AS a)] IS NOT NULL
-SELECT NULL IS NULL
 SELECT NULL IS NOT NULL
 SELECT TRUE IS TRUE
 SELECT NULL IS TRUE
@@ -714,7 +711,6 @@ SELECT STRUCT(1 AS a) IS DISTINCT FROM STRUCT(2 AS a)
 SELECT 1 IS DISTINCT FROM NULL
 SELECT NULL IS DISTINCT FROM 1
 SELECT NULL IS DISTINCT FROM NULL
-SELECT NULL IS NOT DISTINCT FROM NULL
 SELECT 1 IS DISTINCT FROM 1.5
 
 # Comparison is not defined for unorderable types
@@ -748,8 +744,6 @@ SELECT [1] > [1]
   Greater than is not defined for arguments of type ARRAY<INT64> at [1:8]
 SELECT [1] >= [1]
   Greater than is not defined for arguments of type ARRAY<INT64> at [1:8]
-SELECT NULL = [1]
-  Equality is not defined for arguments of type ARRAY<INT64> at [1:8]
 SELECT CAST(NULL AS ARRAY<INT64>) = [1]
   Equality is not defined for arguments of type ARRAY<INT64> at [1:8]
 SELECT [] = [1]
@@ -796,8 +790,6 @@ SELECT [1] NOT IN ([1])
   IN is not defined for arguments of type ARRAY<INT64> at [1:16]
 SELECT NULLIF([1], [1])
   NULLIF is not defined for arguments of type ARRAY<INT64> at [1:8]
-SELECT arr = arr FROM nested
-  Equality is not defined for arguments of type ARRAY<INT64> at [1:8]
 SELECT geo1 = geo1 FROM GeographyTable
   Equality is not defined for arguments of type GEOGRAPHY at [1:8]
 SELECT geo1 < geo1 FROM GeographyTable

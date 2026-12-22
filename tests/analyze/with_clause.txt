@@ -1,4 +1,4 @@
-# With recursive refuses a depth modifier
+# With recursive rejects a depth modifier
 WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q) WITH DEPTH AS d BETWEEN 1 AND 3 SELECT * FROM q
   Recursion depth modifier is not supported at [1:67]
 
@@ -19,10 +19,10 @@ WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM (SELECT n FROM (SELEC
 WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM (SELECT n FROM (SELECT n FROM t ORDER BY n) LIMIT 10)) SELECT * FROM t
   A subquery containing a recursive reference must not contain an ORDER BY clause at [1:90]
 
-# A recursive union distinct is refused
-# GoogleSQL resolves a recursive UNION DISTINCT; BigQuery refuses it unpositioned. A term that
+# A recursive union distinct is rejected
+# GoogleSQL resolves a recursive UNION DISTINCT; BigQuery rejects it unpositioned. A term that
 # never references itself and a UNION DISTINCT inside the seed build no RecursiveScan; a stored
-# view body is exempt where a CTAS is not; the nesting refusal outranks this one, and this one
+# view body is exempt where a CTAS is not; the nesting error outranks this one, and this one
 # outranks the TABLESAMPLE, SAFE-aggregate and null-order rules.
 WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t
   Only UNION ALL is supported for WITH RECURSIVE.
@@ -64,7 +64,7 @@ CREATE MATERIALIZED VIEW sq_scratch.zz_wr_mv AS WITH RECURSIVE r AS (SELECT 1 AS
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV') AS WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r
 
-# Nested with recursive is refused
+# Nested with recursive is rejected
 SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r LIMIT 1) AS x
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 SELECT * FROM (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r)
@@ -100,7 +100,7 @@ WITH RECURSIVE t1 AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE t2 AS (SELECT 1 AS
 SELECT (WITH r AS (SELECT 1 AS n) SELECT n FROM r LIMIT 1) AS x
 SELECT * FROM (WITH r AS (SELECT 1 AS n) SELECT n FROM r)
 
-# Pipe with recursive is refused before resolution
+# Pipe with recursive is rejected before resolution
 SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)
   WITH RECURSIVE is not supported in pipe syntax.
 SELECT nosuch |> WITH RECURSIVE t AS (SELECT 5)
@@ -165,7 +165,7 @@ SELECT * FROM (SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)) JOIN sq_scratch.no_su
   Table not found: sq_scratch.no_such_table_rv at [1:65]
   BigQuery: Not found: Table bigquerytest-503519:sq_scratch.no_such_table_rv was not found in location US
 
-# Only persistent routine bodies refuse with recursive
+# Only persistent routine bodies reject with recursive
 CREATE FUNCTION sq_scratch.f_pwr_rv() AS ((SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)))
   WITH RECURSIVE is not supported in pipe syntax.
 CREATE FUNCTION sq_scratch.f_pwr_rv2() AS ((SELECT * FROM (WITH RECURSIVE q AS (SELECT 1) SELECT 1)))

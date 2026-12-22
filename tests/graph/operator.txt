@@ -1,4 +1,4 @@
-# Valid graph scalar analytics remain unported after semantic validation
+# Valid graph scalar analytics remain unimplemented after semantic validation
 # BigQuery dry runs over sq_scratch.ggraph_20261021_audit on 2026-10-21 accept window calls in
 # LET and reject analytic calls without OVER, and dry runs over sq_scratch.zz_w2ev_g on
 # 2026-10-29 accept one in a standalone ORDER BY; the unimplemented graph analytic scan must

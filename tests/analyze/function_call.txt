@@ -204,7 +204,7 @@ SELECT ANON_COUNT(x WITH REPORT) FROM t
 SELECT ARRAY_ZIP(x AS first) FROM t
   Function not found: ARRAY_ZIP at [1:8]
 
-# A scalar call refuses aggregate modifiers at the modifier
+# A scalar call rejects aggregate modifiers at the modifier
 SELECT CONCAT('a' HAVING MAX 'a')
   HAVING MAX and HAVING MIN are not supported on scalar functions at [1:19]
 SELECT CONCAT('a' CLAMPED BETWEEN 1 AND 2)
@@ -220,8 +220,8 @@ SELECT CONCAT('a' WHERE true)
 SELECT ABS(ANY_VALUE(x) GROUP BY label) FROM t
   GROUP BY in arguments is not supported on scalar functions at [1:25]
 
-# Model and sequence arguments are refused after function lookup
-# The gates come after the function lookup and the analytic placement check but before
+# Model and sequence arguments are rejected after function lookup
+# The checks come after the function lookup and the analytic placement check but before
 # signature matching, so DISTINCT and a wrong argument count lose to them.
 SELECT COUNT(MODEL sq_scratch.m)
   Model args are not supported at [1:14]
@@ -255,7 +255,7 @@ SELECT SAFE.SUM(x HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
 SELECT COUNT(DISTINCT [x] HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
   Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY
 
-# Argument values resolve before their names are refused
+# Argument values resolve before their names are rejected
 SELECT EDIT_DISTANCE('a', max_distance => no_such, 'b')
   Unrecognized name: no_such at [1:43]
 SELECT MAKE_INTERVAL(day => no_such, day => 2)
@@ -373,7 +373,7 @@ SELECT (Key).safe.grouping() FROM KeyValue GROUP BY Key
 
 # A struct argument coerces field by field to a struct parameter
 # An untyped NULL field coerces to the parameter's field type, so the key-chain calls get
-# past signature matching to their direct-output refusal.
+# past signature matching to their direct-output error.
 SELECT OBJ.FETCH_METADATA(('gs://b/o', NULL, NULL, NULL))
 SELECT ML.CONVERT_COLOR_SPACE(([1, 1, 3], NULL), 'HSV')
 SELECT AEAD.DECRYPT_STRING(('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'\x01', NULL), b'c', 'd')
@@ -431,7 +431,7 @@ CREATE TABLE sq_scratch.zz_aid_t2 AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY
 CREATE TABLE sq_scratch.zz_aid_t4 CLUSTER BY a, a AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS a
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 
-# Safe and array is distinct refusals are reported in tree order
+# Safe and array is distinct errors are reported in tree order
 SELECT SAFE.ASCII(b'a') AS a, SAFE.SUM(x) AS b FROM UNNEST([1]) x
   SAFE is unsupported with aggregate function sum
 SELECT SAFE.SUM(x) AS b, SAFE.ASCII(b'a') AS a FROM UNNEST([1]) x
@@ -457,7 +457,7 @@ SELECT SAFE.ARRAY_IS_DISTINCT([1])
   SAFE with function array_is_distinct is not supported.
 SELECT SAFE.ARRAY_IS_DISTINCT([1.0])
   SAFE with function array_is_distinct is not supported.
-# Neither refusal outranks the other: both answer with the GROUP BY key, the resolved
+# Neither error outranks the other: both answer with the GROUP BY key, the resolved
 # tree's first.
 SELECT COUNT(ARRAY_IS_DISTINCT([1.0])) FROM UNNEST([1]) AS x GROUP BY SAFE.LENGTH('a')
   SAFE with function length is not supported.
@@ -468,7 +468,7 @@ SELECT ARRAY_IS_DISTINCT([1.0]) FROM UNNEST([1]) AS x WHERE SAFE.LENGTH('a') > 0
 SELECT SAFE.LENGTH('a') FROM UNNEST([1]) AS x WHERE ARRAY_IS_DISTINCT([1.0])
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 # BigQuery checks SAFE on entering a call and the ARRAY_IS_DISTINCT element type or
-# ARRAY_INCLUDES on leaving it, so a refused call nested inside answers first.
+# ARRAY_INCLUDES on leaving it, so a rejected call nested inside answers first.
 SELECT ARRAY_IS_DISTINCT([CAST(SAFE.ASCII(b'a') AS FLOAT64)])
   SAFE with function ascii is not supported.
 SELECT ARRAY_IS_DISTINCT([IF(ARRAY_IS_DISTINCT([STRUCT(1 AS a)]), 1.0, 2.0)])

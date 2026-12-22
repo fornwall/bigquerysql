@@ -1,4 +1,4 @@
-# A non writable column is refused where it is written
+# A non writable column is rejected where it is written
 INSERT INTO stamped(a, _PARTITIONTIME) VALUES(1, TIMESTAMP '2020-01-01')
   Cannot INSERT value on non-writable column: _PARTITIONTIME at [1:24]
 MERGE stamped AS t USING source AS s ON t.a = s.a WHEN NOT MATCHED THEN INSERT(a, _PARTITIONTIME) VALUES(1, TIMESTAMP '2020-01-01')
@@ -13,7 +13,7 @@ MERGE locked t USING source s ON false WHEN NOT MATCHED THEN INSERT VALUES(1)
   No writable column in target table at [1:62]
 INSERT INTO open(a, _OPEN) VALUES(1, 2)
 
-# A partitiondate write is a bigquery refusal
+# A partitiondate write is a BigQuery error
 UPDATE p SET _PARTITIONDATE = DATE '2020-01-01' WHERE true
   Unsupported column in UPDATE statement.
 UPDATE p SET _PARTITIONDATE = DEFAULT WHERE true

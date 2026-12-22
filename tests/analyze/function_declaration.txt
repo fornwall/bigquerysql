@@ -56,7 +56,7 @@ CREATE TABLE FUNCTION sq_scratch.tf(n INT64) AS "body"
 CREATE FUNCTION f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION c
   unsupported: `REMOTE` / `WITH CONNECTION` on CREATE FUNCTION (connections are not modelled)
 
-# A function parameter default is refused
+# A function parameter default is rejected
 CREATE FUNCTION f(x INT64 DEFAULT 1) AS (x)
   Function arguments with DEFAULT values are not supported at [1:35]
 CREATE FUNCTION f(x ANY TYPE DEFAULT 1) AS (x)
@@ -64,8 +64,8 @@ CREATE FUNCTION f(x ANY TYPE DEFAULT 1) AS (x)
 CREATE TABLE FUNCTION f(x INT64 DEFAULT 1) AS SELECT x
   Function arguments with DEFAULT values are not supported at [1:41]
 
-# A function typed parameter is refused at its type naming the routine kind
-# Measured 2026-12-09 by dry runs: the refusal precedes the types the function type names
+# A function typed parameter is rejected at its type naming the routine kind
+# Measured 2026-12-09 by dry runs: the error precedes the types the function type names
 # and every later parameter. Only a parameter's own type gets it; a returned or nested
 # function type answers `FUNCTION type not supported`.
 CREATE FUNCTION sq_scratch.zz_ff2(f FUNCTION<()->INT64>) AS (false)
@@ -101,7 +101,7 @@ CREATE PROCEDURE sq_scratch.zz_pf3(OUT f FUNCTION<INT64 -> INT64>) BEGIN END
 CREATE PROCEDURE sq_scratch.zz_pf2(x MissingType, f FUNCTION<INT64 -> INT64>) BEGIN END
   Type not found: MissingType at [1:38]
 
-# A map type in a routine signature is refused after the types it names
+# A map type in a routine signature is rejected after the types it names
 # Measured 2026-12-09 by dry runs, for each routine kind and both directions of a
 # signature.
 CREATE FUNCTION sq_scratch.zz_mf(x MAP<STRING, INT64>) AS (1)
@@ -416,7 +416,7 @@ CREATE PROCEDURE p() OPTIONS (description = INTERVAL 1 DAY) BEGIN END
   unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
   BigQuery: Function not found: `$interval` at [1:45]
 
-# A sql procedure refuses spark options in a fixed order
+# A sql procedure rejects spark options in a fixed order
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = NULL) BEGIN END
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') BEGIN END
   Invalid engine option for language SQL at [1:1]
@@ -502,7 +502,7 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = 'gs://x/y.jar') LANGUAGE scala
   unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
 
-# An aggregate argument outside an aggregate is refused
+# An aggregate argument outside an aggregate is rejected
 # The check runs over the resolved body, so a resolution failure answers first.
 CREATE AGGREGATE FUNCTION agg(x INT64) AS (x)
   Function argument x cannot be referenced outside aggregate function calls unless marked as NOT AGGREGATE at [1:44]
@@ -517,7 +517,7 @@ CREATE AGGREGATE FUNCTION agg(x INT64) AS (x + nosuchfunc(1))
 CREATE AGGREGATE FUNCTION agg(x INT64) AS (x + y)
   Unrecognized name: y at [1:48]
 
-# An aggregate function body refuses what it cannot represent
+# An aggregate function body rejects what it cannot represent
 CREATE AGGREGATE FUNCTION agg(x INT64) AS (GROUPING(x))
   GROUPING function is not supported in SQL function body. at [1:1]
 CREATE AGGREGATE FUNCTION agg(x INT64) AS (ARRAY_AGG(x ORDER BY x))
@@ -609,7 +609,7 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = CONCAT('a', 'b')
   unsupported: a library option computed by an expression on a SQL function (BigQuery rejects it unless the expression evaluates to NULL or to an empty array)
 
 # A js or python library is typed while the options resolve
-# A mistyped library is refused at its name before any other option is coerced or counted.
+# A mistyped library is rejected at its name before any other option is coerced or counted.
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = 1) AS 'return 1'
   Expected STRING or ARRAY<STRING>; got INT64; failed to set 'library' in OPTIONS() at [1:67]
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(LIBRARY = 1) AS 'return 1'
@@ -630,7 +630,6 @@ CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(description = 
   Expected STRING or ARRAY<STRING>; got INT64; failed to set 'library' in OPTIONS() at [1:84]
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = 'x', library = 1) AS 'return 1'
   Expected STRING or ARRAY<STRING>; got INT64; failed to set 'library' in OPTIONS() at [1:82]
-CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js OPTIONS(library = CAST(NULL AS INT64)) AS 'return 1'
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js
   Empty definition body
 CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS ''

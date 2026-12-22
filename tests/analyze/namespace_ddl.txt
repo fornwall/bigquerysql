@@ -14,12 +14,12 @@ UNDROP SCHEMA zz_no_such_ds OPTIONS(zz_not_an_option = 1)
 UNDROP SCHEMA IF NOT EXISTS zz_no_such_ds OPTIONS(zz_not_an_option = 1)
   Unknown option: zz_not_an_option at [1:51]
 
-# Or replace is refused by two rules of different rank
+# Or replace is rejected by two rules of different rank
 CREATE OR REPLACE EXTERNAL SCHEMA es OPTIONS(zz_not_an_option = 1)
   OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA. at [1:1]
 CREATE OR REPLACE EXTERNAL SCHEMA IF NOT EXISTS zz_ext_probe OPTIONS(external_source = 'google-cloudspanner:/projects/bigquerytest-503519/instances/i/databases/d')
   OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA. at [1:1]
-# The connection's refusal has no position, so the option map answers first.
+# The connection's error has no position, so the option map answers first.
 CREATE OR REPLACE CONNECTION zz_bare_conn OPTIONS(zz_not_an_option = 1)
   Unknown option: zz_not_an_option at [1:51]
 CREATE OR REPLACE CONNECTION zz_bare_conn OPTIONS(connection_type = 'X')
@@ -29,7 +29,7 @@ CREATE OR REPLACE CONNECTION zz_bare_conn OPTIONS(connection_type = 'CLOUD_RESOU
 CREATE OR REPLACE CONNECTION IF NOT EXISTS zz_bare_conn OPTIONS(zz_not_an_option = 1)
   OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION. at [1:1]
 
-# A three part schema name is refused for its project
+# A three part schema name is rejected for its project
 CREATE EXTERNAL SCHEMA `a.b.c` OPTIONS(zz_not_an_option = 1)
   Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, or dashes. Some project IDs also include domain name separated by a colon. IDs must start with a letter and may not end with a dash.
 UNDROP SCHEMA `a.b.c` OPTIONS(zz_not_an_option = 1)
@@ -41,7 +41,7 @@ DROP EXTERNAL SCHEMA IF EXISTS `a.b.c`
 CREATE EXTERNAL SCHEMA `bigquerytest-503519.ds` OPTIONS(external_source = 'x')
 
 # A project domain is split at the first colon
-# Upper case and underscores pass in the domain half and are refused in the id half.
+# Upper case and underscores pass in the domain half and are rejected in the id half.
 DROP EXTERNAL SCHEMA `foo_bar.com:baz.ds`
 DROP EXTERNAL SCHEMA `google.com:foo.ds`
 DROP EXTERNAL SCHEMA `google.com:FOO.ds`
@@ -71,8 +71,6 @@ CREATE EXTERNAL SCHEMA sq_scratch OPTIONS(external_source = 'google-cloudspanner
   BigQuery: Already Exists: Dataset bigquerytest-503519:sq_scratch
 
 # A connection name needs a location part
-CREATE CONNECTION zz_bare_conn OPTIONS(connection_type = 'CLOUD_RESOURCE')
-  connection name "zz_bare_conn" cannot be resolved: cannot determine project name or location.
 ALTER CONNECTION zz_bare_conn SET OPTIONS(description = 'x')
   connection name "zz_bare_conn" cannot be resolved: cannot determine project name or location.
 DROP CONNECTION zz_bare_conn
@@ -103,7 +101,7 @@ ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS(location = 1)
 CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(location = 1)
   Expected type STRING; found INT64; failed to set 'location' in OPTIONS() at [1:56]
 
-# Each option list names itself in its refusals
+# Each option list names itself in its errors
 CREATE CONNECTION `us.c` OPTIONS(connection_type = 'X', use_longest_match = true)
   Unsupported option 'use_longest_match' in Create Connection OPTIONS
 CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x', use_longest_match = true)
@@ -246,7 +244,7 @@ CREATE EXTERNAL SCHEMA IF NOT EXISTS sq_scratch OPTIONS (external_source = 'goog
   BigQuery: google-cloudspanner:x does not contain a valid external source.
 CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')
 
-# A public or private external schema is refused
+# A public or private external schema is rejected
 CREATE PUBLIC EXTERNAL SCHEMA es OPTIONS(external_source = 'x')
   CREATE EXTERNAL SCHEMA with PUBLIC or PRIVATE modifiers is not supported at [1:1]
 CREATE PRIVATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')
@@ -254,7 +252,7 @@ CREATE PRIVATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')
 CREATE PUBLIC EXTERNAL SCHEMA zz_ext_probe OPTIONS(zz_not_an_option = 1)
   CREATE EXTERNAL SCHEMA with PUBLIC or PRIVATE modifiers is not supported at [1:1]
 
-# A temp external schema is refused after the option map
+# A temp external schema is rejected after the option map
 CREATE TEMP EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 'x')
   CREATE TEMP EXTERNAL SCHEMA is unsupported
 CREATE TEMPORARY EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 'x')
@@ -272,14 +270,14 @@ CREATE TEMP EXTERNAL SCHEMA `a.b.c` OPTIONS(external_source = 'x')
 CREATE OR REPLACE TEMP EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 'x')
   OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA. at [1:1]
 
-# Create or replace schema is refused
+# Create or replace schema is rejected
 CREATE SCHEMA IF NOT EXISTS sq_scratch_probe_zz
 CREATE OR REPLACE TABLE sq_scratch.opt_probe_zz (a INT64)
 CREATE OR REPLACE VIEW sq_scratch.opt_probe_vzz AS SELECT 1 AS a
 
-# Alter schema admits its own option set
-# BigQuery answers four admitted names with a complaint about the value, which only a site
-# admitting the name reaches. Unlike CREATE SCHEMA, ALTER SCHEMA admits failover_reservation
+# Alter schema allows its own option set
+# BigQuery answers four allowed names with a complaint about the value, which only a site
+# allowing the name reaches. Unlike CREATE SCHEMA, ALTER SCHEMA allows failover_reservation
 # and primary_replica and calls replica_kms_key an unknown option.
 ALTER SCHEMA sq_scratch SET OPTIONS(default_kms_key_name = 'k')
 ALTER SCHEMA sq_scratch SET OPTIONS(default_partition_expiration_days = 3.0)

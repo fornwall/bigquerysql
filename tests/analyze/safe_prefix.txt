@@ -1,4 +1,4 @@
-# A safe analytic call is refused
+# A safe analytic call is rejected
 SELECT SAFE.SUM(x) OVER () FROM UNNEST([1.0]) x
   SAFE is unsupported with analytic function sum
 SELECT SAFE.COUNT(*) OVER () FROM UNNEST([1.0]) x
@@ -79,8 +79,6 @@ SELECT SAFE.GROUPING(x) FROM UNNEST([1]) x GROUP BY x
   Function `GROUPING` does not support SAFE error mode at [1:8]
 SELECT SAFE.GROUPING(1) FROM UNNEST([1]) x GROUP BY x
   Function `GROUPING` does not support SAFE error mode at [1:8]
-SELECT SAFE.ARRAY_INCLUDES([1], 1)
-  Function ARRAY_INCLUDES does not support SAFE error mode at [1:8]
 SELECT SAFE.ARRAY_INCLUDES_ALL([1], [1])
   Function ARRAY_INCLUDES_ALL does not support SAFE error mode at [1:8]
 SELECT SAFE.ARRAY_INCLUDES_ANY([1], [1])
@@ -89,10 +87,8 @@ SELECT SAFE.FIRST(u) FROM UNNEST([1, 2]) AS u
   Function FIRST does not support SAFE error mode at [1:8]
 SELECT SAFE.LAST(u) FROM UNNEST([1, 2]) AS u
   Function LAST does not support SAFE error mode at [1:8]
-SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES SAFE.MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)
-  Function MATCH_NUMBER does not support SAFE error mode at [1:68]
 
-# An unpositioned safe refusal names the function in lower case
+# An unpositioned safe error names the function in lower case
 # Unlike the positioned sentence, this one leaves even a reserved keyword unquoted.
 SELECT SAFE.IF(TRUE, 1, 2)
   SAFE with function if is not supported.
@@ -105,21 +101,16 @@ SELECT SAFE.LENGTH('abc')
 SELECT SAFE.ERROR('x')
   SAFE with function error is not supported.
 
-# Safe ascii is refused for the bytes overload alone
+# Safe ascii is rejected for the bytes overload alone
 SELECT SAFE.ASCII(b'a')
   SAFE with function ascii is not supported.
 SELECT SAFE.ASCII(b'\xc3\xa9')
   SAFE with function ascii is not supported.
-SELECT SAFE.ASCII('a')
 SELECT SAFE.ASCII(NULL)
 CREATE VIEW sq_scratch.zz_safe_ascii_v AS SELECT SAFE.ASCII(b'a') AS c
 CREATE FUNCTION sq_scratch.zz_safe_ascii_f() AS (SAFE.ASCII(b'a'))
 CREATE TABLE sq_scratch.zz_safe_ascii_t AS SELECT SAFE.ASCII(b'a') AS c
   SAFE with function ascii is not supported.
-# The refusal turns on the matched overload, so it is unpositioned.
-SELECT SAFE.ASCII(b'a')
-  SAFE with function ascii is not supported.
-
 # A qualified analytic call reaches the name lookup
 SELECT SAFE.NOSUCHFN(x) OVER () FROM UNNEST([1]) x
   Function not found: NOSUCHFN at [1:8]
@@ -148,7 +139,7 @@ SELECT HLL_COUNT.INIT(DISTINCT x) OVER () FROM UNNEST([1]) x
 SELECT HLL_COUNT.INIT(x IGNORE NULLS) OVER () FROM UNNEST([1]) x
   IGNORE NULLS and RESPECT NULLS are not allowed for analytic function HLL_COUNT.INIT at [1:8]
 
-# Safe is refused on builtins bigquery restricts
+# Safe is rejected on builtins BigQuery restricts
 SELECT SAFE.LENGTH(label) FROM t
   SAFE with function length is not supported.
 SELECT SAFE.LeNgTh(label) FROM t

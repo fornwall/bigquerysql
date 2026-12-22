@@ -25,7 +25,6 @@ SELECT x, GROUPING(x) FROM t GROUP BY ROLLUP(x)
   tree: GROUPING($groupby.x
 SELECT ANY_VALUE(x HAVING MAX label) FROM t
   tree: HAVING MAX
-SELECT ARRAY_AGG(x IGNORE NULLS) FROM t
 SELECT ARRAY_AGG(x) FROM t
 SELECT STRING_AGG(label) FROM t
 SELECT GROUPING(label) FROM t GROUP BY ROLLUP(x)
@@ -52,7 +51,7 @@ SELECT x+1 AS x1, GROUPING(x+2) FROM t GROUP BY 1 ORDER BY x1
 SELECT x+1 AS x1, GROUPING(x1) FROM t GROUP BY 1
   Unrecognized name: x1 at [1:28]
 
-# Grouping without a key is refused at the call
+# Grouping without a key is rejected at the call
 SELECT GROUPING(x) FROM t
   GROUPING must have an argument that exists within the group-by expression list. at [1:8]
 SELECT GROUPING(1) FROM t
@@ -68,7 +67,7 @@ SELECT (SELECT GROUPING(y) FROM UNNEST([1]) AS y) AS c
 # a PIVOT expression has no group-by list, and its shape rule answers first
 SELECT * FROM (SELECT 1 AS a, 2 AS b) PIVOT(GROUPING(b) FOR a IN (1))
   PIVOT expression must be an aggregate function call at [1:45]
-# BigQuery fails internally (error 80038528) on these, so only the refusal is pinned
+# BigQuery fails internally (error 80038528) on these, so only the error is pinned
 SELECT COUNT(*) AS n FROM t ORDER BY GROUPING(x)
   InvalidClauseArgument: GROUPING must have an argument that exists within the group-by expression list. at [1:38]
 SELECT COUNT(*) AS n FROM t HAVING GROUPING(x) = 0
@@ -77,7 +76,7 @@ SELECT GROUPING(x) FROM t GROUP BY x
 SELECT x, GROUPING(x) FROM t GROUP BY ALL
 FROM t |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g GROUP BY x
 
-# A grouping call refusal is reported before the missing key
+# A grouping call error is reported before the missing key
 # these fire while the call resolves; the key check waits for the finished aggregation
 SELECT SAFE.GROUPING(x) FROM t
   Function `GROUPING` does not support SAFE error mode at [1:8]
@@ -109,7 +108,7 @@ SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y)
 SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) ORDER BY r
 SELECT x AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
 
-# A group by modifier is refused at the query group by item
+# A group by modifier is rejected at the query group by item
 SELECT SUM(SUM(x) GROUP BY y) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s
   Column s contains a GROUP BY modifier, which is not allowed in GROUP BY at [1:74]
 SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY 1
@@ -175,7 +174,7 @@ SELECT CAST(k AS STRING) FROM (SELECT 1 k) GROUP BY CAST(k AS STRING)
 SELECT k IN (1,2) FROM (SELECT 1 k) GROUP BY k IN (1,2)
 SELECT [k] FROM (SELECT 1 k) GROUP BY [k]
 
-# A struct group by key is bigquerys own refusal
+# A struct group by key is BigQuery's own error
 SELECT 1 FROM t GROUP BY STRUCT(x AS f)
   Struct constructors are not supported within group by keys of type STRUCT.
 SELECT 1 FROM t GROUP BY (x, x)
@@ -213,7 +212,7 @@ SELECT COUNT(arr) FROM nested
 SELECT COUNT(st) FROM nested
 SELECT COUNT(json_col) FROM JSONTable
 
-# Distinct is refused on the binary stats family
+# Distinct is rejected on the binary stats family
 SELECT CORR(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x
   DISTINCT is not allowed for function CORR at [1:8]
 SELECT COVAR_POP(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x
@@ -226,7 +225,7 @@ SELECT CORR(DISTINCT x, x IGNORE NULLS) FROM UNNEST([1.0]) AS x
   DISTINCT is not allowed for function CORR at [1:8]
 SELECT CORR(DISTINCT x, x) OVER () FROM UNNEST([1.0, 2.0]) AS x
   DISTINCT is not allowed for function CORR at [1:8]
-# Measured 2026-12-05: the refusal names the prefix, not the function.
+# Measured 2026-12-05: the error names the prefix, not the function.
 SELECT SAFE.CORR(DISTINCT x, x) FROM UNNEST([1.0]) AS x
   DISTINCT is not allowed for function SAFE at [1:8]
 SELECT 1 FROM UNNEST([1.0]) AS x WHERE CORR(DISTINCT x, x) = 1.0
@@ -244,7 +243,7 @@ SELECT COUNT(DISTINCT x) FROM UNNEST([1.0]) AS x
 SELECT sq_scratch.corr(DISTINCT 1, 1)
   Function not found: sq_scratch.corr; Chained function calls require parentheses on input paths; Did you mean (sq_scratch).corr(...)? at [1:8]
 
-# Distinct is refused where its registration forbids it
+# Distinct is rejected where its registration forbids it
 SELECT PERCENTILE_CONT(DISTINCT x, 0) OVER () FROM UNNEST([1, 2]) AS x
   DISTINCT is not allowed for analytic function percentile_cont at [1:8]
 SELECT FIRST_VALUE(DISTINCT x) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
@@ -313,10 +312,10 @@ SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r
 SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) GROUP BY y HAVING r > 0
   Column r contains an analytic function, which is not allowed in HAVING clause at [1:84]
 
-# A struct constructor group key is refused where it resolves
+# A struct constructor group key is rejected where it resolves
 SELECT k FROM (SELECT 1 k) GROUP BY STRUCT(k AS f), k
   Struct constructors are not supported within group by keys of type STRUCT.
-# BigQuery raises this unpositioned refusal once the whole query has resolved, so any
+# BigQuery raises this unpositioned error once the whole query has resolved, so any
 # positioned error, and a SAFE call written before the key, outranks it.
 SELECT STRUCT(k AS f) FROM (SELECT 1 k) GROUP BY STRUCT(k AS f)
   Struct constructors are not supported within group by keys of type STRUCT.

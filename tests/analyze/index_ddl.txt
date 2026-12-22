@@ -13,7 +13,7 @@ CREATE SEARCH INDEX zz_si ON sq_scratch.zz_no_such_table(c_string) OPTIONS(zz_no
   Table not found: sq_scratch.zz_no_such_table at [1:30]
   BigQuery: Not found: Table bigquerytest-503519:sq_scratch.zz_no_such_table was not found in location US
 
-# The two index kinds word option refusals differently
+# The two index kinds word option errors differently
 CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(zz_not_an_option = 1)
   Unknown option: zz_not_an_option at [1:50]
 CREATE VECTOR INDEX i ON nested(arr) OPTIONS(zz_not_an_option = 1)
@@ -23,7 +23,7 @@ CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(analyzer = 1)
 CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type = 1)
   Expected type STRING; found INT64; failed to set 'index_type' in OPTIONS() at [1:59]
 
-# An index create clause refusal starts with a space
+# An index create clause error starts with a space
 CREATE OR REPLACE SEARCH INDEX i ON KeyValue(Value)
    OR REPLACE clause is not supported when creating search index at [1:1]
 CREATE OR REPLACE SEARCH INDEX IF NOT EXISTS i ON KeyValue(Value)
@@ -35,7 +35,7 @@ CREATE UNIQUE SEARCH INDEX i ON KeyValue(Value)
 CREATE UNIQUE VECTOR INDEX i ON nested(arr) OPTIONS(index_type = 'IVF')
    UNIQUE is not supported when creating vector index at [1:1]
 
-# Or replace is refused only on a search index
+# Or replace is rejected only on a search index
 CREATE OR REPLACE VECTOR INDEX i ON nested(arr) OPTIONS(index_type = 'IVF')
   tree: CreateIndexStmt i ON nested VECTOR CREATE_OR_REPLACE
 # The sentence names CREATE INDEX for a vector index too.
@@ -69,7 +69,7 @@ DROP SEARCH INDEX zz_si ON sq_scratch.zz_no_such_table
 DROP SEARCH INDEX zz_si_absent ON sq_scratch.sweep
   BigQuery: Not found: Search index zz_si_absent on table bigquerytest-503519:sq_scratch.sweep
 
-# Create index refuses a bad option or column list
+# Create index rejects a bad option or column list
 CREATE VECTOR INDEX i ON nested(arr)
   Vector Index options cannot be empty.
 CREATE VECTOR INDEX i ON nested(arr) OPTIONS()
@@ -81,7 +81,7 @@ CREATE VECTOR INDEX i ON nested(arr, st) OPTIONS(index_type = 'IVF')
 CREATE SEARCH INDEX i ON KeyValue(Value, Value)
   Column Value found multiple times in i at [1:42]
 
-# An alter index action bigquery lacks is refused at the action
+# An alter index action BigQuery lacks is rejected at the action
 ALTER SEARCH INDEX i ON KeyValue RENAME TO j
   RENAME TO not supported in ALTER SEARCH INDEX at [1:34]
 ALTER VECTOR INDEX i ON KeyValue RENAME TO j
@@ -91,7 +91,7 @@ ALTER SEARCH INDEX i ON KeyValue SET DEFAULT COLLATE 'und:ci'
 ALTER SEARCH INDEX i ON KeyValue SET AS JSON '{}'
   ALTER SEARCH INDEX SET AS is not supported at [1:34]
 
-# An ai or plain index is refused before its table is read
+# An ai or plain index is rejected before its table is read
 CREATE AI INDEX i ON no_such_table(a)
   CREATE AI INDEX is not supported
 DROP AI INDEX IF EXISTS i ON no_such_table
@@ -102,13 +102,13 @@ CREATE INDEX i ON KeyValue(Value)
   CREATE INDEX is not supported at [1:1]
 
 # An alter index over an existing table resolves
-# BigQuery refuses these for the project's missing BACKGROUND reservation, which says
+# BigQuery rejects these for the project's missing BACKGROUND reservation, which says
 # nothing about the statement.
 ALTER VECTOR INDEX i ON KeyValue SET OPTIONS(index_type = 'IVF')
 
 # Index option values are not validated
-# BigQuery refuses each statement below. Its accepted analyzer and index_type values are
-# measured only in part, and the repeated-option refusal is not ordered against the catalog:
+# BigQuery rejects each statement below. Its accepted analyzer and index_type values are
+# measured only in part, and the repeated-option error is not ordered against the catalog:
 # `'NOT_AN_ANALYZER' is not a valid value; failed to set 'analyzer' in SEARCH INDEX OPTIONS`,
 # `'NOT_A_TYPE' is not a valid value; failed to set 'index_type' in OPTIONS()` and
 # `'analyzer' is specified more than once in SEARCH INDEX OPTIONS`.
@@ -122,7 +122,7 @@ CREATE SEARCH INDEX i1 ON `sq_scratch.pk_t`(other)
 CREATE VECTOR INDEX i3 ON `sq_scratch.pk_t` (sub) OPTIONS (index_type = 'IVF', distance_type = 'COSINE')
   BigQuery: The vector index field must be either the generated embedding column or the array of double when creating a vector index
 
-# Index clauses with unknown bigquery behavior are unsupported
+# Index clauses with unknown BigQuery behavior are unsupported
 CREATE SEARCH INDEX i ON KeyValue UNNEST(Value) (Value)
   unsupported: the UNNEST clause of CREATE SEARCH INDEX (BigQuery's response to it is not known)
 CREATE SEARCH INDEX i ON KeyValue(Value) WITH CONNECTION `sq_scratch.conn`

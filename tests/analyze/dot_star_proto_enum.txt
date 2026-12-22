@@ -13,7 +13,7 @@ SELECT s.* FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s)
 SELECT STRUCT(1 AS a).*, (SELECT AS STRUCT 2 AS b, 3 AS c).*
   tree: ProjectScan [$preproject.$struct#1, $preproject.$struct#5]
 
-# Dot star rejections match bigquery
+# Dot star rejections match BigQuery
 SELECT key.* FROM (SELECT 1 AS key)
   Dot-star is not supported for type INT64 at [1:8]
 SELECT arr.* FROM (SELECT [1,2] AS arr)
@@ -21,7 +21,7 @@ SELECT arr.* FROM (SELECT [1,2] AS arr)
 SELECT STRUCT(8 AS a).* EXCEPT (a)
   SELECT .* expands to zero columns after applying EXCEPT at [1:8]
 
-# Braced constructors are refused at the feature gate
+# Braced constructors are rejected at the feature check
 SELECT {a: 1}
   Braced constructors are not supported at [1:8]
 SELECT NEW x {a: 1}
@@ -37,7 +37,7 @@ SELECT NEW x(1)
 SELECT NEW a.b(1 AS x)
   Type not found: a.b at [1:12]
 
-# An unexpected braced suffix is refused after parsing
+# An unexpected braced suffix is rejected after parsing
 SELECT (STRUCT(1 AS x)){x: 2}
   Syntax error: Unexpected braced constructor at [1:24]
 SELECT (STRUCT(1 AS x)){x: 2}
@@ -80,7 +80,7 @@ SELECT ARRAY<TestEnum>[2]
 SELECT CAST('testenum1' AS TestEnum)
   tree: Cast(Literal(String("testenum1")) [STRING]) [`googlesql_test.TestEnum`]
 
-# Replace fields is refused at the feature gate
+# Replace fields is rejected at the feature check
 SELECT REPLACE_FIELDS(p, 1 AS a)
   REPLACE_FIELDS() is not supported at [1:8]
 SELECT REPLACE_FIELDS(p, 1 AS a.b, 2 AS c.(d.e))
