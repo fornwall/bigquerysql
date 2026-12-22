@@ -245,6 +245,7 @@ CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CSV', column_name_ch
   sheet_range option not valid for format CSV.
 CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CSV', column_name_character_map = 'V1', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
   column_name_character_map is not allowed in CREATE EXTERNAL TABLE.
+CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = CONCAT('C', 'SV'), uris = ['gs://sq-probe-bucket/b.csv'])
 # An object table has a format of its own.
 CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'CSV', object_metadata = 'SIMPLE', field_delimiter = 'ab', uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
   cannot explicitly specify format for object table

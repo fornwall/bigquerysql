@@ -192,6 +192,9 @@ LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples
   null_marker and null_markers are mutually exclusive and should not be set together.
 LOAD DATA INTO sq_scratch.zz_load_target FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'AVRO', source_column_match = 'POSITION', time_zone = 'UTC')
   source_column_match cannot be set to POSITION when using autodetect.
+# An option that the catalog does not evaluate is set, though its value is not known.
+LOAD DATA INTO sq_scratch.zz_rv_t FROM FILES (uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = UPPER('csv'))
+LOAD DATA INTO sq_scratch.zz_rv_t FROM FILES (uris = ARRAY_CONCAT(['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], []), format = 'CSV')
 # Declared columns take neither a mapping of the files' names nor a match by name.
 LOAD DATA INTO sq_scratch.ld_new (a STRING) FROM FILES (format = 'CSV', source_column_match = 'NAME', skip_leading_rows = -1, uris = ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'])
   skip_leading_rows may not be negative.

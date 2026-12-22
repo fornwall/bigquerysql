@@ -136,7 +136,8 @@ fn is_accepted(option: &str, written: &str) -> bool {
 pub(crate) struct FileOptions {
     target: OptionTarget,
     values: Vec<(&'static str, Value)>,
-    skipped_a_value: bool,
+    /// The options whose values the catalog did not evaluate.
+    unknown: Vec<&'static str>,
 }
 
 impl FileOptions {
@@ -144,7 +145,7 @@ impl FileOptions {
         FileOptions {
             target,
             values: Vec::new(),
-            skipped_a_value: false,
+            unknown: Vec::new(),
         }
     }
 
@@ -160,7 +161,7 @@ impl FileOptions {
             .expect("a list with an undeclared option is rejected by its names")
             .name;
         match value {
-            None => self.skipped_a_value = true,
+            None => self.unknown.push(option),
             Some(Value::Null) => {}
             Some(Value::Array(elements)) if elements.is_empty() => {}
             Some(value) => {
@@ -188,13 +189,13 @@ impl FileOptions {
     /// `error`, or that analysis cannot tell the error once it has skipped a value, which
     /// BigQuery may report first.
     fn unless_skipped(&self, error: Error) -> Result<()> {
-        Err(if self.skipped_a_value {
+        Err(if self.unknown.is_empty() {
+            error
+        } else {
             Error::unsupported(
                 "a rejection that depends on an option value computed by an expression the \
                  catalog did not evaluate",
             )
-        } else {
-            error
         })
     }
 
@@ -212,12 +213,14 @@ impl FileOptions {
             !has_partition_columns && self.is_set("hive_partition_uri_prefix"),
             "hive_partition_uri_prefix needs to be used with WITH PARTITION COLUMNS.",
         )?;
-        reject_if(!self.is_set("uris"), "required option uris missing")?;
+        reject_if(self.is_missing("uris"), "required option uris missing")?;
         reject_if(
             self.is_set("object_metadata") && self.is_set("format"),
             "cannot explicitly specify format for object table",
         )?;
-        let format = self.format().ok_or("required option format missing")?;
+        let Some(format) = self.format() else {
+            return reject_if(self.is_missing("format"), "required option format missing");
+        };
         let maps_column_names = self.is_set("column_name_character_map");
         reject_if(
             maps_column_names && declares_columns,
@@ -315,6 +318,10 @@ impl FileOptions {
 
     fn is_set(&self, name: &str) -> bool {
         self.value(name).is_some()
+    }
+
+    fn is_missing(&self, name: &str) -> bool {
+        !self.is_set(name) && !self.unknown.contains(&name)
     }
 
     fn is_negative(&self, name: &str) -> bool {
