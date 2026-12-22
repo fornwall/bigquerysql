@@ -6,6 +6,13 @@ experimental: any release may change its API.
 
 ## Unreleased
 
+### Added
+
+- `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
+- `resolved::Statement::node_name()` returns GoogleSQL's name of the statement,
+  and `Type::is_simple_type()` whether GoogleSQL calls the type simple.
+- `ParameterBound` implements `Display`: its number, or `MAX`.
+
 ### Changed
 
 - `Scan::is_ordered()` is true only while something reads the scan's order, as
