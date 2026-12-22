@@ -8916,7 +8916,7 @@ differential_privacy.test :: SELECT\n  WITH DIFFERENTIAL_PRIVACY int64,\n  EXIST
 differential_privacy.test :: SELECT\n  WITH DIFFERENTIAL_PRIVACY\n    OPTIONS(epsilon=10, delta=.01, max_groups_contributed=1)\n    int32,\n    COUNT(\n      IF(\n         EXISTS(SELECT 1 FROM SimpleTypesWithAnonymizationUid),\n         int32, NULL\n       )\n    ) AS cnt_value,\nFROM SimpleTypesWithAnonymizationUid\nGROUP BY int32\n	passing(override)	
 differential_privacy.test :: SELECT\n  WITH DIFFERENTIAL_PRIVACY\n    OPTIONS(epsilon=10, delta=.01, max_groups_contributed=1)\n    int64,\n    COUNT(\n      IF(\n         TRUE,\n         int64, NULL\n       )\n    ) AS cnt_value,\nFROM SimpleTypesWithAnonymizationUid\nGROUP BY 1\n	passing(override)	
 differential_privacy.test :: WITH T AS (\n  SELECT uid, int64, GROUPING(int64) AS grp\n  FROM SimpleTypesWithAnonymizationUid\n  GROUP BY uid, int64\n)\nSELECT WITH DIFFERENTIAL_PRIVACY int64\nFROM T\nGROUP BY int64;\n	passing	
-differential_privacy.test :: select * from\n  ((select with differential_privacy count(*), uid\n       from SimpleTypesWithAnonymizationUid group by uid) a\n  inner join\n  (select with differential_privacy sum(int64), uid\n       from SimpleTypesWithAnonymizationUid group by uid) b\n  on a.uid = b.uid);\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$aggregate.$agg1#13 AS `$col1` [INT64] ⏎ | +-$groupby.uid#14 AS uid [INT64] ⏎ | +-$aggregate.$agg1#27 AS `$col1` [INT64] ⏎ | +-$groupby.uid#28 A…
+differential_privacy.test :: select * from\n  ((select with differential_privacy count(*), uid\n       from SimpleTypesWithAnonymizationUid group by uid) a\n  inner join\n  (select with differential_privacy sum(int64), uid\n       from SimpleTypesWithAnonymizationUid group by uid) b\n  on a.uid = b.uid);\n	passing(override)	
 differential_privacy.test :: select @{hint_a=1} with DIFFERENTIAL_PRIVACY string\nfrom SimpleTypesWithAnonymizationUid\ngroup @{hint_b=2} by string;\n	failing	tree expected, we errored: got ERROR: Unexpected identifier "hint_a" (want QueryStmt ⏎ +-output_column_list= ⏎ | +-$groupby.string#13 AS string [STRING] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_lis…
 differential_privacy.test :: select WITH ANONYMIZATION `$differential_privacy_count`(1) from SimpleTypesWithAnonymizationUid;\n	passing(override)	
 differential_privacy.test :: select WITH DIFFERENTIAL_PRIVACY int64, count(*), sum(1, contribution_bounds_per_group => (0,1))\nfrom SimpleTypesWithAnonymizationUid\ngroup by int64;\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$groupby.int64#15 AS int64 [INT64] ⏎ | +-$aggregate.$agg1#13 AS `$col2` [INT64] ⏎ | +-$aggregate.$agg2#14 AS `$col3` [INT64] ⏎ +-query= ⏎   +-Pr…
@@ -12733,7 +12733,7 @@ group_by_all.test :: WITH Table5 AS (SELECT [1, 2, 3] AS arr_col)\nSELECT\n  ( S
 group_by_all.test :: WITH Table5 AS (SELECT [1, 2, 3] AS arr_col)\nSELECT\n  ( SELECT e FROM t5.arr_col AS e ) AS scalar_subq_col,\n  t5.arr_col\nFROM Table5 AS t5\nGROUP BY 1,2\n :: {{1,2}}	passing	
 group_by_all.test :: WITH Table5 AS (SELECT [1, 2, 3] AS arr_col)\nSELECT\n  ( SELECT e FROM t5.arr_col AS e ) AS scalar_subq_col,\n  t5.arr_col\nFROM Table5 AS t5\nGROUP BY ALL\n :: {{ALL}}	passing	
 group_by_all.test :: WITH Table5 AS (SELECT [1, 2, 3] AS arr_col)\nSELECT\n  ( SELECT t5.arr_col ) AS scalar_subq_col,\n  t5.arr_col\nFROM Table5 AS t5\nGROUP BY 2\n	passing	
-group_by_all.test :: WITH cte AS (\n  SELECT *, COUNT(*)\n  FROM (\n    SELECT 1 AS a, 2 AS b\n  )\n  GROUP BY ALL\n)\nSELECT *, SUM(1)\nFROM cte\nGROUP BY ALL\n	passing	
+group_by_all.test :: WITH cte AS (\n  SELECT *, COUNT(*)\n  FROM (\n    SELECT 1 AS a, 2 AS b\n  )\n  GROUP BY ALL\n)\nSELECT *, SUM(1)\nFROM cte\nGROUP BY ALL\n	passing(override)	
 group_by_all.test :: WITH cte AS (\n  SELECT *, COUNT(*)\n  FROM (\n    SELECT 1 AS a, 2 AS b\n  )\n  GROUP BY ALL\n)\nSELECT *\nFROM cte\n	passing	
 group_by_all.test :: select DISTINCT key, key\nfrom TestTable\nGROUP BY ALL\n :: {{GROUP BY ALL}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 group_by_all.test :: select DISTINCT key, key\nfrom TestTable\n\n :: {{}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
@@ -17656,8 +17656,8 @@ pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> AS t;\n	passing
 pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> LIMIT 10\n	passing	
 pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> WHERE x=1\n :: {{WHERE x=1}}	passing	
 pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> WINDOW count(*) OVER ()\n :: {{WINDOW count(*) OVER ()}}	passing	
-pipe_order_preservation.test :: select 1\n|> extend ARRAY(from KeyValue |> order by key |> select AS STRUCT *)\n	passing	
-pipe_order_preservation.test :: select 1\n|> extend ARRAY(from KeyValue |> select Key |> order by key)\n	passing	
+pipe_order_preservation.test :: select 1\n|> extend ARRAY(from KeyValue |> order by key |> select AS STRUCT *)\n	passing(override)	
+pipe_order_preservation.test :: select 1\n|> extend ARRAY(from KeyValue |> select Key |> order by key)\n	passing(override)	
 pipe_order_preservation.test :: select EXISTS(from KeyValue |> order by Key |> select Key)\n	passing	
 pipe_parenthesized_query_alias.test ::  (select 1 x, 2 y)  |> AS q\n|> STATIC_DESCRIBE\n|> SELECT x, q.y\n :: {{ |> AS q}}	passing(override)	
 pipe_parenthesized_query_alias.test ::  (select 1 x, 2 y) AS q\n|> STATIC_DESCRIBE\n|> SELECT x, q.y\n :: {{AS q}}	passing(override)	
@@ -18134,7 +18134,7 @@ pipe_set_operation.test :: select 1.0, "string"\n|> intersect all (from keyvalue
 pipe_set_operation.test :: select 1\n|> except distinct corresponding (from keyvalue)\n :: {{except distinct corresponding}}	passing	
 pipe_set_operation.test :: select 1\n|> inner except distinct by name (from keyvalue)\n :: {{inner except distinct by name}}	passing	
 pipe_set_operation.test :: select 5\n|> extend null, count(*) OVER ()\n|> union all (from keyvalue |> extend 10)\n	passing	
-pipe_set_operation.test :: select 5\n|> extend null\n|> union all (from keyvalue)\n	passing	
+pipe_set_operation.test :: select 5\n|> extend null\n|> union all (from keyvalue)\n	passing(override)	
 pipe_set_operation.test :: select as value cast(1 as int32)\n|> except distinct (select as value cast(2 as uint32))\n	passing(override)	
 pipe_set_operation.test :: select as value cast(1 as int32)\n|> except distinct (select cast(1 as uint32))\n	passing(override)	
 pipe_set_operation.test :: select cast(1 as int32) AS a\n|> full union distinct by name\n  (select cast(1 as float) as a),\n  (select cast(1 as int64) as b)\n :: {{by name}}	passing(override)	
@@ -19851,10 +19851,10 @@ select_star.test :: select * from KeyValue group by 3\n	passing
 select_star.test :: select * from KeyValue, TestTable\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 select_star.test :: select * from KeyValue\n	passing	
 select_star.test :: select * from TestTable\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
-select_star.test :: select * from\n(select *,2 from\n(select * from\n(select *,1 from KeyValue)))\n	passing	
+select_star.test :: select * from\n(select *,2 from\n(select * from\n(select *,1 from KeyValue)))\n	passing(override)	
 select_star.test :: select *, '---', kv2.*\nfrom KeyValue kv1\n     join KeyValue kv2 on true\n     full join KeyValue kv3 on true\n	passing	
 select_star.test :: select *\n	passing	
-select_star.test :: select *\nfrom (select 1),\n     (select 2) subq2,\n     (select 3 three)\n	passing	
+select_star.test :: select *\nfrom (select 1),\n     (select 2) subq2,\n     (select 3 three)\n	passing(override)	
 select_star.test :: select 1, key, *, 33, * from KeyValue\n	passing	
 select_star.test :: select 111, kv.*, 222 from KeyValue kv\n	passing	
 select_star.test :: select key from (select * from KeyValue)\n	passing	
@@ -24867,10 +24867,10 @@ with_recursive.test :: WITH RECURSIVE t1 AS (\n  SELECT 1 AS n UNION @{key = 3} 
 with_recursive.test :: WITH RECURSIVE t1 AS (\n  SELECT 1 AS n UNION @{key=1} ALL SELECT 2 AS n UNION @{key=1} ALL\n  SELECT n + 1 FROM t1\n) SELECT * FROM t1;\n	passing	
 with_recursive.test :: WITH RECURSIVE t1 AS (\n  SELECT 1 AS n UNION @{key=1} ALL SELECT 2 AS n UNION ALL\n  SELECT n + 1 FROM t1\n) SELECT * FROM t1;\n	passing	
 with_recursive.test :: WITH RECURSIVE t1 AS (\n  SELECT 1 AS n UNION ALL SELECT 2 AS n UNION @{key=1} ALL\n  SELECT n + 1 FROM t1\n) SELECT * FROM t1;\n	passing	
-with_recursive.test :: WITH RECURSIVE\n   A AS (SELECT * FROM B, C),\n   B AS (SELECT * FROM D),\n   C AS (SELECT * FROM D),\n   D AS (SELECT 1)\nSELECT * FROM A;\n	passing	
-with_recursive.test :: WITH RECURSIVE\n   D AS (SELECT 1),\n   C AS (SELECT * FROM D),\n   B AS (SELECT * FROM D),\n   A AS (SELECT * FROM B, C)\nSELECT * FROM A;\n	passing	
+with_recursive.test :: WITH RECURSIVE\n   A AS (SELECT * FROM B, C),\n   B AS (SELECT * FROM D),\n   C AS (SELECT * FROM D),\n   D AS (SELECT 1)\nSELECT * FROM A;\n	passing(override)	
+with_recursive.test :: WITH RECURSIVE\n   D AS (SELECT 1),\n   C AS (SELECT * FROM D),\n   B AS (SELECT * FROM D),\n   A AS (SELECT * FROM B, C)\nSELECT * FROM A;\n	passing(override)	
 with_recursive.test :: WITH RECURSIVE\n  A AS (SELECT * FROM B, C, D),\n  B AS (SELECT * FROM E, F),\n  C AS (SELECT * FROM E, F),\n  D AS (SELECT * FROM E, F),\n  E AS (SELECT * FROM F, G),\n  F AS (SELECT * FROM E, G),\n  G AS (SELECT 1)\nSELECT * FROM A;\n	passing	
-with_recursive.test :: WITH RECURSIVE\n  A AS (SELECT * FROM B, C, D),\n  B AS (SELECT * FROM E, F),\n  C AS (SELECT * FROM E, F),\n  D AS (SELECT * FROM E, F),\n  E AS (SELECT * FROM G),\n  F AS (SELECT * FROM G),\n  G AS (SELECT 1)\nSELECT * FROM A;\n	passing	
+with_recursive.test :: WITH RECURSIVE\n  A AS (SELECT * FROM B, C, D),\n  B AS (SELECT * FROM E, F),\n  C AS (SELECT * FROM E, F),\n  D AS (SELECT * FROM E, F),\n  E AS (SELECT * FROM G),\n  F AS (SELECT * FROM G),\n  G AS (SELECT 1)\nSELECT * FROM A;\n	passing(override)	
 with_recursive.test :: WITH RECURSIVE\n  A AS (SELECT 1 FROM A),\n  A AS (SELECT 2 FROM A)\nSELECT * FROM A;\n	passing	
 with_recursive.test :: WITH RECURSIVE\n  A AS (SELECT 1 FROM a),\n  a AS (SELECT 2 FROM A)\nSELECT * FROM A;\n	passing	
 with_recursive.test :: WITH RECURSIVE\n  KeyValue AS (SELECT * FROM UNNEST([1,2,3,4])),\n  t1 AS (SELECT * FROM KeyValue)\nSELECT * FROM t1;\n	passing	

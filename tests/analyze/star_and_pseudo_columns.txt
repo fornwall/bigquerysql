@@ -298,3 +298,24 @@ SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (MAX(x) AS n) FROM UNNEST([1
           aggregate_list: column=$aggregate.$agg2#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
           aggregate_list: column=$aggregate.n#5 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($array.x#1 INT64)], INT64)
           input: ArrayScan array_expr=Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
+
+# A query may not return an internal name twice, unlike a name of its own (dry runs of 2026-12-22)
+SELECT * FROM (SELECT 1), (SELECT 2)
+  Duplicate column names in the result are not supported. Found duplicate(s): $col1
+SELECT * FROM (SELECT 1, 2, 3), (SELECT 4 AS a, 5 AS b, 6), (SELECT 7, 8 AS c)
+  Duplicate column names in the result are not supported. Found duplicate(s): $col3, $col1
+SELECT *, *, * FROM UNNEST([1])
+  Duplicate column names in the result are not supported. Found duplicate(s): $unnest1
+SELECT 1 AS `$x`, 2 AS `$X`, 3 AS `bad!name`
+  Duplicate column names in the result are not supported. Found duplicate(s): $X
+SELECT * FROM (SELECT 1) UNION ALL SELECT * FROM (SELECT 2)
+SELECT 3, 4 UNION ALL SELECT * FROM (SELECT 1), (SELECT 2)
+SELECT *, 1 FROM (SELECT 1)
+SELECT * FROM (SELECT 1 AS a), (SELECT 2 AS a)
+SELECT COUNT(*) FROM (SELECT * FROM (SELECT 1), (SELECT 2))
+EXPORT DATA OPTIONS(uri='gs://a/b*', format='CSV') AS SELECT * FROM (SELECT 1), (SELECT 2)
+# after the rules of the query and before those of its join conditions
+SELECT * FROM (SELECT SAFE.MD5('a')), (SELECT 2)
+  SAFE with function md5 is not supported.
+SELECT * FROM (SELECT 1 AS k) a JOIN (SELECT 1 AS m) b ON a.k = b.m AND EXISTS(SELECT 1 FROM UNNEST([1])), (SELECT 1), (SELECT 2)
+  Duplicate column names in the result are not supported. Found duplicate(s): $col1

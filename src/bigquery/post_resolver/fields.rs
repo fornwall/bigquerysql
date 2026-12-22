@@ -1,6 +1,7 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
+use crate::ascii::NameSet;
 use crate::bigquery::field_name::{
     GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
     published_column_name, published_field_names, reserved_column_name_error, too_long_name_error,
@@ -173,6 +174,30 @@ fn output_names<'a>(
     });
     reject_if(empty)?;
     reject_if(names.find_map(|(name, ty)| too_long_name_error(name, ty)))
+}
+
+/// Rejects a query that returns two columns under the same internal name, such as `$col1`. Columns
+/// with a name of their own may repeat it.
+pub(super) fn repeated_internal_names(stmt: &r::Statement) -> Result<()> {
+    let r::Statement::Query(query) = stmt else {
+        return Ok(());
+    };
+    let names = query.output_columns.iter().map(|output| &*output.name);
+    let internal = names.filter(|name| name.starts_with('$'));
+    if internal.clone().nth(1).is_none() {
+        return Ok(());
+    }
+    let (mut seen, mut listed) = (NameSet::default(), NameSet::default());
+    let repeated: Vec<_> = internal
+        .filter(|name| !seen.insert(name) && listed.insert(name))
+        .collect();
+    if !repeated.is_empty() {
+        reject!(
+            "Duplicate column names in the result are not supported. Found duplicate(s): {}",
+            repeated.join(", ")
+        );
+    }
+    Ok(())
 }
 
 pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> Result<()> {

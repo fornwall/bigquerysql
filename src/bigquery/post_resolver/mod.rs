@@ -169,6 +169,7 @@ fn rules(
     if contents.option_or_hint && checking == Checking::Ordinary {
         hints::query_plan_hint(stmt)?;
     }
+    fields::repeated_internal_names(stmt)?;
     if contents.join_condition && (contents.subquery || contents.user_defined_call) && checks_body {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
