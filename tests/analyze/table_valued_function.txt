@@ -316,6 +316,12 @@ SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_val
 SELECT query.text, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS text))
 SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS prompt), query_column_to_search => 'prompt')
 
+# VECTOR_SEARCH reads a table through one list of columns at most, and text only with embeddings
+SELECT 1 FROM VECTOR_SEARCH((SELECT text FROM (SELECT * FROM documents)), 'text', query_value => 'hello')
+  Unsupported query pattern in the 1st argument query for VECTOR_SEARCH.
+SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'Value', query_value => 'hello')
+  No generation expression found for the column_to_search: Value.
+
 # VECTOR_SEARCH checks the form and then the value of each argument in their declared order
 SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => 0.5)
 SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => 0.5 + 1)
