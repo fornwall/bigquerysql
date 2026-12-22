@@ -551,29 +551,18 @@ impl Analyzer<'_> {
     ) -> Result<Vec<SelectOutput>> {
         self.block.projects.subqueries =
             SelectSubqueries::recording(select_may_resolve_twice(select, input.kind));
-        let items = self.resolve_select_list_first_pass(select, input.scope, input.kind)?;
+        let mut items = Vec::new();
+        for (index, column) in select.select_list.iter().enumerate() {
+            let before = items.len();
+            self.resolve_select_column(select, column, index, input.scope, input.kind, &mut items)?;
+            if input.kind == SelectKind::PipeAggregate {
+                self.block.projects.column_widths.push(items.len() - before);
+            }
+        }
         self.block.projects.subqueries.pause();
         let outputs = self.resolve_select_list_after_first_pass(select, order_by, input, items)?;
         self.block.projects.subqueries = SelectSubqueries::default();
         Ok(outputs)
-    }
-
-    fn resolve_select_list_first_pass<'a>(
-        &mut self,
-        select: &'a ast::Select,
-        scope: &Scope,
-        kind: SelectKind,
-    ) -> Result<Vec<SelectItem<'a>>> {
-        let mut items: Vec<SelectItem<'_>> = Vec::new();
-        for (i, col) in select.select_list.iter().enumerate() {
-            let before = items.len();
-            self.resolve_select_column(select, col, i, scope, kind, &mut items)?;
-            if kind == SelectKind::PipeAggregate {
-                self.block.projects.column_widths.push(items.len() - before);
-            }
-        }
-
-        Ok(items)
     }
 
     fn resolve_select_column<'a>(
