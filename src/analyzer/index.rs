@@ -77,20 +77,20 @@ impl<T: Named, L: Deref<Target = [T]>> Names<L> {
 
     /// The positions of the entries named `name`, in order.
     pub(super) fn positions(&self, name: &str) -> impl Iterator<Item = usize> {
-        let (scanned, hashed) = if self.list.len() < INDEXED_LENGTH {
-            (self.list.len(), None)
-        } else {
-            (0, Some(self.index().positions(name_hash(name))))
+        let named = move |&at: &usize| {
+            let candidate = self.list[at].name();
+            // Names of one length mostly differ in their last character.
+            candidate.len() == name.len()
+                && last_letter(candidate) == last_letter(name)
+                && candidate.eq_ignore_case(name)
         };
-        (0..scanned)
-            .chain(hashed.into_iter().flatten())
-            .filter(move |&at| {
-                let candidate = self.list[at].name();
-                // Names of one length mostly differ in their last character.
-                candidate.len() == name.len()
-                    && last_letter(candidate) == last_letter(name)
-                    && candidate.eq_ignore_case(name)
-            })
+        let mut scanned = 0..self.list.len();
+        let mut hashed =
+            (scanned.end >= INDEXED_LENGTH).then(|| self.index().positions(name_hash(name)));
+        std::iter::from_fn(move || match &mut hashed {
+            None => scanned.find(named),
+            Some(hashed) => hashed.find(named),
+        })
     }
 
     /// The first entry named `name`.
