@@ -1,5 +1,6 @@
 use super::walk::{CalledFunctions, called_body};
 use super::*;
+use crate::analyzer::free_columns;
 use crate::resolved::visit::Node;
 use std::collections::HashMap;
 
@@ -118,7 +119,8 @@ impl<'a> JoinPredicate<'a> {
         })
     }
 
-    /// BigQuery reads a call to a SQL function as a subquery of the function's body.
+    /// BigQuery reads a `WITH` expression as a subquery, and a call to a SQL function as one of the
+    /// function's body.
     fn unsupported_subquery(
         &self,
         with_entries: &HashMap<&'a str, Node<'a>>,
@@ -127,7 +129,11 @@ impl<'a> JoinPredicate<'a> {
         self.first_error(stack, |node| {
             let expr = node.as_expr()?;
             let parameters = match expr {
-                r::Expr::SubqueryExpr(subquery) => Some(&subquery.parameter_list),
+                r::Expr::SubqueryExpr(subquery) => {
+                    let parameters = subquery.parameter_list.iter();
+                    Some(parameters.map(|parameter| &parameter.column).collect())
+                }
+                r::Expr::WithExpr(_) => Some(free_columns(node)),
                 _ => {
                     expr.user_defined_function()?;
                     None
@@ -145,7 +151,7 @@ impl<'a> JoinPredicate<'a> {
             let depends_only_on = |side: &[r::ResolvedColumn]| {
                 parameters
                     .iter()
-                    .all(|parameter| side.iter().any(|column| column.id == parameter.column.id))
+                    .all(|parameter| side.iter().any(|column| column.id == parameter.id))
             };
             (!depends_only_on(self.left) && !depends_only_on(self.right)).then(|| {
                 "Subquery in join predicate should only depend on exactly one join side.".to_owned()
@@ -165,15 +171,17 @@ impl<'a> JoinPredicate<'a> {
                 stack.clear();
                 return Some(message);
             }
-            if let Node::Expr(r::Expr::SubqueryExpr(subquery)) = node {
-                if let Some(in_expr) = &subquery.in_expr {
-                    stack.push(Node::Expr(in_expr));
+            match node {
+                Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
+                    stack.extend(subquery.in_expr.as_deref().map(Node::Expr));
                 }
-                continue;
+                Node::Expr(r::Expr::WithExpr(_)) => {}
+                _ => {
+                    let from = stack.len();
+                    push_children_except_options(node, stack);
+                    stack[from..].reverse();
+                }
             }
-            let from = stack.len();
-            push_children_except_options(node, stack);
-            stack[from..].reverse();
         }
         None
     }

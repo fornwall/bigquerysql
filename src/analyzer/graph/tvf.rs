@@ -7,7 +7,7 @@ use crate::ast;
 use crate::error::{Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::resolved::visit::{NodeMut, VisitableMut};
+use crate::resolved::visit::{Node, NodeMut, VisitableMut};
 
 use super::super::expr::subquery::free_columns;
 use super::super::{Analyzer, NamedColumn, Scope, SharedNames, shared_names};
@@ -102,7 +102,7 @@ impl Analyzer<'_> {
         check_unambiguous(&names, call.span)?;
 
         let input_ids: ColumnIdSet = input.scan.column_list().iter().map(|c| c.id).collect();
-        let parameters: Vec<_> = free_columns(&subquery)
+        let parameters: Vec<_> = free_columns(Node::Scan(&subquery))
             .into_iter()
             .map(|column| r::KeyColumnRef {
                 is_correlated: !input_ids.contains(column.id),

@@ -103,6 +103,16 @@ WITH w AS (SELECT 1 AS id) SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.
 SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (WITH w AS (SELECT 1 FROM sq_scratch.gt_person) SELECT a.id) = 1
 CREATE VIEW sq_scratch.zz AS SELECT 1 AS x FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON (SELECT COUNT(*) FROM sq_scratch.gt_person) = 1
 
+# A WITH expression in a join condition is a subquery
+SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON WITH(z AS a.id, z = b.id)
+  Subquery in join predicate should only depend on exactly one join side.
+SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON WITH(z AS 1, z = 1)
+  Subquery in join predicate should depend on one of join sides.
+SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON WITH(z AS (SELECT COUNT(*) FROM sq_scratch.gt_person), z = a.id)
+  Unsupported subquery with table in join predicate.
+SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON WITH(z AS a.id, EXISTS(SELECT z))
+SELECT 1 FROM sq_scratch.gt_person a JOIN sq_scratch.gt_person b ON a.id = b.id AND WITH(z AS b.id, z > 1)
+
 # The joins of a WITH entry are checked where a query reads it, those of a recursive entry anyway
 WITH w AS (SELECT 1 FROM (SELECT 1 k) a JOIN (SELECT 1 k) b ON EXISTS(SELECT 1)) SELECT 1
 WITH w AS (SELECT 1 FROM (SELECT 1 k) a JOIN (SELECT 1 k) b ON EXISTS(SELECT 1)), v AS (SELECT 1 FROM w) SELECT 1
@@ -177,6 +187,15 @@ SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < 
   FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
 SELECT 1 FROM (SELECT id = 1 AS y FROM sq_scratch.gt_person) a FULL JOIN sq_scratch.gt_person b ON a.y
 SELECT 1 FROM (SELECT id, 1 AS y FROM sq_scratch.gt_person) a FULL JOIN sq_scratch.gt_person b ON a.id = a.y
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON (a.id, a.name) = (b.id, b.name)
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON TRUE = (a.id = b.id)
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON TRUE = (a.id < b.id)
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON CAST(a.name AS BOOL)
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON CASE a.id WHEN b.id THEN TRUE ELSE FALSE END
+  FULL OUTER JOIN cannot be used without a condition that is an equality of fields from both sides of the join.
+SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON CASE 1 WHEN 1 THEN a.id = b.id ELSE FALSE END
 
 # A FULL JOIN that BigQuery drops, or turns into another join, needs no equality
 SELECT 1 FROM sq_scratch.gt_person a FULL JOIN sq_scratch.gt_person b ON a.id < b.id WHERE a.id = 1

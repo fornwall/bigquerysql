@@ -97,7 +97,7 @@ impl SelectSubqueries {
                     span: query.span,
                     scan: scan.clone(),
                     names: Rc::clone(names),
-                    correlated: !free_columns(scan).is_empty(),
+                    correlated: !free_columns(scan.as_node()).is_empty(),
                 },
             );
         }
@@ -284,7 +284,7 @@ impl Analyzer<'_> {
     }
 
     fn correlation_parameters(&self, subquery: &r::Scan) -> Vec<r::KeyColumnRef> {
-        free_columns(subquery)
+        free_columns(subquery.as_node())
             .into_iter()
             .map(|column| r::KeyColumnRef {
                 is_correlated: self.is_correlated_column(column),
@@ -377,11 +377,11 @@ impl Analyzer<'_> {
     }
 }
 
-/// The columns `scan` reads but does not produce, by id.
-pub(in crate::analyzer) fn free_columns(scan: &r::Scan) -> Vec<&r::ResolvedColumn> {
+/// The columns `root` reads but does not produce, by id.
+pub(crate) fn free_columns(root: Node<'_>) -> Vec<&r::ResolvedColumn> {
     let mut read = Vec::new();
     let mut produced = crate::analyzer::ColumnIdSet::default();
-    let mut nodes = vec![scan.as_node()];
+    let mut nodes = vec![root];
     while let Some(node) = nodes.pop() {
         node.referenced_columns(&mut read);
         match node {

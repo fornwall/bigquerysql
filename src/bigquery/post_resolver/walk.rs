@@ -21,6 +21,7 @@ pub(super) struct Contents {
     pub(super) grouping_sets: bool,
     pub(super) join_condition: bool,
     pub(super) full_join: bool,
+    /// An expression subquery, or a `WITH` expression.
     pub(super) subquery: bool,
     pub(super) user_defined_call: bool,
 }
@@ -51,7 +52,9 @@ impl Contents {
                     }
                 },
                 Node::MergeStmt(_) => contents.join_condition = true,
-                Node::Expr(r::Expr::SubqueryExpr(_)) => contents.subquery = true,
+                Node::Expr(r::Expr::SubqueryExpr(_) | r::Expr::WithExpr(_)) => {
+                    contents.subquery = true;
+                }
                 Node::Expr(expr) => {
                     contents.user_defined_call |= expr.user_defined_function().is_some();
                 }

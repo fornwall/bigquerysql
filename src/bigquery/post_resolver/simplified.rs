@@ -287,7 +287,7 @@ impl<'a> Simplifier<'a> {
                 }
             }
             B::If | B::InternalCaseNoValue => simplify(&args[0]).varies(),
-            B::InternalCaseWithValue => false,
+            B::InternalCaseWithValue => simplify(&args[0]).equal(simplify(&args[1])).varies(),
             _ => true,
         }
     }
@@ -356,7 +356,6 @@ impl<'a> Simplifier<'a> {
                 args,
                 ..
             } => self.call(*function, args, inside_expression),
-            r::Expr::Cast { expr, ty, .. } if expr.ty() == ty => simplify(expr),
             r::Expr::Cast { expr, ty, .. } => {
                 let varies =
                     !inside_expression && is_replaced_late(expr) || simplify(expr).varies();
