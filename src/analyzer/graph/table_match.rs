@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use crate::ast;
-use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
@@ -16,19 +15,12 @@ use super::operator::check_unambiguous;
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_table_match(
         &mut self,
-        property_graph: Arc<PropertyGraph>,
         match_op: &ast::GqlMatch,
         shape: Option<&ast::Select>,
     ) -> Result<(r::Scan, SharedNames)> {
-        if match_op.optional {
-            return Err(Error::unsupported(
-                "OPTIONAL MATCH in the direct GRAPH_TABLE form",
-            ));
-        }
         let hint_list = self.resolve_hint(match_op.hint.as_deref())?;
 
-        let (mut pattern, pattern_names) =
-            self.resolve_graph_pattern(property_graph.as_ref(), &match_op.pattern, &[])?;
+        let (mut pattern, pattern_names) = self.resolve_graph_pattern(&match_op.pattern, &[])?;
         pattern.hint_list = hint_list;
         let (shape_expr_list, names) = match shape {
             Some(shape) => self.resolve_graph_table_shape(shape, pattern_names)?,
@@ -39,7 +31,7 @@ impl Analyzer<'_> {
             .extend(column_list.iter().map(|column| column.id));
         Ok((
             r::Scan::GraphTable(r::GraphTableScan {
-                property_graph,
+                property_graph: self.property_graph(),
                 input_scan: Box::new(r::Scan::GraphPattern(pattern)),
                 shape_expr_list,
                 column_list,
@@ -69,14 +61,7 @@ impl Analyzer<'_> {
         let mut names = Vec::with_capacity(shape.select_list.len());
         for (index, item) in shape.select_list.iter().enumerate() {
             match item {
-                ast::SelectColumn::Expr {
-                    expr, alias, order, ..
-                } => {
-                    if order.is_some() {
-                        return Err(Error::unsupported(
-                            "per-item ordering suffix in GRAPH_TABLE COLUMNS",
-                        ));
-                    }
+                ast::SelectColumn::Expr { expr, alias, .. } => {
                     if alias.is_none() && !names_itself(expr) {
                         return Err(unnamed_column(item.span()));
                     }

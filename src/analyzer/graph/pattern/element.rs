@@ -11,9 +11,9 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
 
-use super::super::super::{Analyzer, HorizontalAggregationContext, NamedColumn};
+use super::super::super::{Analyzer, HorizontalAggregationContext, NamedColumn, Scope};
+use super::PatternContext;
 use super::expression::property_access;
-use super::label::NamedLabels;
 
 pub(super) struct BoundElement {
     pub(super) scan: r::Scan,
@@ -21,20 +21,12 @@ pub(super) struct BoundElement {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn bind_anonymous_graph_node(
-        &mut self,
-        graph: &PropertyGraph,
-    ) -> Result<BoundElement> {
-        self.bind_graph_node(graph, None, &NamedLabels::default(), &[])
-    }
-
     pub(super) fn bind_graph_node(
         &mut self,
-        graph: &PropertyGraph,
+        context: PatternContext<'_>,
         filler: Option<&ast::GraphElementPatternFiller>,
-        labels: &NamedLabels<'_>,
-        working_names: &[NamedColumn],
     ) -> Result<BoundElement> {
+        let PatternContext { graph, labels, .. } = context;
         let label_expr = labels.resolve(graph, filler, GraphElementKind::Node)?;
         let tables = matching_tables(&graph.node_tables, |table| table, &label_expr);
         let ty = element_type(
@@ -42,7 +34,7 @@ impl Analyzer<'_> {
             GraphElementKind::Node,
             tables.iter().map(|table| &**table),
         );
-        let (named, filter_expr) = self.bind_graph_element(graph, filler, ty, working_names)?;
+        let (named, filter_expr) = self.bind_graph_element(context, filler, ty)?;
         if let Some(cost) = filler.and_then(|filler| filler.cost.as_ref()) {
             reject!(
                 cost.span(),
@@ -62,11 +54,10 @@ impl Analyzer<'_> {
 
     pub(super) fn bind_graph_edge(
         &mut self,
-        graph: &PropertyGraph,
+        context: PatternContext<'_>,
         edge: &ast::GraphEdgePattern,
-        labels: &NamedLabels<'_>,
-        working_names: &[NamedColumn],
     ) -> Result<BoundElement> {
+        let PatternContext { graph, labels, .. } = context;
         let filler = edge.filler.as_ref();
         let label_expr = labels.resolve(graph, filler, GraphElementKind::Edge)?;
         let tables = matching_tables(&graph.edge_tables, |table| &table.element, &label_expr);
@@ -75,11 +66,11 @@ impl Analyzer<'_> {
             GraphElementKind::Edge,
             tables.iter().map(|table| &table.element),
         );
-        let (named, filter_expr) = self.bind_graph_element(graph, filler, ty, working_names)?;
+        let (named, filter_expr) = self.bind_graph_element(context, filler, ty)?;
         let cost_expr = self.resolve_graph_edge_cost(
             filler.and_then(|filler| filler.cost.as_deref()),
             &named,
-            working_names,
+            context.working_names,
         )?;
         let hint_list = self.resolve_hint(filler.and_then(|filler| filler.hint.as_deref()))?;
         let lhs_hint_list = self.resolve_hint(edge.lhs_hint.as_ref().map(|edge| &*edge.hint))?;
@@ -101,17 +92,16 @@ impl Analyzer<'_> {
     /// Names the column of a pattern element, and resolves the filter the element carries.
     fn bind_graph_element(
         &mut self,
-        graph: &PropertyGraph,
+        context: PatternContext<'_>,
         filler: Option<&ast::GraphElementPatternFiller>,
         ty: Type,
-        working_names: &[NamedColumn],
     ) -> Result<(NamedColumn, Option<r::Expr>)> {
         let Some(filler) = filler else {
             return Ok((self.graph_element_column(None, ty), None));
         };
-        self.reject_outer_graph_element_redefinition(filler, working_names)?;
+        self.reject_outer_graph_element_redefinition(filler, context.working_names)?;
         let named = self.graph_element_column(filler.name.as_ref(), ty);
-        let filter = self.resolve_element_filter(graph, filler, &named, working_names)?;
+        let filter = self.resolve_element_filter(context, filler, &named)?;
         Ok((named, filter))
     }
 
@@ -167,9 +157,8 @@ impl Analyzer<'_> {
         graph: &PropertyGraph,
         specification: &ast::GraphPropertySpecification,
         element: &NamedColumn,
-        working_names: &[NamedColumn],
+        scope: &Scope,
     ) -> Result<Option<r::Expr>> {
-        let scope = self.graph_pattern_filter_scope(std::slice::from_ref(element), working_names);
         let mut equalities = Vec::with_capacity(specification.properties.len());
         for property in &specification.properties {
             let access = property_access(
@@ -178,7 +167,7 @@ impl Analyzer<'_> {
                 &property.name.name,
                 property.name.span,
             )?;
-            let value = self.resolve_expr_in("Property value expr", &property.value, &scope)?;
+            let value = self.resolve_expr_in("Property value expr", &property.value, scope)?;
             let value_span = property.value.span();
             equalities.push(Some(self.resolve_operator_at(
                 BuiltinFunction::InternalEqual,
@@ -192,10 +181,9 @@ impl Analyzer<'_> {
 
     fn resolve_element_filter(
         &mut self,
-        graph: &PropertyGraph,
+        context: PatternContext<'_>,
         filler: &ast::GraphElementPatternFiller,
         element: &NamedColumn,
-        working_names: &[NamedColumn],
     ) -> Result<Option<r::Expr>> {
         if let (Some(_), Some(where_clause)) = (&filler.properties, &filler.where_clause) {
             reject!(
@@ -203,12 +191,14 @@ impl Analyzer<'_> {
                 "WHERE clause cannot be used together with property specification"
             );
         }
+        let element_names = std::slice::from_ref(element);
+        let scope = &self.graph_pattern_filter_scope(element_names, context.working_names);
         if let Some(properties) = &filler.properties {
-            return self.resolve_property_specification(graph, properties, element, working_names);
+            return self.resolve_property_specification(context.graph, properties, element, scope);
         }
         self.resolve_graph_where_clause(
             filler.where_clause.as_deref(),
-            &self.graph_pattern_filter_scope(std::slice::from_ref(element), working_names),
+            scope,
             HorizontalAggregationContext::Forbidden,
         )
     }

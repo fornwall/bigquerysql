@@ -27,8 +27,13 @@ GRAPH g LET x = 1 TABLESAMPLE RESERVOIR (5 ROWS PARTITION BY x) WITH WEIGHT AS w
   Unsupported sampling method RESERVOIR for TABLESAMPLE.
 SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT AS w
   WITH WEIGHT is unsupported with TABLESAMPLE.
+
+# A graph table takes the operators of any table, and one of them
 SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) TABLESAMPLE SYSTEM (1 PERCENT) TABLESAMPLE BERNOULLI (2 PERCENT)
-  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+  Unsupported combination of table operators. The only allowed combination is PIVOT/UNPIVOT followed by TABLESAMPLE.  at [1:75]
+SELECT * FROM GRAPH_TABLE(g RETURN nope AS x) TABLESAMPLE SYSTEM (1 PERCENT) TABLESAMPLE SYSTEM (2 PERCENT)
+  Unsupported combination of table operators. The only allowed combination is PIVOT/UNPIVOT followed by TABLESAMPLE.  at [1:78]
+SELECT * FROM GRAPH_TABLE(g RETURN 1 AS x) AS t MATCH_RECOGNIZE(ORDER BY t.x MEASURES MAX(t.x) AS m PATTERN (a+) DEFINE a AS t.x > 0)
 
 # Tablesample operand checks are the ordinary clauses
 GRAPH g TABLESAMPLE BERNOULLI (101 PERCENT) RETURN 1

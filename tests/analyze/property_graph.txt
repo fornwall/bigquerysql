@@ -1283,9 +1283,11 @@ GRAPH g LET k = 1 MATCH ->{1,2}-> RETURN k
             exprs: column=$graph_table.k#12 INT64 expr=ColumnRef($graph_table.k#1 INT64)
             input: GraphRefScan column_list=[$graph_table.k#1, $element_table.$element4#10, $element_table.$element5#11]
 
-# A graph call capture names a column or earns the unrecognized name sentence
+# A graph call captures only columns
 GRAPH g CALL (nosuchname) { RETURN 1 AS one } RETURN one
-  Unrecognized name: nosuchname at [1:15]
+  Unrecognized name nosuchname at [1:15]
+SELECT (SELECT x FROM GRAPH_TABLE(g CALL (o) { RETURN 1 AS x } RETURN x)) FROM (SELECT 1 AS id) o
+  Not a column: o at [1:43]
 
 # A capture listed twice is bound by correlated equalities alone
 GRAPH g MATCH (n) CALL (n, n) { MATCH (n) RETURN 1 AS one } RETURN one

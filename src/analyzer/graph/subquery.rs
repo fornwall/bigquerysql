@@ -1,11 +1,10 @@
-use crate::ascii::EqIgnoreCase as _;
 use crate::stable_sort;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ast;
-use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result, Span};
+use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -15,47 +14,14 @@ use super::operator::{WorkingTable, check_unambiguous};
 use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
 impl Analyzer<'_> {
-    pub(super) fn with_active_property_graph<T>(
-        &mut self,
-        graph: Arc<PropertyGraph>,
-        resolve: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<T> {
-        let mut outer = std::mem::replace(
-            &mut self.graph,
-            super::GraphQuery {
-                property_graph: Some(graph),
-                ..super::GraphQuery::default()
-            },
-        );
-        let result = resolve(self);
-        std::mem::swap(&mut self.graph, &mut outer);
-        result
-    }
-
-    fn graph_for_subquery(
-        &self,
-        explicit: Option<&ast::PathExpression>,
-    ) -> Result<Arc<PropertyGraph>> {
-        match (explicit, &self.graph.property_graph) {
-            (Some(path), _) => self.find_property_graph(path),
-            (None, Some(graph)) => Ok(graph.clone()),
-            (None, None) => Err(Error::unsupported(
-                "graph-less GQL subquery outside an active property graph",
-            )),
-        }
-    }
-
     pub(crate) fn resolve_graph_pattern_exists_subquery(
         &mut self,
         query: &ast::GqlGraphPatternQuery,
     ) -> Result<(r::Scan, Scope)> {
-        let graph = self.graph_for_subquery(query.graph.as_ref())?;
-        self.with_active_property_graph(graph.clone(), |analyzer| {
-            let (mut pattern, _) =
-                analyzer.resolve_graph_pattern(graph.as_ref(), &query.pattern, &[])?;
+        self.in_graph(query.graph.as_ref(), query.span, |analyzer| {
+            let (mut pattern, _) = analyzer.resolve_graph_pattern(&query.pattern, &[])?;
             pattern.input_scan = Some(Box::new(r::Scan::SingleRow));
-            let pattern = r::Scan::GraphPattern(pattern);
-            Ok(analyzer.finish_exists_graph_scan(graph, pattern))
+            Ok(analyzer.finish_exists_graph_scan(r::Scan::GraphPattern(pattern)))
         })
     }
 
@@ -63,20 +29,14 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::GqlLinearOpsQuery,
     ) -> Result<(r::Scan, Scope)> {
-        let graph = self.graph_for_subquery(query.graph.as_ref())?;
-        self.with_active_property_graph(graph.clone(), |analyzer| {
+        self.in_graph(query.graph.as_ref(), query.span, |analyzer| {
             let input = WorkingTable::single_row(query.span);
-            let resolved =
-                analyzer.resolve_graph_operator_list(graph.as_ref(), &query.ops, input)?;
-            Ok(analyzer.finish_exists_graph_scan(graph, resolved.scan))
+            let resolved = analyzer.resolve_graph_operator_list(&query.ops, input)?;
+            Ok(analyzer.finish_exists_graph_scan(resolved.scan))
         })
     }
 
-    fn finish_exists_graph_scan(
-        &mut self,
-        graph: Arc<PropertyGraph>,
-        input: r::Scan,
-    ) -> (r::Scan, Scope) {
+    fn finish_exists_graph_scan(&mut self, input: r::Scan) -> (r::Scan, Scope) {
         let name: Arc<str> = "literal_true".into();
         let column = self.new_column(GRAPH_TABLE_PRODUCER, Arc::clone(&name), Type::Bool);
         self.recorded_column_access.insert(column.id);
@@ -106,16 +66,8 @@ impl Analyzer<'_> {
             scan_list: vec![inner],
             column_list: vec![column.clone()],
         });
-        let scan = r::Scan::GraphTable(r::GraphTableScan {
-            property_graph: graph,
-            input_scan: Box::new(linear),
-            shape_expr_list: Vec::new(),
-            column_list: vec![column.clone()],
-        });
-        (
-            scan,
-            self.scope_of(shared_names([NamedColumn::implicit(name, column)])),
-        )
+        let names = shared_names([NamedColumn::implicit(name, column)]);
+        (self.graph_table_scan(linear), self.scope_of(names))
     }
 
     pub(super) fn resolve_graph_inline_call(
@@ -124,9 +76,7 @@ impl Analyzer<'_> {
         input: WorkingTable,
     ) -> Result<WorkingTable> {
         let ast::QueryBody::Gql(gql) = &call.subquery.body else {
-            return Err(Error::unsupported(
-                "inline graph CALL body that is not a braced GQL query",
-            ));
+            unreachable!("the parser reads a graph query in the braces of a CALL");
         };
         let query = &gql.graph_table;
         if let Some(graph) = &query.graph {
@@ -142,59 +92,41 @@ impl Analyzer<'_> {
             );
         };
         let ast::GraphTableBody::Block(ops) = &query.body else {
-            return Err(Error::unsupported(
-                "inline graph CALL body that is not an operator block",
-            ));
+            unreachable!("only GRAPH_TABLE has a lone MATCH");
         };
         if call.optional {
             input.reject_optional_call_without_columns(call.span)?;
         }
-        let graph = self.graph.property_graph.clone().ok_or_else(|| {
-            Error::unsupported("inline graph CALL outside an active property graph")
-        })?;
 
+        let scope = self.scope_of(Rc::clone(&input.names));
         let mut captures = Vec::with_capacity(capture_list.len());
         let mut parameters = Vec::with_capacity(capture_list.len());
         for name in capture_list {
-            let local: Vec<&NamedColumn> = input
-                .names
-                .iter()
-                .filter(|column| column.name.eq_ignore_case(&name.name))
-                .collect();
-            let (column, is_explicit, is_correlated) = match &local[..] {
-                [only] => (&only.column, only.is_explicit, false),
-                [_, ..] => return Err(ambiguous_name(name.span, &name.name)),
-                [] => match self
-                    .correlation
-                    .as_deref()
-                    .map_or(Lookup::NotFound, |scope| scope.lookup(&name.name))
-                {
-                    Lookup::Ambiguous => return Err(ambiguous_name(name.span, &name.name)),
-                    Lookup::AccessError(message) => {
-                        reject!(name.span, "{message}");
-                    }
-                    found => match found.column() {
-                        Some(named) => (&named.column, named.is_explicit, true),
-                        None => {
-                            return Err(Error::name_not_found(
-                                name.span,
-                                format!(
-                                    "Unrecognized name: {}",
-                                    crate::lexer::keyword::to_identifier_literal(&name.name)
-                                ),
-                            ));
-                        }
-                    },
+            let found = scope.lookup(&name.name);
+            let identifier = || to_identifier_literal(&name.name);
+            let captured = match found {
+                Lookup::Ambiguous => return Err(ambiguous_name(name.span, &name.name)),
+                Lookup::AccessError(message) => reject!(name.span, "{message}"),
+                Lookup::NotFound => {
+                    return Err(Error::name_not_found(
+                        name.span,
+                        format!("Unrecognized name {}", identifier()),
+                    ));
+                }
+                found => match found.column() {
+                    Some(captured) => captured,
+                    None => reject!(name.span, "Not a column: {}", identifier()),
                 },
             };
-            captures.push(if is_explicit {
-                NamedColumn::explicit(name.name.as_str(), column.clone())
-            } else {
-                NamedColumn::implicit(name.name.as_str(), column.clone())
-            });
+            let name = name.name.as_str();
+            captures.push(NamedColumn::as_explicit_as(
+                captured,
+                name,
+                captured.column.clone(),
+            ));
             parameters.push(r::KeyColumnRef {
-                column: column.clone(),
-                is_correlated,
+                column: captured.column.clone(),
+                is_correlated: self.is_correlated_column(&captured.column),
             });
         }
         stable_sort::sort_by_key(&mut parameters, |parameter| parameter.column.id);
@@ -208,11 +140,7 @@ impl Analyzer<'_> {
             .correlation
             .replace(Rc::new(CorrelationScope::new(capture_scope)));
         let outer_captures = std::mem::replace(&mut self.graph.call_captures, captures);
-        let resolved = self.resolve_graph_operator_list(
-            graph.as_ref(),
-            ops,
-            WorkingTable::single_row(query.span),
-        );
+        let resolved = self.resolve_graph_operator_list(ops, WorkingTable::single_row(query.span));
         self.correlation = outer_correlation;
         self.graph.call_captures = outer_captures;
         let resolved = resolved?;
@@ -221,13 +149,7 @@ impl Analyzer<'_> {
         Rc::make_mut(&mut names).extend(resolved.names.iter().cloned());
         self.reject_graph_output_capture_collisions(&names, input.names_span)?;
         check_unambiguous(&names, call.subquery.span)?;
-        let subquery_columns = resolved.scan.column_list().to_vec();
-        let subquery = r::Scan::GraphTable(r::GraphTableScan {
-            property_graph: graph,
-            input_scan: Box::new(resolved.scan),
-            shape_expr_list: Vec::new(),
-            column_list: subquery_columns,
-        });
+        let subquery = self.graph_table_scan(resolved.scan);
         Ok(WorkingTable {
             scan: graph_call_scan(call.optional, input.scan, subquery, parameters),
             names,

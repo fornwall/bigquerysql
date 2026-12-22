@@ -3,7 +3,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ast;
-use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
@@ -79,47 +78,18 @@ impl Analyzer<'_> {
         sample_op: &ast::GqlSample,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
-        let mut resolved = self.resolve_graph_sample_clause(&sample_op.sample, input)?;
-        resolved.names_span = sample_op.span;
-        self.reject_graph_output_capture_collisions(&resolved.names, sample_op.span)?;
-        Ok(resolved)
-    }
-
-    pub(crate) fn resolve_graph_table_postfix(
-        &mut self,
-        postfix: &[ast::PostfixTableOperator],
-        mut input: WorkingTable,
-    ) -> Result<WorkingTable> {
-        for operator in postfix {
-            input = match operator {
-                ast::PostfixTableOperator::Sample(sample) => {
-                    self.resolve_graph_sample_clause(sample, input)?
-                }
-                ast::PostfixTableOperator::MatchRecognize(_) => {
-                    return Err(Error::unsupported("MATCH_RECOGNIZE resolution"));
-                }
-            };
-        }
-        Ok(input)
-    }
-
-    fn resolve_graph_sample_clause(
-        &mut self,
-        sample: &ast::SampleClause,
-        input: WorkingTable,
-    ) -> Result<WorkingTable> {
         let scope = self.graph_scope(&input.names);
-        let (scan, scope) = self.resolve_tablesample(sample, input.scan, scope)?;
+        let (scan, scope) = self.resolve_tablesample(&sample_op.sample, input.scan, scope)?;
+        self.reject_graph_output_capture_collisions(&scope.columns, sample_op.span)?;
         Ok(WorkingTable {
             scan,
             names: scope.columns,
-            ..input
+            names_span: sample_op.span,
         })
     }
 
     pub(super) fn resolve_graph_set_operation(
         &mut self,
-        property_graph: &PropertyGraph,
         set_op: &ast::GqlSetOperation,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
@@ -145,7 +115,6 @@ impl Analyzer<'_> {
         let mut branches = Vec::with_capacity(set_op.inputs.len());
         for branch in &set_op.inputs {
             let resolved = self.resolve_graph_operator_list(
-                property_graph,
                 branch,
                 WorkingTable {
                     scan: input.scan.clone(),

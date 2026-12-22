@@ -4,6 +4,7 @@ use crate::ast;
 use crate::catalog::PropertyGraph;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
+use operator::WorkingTable;
 use std::sync::Arc;
 
 pub(super) const GRAPH_TABLE_PRODUCER: &str = "$graph_table";
@@ -64,59 +65,69 @@ impl Analyzer<'_> {
         Ok(())
     }
 
+    /// Resolves a query of the graph that `explicit` names, or else of the graph around it.
+    fn in_graph<T>(
+        &mut self,
+        explicit: Option<&ast::PathExpression>,
+        span: Span,
+        resolve: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let graph = match (explicit, &self.graph.property_graph) {
+            (Some(path), _) => self.property_graph_named(&path.name_strs(), Some(path.span))?,
+            (None, Some(graph)) => Arc::clone(graph),
+            (None, None) => reject!(
+                span,
+                "No graph reference found in the current context of graph subquery. Try starting \
+                 the graph subquery with the GRAPH clause"
+            ),
+        };
+        let query = GraphQuery {
+            property_graph: Some(graph),
+            ..GraphQuery::default()
+        };
+        let outer = std::mem::replace(&mut self.graph, query);
+        let result = resolve(self);
+        self.graph = outer;
+        result
+    }
+
+    /// The graph whose query is being resolved.
+    fn property_graph(&self) -> Arc<PropertyGraph> {
+        let graph = self.graph.property_graph.as_ref();
+        Arc::clone(graph.expect("a graph query is being resolved"))
+    }
+
     pub(super) fn resolve_graph_table(
         &mut self,
         query: &ast::GraphTableQuery,
     ) -> Result<(r::Scan, Scope)> {
-        let graph = self.graph_of_table_query(query)?;
-        let (scan, names) =
-            self.with_active_property_graph(graph.clone(), |analyzer| match &query.body {
-                ast::GraphTableBody::Block(ops) => {
-                    analyzer.resolve_graph_operator_block(graph, ops)
-                }
+        let (scan, names) = self.in_graph(query.graph.as_ref(), query.span, |analyzer| {
+            let ops = match &query.body {
                 ast::GraphTableBody::Match { match_op, columns } => {
-                    analyzer.resolve_graph_table_match(graph, match_op, columns.as_deref())
+                    return analyzer.resolve_graph_table_match(match_op, columns.as_deref());
                 }
-            })?;
-        let resolved = self.resolve_graph_table_postfix(
-            &query.postfix,
-            operator::WorkingTable {
-                scan,
-                names,
-                names_span: query.span,
-            },
-        )?;
-        Ok((resolved.scan, self.scope_of(resolved.names)))
-    }
-
-    fn graph_of_table_query(&self, query: &ast::GraphTableQuery) -> Result<Arc<PropertyGraph>> {
-        let graph = match &query.graph {
-            Some(path) => Some(self.find_property_graph(path)?),
-            None => self.graph.property_graph.clone(),
-        };
-        self.validate_graph_table_patterns(&query.body)?;
-        match (&query.body, graph) {
-            (ast::GraphTableBody::Block(ops), Some(_))
-                if query.graph.is_none() && !starts_with_match(ops) =>
-            {
-                Err(invalid!(
+                ast::GraphTableBody::Block(ops) => ops,
+            };
+            if query.graph.is_none() && !starts_with_match(ops) {
+                reject!(
                     ops.span,
                     "Match should be the first operator when the graph reference is omitted"
-                ))
+                );
             }
-            (_, Some(graph)) => Ok(graph),
-            (ast::GraphTableBody::Block(_), None) => Err(Error::unsupported(
-                "graph-less GQL subquery outside an active property graph",
-            )),
-            (ast::GraphTableBody::Match { .. }, None) => Err(Error::unsupported(
-                "graph context inheritance for a direct GRAPH_TABLE match",
-            )),
-        }
+            let input = WorkingTable::single_row(ops.span);
+            let resolved = analyzer.resolve_graph_operator_list(ops, input)?;
+            Ok((analyzer.graph_table_scan(resolved.scan), resolved.names))
+        })?;
+        Ok((scan, self.scope_of(names)))
     }
 
-    fn find_property_graph(&self, path: &ast::PathExpression) -> Result<Arc<PropertyGraph>> {
-        let names = path.name_strs();
-        self.property_graph_named(&names, Some(path.span))
+    fn graph_table_scan(&self, input: r::Scan) -> r::Scan {
+        r::Scan::GraphTable(r::GraphTableScan {
+            property_graph: self.property_graph(),
+            column_list: input.column_list().to_vec(),
+            input_scan: Box::new(input),
+            shape_expr_list: Vec::new(),
+        })
     }
 
     pub(super) fn property_graph_named(

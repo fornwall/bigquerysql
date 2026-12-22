@@ -4,7 +4,7 @@ use bigquerysql::{ErrorKind, analyze};
 use bigquerysql_compliance::corpus::format::{escape_one_line, unescape_one_line};
 use bigquerysql_compliance::reference::catalog::read_catalog;
 
-/// The table `sweep` and the graph `g2` of scripts/bq_fixtures.sql.
+/// The table `sweep` and the graphs `g2` and `g4` of scripts/bq_fixtures.sql.
 const CATALOG: &str = "\
 table sweep(c_bool BOOL, c_int64 INT64, c_float64 FLOAT64, c_numeric NUMERIC,
     c_bignumeric BIGNUMERIC, c_string STRING, c_bytes BYTES, c_date DATE, c_datetime DATETIME,
@@ -14,6 +14,15 @@ table g_person(id INT64, name STRING)
 graph sq_scratch.g2(id INT64, name STRING)
 label Person(id, name)
 node g_person(id) labels(Person) has(id, name)
+table pk1_t(id INT64, other INT64)
+table g_knows(src INT64, dst INT64, since STRING)
+graph sq_scratch.g4(id INT64, name STRING, other INT64, since STRING)
+label Person(id, name)
+label Other(id, other)
+label Knows(since)
+node g_person(id) labels(Person) has(id, name)
+node pk1_t(id) labels(Other) has(id, other)
+edge g_knows(src, dst) labels(Knows) has(since) from g_person(src = id) to pk1_t(dst = id)
 ";
 
 /// Prints `<sql>\t<verdict>\t<error>` for each line of the file in the first argument.

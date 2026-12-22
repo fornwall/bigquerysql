@@ -30,6 +30,12 @@ GRAPH g LET x = 1 RETURN VALUE { MATCH (n) RETURN x AS y } AS value
   tree: y#3 INT64 expr=ColumnRef($graph_table.x#1 INT64, is_correlated)
 GRAPH g RETURN VALUE { RETURN 1 AS y } AS value
   Match should be the first operator when the graph reference is omitted at [1:24]
+SELECT EXISTS { MATCH (n) }
+  No graph reference found in the current context of graph subquery. Try starting the graph subquery with the GRAPH clause at [1:8]
+SELECT EXISTS { MATCH (n) RETURN 1 AS x }
+  No graph reference found in the current context of graph subquery. Try starting the graph subquery with the GRAPH clause at [1:15]
+SELECT ARRAY { RETURN 1 AS x }
+  No graph reference found in the current context of graph subquery. Try starting the graph subquery with the GRAPH clause at [1:14]
 
 # An inline call receives only the columns it captures
 SELECT VALUE { GRAPH g CALL (outer_x) { RETURN outer_x AS y } RETURN y AS y } AS result FROM (SELECT 1 AS outer_x)

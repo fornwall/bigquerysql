@@ -104,9 +104,11 @@ impl Analyzer<'_> {
         &mut self,
         graph: &ast::GraphTableQuery,
     ) -> Result<(r::Scan, Scope)> {
+        self.check_postfix_table_operators(false, &graph.postfix)?;
         let alias = graph.alias.as_ref().map(|alias| alias.name.name.clone());
         let (scan, scope) = self.resolve_graph_table(graph)?;
-        Ok((scan, self.operand_scope(alias, scope.columns)))
+        let scope = self.operand_scope(alias, scope.columns);
+        self.resolve_postfix_table_operators(None, &graph.postfix, scan, scope)
     }
 
     fn resolve_table_subquery(&mut self, ts: &ast::TableSubquery) -> Result<(r::Scan, Scope)> {

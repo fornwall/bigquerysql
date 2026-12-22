@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -40,9 +39,6 @@ impl WorkingTable {
 /// them. One call keeps the recursive operator-list frame to a single error temporary at
 /// opt-level 0.
 fn check_operator_order(ops: &[ast::GqlOperator]) -> Result<()> {
-    if ops.is_empty() {
-        return Err(Error::unsupported("empty GQL operator list"));
-    }
     reject_operator_after_update(ops)?;
     reject_order_by_limit_offset(ops)
 }
@@ -97,26 +93,8 @@ fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_graph_operator_block(
-        &mut self,
-        property_graph: Arc<PropertyGraph>,
-        ops: &ast::GqlOperatorList,
-    ) -> Result<(r::Scan, SharedNames)> {
-        let input = WorkingTable::single_row(ops.span);
-        let resolved = self.resolve_graph_operator_list(property_graph.as_ref(), ops, input)?;
-        let column_list = resolved.scan.column_list().to_vec();
-        let scan = r::Scan::GraphTable(r::GraphTableScan {
-            property_graph,
-            input_scan: Box::new(resolved.scan),
-            shape_expr_list: Vec::new(),
-            column_list,
-        });
-        Ok((scan, resolved.names))
-    }
-
     pub(super) fn resolve_graph_operator_list(
         &mut self,
-        property_graph: &PropertyGraph,
         ops: &ast::GqlOperatorList,
         mut input: WorkingTable,
     ) -> Result<WorkingTable> {
@@ -124,7 +102,7 @@ impl Analyzer<'_> {
 
         let mut scan_list = Vec::with_capacity(ops.len());
         for op in ops {
-            let resolved = self.resolve_graph_operator(property_graph, op, input)?;
+            let resolved = self.resolve_graph_operator(op, input)?;
 
             let next_input = r::Scan::GraphRef(r::GraphRefScan {
                 column_list: columns_of(&resolved.names),
@@ -138,7 +116,7 @@ impl Analyzer<'_> {
 
         let column_list = scan_list
             .last()
-            .expect("the list was checked non-empty")
+            .expect("the grammar has no empty operator list")
             .column_list()
             .to_vec();
         Ok(WorkingTable {
@@ -152,14 +130,11 @@ impl Analyzer<'_> {
 
     fn resolve_graph_operator(
         &mut self,
-        property_graph: &PropertyGraph,
         op: &ast::GqlOperator,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
         match op {
-            ast::GqlOperator::List(nested) => {
-                self.resolve_graph_operator_list(property_graph, nested, input)
-            }
+            ast::GqlOperator::List(nested) => self.resolve_graph_operator_list(nested, input),
             ast::GqlOperator::Return(return_op) => self.resolve_graph_select(
                 SelectKind::GraphReturn,
                 &return_op.select,
@@ -167,9 +142,7 @@ impl Analyzer<'_> {
                 return_op.span,
                 input,
             ),
-            ast::GqlOperator::Match(match_op) => {
-                self.resolve_graph_match(property_graph, match_op, input)
-            }
+            ast::GqlOperator::Match(match_op) => self.resolve_graph_match(match_op, input),
             ast::GqlOperator::Let(let_op) => self.resolve_graph_let(let_op, input),
             ast::GqlOperator::Filter(filter) => self.resolve_graph_filter(filter, input),
             ast::GqlOperator::OrderByAndPage(order_page) => {
@@ -189,7 +162,7 @@ impl Analyzer<'_> {
             }
             ast::GqlOperator::NamedCall(call) => self.resolve_graph_named_call(call, input),
             ast::GqlOperator::SetOperation(set_op) => {
-                self.resolve_graph_set_operation(property_graph, set_op, input)
+                self.resolve_graph_set_operation(set_op, input)
             }
             // An error in its turn, after the operators before it resolve.
             ast::GqlOperator::Dml(dml) => {
@@ -250,13 +223,11 @@ impl Analyzer<'_> {
 
     fn resolve_graph_match(
         &mut self,
-        property_graph: &PropertyGraph,
         match_op: &ast::GqlMatch,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
         let hint_list = self.resolve_hint(match_op.hint.as_deref())?;
-        let (mut pattern, names) =
-            self.resolve_graph_pattern(property_graph, &match_op.pattern, &input.names)?;
+        let (mut pattern, names) = self.resolve_graph_pattern(&match_op.pattern, &input.names)?;
         pattern.hint_list = hint_list;
         let names = if match_op.optional {
             restore_multiply_declared_names(input.names, names)

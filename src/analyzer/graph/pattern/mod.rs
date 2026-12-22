@@ -22,6 +22,16 @@ mod path;
 mod quantifier;
 
 use filter::is_graph_group_variable;
+use label::NamedLabels;
+
+/// What the elements and the subpaths of a MATCH pattern resolve in.
+#[derive(Clone, Copy)]
+struct PatternContext<'a> {
+    graph: &'a PropertyGraph,
+    labels: &'a NamedLabels<'a>,
+    /// The names of the operators before the MATCH.
+    working_names: &'a [NamedColumn],
+}
 
 struct PathInput {
     scans: Vec<r::Scan>,
@@ -48,17 +58,20 @@ struct PathInfo {
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_pattern(
         &mut self,
-        graph: &PropertyGraph,
         pattern: &ast::GraphPattern,
         working_names: &[NamedColumn],
     ) -> Result<(Box<r::GraphPatternScan>, SharedNames)> {
         self.validate_graph_pattern(pattern)?;
-        let labels = label::NamedLabels::for_pattern(graph, pattern)?;
+        let graph = &*self.property_graph();
+        let context = PatternContext {
+            graph,
+            labels: &NamedLabels::for_pattern(graph, pattern)?,
+            working_names,
+        };
         let mut input_scan_list = Vec::with_capacity(pattern.paths.len());
         let mut path_names = Vec::new();
         for path in &pattern.paths {
-            let (scan, mut names) =
-                self.resolve_top_level_graph_path(graph, path, &labels, working_names)?;
+            let (scan, mut names) = self.resolve_top_level_graph_path(context, path)?;
             path_names.append(&mut names);
             input_scan_list.push(r::Scan::GraphPath(scan));
         }
@@ -99,26 +112,22 @@ impl Analyzer<'_> {
 
     fn resolve_top_level_graph_path(
         &mut self,
-        graph: &PropertyGraph,
+        context: PatternContext<'_>,
         path: &ast::GraphPathPattern,
-        labels: &label::NamedLabels<'_>,
-        working_names: &[NamedColumn],
     ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
-        let (scan, names) = self.resolve_graph_path(graph, path, labels, working_names)?;
+        let (scan, names) = self.resolve_graph_path(context, path)?;
         if scan.path_cost.is_none() {
             return Ok((scan, names));
         }
         // GoogleSQL resolves a path with edge costs again, which its column ids show.
-        let (scan, names) = self.resolve_graph_path(graph, path, labels, working_names)?;
+        let (scan, names) = self.resolve_graph_path(context, path)?;
         Ok((scan, names))
     }
 
     fn resolve_graph_path(
         &mut self,
-        graph: &PropertyGraph,
+        context: PatternContext<'_>,
         path: &ast::GraphPathPattern,
-        labels: &label::NamedLabels<'_>,
-        working_names: &[NamedColumn],
     ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
         let mut input = PathInput {
             scans: Vec::with_capacity(path.factors.len() + 2),
@@ -130,18 +139,13 @@ impl Analyzer<'_> {
             if matches!(factor, ast::GraphPathBase::Edge(_))
                 && (input.scans.is_empty() || previous_was_edge)
             {
-                input.push(self.bind_anonymous_graph_node(graph)?);
+                input.push(self.bind_graph_node(context, None)?);
             }
             let bound = match factor {
-                ast::GraphPathBase::Node(node) => {
-                    self.bind_graph_node(graph, Some(&node.filler), labels, working_names)
-                }
-                ast::GraphPathBase::Edge(edge) => {
-                    self.bind_graph_edge(graph, edge, labels, working_names)
-                }
+                ast::GraphPathBase::Node(node) => self.bind_graph_node(context, Some(&node.filler)),
+                ast::GraphPathBase::Edge(edge) => self.bind_graph_edge(context, edge),
                 ast::GraphPathBase::Path(subpath) => {
-                    let (scan, mut names) =
-                        self.resolve_graph_path(graph, subpath, labels, working_names)?;
+                    let (scan, mut names) = self.resolve_graph_path(context, subpath)?;
                     input.element_columns.extend(
                         scan.column_list
                             .iter()
@@ -158,16 +162,15 @@ impl Analyzer<'_> {
             previous_was_edge = matches!(factor, ast::GraphPathBase::Edge(_));
         }
         if previous_was_edge {
-            input.push(self.bind_anonymous_graph_node(graph)?);
+            input.push(self.bind_graph_node(context, None)?);
         }
-        self.finish_graph_path(graph, path, working_names, input)
+        self.finish_graph_path(context, path, input)
     }
 
     fn finish_graph_path(
         &mut self,
-        graph: &PropertyGraph,
+        context: PatternContext<'_>,
         path: &ast::GraphPathPattern,
-        working_names: &[NamedColumn],
         input: PathInput,
     ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
         let PathInput {
@@ -187,7 +190,7 @@ impl Analyzer<'_> {
             .expect("validated graph path has a tail node")
             .clone();
         let path_column = path.path_name.as_ref().map(|path_name| {
-            let named = self.bind_named_graph_path(graph, path_name, &element_columns);
+            let named = self.bind_named_graph_path(context.graph, path_name, &element_columns);
             names.push(named.clone());
             named.column
         });
@@ -195,7 +198,7 @@ impl Analyzer<'_> {
             self.resolve_multiply_declared_graph_names(&names, 0, path.span, "GraphPathPattern")?;
         let where_filter = self.resolve_graph_where_clause(
             path.where_clause.as_deref(),
-            &self.graph_pattern_filter_scope(&names, working_names),
+            &self.graph_pattern_filter_scope(&names, context.working_names),
             HorizontalAggregationContext::Allowed,
         )?;
         let filter_expr =
@@ -243,36 +246,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(super) fn validate_graph_table_patterns(&self, body: &ast::GraphTableBody) -> Result<()> {
-        match body {
-            ast::GraphTableBody::Match { match_op, .. } => {
-                self.validate_graph_pattern(&match_op.pattern)
-            }
-            ast::GraphTableBody::Block(ops) => self.validate_gql_patterns(ops),
-        }
-    }
-
-    pub(super) fn validate_gql_patterns(&self, ops: &ast::GqlOperatorList) -> Result<()> {
-        for op in ops {
-            match op {
-                ast::GqlOperator::Match(match_op) => {
-                    self.validate_graph_pattern(&match_op.pattern)?;
-                }
-                ast::GqlOperator::List(nested) => {
-                    self.validate_gql_patterns(nested)?;
-                }
-                ast::GqlOperator::SetOperation(set) => {
-                    for input in &set.inputs {
-                        self.validate_gql_patterns(input)?;
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn validate_graph_pattern(&self, pattern: &ast::GraphPattern) -> Result<()> {
+    fn validate_graph_pattern(&self, pattern: &ast::GraphPattern) -> Result<()> {
         let mut variables_with_cost: FastMap<String, bool> = FastMap::default();
         for path in &pattern.paths {
             if path.parenthesized && path.search_prefix.is_some() {
