@@ -264,16 +264,6 @@ impl<'a> Visitor<'a> for Vec<&'a ResolvedColumn> {
     }
 }
 
-struct ForEachColumn<F>(F);
-
-impl<'a, F: FnMut(&ResolvedColumn)> Visitor<'a> for ForEachColumn<F> {
-    const VISITS_COLUMNS: bool = true;
-
-    fn column(&mut self, column: &'a ResolvedColumn) {
-        (self.0)(column);
-    }
-}
-
 struct MapColumnIds<'a, F> {
     nodes: Vec<NodeMut<'a>>,
     map: F,
@@ -334,12 +324,6 @@ impl<'a> Node<'a> {
     /// collect every column the tree reads.
     pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
         self.visit_fields(out);
-    }
-
-    /// Calls `f` with each column this node defines or references: the ones
-    /// [`VisitableMut::map_column_ids`] rewrites. Descendants are not visited.
-    pub fn for_each_column(self, f: impl FnMut(&ResolvedColumn)) {
-        self.visit_fields(&mut ForEachColumn(f));
     }
 }
 

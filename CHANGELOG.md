@@ -178,6 +178,8 @@ experimental: any release may change its API.
 - `TvfScan::history_bounds` with `HistoryBounds`, `HistoryInput` and
   `HistoryBoundsEvaluation`: the scan has the function and its arguments, and
   `node_source` tells a table read in a `TABLE` clause from another.
+- `resolved::visit::Node::for_each_column`: analysis numbers columns from 1, so an
+  engine can take ids of its own from 2³² up.
 - What only a program that runs scripts needs: `service::defines_procedure` and, in
   `service::script`, `declared_variable`, the `reject_*` functions for the variables
   and parameters of a statement, and `SuppliedParameters`.

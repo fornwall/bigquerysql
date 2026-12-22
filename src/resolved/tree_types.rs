@@ -11,9 +11,6 @@ use super::{ResolvedColumn, ScanSpine, SharedColumns};
 
 /// Receives the child nodes and columns in the fields of a node.
 pub(super) trait Visitor<'a> {
-    /// Whether [`column`](Self::column) does anything; if not, shared schemas stay unflattened.
-    const VISITS_COLUMNS: bool = false;
-
     fn node(&mut self, _node: Node<'a>) {}
 
     fn nodes(&mut self, nodes: impl Iterator<Item = Node<'a>>) {
@@ -23,9 +20,7 @@ pub(super) trait Visitor<'a> {
     fn column(&mut self, _column: &'a ResolvedColumn) {}
 
     /// Receives a column in a field marked `as read`.
-    fn read_column(&mut self, column: &'a ResolvedColumn) {
-        self.column(column);
-    }
+    fn read_column(&mut self, _column: &'a ResolvedColumn) {}
 }
 
 /// [`Visitor`] of mutably borrowed fields.
@@ -245,12 +240,6 @@ impl Field for SharedColumns {
 
     fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
         d.columns(name, self);
-    }
-
-    fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
-        if V::VISITS_COLUMNS {
-            self.iter().for_each(|column| visitor.column(column));
-        }
     }
 
     fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
