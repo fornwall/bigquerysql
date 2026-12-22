@@ -29,7 +29,7 @@ enum Action<'a> {
     Cte(&'a str, usize),
 }
 
-pub(crate) fn snapshots_in_written_order<'a>(
+pub(crate) fn snapshots_in_source_order<'a>(
     tables: &[CatalogTablePath<'a>],
 ) -> Vec<(&'a PathExpression, &'a ForVersionClause)> {
     let mut snapshots: Vec<_> = tables
@@ -175,9 +175,7 @@ impl<'a> Node<'a> {
 
     fn walk_table_paths(self, scope: Scope<'a>) -> TablePaths<'a> {
         let mut scopes = vec![scope];
-        let mut paths = Vec::new();
-        let mut local = Vec::new();
-        let mut literals = Vec::new();
+        let mut found = TablePaths::default();
         let mut stack = vec![Action::Visit(self, 0)];
         let mut children = Vec::new();
         while let Some(action) = stack.pop() {
@@ -265,18 +263,11 @@ impl<'a> Node<'a> {
                 Node::TablePathExpression(table) => {
                     let table_path = match &table.base {
                         TablePathBase::Path(path) => {
-                            if is_catalog_path(path, &scopes[scope]) {
-                                paths.push(CatalogTablePath {
-                                    path,
-                                    for_system_time: table.for_system_time.as_deref(),
-                                });
-                            } else {
-                                local.push(path);
-                            }
+                            found.add(path, table.for_system_time.as_deref(), &scopes[scope]);
                             Some(path)
                         }
                         TablePathBase::StringLiteral(literal) => {
-                            literals.push(&**literal);
+                            found.literals.push(&**literal);
                             None
                         }
                         TablePathBase::Unnest(_) => None,
@@ -292,32 +283,51 @@ impl<'a> Node<'a> {
                 }
                 Node::TableClause(table) => {
                     if let TableClauseSource::Path(path) = &table.source {
-                        if is_catalog_path(path, &scopes[scope]) {
-                            paths.push(CatalogTablePath {
-                                path,
-                                for_system_time: None,
-                            });
-                        } else {
-                            local.push(path);
-                        }
+                        found.add(path, None, &scopes[scope]);
                     }
                 }
                 _ => {}
             }
             push_children(&mut stack, &children, scope);
         }
-        TablePaths {
-            catalog: paths,
-            local,
-            literals,
-        }
+        found
     }
 }
 
+#[derive(Default)]
 struct TablePaths<'a> {
     catalog: Vec<CatalogTablePath<'a>>,
     local: Vec<&'a PathExpression>,
     literals: Vec<&'a Expr>,
+}
+
+impl<'a> TablePaths<'a> {
+    fn add(
+        &mut self,
+        path: &'a PathExpression,
+        for_system_time: Option<&'a ForVersionClause>,
+        scope: &Scope<'_>,
+    ) {
+        let Some(first) = path.names.first() else {
+            return self.local.push(path);
+        };
+        let shadowing = if path.names.len() == 1 {
+            &scope.ctes
+        } else {
+            &scope.aliases
+        };
+        if shadowing
+            .iter()
+            .any(|name| name.eq_ignore_case(first.as_str()))
+        {
+            self.local.push(path);
+        } else {
+            self.catalog.push(CatalogTablePath {
+                path,
+                for_system_time,
+            });
+        }
+    }
 }
 
 fn push_with_entries<'a>(
@@ -350,20 +360,6 @@ fn alias_name<'a>(alias: Option<&'a Alias>, path: Option<&'a PathExpression>) ->
     alias
         .map(|alias| alias.name.as_str())
         .or_else(|| Some(path?.names.last()?.as_str()))
-}
-
-fn is_catalog_path(path: &PathExpression, scope: &Scope<'_>) -> bool {
-    let Some(first) = path.names.first() else {
-        return false;
-    };
-    let shadowing = if path.names.len() == 1 {
-        &scope.ctes
-    } else {
-        &scope.aliases
-    };
-    !shadowing
-        .iter()
-        .any(|name| name.eq_ignore_case(first.as_str()))
 }
 
 fn push_children<'a>(stack: &mut Vec<Action<'a>>, children: &[Node<'a>], scope: usize) {

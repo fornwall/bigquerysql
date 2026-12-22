@@ -2,7 +2,7 @@ use super::time_travel::relation_arguments;
 use super::{Analyzer, name_parts, name_strs};
 use crate::ascii;
 use crate::ast;
-use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
+use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::tables_before_analysis::{TableLookup, tables_looked_up_before_analysis};
 use crate::catalog::{StoredBodyRead, Table, TableKind};
@@ -67,7 +67,7 @@ fn remove_self_references(tables: &mut Vec<CatalogTablePath<'_>>, reads: &TableL
 impl Analyzer<'_> {
     pub(super) fn look_up_tables(&mut self, reads: &TableLookup<'_>) -> Result<()> {
         let tables = catalog_tables_read_first(reads);
-        for (path, clause) in snapshots_in_written_order(&tables) {
+        for (path, clause) in snapshots_in_source_order(&tables) {
             self.evaluate_query_snapshot_time(path, clause)?;
         }
         let views = self.find_views_among(tables)?;

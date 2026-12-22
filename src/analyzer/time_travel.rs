@@ -14,7 +14,7 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let relation_arguments = relation_arguments(parameters);
         let tables = root.catalog_table_paths(&relation_arguments);
-        for (_, clause) in ast::catalog_paths::snapshots_in_written_order(&tables) {
+        for (_, clause) in ast::catalog_paths::snapshots_in_source_order(&tables) {
             if clause.expr.descendants().any(|node| {
                 matches!(
                     node.as_expr(),

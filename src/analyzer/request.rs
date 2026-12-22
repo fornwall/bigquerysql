@@ -5,7 +5,7 @@ use super::{Analyzer, folded_constant, statement};
 use crate::analysis::Analysis;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
+use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
 use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
@@ -270,7 +270,7 @@ fn evaluate_snapshot_times(
             )?;
         }
     }
-    for (path, clause) in snapshots_in_written_order(tables) {
+    for (path, clause) in snapshots_in_source_order(tables) {
         analyzer.evaluate_query_snapshot_time(path, clause)?;
     }
     Ok(())
