@@ -8,8 +8,12 @@ use crate::resolved as r;
 use crate::types::Type;
 use std::rc::Rc;
 
-pub(super) struct ArrayJoin<'a> {
-    pub(super) input: (r::Scan, Scope),
+/// What an array is scanned after.
+#[derive(Default)]
+pub(super) struct ArrayInput<'a> {
+    /// The tables before it, unless the array comes first.
+    pub(super) scan: Option<r::Scan>,
+    pub(super) scope: Scope,
     pub(super) condition: Option<&'a ast::JoinCondition>,
     pub(super) is_outer: bool,
     pub(super) hint_list: Vec<r::ResolvedOption>,
@@ -59,22 +63,21 @@ impl Analyzer<'_> {
         &mut self,
         tp: &ast::TablePathExpression,
         source: ArraySource<'_>,
-        join: Option<ArrayJoin<'_>>,
+        input: ArrayInput<'_>,
     ) -> Result<(r::Scan, Scope)> {
-        let mut scope = match &join {
-            Some(join) => join.input.1.clone(),
-            None => self.scope_of(no_columns()),
-        };
-        let mut hint_list = match &join {
-            Some(join) => join.hint_list.clone(),
-            None => Vec::new(),
-        };
+        let ArrayInput {
+            scan: input,
+            mut scope,
+            condition,
+            is_outer,
+            mut hint_list,
+        } = input;
         hint_list.extend(self.resolve_hint(tp.hint.as_deref())?);
         if let Some(clause) = &tp.for_system_time {
             reject!(
                 clause.span,
                 "{}",
-                if join.is_some() {
+                if input.is_some() {
                     "FOR SYSTEM TIME is not allowed with array scan"
                 } else {
                     "FOR SYSTEM_TIME AS OF is not allowed with array scans"
@@ -86,7 +89,7 @@ impl Analyzer<'_> {
                 ast::PivotOrUnpivot::Pivot(_) => "PIVOT",
                 ast::PivotOrUnpivot::Unpivot(_) => "UNPIVOT",
             };
-            if join.is_none() {
+            if input.is_none() {
                 reject!(clause.span(), "{name} is not allowed with array scans");
             }
             // BigQuery, like upstream without DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS,
@@ -99,23 +102,17 @@ impl Analyzer<'_> {
             );
         }
         if let Some(op) = tp.postfix.first() {
-            return match op {
-                ast::PostfixTableOperator::Sample(_) => Err(invalid!(
-                    op.span(),
-                    "TABLESAMPLE is not allowed with array scans"
-                )),
-                ast::PostfixTableOperator::MatchRecognize(_) => Err(invalid!(
-                    op.span(),
-                    "MATCH_RECOGNIZE is not allowed with array scans"
-                )),
+            let name = match op {
+                ast::PostfixTableOperator::Sample(_) => "TABLESAMPLE",
+                ast::PostfixTableOperator::MatchRecognize(_) => "MATCH_RECOGNIZE",
             };
+            reject!(op.span(), "{name} is not allowed with array scans");
         }
 
         let array = match source {
             ArraySource::Unnest(unnest) => {
-                self.validate_unnest_arity(unnest)?;
-                let arg = &unnest.args[0];
-                self.resolve_expr_in(UNNEST_CLAUSE, &arg.expr, &scope)?
+                validate_unnest_arguments(unnest)?;
+                self.resolve_expr_in("UNNEST", &unnest.args[0].expr, &scope)?
             }
             ArraySource::FieldPath(path) => {
                 reject_array_path_with_invalid_head(path, &scope)?;
@@ -161,7 +158,7 @@ impl Analyzer<'_> {
             (None, ArraySource::Unnest(_)) => (self.new_unnest_alias(), tp.span),
         };
         let element = self.new_column_with_collation(
-            ARRAY_PRODUCER,
+            "$array",
             element_alias.clone(),
             (*element_type).clone(),
             array.value_collation().child(0).clone(),
@@ -170,17 +167,16 @@ impl Analyzer<'_> {
         let offset = tp.with_offset.as_ref().map(|wo| {
             let (name, at) = match &wo.alias {
                 Some(alias) => (alias.name.name.clone(), alias.span),
-                None => (OFFSET_ALIAS.to_string(), wo.span),
+                None => ("offset".to_string(), wo.span),
             };
             (
-                self.new_column(ARRAY_OFFSET_PRODUCER, name.clone(), Type::Int64),
+                self.new_column("$array_offset", name.clone(), Type::Int64),
                 name,
                 at,
             )
         });
 
         let mut right_scope = Scope::default();
-        let condition = join.as_ref().and_then(|join| join.condition);
         let produced_into = if matches!(condition, Some(ast::JoinCondition::Using { .. })) {
             &mut right_scope
         } else {
@@ -191,8 +187,6 @@ impl Analyzer<'_> {
             add_value_table_column(produced_into, name, column, *at)?;
         }
 
-        let is_outer = join.as_ref().is_some_and(|join| join.is_outer);
-        let input = join.map(|join| join.input.0);
         let (join_expr, using_fields) = match condition {
             Some(ast::JoinCondition::Using { columns, span }) => {
                 let using =
@@ -200,10 +194,11 @@ impl Analyzer<'_> {
                 scope = using.scope;
                 (Some(using.join_expr), using.left_fields)
             }
-            Some(ast::JoinCondition::On { expr, .. }) => (
-                Some(self.resolve_array_join_condition(expr, &scope)?),
-                Vec::new(),
-            ),
+            Some(ast::JoinCondition::On { expr, .. }) => {
+                let resolved = self.resolve_expr_in("ON clause", expr, &scope)?;
+                let resolved = self.coerce_to_bool(resolved, "JOIN ON clause", expr.span())?;
+                (Some(resolved), Vec::new())
+            }
             None => (None, Vec::new()),
         };
 
@@ -225,32 +220,27 @@ impl Analyzer<'_> {
             is_outer,
             column_list,
         }));
-        self.resolve_postfix_table_operators(None, &tp.postfix, scan, scope)
+        Ok((scan, scope))
     }
+}
 
-    fn validate_unnest_arity(&self, unnest: &ast::UnnestExpression) -> Result<()> {
-        if let Some(second) = unnest.args.get(1) {
-            reject!(
-                second.span,
-                "The UNNEST operator supports exactly one argument"
-            );
-        }
-        if let Some(alias) = unnest.args[0].alias.as_ref() {
-            reject!(
-                alias.span,
-                "Argument alias is not supported in the UNNEST operator"
-            );
-        }
-        if let Some(mode) = &unnest.array_zip_mode {
-            reject!(mode.span(), "Argument `mode` is not supported");
-        }
-        Ok(())
+fn validate_unnest_arguments(unnest: &ast::UnnestExpression) -> Result<()> {
+    if let Some(second) = unnest.args.get(1) {
+        reject!(
+            second.span,
+            "The UNNEST operator supports exactly one argument"
+        );
     }
-
-    fn resolve_array_join_condition(&mut self, expr: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
-        let resolved = self.resolve_expr_in(ARRAY_ON_CLAUSE, expr, scope)?;
-        self.coerce_to_bool(resolved, "JOIN ON clause", expr.span())
+    if let Some(alias) = unnest.args[0].alias.as_ref() {
+        reject!(
+            alias.span,
+            "Argument alias is not supported in the UNNEST operator"
+        );
     }
+    if let Some(mode) = &unnest.array_zip_mode {
+        reject!(mode.span(), "Argument `mode` is not supported");
+    }
+    Ok(())
 }
 
 fn reject_array_path_with_invalid_head(path: &ast::PathExpression, scope: &Scope) -> Result<()> {
@@ -281,17 +271,7 @@ fn reject_array_path_with_invalid_head(path: &ast::PathExpression, scope: &Scope
     }
 }
 
-const UNNEST_CLAUSE: &str = "UNNEST";
-
 pub(super) const FROM_CLAUSE: &str = "FROM clause";
-
-const ARRAY_ON_CLAUSE: &str = "ON clause";
-
-const ARRAY_PRODUCER: &str = "$array";
-
-const ARRAY_OFFSET_PRODUCER: &str = "$array_offset";
-
-const OFFSET_ALIAS: &str = "offset";
 
 pub(super) fn add_value_table_column(
     scope: &mut Scope,

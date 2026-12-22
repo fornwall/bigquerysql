@@ -1,4 +1,4 @@
-use crate::analyzer::array::ArraySource;
+use crate::analyzer::array::{ArrayInput, ArraySource};
 use crate::analyzer::scope::{self, SharedNames, no_columns, shared_names};
 use crate::analyzer::{Analyzer, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
@@ -438,12 +438,13 @@ impl Analyzer<'_> {
         self.resolve_array_scan(
             tp,
             source,
-            Some(crate::analyzer::array::ArrayJoin {
-                input: (left_scan, left_scope),
+            ArrayInput {
+                scan: Some(left_scan),
+                scope: left_scope,
                 condition: join.condition.as_ref(),
                 is_outer: join.join_type == AstJoinType::Left,
                 hint_list,
-            }),
+            },
         )
     }
 

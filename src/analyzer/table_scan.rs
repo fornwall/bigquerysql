@@ -16,17 +16,21 @@ impl Analyzer<'_> {
         tp: &ast::TablePathExpression,
     ) -> Result<(r::Scan, Scope)> {
         self.check_postfix_table_operators(tp.pivot.is_some(), &tp.postfix)?;
+        let input = array::ArrayInput {
+            scope: self.scope_of(no_columns()),
+            ..array::ArrayInput::default()
+        };
         let path = match &tp.base {
             ast::TablePathBase::Unnest(unnest) => {
-                return self.resolve_array_scan(tp, array::ArraySource::Unnest(unnest), None);
+                return self.resolve_array_scan(tp, array::ArraySource::Unnest(unnest), input);
             }
             ast::TablePathBase::StringLiteral(literal) => {
                 return Err(crate::bigquery::tables_before_analysis::string_literal_table(literal));
             }
             ast::TablePathBase::Path(path) => path,
         };
-        if path_starts_from_preceding_scan(path, &self.scope_of(no_columns())) {
-            return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), None);
+        if path_starts_from_preceding_scan(path, &input.scope) {
+            return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), input);
         }
         let hints = self.resolve_hint(tp.hint.as_deref())?;
         let names = path.name_strs();
