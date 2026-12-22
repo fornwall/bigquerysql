@@ -63,24 +63,24 @@ const PARSE_ALLOC_PINS: &[(&str, u64)] = &[
 
 const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("select_1", 23),
-    ("select_1_from_t", 42),
+    ("select_1_from_t", 41),
     ("star_50", 91),
     ("star_200", 249),
     ("star_200_array", 249),
     ("star_200_struct", 449),
-    ("star_modifiers_200", 680),
-    ("dot_star_modifiers_200", 882),
+    ("star_modifiers_200", 677),
+    ("dot_star_modifiers_200", 879),
     ("project_200_cols", 449),
-    ("where_200_refs", 465),
-    ("where_200_refs_w4000", 4_265),
+    ("where_200_refs", 463),
+    ("where_200_refs_w4000", 4_263),
     ("join_2", 84),
     ("join_8", 214),
     // Counts one less in some runs.
-    ("join_32", 726),
+    ("join_32", 725),
     ("union_2", 59),
     ("union_32", 550),
     ("calls_100", 433),
-    ("calls_100_col", 655),
+    ("calls_100_col", 653),
     ("array_calls_100", 1_033),
     ("nested_30", 53),
     ("nested_126", 151),
@@ -91,16 +91,16 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("group_ordinals_800", 4_914),
     ("group_exprs_800", 6_505),
     ("order_by_w200", 259),
-    ("window_w50_paths", 124),
-    ("window_w50_computed", 430),
-    ("subquery_nest_10", 432),
-    ("correlated_last_refs_w4000", 4_905),
+    ("window_w50_paths", 123),
+    ("window_w50_computed", 429),
+    ("subquery_nest_10", 422),
+    ("correlated_last_refs_w4000", 4_903),
     ("pipe_300_call_tvf", 1_342),
     ("err_unresolved_name", 21),
     ("err_no_matching_signature", 60),
 ];
 
-const VALIDATE_ALLOC_PINS: &[(&str, u64)] = &[("script_1k", 5), ("script_blocks_200", 7)];
+const VALIDATE_ALLOC_PINS: &[(&str, u64)] = &[("script_1k", 3), ("script_blocks_200", 5)];
 
 /// Prints each count beside its pin and returns whether all are within them.
 fn within_pins(what: &str, pins: &[(&str, u64)], counts: &[(&str, u64)]) -> bool {

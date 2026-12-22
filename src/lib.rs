@@ -46,6 +46,7 @@ pub mod ast;
 mod bigquery;
 pub mod catalog;
 pub mod column_schema;
+mod descendants;
 pub mod dialect;
 pub mod encoding;
 mod error;

@@ -5,6 +5,8 @@
 //! below the node it last yielded. [`Visitable::debug_string`] renders a tree
 //! with the source text of each node.
 
+pub use crate::descendants::Descendants;
+
 use super::dump::render;
 use super::*;
 use crate::error::Span;
@@ -177,12 +179,8 @@ nodes! {
 
 impl<'a> Node<'a> {
     /// Walks this node and its descendants in depth-first preorder.
-    pub fn descendants(self) -> Descendants<'a> {
-        Descendants {
-            stack: vec![self],
-            pending: None,
-            children: Vec::new(),
-        }
+    pub fn descendants(self) -> Descendants<Node<'a>> {
+        Descendants::new(self, Node::children)
     }
 
     /// Returns an expression node, excluding parenthesis-only wrappers.
@@ -210,42 +208,13 @@ impl<'a> Node<'a> {
     }
 }
 
-/// A depth-first preorder traversal that includes the starting node.
-#[derive(Debug)]
-pub struct Descendants<'a> {
-    stack: Vec<Node<'a>>,
-    pending: Option<Node<'a>>,
-    children: Vec<Node<'a>>,
-}
-
-impl Descendants<'_> {
-    /// Skips the children of the most recently yielded node.
-    pub fn skip_children(&mut self) {
-        self.pending = None;
-    }
-}
-
-impl<'a> Iterator for Descendants<'a> {
-    type Item = Node<'a>;
-
-    fn next(&mut self) -> Option<Node<'a>> {
-        if let Some(node) = self.pending.take() {
-            node.children(&mut self.children);
-            self.stack.extend(self.children.drain(..).rev());
-        }
-        let node = self.stack.pop()?;
-        self.pending = Some(node);
-        Some(node)
-    }
-}
-
 /// Provides common traversal and diagnostic rendering for parsed nodes.
 pub trait Visitable {
     /// Borrows this value as a generic parsed node.
     fn as_node(&self) -> Node<'_>;
 
     /// Walks this node and its descendants in depth-first preorder.
-    fn descendants(&self) -> Descendants<'_> {
+    fn descendants(&self) -> Descendants<Node<'_>> {
         self.as_node().descendants()
     }
 

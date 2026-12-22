@@ -20,6 +20,8 @@
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 
+pub use crate::descendants::Descendants;
+
 use super::dump::Dumper;
 use super::tree_types::{Field, Fields, Visitor, VisitorMut};
 use super::*;
@@ -310,11 +312,8 @@ impl<'a> Node<'a> {
     }
 
     /// Walks this node and its descendants in depth-first preorder.
-    pub fn descendants(self) -> Descendants<'a> {
-        Descendants {
-            stack: vec![self],
-            pending: None,
-        }
+    pub fn descendants(self) -> Descendants<Node<'a>> {
+        Descendants::new(self, Node::children)
     }
 
     /// The scan, if this node is one.
@@ -358,35 +357,6 @@ impl<'a> Node<'a> {
     }
 }
 
-/// A depth-first preorder traversal that includes the starting node.
-#[derive(Debug)]
-pub struct Descendants<'a> {
-    stack: Vec<Node<'a>>,
-    pending: Option<Node<'a>>,
-}
-
-impl Descendants<'_> {
-    /// Skips the children of the most recently yielded node.
-    pub fn skip_children(&mut self) {
-        self.pending = None;
-    }
-}
-
-impl<'a> Iterator for Descendants<'a> {
-    type Item = Node<'a>;
-
-    fn next(&mut self) -> Option<Node<'a>> {
-        if let Some(node) = self.pending.take() {
-            let from = self.stack.len();
-            node.children(&mut self.stack);
-            self.stack[from..].reverse();
-        }
-        let node = self.stack.pop()?;
-        self.pending = Some(node);
-        Some(node)
-    }
-}
-
 impl<'a> NodeMut<'a> {
     /// Appends this node's direct children to `out`, in field order.
     pub fn children(self, out: &mut Vec<NodeMut<'a>>) {
@@ -411,7 +381,7 @@ pub trait Visitable {
     fn as_node(&self) -> Node<'_>;
 
     /// Walks this node and its descendants in depth-first preorder.
-    fn descendants(&self) -> Descendants<'_> {
+    fn descendants(&self) -> Descendants<Node<'_>> {
         self.as_node().descendants()
     }
 }

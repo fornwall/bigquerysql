@@ -80,7 +80,7 @@ impl Expr {
 /// [`service::prefetch::descendants`]: crate::service::prefetch::descendants
 #[derive(Debug)]
 pub struct PrefetchedDescendants<'a> {
-    walk: Descendants<'a>,
+    walk: Descendants<Node<'a>>,
     pipe_window_clauses: Vec<&'a WindowClause>,
 }
 
