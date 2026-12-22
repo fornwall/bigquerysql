@@ -333,10 +333,10 @@ fn body_traversal_reads_collations_through_called_functions() {
     }
 }
 
-/// A catalog whose function `scalar` has the body `create` resolves to; the creation itself is
-/// accepted, as BigQuery accepts it.
-fn catalog_calling(create: &str) -> bigquerysql::SimpleCatalog {
-    let r::Statement::CreateFunction(definition) = analyzed(create) else {
+/// A catalog whose function `scalar` has `body`; its creation is accepted, as BigQuery accepts it.
+fn catalog_calling(body: &str) -> bigquerysql::SimpleCatalog {
+    let create = format!("CREATE FUNCTION g() AS ({body})");
+    let r::Statement::CreateFunction(definition) = analyzed(&create) else {
         unreachable!()
     };
     let function = BodyFunction::new("scalar");
@@ -352,79 +352,75 @@ fn a_function_call_reports_the_query_rules_its_creation_deferred() {
     // dry runs against bigquerytest-503519, 2026-12-08, of `CREATE TEMP FUNCTION f() AS (..);
     // SELECT f()`: BigQuery accepts each body at its creation, `..; SELECT 1` included, and
     // answers its rule at the call, in the order it reads the call's statement
-    let sum = "CREATE FUNCTION g() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x))";
-    for (create, refusal) in [
+    let sum = "(SELECT SAFE.SUM(x) FROM UNNEST([1]) x)";
+    for (body, refusal) in [
         (
-            "CREATE FUNCTION g() AS ((SELECT SAFE.MD5('a')))",
+            "(SELECT SAFE.MD5('a'))",
             "SAFE with function md5 is not supported.",
         ),
         (sum, "SAFE is unsupported with aggregate function sum"),
         (
-            "CREATE FUNCTION g() AS ((SELECT BIT_AND(DISTINCT x) OVER () FROM UNNEST([1]) x))",
+            "(SELECT BIT_AND(DISTINCT x) OVER () FROM UNNEST([1]) x)",
             "Analytic function bit_and does not support DISTINCT.",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM \
-             UNNEST([1]) x))",
+            "(SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM \
+             UNNEST([1]) x)",
             "Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT SUM(x WHERE x > 0) OVER () FROM UNNEST([1]) x))",
+            "(SELECT SUM(x WHERE x > 0) OVER () FROM UNNEST([1]) x)",
             "WHERE clause is not supported inside Window function call",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT COUNT(*) OVER (PARTITION BY [x]) FROM \
-             UNNEST([1]) x))",
+            "(SELECT COUNT(*) OVER (PARTITION BY [x]) FROM \
+             UNNEST([1]) x)",
             "Partitioning by expressions of type ARRAY is unsupported",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT COUNT(DISTINCT [x]) FROM UNNEST([1]) x))",
+            "(SELECT COUNT(DISTINCT [x]) FROM UNNEST([1]) x)",
             "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
         ),
         (
-            "CREATE FUNCTION g() AS ([1] IS DISTINCT FROM [2])",
+            "[1] IS DISTINCT FROM [2]",
             "IS DISTINCT FROM can't be used with arguments of type ARRAY",
         ),
         (
-            "CREATE FUNCTION g() AS (COLLATE('a', 'binary') = 'a')",
+            "COLLATE('a', 'binary') = 'a'",
             "Collation 'binary' in collate function is not supported.",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT ARRAY_INCLUDES([1], 1)))",
+            "(SELECT ARRAY_INCLUDES([1], 1))",
             "Function ARRAY_INCLUDES is not yet implemented.",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT SUM(x) OVER (ORDER BY x NULLS LAST RANGE 1 \
-             PRECEDING) FROM UNNEST([1]) x))",
+            "(SELECT SUM(x) OVER (ORDER BY x NULLS LAST RANGE 1 \
+             PRECEDING) FROM UNNEST([1]) x)",
             "NULLS LAST not supported with ascending sort order in RANGE clauses of analytic \
              functions.",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT 1 FROM (SELECT 1) TABLESAMPLE SYSTEM (10 PERCENT)))",
+            "(SELECT 1 FROM (SELECT 1) TABLESAMPLE SYSTEM (10 PERCENT))",
             "TABLESAMPLE SYSTEM can only be applied directly to base tables.",
         ),
         (
-            "CREATE FUNCTION g() AS ((SELECT 1 x INTERSECT ALL SELECT 1))",
+            "(SELECT 1 x INTERSECT ALL SELECT 1)",
             "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.",
         ),
+        (
+            "(SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) x)",
+            "elementwise_sum aggregate function is not supported.",
+        ),
     ] {
-        let catalog = catalog_calling(create);
+        let catalog = catalog_calling(body);
         for call in [
             "SELECT scalar()",
             "WITH w AS (SELECT scalar() AS u) SELECT 1",
         ] {
             let error = bigquerysql::analyze(call, &catalog).unwrap_err();
-            assert_eq!(error.message(), refusal, "for `{call}` over `{create}`");
+            assert_eq!(error.message(), refusal, "for `{call}` over `{body}`");
         }
     }
-    let catalog = catalog_calling(
-        "CREATE FUNCTION g() AS ((SELECT ELEMENTWISE_SUM([x]) FROM UNNEST([1]) x))",
-    );
-    let error = bigquerysql::analyze("SELECT scalar()", &catalog).unwrap_err();
-    assert_eq!(
-        error.message(),
-        "elementwise_sum aggregate function is not supported."
-    );
     let catalog = catalog_calling(sum);
     for (call, refusal) in [
         (
