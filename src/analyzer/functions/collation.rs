@@ -4,21 +4,45 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 
+/// What a function does with the collations of its arguments.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CollationUse {
+    /// The result has them.
     Propagates,
+    /// The result has the first argument's.
+    PropagatesFirst,
+    /// They decide how the function compares, and the result has them.
     Operates,
-    OperatesOnCaseComparands,
+    /// A `CASE`, whose results are among its values, and which compares its operand if it has one.
+    Case {
+        operand: bool,
+    },
+    Ignores,
     Rejects,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CollationPropagation {
-    EveryArgument,
-    NoArgument,
-    FirstArgument,
-    CaseResults,
-    CaseWithValueResults,
+impl CollationUse {
+    fn propagates(self, index: usize, len: usize) -> bool {
+        match self {
+            CollationUse::Propagates | CollationUse::Operates => true,
+            CollationUse::PropagatesFirst => index == 0,
+            CollationUse::Case { operand } => is_case_value(operand, index, len),
+            CollationUse::Ignores | CollationUse::Rejects => false,
+        }
+    }
+
+    fn operates(self, index: usize, len: usize) -> bool {
+        match self {
+            CollationUse::Operates => true,
+            CollationUse::Case { operand } => operand && !is_case_value(operand, index, len),
+            _ => false,
+        }
+    }
+}
+
+/// Whether the argument is one that a `CASE` can return: each `THEN` and, last, the `ELSE`.
+fn is_case_value(operand: bool, index: usize, len: usize) -> bool {
+    index + 1 == len || index > 0 && index.is_multiple_of(2) == operand
 }
 
 pub(crate) fn merge_collation(
@@ -116,58 +140,6 @@ pub(crate) fn reject_sql_argument_annotations(
     ))
 }
 
-fn collation_conflict(
-    incoming: &Collation,
-    accumulated: &Collation,
-    argument: &Collation,
-    argument_name: Option<&str>,
-    index: usize,
-    sql_name: &str,
-    span: Span,
-) -> Error {
-    Error::type_mismatch(
-        span,
-        format!(
-            "Collation conflict: \"{}\" vs. \"{}\". Collation on argument {} ({}) in function \
-             {sql_name} is not compatible with other arguments",
-            scalar_collation_name(incoming),
-            scalar_collation_name(accumulated),
-            argument_name.map_or_else(|| (index + 1).to_string(), str::to_string),
-            collation_debug(argument),
-        ),
-    )
-}
-
-fn propagation_argument(propagation: CollationPropagation, index: usize, len: usize) -> bool {
-    match propagation {
-        CollationPropagation::EveryArgument => true,
-        CollationPropagation::NoArgument => false,
-        CollationPropagation::FirstArgument => index == 0,
-        CollationPropagation::CaseResults => !index.is_multiple_of(2) || index + 1 == len,
-        CollationPropagation::CaseWithValueResults => {
-            (index >= 2 && index.is_multiple_of(2)) || index + 1 == len
-        }
-    }
-}
-
-fn operation_argument(
-    collation_use: CollationUse,
-    index: usize,
-    len: usize,
-    distinct: bool,
-) -> bool {
-    if distinct {
-        return true;
-    }
-    match collation_use {
-        CollationUse::Operates => true,
-        CollationUse::OperatesOnCaseComparands => {
-            index == 0 || (!index.is_multiple_of(2) && index + 1 < len)
-        }
-        CollationUse::Propagates | CollationUse::Rejects => false,
-    }
-}
-
 fn type_supports_collation(ty: &Type) -> bool {
     match ty {
         Type::String => true,
@@ -190,68 +162,64 @@ pub(super) fn resolve_call_collations(
 ) -> Result<r::OperationCollation> {
     let collation_use = function.definition().collation;
     let propagates = type_supports_collation(ret);
-    let operates = matches!(
-        collation_use,
-        CollationUse::Operates | CollationUse::OperatesOnCaseComparands
-    ) || distinct;
-    if !propagates && !operates && collation_use != CollationUse::Rejects {
-        return Ok(r::OperationCollation::default());
-    }
-    if collation_use == CollationUse::Rejects {
-        for (index, arg) in args.iter().enumerate() {
-            let annotation = arg.value_collation();
-            if annotation.is_specified() {
-                return Err(Error::type_mismatch(
-                    span,
-                    format!(
-                        "Collation is not allowed on argument {} ({}). Use COLLATE(arg, '') to \
-                         remove collation",
-                        index + 1,
-                        collation_debug(&annotation),
-                    ),
-                ));
-            }
-        }
-    }
-
-    let conflict = |incoming: &Collation, accumulated: &Collation, at: usize, of: &Collation| {
-        collation_conflict(
-            incoming,
-            accumulated,
-            of,
-            matched.and_then(|m| m.param(at)?.argument_name()),
-            at,
-            &sql_name(),
-            span,
-        )
-    };
-    let element_arguments = function.definition().array_element_arguments;
     let mut result = Collation::Unspecified;
     let mut operation = Collation::Unspecified;
     for (index, arg) in args.iter().enumerate() {
-        let annotation = if element_arguments.get(index) == Some(&true) {
-            arg.value_collation().child(0).clone()
-        } else {
-            arg.value_collation()
+        let collation = arg.value_collation();
+        if !collation.is_specified() {
+            continue;
+        }
+        if collation_use == CollationUse::Rejects {
+            return Err(Error::type_mismatch(
+                span,
+                format!(
+                    "Collation is not allowed on argument {} ({}). Use COLLATE(arg, '') to remove \
+                     collation",
+                    index + 1,
+                    collation_debug(&collation),
+                ),
+            ));
+        }
+        let param = matched.and_then(|matched| matched.param(index));
+        // A function that takes an array and returns none reads the elements.
+        let (ty, collation) = match arg.ty() {
+            Type::Array(element)
+                if !matches!(ret, Type::Array(_))
+                    && param.is_none_or(|param| param.ty.is_array()) =>
+            {
+                (&**element, collation.child(0).clone())
+            }
+            ty => (ty, collation),
         };
-        if propagation_argument(
-            function.definition().collation_propagation,
-            index,
-            args.len(),
-        ) && propagates
-            && let Err((incoming, accumulated)) = merge_collation(&mut result, &annotation)
-        {
-            return Err(conflict(&incoming, &accumulated, index, &annotation));
+        let merge = |accumulated: &mut Collation, incoming: &Collation| {
+            merge_collation(accumulated, incoming).map_err(|(incoming, accumulated)| {
+                let name = param.and_then(|param| param.argument_name());
+                Error::type_mismatch(
+                    span,
+                    format!(
+                        "Collation conflict: \"{}\" vs. \"{}\". Collation on argument {} ({}) in \
+                         function {} is not compatible with other arguments",
+                        scalar_collation_name(&incoming),
+                        scalar_collation_name(&accumulated),
+                        name.map_or_else(|| (index + 1).to_string(), str::to_owned),
+                        collation_debug(&collation),
+                        sql_name(),
+                    ),
+                )
+            })
+        };
+        if propagates && collation_use.propagates(index, args.len()) {
+            match ret {
+                _ if ty.equivalent(ret) => merge(&mut result, &collation)?,
+                Type::Array(element) if ty.equivalent(element) => {
+                    merge(&mut result, &Collation::nested([collation.clone()]))?;
+                }
+                _ => {}
+            }
         }
-        if operation_argument(collation_use, index, args.len(), distinct)
-            && annotation.is_specified()
-            && let Err((incoming, accumulated)) = merge_collation(&mut operation, &annotation)
-        {
-            return Err(conflict(&incoming, &accumulated, index, &annotation));
+        if distinct || collation_use.operates(index, args.len()) {
+            merge(&mut operation, &collation)?;
         }
-    }
-    if function.definition().wraps_array_result {
-        result = Collation::nested([result]);
     }
     debug_assert!(result.is_compatible_with(ret));
     Ok(r::OperationCollation::new(operation, result))

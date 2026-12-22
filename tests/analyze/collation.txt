@@ -620,3 +620,35 @@ SELECT x FROM t ORDER BY x COLLATE 'und:ci', missing
   Unrecognized name: missing at [1:46]
 SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci', missing) FROM t
   Unrecognized name: missing at [1:56]
+
+# The strings of a result have the collation of the arguments they come from
+SELECT REGEXP_CONTAINS(ARRAY_FIRST_N([COLLATE('a','und:ci')], 1)[0], 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(ARRAY_FIRST([COLLATE('a','und:ci')]), 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(SPLIT(COLLATE('a','und:ci'))[0], 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(AI.CLASSIFY(COLLATE('a','und:ci'), ['x','y'], output_mode => 'multi')[0], 'a')
+SELECT REGEXP_CONTAINS(AI.CLASSIFY((COLLATE('a','und:ci'), 'b'), ['x','y']), 'a')
+SELECT REGEXP_CONTAINS(AI.CLASSIFY(COLLATE('a','und:ci'), ['x','y']), 'a')
+SELECT REGEXP_CONTAINS(MAX_BY(x, y), 'a') FROM (SELECT COLLATE('a','und:ci') AS x, 'b' AS y)
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(MAX_BY(x, y), 'a') FROM (SELECT 'a' AS x, COLLATE('b','und:ci') AS y)
+SELECT REGEXP_CONTAINS(MAX_BY(x, y)[0], 'a') FROM (SELECT ['a'] AS x, COLLATE('b','und:ci') AS y)
+SELECT REGEXP_CONTAINS(MAX_BY(x, y)[0], 'a') FROM (SELECT [COLLATE('a','und:ci')] AS x, COLLATE('b','und:ci') AS y)
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(TO_JSON_STRING(COLLATE('a','und:ci')), 'a')
+SELECT REGEXP_CONTAINS(FORMAT('%s', COLLATE('a','und:ci')), 'a')
+SELECT REGEXP_CONTAINS(FORMAT(COLLATE('%s','und:ci'), 'a'), 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(ARRAY_TO_STRING([COLLATE('a','und:ci')], ','), 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(ARRAY_TO_STRING(['a'], COLLATE(',','und:ci')), 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(CASE COLLATE('a','und:ci') WHEN 'a' THEN 'b' ELSE 'c' END, 'a')
+SELECT REGEXP_CONTAINS(ML.NGRAMS([COLLATE('a','und:ci'), 'b'], [1,2])[0], 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(AI.TRANSLATE(COLLATE('a','und:ci'), 'en'), 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+SELECT REGEXP_CONTAINS(ARRAY_AGG(x ORDER BY y)[0], 'a') FROM (SELECT 'a' AS x, COLLATE('b','und:ci') AS y)
+SELECT REGEXP_CONTAINS(TYPEOF(COLLATE('a','und:ci')), 'a')

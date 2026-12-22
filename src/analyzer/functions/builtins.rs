@@ -6,10 +6,7 @@ use crate::lexer::keyword::str_lt;
 
 use super::argument_check::{ArgumentCheck, DatePartUse::*};
 use super::argument_type::BuiltinArgumentType;
-use super::collation::{
-    CollationPropagation::{self, *},
-    CollationUse::{self, *},
-};
+use super::collation::CollationUse::{self, *};
 use super::constraint::{ArgConstraint, ArgForm, Comparability};
 use super::signature::{
     BIGQUERY_CALL, CALL, DIFFERENTIAL_PRIVACY, DREMEL_CALL, DefaultArgument, INFIX, NoMatch,
@@ -74,11 +71,6 @@ pub(crate) struct Builtin {
     /// Checks the coerced arguments before their parameters' constraints.
     pub(super) coerced_argument_check: Option<ArgumentCheck>,
     pub(super) collation: CollationUse,
-    pub(super) collation_propagation: CollationPropagation,
-    /// Whether the result is an array of the elements whose collation the arguments carry.
-    pub(super) wraps_array_result: bool,
-    /// Whether the element collation of the first and the second argument counts, not the array's.
-    pub(super) array_element_arguments: [bool; 2],
     volatile: bool,
     /// Whether "Did you mean" may name the function; it never names an internal one.
     pub(super) suggestible: bool,
@@ -106,9 +98,6 @@ impl Builtin {
         argument_check: None,
         coerced_argument_check: None,
         collation: Propagates,
-        collation_propagation: EveryArgument,
-        wraps_array_result: false,
-        array_element_arguments: [false; 2],
         volatile: false,
         suggestible: true,
         special_argument: None,
@@ -797,7 +786,6 @@ builtin_functions! {
         window: Some(WindowSupport { null_handling: true, ..AGGREGATE_WINDOW }),
         order_by_arguments: true,
         argument_check: Some(ArgumentCheck::ArrayAgg),
-        wraps_array_result: true,
     },
     ArrayConcat => "array_concat" = SCALAR([ArrayAny1, rep(ArrayAny1)] -> ArrayAny1) {
         argument_check: Some(ArgumentCheck::ArrayConcat),
@@ -808,11 +796,9 @@ builtin_functions! {
     },
     ArrayFirst => "array_first" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
-        array_element_arguments: [true, false],
     },
     ArrayFirstN => "array_first_n" = SCALAR([ArrayAny1, Int64] -> ArrayAny1) {
         constant_expression: RequestStatementOrClause,
-        wraps_array_result: true,
         suggestible: false,
     },
     ArrayIncludes => "array_includes" = SCALAR(
@@ -824,7 +810,6 @@ builtin_functions! {
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
-        array_element_arguments: [true, false],
     },
     ArrayIncludesAll => "array_includes_all" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
@@ -832,7 +817,6 @@ builtin_functions! {
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
-        array_element_arguments: [true, true],
     },
     ArrayIncludesAny => "array_includes_any" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
@@ -840,14 +824,12 @@ builtin_functions! {
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
-        array_element_arguments: [true, true],
     },
     ArrayIsDistinct => "array_is_distinct" = SCALAR([ArrayAny1] -> Bool) {
         argument_check: Some(ArgumentCheck::ArrayIsDistinct),
     },
     ArrayLast => "array_last" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
-        array_element_arguments: [true, false],
     },
     ArrayLength => "array_length" = SCALAR([ArrayAny1] -> Int64),
     ArrayReverse => "array_reverse" = SCALAR([ArrayAny1] -> ArrayAny1),
@@ -859,7 +841,7 @@ builtin_functions! {
     ArrayToString => "array_to_string" = RUNTIME_SCALAR(
         [ArrayString, String, opt(String)] -> String;
         [ArrayBytes, Bytes, opt(Bytes)] -> Bytes
-    ) { array_element_arguments: [true, false] },
+    ),
     ArrayTransform => "array_transform" = SCALAR([ArrayAny1, LambdaAny1ToAny2] -> ArrayAny2) {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
@@ -877,9 +859,7 @@ builtin_functions! {
         [BigNumeric] -> BigNumeric, BigNumeric;
         [Interval] -> Interval
     ),
-    BagOfWords => "bag_of_words" = REMOTE_SCALAR([ArrayString] -> ArrayTermCount) {
-        wraps_array_result: true,
-    },
+    BagOfWords => "bag_of_words" = REMOTE_SCALAR([ArrayString] -> ArrayTermCount),
     BitAnd => "bit_and" = AGGREGATE(BITWISE_AGGREGATE),
     BitCount => "bit_count" = SCALAR([Int64] -> Int64; [Bytes] -> Int64),
     BitOr => "bit_or" = AGGREGATE(BITWISE_AGGREGATE),
@@ -896,7 +876,6 @@ builtin_functions! {
     CodePointsToString => "code_points_to_string" = SAFE_SCALAR([ArrayInt64] -> String),
     Collate => "collate" = SAFE_SCALAR([String, String] -> String) {
         argument_check: Some(ArgumentCheck::Collate),
-        collation_propagation: NoArgument,
         suggestible: false,
     },
     Concat => "concat" = SAFE_SCALAR(
@@ -1055,7 +1034,7 @@ builtin_functions! {
     Floor => "floor" = SAFE_SCALAR(DECIMAL_UNARY),
     Format => "format" = SAFE_SCALAR([String, rep(Arbitrary)] -> String) {
         coerced_argument_check: Some(ArgumentCheck::Format),
-        collation_propagation: FirstArgument,
+        collation: PropagatesFirst,
     },
     FormatDate => "format_date" = SAFE_SCALAR(
         [String, Date] -> String;
@@ -1073,11 +1052,9 @@ builtin_functions! {
     ),
     FpeDecrypt => "fpe_decrypt" = SAFE_SCALAR(FPE) {
         script_evaluation: Some(Deferred),
-        wraps_array_result: true,
     },
     FpeEncrypt => "fpe_encrypt" = SAFE_SCALAR(FPE) {
         script_evaluation: Some(Deferred),
-        wraps_array_result: true,
     },
     FromBase32 => "from_base32" = SAFE_SCALAR([String] -> Bytes),
     FromBase64 => "from_base64" = SAFE_SCALAR([String] -> Bytes),
@@ -1264,6 +1241,7 @@ builtin_functions! {
     },
     MaxBy => "max_by" = AGGREGATE(BY_EXTREME) {
         sql: &BIGQUERY_CALL,
+        collation: PropagatesFirst,
         distinct: false,
         having_modifier: false,
         window: None,
@@ -1275,6 +1253,7 @@ builtin_functions! {
     },
     MinBy => "min_by" = AGGREGATE(BY_EXTREME) {
         sql: &BIGQUERY_CALL,
+        collation: PropagatesFirst,
         distinct: false,
         having_modifier: false,
         window: None,
@@ -1358,7 +1337,6 @@ builtin_functions! {
         constant_expression: RejectedWhenCollated,
         argument_check: Some(ArgumentCheck::RangeBucket),
         collation: Operates,
-        array_element_arguments: [false, true],
     },
     RangeContains => "range_contains" = SCALAR(
         [RangeAny1, RangeAny1] -> Bool;
@@ -1464,7 +1442,6 @@ builtin_functions! {
     SourceNodeId => "source_node_id" = GRAPH_SCALAR([GraphEdge] -> String),
     Split => "split" = SCALAR([String, opt(String)] -> ArrayString; [Bytes, Bytes] -> ArrayBytes) {
         collation: Operates,
-        wraps_array_result: true,
     },
     Sqrt => "sqrt" = SAFE_SCALAR(DECIMAL_UNARY),
     StartsWith => "starts_with" = SCALAR(TEXT_PAIR_TO_BOOL) { collation: Operates },
@@ -1637,7 +1614,7 @@ builtin_functions! {
         String,
         named_opt(String, "analyzer"),
         named_opt(String, "analyzer_options"),
-    ] -> ArrayString) { wraps_array_result: true },
+    ] -> ArrayString),
     TfIdf => "tf_idf" = ANALYTIC([
         ArrayString,
         opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
@@ -1645,7 +1622,6 @@ builtin_functions! {
     ] -> ArrayIndexValue) {
         sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        wraps_array_result: true,
     },
     Time => "time" = SAFE_SCALAR(
         [Int64, Int64, Int64] -> Time;
@@ -1727,7 +1703,7 @@ builtin_functions! {
         named_opt(Bool, "stringify_wide_numbers").default(&DefaultArgument::Bool(false)),
     ] -> Json),
     ToJsonString => "to_json_string" = SCALAR([Any1, opt(Bool)] -> String) {
-        collation_propagation: NoArgument,
+        collation: Ignores,
     },
     Translate => "translate" = SAFE_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) { collation: Rejects },
     Trim => "trim" = SAFE_SCALAR(TRIM_LIKE),
@@ -1739,7 +1715,7 @@ builtin_functions! {
         [Numeric, Int64] -> Numeric, Numeric;
         [BigNumeric, Int64] -> BigNumeric, BigNumeric
     ),
-    Typeof => "typeof" = SAFE_SCALAR([Arbitrary] -> String) { collation_propagation: NoArgument },
+    Typeof => "typeof" = SAFE_SCALAR([Arbitrary] -> String) { collation: Ignores },
     Unicode => "unicode" = SAFE_SCALAR([String] -> Int64),
     UnixDate => "unix_date" = SCALAR([Date] -> Int64),
     UnixMicros => "unix_micros" = SCALAR([Timestamp] -> Int64),
@@ -1812,7 +1788,7 @@ builtin_functions! {
             named_literal(Float64, "max_error_ratio"),
             named_literal(String, "optimization_mode"),
         ] -> ComputedResult
-    ),
+    ) { collation: Ignores },
     AiCountTokens => "ai.count_tokens" = REMOTE_SCALAR([
         String,
         named_opt(String, "endpoint"),
@@ -2115,11 +2091,9 @@ builtin_functions! {
     InternalAnd => "$and" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: &INFIX },
     InternalArrayAtOffset => "$array_at_offset" = SCALAR() {
         sql: &CALL.named("array[offset()]"),
-        array_element_arguments: [true, false],
     },
     InternalArrayAtOrdinal => "$array_at_ordinal" = SCALAR() {
         sql: &CALL.named("array[ordinal()]"),
-        array_element_arguments: [true, false],
     },
     InternalBetween => "$between" = COMPARISON([Any1, Any1, Any1] -> Bool) {
         sql: &OPERATOR.render(Render::Between),
@@ -2139,12 +2113,11 @@ builtin_functions! {
     InternalBitwiseXor => "$bitwise_xor" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("^") },
     InternalCaseNoValue => "$case_no_value" = SCALAR() {
         sql: &CALL.named("case"),
-        collation_propagation: CaseResults,
+        collation: Case { operand: false },
     },
     InternalCaseWithValue => "$case_with_value" = SCALAR() {
         sql: &CALL.named("case"),
-        collation: OperatesOnCaseComparands,
-        collation_propagation: CaseWithValueResults,
+        collation: Case { operand: true },
     },
     InternalConcatOp => "$concat_op" = OPERATOR(
         [req(String).concat_coercible(), rep(String).concat_coercible()] -> String;
@@ -2253,7 +2226,6 @@ builtin_functions! {
     },
     InternalInArray => "$in_array" = COMPARISON([Any1, ArrayAny1] -> Bool) {
         sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
-        array_element_arguments: [false, true],
     },
     InternalInterval => "$interval" = SCALAR([Int64, DatePart] -> Interval),
     InternalIsDistinctFrom => "$is_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
@@ -2291,7 +2263,6 @@ builtin_functions! {
     InternalLikeAllArray => "$like_all_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
-        array_element_arguments: [false, true],
     },
     InternalLikeAny => "$like_any" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
@@ -2300,12 +2271,10 @@ builtin_functions! {
     InternalLikeAnyArray => "$like_any_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
-        array_element_arguments: [false, true],
     },
     InternalMakeArray => "$make_array" = SCALAR() {
         constant_expression: ArrayLiteralOnly,
         column_default: true,
-        wraps_array_result: true,
     },
     InternalMultiply => "$multiply" = OPERATOR(
         [Int64, Int64] -> Int64;
@@ -2329,7 +2298,6 @@ builtin_functions! {
     InternalNotLikeAllArray => "$not_like_all_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("not like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
-        array_element_arguments: [false, true],
     },
     InternalNotLikeAny => "$not_like_any" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
@@ -2338,16 +2306,13 @@ builtin_functions! {
     InternalNotLikeAnyArray => "$not_like_any_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
-        array_element_arguments: [false, true],
     },
     InternalOr => "$or" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: &INFIX },
     InternalSafeArrayAtOffset => "$safe_array_at_offset" = SCALAR() {
         sql: &CALL.named("array[safe_offset()]"),
-        array_element_arguments: [true, false],
     },
     InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = SCALAR() {
         sql: &CALL.named("array[safe_ordinal()]"),
-        array_element_arguments: [true, false],
     },
     InternalSubscript => "$subscript" = OPERATOR([Json, Int64] -> Json; [Json, String] -> Json) {
         sql: &OPERATOR.no_match(NoMatch::Subscript),

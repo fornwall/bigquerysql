@@ -246,6 +246,14 @@ impl BuiltinArgumentType {
         ty
     }
 
+    pub(super) fn is_array(self) -> bool {
+        match self.kind() {
+            ArgumentKind::Concrete(ty) => matches!(ty, Type::Array(_)),
+            ArgumentKind::Templated(kind) => kind.is_array(),
+            _ => false,
+        }
+    }
+
     pub(super) fn user_facing_name(self) -> String {
         match self.kind() {
             ArgumentKind::Concrete(ty)
