@@ -8,7 +8,7 @@ node! {
         target: PathExpression, alias: Option<Alias>, source: TableExpr, on: Expr,
         when_clauses: MergeWhenClauseList,
     },
-    /// The `WHEN` clauses of a `MERGE` statement, in written order.
+    /// The `WHEN` clauses of a `MERGE` statement, in source order.
     list MergeWhenClauseList { MergeWhenClause },
     /// `WHEN [NOT] MATCHED [BY TARGET | BY SOURCE] [AND condition] THEN action`.
     MergeWhenClause { +match_type: MergeMatchType, condition: Option<Expr>, action: MergeAction },

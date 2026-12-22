@@ -14,9 +14,9 @@ use crate::lexer::keyword::Keyword;
 use crate::lexer::token::{Token, TokenKind};
 use crate::stack::out_of_stack_space_parsing;
 
-/// The deepest nesting of recursive productions the parser accepts. The stack check beside
-/// it is a backstop that refuses, rather than overflows, input whose frames would outgrow
-/// the required stack size.
+/// The deepest nesting of recursive productions the parser accepts. The stack check beside it
+/// reports an error, before the stack overflows, for input whose frames need more than the
+/// required stack size.
 const MAX_RECURSION_DEPTH: usize = 128;
 
 /// One parse in progress: the tokens, the cursor into them and the nesting depth. The

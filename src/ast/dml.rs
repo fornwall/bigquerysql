@@ -53,7 +53,7 @@ node! {
         using: Option<DeleteUsingClause>, where_expr: Option<Expr>,
         assert_rows_modified: Option<AssertRowsModified>, returning: Option<ReturningClause>,
     },
-    /// `USING table, ...` of a `DELETE`, which BigQuery parses but rejects.
+    /// `USING table, ...` of a `DELETE`, which BigQuery parses but does not support.
     DeleteUsingClause { table: TableExpr },
     /// `UPDATE target [[AS] alias] SET item, ... [FROM ...] WHERE condition`.
     UpdateStatement {

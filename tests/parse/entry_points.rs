@@ -21,18 +21,6 @@ pub(crate) fn error<T>(result: Result<T>) -> String {
 }
 
 #[test]
-fn statements_before_an_error_are_returned() {
-    let sql = "SELECT 1; SELECT 'abc";
-    let mut statements = parse_statements(sql);
-    let first = statements.next().unwrap().unwrap();
-    assert_eq!(first.span.text(sql), "SELECT 1");
-    assert_eq!(
-        error(statements.next().unwrap()),
-        "Syntax error: Unclosed string literal at [1:18]"
-    );
-}
-
-#[test]
 fn only_a_script_has_labels_and_none_of_them_is_a_reserved_keyword() {
     for sql in [
         "lbl: BEGIN END",

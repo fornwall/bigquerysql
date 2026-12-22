@@ -10,7 +10,7 @@ pub(crate) enum Lowered {
 }
 
 // Out of line: inlined, its copy, lower-casing loop and spill path took about 900 bytes at each
-// of its call sites, all of them name lookups that cost far more than the call.
+// of its callers, all of them name lookups that cost far more than the call.
 #[inline(never)]
 pub(crate) fn lower(name: &str) -> Lowered {
     if name.len() <= INLINE {
@@ -40,7 +40,7 @@ impl Lowered {
 ///
 /// `str::eq_ignore_ascii_case` inlines its byte loop wherever it is called, and LLVM
 /// unrolls searches of constant name lists into one inlined loop per name. Names are
-/// compared this way at hundreds of sites, so calling one shared copy keeps them small.
+/// compared this way in hundreds of places, so calling one shared copy keeps them small.
 pub(crate) trait EqIgnoreCase {
     /// Whether `self` and `other` are equal when ASCII letters are compared without case.
     fn eq_ignore_case(&self, other: &str) -> bool;
@@ -56,7 +56,7 @@ impl EqIgnoreCase for str {
 /// ASCII case conversion of names into new strings, compiled once.
 ///
 /// `str::to_ascii_lowercase` and `str::to_ascii_uppercase` inline their allocation, copy and
-/// conversion loop wherever they are called, which is at about seventy sites that normalize
+/// conversion loop wherever they are called, which is in about seventy places that normalize
 /// names and keywords for lookups and messages.
 pub(crate) trait AsciiCase {
     /// A copy of `self` with ASCII letters lowercased.
@@ -319,10 +319,10 @@ mod tests {
         assert!(names.contains(&long.to_ascii_lowercase()));
 
         let mut names = NameSet::default();
-        let written = (0..4096)
+        let columns = (0..4096)
             .map(|at| format!("Column_{at}"))
             .collect::<Vec<_>>();
-        for name in &written {
+        for name in &columns {
             assert!(names.insert(name));
         }
         for at in 0..4096 {

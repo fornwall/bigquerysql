@@ -114,7 +114,7 @@ mod tests {
     ];
 
     #[test]
-    fn the_walk_splits_and_rejects_as_bigquery_does() {
+    fn the_walk_splits_and_fails_as_bigquery_does() {
         for (sql, texts, err) in CASES {
             let (walked, error) = walk(sql);
             assert_eq!(walked, *texts, "{sql:?}");
@@ -165,7 +165,7 @@ mod tests {
     const BLOCKS: &[&str] = &["DECLARE x INT64 DEFAULT 1", "IF x > 0 THEN SELECT x; END IF", "SELECT 2"];
 
     #[test]
-    fn the_script_flavour_returns_a_block_whole() {
+    fn script_statements_are_returned_whole() {
         let sql = "DECLARE x INT64 DEFAULT 1;\nIF x > 0 THEN SELECT x; END IF;\nSELECT 2";
         let (texts, err) = walk_script(sql);
         assert_eq!(texts, BLOCKS);

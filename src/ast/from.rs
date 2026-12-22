@@ -60,7 +60,8 @@ node! {
         Path(PathExpression),
         /// `UNNEST(array)`.
         Unnest(Box<UnnestExpression>),
-        /// A string literal naming a table, as in `FROM 'a.csv'`, which BigQuery parses but rejects.
+        /// A string literal naming a table, as in `FROM 'a.csv'`, which BigQuery parses but does
+        /// not support.
         StringLiteral(Box<Expr>),
     },
     /// A table name or `UNNEST(...)` in `FROM`, with its hint, alias, `WITH OFFSET`,
