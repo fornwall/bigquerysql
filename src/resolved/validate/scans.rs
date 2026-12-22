@@ -319,7 +319,10 @@ impl Validator<'_> {
                 },
             }
         }
-        for descriptor in arguments.iter().filter_map(TvfArgument::as_descriptor) {
+        for argument in arguments {
+            let TvfArgument::Descriptor(descriptor) = argument else {
+                continue;
+            };
             let columns = &descriptor.descriptor_column_list;
             if columns.is_empty() {
                 continue;

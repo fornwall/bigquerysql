@@ -153,14 +153,6 @@ impl TvfArgument {
         }
     }
 
-    /// The descriptor argument, if it is one.
-    pub fn as_descriptor(&self) -> Option<&DescriptorArgument> {
-        match self {
-            Self::Descriptor(descriptor) => Some(descriptor),
-            _ => None,
-        }
-    }
-
     pub(crate) fn kind_name(&self) -> &'static str {
         match self {
             Self::Omitted => "omitted",
