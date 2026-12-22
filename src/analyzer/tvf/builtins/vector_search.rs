@@ -15,7 +15,8 @@ const LEXICAL_COLUMNS: usize = 5;
 const LEXICAL_VALUE: usize = 6;
 const TOP_K: usize = 7;
 const DISTANCE_TYPE: usize = 8;
-const OPTIONS: usize = 9;
+const MAX_DISTANCE: usize = 9;
+const OPTIONS: usize = 10;
 
 pub(super) fn declared() -> Vec<Argument> {
     vec![
@@ -37,6 +38,9 @@ pub(super) fn declared() -> Vec<Argument> {
             .optional(Some(r::Value::Int64(10)))
             .named_only(),
         Argument::scalar("distance_type", Type::String)
+            .optional(Some(r::Value::Null))
+            .named_only(),
+        Argument::scalar("max_distance", Type::Float64)
             .optional(Some(r::Value::Null))
             .named_only(),
         Argument::scalar("options", Type::String)
@@ -258,25 +262,27 @@ fn check_arguments(
         (LEXICAL_VALUE, "lexical_search_query_value"),
         (TOP_K, "top_k"),
         (DISTANCE_TYPE, "distance_type"),
+        (MAX_DISTANCE, "max_distance"),
         (OPTIONS, "options"),
     ] {
         call.check_literal_or_parameter(index, name)?;
-        if matches!(index, LEXICAL_VALUE | DISTANCE_TYPE) && call.string(index) == Some("") {
-            return Err(format!("{name} argument of VECTOR_SEARCH cannot be empty."));
+        match (index, call.string(index)) {
+            (LEXICAL_VALUE | DISTANCE_TYPE, Some("")) => {
+                return Err(format!("{name} argument of VECTOR_SEARCH cannot be empty."));
+            }
+            (DISTANCE_TYPE, Some(distance))
+                if !["EUCLIDEAN", "COSINE", "DOT_PRODUCT"]
+                    .iter()
+                    .any(|supported| distance.eq_ignore_case(supported)) =>
+            {
+                return Err(format!(
+                    "distance_type argument of VECTOR_SEARCH should be one of: EUCLIDEAN, COSINE, \
+                     DOT_PRODUCT. Got {distance}."
+                ));
+            }
+            (OPTIONS, Some(options)) => check_options(options)?,
+            _ => {}
         }
-    }
-    if let Some(distance) = call.string(DISTANCE_TYPE)
-        && !["EUCLIDEAN", "COSINE", "DOT_PRODUCT"]
-            .iter()
-            .any(|supported| distance.eq_ignore_case(supported))
-    {
-        return Err(format!(
-            "distance_type argument of VECTOR_SEARCH should be one of: EUCLIDEAN, COSINE, \
-             DOT_PRODUCT. Got {distance}."
-        ));
-    }
-    if let Some(options) = call.string(OPTIONS) {
-        check_options(options)?;
     }
 
     let query = call.query_columns();

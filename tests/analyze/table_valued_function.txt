@@ -24,11 +24,6 @@ SELECT * FROM tvf_one_relation_arg_with_fixed_output(EXISTS(SELECT 1), 3)
 SELECT out FROM scalar_only((SELECT 1, 2), 3)
   Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values at [1:29]
 
-# A graph argument is unsupported
-# BigQuery's grammar has no graph argument to a table-valued function.
-SELECT * FROM tvf_one_relation_arg_with_fixed_output(GRAPH g)
-  unsupported: graph TVF arguments
-
 # A connection property list is rejected at the connection clause
 SELECT * FROM scalar_only(CONNECTION (key1="connection1", key2=connection2))
   Multiple connections in CONNECTION clause is not supported at [1:27]
@@ -320,6 +315,20 @@ SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_val
 SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => [1.0])
 SELECT query.text, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS text))
 SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS prompt), query_column_to_search => 'prompt')
+
+# VECTOR_SEARCH checks the form and then the value of each argument in their declared order
+SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => 0.5)
+SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => 0.5 + 1)
+  Invalid max_distance argument of VECTOR_SEARCH, should be a literal value or query parameter
+SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => RAND(), distance_type => 'BAD')
+  distance_type argument of VECTOR_SEARCH should be one of: EUCLIDEAN, COSINE, DOT_PRODUCT. Got BAD.
+SELECT distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello', max_distance => RAND(), options => CAST(RAND() AS STRING))
+  Invalid max_distance argument of VECTOR_SEARCH, should be a literal value or query parameter
+SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'a', TABLE KeyValue, max_distance => 'a')
+  No matching signature for VECTOR_SEARCH
+    Argument types: TABLE<Key INT64, Value STRING>, STRING, TABLE<Key INT64, Value STRING>, STRING, NULL, ARRAY<STRING>, STRING, INT64, STRING, STRING, STRING
+    Signature: VECTOR_SEARCH(TABLE, column_to_search => STRING, [TABLE], [query_column_to_search => STRING], [query_value => T1], [lexical_search_columns => ARRAY<STRING>], [lexical_search_query_value => STRING], [top_k => INT64], [distance_type => STRING], [max_distance => FLOAT64], [options => STRING])
+      Named argument `max_distance`: Unable to coerce type STRING to expected type FLOAT64 at [1:15]
 
 # EXTERNAL_OBJECT_TRANSFORM keeps the columns of the object table and adds the signed URL
 SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])

@@ -80,11 +80,10 @@ pub(super) fn check_arguments(
                 format!("expected {}, found {}", kind_name(kind), value_name(value))
             }
         };
-        let named = r::BuiltinTableValuedFunction::lookup(call.sql_name).is_none()
-            && tvf_argument_slots(call.declared, call.names)
-                .iter()
-                .zip(call.names)
-                .any(|(slot, name)| *slot == index && name.is_some());
+        let named = tvf_argument_slots(call.declared, call.names)
+            .iter()
+            .zip(call.names)
+            .any(|(slot, name)| *slot == index && name.is_some());
         let name = named.then_some(expected.name.as_deref()).flatten();
         let reason = at_argument(name, index, &reason);
         return Err(tvf_signature_error(call, &reason, arguments));
