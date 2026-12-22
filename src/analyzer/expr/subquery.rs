@@ -241,7 +241,7 @@ impl Analyzer<'_> {
             return Ok(resolved);
         }
         let outer_correlation = self.enter_subquery_scope(scope);
-        let outer_match_recognize = self.match_recognize.enter_subquery();
+        self.match_recognize.enter_subquery();
         let mut outer_analytic = std::mem::take(&mut self.analytic);
         let mut outer_horizontal_input = self.horizontal_aggregate_input.take();
         let resolved = self.in_context(ExprContext::default(), |analyzer| {
@@ -249,7 +249,7 @@ impl Analyzer<'_> {
         });
         let resolved = resolved.map(|(scan, scope)| (scan, scope.columns));
         self.restore_subquery_aggregation();
-        self.match_recognize.leave(outer_match_recognize);
+        self.match_recognize.leave_subquery();
         // Swapping back, unlike assigning, adds no temporary copy to this recursive
         // frame in unoptimized builds.
         std::mem::swap(&mut self.analytic, &mut outer_analytic);

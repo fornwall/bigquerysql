@@ -438,17 +438,6 @@ impl Analyzer<'_> {
         Some(r::Expr::local_column_ref(column.clone()))
     }
 
-    pub(super) fn pending_aggregate_spans(&self) -> Vec<Span> {
-        let Some(aggregation) = &self.aggregation else {
-            return Vec::new();
-        };
-        aggregation
-            .aggregate_list
-            .iter()
-            .filter_map(|computed| aggregation.call_span(&computed.column))
-            .collect()
-    }
-
     pub(super) fn mark_deferred_aggregation(&mut self) {
         if let Some(agg) = self.aggregation.as_mut() {
             agg.has_aggregation = true;

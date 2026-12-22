@@ -625,7 +625,7 @@ impl Analyzer<'_> {
             .column_alias_for_top_level(span, || format!("$agg{ordinal}"));
         let producer = self.aggregation_column_producer(AGGREGATE_PRODUCER);
         let column = self.new_column_for_expr(producer, alias, &call);
-        self.match_recognize.note_hoisted_aggregate(span);
+        self.match_recognize.note_hoisted_aggregate();
         let agg = self.aggregation_mut();
         agg.has_aggregation = true;
         agg.resolved_calls.insert(span, column.clone());
