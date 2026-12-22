@@ -330,6 +330,14 @@ SELECT 1 FROM VECTOR_SEARCH(TABLE KeyValue, 'a', TABLE KeyValue, max_distance =>
     Signature: VECTOR_SEARCH(TABLE, column_to_search => STRING, [TABLE], [query_column_to_search => STRING], [query_value => T1], [lexical_search_columns => ARRAY<STRING>], [lexical_search_query_value => STRING], [top_k => INT64], [distance_type => STRING], [max_distance => FLOAT64], [options => STRING])
       Named argument `max_distance`: Unable to coerce type STRING to expected type FLOAT64 at [1:15]
 
+# A graph is no argument, even where one of its name exists
+SELECT * FROM APPENDS(GRAPH g, NULL, NULL)
+  Property graph not found: g at [1:29]
+SELECT * FROM APPENDS(TABLE KeyValue, GRAPH ds.`a-b`, NULL)
+  Property graph not found: ds.`a-b` at [1:45]
+CALL BQ.REFRESH_MATERIALIZED_VIEW(GRAPH g)
+  Graph typed procedure argument is not supported at [1:35]
+
 # EXTERNAL_OBJECT_TRANSFORM keeps the columns of the object table and adds the signed URL
 SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])
 

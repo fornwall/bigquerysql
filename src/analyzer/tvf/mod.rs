@@ -267,9 +267,12 @@ impl Analyzer<'_> {
                 PassedValue::Unfit("CONNECTION")
             }
             ast::TvfArgumentValue::Descriptor(_) => PassedValue::Unfit("INT64"),
-            ast::TvfArgumentValue::Graph(_) => {
-                return Err(Error::unsupported("graph TVF arguments"));
-            }
+            // BigQuery looks for the graph where none is, so even one that exists is not found.
+            ast::TvfArgumentValue::Graph(clause) => reject!(
+                clause.path.span,
+                "Property graph not found: {}",
+                crate::lexer::keyword::to_path_literal(clause.path.name_strs())
+            ),
             ast::TvfArgumentValue::Expr(expr) => {
                 span = expr.span();
                 let value = named_argument_value(expr);

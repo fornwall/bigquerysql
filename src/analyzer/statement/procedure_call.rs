@@ -129,9 +129,7 @@ fn check_call_argument_kinds(arguments: &[ast::TvfArgument]) -> Result<()> {
             ast::TvfArgumentValue::Model(_) => "Model",
             ast::TvfArgumentValue::Connection(_) => "Connection",
             ast::TvfArgumentValue::Descriptor(_) => "Descriptor",
-            ast::TvfArgumentValue::Graph(_) => {
-                return Err(Error::unsupported("graph arguments to CALL"));
-            }
+            ast::TvfArgumentValue::Graph(_) => "Graph",
         };
         reject!(
             argument.span,
