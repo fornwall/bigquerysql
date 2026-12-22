@@ -96,6 +96,10 @@ bare_urls = "deny"
 unescaped_backticks = "deny"
 redundant_explicit_links = "deny"
 
+# Backtraces need no more, and the tests build a sixth faster in half the space.
+[profile.dev]
+debug = "line-tables-only"
+
 # Optimize dependencies without slowing recompilation of this crate.
 [profile.dev.package."*"]
 opt-level = 2

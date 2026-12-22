@@ -78,7 +78,6 @@ lint_shell() { git ls-files '*.sh' '*.bash' | xargs --no-run-if-empty shellcheck
 stage fmt cargo fmt --all -- --check &
 stage python python3 -m unittest discover -s scripts -p 'test_*.py' &
 stage python-compliance python3 -m unittest discover -s compliance/scripts -p 'test_*.py' &
-stages=4
 
 if [ "$tier" = commit ]; then
     stage shellcheck lint_shell &
@@ -89,22 +88,22 @@ if [ "$tier" = commit ]; then
     (CARGO_TARGET_DIR=$gate/stack CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_TEST_DEBUG=2 \
         stage stack cargo test --test stack --config profile.dev.package.bigquerysql.opt-level=0) &
     (CARGO_TARGET_DIR=$gate/release stage stack-release cargo test --test stack --release) &
-    # These share the default target directory, so they run in turn.
+    # These share the default target directory, which cargo locks while it builds: build once,
+    # then run them side by side.
     {
-        stage nextest cargo nextest run --workspace --no-fail-fast
-        stage doctest cargo test --doc --workspace
-        stage compliance cargo run -p bigquerysql-compliance
+        stage build cargo test --workspace --no-run
+        stage nextest cargo nextest run --workspace --no-fail-fast &
+        stage doctest cargo test --doc --workspace &
+        stage compliance cargo run -p bigquerysql-compliance &
         case $reference in
             # The ignored compliance tests need GoogleSQL's own analyzer.
-            *"$pin"*) stage reference-trees cargo test -p bigquerysql-compliance -- --ignored ;;
+            *"$pin"*) stage reference-trees cargo test -p bigquerysql-compliance -- --ignored & ;;
         esac
+        wait
     } &
     case $reference in
-        *"$pin"*) stages=15 ;;
-        *)
-            stages=14
-            printf 'gate: reference trees NOT compared: need googlesql %s, have: %s\n' "$pin" "$reference" >&2
-            ;;
+        *"$pin"*) ;;
+        *) printf 'gate: reference trees NOT compared: need googlesql %s, have: %s\n' "$pin" "$reference" >&2 ;;
     esac
 fi
 wait
@@ -116,5 +115,5 @@ for name in $failed; do
 done
 printf '\ngate: %s tier, exit status and time of each stage:\n' "$tier"
 sort -n "$gate/log/status"
-# A stage that was killed records nothing, so count them too.
-[ -z "$failed" ] && [ "$(wc -l <"$gate/log/status")" -eq "$stages" ]
+# A stage that was killed has a log but no status.
+[ -z "$failed" ] && [ "$(wc -l <"$gate/log/status")" -eq "$(find "$gate/log" -name '*.log' | wc -l)" ]
