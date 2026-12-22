@@ -127,6 +127,13 @@ SELECT * FROM KeyValue JOIN tvf_append_columns((SELECT 'x' AS append_col_string)
 INSERT INTO KeyValue (Key) SELECT Key FROM APPENDS(TABLE KeyValue, (SELECT CURRENT_TIMESTAMP()), NULL)
   unsupported: history TVF timestamp evaluation of a subquery expression
 
+# A TABLE clause names a parameter of the table function before a table of the catalog
+CREATE TABLE FUNCTION f(x TABLE<i INT64>) AS SELECT i FROM APPENDS(TABLE x)
+CREATE TABLE FUNCTION f(x TABLE<i INT64>) AS SELECT nope FROM APPENDS(TABLE x)
+  Unrecognized name: nope at [1:53]
+CREATE TABLE FUNCTION f(KeyValue TABLE<i INT64>) AS SELECT i FROM APPENDS(TABLE KeyValue)
+CREATE TABLE FUNCTION f(x TABLE<i INT64>) AS WITH x AS (SELECT 1 AS j) SELECT j FROM APPENDS(TABLE x)
+
 # BigQuery's own table functions are not callable in an expression, and mostly unsupported in FROM
 SELECT ML.PREDICT(1)
   Table-valued function is not expected here: ML.PREDICT at [1:8]

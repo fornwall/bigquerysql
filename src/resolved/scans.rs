@@ -12,6 +12,7 @@ tree_types! {
     pub struct RelationArgumentScan {
         pub name: String,
         pub is_value_table: bool,
+        pub node_source: Option<NodeSource>,
         pub column_list: Vec<ResolvedColumn>,
     }
 

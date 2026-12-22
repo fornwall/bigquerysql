@@ -405,6 +405,8 @@ impl Analyzer<'_> {
                         .to_string();
                     let (scan, scope) = self.with_ref_scan(index, range_var, path.span)?;
                     (scan, scope.columns)
+                } else if let Some((scan, names)) = self.scan_relation_argument(&path_names) {
+                    (scan, names.columns)
                 } else {
                     let (scan, table_names) = self.scan_table(path, None)?;
                     self.read_view_body(path, &*scan.table)?;

@@ -31,9 +31,9 @@ impl Analyzer<'_> {
         let hints = self.resolve_hint(tp.hint.as_deref())?;
         let names = path.name_strs();
         let named_subquery = self.find_named_subquery(&names);
-        let relation_argument = match names.as_slice() {
-            [only] => ddl::function::relation_argument(&self.function_arguments, only).cloned(),
-            _ => None,
+        let relation_argument = match named_subquery {
+            Some(_) => None,
+            None => self.scan_relation_argument(&names),
         };
         let for_system_time_expr = if named_subquery.is_none() && relation_argument.is_none() {
             tp.for_system_time
@@ -79,7 +79,7 @@ impl Analyzer<'_> {
                         ),
                     ));
                 }
-                self.scan_relation_argument(&argument)
+                argument
             } else {
                 let (mut scan, names) = self.scan_table(path, alias)?;
                 self.read_view_body(path, &*scan.table)?;
@@ -145,10 +145,15 @@ impl Analyzer<'_> {
         message
     }
 
-    fn scan_relation_argument(
+    /// The scan of the table argument, of the function whose body this is, that `path` names.
+    pub(super) fn scan_relation_argument(
         &mut self,
-        argument: &ddl::function::FunctionArgument,
-    ) -> (r::Scan, TableNames) {
+        path: &[&str],
+    ) -> Option<(r::Scan, TableNames)> {
+        let [name] = path else {
+            return None;
+        };
+        let argument = ddl::function::relation_argument(&self.function_arguments, name)?.clone();
         let TableValuedFunctionArgumentKind::RelationWithSchema { columns, .. } = &argument.kind
         else {
             unreachable!("relation_argument returns only a relation-typed argument")
@@ -176,14 +181,13 @@ impl Analyzer<'_> {
                 NamedColumn::explicit_of(column)
             });
         }
-        (
-            r::Scan::RelationArgument(r::RelationArgumentScan {
-                name: argument.name.clone(),
-                is_value_table,
-                column_list: resolved,
-            }),
-            shared_names(names).into(),
-        )
+        let scan = r::Scan::RelationArgument(r::RelationArgumentScan {
+            name: argument.name,
+            is_value_table,
+            node_source: None,
+            column_list: resolved,
+        });
+        Some((scan, shared_names(names).into()))
     }
 
     pub(super) fn scan_table_operand(

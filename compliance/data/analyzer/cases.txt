@@ -8384,7 +8384,7 @@ create_table_function.test :: CREATE TABLE FUNCTION f(x INT64)\nAS SELECT x FROM
 create_table_function.test :: CREATE TABLE FUNCTION foo_tvf() AS\nSELECT count(*) AS count_star\nFROM KeyValue;\n	passing	
 create_table_function.test :: CREATE TABLE FUNCTION foo_tvf(KeyValue TABLE<Key INT64, Value INT64>) AS\nSELECT count(*) AS count_star\nFROM KeyValue;\n	passing	
 create_table_function.test :: CREATE TABLE FUNCTION foo_tvf(KeyValue TABLE<Key INT64, Value INT64>) AS\nSELECT count(*) AS count_star\nFROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue);\n	failing	wrong tree: got CreateTableFunctionStmt ⏎ +-name_path=foo_tvf ⏎ +-argument_name_list=[KeyValue] ⏎ +-signature=(TABLE<Key INT64, Value INT64> KeyValue) -> TABLE<count_star INT64> ⏎ +-language="SQL" ⏎ +…
-create_table_function.test :: CREATE TABLE FUNCTION foo_tvf(KeyValue TABLE<Key INT64, Value INT64>) AS\nSELECT count(*) AS count_star\nFROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue);\n :: #2	failing	wrong tree: got CreateTableFunctionStmt ⏎ +-name_path=foo_tvf ⏎ +-argument_name_list=[KeyValue] ⏎ +-signature=(TABLE<Key INT64, Value INT64> KeyValue) -> TABLE<count_star INT64> ⏎ +-language="SQL" ⏎ +…
+create_table_function.test :: CREATE TABLE FUNCTION foo_tvf(KeyValue TABLE<Key INT64, Value INT64>) AS\nSELECT count(*) AS count_star\nFROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue);\n :: #2	passing	
 create_table_function.test :: create  table function if not exists myfunc (  )\n  returns table<x string> language testlang ;\n :: {{module,}}	passing(override)	
 create_table_function.test :: create  table function if not exists myfunc (  )\n  returns table<x string> language testlang ;\n :: {{}}	passing(override)	
 create_table_function.test :: create  table function myfunc ( )\n language remote;\n :: {{}}	passing(override)	
@@ -8426,7 +8426,7 @@ create_table_function.test :: create table function f() as select 42 as `$col1`;
 create_table_function.test :: create table function f() returns any table;\n	failing	wrong error message (position matches): got ERROR: Syntax error: Unexpected keyword ANY [at 1:35] (want ERROR: Syntax error: Templated types are not allowed in the RETURNS clause [at 1:35])
 create_table_function.test :: create table function f(arg table<col bool>)\nas select * from tvf_one_relation_arg_with_fixed_output(table ag);\n	passing	
 create_table_function.test :: create table function f(t bool)\nas select * from tvf_one_relation_arg_with_fixed_output(table t);\n	passing	
-create_table_function.test :: create table function f(t table<col bool>)\nas select * from tvf_one_relation_arg_with_fixed_output(table t);\n	failing	Table not found, for a name the sample catalog has no table of: got ERROR: Table not found: t [at 2:63] (want CreateTableFunctionStmt ⏎ +-name_path=f ⏎ +-argument_name_list=[t] ⏎ +-signature=(TABLE<co…
+create_table_function.test :: create table function f(t table<col bool>)\nas select * from tvf_one_relation_arg_with_fixed_output(table t);\n	passing	
 create_table_function.test :: create table function f(t table<col bool>)\nas with t as (select 1 as col)\nselect * from tvf_one_relation_arg_with_fixed_output(table t);\n	passing	
 create_table_function.test :: create table function f(t table<col int64>)\nreturns table<result int64>\nas select col as result, col as result from t;\n	passing	
 create_table_function.test :: create table function f(t table<col int64>)\nreturns table<result int64>\nas select col as unused, col as unused, 42 as result from t;\n	passing	

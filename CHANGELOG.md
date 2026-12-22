@@ -248,6 +248,8 @@ experimental: any release may change its API.
   table alias or a column. The variables of a `WITH` expression hide only what has
   their name and may be read by an aggregate function in a subquery, and two of
   them may share a name.
+- `TABLE x` in a table function's body names its parameter `x`.
+  `RelationArgumentScan::node_source` marks the clause.
 - A generated column gives BigQuery's error, such as the unknown name in its
   expression or `Unsupported generated column expression.`, where analysis
   answered `Unsupported`.
