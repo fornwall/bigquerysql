@@ -1,15 +1,28 @@
 use super::*;
 use crate::bigquery::routine_language::SQL;
 
-pub(super) fn temporary_function_option(stmt: &r::Statement) -> Result<()> {
+/// The rules of a temporary function's name and options that BigQuery applies before those that
+/// hold for a stored function too.
+pub(super) fn temporary_function(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };
-    if function.is_temp && has_option(&function.option_list, "data_governance_type") {
+    if !function.is_temp {
+        return Ok(());
+    }
+    if has_option(&function.option_list, "data_governance_type") {
         return reject(
             "Unknown option: data_governance_type; failed to parse CREATE [TEMP] FUNCTION \
              statement",
         );
+    }
+    let name = function.name_path.join(".");
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    if name.starts_with(|first: char| first.is_ascii_digit()) || !name.bytes().all(is_word) {
+        return reject(format!(
+            "Unsupported characters in temp function name \"{name}\". Supported characters are \
+             (a-z|A-Z|0-9|_)"
+        ));
     }
     Ok(())
 }

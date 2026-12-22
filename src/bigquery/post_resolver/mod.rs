@@ -122,7 +122,7 @@ pub(crate) fn validate(
     if contents.grouping_sets {
         grouping_sets::expansion_limits(stmt)?;
     }
-    routine_options::temporary_function_option(stmt)?;
+    routine_options::temporary_function(stmt)?;
     temporary_table::stored_body_temporary_table(stmt)?;
     routine_language::unsupported_language(stmt)?;
     if context.uses.stored_body && !checking.defers_body() {

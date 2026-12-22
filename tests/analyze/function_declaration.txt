@@ -826,6 +826,15 @@ CREATE TEMP AGGREGATE FUNCTION a.f(x INT64) AS (x)
 CREATE TEMP FUNCTION a.f() RETURNS INT64 LANGUAGE js AS 'return 1'
   Temporary function name contains a period, which is not allowed at [1:22]
 
+# A temporary function's name is a word, checked after its declaration but before option values
+CREATE TEMP FUNCTION `a b`() OPTIONS(library=1) AS (1)
+  Unsupported characters in temp function name "a b". Supported characters are (a-z|A-Z|0-9|_)
+CREATE TEMP FUNCTION `1a`() AS (1)
+  Unsupported characters in temp function name "1a". Supported characters are (a-z|A-Z|0-9|_)
+CREATE TEMP FUNCTION `a b`() AS (nope)
+  Unrecognized name: nope at [1:34]
+CREATE TEMP FUNCTION `_A1`() AS (1)
+
 # A stored sql function takes no determinism specifier
 CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC AS (s)
   determinism specifier is not available for SQL UDFs
