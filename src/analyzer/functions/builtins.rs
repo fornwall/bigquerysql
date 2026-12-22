@@ -12,9 +12,9 @@ use super::collation::{
 };
 use super::constraint::{ArgConstraint, Comparability};
 use super::signature::{
-    BIGQUERY_CALL, CALL, Constraint, DIFFERENTIAL_PRIVACY, DREMEL_CALL, DefaultArgument, INFIX,
-    NoMatch, OPERATOR, Param, Render, Signature, Sql, named_opt, opt, pos_named, pos_or_named, rep,
-    req, sig,
+    BIGQUERY_CALL, CALL, DIFFERENTIAL_PRIVACY, DREMEL_CALL, DefaultArgument, INFIX, NoMatch,
+    OPERATOR, Param, Render, Signature, Sql, named_opt, opt, pos_named, pos_or_named, rep, req,
+    signatures,
 };
 use SafeErrorMode::{Allowed, RejectedByResolver};
 use ScriptEvaluation::{Deferred, Fold, Unsupported};
@@ -45,8 +45,8 @@ pub(crate) enum ScriptEvaluation {
     Unsupported,
 }
 
-/// What the registry records about a builtin; a row gives the fields that differ from
-/// [`Builtin::new`].
+/// What the registry records about a builtin; a row names the kind of function it starts from,
+/// lists the signatures and gives the fields that differ.
 pub(crate) struct Builtin {
     name: &'static str,
     dispatch: Dispatch,
@@ -59,8 +59,6 @@ pub(crate) struct Builtin {
     /// Whether a column's `DEFAULT` expression may call the function.
     pub(crate) column_default: bool,
     safe: SafeErrorMode,
-    /// Whether the message that rejects `SAFE.` writes the name with its group.
-    pub(crate) safe_qualified_name: bool,
     /// `None` when `dispatch` and `constant_expression` decide it.
     script_evaluation: Option<ScriptEvaluation>,
     window: Option<WindowSupport>,
@@ -73,8 +71,8 @@ pub(crate) struct Builtin {
     match_row_number_order: bool,
     order_by_arguments: bool,
     pub(in crate::analyzer) having_modifier: bool,
-    pub(in crate::analyzer) where_modifier: bool,
-    pub(in crate::analyzer) group_by_modifier: bool,
+    /// Whether the aggregate's arguments may end with `WHERE` or `GROUP BY`.
+    pub(in crate::analyzer) clause_modifiers: bool,
     /// Checks the arguments before a signature is matched.
     pub(super) argument_check: Option<ArgumentCheck>,
     /// Checks the coerced arguments before their parameters' constraints.
@@ -92,45 +90,117 @@ pub(crate) struct Builtin {
 }
 
 impl Builtin {
-    const fn new(name: &'static str, aliases: &'static [&'static str], dispatch: Dispatch) -> Self {
-        Builtin {
-            name,
-            dispatch,
-            aliases,
-            signatures: &[],
-            unmatched_signatures: 0,
-            sql: &CALL,
-            constant_expression: Evaluated,
-            column_default: false,
-            safe: SafeErrorMode::RejectedAfterResolution,
-            safe_qualified_name: false,
-            script_evaluation: None,
-            window: None,
-            coercible: true,
-            distinct: true,
-            rejects_distinct_by_name: false,
-            match_row_number_order: false,
-            order_by_arguments: false,
-            having_modifier: true,
-            where_modifier: true,
-            group_by_modifier: true,
-            argument_check: None,
-            coerced_argument_check: None,
-            collation: Propagates,
-            collation_propagation: EveryArgument,
-            wraps_array_result: false,
-            array_element_arguments: [false; 2],
-            volatile: false,
-            suggestible: true,
-            special_argument: None,
-        }
-    }
+    const SCALAR: Self = Builtin {
+        name: "",
+        dispatch: Dispatch::Scalar,
+        aliases: &[],
+        signatures: &[],
+        unmatched_signatures: 0,
+        sql: &CALL,
+        constant_expression: Evaluated,
+        column_default: false,
+        safe: SafeErrorMode::RejectedAfterResolution,
+        script_evaluation: None,
+        window: None,
+        coercible: true,
+        distinct: true,
+        rejects_distinct_by_name: false,
+        match_row_number_order: false,
+        order_by_arguments: false,
+        having_modifier: true,
+        clause_modifiers: true,
+        argument_check: None,
+        coerced_argument_check: None,
+        collation: Propagates,
+        collation_propagation: EveryArgument,
+        wraps_array_result: false,
+        array_element_arguments: [false; 2],
+        volatile: false,
+        suggestible: true,
+        special_argument: None,
+    };
+
+    const SAFE_SCALAR: Self = Builtin {
+        safe: Allowed,
+        ..Self::SCALAR
+    };
+
+    /// A scalar function that no constant expression may call.
+    const RUNTIME_SCALAR: Self = Builtin {
+        constant_expression: Rejected,
+        ..Self::SCALAR
+    };
+
+    const SAFE_RUNTIME_SCALAR: Self = Builtin {
+        safe: Allowed,
+        ..Self::RUNTIME_SCALAR
+    };
+
+    /// A scalar function another service answers.
+    const REMOTE_SCALAR: Self = Builtin {
+        constant_expression: Unavailable,
+        sql: &BIGQUERY_CALL,
+        ..Self::SCALAR
+    };
+
+    const GRAPH_SCALAR: Self = Builtin {
+        safe: RejectedByResolver,
+        script_evaluation: Some(Unsupported),
+        suggestible: false,
+        ..Self::SCALAR
+    };
+
+    const AGGREGATE: Self = Builtin {
+        dispatch: Dispatch::Aggregate,
+        window: Some(AGGREGATE_WINDOW),
+        ..Self::SCALAR
+    };
+
+    /// An aggregate that takes neither a modifier nor an `OVER` clause.
+    const PLAIN_AGGREGATE: Self = Builtin {
+        safe: RejectedByResolver,
+        window: None,
+        distinct: false,
+        having_modifier: false,
+        clause_modifiers: false,
+        ..Self::AGGREGATE
+    };
+
+    /// An aggregate of a differential privacy query.
+    const PRIVATE_AGGREGATE: Self = Builtin {
+        window: None,
+        distinct: false,
+        having_modifier: false,
+        volatile: true,
+        ..Self::AGGREGATE
+    };
+
+    const ANALYTIC: Self = Builtin {
+        dispatch: Dispatch::AnalyticOnly,
+        ..Self::SCALAR
+    };
+
+    const ML_ANALYTIC: Self = Builtin {
+        sql: &BIGQUERY_CALL,
+        window: Some(UNORDERED_WINDOW),
+        ..Self::ANALYTIC
+    };
+
+    const OPERATOR: Self = Builtin {
+        dispatch: Dispatch::Operator,
+        ..Self::SCALAR
+    };
+
+    const COMPARISON: Self = Builtin {
+        collation: Operates,
+        ..Self::OPERATOR
+    };
 }
 
 macro_rules! builtin_functions {
-    ($($variant:ident => $name:literal $(| $alias:literal)* = $dispatch:ident {
-        $($field:ident: $value:expr),* $(,)?
-    }),+ $(,)?) => {
+    ($($variant:ident => $name:literal $(| $alias:literal)* =
+        $base:ident($($signatures:tt)*) $({ $($field:ident: $value:expr),* $(,)? })?
+    ),+ $(,)?) => {
         /// A BigQuery builtin function or operator, as the resolved tree names it.
         ///
         /// Operators and other syntax that resolves to a function call, such as `+`,
@@ -149,8 +219,11 @@ macro_rules! builtin_functions {
         }
 
         static BUILTINS: [Builtin; BuiltinFunction::ALL.len()] = [$(Builtin {
-            $($field: const { $value },)*
-            ..Builtin::new($name, &[$($alias),*], Dispatch::$dispatch)
+            name: $name,
+            aliases: &[$($alias),*],
+            signatures: const { signatures!($($signatures)*) },
+            $($($field: const { $value },)*)?
+            ..Builtin::$base
         }),+];
     };
 }
@@ -316,6 +389,11 @@ impl BuiltinFunction {
 
     pub(super) const fn sql(self) -> &'static Sql {
         self.definition().sql
+    }
+
+    /// Whether errors print the function's name after the name of a group.
+    pub(crate) const fn has_sql_group(self) -> bool {
+        self.sql().group.is_some()
     }
 
     pub(crate) fn script_evaluation(self, args: &[crate::resolved::Expr]) -> ScriptEvaluation {
@@ -542,3182 +620,1845 @@ const AGGREGATE_WINDOW: WindowSupport = WindowSupport {
     ..OPTIONALLY_ORDERED_WINDOW
 };
 
-const ENCRYPT: &[Signature] = &[
-    sig!([Bytes, String, String] -> Bytes),
-    sig!([Bytes, Bytes, Bytes] -> Bytes),
-    sig!([StructKeysetChain, String, String] -> Bytes),
-    sig!([StructKeysetChain, Bytes, Bytes] -> Bytes),
-];
-
-const DECRYPT_STRING: &[Signature] = &[
-    sig!([Bytes, Bytes, String] -> String),
-    sig!([StructKeysetChain, Bytes, String] -> String),
-];
-
-const DECRYPT_BYTES: &[Signature] = &[
-    sig!([Bytes, Bytes, Bytes] -> Bytes),
-    sig!([StructKeysetChain, Bytes, Bytes] -> Bytes),
-];
-
-const FPE: &[Signature] = &[sig!([req(Bytes), req(ArrayInt64), opt(Bytes)] -> ArrayInt64)];
-
-const DLP_CRYPT: &[Signature] = &[sig!([
-    req(StructDlpKeyChain),
-    req(String),
-    req(String),
-    opt(String),
-] -> String)];
-
-const AI_GENERATE_SCALAR: &[Signature] = &[sig!([
-    pos_or_named(Arbitrary, "prompt").required(),
-    named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-    named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-    named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-    named_opt(String, "request_type").constrained(&LITERAL_OR_PARAMETER),
-] -> ComputedResult)];
-
-const DECIMAL_UNARY: &[Signature] = &[
-    sig!([Float64] -> Float64),
-    sig!([Numeric] -> Numeric, Numeric),
-    sig!([BigNumeric] -> BigNumeric, BigNumeric),
-];
-
-const TRIM_LIKE: &[Signature] = &[
-    sig!([req(String), opt(String)] -> String),
-    sig!([Bytes, Bytes] -> Bytes),
-];
-
-const PAD: &[Signature] = &[
-    sig!([req(String), req(Int64), opt(String)] -> String),
-    sig!([req(Bytes), req(Int64), opt(Bytes)] -> Bytes),
-];
-
-const VALUE_AND_COUNT: &[Signature] = &[
-    sig!([String, Int64] -> String),
-    sig!([Bytes, Int64] -> Bytes),
-];
-
-const DIGEST: &[Signature] = &[sig!([Bytes] -> Bytes), sig!([String] -> Bytes)];
-
-const DIV_MOD: &[Signature] = &[
-    sig!([Int64, Int64] -> Int64),
-    sig!([Numeric, Numeric] -> Numeric, Numeric),
-    sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-];
-
-const BUCKET_DATE: Signature = sig!([req(Date), req(Interval), opt(Date)] -> Date);
-const BUCKET_DATETIME: Signature = sig!([req(Datetime), req(Interval), opt(Datetime)] -> Datetime);
-const BUCKET_TIMESTAMP: Signature =
-    sig!([req(Timestamp), req(Interval), opt(Timestamp)] -> Timestamp);
-const ALIAS_BUCKET_DATE: Signature =
-    sig!([req(Date), req(Interval), opt(Date)] -> Date, NoLiteralOrParameterStringAt(&[0, 2]));
-const ALIAS_BUCKET_DATETIME: Signature = sig!(
-    [req(Datetime), req(Interval), opt(Datetime)] -> Datetime,
-    NoLiteralOrParameterStringAt(&[0, 2])
+const ENCRYPT: &[Signature] = signatures!(
+    [Bytes, String, String] -> Bytes;
+    [Bytes, Bytes, Bytes] -> Bytes;
+    [StructKeysetChain, String, String] -> Bytes;
+    [StructKeysetChain, Bytes, Bytes] -> Bytes
 );
-const ALIAS_BUCKET_TIMESTAMP: Signature = sig!(
-    [req(Timestamp), req(Interval), opt(Timestamp)] -> Timestamp,
-    NoLiteralOrParameterStringAt(&[0, 2])
+
+const DECRYPT_STRING: &[Signature] = signatures!(
+    [Bytes, Bytes, String] -> String;
+    [StructKeysetChain, Bytes, String] -> String
+);
+
+const DECRYPT_BYTES: &[Signature] = signatures!(
+    [Bytes, Bytes, Bytes] -> Bytes;
+    [StructKeysetChain, Bytes, Bytes] -> Bytes
+);
+
+const FPE: &[Signature] = signatures!([Bytes, ArrayInt64, opt(Bytes)] -> ArrayInt64);
+
+const DLP_CRYPT: &[Signature] =
+    signatures!([StructDlpKeyChain, String, String, opt(String)] -> String);
+
+const AI_GENERATE_SCALAR: &[Signature] = signatures!([
+    pos_or_named(Arbitrary, "prompt").required(),
+    named_literal(String, "connection_id"),
+    named_literal(String, "endpoint"),
+    named_literal(Json, "model_params"),
+    named_literal(String, "request_type"),
+] -> ComputedResult);
+
+const DECIMAL_UNARY: &[Signature] = signatures!(
+    [Float64] -> Float64;
+    [Numeric] -> Numeric, Numeric;
+    [BigNumeric] -> BigNumeric, BigNumeric
+);
+
+const TRIM_LIKE: &[Signature] = signatures!(
+    [String, opt(String)] -> String;
+    [Bytes, Bytes] -> Bytes
+);
+
+const PAD: &[Signature] = signatures!(
+    [String, Int64, opt(String)] -> String;
+    [Bytes, Int64, opt(Bytes)] -> Bytes
+);
+
+const VALUE_AND_COUNT: &[Signature] = signatures!(
+    [String, Int64] -> String;
+    [Bytes, Int64] -> Bytes
+);
+
+const DIGEST: &[Signature] = signatures!([Bytes] -> Bytes; [String] -> Bytes);
+
+const DIV_MOD: &[Signature] = signatures!(
+    [Int64, Int64] -> Int64;
+    [Numeric, Numeric] -> Numeric, Numeric;
+    [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric
 );
 
 const BY_EXTREME: &[Signature] =
-    &[sig!([req(Any1), req(Any2).constrained(&SUPPORTS_ORDERING)] -> Any1)];
+    signatures!([Any1, req(Any2).constrained(&SUPPORTS_ORDERING)] -> Any1);
 
-const BIVARIATE_STATISTIC: &[Signature] = &[
-    sig!([Numeric, Numeric] -> Float64, Numeric),
-    sig!([BigNumeric, BigNumeric] -> Float64, BigNumeric),
-    sig!([Float64, Float64] -> Float64),
-];
+const BIVARIATE_STATISTIC: &[Signature] = signatures!(
+    [Numeric, Numeric] -> Float64, Numeric;
+    [BigNumeric, BigNumeric] -> Float64, BigNumeric;
+    [Float64, Float64] -> Float64
+);
 
-const UNARY_STATISTIC: &[Signature] = &[
-    sig!([Numeric] -> Float64, Numeric),
-    sig!([BigNumeric] -> Float64, BigNumeric),
-    sig!([Float64] -> Float64),
-];
+const UNARY_STATISTIC: &[Signature] = signatures!(
+    [Numeric] -> Float64, Numeric;
+    [BigNumeric] -> Float64, BigNumeric;
+    [Float64] -> Float64
+);
 
-const DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW: &[Signature] = &[sig!([
-    req(Float64),
-    named_opt(StructFloat64Pair, "contribution_bounds_per_row").constrained(&LITERAL_OR_PARAMETER),
-] -> Float64)];
+const DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW: &[Signature] = signatures!(
+    [Float64, named_literal(StructFloat64Pair, "contribution_bounds_per_row")] -> Float64
+);
 
-const DIFFERENTIAL_PRIVACY_REPORT_FORMAT: Param =
-    named_opt(BuiltinArgumentType::String, "report_format").required();
+/// An optional parameter a call gives by name only, as a literal or a query parameter.
+const fn named_literal(ty: BuiltinArgumentType, name: &'static str) -> Param {
+    named_opt(ty, name).constrained(&LITERAL_OR_PARAMETER)
+}
 
-const BITWISE_BINARY: &[Signature] =
-    &[sig!([Int64, Int64] -> Int64), sig!([Bytes, Bytes] -> Bytes)];
+/// A [`named_literal`] parameter that is `FALSE` by default.
+const fn flag(name: &'static str) -> Param {
+    named_literal(BuiltinArgumentType::Bool, name).default(&DefaultArgument::Bool(false))
+}
 
-const BITWISE_SHIFT: &[Signature] = &[sig!([Int64, Int64] -> Int64), sig!([Bytes, Int64] -> Bytes)];
+const fn report_format() -> Param {
+    named_opt(BuiltinArgumentType::String, "report_format").required()
+}
 
-const LIKE_EXPR_LIST: &[Signature] = &[
-    sig!([req(String), rep(String)] -> Bool),
-    sig!([req(Bytes), rep(Bytes)] -> Bool),
-];
+const BITWISE_BINARY: &[Signature] = signatures!(
+    [Int64, Int64] -> Int64;
+    [Bytes, Bytes] -> Bytes
+);
 
-const LIKE_EXPR_ARRAY: &[Signature] = &[
-    sig!([String, ArrayString] -> Bool),
-    sig!([Bytes, ArrayBytes] -> Bool),
-];
+const BITWISE_SHIFT: &[Signature] = signatures!([Int64, Int64] -> Int64; [Bytes, Int64] -> Bytes);
 
-const ARRAY_SEARCH_PAIR_TO_BOOL: &[Signature] = &[sig!([
-    pos_named(ArrayAny1, "array_to_search"),
-    pos_named(ArrayAny1, "search_values"),
-] -> Bool)];
+const LIKE_EXPR_LIST: &[Signature] = signatures!(
+    [String, rep(String)] -> Bool;
+    [Bytes, rep(Bytes)] -> Bool
+);
 
-const BITWISE_AGGREGATE: &[Signature] = &[
-    sig!([Int64] -> Int64),
-    sig!([req(Bytes), named_opt(BitwiseAggMode, "mode")] -> Bytes),
-];
-const TEXT_TO_INT64: &[Signature] = &[sig!([String] -> Int64), sig!([Bytes] -> Int64)];
+const LIKE_EXPR_ARRAY: &[Signature] = signatures!(
+    [String, ArrayString] -> Bool;
+    [Bytes, ArrayBytes] -> Bool
+);
 
-const VECTOR_DISTANCE: &[Signature] = &[
-    sig!([ArrayFloat64, ArrayFloat64] -> Float64),
-    sig!([ArraySparseInt64, ArraySparseInt64] -> Float64),
-    sig!([ArraySparseString, ArraySparseString] -> Float64),
-];
+const ARRAY_SEARCH_PAIR_TO_BOOL: &[Signature] = signatures!(
+    [pos_named(ArrayAny1, "array_to_search"), pos_named(ArrayAny1, "search_values")] -> Bool
+);
 
-const TEMPORAL_SHIFT_DATE_FIRST: &[Signature] = &[
-    sig!([Date, Int64, DatePart] -> Date),
-    sig!([Datetime, Int64, DatePart] -> Datetime, NoLiteralOrParameterStringAt(&[0])),
-    sig!([Timestamp, Int64, DatePart] -> Timestamp, NoLiteralOrParameterStringAt(&[0])),
-];
+const BITWISE_AGGREGATE: &[Signature] = signatures!(
+    [Int64] -> Int64;
+    [Bytes, named_opt(BitwiseAggMode, "mode")] -> Bytes
+);
+const TEXT_TO_INT64: &[Signature] = signatures!([String] -> Int64; [Bytes] -> Int64);
 
-const TEMPORAL_SHIFT_DATETIME_FIRST: &[Signature] = &[
-    sig!([Datetime, Int64, DatePart] -> Datetime),
-    sig!([Timestamp, Int64, DatePart] -> Timestamp, NoLiteralOrParameterStringAt(&[0])),
-];
+const VECTOR_DISTANCE: &[Signature] = signatures!(
+    [ArrayFloat64, ArrayFloat64] -> Float64;
+    [ArraySparseInt64, ArraySparseInt64] -> Float64;
+    [ArraySparseString, ArraySparseString] -> Float64
+);
 
-const TEXT_PAIR_TO_BOOL: &[Signature] =
-    &[sig!([String, String] -> Bool), sig!([Bytes, Bytes] -> Bool)];
+const TEMPORAL_SHIFT_DATE_FIRST: &[Signature] = signatures!(
+    [Date, Int64, DatePart] -> Date;
+    [Datetime, Int64, DatePart] -> Datetime, NoStringCoercion;
+    [Timestamp, Int64, DatePart] -> Timestamp, NoStringCoercion
+);
 
-const LITERAL_OR_PARAMETER_INT64_TO_BOOL: &[Signature] = &[sig!([
-    req(Int64).constrained(&LITERAL_OR_PARAMETER),
-] -> Bool)];
+const TEMPORAL_SHIFT_DATETIME_FIRST: &[Signature] = signatures!(
+    [Datetime, Int64, DatePart] -> Datetime;
+    [Timestamp, Int64, DatePart] -> Timestamp, NoStringCoercion
+);
 
-const JSON_PATH_TO_SAME_TYPE: &[Signature] = &[
-    sig!([req(String), req(String).constrained(&CONSTANT_EXPRESSION)] -> String),
-    sig!([req(Json), req(String).constrained(&CONSTANT_EXPRESSION)] -> Json),
-];
+const TEXT_PAIR_TO_BOOL: &[Signature] = signatures!(
+    [String, String] -> Bool;
+    [Bytes, Bytes] -> Bool
+);
 
-const JSON_PATH_TO_SAME_TYPE_ARRAY: &[Signature] = &[
-    sig!([req(String), opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayString),
-    sig!([req(Json), opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayJson),
-];
+const LITERAL_OR_PARAMETER_INT64_TO_BOOL: &[Signature] =
+    signatures!([req(Int64).constrained(&LITERAL_OR_PARAMETER)] -> Bool);
 
-const JSON_PATH_TO_STRING: &[Signature] = &[
-    sig!([req(String), opt(String).constrained(&CONSTANT_EXPRESSION)] -> String),
-    sig!([req(Json), opt(String).constrained(&CONSTANT_EXPRESSION)] -> String),
-];
+const JSON_PATH_TO_SAME_TYPE: &[Signature] = signatures!(
+    [String, req(String).constrained(&CONSTANT_EXPRESSION)] -> String;
+    [Json, req(String).constrained(&CONSTANT_EXPRESSION)] -> Json
+);
 
-const JSON_PATH_TO_STRING_ARRAY: &[Signature] = &[
-    sig!([req(String), opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayString),
-    sig!([req(Json), opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayString),
-];
+const JSON_PATH_TO_SAME_TYPE_ARRAY: &[Signature] = signatures!(
+    [String, opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayString;
+    [Json, opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayJson
+);
 
-const OFFSET_WITH_DEFAULT: &[Signature] = &[sig!([
-    req(Any1),
-    opt(Int64).constrained(&NON_NULL_LITERAL),
-    opt(Any1),
-] -> Any1)];
+const JSON_PATH_TO_STRING: &[Signature] = signatures!(
+    [String, opt(String).constrained(&CONSTANT_EXPRESSION)] -> String;
+    [Json, opt(String).constrained(&CONSTANT_EXPRESSION)] -> String
+);
 
-const TEXT_TO_SAME_TYPE: &[Signature] = &[sig!([String] -> String), sig!([Bytes] -> Bytes)];
+const JSON_PATH_TO_STRING_ARRAY: &[Signature] = signatures!(
+    [String, opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayString;
+    [Json, opt(String).constrained(&CONSTANT_EXPRESSION)] -> ArrayString
+);
 
-const DECIMAL_BINARY: &[Signature] = &[
-    sig!([Float64, Float64] -> Float64),
-    sig!([Numeric, Numeric] -> Numeric, Numeric),
-    sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-];
+const OFFSET_WITH_DEFAULT: &[Signature] =
+    signatures!([Any1, opt(Int64).constrained(&NON_NULL_LITERAL), opt(Any1)] -> Any1);
 
-const TEXT_TRIPLE_TO_SAME_TYPE: &[Signature] = &[
-    sig!([String, String, String] -> String),
-    sig!([Bytes, Bytes, Bytes] -> Bytes),
-];
+const TEXT_TO_SAME_TYPE: &[Signature] = signatures!([String] -> String; [Bytes] -> Bytes);
 
-const ARITHMETIC_BINARY: &[Signature] = &[
-    sig!([Int64, Int64] -> Int64),
-    sig!([Float64, Float64] -> Float64, FloatingPoint),
-    sig!([Numeric, Numeric] -> Numeric, Numeric),
-    sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-];
+const DECIMAL_BINARY: &[Signature] = signatures!(
+    [Float64, Float64] -> Float64;
+    [Numeric, Numeric] -> Numeric, Numeric;
+    [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric
+);
 
-const TEMPORAL_SHIFT_TIMESTAMP_FIRST: &[Signature] = &[
-    sig!([Timestamp, Int64, DatePart] -> Timestamp),
-    sig!([Datetime, Int64, DatePart] -> Datetime, NoLiteralOrParameterStringAt(&[0])),
-];
+const TEXT_TRIPLE_TO_SAME_TYPE: &[Signature] = signatures!(
+    [String, String, String] -> String;
+    [Bytes, Bytes, Bytes] -> Bytes
+);
 
-const GEOGRAPHY_PAIR_MEASURE: &[Signature] = &[sig!([
-    req(Geography),
-    req(Geography),
-    opt(Bool),
-] -> Float64)];
+const ARITHMETIC_BINARY: &[Signature] = signatures!(
+    [Int64, Int64] -> Int64;
+    [Float64, Float64] -> Float64, FloatingPoint;
+    [Numeric, Numeric] -> Numeric, Numeric;
+    [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric
+);
 
-const GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY: &[Signature] = &[
-    sig!([Geography, Geography] -> Geography),
-    sig!([ArrayGeography] -> Geography),
-];
+const TEMPORAL_SHIFT_TIMESTAMP_FIRST: &[Signature] = signatures!(
+    [Timestamp, Int64, DatePart] -> Timestamp;
+    [Datetime, Int64, DatePart] -> Datetime, NoStringCoercion
+);
 
-const INT64_OR_TIMESTAMP_TO_TIMESTAMP: &[Signature] = &[
-    sig!([Int64] -> Timestamp),
-    sig!([Timestamp] -> Timestamp, NoStringLiterals),
-];
+const GEOGRAPHY_PAIR_MEASURE: &[Signature] =
+    signatures!([Geography, Geography, opt(Bool)] -> Float64);
 
-const ML_ARRAY_ENCODER: &[Signature] = &[sig!([
-    req(ArrayString),
+const GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY: &[Signature] = signatures!(
+    [Geography, Geography] -> Geography;
+    [ArrayGeography] -> Geography
+);
+
+const INT64_OR_TIMESTAMP_TO_TIMESTAMP: &[Signature] = signatures!(
+    [Int64] -> Timestamp;
+    [Timestamp] -> Timestamp, NoStringLiterals
+);
+
+const ML_ARRAY_ENCODER: &[Signature] = signatures!([
+    ArrayString,
     opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
     opt(Int64).constrained(&NON_NULL_LITERAL),
-] -> MlSparse)];
+] -> MlSparse);
 
-const ML_STRUCT_EXPANSION: &[Signature] = &[sig!([
-    req(StructAny),
-    opt(Int64).constrained(&ML_EXPANSION_DEGREE),
-] -> ComputedResult)];
+const ML_STRUCT_EXPANSION: &[Signature] =
+    signatures!([StructAny, opt(Int64).constrained(&ML_EXPANSION_DEGREE)] -> ComputedResult);
 
 builtin_functions! {
-    Abs => "abs" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([Int64] -> Int64),
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric),
-            sig!([BigNumeric] -> BigNumeric),
-        ],
-    },
-    Acos => "acos" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Acosh => "acosh" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Agg => "agg" = Aggregate {
-        safe: RejectedByResolver,
-        distinct: false,
-        having_modifier: false,
-        where_modifier: false,
-        group_by_modifier: false,
-        suggestible: false,
-        signatures: &[sig!([MeasureAny1] -> Any1)],
-    },
-    AllDifferent => "all_different" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
+    Abs => "abs" = SAFE_SCALAR(
+        [Int64] -> Int64;
+        [Float64] -> Float64;
+        [Numeric] -> Numeric;
+        [BigNumeric] -> BigNumeric
+    ),
+    Acos => "acos" = SAFE_SCALAR([Float64] -> Float64),
+    Acosh => "acosh" = SAFE_SCALAR([Float64] -> Float64),
+    Agg => "agg" = PLAIN_AGGREGATE([MeasureAny1] -> Any1) { suggestible: false },
+    AllDifferent => "all_different" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
         argument_check: Some(ArgumentCheck::MinimumArguments(2)),
-        suggestible: false,
-        signatures: &[sig!([rep(GraphElement)] -> Bool)],
     },
-    AnyValue => "any_value" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Any1] -> Any1)],
-    },
-    ApproxCountDistinct => "approx_count_distinct" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        collation: Operates,
-        signatures: &[sig!([req(Any1).constrained(&SUPPORTS_GROUPING)] -> Int64)],
-    },
-    ApproxQuantiles => "approx_quantiles" = Aggregate {
+    AnyValue => "any_value" = AGGREGATE([Any1] -> Any1),
+    ApproxCountDistinct => "approx_count_distinct" = AGGREGATE(
+        [req(Any1).constrained(&SUPPORTS_GROUPING)] -> Int64
+    ) { collation: Operates },
+    ApproxQuantiles => "approx_quantiles" = AGGREGATE([
+        req(Any1).constrained(&SUPPORTS_ORDERING),
+        req(Int64).constrained(&POSITIVE_LITERAL),
+    ] -> ArrayAny1) {
         window: Some(WindowSupport { null_handling: true, ..AGGREGATE_WINDOW }),
         collation: Rejects,
-        signatures: &[sig!([
-            req(Any1).constrained(&SUPPORTS_ORDERING),
-            req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> ArrayAny1)],
     },
-    ApproxTopCount => "approx_top_count" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        collation: Rejects,
-        signatures: &[sig!([
+    ApproxTopCount => "approx_top_count" = AGGREGATE([
+        req(Any1).constrained(&SUPPORTS_GROUPING),
+        req(Int64).constrained(&POSITIVE_LITERAL),
+    ] -> TopCountStruct) { collation: Rejects },
+    ApproxTopSum => "approx_top_sum" = AGGREGATE(
+        [
             req(Any1).constrained(&SUPPORTS_GROUPING),
+            Int64,
             req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> TopCountStruct)],
-    },
-    ApproxTopSum => "approx_top_sum" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        collation: Rejects,
-        signatures: &[
-            sig!([
-                req(Any1).constrained(&SUPPORTS_GROUPING),
-                req(Int64),
-                req(Int64).constrained(&POSITIVE_LITERAL),
-            ] -> TopSumStruct),
-            sig!([
-                req(Any1).constrained(&SUPPORTS_GROUPING),
-                req(Float64),
-                req(Int64).constrained(&POSITIVE_LITERAL),
-            ] -> TopSumStruct),
-            sig!([
-                req(Any1).constrained(&SUPPORTS_GROUPING),
-                req(Numeric),
-                req(Int64).constrained(&POSITIVE_LITERAL),
-            ] -> TopSumStruct, Numeric),
-            sig!([
-                req(Any1).constrained(&SUPPORTS_GROUPING),
-                req(BigNumeric),
-                req(Int64).constrained(&POSITIVE_LITERAL),
-            ] -> TopSumStruct, BigNumeric),
-        ],
-    },
-    ArrayAgg => "array_agg" = Aggregate {
+        ] -> TopSumStruct;
+        [
+            req(Any1).constrained(&SUPPORTS_GROUPING),
+            Float64,
+            req(Int64).constrained(&POSITIVE_LITERAL),
+        ] -> TopSumStruct;
+        [
+            req(Any1).constrained(&SUPPORTS_GROUPING),
+            Numeric,
+            req(Int64).constrained(&POSITIVE_LITERAL),
+        ] -> TopSumStruct, Numeric;
+        [
+            req(Any1).constrained(&SUPPORTS_GROUPING),
+            BigNumeric,
+            req(Int64).constrained(&POSITIVE_LITERAL),
+        ] -> TopSumStruct, BigNumeric
+    ) { collation: Rejects },
+    ArrayAgg => "array_agg" = AGGREGATE([Any1] -> ArrayAny1) {
         window: Some(WindowSupport { null_handling: true, ..AGGREGATE_WINDOW }),
         order_by_arguments: true,
         argument_check: Some(ArgumentCheck::ArrayAgg),
         wraps_array_result: true,
-        signatures: &[sig!([Any1] -> ArrayAny1)],
     },
-    ArrayConcat => "array_concat" = Scalar {
+    ArrayConcat => "array_concat" = SCALAR([ArrayAny1, rep(ArrayAny1)] -> ArrayAny1) {
         argument_check: Some(ArgumentCheck::ArrayConcat),
-        signatures: &[sig!([req(ArrayAny1), rep(ArrayAny1)] -> ArrayAny1)],
     },
-    ArrayConcatAgg => "array_concat_agg" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
+    ArrayConcatAgg => "array_concat_agg" = AGGREGATE([ArrayAny1] -> ArrayAny1) {
         order_by_arguments: true,
         argument_check: Some(ArgumentCheck::ArrayConcat),
-        signatures: &[sig!([ArrayAny1] -> ArrayAny1)],
     },
-    ArrayFirst => "array_first" = Scalar {
+    ArrayFirst => "array_first" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
         array_element_arguments: [true, false],
-        signatures: &[sig!([pos_named(ArrayAny1, "input_array")] -> Any1)],
     },
-    ArrayFirstN => "array_first_n" = Scalar {
+    ArrayFirstN => "array_first_n" = SCALAR([ArrayAny1, Int64] -> ArrayAny1) {
         constant_expression: RequestStatementOrClause,
         wraps_array_result: true,
         suggestible: false,
-        signatures: &[sig!([ArrayAny1, Int64] -> ArrayAny1)],
     },
-    ArrayIncludes => "array_includes" = Scalar {
+    ArrayIncludes => "array_includes" = SCALAR(
+        [pos_named(ArrayAny1, "array_to_search"), pos_named(Any1, "search_value")] -> Bool;
+        [pos_named(ArrayAny1, "array_to_search"), pos_named(LambdaAny1ToBool, "condition")] -> Bool
+    ) {
         constant_expression: RequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
         array_element_arguments: [true, false],
-        signatures: &[
-            sig!([
-                pos_named(ArrayAny1, "array_to_search"),
-                pos_named(Any1, "search_value"),
-            ] -> Bool),
-            sig!([
-                pos_named(ArrayAny1, "array_to_search"),
-                pos_named(LambdaAny1ToBool, "condition"),
-            ] -> Bool),
-        ],
     },
-    ArrayIncludesAll => "array_includes_all" = Scalar {
+    ArrayIncludesAll => "array_includes_all" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
         array_element_arguments: [true, true],
-        signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
     },
-    ArrayIncludesAny => "array_includes_any" = Scalar {
+    ArrayIncludesAny => "array_includes_any" = SCALAR(ARRAY_SEARCH_PAIR_TO_BOOL) {
         constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
         coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
         array_element_arguments: [true, true],
-        signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
     },
-    ArrayIsDistinct => "array_is_distinct" = Scalar {
+    ArrayIsDistinct => "array_is_distinct" = SCALAR([ArrayAny1] -> Bool) {
         argument_check: Some(ArgumentCheck::ArrayIsDistinct),
-        signatures: &[sig!([ArrayAny1] -> Bool)],
     },
-    ArrayLast => "array_last" = Scalar {
+    ArrayLast => "array_last" = SCALAR([pos_named(ArrayAny1, "input_array")] -> Any1) {
         constant_expression: RequestStatementOrClause,
         array_element_arguments: [true, false],
-        signatures: &[sig!([pos_named(ArrayAny1, "input_array")] -> Any1)],
     },
-    ArrayLength => "array_length" = Scalar { signatures: &[sig!([ArrayAny1] -> Int64)] },
-    ArrayReverse => "array_reverse" = Scalar { signatures: &[sig!([ArrayAny1] -> ArrayAny1)] },
-    ArraySlice => "array_slice" = Scalar {
-        constant_expression: RequestStatementOrClause,
-        signatures: &[sig!([
-            pos_named(ArrayAny1, "array_to_slice"),
-            pos_named(Int64, "start_offset"),
-            pos_named(Int64, "end_offset"),
-        ] -> ArrayAny1)],
-    },
-    ArrayToString => "array_to_string" = Scalar {
-        constant_expression: Rejected,
-        array_element_arguments: [true, false],
-        signatures: &[
-            sig!([req(ArrayString), req(String), opt(String)] -> String),
-            sig!([req(ArrayBytes), req(Bytes), opt(Bytes)] -> Bytes),
-        ],
-    },
-    ArrayTransform => "array_transform" = Scalar {
+    ArrayLength => "array_length" = SCALAR([ArrayAny1] -> Int64),
+    ArrayReverse => "array_reverse" = SCALAR([ArrayAny1] -> ArrayAny1),
+    ArraySlice => "array_slice" = SCALAR([
+        pos_named(ArrayAny1, "array_to_slice"),
+        pos_named(Int64, "start_offset"),
+        pos_named(Int64, "end_offset"),
+    ] -> ArrayAny1) { constant_expression: RequestStatementOrClause },
+    ArrayToString => "array_to_string" = RUNTIME_SCALAR(
+        [ArrayString, String, opt(String)] -> String;
+        [ArrayBytes, Bytes, opt(Bytes)] -> Bytes
+    ) { array_element_arguments: [true, false] },
+    ArrayTransform => "array_transform" = SCALAR([ArrayAny1, LambdaAny1ToAny2] -> ArrayAny2) {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        signatures: &[sig!([ArrayAny1, LambdaAny1ToAny2] -> ArrayAny2)],
     },
-    Ascii => "ascii" = Scalar { safe: Allowed, signatures: TEXT_TO_INT64 },
-    Asin => "asin" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Asinh => "asinh" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Atan => "atan" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Atan2 => "atan2" = Scalar { safe: Allowed, signatures: &[sig!([Float64, Float64] -> Float64)] },
-    Atanh => "atanh" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Avg => "avg" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[
-            sig!([Int64] -> Float64),
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Interval] -> Interval),
-        ],
-    },
-    BagOfWords => "bag_of_words" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
+    Ascii => "ascii" = SAFE_SCALAR(TEXT_TO_INT64),
+    Asin => "asin" = SAFE_SCALAR([Float64] -> Float64),
+    Asinh => "asinh" = SAFE_SCALAR([Float64] -> Float64),
+    Atan => "atan" = SAFE_SCALAR([Float64] -> Float64),
+    Atan2 => "atan2" = SAFE_SCALAR([Float64, Float64] -> Float64),
+    Atanh => "atanh" = SAFE_SCALAR([Float64] -> Float64),
+    Avg => "avg" = AGGREGATE(
+        [Int64] -> Float64;
+        [Float64] -> Float64;
+        [Numeric] -> Numeric, Numeric;
+        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Interval] -> Interval
+    ),
+    BagOfWords => "bag_of_words" = REMOTE_SCALAR([ArrayString] -> ArrayTermCount) {
         wraps_array_result: true,
-        signatures: &[sig!([ArrayString] -> ArrayTermCount)],
     },
-    BitAnd => "bit_and" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: BITWISE_AGGREGATE,
-    },
-    BitCount => "bit_count" = Scalar {
-        signatures: &[sig!([Int64] -> Int64), sig!([Bytes] -> Int64)],
-    },
-    BitOr => "bit_or" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: BITWISE_AGGREGATE,
-    },
-    BitXor => "bit_xor" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: BITWISE_AGGREGATE,
-    },
-    Bool => "bool" = Scalar { safe: Allowed, signatures: &[sig!([Json] -> Bool)] },
-    ByteLength => "byte_length" | "octet_length" = Scalar { signatures: TEXT_TO_INT64 },
-    Cbrt => "cbrt" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
-    Ceil => "ceil" | "ceiling" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
-    CharLength => "char_length" | "character_length" = Scalar {
-        signatures: &[sig!([String] -> Int64)],
-    },
-    Chr => "chr" = Scalar { safe: Allowed, signatures: &[sig!([Int64] -> String)] },
-    Classifier => "classifier" = Scalar { script_evaluation: Some(Unsupported) },
-    Coalesce => "coalesce" = Scalar { signatures: &[sig!([rep(Any1)] -> Any1)] },
-    CodePointsToBytes => "code_points_to_bytes" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([ArrayInt64] -> Bytes)],
-    },
-    CodePointsToString => "code_points_to_string" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([ArrayInt64] -> String)],
-    },
-    Collate => "collate" = Scalar {
-        safe: Allowed,
+    BitAnd => "bit_and" = AGGREGATE(BITWISE_AGGREGATE),
+    BitCount => "bit_count" = SCALAR([Int64] -> Int64; [Bytes] -> Int64),
+    BitOr => "bit_or" = AGGREGATE(BITWISE_AGGREGATE),
+    BitXor => "bit_xor" = AGGREGATE(BITWISE_AGGREGATE),
+    Bool => "bool" = SAFE_SCALAR([Json] -> Bool),
+    ByteLength => "byte_length" | "octet_length" = SCALAR(TEXT_TO_INT64),
+    Cbrt => "cbrt" = SAFE_SCALAR(DECIMAL_UNARY),
+    Ceil => "ceil" | "ceiling" = SAFE_SCALAR(DECIMAL_UNARY),
+    CharLength => "char_length" | "character_length" = SCALAR([String] -> Int64),
+    Chr => "chr" = SAFE_SCALAR([Int64] -> String),
+    Classifier => "classifier" = SCALAR() { script_evaluation: Some(Unsupported) },
+    Coalesce => "coalesce" = SCALAR([rep(Any1)] -> Any1),
+    CodePointsToBytes => "code_points_to_bytes" = SAFE_SCALAR([ArrayInt64] -> Bytes),
+    CodePointsToString => "code_points_to_string" = SAFE_SCALAR([ArrayInt64] -> String),
+    Collate => "collate" = SAFE_SCALAR([String, String] -> String) {
         argument_check: Some(ArgumentCheck::Collate),
         collation_propagation: NoArgument,
         suggestible: false,
-        signatures: &[sig!([String, String] -> String)],
     },
-    Concat => "concat" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([req(String).concat_coercible(), rep(String).concat_coercible()] -> String),
-            sig!([req(Bytes), rep(Bytes)] -> Bytes),
-        ],
-    },
-    ContainsSubstr => "contains_substr" = Scalar {
-        constant_expression: Unavailable,
-        sql: &DREMEL_CALL,
-        signatures: &[sig!([
-            req(Arbitrary),
-            req(String),
-            named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
-        ] -> Bool)],
-    },
-    Corr => "corr" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        rejects_distinct_by_name: true,
-        signatures: BIVARIATE_STATISTIC,
-    },
-    Cos => "cos" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Cosh => "cosh" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    CosineDistance => "cosine_distance" = Scalar { signatures: VECTOR_DISTANCE },
-    Cot => "cot" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Coth => "coth" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Count => "count" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Any1] -> Int64)],
-    },
-    Countif => "countif" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Bool] -> Int64)],
-    },
-    CovarPop => "covar_pop" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        rejects_distinct_by_name: true,
-        signatures: BIVARIATE_STATISTIC,
-    },
-    CovarSamp => "covar_samp" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        rejects_distinct_by_name: true,
-        signatures: BIVARIATE_STATISTIC,
-    },
-    Csc => "csc" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Csch => "csch" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    CumeDist => "cume_dist" = AnalyticOnly {
-        window: Some(ORDERED_WINDOW),
-        signatures: &[sig!([] -> Float64)],
-    },
-    CurrentDate => "current_date" = Scalar {
+    Concat => "concat" = SAFE_SCALAR(
+        [req(String).concat_coercible(), rep(String).concat_coercible()] -> String;
+        [Bytes, rep(Bytes)] -> Bytes
+    ),
+    ContainsSubstr => "contains_substr" = REMOTE_SCALAR([
+        Arbitrary,
+        String,
+        named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
+    ] -> Bool) { sql: &DREMEL_CALL },
+    Corr => "corr" = AGGREGATE(BIVARIATE_STATISTIC) { rejects_distinct_by_name: true },
+    Cos => "cos" = SAFE_SCALAR([Float64] -> Float64),
+    Cosh => "cosh" = SAFE_SCALAR([Float64] -> Float64),
+    CosineDistance => "cosine_distance" = SCALAR(VECTOR_DISTANCE),
+    Cot => "cot" = SAFE_SCALAR([Float64] -> Float64),
+    Coth => "coth" = SAFE_SCALAR([Float64] -> Float64),
+    Count => "count" = AGGREGATE([Any1] -> Int64),
+    Countif => "countif" = AGGREGATE([Bool] -> Int64),
+    CovarPop => "covar_pop" = AGGREGATE(BIVARIATE_STATISTIC) { rejects_distinct_by_name: true },
+    CovarSamp => "covar_samp" = AGGREGATE(BIVARIATE_STATISTIC) { rejects_distinct_by_name: true },
+    Csc => "csc" = SAFE_SCALAR([Float64] -> Float64),
+    Csch => "csch" = SAFE_SCALAR([Float64] -> Float64),
+    CumeDist => "cume_dist" = ANALYTIC([] -> Float64) { window: Some(ORDERED_WINDOW) },
+    CurrentDate => "current_date" = SCALAR([opt(String)] -> Date) { column_default: true },
+    CurrentDatetime => "current_datetime" = SCALAR([opt(String)] -> Datetime) {
         column_default: true,
-        signatures: &[sig!([opt(String)] -> Date)],
     },
-    CurrentDatetime => "current_datetime" = Scalar {
-        column_default: true,
-        signatures: &[sig!([opt(String)] -> Datetime)],
-    },
-    CurrentTime => "current_time" = Scalar {
-        column_default: true,
-        signatures: &[sig!([opt(String)] -> Time)],
-    },
-    CurrentTimestamp => "current_timestamp" = Scalar {
-        column_default: true,
-        signatures: &[sig!([] -> Timestamp)],
-    },
-    Date => "date" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([req(Timestamp), opt(String)] -> Date),
-            sig!([Datetime] -> Date),
-            sig!([Int64, Int64, Int64] -> Date),
-            sig!([Date] -> Date, NoStringLiterals),
-            sig!([String] -> Date, NoStringLiterals),
-        ],
-    },
-    DateAdd => "date_add" = Scalar {
-        safe: Allowed,
+    CurrentTime => "current_time" = SCALAR([opt(String)] -> Time) { column_default: true },
+    CurrentTimestamp => "current_timestamp" = SCALAR([] -> Timestamp) { column_default: true },
+    Date => "date" = SAFE_SCALAR(
+        [Timestamp, opt(String)] -> Date;
+        [Datetime] -> Date;
+        [Int64, Int64, Int64] -> Date;
+        [Date] -> Date, NoStringLiterals;
+        [String] -> Date, NoStringLiterals
+    ),
+    DateAdd => "date_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
-    DateBucket => "date_bucket" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            BUCKET_DATE,
-            ALIAS_BUCKET_DATETIME,
-            ALIAS_BUCKET_TIMESTAMP,
-        ],
-    },
-    DateDiff => "date_diff" = Scalar {
-        safe: Allowed,
+    DateBucket => "date_bucket" = SAFE_SCALAR(
+        [Date, Interval, opt(Date)] -> Date;
+        [Datetime, Interval, opt(Datetime)] -> Datetime, NoStringCoercion;
+        [Timestamp, Interval, opt(Timestamp)] -> Timestamp, NoStringCoercion
+    ),
+    DateDiff => "date_diff" = SAFE_SCALAR(
+        [Date, Date, DatePart] -> Int64;
+        [Datetime, Datetime, DatePart] -> Int64, NoStringCoercion;
+        [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
+    ) {
         argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
-        signatures: &[
-            sig!([Date, Date, DatePart] -> Int64),
-            sig!([Datetime, Datetime, DatePart] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
-            sig!([Timestamp, Timestamp, DatePart] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
-        ],
     },
-    DateFromUnixDate => "date_from_unix_date" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([Int64] -> Date)],
-    },
-    DateSub => "date_sub" = Scalar {
-        safe: Allowed,
+    DateFromUnixDate => "date_from_unix_date" = SAFE_SCALAR([Int64] -> Date),
+    DateSub => "date_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATE_FIRST) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
-    DateTrunc => "date_trunc" = Scalar {
-        safe: Allowed,
+    DateTrunc => "date_trunc" = SAFE_SCALAR(
+        [Date, DatePart] -> Date;
+        [Datetime, DatePart] -> Datetime, NoStringCoercion;
+        [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
+    ) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
-        signatures: &[
-            sig!([Date, DatePart] -> Date),
-            sig!([Datetime, DatePart] -> Datetime, NoLiteralOrParameterStringAt(&[0, 1])),
-            sig!([
-                req(Timestamp),
-                req(DatePart),
-                opt(String),
-            ] -> Timestamp, NoLiteralOrParameterStringAt(&[0, 1])),
-        ],
     },
-    Datetime => "datetime" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([Int64, Int64, Int64, Int64, Int64, Int64] -> Datetime),
-            sig!([Date, Time] -> Datetime),
-            sig!([req(Timestamp), opt(String)] -> Datetime),
-            sig!([Date] -> Datetime),
-            sig!([Datetime] -> Datetime),
-            sig!([String] -> Datetime),
-        ],
-    },
-    DatetimeAdd => "datetime_add" = Scalar {
-        safe: Allowed,
+    Datetime => "datetime" = SAFE_SCALAR(
+        [Int64, Int64, Int64, Int64, Int64, Int64] -> Datetime;
+        [Date, Time] -> Datetime;
+        [Timestamp, opt(String)] -> Datetime;
+        [Date] -> Datetime;
+        [Datetime] -> Datetime;
+        [String] -> Datetime
+    ),
+    DatetimeAdd => "datetime_add" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
-    DatetimeBucket => "datetime_bucket" = Scalar {
-        safe: Allowed,
-        signatures: &[BUCKET_DATETIME, ALIAS_BUCKET_DATE, ALIAS_BUCKET_TIMESTAMP],
-    },
-    DatetimeDiff => "datetime_diff" = Scalar {
-        safe: Allowed,
+    DatetimeBucket => "datetime_bucket" = SAFE_SCALAR(
+        [Datetime, Interval, opt(Datetime)] -> Datetime;
+        [Date, Interval, opt(Date)] -> Date, NoStringCoercion;
+        [Timestamp, Interval, opt(Timestamp)] -> Timestamp, NoStringCoercion
+    ),
+    DatetimeDiff => "datetime_diff" = SAFE_SCALAR(
+        [Datetime, Datetime, DatePart] -> Int64;
+        [Timestamp, Timestamp, DatePart] -> Int64, NoStringCoercion
+    ) {
         coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
-        signatures: &[
-            sig!([Datetime, Datetime, DatePart] -> Int64),
-            sig!([Timestamp, Timestamp, DatePart] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
-        ],
     },
-    DatetimeSub => "datetime_sub" = Scalar {
-        safe: Allowed,
+    DatetimeSub => "datetime_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_DATETIME_FIRST) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
-    DatetimeTrunc => "datetime_trunc" = Scalar {
-        safe: Allowed,
+    DatetimeTrunc => "datetime_trunc" = SAFE_SCALAR(
+        [Datetime, DatePart] -> Datetime;
+        [Timestamp, DatePart, opt(String)] -> Timestamp, NoStringCoercion
+    ) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
-        signatures: &[
-            sig!([Datetime, DatePart] -> Datetime),
-            sig!([
-                req(Timestamp),
-                req(DatePart),
-                opt(String),
-            ] -> Timestamp, NoLiteralOrParameterStringAt(&[0, 1])),
-        ],
     },
-    DenseRank => "dense_rank" = AnalyticOnly {
-        window: Some(ORDERED_WINDOW),
-        signatures: &[sig!([] -> Int64)],
-    },
-    DestinationNodeId => "destination_node_id" = Scalar {
-        safe: RejectedByResolver,
+    DenseRank => "dense_rank" = ANALYTIC([] -> Int64) { window: Some(ORDERED_WINDOW) },
+    DestinationNodeId => "destination_node_id" = GRAPH_SCALAR([GraphEdge] -> String) {
         script_evaluation: Some(Deferred),
-        suggestible: false,
-        signatures: &[sig!([GraphEdge] -> String)],
     },
-    DeterministicDecryptBytes => "deterministic_decrypt_bytes" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: DECRYPT_BYTES,
-    },
-    DeterministicDecryptString => "deterministic_decrypt_string" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: DECRYPT_STRING,
-    },
-    DeterministicEncrypt => "deterministic_encrypt" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: ENCRYPT,
-    },
-    Div => "div" = Scalar { safe: Allowed, signatures: DIV_MOD },
-    DlpDeterministicDecrypt => "dlp_deterministic_decrypt" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: DLP_CRYPT,
-    },
-    DlpDeterministicEncrypt => "dlp_deterministic_encrypt" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: DLP_CRYPT,
-    },
-    DlpKeyChain => "dlp_key_chain" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(String).constrained(&NON_NULL_LITERAL),
-            req(Bytes).constrained(&NON_NULL_LITERAL),
-        ] -> StructDlpKeyChain)],
-    },
-    Edges => "edges" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> GraphResult)],
-    },
-    EditDistance => "edit_distance" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[
-            sig!([req(String), req(String), named_opt(Int64, "max_distance")] -> Int64),
-            sig!([req(Bytes), req(Bytes), named_opt(Int64, "max_distance")] -> Int64),
-        ],
-    },
-    ElementDefinitionName => "element_definition_name" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphElement] -> String)],
-    },
-    ElementId => "element_id" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphElement] -> String)],
-    },
-    ElementwiseAvg => "elementwise_avg" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[
-            sig!([ArrayInt64] -> ArrayFloat64),
-            sig!([ArrayFloat64] -> ArrayFloat64),
-            sig!([ArrayNumeric] -> ArrayNumeric),
-            sig!([ArrayBigNumeric] -> ArrayBigNumeric),
-            sig!([ArrayInterval] -> ArrayInterval),
-        ],
-    },
-    ElementwiseSum => "elementwise_sum" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[
-            sig!([ArrayInt64] -> ArrayInt64),
-            sig!([ArrayFloat64] -> ArrayFloat64),
-            sig!([ArrayNumeric] -> ArrayNumeric),
-            sig!([ArrayBigNumeric] -> ArrayBigNumeric),
-            sig!([ArrayInterval] -> ArrayInterval),
-        ],
-    },
-    EndsWith => "ends_with" = Scalar { collation: Operates, signatures: TEXT_PAIR_TO_BOOL },
-    Error => "error" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([String] -> Int64)],
-    },
-    EuclideanDistance => "euclidean_distance" = Scalar { signatures: VECTOR_DISTANCE },
-    Exp => "exp" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
-    FarmFingerprint => "farm_fingerprint" = Scalar {
-        signatures: &[sig!([Bytes] -> Int64), sig!([String] -> Int64)],
-    },
-    First => "first" = Aggregate {
-        safe: RejectedByResolver,
-        distinct: false,
-        match_row_number_order: true,
-        having_modifier: false,
-        where_modifier: false,
-        group_by_modifier: false,
-        signatures: &[sig!([Any1] -> Any1)],
-    },
-    FirstValue => "first_value" = AnalyticOnly {
+    DeterministicDecryptBytes => "deterministic_decrypt_bytes" = SAFE_RUNTIME_SCALAR(DECRYPT_BYTES),
+    DeterministicDecryptString => "deterministic_decrypt_string" = SAFE_RUNTIME_SCALAR(DECRYPT_STRING),
+    DeterministicEncrypt => "deterministic_encrypt" = SAFE_RUNTIME_SCALAR(ENCRYPT),
+    Div => "div" = SAFE_SCALAR(DIV_MOD),
+    DlpDeterministicDecrypt => "dlp_deterministic_decrypt" = REMOTE_SCALAR(DLP_CRYPT),
+    DlpDeterministicEncrypt => "dlp_deterministic_encrypt" = REMOTE_SCALAR(DLP_CRYPT),
+    DlpKeyChain => "dlp_key_chain" = REMOTE_SCALAR([
+        req(String).constrained(&NON_NULL_LITERAL),
+        req(Bytes).constrained(&NON_NULL_LITERAL),
+    ] -> StructDlpKeyChain),
+    Edges => "edges" = GRAPH_SCALAR([GraphPath] -> GraphResult),
+    EditDistance => "edit_distance" = RUNTIME_SCALAR(
+        [String, String, named_opt(Int64, "max_distance")] -> Int64;
+        [Bytes, Bytes, named_opt(Int64, "max_distance")] -> Int64
+    ),
+    ElementDefinitionName => "element_definition_name" = GRAPH_SCALAR([GraphElement] -> String),
+    ElementId => "element_id" = GRAPH_SCALAR([GraphElement] -> String),
+    ElementwiseAvg => "elementwise_avg" = AGGREGATE(
+        [ArrayInt64] -> ArrayFloat64;
+        [ArrayFloat64] -> ArrayFloat64;
+        [ArrayNumeric] -> ArrayNumeric;
+        [ArrayBigNumeric] -> ArrayBigNumeric;
+        [ArrayInterval] -> ArrayInterval
+    ),
+    ElementwiseSum => "elementwise_sum" = AGGREGATE(
+        [ArrayInt64] -> ArrayInt64;
+        [ArrayFloat64] -> ArrayFloat64;
+        [ArrayNumeric] -> ArrayNumeric;
+        [ArrayBigNumeric] -> ArrayBigNumeric;
+        [ArrayInterval] -> ArrayInterval
+    ),
+    EndsWith => "ends_with" = SCALAR(TEXT_PAIR_TO_BOOL) { collation: Operates },
+    Error => "error" = RUNTIME_SCALAR([String] -> Int64),
+    EuclideanDistance => "euclidean_distance" = SCALAR(VECTOR_DISTANCE),
+    Exp => "exp" = SAFE_SCALAR(DECIMAL_UNARY),
+    FarmFingerprint => "farm_fingerprint" = SCALAR([Bytes] -> Int64; [String] -> Int64),
+    First => "first" = PLAIN_AGGREGATE([Any1] -> Any1) { match_row_number_order: true },
+    FirstValue => "first_value" = ANALYTIC([req(Any1).constrained(&NON_NULL)] -> Any1) {
         window: Some(VALUE_WINDOW),
-        signatures: &[sig!([req(Any1).constrained(&NON_NULL)] -> Any1)],
     },
-    Flatten => "flatten" = Scalar { script_evaluation: Some(Unsupported) },
-    Float64 => "float64" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([
-            req(Json),
-            named_opt(String, "wide_number_mode").default(&DefaultArgument::String("round")),
-        ] -> Float64)],
-    },
-    Floor => "floor" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
-    Format => "format" = Scalar {
-        safe: Allowed,
+    Flatten => "flatten" = SCALAR() { script_evaluation: Some(Unsupported) },
+    Float64 => "float64" = SAFE_SCALAR([
+        Json,
+        named_opt(String, "wide_number_mode").default(&DefaultArgument::String("round")),
+    ] -> Float64),
+    Floor => "floor" = SAFE_SCALAR(DECIMAL_UNARY),
+    Format => "format" = SAFE_SCALAR([String, rep(Arbitrary)] -> String) {
         coerced_argument_check: Some(ArgumentCheck::Format),
         collation_propagation: FirstArgument,
-        signatures: &[sig!([req(String), rep(Arbitrary)] -> String)],
     },
-    FormatDate => "format_date" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([String, Date] -> String),
-            sig!([String, Datetime] -> String, NoLiteralOrParameterStringAt(&[1])),
-            sig!([
-                req(String),
-                req(Timestamp),
-                opt(String),
-            ] -> String, NoLiteralOrParameterStringAt(&[1])),
-        ],
-    },
-    FormatDatetime => "format_datetime" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([String, Datetime] -> String),
-            sig!([
-                req(String),
-                req(Timestamp),
-                opt(String),
-            ] -> String, NoLiteralOrParameterStringAt(&[1])),
-        ],
-    },
-    FormatTime => "format_time" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([String, Time] -> String)],
-    },
-    FormatTimestamp => "format_timestamp" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([req(String), req(Timestamp), opt(String)] -> String),
-            sig!([String, Datetime] -> String, NoLiteralOrParameterStringAt(&[1])),
-        ],
-    },
-    FpeDecrypt => "fpe_decrypt" = Scalar {
-        safe: Allowed,
+    FormatDate => "format_date" = SAFE_SCALAR(
+        [String, Date] -> String;
+        [String, Datetime] -> String, NoStringCoercion;
+        [String, Timestamp, opt(String)] -> String, NoStringCoercion
+    ),
+    FormatDatetime => "format_datetime" = SAFE_SCALAR(
+        [String, Datetime] -> String;
+        [String, Timestamp, opt(String)] -> String, NoStringCoercion
+    ),
+    FormatTime => "format_time" = SAFE_SCALAR([String, Time] -> String),
+    FormatTimestamp => "format_timestamp" = SAFE_SCALAR(
+        [String, Timestamp, opt(String)] -> String;
+        [String, Datetime] -> String, NoStringCoercion
+    ),
+    FpeDecrypt => "fpe_decrypt" = SAFE_SCALAR(FPE) {
         script_evaluation: Some(Deferred),
         wraps_array_result: true,
-        signatures: FPE,
     },
-    FpeEncrypt => "fpe_encrypt" = Scalar {
-        safe: Allowed,
+    FpeEncrypt => "fpe_encrypt" = SAFE_SCALAR(FPE) {
         script_evaluation: Some(Deferred),
         wraps_array_result: true,
-        signatures: FPE,
     },
-    FromBase32 => "from_base32" = Scalar { safe: Allowed, signatures: &[sig!([String] -> Bytes)] },
-    FromBase64 => "from_base64" = Scalar { safe: Allowed, signatures: &[sig!([String] -> Bytes)] },
-    FromHex => "from_hex" = Scalar { safe: Allowed, signatures: &[sig!([String] -> Bytes)] },
-    GenerateArray => "generate_array" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[
-            sig!([req(Int64), req(Int64), opt(Int64)] -> ArrayInt64),
-            sig!([req(Numeric), req(Numeric), opt(Numeric)] -> ArrayNumeric, Numeric),
-            sig!([
-                req(BigNumeric),
-                req(BigNumeric),
-                opt(BigNumeric),
-            ] -> ArrayBigNumeric, BigNumeric),
-            sig!([req(Float64), req(Float64), opt(Float64)] -> ArrayFloat64),
-        ],
-    },
-    GenerateDateArray => "generate_date_array" = Scalar {
-        constant_expression: Rejected,
+    FromBase32 => "from_base32" = SAFE_SCALAR([String] -> Bytes),
+    FromBase64 => "from_base64" = SAFE_SCALAR([String] -> Bytes),
+    FromHex => "from_hex" = SAFE_SCALAR([String] -> Bytes),
+    GenerateArray => "generate_array" = RUNTIME_SCALAR(
+        [Int64, Int64, opt(Int64)] -> ArrayInt64;
+        [Numeric, Numeric, opt(Numeric)] -> ArrayNumeric, Numeric;
+        [BigNumeric, BigNumeric, opt(BigNumeric)] -> ArrayBigNumeric, BigNumeric;
+        [Float64, Float64, opt(Float64)] -> ArrayFloat64
+    ),
+    GenerateDateArray => "generate_date_array" = RUNTIME_SCALAR(
+        [Date, Date, opt(Int64), opt(DatePart)] -> ArrayDate
+    ) {
         sql: &CALL.render(Render::GenerateChronoArray),
         argument_check: Some(ArgumentCheck::DatePart(GenerateDates)),
         special_argument: Some((2, SpecialArgument::Interval)),
-        signatures: &[sig!([req(Date), req(Date), opt(Int64), opt(DatePart)] -> ArrayDate)],
     },
-    GenerateRangeArray => "generate_range_array" = Scalar {
-        constant_expression: Rejected,
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
-        signatures: &[
-            sig!([req(RangeTimestamp), req(Interval), opt(Bool)] -> ArrayRangeTimestamp),
-            sig!([req(RangeDate), req(Interval), opt(Bool)] -> ArrayRangeDate),
-            sig!([req(RangeDatetime), req(Interval), opt(Bool)] -> ArrayRangeDatetime),
-        ],
-    },
-    GenerateTimestampArray => "generate_timestamp_array" = Scalar {
-        constant_expression: Rejected,
+    GenerateRangeArray => "generate_range_array" = RUNTIME_SCALAR(
+        [RangeTimestamp, Interval, opt(Bool)] -> ArrayRangeTimestamp;
+        [RangeDate, Interval, opt(Bool)] -> ArrayRangeDate;
+        [RangeDatetime, Interval, opt(Bool)] -> ArrayRangeDatetime
+    ) { argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)) },
+    GenerateTimestampArray => "generate_timestamp_array" = RUNTIME_SCALAR(
+        [Timestamp, Timestamp, Int64, DatePart] -> ArrayTimestamp
+    ) {
         sql: &CALL.render(Render::GenerateChronoArray),
         argument_check: Some(ArgumentCheck::DatePart(GenerateTimestamps)),
         special_argument: Some((2, SpecialArgument::Interval)),
-        signatures: &[sig!([Timestamp, Timestamp, Int64, DatePart] -> ArrayTimestamp)],
     },
-    GenerateUuid => "generate_uuid" = Scalar {
-        constant_expression: Rejected,
+    GenerateUuid => "generate_uuid" = RUNTIME_SCALAR([] -> String) {
         column_default: true,
         script_evaluation: Some(Fold),
         volatile: true,
-        signatures: &[sig!([] -> String)],
     },
-    Greatest => "greatest" = Scalar {
+    Greatest => "greatest" = SCALAR([rep(Any1)] -> Any1) {
         constant_expression: RejectedWhenCollated,
         argument_check: Some(ArgumentCheck::GreatestLeast),
         collation: Operates,
-        signatures: &[sig!([rep(Any1)] -> Any1)],
     },
-    Grouping => "grouping" = Aggregate {
-        safe: RejectedByResolver,
-        distinct: false,
-        having_modifier: false,
-        where_modifier: false,
-        group_by_modifier: false,
+    Grouping => "grouping" = PLAIN_AGGREGATE([Any1] -> Int64) {
         coerced_argument_check: Some(ArgumentCheck::Grouping),
-        signatures: &[sig!([Any1] -> Int64)],
     },
-    IeeeDivide => "ieee_divide" = Scalar { signatures: &[sig!([Float64, Float64] -> Float64)] },
-    If => "if" = Scalar { signatures: &[sig!([Bool, Any1, Any1] -> Any1)] },
-    Ifnull => "ifnull" = Scalar { signatures: &[sig!([Any1, Any1] -> Any1)] },
-    Initcap => "initcap" = Scalar {
-        safe: Allowed,
-        collation: Rejects,
-        signatures: &[sig!([req(String), opt(String)] -> String)],
-    },
-    Instr => "instr" = Scalar {
-        safe: Allowed,
-        collation: Operates,
-        signatures: &[
-            sig!([req(String), req(String), opt(Int64), opt(Int64)] -> Int64),
-            sig!([req(Bytes), req(Bytes), opt(Int64), opt(Int64)] -> Int64),
-        ],
-    },
-    Int64 => "int64" = Scalar { safe: Allowed, signatures: &[sig!([Json] -> Int64)] },
-    IsAcyclic => "is_acyclic" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> Bool)],
-    },
-    IsFirst => "is_first" = AnalyticOnly {
+    IeeeDivide => "ieee_divide" = SCALAR([Float64, Float64] -> Float64),
+    If => "if" = SCALAR([Bool, Any1, Any1] -> Any1),
+    Ifnull => "ifnull" = SCALAR([Any1, Any1] -> Any1),
+    Initcap => "initcap" = SAFE_SCALAR([String, opt(String)] -> String) { collation: Rejects },
+    Instr => "instr" = SAFE_SCALAR(
+        [String, String, opt(Int64), opt(Int64)] -> Int64;
+        [Bytes, Bytes, opt(Int64), opt(Int64)] -> Int64
+    ) { collation: Operates },
+    Int64 => "int64" = SAFE_SCALAR([Json] -> Int64),
+    IsAcyclic => "is_acyclic" = GRAPH_SCALAR([GraphPath] -> Bool),
+    IsFirst => "is_first" = ANALYTIC(LITERAL_OR_PARAMETER_INT64_TO_BOOL) {
         window: Some(OPTIONALLY_ORDERED_WINDOW),
-        signatures: LITERAL_OR_PARAMETER_INT64_TO_BOOL,
     },
-    IsInf => "is_inf" = Scalar { signatures: &[sig!([Float64] -> Bool)] },
-    IsLast => "is_last" = AnalyticOnly {
+    IsInf => "is_inf" = SCALAR([Float64] -> Bool),
+    IsLast => "is_last" = ANALYTIC(LITERAL_OR_PARAMETER_INT64_TO_BOOL) {
         window: Some(OPTIONALLY_ORDERED_WINDOW),
-        signatures: LITERAL_OR_PARAMETER_INT64_TO_BOOL,
     },
-    IsNan => "is_nan" = Scalar { signatures: &[sig!([Float64] -> Bool)] },
-    IsSimple => "is_simple" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> Bool)],
-    },
-    IsTrail => "is_trail" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> Bool)],
-    },
-    JsonArray => "json_array" = Scalar {
-        safe: Allowed,
-        suggestible: false,
-        signatures: &[sig!([rep(Arbitrary)] -> Json)],
-    },
-    JsonArrayAppend => "json_array_append" = Scalar {
-        safe: Allowed,
-        suggestible: false,
-        signatures: &[sig!([
-            req(Json),
-            req(String).constrained(&CONSTANT_EXPRESSION),
-            req(Arbitrary),
-            rep(String).constrained(&CONSTANT_EXPRESSION),
-            rep(Arbitrary),
-            named_opt(Bool, "append_each_element").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Json)],
-    },
-    JsonArrayInsert => "json_array_insert" = Scalar {
-        safe: Allowed,
-        suggestible: false,
-        signatures: &[sig!([
-            req(Json),
-            req(String).constrained(&CONSTANT_EXPRESSION),
-            req(Arbitrary),
-            rep(String).constrained(&CONSTANT_EXPRESSION),
-            rep(Arbitrary),
-            named_opt(Bool, "insert_each_element").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Json)],
-    },
-    JsonExtract => "json_extract" = Scalar {
-        safe: Allowed,
+    IsNan => "is_nan" = SCALAR([Float64] -> Bool),
+    IsSimple => "is_simple" = GRAPH_SCALAR([GraphPath] -> Bool),
+    IsTrail => "is_trail" = GRAPH_SCALAR([GraphPath] -> Bool),
+    JsonArray => "json_array" = SAFE_SCALAR([rep(Arbitrary)] -> Json) { suggestible: false },
+    JsonArrayAppend => "json_array_append" = SAFE_SCALAR([
+        Json,
+        req(String).constrained(&CONSTANT_EXPRESSION),
+        Arbitrary,
+        rep(String).constrained(&CONSTANT_EXPRESSION),
+        rep(Arbitrary),
+        named_literal(Bool, "append_each_element"),
+    ] -> Json) { suggestible: false },
+    JsonArrayInsert => "json_array_insert" = SAFE_SCALAR([
+        Json,
+        req(String).constrained(&CONSTANT_EXPRESSION),
+        Arbitrary,
+        rep(String).constrained(&CONSTANT_EXPRESSION),
+        rep(Arbitrary),
+        named_literal(Bool, "insert_each_element"),
+    ] -> Json) { suggestible: false },
+    JsonExtract => "json_extract" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE) { collation: Rejects },
+    JsonExtractArray => "json_extract_array" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE_ARRAY) {
         collation: Rejects,
-        signatures: JSON_PATH_TO_SAME_TYPE,
     },
-    JsonExtractArray => "json_extract_array" = Scalar {
-        safe: Allowed,
+    JsonExtractScalar => "json_extract_scalar" = SAFE_SCALAR(JSON_PATH_TO_STRING) {
         collation: Rejects,
-        signatures: JSON_PATH_TO_SAME_TYPE_ARRAY,
     },
-    JsonExtractScalar => "json_extract_scalar" = Scalar {
-        safe: Allowed,
+    JsonExtractStringArray => "json_extract_string_array" = SAFE_SCALAR(JSON_PATH_TO_STRING_ARRAY) {
         collation: Rejects,
-        signatures: JSON_PATH_TO_STRING,
     },
-    JsonExtractStringArray => "json_extract_string_array" = Scalar {
-        safe: Allowed,
-        collation: Rejects,
-        signatures: JSON_PATH_TO_STRING_ARRAY,
-    },
-    JsonFlatten => "json_flatten" = Scalar {
-        safe: Allowed,
+    JsonFlatten => "json_flatten" = SAFE_SCALAR([Json] -> ArrayJson) {
         script_evaluation: Some(Deferred),
         suggestible: false,
-        signatures: &[sig!([Json] -> ArrayJson)],
     },
-    JsonKeys => "json_keys" = Scalar {
-        signatures: &[sig!([
-            req(Json),
-            opt(Int64).default(&DefaultArgument::Int64(i64::MAX)),
-            named_opt(String, "mode").default(&DefaultArgument::String("strict")).constrained(&CONSTANT_EXPRESSION),
-        ] -> ArrayString)],
-    },
-    JsonObject => "json_object" = Scalar {
-        safe: Allowed,
-        suggestible: false,
-        signatures: &[
-            sig!([rep(String), rep(Arbitrary)] -> Json),
-            sig!([ArrayString, ArrayAny1] -> Json),
-        ],
-    },
-    JsonQuery => "json_query" = Scalar {
-        safe: Allowed,
+    JsonKeys => "json_keys" = SCALAR([
+        Json,
+        opt(Int64).default(&DefaultArgument::Int64(i64::MAX)),
+        named_opt(String, "mode").default(&DefaultArgument::String("strict")).constrained(&CONSTANT_EXPRESSION),
+    ] -> ArrayString),
+    JsonObject => "json_object" = SAFE_SCALAR(
+        [rep(String), rep(Arbitrary)] -> Json;
+        [ArrayString, ArrayAny1] -> Json
+    ) { suggestible: false },
+    JsonQuery => "json_query" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE) { collation: Rejects },
+    JsonQueryArray => "json_query_array" = SAFE_SCALAR(JSON_PATH_TO_SAME_TYPE_ARRAY) {
         collation: Rejects,
-        signatures: JSON_PATH_TO_SAME_TYPE,
     },
-    JsonQueryArray => "json_query_array" = Scalar {
-        safe: Allowed,
+    JsonRemove => "json_remove" = SAFE_SCALAR([
+        Json,
+        req(String).constrained(&CONSTANT_EXPRESSION),
+        rep(String).constrained(&CONSTANT_EXPRESSION),
+    ] -> Json) { suggestible: false },
+    JsonSet => "json_set" = SAFE_SCALAR([
+        Json,
+        req(String).constrained(&CONSTANT_EXPRESSION),
+        Arbitrary,
+        rep(String).constrained(&CONSTANT_EXPRESSION),
+        rep(Arbitrary),
+        named_literal(Bool, "create_if_missing"),
+    ] -> Json) { suggestible: false },
+    JsonStripNulls => "json_strip_nulls" = SAFE_SCALAR([
+        Json,
+        opt(String).default(&DefaultArgument::String("$")).constrained(&CONSTANT_EXPRESSION),
+        named_opt(Bool, "include_arrays").default(&DefaultArgument::Bool(true)).constrained(&JSON_STRIP_NULLS_FLAG),
+        named_opt(Bool, "remove_empty").default(&DefaultArgument::Bool(false)).constrained(&JSON_STRIP_NULLS_FLAG),
+    ] -> Json) { suggestible: false },
+    JsonType => "json_type" = SCALAR([Json] -> String),
+    JsonValue => "json_value" = SAFE_SCALAR(JSON_PATH_TO_STRING) { collation: Rejects },
+    JsonValueArray => "json_value_array" = SAFE_SCALAR(JSON_PATH_TO_STRING_ARRAY) {
         collation: Rejects,
-        signatures: JSON_PATH_TO_SAME_TYPE_ARRAY,
     },
-    JsonRemove => "json_remove" = Scalar {
-        safe: Allowed,
-        suggestible: false,
-        signatures: &[sig!([
-            req(Json),
-            req(String).constrained(&CONSTANT_EXPRESSION),
-            rep(String).constrained(&CONSTANT_EXPRESSION),
-        ] -> Json)],
-    },
-    JsonSet => "json_set" = Scalar {
-        safe: Allowed,
-        suggestible: false,
-        signatures: &[sig!([
-            req(Json),
-            req(String).constrained(&CONSTANT_EXPRESSION),
-            req(Arbitrary),
-            rep(String).constrained(&CONSTANT_EXPRESSION),
-            rep(Arbitrary),
-            named_opt(Bool, "create_if_missing").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Json)],
-    },
-    JsonStripNulls => "json_strip_nulls" = Scalar {
-        safe: Allowed,
-        suggestible: false,
-        signatures: &[sig!([
-            req(Json),
-            opt(String).default(&DefaultArgument::String("$")).constrained(&CONSTANT_EXPRESSION),
-            named_opt(Bool, "include_arrays").default(&DefaultArgument::Bool(true)).constrained(&JSON_STRIP_NULLS_FLAG),
-            named_opt(Bool, "remove_empty").default(&DefaultArgument::Bool(false)).constrained(&JSON_STRIP_NULLS_FLAG),
-        ] -> Json)],
-    },
-    JsonType => "json_type" = Scalar { signatures: &[sig!([Json] -> String)] },
-    JsonValue => "json_value" = Scalar {
-        safe: Allowed,
-        collation: Rejects,
-        signatures: JSON_PATH_TO_STRING,
-    },
-    JsonValueArray => "json_value_array" = Scalar {
-        safe: Allowed,
-        collation: Rejects,
-        signatures: JSON_PATH_TO_STRING_ARRAY,
-    },
-    JustifyDays => "justify_days" = Scalar { signatures: &[sig!([Interval] -> Interval)] },
-    JustifyHours => "justify_hours" = Scalar { signatures: &[sig!([Interval] -> Interval)] },
-    JustifyInterval => "justify_interval" = Scalar { signatures: &[sig!([Interval] -> Interval)] },
-    Labels => "labels" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphElement] -> ArrayString)],
-    },
-    Lag => "lag" = AnalyticOnly { window: Some(ORDERED_WINDOW), signatures: OFFSET_WITH_DEFAULT },
-    Last => "last" = Aggregate {
-        safe: RejectedByResolver,
-        distinct: false,
-        match_row_number_order: true,
-        having_modifier: false,
-        where_modifier: false,
-        group_by_modifier: false,
-        signatures: &[sig!([Any1] -> Any1)],
-    },
-    LastDay => "last_day" = Scalar {
-        safe: Allowed,
+    JustifyDays => "justify_days" = SCALAR([Interval] -> Interval),
+    JustifyHours => "justify_hours" = SCALAR([Interval] -> Interval),
+    JustifyInterval => "justify_interval" = SCALAR([Interval] -> Interval),
+    Labels => "labels" = GRAPH_SCALAR([GraphElement] -> ArrayString),
+    Lag => "lag" = ANALYTIC(OFFSET_WITH_DEFAULT) { window: Some(ORDERED_WINDOW) },
+    Last => "last" = PLAIN_AGGREGATE([Any1] -> Any1) { match_row_number_order: true },
+    LastDay => "last_day" = SAFE_SCALAR(
+        [Date, opt(DatePart)] -> Date;
+        [Datetime, opt(DatePart)] -> Date
+    ) {
         argument_check: Some(ArgumentCheck::DatePart(LastDay)),
         special_argument: Some((1, SpecialArgument::DatePart)),
-        signatures: &[
-            sig!([req(Date), opt(DatePart)] -> Date),
-            sig!([req(Datetime), opt(DatePart)] -> Date),
-        ],
     },
-    LastValue => "last_value" = AnalyticOnly {
+    LastValue => "last_value" = ANALYTIC([req(Any1).constrained(&NON_NULL)] -> Any1) {
         window: Some(VALUE_WINDOW),
-        signatures: &[sig!([req(Any1).constrained(&NON_NULL)] -> Any1)],
     },
-    LaxBool => "lax_bool" = Scalar { suggestible: false, signatures: &[sig!([Json] -> Bool)] },
-    LaxFloat64 => "lax_float64" = Scalar { signatures: &[sig!([Json] -> Float64)] },
-    LaxInt64 => "lax_int64" = Scalar { suggestible: false, signatures: &[sig!([Json] -> Int64)] },
-    LaxString => "lax_string" = Scalar {
-        suggestible: false,
-        signatures: &[sig!([Json] -> String)],
-    },
-    Lead => "lead" = AnalyticOnly { window: Some(ORDERED_WINDOW), signatures: OFFSET_WITH_DEFAULT },
-    Least => "least" = Scalar {
+    LaxBool => "lax_bool" = SCALAR([Json] -> Bool) { suggestible: false },
+    LaxFloat64 => "lax_float64" = SCALAR([Json] -> Float64),
+    LaxInt64 => "lax_int64" = SCALAR([Json] -> Int64) { suggestible: false },
+    LaxString => "lax_string" = SCALAR([Json] -> String) { suggestible: false },
+    Lead => "lead" = ANALYTIC(OFFSET_WITH_DEFAULT) { window: Some(ORDERED_WINDOW) },
+    Least => "least" = SCALAR([rep(Any1)] -> Any1) {
         constant_expression: RejectedWhenCollated,
         argument_check: Some(ArgumentCheck::GreatestLeast),
         collation: Operates,
-        signatures: &[sig!([rep(Any1)] -> Any1)],
     },
-    Left => "left" = Scalar { safe: Allowed, signatures: VALUE_AND_COUNT },
-    Length => "length" = Scalar { signatures: TEXT_TO_INT64 },
-    Ln => "ln" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
-    Log => "log" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([req(Float64), opt(Float64)] -> Float64),
-            sig!([req(Numeric), opt(Numeric)] -> Numeric, Numeric),
-            sig!([req(BigNumeric), opt(BigNumeric)] -> BigNumeric, BigNumeric),
-        ],
-    },
-    Log10 => "log10" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
-    LogicalAnd => "logical_and" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Bool] -> Bool)],
-    },
-    LogicalOr => "logical_or" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Bool] -> Bool)],
-    },
-    Lower => "lower" = Scalar { signatures: TEXT_TO_SAME_TYPE },
-    Lpad => "lpad" = Scalar { constant_expression: Rejected, safe: Allowed, signatures: PAD },
-    Ltrim => "ltrim" = Scalar { safe: Allowed, signatures: TRIM_LIKE },
-    MakeInterval => "make_interval" = Scalar {
-        signatures: &[sig!([
-            pos_or_named(Int64, "year").default(&DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "month").default(&DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "day").default(&DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "hour").default(&DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "minute").default(&DefaultArgument::Int64(0)),
-            pos_or_named(Int64, "second").default(&DefaultArgument::Int64(0)),
-        ] -> Interval)],
-    },
-    MatchNumber => "match_number" = Scalar { script_evaluation: Some(Unsupported) },
-    MatchRowNumber => "match_row_number" = Scalar { script_evaluation: Some(Unsupported) },
-    Max => "max" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
+    Left => "left" = SAFE_SCALAR(VALUE_AND_COUNT),
+    Length => "length" = SCALAR(TEXT_TO_INT64),
+    Ln => "ln" = SAFE_SCALAR(DECIMAL_UNARY),
+    Log => "log" = SAFE_SCALAR(
+        [Float64, opt(Float64)] -> Float64;
+        [Numeric, opt(Numeric)] -> Numeric, Numeric;
+        [BigNumeric, opt(BigNumeric)] -> BigNumeric, BigNumeric
+    ),
+    Log10 => "log10" = SAFE_SCALAR(DECIMAL_UNARY),
+    LogicalAnd => "logical_and" = AGGREGATE([Bool] -> Bool),
+    LogicalOr => "logical_or" = AGGREGATE([Bool] -> Bool),
+    Lower => "lower" = SCALAR(TEXT_TO_SAME_TYPE),
+    Lpad => "lpad" = SAFE_RUNTIME_SCALAR(PAD),
+    Ltrim => "ltrim" = SAFE_SCALAR(TRIM_LIKE),
+    MakeInterval => "make_interval" = SCALAR([
+        pos_or_named(Int64, "year").default(&DefaultArgument::Int64(0)),
+        pos_or_named(Int64, "month").default(&DefaultArgument::Int64(0)),
+        pos_or_named(Int64, "day").default(&DefaultArgument::Int64(0)),
+        pos_or_named(Int64, "hour").default(&DefaultArgument::Int64(0)),
+        pos_or_named(Int64, "minute").default(&DefaultArgument::Int64(0)),
+        pos_or_named(Int64, "second").default(&DefaultArgument::Int64(0)),
+    ] -> Interval),
+    MatchNumber => "match_number" = SCALAR() { script_evaluation: Some(Unsupported) },
+    MatchRowNumber => "match_row_number" = SCALAR() { script_evaluation: Some(Unsupported) },
+    Max => "max" = AGGREGATE([Any1] -> Any1) {
         argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
-        signatures: &[sig!([Any1] -> Any1)],
     },
-    MaxBy => "max_by" = Aggregate {
+    MaxBy => "max_by" = AGGREGATE(BY_EXTREME) {
         sql: &BIGQUERY_CALL,
         distinct: false,
         having_modifier: false,
-        signatures: BY_EXTREME,
+        window: None,
     },
-    Md5 => "md5" = Scalar { signatures: DIGEST },
-    Min => "min" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
+    Md5 => "md5" = SCALAR(DIGEST),
+    Min => "min" = AGGREGATE([Any1] -> Any1) {
         argument_check: Some(ArgumentCheck::Ordering),
         collation: Operates,
-        signatures: &[sig!([Any1] -> Any1)],
     },
-    MinBy => "min_by" = Aggregate {
+    MinBy => "min_by" = AGGREGATE(BY_EXTREME) {
         sql: &BIGQUERY_CALL,
         distinct: false,
         having_modifier: false,
-        signatures: BY_EXTREME,
+        window: None,
     },
-    Mod => "mod" = Scalar { safe: Allowed, signatures: DIV_MOD },
-    Next => "next" = Scalar { script_evaluation: Some(Unsupported) },
-    Nodes => "nodes" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> GraphResult)],
-    },
-    Normalize => "normalize" = Scalar {
+    Mod => "mod" = SAFE_SCALAR(DIV_MOD),
+    Next => "next" = SCALAR() { script_evaluation: Some(Unsupported) },
+    Nodes => "nodes" = GRAPH_SCALAR([GraphPath] -> GraphResult),
+    Normalize => "normalize" = SCALAR([String, opt(NormalizeMode)] -> String) {
         special_argument: Some((1, SpecialArgument::NormalizeMode)),
-        signatures: &[sig!([req(String), opt(NormalizeMode)] -> String)],
     },
-    NormalizeAndCasefold => "normalize_and_casefold" = Scalar {
-        special_argument: Some((1, SpecialArgument::NormalizeMode)),
-        signatures: &[sig!([req(String), opt(NormalizeMode)] -> String)],
-    },
-    NthValue => "nth_value" = AnalyticOnly {
+    NormalizeAndCasefold => "normalize_and_casefold" = SCALAR(
+        [String, opt(NormalizeMode)] -> String
+    ) { special_argument: Some((1, SpecialArgument::NormalizeMode)) },
+    NthValue => "nth_value" = ANALYTIC([Any1, req(Int64).constrained(&POSITIVE_LITERAL)] -> Any1) {
         window: Some(VALUE_WINDOW),
-        signatures: &[sig!([req(Any1), req(Int64).constrained(&POSITIVE_LITERAL)] -> Any1)],
     },
-    Ntile => "ntile" = AnalyticOnly {
+    Ntile => "ntile" = ANALYTIC([req(Int64).constrained(&POSITIVE_LITERAL)] -> Int64) {
         window: Some(ORDERED_WINDOW),
-        signatures: &[sig!([req(Int64).constrained(&POSITIVE_LITERAL)] -> Int64)],
     },
-    Nullif => "nullif" = Scalar {
+    Nullif => "nullif" = SCALAR([Any1, Any1] -> Any1) {
         constant_expression: RejectedWhenCollated,
         coerced_argument_check: Some(ArgumentCheck::Equality),
         collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Any1)],
     },
-    ParseBignumeric => "parse_bignumeric" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([String] -> BigNumeric)],
-    },
-    ParseDate => "parse_date" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([String, String] -> Date)],
-    },
-    ParseDatetime => "parse_datetime" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([String, String] -> Datetime)],
-    },
-    ParseJson => "parse_json" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([
-            req(String),
-            named_opt(String, "wide_number_mode").default(&DefaultArgument::String("exact")),
-        ] -> Json)],
-    },
-    ParseNumeric => "parse_numeric" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([String] -> Numeric)],
-    },
-    ParseTime => "parse_time" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([String, String] -> Time)],
-    },
-    ParseTimestamp => "parse_timestamp" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([req(String), req(String), opt(String)] -> Timestamp)],
-    },
-    Path => "path" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([req(GraphNode), rep(GraphEdge), rep(GraphNode)] -> GraphResult)],
-    },
-    PathFirst => "path_first" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> GraphResult)],
-    },
-    PathLast => "path_last" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> GraphResult)],
-    },
-    PathLength => "path_length" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphPath] -> Int64)],
-    },
-    PercentRank => "percent_rank" = AnalyticOnly {
-        window: Some(ORDERED_WINDOW),
-        signatures: &[sig!([] -> Float64)],
-    },
-    PercentileCont => "percentile_cont" = Aggregate {
-        window: Some(WindowSupport { null_handling: true, ..UNORDERED_WINDOW }),
-        distinct: false,
-        signatures: &[
-            sig!([req(Float64), req(Float64).constrained(&PERCENTILE)] -> Float64),
-            sig!([
-                req(Numeric),
-                req(Numeric).constrained(&PERCENTILE),
-            ] -> Numeric, AllArgumentsNumericOrBigNumeric),
-            sig!([
-                req(BigNumeric),
-                req(BigNumeric).constrained(&PERCENTILE),
-            ] -> BigNumeric, AllArgumentsNumericOrBigNumeric),
-        ],
-    },
-    PercentileDisc => "percentile_disc" = Aggregate {
+    ParseBignumeric => "parse_bignumeric" = SAFE_SCALAR([String] -> BigNumeric),
+    ParseDate => "parse_date" = SAFE_SCALAR([String, String] -> Date),
+    ParseDatetime => "parse_datetime" = SAFE_SCALAR([String, String] -> Datetime),
+    ParseJson => "parse_json" = SAFE_SCALAR([
+        String,
+        named_opt(String, "wide_number_mode").default(&DefaultArgument::String("exact")),
+    ] -> Json),
+    ParseNumeric => "parse_numeric" = SAFE_SCALAR([String] -> Numeric),
+    ParseTime => "parse_time" = SAFE_SCALAR([String, String] -> Time),
+    ParseTimestamp => "parse_timestamp" = SAFE_SCALAR([String, String, opt(String)] -> Timestamp),
+    Path => "path" = GRAPH_SCALAR([GraphNode, rep(GraphEdge), rep(GraphNode)] -> GraphResult),
+    PathFirst => "path_first" = GRAPH_SCALAR([GraphPath] -> GraphResult),
+    PathLast => "path_last" = GRAPH_SCALAR([GraphPath] -> GraphResult),
+    PathLength => "path_length" = GRAPH_SCALAR([GraphPath] -> Int64),
+    PercentRank => "percent_rank" = ANALYTIC([] -> Float64) { window: Some(ORDERED_WINDOW) },
+    PercentileCont => "percentile_cont" = AGGREGATE(
+        [Float64, req(Float64).constrained(&PERCENTILE)] -> Float64;
+        [
+            Numeric,
+            req(Numeric).constrained(&PERCENTILE),
+        ] -> Numeric, AllArgumentsNumericOrBigNumeric;
+        [
+            BigNumeric,
+            req(BigNumeric).constrained(&PERCENTILE),
+        ] -> BigNumeric, AllArgumentsNumericOrBigNumeric
+    ) { window: Some(WindowSupport { null_handling: true, ..UNORDERED_WINDOW }), distinct: false },
+    PercentileDisc => "percentile_disc" = AGGREGATE(
+        [req(Any1).constrained(&SUPPORTS_ORDERING), req(Float64).constrained(&PERCENTILE)] -> Any1;
+        [
+            req(Any1).constrained(&SUPPORTS_ORDERING),
+            req(Numeric).constrained(&PERCENTILE),
+        ] -> Any1, LastArgumentNumericOrBigNumeric;
+        [
+            req(Any1).constrained(&SUPPORTS_ORDERING),
+            req(BigNumeric).constrained(&PERCENTILE),
+        ] -> Any1, LastArgumentNumericOrBigNumeric
+    ) {
         window: Some(WindowSupport { null_handling: true, ..UNORDERED_WINDOW }),
         distinct: false,
         collation: Operates,
-        signatures: &[
-            sig!([
-                req(Any1).constrained(&SUPPORTS_ORDERING),
-                req(Float64).constrained(&PERCENTILE),
-            ] -> Any1),
-            sig!([
-                req(Any1).constrained(&SUPPORTS_ORDERING),
-                req(Numeric).constrained(&PERCENTILE),
-            ] -> Any1, LastArgumentNumericOrBigNumeric),
-            sig!([
-                req(Any1).constrained(&SUPPORTS_ORDERING),
-                req(BigNumeric).constrained(&PERCENTILE),
-            ] -> Any1, LastArgumentNumericOrBigNumeric),
-        ],
     },
-    Pow => "pow" | "power" = Scalar { safe: Allowed, signatures: DECIMAL_BINARY },
-    Prev => "prev" = Scalar { script_evaluation: Some(Unsupported) },
-    PropertyExists => "property_exists" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-    },
-    PropertyNames => "property_names" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphElement] -> ArrayString)],
-    },
-    Rand => "rand" = Scalar {
-        constant_expression: Rejected,
+    Pow => "pow" | "power" = SAFE_SCALAR(DECIMAL_BINARY),
+    Prev => "prev" = SCALAR() { script_evaluation: Some(Unsupported) },
+    PropertyExists => "property_exists" = GRAPH_SCALAR(),
+    PropertyNames => "property_names" = GRAPH_SCALAR([GraphElement] -> ArrayString),
+    Rand => "rand" = RUNTIME_SCALAR([] -> Float64) {
         column_default: true,
         script_evaluation: Some(Fold),
         volatile: true,
-        signatures: &[sig!([] -> Float64)],
     },
-    Range => "range" = Scalar {
-        safe: Allowed,
-        argument_check: Some(ArgumentCheck::RangeConstructor),
-        signatures: &[
-            sig!([Date, Date] -> RangeDate),
-            sig!([Datetime, Datetime] -> RangeDatetime),
-            sig!([Timestamp, Timestamp] -> RangeTimestamp),
-        ],
-    },
-    RangeBucket => "range_bucket" = Scalar {
+    Range => "range" = SAFE_SCALAR(
+        [Date, Date] -> RangeDate;
+        [Datetime, Datetime] -> RangeDatetime;
+        [Timestamp, Timestamp] -> RangeTimestamp
+    ) { argument_check: Some(ArgumentCheck::RangeConstructor) },
+    RangeBucket => "range_bucket" = SAFE_SCALAR([Any1, ArrayAny1] -> Int64) {
         constant_expression: RejectedWhenCollated,
-        safe: Allowed,
         argument_check: Some(ArgumentCheck::RangeBucket),
         collation: Operates,
         array_element_arguments: [false, true],
-        signatures: &[sig!([Any1, ArrayAny1] -> Int64)],
     },
-    RangeContains => "range_contains" = Scalar {
+    RangeContains => "range_contains" = SCALAR(
+        [RangeAny1, RangeAny1] -> Bool;
+        [RangeAny1, Any1] -> Bool
+    ) { argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)) },
+    RangeEnd => "range_end" = SCALAR([RangeAny1] -> Any1) {
         argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
-        signatures: &[sig!([RangeAny1, RangeAny1] -> Bool), sig!([RangeAny1, Any1] -> Bool)],
     },
-    RangeEnd => "range_end" = Scalar {
+    RangeIntersect => "range_intersect" = SAFE_SCALAR([RangeAny1, RangeAny1] -> RangeAny1) {
         argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
-        signatures: &[sig!([RangeAny1] -> Any1)],
     },
-    RangeIntersect => "range_intersect" = Scalar {
-        safe: Allowed,
-        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
-        signatures: &[sig!([RangeAny1, RangeAny1] -> RangeAny1)],
-    },
-    RangeOverlaps => "range_overlaps" = Scalar {
+    RangeOverlaps => "range_overlaps" = SCALAR([RangeAny1, RangeAny1] -> Bool) {
         argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(2)),
-        signatures: &[sig!([RangeAny1, RangeAny1] -> Bool)],
     },
-    RangeStart => "range_start" = Scalar {
+    RangeStart => "range_start" = SCALAR([RangeAny1] -> Any1) {
         argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(1)),
-        signatures: &[sig!([RangeAny1] -> Any1)],
     },
-    Rank => "rank" = AnalyticOnly {
-        window: Some(ORDERED_WINDOW),
-        signatures: &[sig!([] -> Int64)],
-    },
-    RegexpContains => "regexp_contains" = Scalar {
-        safe: Allowed,
+    Rank => "rank" = ANALYTIC([] -> Int64) { window: Some(ORDERED_WINDOW) },
+    RegexpContains => "regexp_contains" = SAFE_SCALAR(TEXT_PAIR_TO_BOOL) { collation: Rejects },
+    RegexpExtract => "regexp_extract" | "regexp_substr" = SAFE_SCALAR(
+        [String, String, opt(Int64), opt(Int64)] -> String;
+        [Bytes, Bytes, opt(Int64), opt(Int64)] -> Bytes
+    ) { collation: Rejects },
+    RegexpExtractAll => "regexp_extract_all" = SCALAR(
+        [String, String] -> ArrayString;
+        [Bytes, Bytes] -> ArrayBytes
+    ) { collation: Rejects },
+    RegexpInstr => "regexp_instr" = SAFE_SCALAR(
+        [String, String, opt(Int64), opt(Int64), opt(Int64)] -> Int64;
+        [Bytes, Bytes, opt(Int64), opt(Int64), opt(Int64)] -> Int64
+    ) { collation: Rejects },
+    RegexpReplace => "regexp_replace" = SAFE_RUNTIME_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) {
         collation: Rejects,
-        signatures: TEXT_PAIR_TO_BOOL,
     },
-    RegexpExtract => "regexp_extract" | "regexp_substr" = Scalar {
-        safe: Allowed,
-        collation: Rejects,
-        signatures: &[
-            sig!([req(String), req(String), opt(Int64), opt(Int64)] -> String),
-            sig!([req(Bytes), req(Bytes), opt(Int64), opt(Int64)] -> Bytes),
-        ],
-    },
-    RegexpExtractAll => "regexp_extract_all" = Scalar {
-        collation: Rejects,
-        signatures: &[sig!([String, String] -> ArrayString), sig!([Bytes, Bytes] -> ArrayBytes)],
-    },
-    RegexpInstr => "regexp_instr" = Scalar {
-        safe: Allowed,
-        collation: Rejects,
-        signatures: &[
-            sig!([req(String), req(String), opt(Int64), opt(Int64), opt(Int64)] -> Int64),
-            sig!([req(Bytes), req(Bytes), opt(Int64), opt(Int64), opt(Int64)] -> Int64),
-        ],
-    },
-    RegexpReplace => "regexp_replace" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        collation: Rejects,
-        signatures: TEXT_TRIPLE_TO_SAME_TYPE,
-    },
-    Repeat => "repeat" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: VALUE_AND_COUNT,
-    },
-    Replace => "replace" = Scalar {
-        safe: Allowed,
-        collation: Operates,
-        signatures: TEXT_TRIPLE_TO_SAME_TYPE,
-    },
-    Reverse => "reverse" = Scalar { signatures: TEXT_TO_SAME_TYPE },
-    Right => "right" = Scalar { safe: Allowed, signatures: VALUE_AND_COUNT },
-    Round => "round" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Float64, Int64] -> Float64),
-            sig!([Numeric, Int64] -> Numeric, Numeric),
-            sig!([BigNumeric, Int64] -> BigNumeric, BigNumeric),
-            sig!([Numeric, Int64, RoundingMode] -> Numeric, Numeric),
-            sig!([BigNumeric, Int64, RoundingMode] -> BigNumeric, BigNumeric),
-        ],
-    },
-    RowNumber => "row_number" = AnalyticOnly {
-        window: Some(OPTIONALLY_ORDERED_WINDOW),
-        signatures: &[sig!([] -> Int64)],
-    },
-    Rpad => "rpad" = Scalar { constant_expression: Rejected, safe: Allowed, signatures: PAD },
-    Rtrim => "rtrim" = Scalar { safe: Allowed, signatures: TRIM_LIKE },
-    S2Cellidfrompoint => "s2_cellidfrompoint" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([
-            req(Geography),
-            pos_or_named(Int64, "level").default(&DefaultArgument::Int64(30)),
-        ] -> Int64)],
-    },
-    S2Coveringcellids => "s2_coveringcellids" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([
-            req(Geography),
-            named_opt(Int64, "min_level").default(&DefaultArgument::Int64(0)),
-            named_opt(Int64, "max_level").default(&DefaultArgument::Int64(30)),
-            named_opt(Int64, "max_cells").default(&DefaultArgument::Int64(8)),
-            named_opt(Float64, "buffer").default(&DefaultArgument::Float64(0.0)),
-        ] -> ArrayInt64)],
-    },
-    SafeAdd => "safe_add" = Scalar { signatures: ARITHMETIC_BINARY },
-    SafeConvertBytesToString => "safe_convert_bytes_to_string" = Scalar {
-        signatures: &[sig!([Bytes] -> String)],
-    },
-    SafeDivide => "safe_divide" = Scalar { signatures: DECIMAL_BINARY },
-    SafeMultiply => "safe_multiply" = Scalar { signatures: ARITHMETIC_BINARY },
-    SafeNegate => "safe_negate" = Scalar {
-        coercible: false,
-        signatures: &[
-            sig!([Int64] -> Int64),
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric] -> BigNumeric, BigNumeric),
-        ],
-    },
-    SafeSubtract => "safe_subtract" = Scalar {
-        signatures: &[
-            sig!([Int64, Int64] -> Int64),
-            sig!([Numeric, Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Float64, Float64] -> Float64, FloatingPoint),
-        ],
-    },
-    Same => "same" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
+    Repeat => "repeat" = SAFE_RUNTIME_SCALAR(VALUE_AND_COUNT),
+    Replace => "replace" = SAFE_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) { collation: Operates },
+    Reverse => "reverse" = SCALAR(TEXT_TO_SAME_TYPE),
+    Right => "right" = SAFE_SCALAR(VALUE_AND_COUNT),
+    Round => "round" = SAFE_SCALAR(
+        [Float64] -> Float64;
+        [Numeric] -> Numeric, Numeric;
+        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Float64, Int64] -> Float64;
+        [Numeric, Int64] -> Numeric, Numeric;
+        [BigNumeric, Int64] -> BigNumeric, BigNumeric;
+        [Numeric, Int64, RoundingMode] -> Numeric, Numeric;
+        [BigNumeric, Int64, RoundingMode] -> BigNumeric, BigNumeric
+    ),
+    RowNumber => "row_number" = ANALYTIC([] -> Int64) { window: Some(OPTIONALLY_ORDERED_WINDOW) },
+    Rpad => "rpad" = SAFE_RUNTIME_SCALAR(PAD),
+    Rtrim => "rtrim" = SAFE_SCALAR(TRIM_LIKE),
+    S2Cellidfrompoint => "s2_cellidfrompoint" = SAFE_RUNTIME_SCALAR(
+        [Geography, pos_or_named(Int64, "level").default(&DefaultArgument::Int64(30))] -> Int64
+    ),
+    S2Coveringcellids => "s2_coveringcellids" = RUNTIME_SCALAR([
+        Geography,
+        named_opt(Int64, "min_level").default(&DefaultArgument::Int64(0)),
+        named_opt(Int64, "max_level").default(&DefaultArgument::Int64(30)),
+        named_opt(Int64, "max_cells").default(&DefaultArgument::Int64(8)),
+        named_opt(Float64, "buffer").default(&DefaultArgument::Float64(0.0)),
+    ] -> ArrayInt64),
+    SafeAdd => "safe_add" = SCALAR(ARITHMETIC_BINARY),
+    SafeConvertBytesToString => "safe_convert_bytes_to_string" = SCALAR([Bytes] -> String),
+    SafeDivide => "safe_divide" = SCALAR(DECIMAL_BINARY),
+    SafeMultiply => "safe_multiply" = SCALAR(ARITHMETIC_BINARY),
+    SafeNegate => "safe_negate" = SCALAR(
+        [Int64] -> Int64;
+        [Float64] -> Float64;
+        [Numeric] -> Numeric, Numeric;
+        [BigNumeric] -> BigNumeric, BigNumeric
+    ) { coercible: false },
+    SafeSubtract => "safe_subtract" = SCALAR(
+        [Int64, Int64] -> Int64;
+        [Numeric, Numeric] -> Numeric, Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Float64, Float64] -> Float64, FloatingPoint
+    ),
+    Same => "same" = GRAPH_SCALAR([rep(GraphElement)] -> Bool) {
         argument_check: Some(ArgumentCheck::MinimumArguments(2)),
-        suggestible: false,
-        signatures: &[sig!([rep(GraphElement)] -> Bool)],
     },
-    Search => "search" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(Arbitrary),
-            req(String).constrained(&CONSTANT_EXPRESSION),
-            named_opt(String, "json_scope"),
-            named_opt(String, "analyzer"),
-            named_opt(String, "analyzer_options"),
-        ] -> Bool)],
-    },
-    Sec => "sec" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Sech => "sech" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    SessionUser => "session_user" = Scalar {
-        constant_expression: Rejected,
-        column_default: true,
-        signatures: &[sig!([] -> String)],
-    },
-    Sha1 => "sha1" = Scalar { signatures: DIGEST },
-    Sha256 => "sha256" = Scalar { signatures: DIGEST },
-    Sha512 => "sha512" = Scalar { signatures: DIGEST },
-    Sign => "sign" = Scalar {
-        signatures: &[
-            sig!([Int64] -> Int64),
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric] -> BigNumeric, BigNumeric),
-        ],
-    },
-    Sin => "sin" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Sinh => "sinh" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Soundex => "soundex" = Scalar { safe: Allowed, signatures: &[sig!([String] -> String)] },
-    SourceNodeId => "source_node_id" = Scalar {
-        safe: RejectedByResolver,
-        script_evaluation: Some(Unsupported),
-        suggestible: false,
-        signatures: &[sig!([GraphEdge] -> String)],
-    },
-    Split => "split" = Scalar {
+    Search => "search" = REMOTE_SCALAR([
+        Arbitrary,
+        req(String).constrained(&CONSTANT_EXPRESSION),
+        named_opt(String, "json_scope"),
+        named_opt(String, "analyzer"),
+        named_opt(String, "analyzer_options"),
+    ] -> Bool),
+    Sec => "sec" = SAFE_SCALAR([Float64] -> Float64),
+    Sech => "sech" = SAFE_SCALAR([Float64] -> Float64),
+    SessionUser => "session_user" = RUNTIME_SCALAR([] -> String) { column_default: true },
+    Sha1 => "sha1" = SCALAR(DIGEST),
+    Sha256 => "sha256" = SCALAR(DIGEST),
+    Sha512 => "sha512" = SCALAR(DIGEST),
+    Sign => "sign" = SCALAR(
+        [Int64] -> Int64;
+        [Float64] -> Float64;
+        [Numeric] -> Numeric, Numeric;
+        [BigNumeric] -> BigNumeric, BigNumeric
+    ),
+    Sin => "sin" = SAFE_SCALAR([Float64] -> Float64),
+    Sinh => "sinh" = SAFE_SCALAR([Float64] -> Float64),
+    Soundex => "soundex" = SAFE_SCALAR([String] -> String),
+    SourceNodeId => "source_node_id" = GRAPH_SCALAR([GraphEdge] -> String),
+    Split => "split" = SCALAR([String, opt(String)] -> ArrayString; [Bytes, Bytes] -> ArrayBytes) {
         collation: Operates,
         wraps_array_result: true,
-        signatures: &[
-            sig!([req(String), opt(String)] -> ArrayString),
-            sig!([Bytes, Bytes] -> ArrayBytes),
-        ],
     },
-    Sqrt => "sqrt" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
-    StartsWith => "starts_with" = Scalar { collation: Operates, signatures: TEXT_PAIR_TO_BOOL },
-    StddevPop => "stddev_pop" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: UNARY_STATISTIC,
-    },
-    StAngle => "st_angle" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Geography, Geography] -> Float64)],
-    },
-    StArea => "st_area" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([req(Geography), opt(Bool)] -> Float64)],
-    },
-    StAsbinary => "st_asbinary" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Bytes)],
-    },
-    StAsgeojson => "st_asgeojson" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([req(Geography), opt(Int64)] -> String)],
-    },
-    StAstext => "st_astext" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> String)],
-    },
-    StAzimuth => "st_azimuth" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Geography] -> Float64)],
-    },
-    StBoundary => "st_boundary" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StBoundingbox => "st_boundingbox" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> GeographyBoundingBox)],
-    },
-    StBuffer => "st_buffer" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([
-            req(Geography),
-            req(Float64),
-            pos_or_named(Float64, "num_seg_quarter_circle").default(&DefaultArgument::Float64(8.0)),
-            pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
-            named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
-            named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
-        ] -> Geography)],
-    },
-    StBufferwithtolerance => "st_bufferwithtolerance" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([
-            req(Geography),
-            req(Float64),
-            pos_or_named(Float64, "tolerance_meters").required(),
-            pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
-            named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
-            named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
-        ] -> Geography)],
-    },
-    StCentroid => "st_centroid" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StCentroidAgg => "st_centroid_agg" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StClosestpoint => "st_closestpoint" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([req(Geography), req(Geography), opt(Bool)] -> Geography)],
-    },
-    StClusterdbscan => "st_clusterdbscan" = AnalyticOnly {
-        window: Some(OPTIONALLY_ORDERED_WINDOW),
-        signatures: &[sig!([
-            req(Geography),
-            req(Float64).constrained(&NON_NEGATIVE_LITERAL),
-            req(Int64).constrained(&NON_NEGATIVE_LITERAL),
-        ] -> Int64)],
-    },
-    StContains => "st_contains" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StConvexhull => "st_convexhull" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StCoveredby => "st_coveredby" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StCovers => "st_covers" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StDifference => "st_difference" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Geography] -> Geography)],
-    },
-    StDimension => "st_dimension" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Int64)],
-    },
-    StDisjoint => "st_disjoint" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StDistance => "st_distance" = Scalar {
-        constant_expression: Rejected,
-        signatures: GEOGRAPHY_PAIR_MEASURE,
-    },
-    StDump => "st_dump" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([req(Geography), opt(Int64)] -> ArrayGeography)],
-    },
-    StDwithin => "st_dwithin" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([req(Geography), req(Geography), req(Float64), opt(Bool)] -> Bool)],
-    },
-    StEndpoint => "st_endpoint" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StEquals => "st_equals" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StExtent => "st_extent" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Geography] -> GeographyBoundingBox)],
-    },
-    StExteriorring => "st_exteriorring" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StGeogfrom => "st_geogfrom" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Bytes] -> Geography), sig!([String] -> Geography)],
-    },
-    StGeogfromgeojson => "st_geogfromgeojson" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[
-            sig!([String] -> Geography),
-            sig!([
-                req(String),
-                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-            ] -> Geography),
-        ],
-    },
-    StGeogfromtext => "st_geogfromtext" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[
-            sig!([req(String), opt(Bool).constrained(&LITERAL_OR_PARAMETER)] -> Geography),
-            sig!([
-                req(String),
-                named_opt(Bool, "oriented").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "planar").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-            ] -> Geography),
-        ],
-    },
-    StGeogfromwkb => "st_geogfromwkb" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[
-            sig!([Bytes] -> Geography),
-            sig!([String] -> Geography),
-            sig!([
-                req(Bytes),
-                named_opt(Bool, "oriented").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "planar").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-            ] -> Geography),
-            sig!([
-                req(String),
-                named_opt(Bool, "oriented").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "planar").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Bool, "make_valid").default(&DefaultArgument::Bool(false)).constrained(&LITERAL_OR_PARAMETER),
-            ] -> Geography),
-        ],
-    },
-    StGeogpoint => "st_geogpoint" = Scalar {
-        constant_expression: Rejected,
+    Sqrt => "sqrt" = SAFE_SCALAR(DECIMAL_UNARY),
+    StartsWith => "starts_with" = SCALAR(TEXT_PAIR_TO_BOOL) { collation: Operates },
+    StddevPop => "stddev_pop" = AGGREGATE(UNARY_STATISTIC),
+    StAngle => "st_angle" = RUNTIME_SCALAR([Geography, Geography, Geography] -> Float64),
+    StArea => "st_area" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64),
+    StAsbinary => "st_asbinary" = RUNTIME_SCALAR([Geography] -> Bytes),
+    StAsgeojson => "st_asgeojson" = RUNTIME_SCALAR([Geography, opt(Int64)] -> String),
+    StAstext => "st_astext" = RUNTIME_SCALAR([Geography] -> String),
+    StAzimuth => "st_azimuth" = RUNTIME_SCALAR([Geography, Geography] -> Float64),
+    StBoundary => "st_boundary" = RUNTIME_SCALAR([Geography] -> Geography),
+    StBoundingbox => "st_boundingbox" = RUNTIME_SCALAR([Geography] -> GeographyBoundingBox),
+    StBuffer => "st_buffer" = SAFE_RUNTIME_SCALAR([
+        Geography,
+        Float64,
+        pos_or_named(Float64, "num_seg_quarter_circle").default(&DefaultArgument::Float64(8.0)),
+        pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
+        named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
+        named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
+    ] -> Geography),
+    StBufferwithtolerance => "st_bufferwithtolerance" = SAFE_RUNTIME_SCALAR([
+        Geography,
+        Float64,
+        pos_or_named(Float64, "tolerance_meters").required(),
+        pos_or_named(Bool, "use_spheroid").default(&DefaultArgument::Bool(false)),
+        named_opt(String, "endcap").default(&DefaultArgument::String("ROUND")),
+        named_opt(String, "side").default(&DefaultArgument::String("BOTH")),
+    ] -> Geography),
+    StCentroid => "st_centroid" = RUNTIME_SCALAR([Geography] -> Geography),
+    StCentroidAgg => "st_centroid_agg" = AGGREGATE([Geography] -> Geography),
+    StClosestpoint => "st_closestpoint" = RUNTIME_SCALAR(
+        [Geography, Geography, opt(Bool)] -> Geography
+    ),
+    StClusterdbscan => "st_clusterdbscan" = ANALYTIC([
+        Geography,
+        req(Float64).constrained(&NON_NEGATIVE_LITERAL),
+        req(Int64).constrained(&NON_NEGATIVE_LITERAL),
+    ] -> Int64) { window: Some(OPTIONALLY_ORDERED_WINDOW) },
+    StContains => "st_contains" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StConvexhull => "st_convexhull" = RUNTIME_SCALAR([Geography] -> Geography),
+    StCoveredby => "st_coveredby" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StCovers => "st_covers" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StDifference => "st_difference" = RUNTIME_SCALAR([Geography, Geography] -> Geography),
+    StDimension => "st_dimension" = RUNTIME_SCALAR([Geography] -> Int64),
+    StDisjoint => "st_disjoint" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StDistance => "st_distance" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_MEASURE),
+    StDump => "st_dump" = RUNTIME_SCALAR([Geography, opt(Int64)] -> ArrayGeography),
+    StDwithin => "st_dwithin" = SAFE_RUNTIME_SCALAR(
+        [Geography, Geography, Float64, opt(Bool)] -> Bool
+    ),
+    StEndpoint => "st_endpoint" = SAFE_RUNTIME_SCALAR([Geography] -> Geography),
+    StEquals => "st_equals" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StExtent => "st_extent" = AGGREGATE([Geography] -> GeographyBoundingBox),
+    StExteriorring => "st_exteriorring" = SAFE_RUNTIME_SCALAR([Geography] -> Geography),
+    StGeogfrom => "st_geogfrom" = SAFE_RUNTIME_SCALAR([Bytes] -> Geography; [String] -> Geography),
+    StGeogfromgeojson => "st_geogfromgeojson" = SAFE_RUNTIME_SCALAR(
+        [String] -> Geography;
+        [String, flag("make_valid")] -> Geography
+    ),
+    StGeogfromtext => "st_geogfromtext" = SAFE_RUNTIME_SCALAR(
+        [String, opt(Bool).constrained(&LITERAL_OR_PARAMETER)] -> Geography;
+        [String, flag("oriented"), flag("planar"), flag("make_valid")] -> Geography
+    ),
+    StGeogfromwkb => "st_geogfromwkb" = SAFE_RUNTIME_SCALAR(
+        [Bytes] -> Geography;
+        [String] -> Geography;
+        [Bytes, flag("oriented"), flag("planar"), flag("make_valid")] -> Geography;
+        [String, flag("oriented"), flag("planar"), flag("make_valid")] -> Geography
+    ),
+    StGeogpoint => "st_geogpoint" = SAFE_RUNTIME_SCALAR([Float64, Float64] -> Geography) {
         column_default: true,
-        safe: Allowed,
-        signatures: &[sig!([Float64, Float64] -> Geography)],
     },
-    StGeogpointfromgeohash => "st_geogpointfromgeohash" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([String] -> Geography)],
-    },
-    StGeohash => "st_geohash" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([req(Geography), opt(Int64)] -> String)],
-    },
-    StGeometrytype => "st_geometrytype" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> String)],
-    },
-    StHausdorffdistance => "st_hausdorffdistance" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([
-            req(Geography),
-            req(Geography),
-            named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
-        ] -> Float64)],
-    },
-    StHausdorffdwithin => "st_hausdorffdwithin" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([
-            req(Geography),
-            req(Geography),
-            req(Float64),
-            named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
-        ] -> Bool)],
-    },
-    StInteriorrings => "st_interiorrings" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography] -> ArrayGeography)],
-    },
-    StIntersection => "st_intersection" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Geography] -> Geography)],
-    },
-    StIntersects => "st_intersects" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StIntersectsbox => "st_intersectsbox" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Float64, Float64, Float64, Float64] -> Bool)],
-    },
-    StIsclosed => "st_isclosed" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Bool)],
-    },
-    StIscollection => "st_iscollection" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Bool)],
-    },
-    StIsempty => "st_isempty" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Bool)],
-    },
-    StIsring => "st_isring" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Bool)],
-    },
-    StLength => "st_length" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([req(Geography), opt(Bool)] -> Float64)],
-    },
-    StLineinterpolatepoint => "st_lineinterpolatepoint" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Float64] -> Geography)],
-    },
-    StLinelocatepoint => "st_linelocatepoint" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Geography] -> Float64)],
-    },
-    StLinesubstring => "st_linesubstring" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Float64, Float64] -> Geography)],
-    },
-    StMakeline => "st_makeline" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY,
-    },
-    StMakepolygon => "st_makepolygon" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([req(Geography), opt(ArrayGeography)] -> Geography)],
-    },
-    StMakepolygonoriented => "st_makepolygonoriented" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([ArrayGeography] -> Geography)],
-    },
-    StMaxdistance => "st_maxdistance" = Scalar {
-        constant_expression: Rejected,
-        signatures: GEOGRAPHY_PAIR_MEASURE,
-    },
-    StNearestNeighbors => "st_nearest_neighbors" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Any1, Geography, Geography, Int64] -> NearestNeighborsStruct)],
-    },
-    StNpoints => "st_npoints" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Int64)],
-    },
-    StNumgeometries => "st_numgeometries" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Int64)],
-    },
-    StNumpoints => "st_numpoints" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography] -> Int64)],
-    },
-    StPerimeter => "st_perimeter" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([req(Geography), opt(Bool)] -> Float64)],
-    },
-    StPointn => "st_pointn" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Int64] -> Geography)],
-    },
-    StRegionstats => "st_regionstats" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(Geography),
-            req(String),
-            pos_or_named(String, "band"),
-            named_opt(String, "include"),
-            named_opt(Json, "options"),
-        ] -> GeographyRegionStats)],
-    },
-    StSimplify => "st_simplify" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Float64] -> Geography)],
-    },
-    StSnaptogrid => "st_snaptogrid" = Scalar {
-        constant_expression: Rejected,
-        signatures: &[sig!([Geography, Float64] -> Geography)],
-    },
-    StStartpoint => "st_startpoint" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StTouches => "st_touches" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StUnion => "st_union" = Scalar {
-        constant_expression: Rejected,
-        signatures: GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY,
-    },
-    StUnionAgg => "st_union_agg" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Geography] -> Geography)],
-    },
-    StWithin => "st_within" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography, Geography] -> Bool)],
-    },
-    StX => "st_x" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography] -> Float64)],
-    },
-    StY => "st_y" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Geography] -> Float64)],
-    },
-    StddevSamp => "stddev_samp" | "stddev" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: UNARY_STATISTIC,
-    },
-    String => "string" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([req(Timestamp), opt(String)] -> String),
-            sig!([Date] -> String),
-            sig!([Time] -> String),
-            sig!([Datetime] -> String),
-            sig!([Json] -> String),
-        ],
-    },
-    StringAgg => "string_agg" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        order_by_arguments: true,
-        signatures: &[
-            sig!([String] -> String),
-            sig!([req(String), req(String).constrained(&NON_NULL_LITERAL)] -> String),
-            sig!([Bytes] -> Bytes),
-            sig!([req(Bytes), req(Bytes).constrained(&NON_NULL_LITERAL)] -> Bytes),
-        ],
-    },
-    Strpos => "strpos" = Scalar {
+    StGeogpointfromgeohash => "st_geogpointfromgeohash" = SAFE_RUNTIME_SCALAR(
+        [String] -> Geography
+    ),
+    StGeohash => "st_geohash" = RUNTIME_SCALAR([Geography, opt(Int64)] -> String),
+    StGeometrytype => "st_geometrytype" = RUNTIME_SCALAR([Geography] -> String),
+    StHausdorffdistance => "st_hausdorffdistance" = RUNTIME_SCALAR([
+        Geography,
+        Geography,
+        named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
+    ] -> Float64),
+    StHausdorffdwithin => "st_hausdorffdwithin" = RUNTIME_SCALAR([
+        Geography,
+        Geography,
+        Float64,
+        named_opt(Bool, "directed").default(&DefaultArgument::Bool(false)),
+    ] -> Bool),
+    StInteriorrings => "st_interiorrings" = SAFE_RUNTIME_SCALAR([Geography] -> ArrayGeography),
+    StIntersection => "st_intersection" = RUNTIME_SCALAR([Geography, Geography] -> Geography),
+    StIntersects => "st_intersects" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StIntersectsbox => "st_intersectsbox" = RUNTIME_SCALAR(
+        [Geography, Float64, Float64, Float64, Float64] -> Bool
+    ),
+    StIsclosed => "st_isclosed" = RUNTIME_SCALAR([Geography] -> Bool),
+    StIscollection => "st_iscollection" = RUNTIME_SCALAR([Geography] -> Bool),
+    StIsempty => "st_isempty" = RUNTIME_SCALAR([Geography] -> Bool),
+    StIsring => "st_isring" = RUNTIME_SCALAR([Geography] -> Bool),
+    StLength => "st_length" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64),
+    StLineinterpolatepoint => "st_lineinterpolatepoint" = RUNTIME_SCALAR(
+        [Geography, Float64] -> Geography
+    ),
+    StLinelocatepoint => "st_linelocatepoint" = RUNTIME_SCALAR([Geography, Geography] -> Float64),
+    StLinesubstring => "st_linesubstring" = RUNTIME_SCALAR(
+        [Geography, Float64, Float64] -> Geography
+    ),
+    StMakeline => "st_makeline" = SAFE_RUNTIME_SCALAR(GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY),
+    StMakepolygon => "st_makepolygon" = SAFE_RUNTIME_SCALAR(
+        [Geography, opt(ArrayGeography)] -> Geography
+    ),
+    StMakepolygonoriented => "st_makepolygonoriented" = SAFE_RUNTIME_SCALAR(
+        [ArrayGeography] -> Geography
+    ),
+    StMaxdistance => "st_maxdistance" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_MEASURE),
+    StNearestNeighbors => "st_nearest_neighbors" = AGGREGATE(
+        [Any1, Geography, Geography, Int64] -> NearestNeighborsStruct
+    ),
+    StNpoints => "st_npoints" = RUNTIME_SCALAR([Geography] -> Int64),
+    StNumgeometries => "st_numgeometries" = RUNTIME_SCALAR([Geography] -> Int64),
+    StNumpoints => "st_numpoints" = RUNTIME_SCALAR([Geography] -> Int64),
+    StPerimeter => "st_perimeter" = RUNTIME_SCALAR([Geography, opt(Bool)] -> Float64),
+    StPointn => "st_pointn" = SAFE_RUNTIME_SCALAR([Geography, Int64] -> Geography),
+    StRegionstats => "st_regionstats" = REMOTE_SCALAR([
+        Geography,
+        String,
+        pos_or_named(String, "band"),
+        named_opt(String, "include"),
+        named_opt(Json, "options"),
+    ] -> GeographyRegionStats),
+    StSimplify => "st_simplify" = RUNTIME_SCALAR([Geography, Float64] -> Geography),
+    StSnaptogrid => "st_snaptogrid" = RUNTIME_SCALAR([Geography, Float64] -> Geography),
+    StStartpoint => "st_startpoint" = SAFE_RUNTIME_SCALAR([Geography] -> Geography),
+    StTouches => "st_touches" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StUnion => "st_union" = RUNTIME_SCALAR(GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY),
+    StUnionAgg => "st_union_agg" = AGGREGATE([Geography] -> Geography),
+    StWithin => "st_within" = SAFE_RUNTIME_SCALAR([Geography, Geography] -> Bool),
+    StX => "st_x" = SAFE_RUNTIME_SCALAR([Geography] -> Float64),
+    StY => "st_y" = SAFE_RUNTIME_SCALAR([Geography] -> Float64),
+    StddevSamp => "stddev_samp" | "stddev" = AGGREGATE(UNARY_STATISTIC),
+    String => "string" = SAFE_SCALAR(
+        [Timestamp, opt(String)] -> String;
+        [Date] -> String;
+        [Time] -> String;
+        [Datetime] -> String;
+        [Json] -> String
+    ),
+    StringAgg => "string_agg" = AGGREGATE(
+        [String] -> String;
+        [String, req(String).constrained(&NON_NULL_LITERAL)] -> String;
+        [Bytes] -> Bytes;
+        [Bytes, req(Bytes).constrained(&NON_NULL_LITERAL)] -> Bytes
+    ) { order_by_arguments: true },
+    Strpos => "strpos" = SCALAR([String, String] -> Int64; [Bytes, Bytes] -> Int64) {
         collation: Operates,
-        signatures: &[sig!([String, String] -> Int64), sig!([Bytes, Bytes] -> Int64)],
     },
-    Substr => "substr" | "substring" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([req(String), req(Int64), opt(Int64)] -> String),
-            sig!([req(Bytes), req(Int64), opt(Int64)] -> Bytes),
-        ],
-    },
-    Sum => "sum" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[
-            sig!([Int64] -> Int64),
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Interval] -> Interval),
-        ],
-    },
-    Tan => "tan" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    Tanh => "tanh" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
-    TextAnalyze => "text_analyze" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        wraps_array_result: true,
-        signatures: &[sig!([
-            req(String),
-            named_opt(String, "analyzer"),
-            named_opt(String, "analyzer_options"),
-        ] -> ArrayString)],
-    },
-    TfIdf => "tf_idf" = AnalyticOnly {
+    Substr => "substr" | "substring" = SAFE_SCALAR(
+        [String, Int64, opt(Int64)] -> String;
+        [Bytes, Int64, opt(Int64)] -> Bytes
+    ),
+    Sum => "sum" = AGGREGATE(
+        [Int64] -> Int64;
+        [Float64] -> Float64;
+        [Numeric] -> Numeric, Numeric;
+        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Interval] -> Interval
+    ),
+    Tan => "tan" = SAFE_SCALAR([Float64] -> Float64),
+    Tanh => "tanh" = SAFE_SCALAR([Float64] -> Float64),
+    TextAnalyze => "text_analyze" = REMOTE_SCALAR([
+        String,
+        named_opt(String, "analyzer"),
+        named_opt(String, "analyzer_options"),
+    ] -> ArrayString) { wraps_array_result: true },
+    TfIdf => "tf_idf" = ANALYTIC([
+        ArrayString,
+        opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
+        opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
+    ] -> ArrayIndexValue) {
         sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         wraps_array_result: true,
-        signatures: &[sig!([
-            req(ArrayString),
-            opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
-            opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-        ] -> ArrayIndexValue)],
     },
-    Time => "time" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([Int64, Int64, Int64] -> Time),
-            sig!([req(Timestamp), opt(String)] -> Time),
-            sig!([Datetime] -> Time),
-            sig!([Time] -> Time),
-        ],
-    },
-    TimeAdd => "time_add" = Scalar {
-        safe: Allowed,
+    Time => "time" = SAFE_SCALAR(
+        [Int64, Int64, Int64] -> Time;
+        [Timestamp, opt(String)] -> Time;
+        [Datetime] -> Time;
+        [Time] -> Time
+    ),
+    TimeAdd => "time_add" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
-    TimeDiff => "time_diff" = Scalar {
-        safe: Allowed,
+    TimeDiff => "time_diff" = SAFE_SCALAR([Time, Time, DatePart] -> Int64) {
         argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
-        signatures: &[sig!([Time, Time, DatePart] -> Int64)],
     },
-    TimeSub => "time_sub" = Scalar {
-        safe: Allowed,
+    TimeSub => "time_sub" = SAFE_SCALAR([Time, Int64, DatePart] -> Time) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
-    TimeTrunc => "time_trunc" = Scalar {
-        safe: Allowed,
+    TimeTrunc => "time_trunc" = SAFE_SCALAR([Time, DatePart] -> Time) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
-        signatures: &[sig!([Time, DatePart] -> Time)],
     },
-    Timestamp => "timestamp" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([req(String), opt(String)] -> Timestamp),
-            sig!([req(Date), opt(String)] -> Timestamp),
-            sig!([req(Datetime), opt(String)] -> Timestamp),
-            sig!([Timestamp] -> Timestamp),
-        ],
-    },
-    TimestampAdd => "timestamp_add" = Scalar {
-        safe: Allowed,
+    Timestamp => "timestamp" = SAFE_SCALAR(
+        [String, opt(String)] -> Timestamp;
+        [Date, opt(String)] -> Timestamp;
+        [Datetime, opt(String)] -> Timestamp;
+        [Timestamp] -> Timestamp
+    ),
+    TimestampAdd => "timestamp_add" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
-    TimestampBucket => "timestamp_bucket" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            BUCKET_TIMESTAMP,
-            ALIAS_BUCKET_DATETIME,
-            ALIAS_BUCKET_DATE,
-        ],
-    },
-    TimestampDiff => "timestamp_diff" = Scalar {
-        safe: Allowed,
+    TimestampBucket => "timestamp_bucket" = SAFE_SCALAR(
+        [Timestamp, Interval, opt(Timestamp)] -> Timestamp;
+        [Datetime, Interval, opt(Datetime)] -> Datetime, NoStringCoercion;
+        [Date, Interval, opt(Date)] -> Date, NoStringCoercion
+    ),
+    TimestampDiff => "timestamp_diff" = SAFE_SCALAR(
+        [Timestamp, Timestamp, DatePart] -> Int64;
+        [Datetime, Datetime, DatePart] -> Int64, NoStringCoercion
+    ) {
         coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
-        signatures: &[
-            sig!([Timestamp, Timestamp, DatePart] -> Int64),
-            sig!([Datetime, Datetime, DatePart] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
-        ],
     },
-    TimestampFromUnixMicros => "timestamp_from_unix_micros" = Scalar {
-        safe: Allowed,
+    TimestampFromUnixMicros => "timestamp_from_unix_micros" = SAFE_SCALAR(INT64_OR_TIMESTAMP_TO_TIMESTAMP) {
         suggestible: false,
-        signatures: INT64_OR_TIMESTAMP_TO_TIMESTAMP,
     },
-    TimestampFromUnixMillis => "timestamp_from_unix_millis" = Scalar {
-        safe: Allowed,
+    TimestampFromUnixMillis => "timestamp_from_unix_millis" = SAFE_SCALAR(INT64_OR_TIMESTAMP_TO_TIMESTAMP) {
         suggestible: false,
-        signatures: INT64_OR_TIMESTAMP_TO_TIMESTAMP,
     },
-    TimestampFromUnixSeconds => "timestamp_from_unix_seconds" = Scalar {
-        safe: Allowed,
+    TimestampFromUnixSeconds => "timestamp_from_unix_seconds" = SAFE_SCALAR(INT64_OR_TIMESTAMP_TO_TIMESTAMP) {
         suggestible: false,
-        signatures: INT64_OR_TIMESTAMP_TO_TIMESTAMP,
     },
-    TimestampMicros => "timestamp_micros" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([Int64] -> Timestamp)],
-    },
-    TimestampMillis => "timestamp_millis" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([Int64] -> Timestamp)],
-    },
-    TimestampSeconds => "timestamp_seconds" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([Int64] -> Timestamp)],
-    },
-    TimestampSub => "timestamp_sub" = Scalar {
-        safe: Allowed,
+    TimestampMicros => "timestamp_micros" = SAFE_SCALAR([Int64] -> Timestamp),
+    TimestampMillis => "timestamp_millis" = SAFE_SCALAR([Int64] -> Timestamp),
+    TimestampSeconds => "timestamp_seconds" = SAFE_SCALAR([Int64] -> Timestamp),
+    TimestampSub => "timestamp_sub" = SAFE_SCALAR(TEMPORAL_SHIFT_TIMESTAMP_FIRST) {
         sql: &CALL.render(Render::DateAddOrSub),
         argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
-        signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
-    TimestampTrunc => "timestamp_trunc" = Scalar {
-        safe: Allowed,
+    TimestampTrunc => "timestamp_trunc" = SAFE_SCALAR(
+        [Timestamp, DatePart, opt(String)] -> Timestamp;
+        [Datetime, DatePart] -> Datetime, NoStringCoercion
+    ) {
         argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
-        signatures: &[
-            sig!([req(Timestamp), req(DatePart), opt(String)] -> Timestamp),
-            sig!([Datetime, DatePart] -> Datetime, NoLiteralOrParameterStringAt(&[0, 1])),
-        ],
     },
-    ToBase32 => "to_base32" = Scalar { signatures: &[sig!([Bytes] -> String)] },
-    ToBase64 => "to_base64" = Scalar { signatures: &[sig!([Bytes] -> String)] },
-    ToCodePoints => "to_code_points" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([String] -> ArrayInt64), sig!([Bytes] -> ArrayInt64)],
-    },
-    ToHex => "to_hex" = Scalar { signatures: &[sig!([Bytes] -> String)] },
-    ToJson => "to_json" = Scalar {
-        signatures: &[sig!([
-            req(Any1),
-            named_opt(Bool, "stringify_wide_numbers").default(&DefaultArgument::Bool(false)),
-        ] -> Json)],
-    },
-    ToJsonString => "to_json_string" = Scalar {
+    ToBase32 => "to_base32" = SCALAR([Bytes] -> String),
+    ToBase64 => "to_base64" = SCALAR([Bytes] -> String),
+    ToCodePoints => "to_code_points" = SAFE_SCALAR([String] -> ArrayInt64; [Bytes] -> ArrayInt64),
+    ToHex => "to_hex" = SCALAR([Bytes] -> String),
+    ToJson => "to_json" = SCALAR([
+        Any1,
+        named_opt(Bool, "stringify_wide_numbers").default(&DefaultArgument::Bool(false)),
+    ] -> Json),
+    ToJsonString => "to_json_string" = SCALAR([Any1, opt(Bool)] -> String) {
         collation_propagation: NoArgument,
-        signatures: &[sig!([req(Any1), opt(Bool)] -> String)],
     },
-    Translate => "translate" = Scalar {
-        safe: Allowed,
-        collation: Rejects,
-        signatures: TEXT_TRIPLE_TO_SAME_TYPE,
-    },
-    Trim => "trim" = Scalar { safe: Allowed, signatures: TRIM_LIKE },
-    Trunc => "trunc" = Scalar {
-        safe: Allowed,
-        signatures: &[
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Float64, Int64] -> Float64),
-            sig!([Numeric, Int64] -> Numeric, Numeric),
-            sig!([BigNumeric, Int64] -> BigNumeric, BigNumeric),
-        ],
-    },
-    Typeof => "typeof" = Scalar {
-        safe: Allowed,
-        collation_propagation: NoArgument,
-        signatures: &[sig!([Arbitrary] -> String)],
-    },
-    Unicode => "unicode" = Scalar { safe: Allowed, signatures: &[sig!([String] -> Int64)] },
-    UnixDate => "unix_date" = Scalar { signatures: &[sig!([Date] -> Int64)] },
-    UnixMicros => "unix_micros" = Scalar { signatures: &[sig!([Timestamp] -> Int64)] },
-    UnixMillis => "unix_millis" = Scalar { signatures: &[sig!([Timestamp] -> Int64)] },
-    UnixSeconds => "unix_seconds" = Scalar { signatures: &[sig!([Timestamp] -> Int64)] },
-    Upper => "upper" = Scalar { signatures: TEXT_TO_SAME_TYPE },
-    VarPop => "var_pop" = Aggregate { window: Some(AGGREGATE_WINDOW), signatures: UNARY_STATISTIC },
-    VarSamp => "var_samp" | "variance" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: UNARY_STATISTIC,
-    },
-    ZstdCompress => "zstd_compress" = Scalar {
-        script_evaluation: Some(Deferred),
-        suggestible: false,
-        signatures: &[
-            sig!([
-                req(Bytes),
-                pos_or_named(Int64, "level").default(&DefaultArgument::Int64(3)),
-            ] -> Bytes),
-            sig!([
-                req(String),
-                pos_or_named(Int64, "level").default(&DefaultArgument::Int64(3)),
-            ] -> Bytes),
-        ],
-    },
-    ZstdDecompressToBytes => "zstd_decompress_to_bytes" = Scalar {
-        constant_expression: Rejected,
-        suggestible: false,
-        signatures: &[sig!([
-            req(Bytes),
-            named_opt(Int64, "size_limit").default(&DefaultArgument::Int64(1 << 30)),
-        ] -> Bytes)],
-    },
-    ZstdDecompressToString => "zstd_decompress_to_string" = Scalar {
-        constant_expression: Rejected,
-        suggestible: false,
-        signatures: &[sig!([
-            req(Bytes),
-            named_opt(Int64, "size_limit").default(&DefaultArgument::Int64(1 << 30)),
-        ] -> String)],
-    },
-    AeadDecryptBytes => "aead.decrypt_bytes" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: DECRYPT_BYTES,
-    },
-    AeadDecryptString => "aead.decrypt_string" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: DECRYPT_STRING,
-    },
-    AeadEncrypt => "aead.encrypt" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        volatile: true,
-        signatures: ENCRYPT,
-    },
-    AeadEnvelopeDecryptBytes => "aead.envelope_decrypt_bytes" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([String, Bytes, Bytes, Bytes] -> Bytes)],
-    },
-    AeadEnvelopeDecryptString => "aead.envelope_decrypt_string" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([String, Bytes, Bytes, String] -> String)],
-    },
-    AeadEnvelopeEncrypt => "aead.envelope_encrypt" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        volatile: true,
-        signatures: &[
-            sig!([String, Bytes, String, String] -> Bytes),
-            sig!([String, Bytes, Bytes, Bytes] -> Bytes),
-        ],
-    },
-    AiAgg => "ai.agg" = Aggregate {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([
-                req(Any1),
-                req(Any2),
-                named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Float64, "max_error_ratio").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-            sig!([
-                req(Any1),
-                req(Any2),
-                named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Float64, "max_error_ratio").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "output_schema").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-        ],
-    },
-    AiClassify => "ai.classify" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([
-                pos_or_named(Any1, "input").required(),
-                pos_or_named(Any2, "categories").required(),
-                named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(ArrayAny4, "embeddings"),
-                named_opt(ArrayAny3, "examples"),
-                named_opt(Float64, "max_error_ratio").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "optimization_mode").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-            sig!([
-                pos_or_named(Any1, "input").required(),
-                pos_or_named(Any2, "categories").required(),
-                named_opt(String, "output_mode").required(),
-                named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(ArrayAny4, "embeddings"),
-                named_opt(ArrayAny3, "examples"),
-                named_opt(Float64, "max_error_ratio").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "optimization_mode").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-        ],
-    },
-    AiCountTokens => "ai.count_tokens" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(String),
-            named_opt(String, "endpoint"),
-            named_opt(String, "title"),
-            named_opt(String, "model"),
-        ] -> ComputedResult)],
-    },
-    AiEmbed => "ai.embed" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([
-                pos_or_named(String, "content").required(),
-                named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "task_type").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "title"),
-                named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-            sig!([
-                pos_or_named(Any1, "content").required(),
-                named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-            sig!([
-                pos_or_named(String, "content").required(),
-                named_opt(String, "model").required(),
-                named_opt(String, "task_type").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-        ],
-    },
-    AiGenerate => "ai.generate" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            pos_or_named(Arbitrary, "prompt").required(),
-            named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(String, "output_schema").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(String, "request_type").constrained(&LITERAL_OR_PARAMETER),
-        ] -> ComputedResult)],
-    },
-    AiGenerateBool => "ai.generate_bool" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: AI_GENERATE_SCALAR,
-    },
-    AiGenerateDouble => "ai.generate_double" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: AI_GENERATE_SCALAR,
-    },
-    AiGenerateInt => "ai.generate_int" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: AI_GENERATE_SCALAR,
-    },
-    AiIf => "ai.if" = Scalar {
-        constant_expression: Rejected,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            pos_or_named(Any1, "prompt").required(),
-            named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(ArrayAny2, "embeddings"),
+    Translate => "translate" = SAFE_SCALAR(TEXT_TRIPLE_TO_SAME_TYPE) { collation: Rejects },
+    Trim => "trim" = SAFE_SCALAR(TRIM_LIKE),
+    Trunc => "trunc" = SAFE_SCALAR(
+        [Float64] -> Float64;
+        [Numeric] -> Numeric, Numeric;
+        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Float64, Int64] -> Float64;
+        [Numeric, Int64] -> Numeric, Numeric;
+        [BigNumeric, Int64] -> BigNumeric, BigNumeric
+    ),
+    Typeof => "typeof" = SAFE_SCALAR([Arbitrary] -> String) { collation_propagation: NoArgument },
+    Unicode => "unicode" = SAFE_SCALAR([String] -> Int64),
+    UnixDate => "unix_date" = SCALAR([Date] -> Int64),
+    UnixMicros => "unix_micros" = SCALAR([Timestamp] -> Int64),
+    UnixMillis => "unix_millis" = SCALAR([Timestamp] -> Int64),
+    UnixSeconds => "unix_seconds" = SCALAR([Timestamp] -> Int64),
+    Upper => "upper" = SCALAR(TEXT_TO_SAME_TYPE),
+    VarPop => "var_pop" = AGGREGATE(UNARY_STATISTIC),
+    VarSamp => "var_samp" | "variance" = AGGREGATE(UNARY_STATISTIC),
+    ZstdCompress => "zstd_compress" = SCALAR(
+        [Bytes, pos_or_named(Int64, "level").default(&DefaultArgument::Int64(3))] -> Bytes;
+        [String, pos_or_named(Int64, "level").default(&DefaultArgument::Int64(3))] -> Bytes
+    ) { script_evaluation: Some(Deferred), suggestible: false },
+    ZstdDecompressToBytes => "zstd_decompress_to_bytes" = RUNTIME_SCALAR(
+        [Bytes, named_opt(Int64, "size_limit").default(&DefaultArgument::Int64(1 << 30))] -> Bytes
+    ) { suggestible: false },
+    ZstdDecompressToString => "zstd_decompress_to_string" = RUNTIME_SCALAR(
+        [Bytes, named_opt(Int64, "size_limit").default(&DefaultArgument::Int64(1 << 30))] -> String
+    ) { suggestible: false },
+    AeadDecryptBytes => "aead.decrypt_bytes" = SAFE_RUNTIME_SCALAR(DECRYPT_BYTES),
+    AeadDecryptString => "aead.decrypt_string" = SAFE_RUNTIME_SCALAR(DECRYPT_STRING),
+    AeadEncrypt => "aead.encrypt" = SAFE_RUNTIME_SCALAR(ENCRYPT) { volatile: true },
+    AeadEnvelopeDecryptBytes => "aead.envelope_decrypt_bytes" = SAFE_RUNTIME_SCALAR(
+        [String, Bytes, Bytes, Bytes] -> Bytes
+    ),
+    AeadEnvelopeDecryptString => "aead.envelope_decrypt_string" = SAFE_RUNTIME_SCALAR(
+        [String, Bytes, Bytes, String] -> String
+    ),
+    AeadEnvelopeEncrypt => "aead.envelope_encrypt" = SAFE_RUNTIME_SCALAR(
+        [String, Bytes, String, String] -> Bytes;
+        [String, Bytes, Bytes, Bytes] -> Bytes
+    ) { volatile: true },
+    AiAgg => "ai.agg" = AGGREGATE(
+        [
+            Any1,
+            Any2,
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(Float64, "max_error_ratio"),
+        ] -> ComputedResult;
+        [
+            Any1,
+            Any2,
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(Float64, "max_error_ratio"),
+            named_literal(String, "output_schema"),
+        ] -> ComputedResult
+    ) { sql: &BIGQUERY_CALL, window: None },
+    AiClassify => "ai.classify" = REMOTE_SCALAR(
+        [
+            pos_or_named(Any1, "input").required(),
+            pos_or_named(Any2, "categories").required(),
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(Json, "model_params"),
+            named_opt(ArrayAny4, "embeddings"),
             named_opt(ArrayAny3, "examples"),
-            named_opt(Float64, "max_error_ratio").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(String, "optimization_mode").constrained(&LITERAL_OR_PARAMETER),
-        ] -> ComputedResult)],
-    },
-    AiScore => "ai.score" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            pos_or_named(Any1, "prompt").required(),
-            named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-            named_opt(Float64, "max_error_ratio").constrained(&LITERAL_OR_PARAMETER),
-        ] -> ComputedResult)],
-    },
-    AiSimilarity => "ai.similarity" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([
-                pos_or_named(Any1, "content1").required(),
-                pos_or_named(Any2, "content2").required(),
-                named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(String, "endpoint").constrained(&LITERAL_OR_PARAMETER),
-                named_opt(Json, "model_params").constrained(&LITERAL_OR_PARAMETER),
-            ] -> ComputedResult),
-            sig!([
-                pos_or_named(String, "content1").required(),
-                pos_or_named(String, "content2").required(),
-                named_opt(String, "model").required(),
-            ] -> ComputedResult),
-        ],
-    },
-    AiTranslate => "ai.translate" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
+            named_literal(Float64, "max_error_ratio"),
+            named_literal(String, "optimization_mode"),
+        ] -> ComputedResult;
+        [
+            pos_or_named(Any1, "input").required(),
+            pos_or_named(Any2, "categories").required(),
+            named_opt(String, "output_mode").required(),
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(Json, "model_params"),
+            named_opt(ArrayAny4, "embeddings"),
+            named_opt(ArrayAny3, "examples"),
+            named_literal(Float64, "max_error_ratio"),
+            named_literal(String, "optimization_mode"),
+        ] -> ComputedResult
+    ),
+    AiCountTokens => "ai.count_tokens" = REMOTE_SCALAR([
+        String,
+        named_opt(String, "endpoint"),
+        named_opt(String, "title"),
+        named_opt(String, "model"),
+    ] -> ComputedResult),
+    AiEmbed => "ai.embed" = REMOTE_SCALAR(
+        [
             pos_or_named(String, "content").required(),
-            pos_or_named(String, "target_language").required(),
-            named_opt(String, "source_language"),
-            named_opt(String, "model").constrained(&ANALYSIS_TIME_CONSTANT),
-            named_opt(Bool, "return_details").constrained(&ANALYSIS_TIME_CONSTANT),
-            named_opt(Json, "options").constrained(&ANALYSIS_TIME_CONSTANT),
-        ] -> ComputedResult)],
-    },
-    HllCountExtract => "hll_count.extract" = Scalar {
-        safe: Allowed,
-        signatures: &[sig!([Bytes] -> Int64)],
-    },
-    HllCountInit => "hll_count.init" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        collation: Operates,
-        signatures: &[
-            sig!([req(Int64), opt(Int64).constrained(&HLL_PRECISION)] -> Bytes),
-            sig!([req(Numeric), opt(Int64).constrained(&HLL_PRECISION)] -> Bytes, Numeric),
-            sig!([req(BigNumeric), opt(Int64).constrained(&HLL_PRECISION)] -> Bytes, BigNumeric),
-            sig!([req(String), opt(Int64).constrained(&HLL_PRECISION)] -> Bytes),
-            sig!([req(Bytes), opt(Int64).constrained(&HLL_PRECISION)] -> Bytes),
-        ],
-    },
-    HllCountMerge => "hll_count.merge" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Bytes] -> Int64)],
-    },
-    HllCountMergePartial => "hll_count.merge_partial" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Bytes] -> Bytes)],
-    },
-    KeysAddKeyFromRawBytes => "keys.add_key_from_raw_bytes" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        argument_check: Some(ArgumentCheck::RawKeyType(1)),
-        signatures: &[sig!([Bytes, String, Bytes] -> Bytes)],
-    },
-    KeysKeysetChain => "keys.keyset_chain" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[
-            sig!([
-                req(String).constrained(&NON_NULL_LITERAL),
-                req(Bytes).constrained(&NON_NULL_CONSTANT_EXPRESSION),
-                req(Bytes),
-            ] -> StructKeysetChain),
-            sig!([
-                req(String).constrained(&NON_NULL_LITERAL),
-                req(Bytes).constrained(&NON_NULL_CONSTANT_EXPRESSION),
-            ] -> StructKeysetChain),
-        ],
-    },
-    KeysKeysetFromJson => "keys.keyset_from_json" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([String] -> Bytes)],
-    },
-    KeysKeysetLength => "keys.keyset_length" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Bytes] -> Int64)],
-    },
-    KeysKeysetToJson => "keys.keyset_to_json" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
-        signatures: &[sig!([Bytes] -> String)],
-    },
-    KeysNewKeyset => "keys.new_keyset" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(String, "task_type"),
+            named_opt(String, "title"),
+            named_literal(Json, "model_params"),
+        ] -> ComputedResult;
+        [
+            pos_or_named(Any1, "content").required(),
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(Json, "model_params"),
+        ] -> ComputedResult;
+        [
+            pos_or_named(String, "content").required(),
+            named_opt(String, "model").required(),
+            named_literal(String, "task_type"),
+        ] -> ComputedResult
+    ),
+    AiGenerate => "ai.generate" = REMOTE_SCALAR([
+        pos_or_named(Arbitrary, "prompt").required(),
+        named_literal(String, "connection_id"),
+        named_literal(String, "endpoint"),
+        named_literal(Json, "model_params"),
+        named_literal(String, "output_schema"),
+        named_literal(String, "request_type"),
+    ] -> ComputedResult),
+    AiGenerateBool => "ai.generate_bool" = REMOTE_SCALAR(AI_GENERATE_SCALAR),
+    AiGenerateDouble => "ai.generate_double" = REMOTE_SCALAR(AI_GENERATE_SCALAR),
+    AiGenerateInt => "ai.generate_int" = REMOTE_SCALAR(AI_GENERATE_SCALAR),
+    AiIf => "ai.if" = RUNTIME_SCALAR([
+        pos_or_named(Any1, "prompt").required(),
+        named_literal(String, "connection_id"),
+        named_literal(String, "endpoint"),
+        named_literal(Json, "model_params"),
+        named_opt(ArrayAny2, "embeddings"),
+        named_opt(ArrayAny3, "examples"),
+        named_literal(Float64, "max_error_ratio"),
+        named_literal(String, "optimization_mode"),
+    ] -> ComputedResult) { sql: &BIGQUERY_CALL },
+    AiScore => "ai.score" = REMOTE_SCALAR([
+        pos_or_named(Any1, "prompt").required(),
+        named_literal(String, "connection_id"),
+        named_literal(String, "endpoint"),
+        named_literal(Json, "model_params"),
+        named_literal(Float64, "max_error_ratio"),
+    ] -> ComputedResult),
+    AiSimilarity => "ai.similarity" = REMOTE_SCALAR(
+        [
+            pos_or_named(Any1, "content1").required(),
+            pos_or_named(Any2, "content2").required(),
+            named_literal(String, "connection_id"),
+            named_literal(String, "endpoint"),
+            named_literal(Json, "model_params"),
+        ] -> ComputedResult;
+        [
+            pos_or_named(String, "content1").required(),
+            pos_or_named(String, "content2").required(),
+            named_opt(String, "model").required(),
+        ] -> ComputedResult
+    ),
+    AiTranslate => "ai.translate" = REMOTE_SCALAR([
+        pos_or_named(String, "content").required(),
+        pos_or_named(String, "target_language").required(),
+        named_opt(String, "source_language"),
+        named_opt(String, "model").constrained(&ANALYSIS_TIME_CONSTANT),
+        named_opt(Bool, "return_details").constrained(&ANALYSIS_TIME_CONSTANT),
+        named_opt(Json, "options").constrained(&ANALYSIS_TIME_CONSTANT),
+    ] -> ComputedResult),
+    HllCountExtract => "hll_count.extract" = SAFE_SCALAR([Bytes] -> Int64),
+    HllCountInit => "hll_count.init" = AGGREGATE(
+        [Int64, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes;
+        [Numeric, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes, Numeric;
+        [BigNumeric, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes, BigNumeric;
+        [String, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes;
+        [Bytes, opt(Int64).constrained(&HLL_PRECISION)] -> Bytes
+    ) { collation: Operates },
+    HllCountMerge => "hll_count.merge" = AGGREGATE([Bytes] -> Int64),
+    HllCountMergePartial => "hll_count.merge_partial" = AGGREGATE([Bytes] -> Bytes),
+    KeysAddKeyFromRawBytes => "keys.add_key_from_raw_bytes" = SAFE_RUNTIME_SCALAR(
+        [Bytes, String, Bytes] -> Bytes
+    ) { argument_check: Some(ArgumentCheck::RawKeyType(1)) },
+    KeysKeysetChain => "keys.keyset_chain" = SAFE_RUNTIME_SCALAR(
+        [
+            req(String).constrained(&NON_NULL_LITERAL),
+            req(Bytes).constrained(&NON_NULL_CONSTANT_EXPRESSION),
+            Bytes,
+        ] -> StructKeysetChain;
+        [
+            req(String).constrained(&NON_NULL_LITERAL),
+            req(Bytes).constrained(&NON_NULL_CONSTANT_EXPRESSION),
+        ] -> StructKeysetChain
+    ),
+    KeysKeysetFromJson => "keys.keyset_from_json" = SAFE_RUNTIME_SCALAR([String] -> Bytes),
+    KeysKeysetLength => "keys.keyset_length" = SAFE_RUNTIME_SCALAR([Bytes] -> Int64),
+    KeysKeysetToJson => "keys.keyset_to_json" = SAFE_RUNTIME_SCALAR([Bytes] -> String),
+    KeysNewKeyset => "keys.new_keyset" = SAFE_RUNTIME_SCALAR([String] -> Bytes) {
         argument_check: Some(ArgumentCheck::KeysetKeyType(0)),
         volatile: true,
-        signatures: &[sig!([String] -> Bytes)],
     },
-    KeysNewWrappedKeyset => "keys.new_wrapped_keyset" = Scalar {
-        constant_expression: Rejected,
+    KeysNewWrappedKeyset => "keys.new_wrapped_keyset" = RUNTIME_SCALAR([String, String] -> Bytes) {
         argument_check: Some(ArgumentCheck::KeysetKeyType(1)),
         volatile: true,
-        signatures: &[sig!([String, String] -> Bytes)],
     },
-    KeysRewrapKeyset => "keys.rewrap_keyset" = Scalar {
-        constant_expression: Rejected,
+    KeysRewrapKeyset => "keys.rewrap_keyset" = RUNTIME_SCALAR([String, String, Bytes] -> Bytes) {
         volatile: true,
-        signatures: &[sig!([String, String, Bytes] -> Bytes)],
     },
-    KeysRotateKeyset => "keys.rotate_keyset" = Scalar {
-        constant_expression: Rejected,
-        safe: Allowed,
+    KeysRotateKeyset => "keys.rotate_keyset" = SAFE_RUNTIME_SCALAR([Bytes, String] -> Bytes) {
         argument_check: Some(ArgumentCheck::KeysetKeyType(1)),
         volatile: true,
-        signatures: &[sig!([Bytes, String] -> Bytes)],
     },
-    KeysRotateWrappedKeyset => "keys.rotate_wrapped_keyset" = Scalar {
-        constant_expression: Rejected,
-        argument_check: Some(ArgumentCheck::KeysetKeyType(2)),
-        volatile: true,
-        signatures: &[sig!([String, Bytes, String] -> Bytes)],
+    KeysRotateWrappedKeyset => "keys.rotate_wrapped_keyset" = RUNTIME_SCALAR(
+        [String, Bytes, String] -> Bytes
+    ) { argument_check: Some(ArgumentCheck::KeysetKeyType(2)), volatile: true },
+    KllQuantilesExtractFloat64 => "kll_quantiles.extract_float64" = SCALAR(
+        [Bytes, req(Int64).constrained(&KLL_QUANTILE_COUNT)] -> ArrayFloat64
+    ) { script_evaluation: Some(Deferred), suggestible: false },
+    KllQuantilesExtractInt64 => "kll_quantiles.extract_int64" = SCALAR(
+        [Bytes, req(Int64).constrained(&KLL_QUANTILE_COUNT)] -> ArrayInt64
+    ),
+    KllQuantilesExtractPointFloat64 => "kll_quantiles.extract_point_float64" = SCALAR(
+        [Bytes, req(Float64).constrained(&KLL_PHI)] -> Float64
+    ) { script_evaluation: Some(Deferred), suggestible: false },
+    KllQuantilesExtractPointInt64 => "kll_quantiles.extract_point_int64" = SCALAR(
+        [Bytes, req(Float64).constrained(&KLL_PHI)] -> Int64
+    ),
+    KllQuantilesInitFloat64 => "kll_quantiles.init_float64" = AGGREGATE([
+        Float64,
+        opt(Int64).default(&DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
+        named_opt(Int64, "weight").default(&DefaultArgument::Int64(1)),
+    ] -> Bytes) { suggestible: false },
+    KllQuantilesInitInt64 => "kll_quantiles.init_int64" = AGGREGATE([
+        Int64,
+        opt(Int64).default(&DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
+        named_opt(Int64, "weight").default(&DefaultArgument::Int64(1)),
+    ] -> Bytes),
+    KllQuantilesMergeFloat64 => "kll_quantiles.merge_float64" = AGGREGATE(
+        [Bytes, req(Int64).constrained(&POSITIVE_LITERAL)] -> ArrayFloat64
+    ) { suggestible: false },
+    KllQuantilesMergeInt64 => "kll_quantiles.merge_int64" = AGGREGATE(
+        [Bytes, req(Int64).constrained(&POSITIVE_LITERAL)] -> ArrayInt64
+    ),
+    KllQuantilesMergePartial => "kll_quantiles.merge_partial" = AGGREGATE([Bytes] -> Bytes),
+    KllQuantilesMergePointFloat64 => "kll_quantiles.merge_point_float64" = AGGREGATE(
+        [Bytes, req(Float64).constrained(&PERCENTILE)] -> Float64
+    ) { suggestible: false },
+    KllQuantilesMergePointInt64 => "kll_quantiles.merge_point_int64" = AGGREGATE(
+        [Bytes, req(Float64).constrained(&PERCENTILE)] -> Int64
+    ),
+    MlBagOfWords => "ml.bag_of_words" = ML_ANALYTIC(ML_ARRAY_ENCODER),
+    MlBucketize => "ml.bucketize" = REMOTE_SCALAR([
+        Float64,
+        ArrayAny1,
+        opt(Bool).constrained(&NON_NULL_LITERAL),
+        opt(String).constrained(&NON_NULL_LITERAL),
+    ] -> String),
+    MlConvertColorSpace => "ml.convert_color_space" = REMOTE_SCALAR(
+        [MlImageFloat64, String] -> MlImageFloat64;
+        [MlImageInt64, String] -> MlImageFloat64
+    ),
+    MlConvertImageType => "ml.convert_image_type" = REMOTE_SCALAR([MlImageFloat64] -> MlImageInt64),
+    MlDecodeImage => "ml.decode_image" = REMOTE_SCALAR([Bytes] -> MlImageFloat64) {
+        suggestible: false,
     },
-    KllQuantilesExtractFloat64 => "kll_quantiles.extract_float64" = Scalar {
+    MlDistance => "ml.distance" = REMOTE_SCALAR(
+        [ArrayAny1, ArrayAny2, opt(String).constrained(&NON_NULL_LITERAL)] -> Float64
+    ),
+    MlFeatureCross => "ml.feature_cross" = REMOTE_SCALAR(ML_STRUCT_EXPANSION),
+    MlHashBucketize => "ml.hash_bucketize" = REMOTE_SCALAR(
+        [String, req(Int64).constrained(&NON_NULL_LITERAL)] -> Int64
+    ),
+    MlImputer => "ml.imputer" = ML_ANALYTIC(
+        [String, req(String).constrained(&NON_NULL_LITERAL)] -> String;
+        [Float64, req(String).constrained(&NON_NULL_LITERAL)] -> Float64
+    ),
+    MlLabelEncoder => "ml.label_encoder" = ML_ANALYTIC([
+        String,
+        opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
+        opt(Int64).constrained(&NON_NULL_LITERAL),
+    ] -> Int64),
+    MlLpNorm => "ml.lp_norm" = REMOTE_SCALAR(
+        [ArrayAny1, opt(Float64).constrained(&NON_NULL_LITERAL)] -> Float64
+    ),
+    MlMaxAbsScaler => "ml.max_abs_scaler" = ML_ANALYTIC([Float64] -> Float64),
+    MlMinMaxScaler => "ml.min_max_scaler" = ML_ANALYTIC([Float64] -> Float64),
+    MlMultiHotEncoder => "ml.multi_hot_encoder" = ML_ANALYTIC(ML_ARRAY_ENCODER),
+    MlNgrams => "ml.ngrams" = REMOTE_SCALAR([
+        ArrayString,
+        opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
+        opt(String).constrained(&NON_NULL_LITERAL),
+    ] -> ArrayString),
+    MlNormalizer => "ml.normalizer" = REMOTE_SCALAR(
+        [ArrayAny1, opt(Float64).constrained(&NON_NULL_LITERAL)] -> ComputedResult
+    ),
+    MlOneHotEncoder => "ml.one_hot_encoder" = ML_ANALYTIC([
+        String,
+        opt(String).constrained(&NON_NULL_LITERAL),
+        opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
+        opt(Int64).constrained(&NON_NULL_LITERAL),
+    ] -> MlSparse),
+    MlPolynomialExpand => "ml.polynomial_expand" = REMOTE_SCALAR(ML_STRUCT_EXPANSION),
+    MlQuantileBucketize => "ml.quantile_bucketize" = ML_ANALYTIC([
+        Float64,
+        req(Int64).constrained(&ML_QUANTILE_BUCKET_COUNT),
+        opt(String).constrained(&NON_NULL_LITERAL),
+    ] -> String),
+    MlResizeImage => "ml.resize_image" = REMOTE_SCALAR(
+        [MlImageFloat64, Int64, Int64, Bool] -> MlImageFloat64;
+        [MlImageInt64, Int64, Int64, Bool] -> MlImageInt64
+    ),
+    MlRobustScaler => "ml.robust_scaler" = ML_ANALYTIC([
+        Float64,
+        opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
+        opt(Bool).constrained(&NON_NULL_LITERAL),
+        opt(Bool).constrained(&NON_NULL_LITERAL),
+    ] -> Float64),
+    MlStandardScaler => "ml.standard_scaler" = ML_ANALYTIC([Float64] -> Float64),
+    MlTfdvValidate => "ml.tfdv_validate" = REMOTE_SCALAR([
+        Json,
+        Json,
+        opt(String),
+        opt(Float64),
+        opt(String),
+        opt(Float64),
+        opt(String),
+        opt(ArrayTfdvThreshold),
+    ] -> Json),
+    MlTfIdf => "ml.tf_idf" = ML_ANALYTIC([
+        ArrayString,
+        opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
+        opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
+    ] -> MlSparse),
+    NetHost => "net.host" = SCALAR([String] -> String),
+    NetIpFromString => "net.ip_from_string" = SCALAR([String] -> Bytes),
+    NetIpInNet => "net.ip_in_net" = SCALAR([String, String] -> Bool) {
         script_evaluation: Some(Deferred),
         suggestible: false,
-        signatures: &[sig!([
-            req(Bytes),
-            req(Int64).constrained(&KLL_QUANTILE_COUNT),
-        ] -> ArrayFloat64)],
     },
-    KllQuantilesExtractInt64 => "kll_quantiles.extract_int64" = Scalar {
-        signatures: &[sig!([
-            req(Bytes),
-            req(Int64).constrained(&KLL_QUANTILE_COUNT),
-        ] -> ArrayInt64)],
-    },
-    KllQuantilesExtractPointFloat64 => "kll_quantiles.extract_point_float64" = Scalar {
-        script_evaluation: Some(Deferred),
-        suggestible: false,
-        signatures: &[sig!([req(Bytes), req(Float64).constrained(&KLL_PHI)] -> Float64)],
-    },
-    KllQuantilesExtractPointInt64 => "kll_quantiles.extract_point_int64" = Scalar {
-        signatures: &[sig!([req(Bytes), req(Float64).constrained(&KLL_PHI)] -> Int64)],
-    },
-    KllQuantilesInitFloat64 => "kll_quantiles.init_float64" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        suggestible: false,
-        signatures: &[sig!([
-            req(Float64),
-            opt(Int64).default(&DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
-            named_opt(Int64, "weight").default(&DefaultArgument::Int64(1)),
-        ] -> Bytes)],
-    },
-    KllQuantilesInitInt64 => "kll_quantiles.init_int64" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([
-            req(Int64),
-            opt(Int64).default(&DefaultArgument::Int64(1000)).constrained(&NON_NULL_LITERAL),
-            named_opt(Int64, "weight").default(&DefaultArgument::Int64(1)),
-        ] -> Bytes)],
-    },
-    KllQuantilesMergeFloat64 => "kll_quantiles.merge_float64" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        suggestible: false,
-        signatures: &[sig!([
-            req(Bytes),
-            req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> ArrayFloat64)],
-    },
-    KllQuantilesMergeInt64 => "kll_quantiles.merge_int64" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([
-            req(Bytes),
-            req(Int64).constrained(&POSITIVE_LITERAL),
-        ] -> ArrayInt64)],
-    },
-    KllQuantilesMergePartial => "kll_quantiles.merge_partial" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([Bytes] -> Bytes)],
-    },
-    KllQuantilesMergePointFloat64 => "kll_quantiles.merge_point_float64" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        suggestible: false,
-        signatures: &[sig!([req(Bytes), req(Float64).constrained(&PERCENTILE)] -> Float64)],
-    },
-    KllQuantilesMergePointInt64 => "kll_quantiles.merge_point_int64" = Aggregate {
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([req(Bytes), req(Float64).constrained(&PERCENTILE)] -> Int64)],
-    },
-    MlBagOfWords => "ml.bag_of_words" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: ML_ARRAY_ENCODER,
-    },
-    MlBucketize => "ml.bucketize" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(Float64),
-            req(ArrayAny1),
-            opt(Bool).constrained(&NON_NULL_LITERAL),
-            opt(String).constrained(&NON_NULL_LITERAL),
-        ] -> String)],
-    },
-    MlConvertColorSpace => "ml.convert_color_space" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([MlImageFloat64, String] -> MlImageFloat64),
-            sig!([MlImageInt64, String] -> MlImageFloat64),
-        ],
-    },
-    MlConvertImageType => "ml.convert_image_type" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([MlImageFloat64] -> MlImageInt64)],
-    },
-    MlDecodeImage => "ml.decode_image" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        suggestible: false,
-        signatures: &[sig!([Bytes] -> MlImageFloat64)],
-    },
-    MlDistance => "ml.distance" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(ArrayAny1),
-            req(ArrayAny2),
-            opt(String).constrained(&NON_NULL_LITERAL),
-        ] -> Float64)],
-    },
-    MlFeatureCross => "ml.feature_cross" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: ML_STRUCT_EXPANSION,
-    },
-    MlHashBucketize => "ml.hash_bucketize" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(String),
-            req(Int64).constrained(&NON_NULL_LITERAL),
-        ] -> Int64)],
-    },
-    MlImputer => "ml.imputer" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[
-            sig!([req(String), req(String).constrained(&NON_NULL_LITERAL)] -> String),
-            sig!([req(Float64), req(String).constrained(&NON_NULL_LITERAL)] -> Float64),
-        ],
-    },
-    MlLabelEncoder => "ml.label_encoder" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([
-            req(String),
-            opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-            opt(Int64).constrained(&NON_NULL_LITERAL),
-        ] -> Int64)],
-    },
-    MlLpNorm => "ml.lp_norm" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(ArrayAny1),
-            opt(Float64).constrained(&NON_NULL_LITERAL),
-        ] -> Float64)],
-    },
-    MlMaxAbsScaler => "ml.max_abs_scaler" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([Float64] -> Float64)],
-    },
-    MlMinMaxScaler => "ml.min_max_scaler" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([Float64] -> Float64)],
-    },
-    MlMultiHotEncoder => "ml.multi_hot_encoder" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: ML_ARRAY_ENCODER,
-    },
-    MlNgrams => "ml.ngrams" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(ArrayString),
-            opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
-            opt(String).constrained(&NON_NULL_LITERAL),
-        ] -> ArrayString)],
-    },
-    MlNormalizer => "ml.normalizer" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(ArrayAny1),
-            opt(Float64).constrained(&NON_NULL_LITERAL),
-        ] -> ComputedResult)],
-    },
-    MlOneHotEncoder => "ml.one_hot_encoder" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([
-            req(String),
-            opt(String).constrained(&NON_NULL_LITERAL),
-            opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
-            opt(Int64).constrained(&NON_NULL_LITERAL),
-        ] -> MlSparse)],
-    },
-    MlPolynomialExpand => "ml.polynomial_expand" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: ML_STRUCT_EXPANSION,
-    },
-    MlQuantileBucketize => "ml.quantile_bucketize" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([
-            req(Float64),
-            req(Int64).constrained(&ML_QUANTILE_BUCKET_COUNT),
-            opt(String).constrained(&NON_NULL_LITERAL),
-        ] -> String)],
-    },
-    MlResizeImage => "ml.resize_image" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([MlImageFloat64, Int64, Int64, Bool] -> MlImageFloat64),
-            sig!([MlImageInt64, Int64, Int64, Bool] -> MlImageInt64),
-        ],
-    },
-    MlRobustScaler => "ml.robust_scaler" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([
-            req(Float64),
-            opt(ArrayInt64).constrained(&NON_NULL_LITERAL),
-            opt(Bool).constrained(&NON_NULL_LITERAL),
-            opt(Bool).constrained(&NON_NULL_LITERAL),
-        ] -> Float64)],
-    },
-    MlStandardScaler => "ml.standard_scaler" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([Float64] -> Float64)],
-    },
-    MlTfdvValidate => "ml.tfdv_validate" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([
-            req(Json),
-            req(Json),
-            opt(String),
-            opt(Float64),
-            opt(String),
-            opt(Float64),
-            opt(String),
-            opt(ArrayTfdvThreshold),
-        ] -> Json)],
-    },
-    MlTfIdf => "ml.tf_idf" = AnalyticOnly {
-        safe_qualified_name: true,
-        sql: &BIGQUERY_CALL,
-        window: Some(UNORDERED_WINDOW),
-        signatures: &[sig!([
-            req(ArrayString),
-            opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
-            opt(Int64).constrained(&NON_NEGATIVE_LITERAL),
-        ] -> MlSparse)],
-    },
-    NetHost => "net.host" = Scalar { signatures: &[sig!([String] -> String)] },
-    NetIpFromString => "net.ip_from_string" = Scalar { signatures: &[sig!([String] -> Bytes)] },
-    NetIpInNet => "net.ip_in_net" = Scalar {
-        script_evaluation: Some(Deferred),
-        suggestible: false,
-        signatures: &[sig!([String, String] -> Bool)],
-    },
-    NetIpNetMask => "net.ip_net_mask" = Scalar { signatures: &[sig!([Int64, Int64] -> Bytes)] },
-    NetIpToString => "net.ip_to_string" = Scalar { signatures: &[sig!([Bytes] -> String)] },
-    NetIpTrunc => "net.ip_trunc" = Scalar { signatures: &[sig!([Bytes, Int64] -> Bytes)] },
-    NetIpv4FromInt64 => "net.ipv4_from_int64" = Scalar { signatures: &[sig!([Int64] -> Bytes)] },
-    NetIpv4ToInt64 => "net.ipv4_to_int64" = Scalar { signatures: &[sig!([Bytes] -> Int64)] },
-    NetPublicSuffix => "net.public_suffix" = Scalar { signatures: &[sig!([String] -> String)] },
-    NetRegDomain => "net.reg_domain" = Scalar { signatures: &[sig!([String] -> String)] },
-    NetSafeIpFromString => "net.safe_ip_from_string" = Scalar {
-        signatures: &[sig!([String] -> Bytes)],
-    },
-    ObjFetchMetadata => "obj.fetch_metadata" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[sig!([ObjectRef] -> ObjectRef), sig!([ArrayObjectRef] -> ArrayObjectRef)],
-    },
-    ObjGetAccessUrl => "obj.get_access_url" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([ObjectRef, String] -> Json),
-            sig!([ObjectRef, String, Interval] -> Json),
-            sig!([req(ArrayObjectRef), req(String), opt(Interval)] -> ArrayJson),
-        ],
-    },
-    ObjGetReadUrl => "obj.get_read_url" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([ObjectRef] -> ObjectReadUrl),
-            sig!([ArrayObjectRef] -> ArrayObjectReadUrl),
-        ],
-    },
-    ObjMakeRef => "obj.make_ref" = Scalar {
-        constant_expression: Unavailable,
-        sql: &BIGQUERY_CALL,
-        signatures: &[
-            sig!([
-                req(String),
-                pos_or_named(String, "authorizer"),
-                named_opt(String, "version"),
-            ] -> ObjectRef),
-            sig!([
-                req(String),
-                pos_or_named(String, "authorizer"),
-                named_opt(String, "version"),
-                named_opt(Json, "details"),
-            ] -> ObjectRef),
-            sig!([Json] -> ObjectRef),
-            sig!([ObjectRef, String] -> ObjectRef),
-        ],
-    },
-    InternalAdd => "$add" = Operator {
-        sql: &INFIX.named("+"),
-        signatures: &[
-            sig!([Int64, Int64] -> Int64),
-            sig!([Float64, Float64] -> Float64, FloatingPoint),
-            sig!([Numeric, Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Date, Int64] -> Date),
-            sig!([Int64, Date] -> Date),
-            sig!([Timestamp, Interval] -> Timestamp),
-            sig!([Interval, Timestamp] -> Timestamp),
-            sig!([Date, Interval] -> Datetime),
-            sig!([Interval, Date] -> Datetime),
-            sig!([Datetime, Interval] -> Datetime),
-            sig!([Interval, Datetime] -> Datetime),
-            sig!([Interval, Interval] -> Interval),
-        ],
-    },
-    InternalAnd => "$and" = Operator {
-        sql: &INFIX,
-        signatures: &[sig!([req(Bool), rep(Bool)] -> Bool)],
-    },
-    InternalArrayAtOffset => "$array_at_offset" = Scalar {
+    NetIpNetMask => "net.ip_net_mask" = SCALAR([Int64, Int64] -> Bytes),
+    NetIpToString => "net.ip_to_string" = SCALAR([Bytes] -> String),
+    NetIpTrunc => "net.ip_trunc" = SCALAR([Bytes, Int64] -> Bytes),
+    NetIpv4FromInt64 => "net.ipv4_from_int64" = SCALAR([Int64] -> Bytes),
+    NetIpv4ToInt64 => "net.ipv4_to_int64" = SCALAR([Bytes] -> Int64),
+    NetPublicSuffix => "net.public_suffix" = SCALAR([String] -> String),
+    NetRegDomain => "net.reg_domain" = SCALAR([String] -> String),
+    NetSafeIpFromString => "net.safe_ip_from_string" = SCALAR([String] -> Bytes),
+    ObjFetchMetadata => "obj.fetch_metadata" = REMOTE_SCALAR(
+        [ObjectRef] -> ObjectRef;
+        [ArrayObjectRef] -> ArrayObjectRef
+    ),
+    ObjGetAccessUrl => "obj.get_access_url" = REMOTE_SCALAR(
+        [ObjectRef, String] -> Json;
+        [ObjectRef, String, Interval] -> Json;
+        [ArrayObjectRef, String, opt(Interval)] -> ArrayJson
+    ),
+    ObjGetReadUrl => "obj.get_read_url" = REMOTE_SCALAR(
+        [ObjectRef] -> ObjectReadUrl;
+        [ArrayObjectRef] -> ArrayObjectReadUrl
+    ),
+    ObjMakeRef => "obj.make_ref" = REMOTE_SCALAR(
+        [String, pos_or_named(String, "authorizer"), named_opt(String, "version")] -> ObjectRef;
+        [
+            String,
+            pos_or_named(String, "authorizer"),
+            named_opt(String, "version"),
+            named_opt(Json, "details"),
+        ] -> ObjectRef;
+        [Json] -> ObjectRef;
+        [ObjectRef, String] -> ObjectRef
+    ),
+    InternalAdd => "$add" = OPERATOR(
+        [Int64, Int64] -> Int64;
+        [Float64, Float64] -> Float64, FloatingPoint;
+        [Numeric, Numeric] -> Numeric, Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Date, Int64] -> Date;
+        [Int64, Date] -> Date;
+        [Timestamp, Interval] -> Timestamp;
+        [Interval, Timestamp] -> Timestamp;
+        [Date, Interval] -> Datetime;
+        [Interval, Date] -> Datetime;
+        [Datetime, Interval] -> Datetime;
+        [Interval, Datetime] -> Datetime;
+        [Interval, Interval] -> Interval
+    ) { sql: &INFIX.named("+") },
+    InternalAnd => "$and" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: &INFIX },
+    InternalArrayAtOffset => "$array_at_offset" = SCALAR() {
         sql: &CALL.named("array[offset()]"),
         array_element_arguments: [true, false],
     },
-    InternalArrayAtOrdinal => "$array_at_ordinal" = Scalar {
+    InternalArrayAtOrdinal => "$array_at_ordinal" = SCALAR() {
         sql: &CALL.named("array[ordinal()]"),
         array_element_arguments: [true, false],
     },
-    InternalBetween => "$between" = Operator {
+    InternalBetween => "$between" = COMPARISON([Any1, Any1, Any1] -> Bool) {
         sql: &OPERATOR.render(Render::Between),
         coerced_argument_check: Some(ArgumentCheck::Ordering),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1, Any1] -> Bool)],
     },
-    InternalBitwiseAnd => "$bitwise_and" = Operator {
-        sql: &INFIX.named("&"),
-        signatures: BITWISE_BINARY,
-    },
-    InternalBitwiseLeftShift => "$bitwise_left_shift" = Operator {
+    InternalBitwiseAnd => "$bitwise_and" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("&") },
+    InternalBitwiseLeftShift => "$bitwise_left_shift" = OPERATOR(BITWISE_SHIFT) {
         sql: &INFIX.named("<<"),
-        signatures: BITWISE_SHIFT,
     },
-    InternalBitwiseNot => "$bitwise_not" = Operator {
+    InternalBitwiseNot => "$bitwise_not" = OPERATOR([Int64] -> Int64; [Bytes] -> Bytes) {
         sql: &OPERATOR.named("~").render(Render::PreUnary("~")),
-        signatures: &[sig!([Int64] -> Int64), sig!([Bytes] -> Bytes)],
     },
-    InternalBitwiseOr => "$bitwise_or" = Operator {
-        sql: &INFIX.named("|"),
-        signatures: BITWISE_BINARY,
-    },
-    InternalBitwiseRightShift => "$bitwise_right_shift" = Operator {
+    InternalBitwiseOr => "$bitwise_or" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("|") },
+    InternalBitwiseRightShift => "$bitwise_right_shift" = OPERATOR(BITWISE_SHIFT) {
         sql: &INFIX.named(">>"),
-        signatures: BITWISE_SHIFT,
     },
-    InternalBitwiseXor => "$bitwise_xor" = Operator {
-        sql: &INFIX.named("^"),
-        signatures: BITWISE_BINARY,
-    },
-    InternalCaseNoValue => "$case_no_value" = Scalar {
+    InternalBitwiseXor => "$bitwise_xor" = OPERATOR(BITWISE_BINARY) { sql: &INFIX.named("^") },
+    InternalCaseNoValue => "$case_no_value" = SCALAR() {
         sql: &CALL.named("case"),
         collation_propagation: CaseResults,
     },
-    InternalCaseWithValue => "$case_with_value" = Scalar {
+    InternalCaseWithValue => "$case_with_value" = SCALAR() {
         sql: &CALL.named("case"),
         collation: OperatesOnCaseComparands,
         collation_propagation: CaseWithValueResults,
     },
-    InternalConcatOp => "$concat_op" = Operator {
-        sql: &INFIX.named("||"),
-        argument_check: Some(ArgumentCheck::PathConcatenation),
-        signatures: &[
-            sig!([req(String).concat_coercible(), rep(String).concat_coercible()] -> String),
-            sig!([req(Bytes), rep(Bytes)] -> Bytes),
-            sig!([req(ArrayAny1), rep(ArrayAny1)] -> ArrayAny1),
-            sig!([req(GraphPath), rep(GraphPath)] -> GraphPath),
-        ],
-    },
-    InternalCountStar => "$count_star" = Aggregate {
-        sql: &CALL.named("count(*)"),
-        window: Some(AGGREGATE_WINDOW),
-        signatures: &[sig!([] -> Int64)],
-    },
-    InternalDifferentialPrivacyApproxCountDistinct => "$differential_privacy_approx_count_distinct" = Aggregate {
-        sql: &DIFFERENTIAL_PRIVACY.named("approx_count_distinct"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: &[sig!([
-            req(Any1).constrained(&SUPPORTS_GROUPING),
-            named_opt(DifferentialPrivacyCountDistinctContributionBoundingStrategy, "contribution_bounding_strategy"),
-            named_opt(Int64, "max_contributions_per_group"),
-        ] -> Int64)],
-    },
-    InternalDifferentialPrivacyApproxQuantiles => "$differential_privacy_approx_quantiles" = Aggregate {
-        sql: &DIFFERENTIAL_PRIVACY.named("approx_quantiles"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: &[sig!([
-            req(Float64),
-            req(Int64),
-            named_opt(StructFloat64Pair, "contribution_bounds_per_row").required().constrained(&LITERAL_OR_PARAMETER),
-        ] -> ArrayFloat64)],
-    },
-    InternalDifferentialPrivacyAvg => "$differential_privacy_avg" = Aggregate {
-        sql: &DIFFERENTIAL_PRIVACY.named("avg"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: &[
-            sig!([
-                req(Float64),
-                named_opt(StructFloat64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Float64),
-            sig!([
-                req(Numeric),
-                named_opt(StructNumericPair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Numeric, Numeric),
-            sig!([
-                req(Float64),
-                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-                named_opt(StructFloat64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Json),
-        ],
-        unmatched_signatures: 1,
-    },
-    InternalDifferentialPrivacyCount => "$differential_privacy_count" = Aggregate {
-        sql: &DIFFERENTIAL_PRIVACY.named("count"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: &[
-            sig!([
-                req(Any2),
-                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Int64),
-            sig!([
-                req(Any2),
-                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Json),
-        ],
-        unmatched_signatures: 1,
-    },
-    InternalDifferentialPrivacyCountStar => "$differential_privacy_count_star" = Aggregate {
-        sql: &DIFFERENTIAL_PRIVACY.named("count(*)"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: &[
-            sig!([
-                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Int64),
-            sig!([
-                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Json),
-        ],
-        unmatched_signatures: 1,
-    },
-    InternalDifferentialPrivacyPercentileCont => "$differential_privacy_percentile_cont" = Aggregate {
-        sql: &DIFFERENTIAL_PRIVACY.named("percentile_cont"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: &[sig!([
-            req(Float64),
-            req(Float64).constrained(&PERCENTILE),
-            named_opt(StructFloat64Pair, "contribution_bounds_per_row").constrained(&LITERAL_OR_PARAMETER),
-        ] -> Float64)],
-    },
-    InternalDifferentialPrivacyStddevPop => "$differential_privacy_stddev_pop" = Aggregate {
+    InternalConcatOp => "$concat_op" = OPERATOR(
+        [req(String).concat_coercible(), rep(String).concat_coercible()] -> String;
+        [Bytes, rep(Bytes)] -> Bytes;
+        [ArrayAny1, rep(ArrayAny1)] -> ArrayAny1;
+        [GraphPath, rep(GraphPath)] -> GraphPath
+    ) { sql: &INFIX.named("||"), argument_check: Some(ArgumentCheck::PathConcatenation) },
+    InternalCountStar => "$count_star" = AGGREGATE([] -> Int64) { sql: &CALL.named("count(*)") },
+    InternalDifferentialPrivacyApproxCountDistinct => "$differential_privacy_approx_count_distinct" = PRIVATE_AGGREGATE([
+        req(Any1).constrained(&SUPPORTS_GROUPING),
+        named_opt(DifferentialPrivacyCountDistinctContributionBoundingStrategy, "contribution_bounding_strategy"),
+        named_opt(Int64, "max_contributions_per_group"),
+    ] -> Int64) { sql: &DIFFERENTIAL_PRIVACY.named("approx_count_distinct") },
+    InternalDifferentialPrivacyApproxQuantiles => "$differential_privacy_approx_quantiles" = PRIVATE_AGGREGATE([
+        Float64,
+        Int64,
+        named_literal(StructFloat64Pair, "contribution_bounds_per_row").required(),
+    ] -> ArrayFloat64) { sql: &DIFFERENTIAL_PRIVACY.named("approx_quantiles") },
+    InternalDifferentialPrivacyAvg => "$differential_privacy_avg" = PRIVATE_AGGREGATE(
+        [Float64, named_literal(StructFloat64Pair, "contribution_bounds_per_group")] -> Float64;
+        [
+            Numeric,
+            named_literal(StructNumericPair, "contribution_bounds_per_group"),
+        ] -> Numeric, Numeric;
+        [
+            Float64,
+            report_format(),
+            named_literal(StructFloat64Pair, "contribution_bounds_per_group"),
+        ] -> Json
+    ) { sql: &DIFFERENTIAL_PRIVACY.named("avg"), unmatched_signatures: 1 },
+    InternalDifferentialPrivacyCount => "$differential_privacy_count" = PRIVATE_AGGREGATE(
+        [Any2, named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Int64;
+        [
+            Any2,
+            report_format(),
+            named_literal(StructInt64Pair, "contribution_bounds_per_group"),
+        ] -> Json
+    ) { sql: &DIFFERENTIAL_PRIVACY.named("count"), unmatched_signatures: 1 },
+    InternalDifferentialPrivacyCountStar => "$differential_privacy_count_star" = PRIVATE_AGGREGATE(
+        [named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Int64;
+        [report_format(), named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Json
+    ) { sql: &DIFFERENTIAL_PRIVACY.named("count(*)"), unmatched_signatures: 1 },
+    InternalDifferentialPrivacyPercentileCont => "$differential_privacy_percentile_cont" = PRIVATE_AGGREGATE([
+        Float64,
+        req(Float64).constrained(&PERCENTILE),
+        named_literal(StructFloat64Pair, "contribution_bounds_per_row"),
+    ] -> Float64) { sql: &DIFFERENTIAL_PRIVACY.named("percentile_cont") },
+    InternalDifferentialPrivacyStddevPop => "$differential_privacy_stddev_pop" = PRIVATE_AGGREGATE(DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW) {
         sql: &DIFFERENTIAL_PRIVACY.named("stddev_pop"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW,
     },
-    InternalDifferentialPrivacySum => "$differential_privacy_sum" = Aggregate {
-        sql: &DIFFERENTIAL_PRIVACY.named("sum"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: &[
-            sig!([
-                req(Int64),
-                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Int64),
-            sig!([
-                req(Float64),
-                named_opt(StructFloat64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Float64),
-            sig!([
-                req(Numeric),
-                named_opt(StructNumericPair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Numeric, Numeric),
-            sig!([
-                req(Int64),
-                DIFFERENTIAL_PRIVACY_REPORT_FORMAT,
-                named_opt(StructInt64Pair, "contribution_bounds_per_group").constrained(&LITERAL_OR_PARAMETER),
-            ] -> Json),
-        ],
-        unmatched_signatures: 1,
-    },
-    InternalDifferentialPrivacyVarPop => "$differential_privacy_var_pop" = Aggregate {
+    InternalDifferentialPrivacySum => "$differential_privacy_sum" = PRIVATE_AGGREGATE(
+        [Int64, named_literal(StructInt64Pair, "contribution_bounds_per_group")] -> Int64;
+        [Float64, named_literal(StructFloat64Pair, "contribution_bounds_per_group")] -> Float64;
+        [
+            Numeric,
+            named_literal(StructNumericPair, "contribution_bounds_per_group"),
+        ] -> Numeric, Numeric;
+        [
+            Int64,
+            report_format(),
+            named_literal(StructInt64Pair, "contribution_bounds_per_group"),
+        ] -> Json
+    ) { sql: &DIFFERENTIAL_PRIVACY.named("sum"), unmatched_signatures: 1 },
+    InternalDifferentialPrivacyVarPop => "$differential_privacy_var_pop" = PRIVATE_AGGREGATE(DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW) {
         sql: &DIFFERENTIAL_PRIVACY.named("var_pop"),
-        distinct: false,
-        having_modifier: false,
-        volatile: true,
-        signatures: DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW,
     },
-    InternalDivide => "$divide" = Operator {
-        sql: &INFIX.named("/"),
-        signatures: &[
-            sig!([Float64, Float64] -> Float64),
-            sig!([Numeric, Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Interval, Int64] -> Interval),
-        ],
-    },
-    InternalEqual => "$equal" = Operator {
+    InternalDivide => "$divide" = OPERATOR(
+        [Float64, Float64] -> Float64;
+        [Numeric, Numeric] -> Numeric, Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Interval, Int64] -> Interval
+    ) { sql: &INFIX.named("/") },
+    InternalEqual => "$equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("=").no_match(NoMatch::Inline),
         coerced_argument_check: Some(ArgumentCheck::Equality),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalExtract => "$extract" = Operator {
-        sql: &CALL.named("extract").render(Render::Extract(None)),
-        signatures: &[
-            sig!([Date, DatePart] -> Int64),
-            sig!([req(Timestamp), req(DatePart), opt(String)] -> Int64),
-            sig!([Datetime, DatePart] -> Int64),
-            sig!([Time, DatePart] -> Int64),
-            sig!([Interval, DatePart] -> Int64),
-        ],
-    },
-    InternalExtractDate => "$extract_date" = Operator {
-        sql: &CALL.named("extract").render(Render::Extract(Some("DATE"))),
-        signatures: &[sig!([req(Timestamp), opt(String)] -> Date), sig!([Datetime] -> Date)],
-    },
-    InternalExtractDatetime => "$extract_datetime" = Operator {
-        sql: &CALL.named("extract").render(Render::Extract(Some("DATETIME"))),
-        signatures: &[sig!([req(Timestamp), opt(String)] -> Datetime)],
-    },
-    InternalExtractTime => "$extract_time" = Operator {
-        sql: &CALL.named("extract").render(Render::Extract(Some("TIME"))),
-        signatures: &[sig!([req(Timestamp), opt(String)] -> Time), sig!([Datetime] -> Time)],
-    },
-    InternalGreater => "$greater" = Operator {
+    InternalExtract => "$extract" = OPERATOR(
+        [Date, DatePart] -> Int64;
+        [Timestamp, DatePart, opt(String)] -> Int64;
+        [Datetime, DatePart] -> Int64;
+        [Time, DatePart] -> Int64;
+        [Interval, DatePart] -> Int64
+    ) { sql: &CALL.named("extract").render(Render::Extract(None)) },
+    InternalExtractDate => "$extract_date" = OPERATOR(
+        [Timestamp, opt(String)] -> Date;
+        [Datetime] -> Date
+    ) { sql: &CALL.named("extract").render(Render::Extract(Some("DATE"))) },
+    InternalExtractDatetime => "$extract_datetime" = OPERATOR(
+        [Timestamp, opt(String)] -> Datetime
+    ) { sql: &CALL.named("extract").render(Render::Extract(Some("DATETIME"))) },
+    InternalExtractTime => "$extract_time" = OPERATOR(
+        [Timestamp, opt(String)] -> Time;
+        [Datetime] -> Time
+    ) { sql: &CALL.named("extract").render(Render::Extract(Some("TIME"))) },
+    InternalGreater => "$greater" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named(">").no_match(NoMatch::Inline),
         coerced_argument_check: Some(ArgumentCheck::Ordering),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalGreaterOrEqual => "$greater_or_equal" = Operator {
+    InternalGreaterOrEqual => "$greater_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named(">=").no_match(NoMatch::Inline),
         coerced_argument_check: Some(ArgumentCheck::Ordering),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalIn => "$in" = Operator {
+    InternalIn => "$in" = COMPARISON([Any1, rep(Any1)] -> Bool) {
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
         coerced_argument_check: Some(ArgumentCheck::Equality),
-        collation: Operates,
-        signatures: &[sig!([req(Any1), rep(Any1)] -> Bool)],
     },
-    InternalInArray => "$in_array" = Operator {
+    InternalInArray => "$in_array" = COMPARISON([Any1, ArrayAny1] -> Bool) {
         sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
-        collation: Operates,
         array_element_arguments: [false, true],
-        signatures: &[sig!([Any1, ArrayAny1] -> Bool)],
     },
-    InternalInterval => "$interval" = Scalar { signatures: &[sig!([Int64, DatePart] -> Interval)] },
-    InternalIsDistinctFrom => "$is_distinct_from" = Operator {
+    InternalInterval => "$interval" = SCALAR([Int64, DatePart] -> Interval),
+    InternalIsDistinctFrom => "$is_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
         coerced_argument_check: Some(ArgumentCheck::Grouping),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalIsFalse => "$is_false" = Operator {
+    InternalIsFalse => "$is_false" = OPERATOR([Bool] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS FALSE")),
-        signatures: &[sig!([Bool] -> Bool)],
     },
-    InternalIsNotDistinctFrom => "$is_not_distinct_from" = Operator {
+    InternalIsNotDistinctFrom => "$is_not_distinct_from" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX,
         coerced_argument_check: Some(ArgumentCheck::Grouping),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalIsNull => "$is_null" = Operator {
+    InternalIsNull => "$is_null" = OPERATOR([Any1] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS NULL")),
-        signatures: &[sig!([Any1] -> Bool)],
     },
-    InternalIsTrue => "$is_true" = Operator {
+    InternalIsTrue => "$is_true" = OPERATOR([Bool] -> Bool) {
         sql: &OPERATOR.render(Render::PostUnary(" IS TRUE")),
-        signatures: &[sig!([Bool] -> Bool)],
     },
-    InternalLess => "$less" = Operator {
+    InternalLess => "$less" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("<").no_match(NoMatch::Inline),
         coerced_argument_check: Some(ArgumentCheck::Ordering),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalLessOrEqual => "$less_or_equal" = Operator {
+    InternalLessOrEqual => "$less_or_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("<=").no_match(NoMatch::Inline),
         coerced_argument_check: Some(ArgumentCheck::Ordering),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalLike => "$like" = Operator {
+    InternalLike => "$like" = COMPARISON(TEXT_PAIR_TO_BOOL) {
         sql: &INFIX.no_match(NoMatch::Inline),
-        collation: Operates,
-        signatures: TEXT_PAIR_TO_BOOL,
     },
-    InternalLikeAll => "$like_all" = Operator {
+    InternalLikeAll => "$like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
-        collation: Operates,
-        signatures: LIKE_EXPR_LIST,
     },
-    InternalLikeAllArray => "$like_all_array" = Operator {
+    InternalLikeAllArray => "$like_all_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
-        collation: Operates,
         array_element_arguments: [false, true],
-        signatures: LIKE_EXPR_ARRAY,
     },
-    InternalLikeAny => "$like_any" = Operator {
+    InternalLikeAny => "$like_any" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
-        collation: Operates,
-        signatures: LIKE_EXPR_LIST,
     },
-    InternalLikeAnyArray => "$like_any_array" = Operator {
+    InternalLikeAnyArray => "$like_any_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
-        collation: Operates,
         array_element_arguments: [false, true],
-        signatures: LIKE_EXPR_ARRAY,
     },
-    InternalMakeArray => "$make_array" = Scalar {
+    InternalMakeArray => "$make_array" = SCALAR() {
         constant_expression: ArrayLiteralOnly,
         column_default: true,
         wraps_array_result: true,
     },
-    InternalMultiply => "$multiply" = Operator {
-        sql: &INFIX.named("*"),
-        signatures: &[
-            sig!([Int64, Int64] -> Int64),
-            sig!([Float64, Float64] -> Float64, FloatingPoint),
-            sig!([Numeric, Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Interval, Int64] -> Interval),
-            sig!([Int64, Interval] -> Interval),
-        ],
-    },
-    InternalNot => "$not" = Operator {
+    InternalMultiply => "$multiply" = OPERATOR(
+        [Int64, Int64] -> Int64;
+        [Float64, Float64] -> Float64, FloatingPoint;
+        [Numeric, Numeric] -> Numeric, Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Interval, Int64] -> Interval;
+        [Int64, Interval] -> Interval
+    ) { sql: &INFIX.named("*") },
+    InternalNot => "$not" = OPERATOR([Bool] -> Bool) {
         sql: &OPERATOR.render(Render::PreUnary("NOT ")),
-        signatures: &[sig!([Bool] -> Bool)],
     },
-    InternalNotEqual => "$not_equal" = Operator {
+    InternalNotEqual => "$not_equal" = COMPARISON([Any1, Any1] -> Bool) {
         sql: &INFIX.named("!=").no_match(NoMatch::Inline),
         coerced_argument_check: Some(ArgumentCheck::Equality),
-        collation: Operates,
-        signatures: &[sig!([Any1, Any1] -> Bool)],
     },
-    InternalNotLikeAll => "$not_like_all" = Operator {
+    InternalNotLikeAll => "$not_like_all" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
-        collation: Operates,
-        signatures: LIKE_EXPR_LIST,
     },
-    InternalNotLikeAllArray => "$not_like_all_array" = Operator {
+    InternalNotLikeAllArray => "$not_like_all_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("not like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
-        collation: Operates,
         array_element_arguments: [false, true],
-        signatures: LIKE_EXPR_ARRAY,
     },
-    InternalNotLikeAny => "$not_like_any" = Operator {
+    InternalNotLikeAny => "$not_like_any" = COMPARISON(LIKE_EXPR_LIST) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
-        collation: Operates,
-        signatures: LIKE_EXPR_LIST,
     },
-    InternalNotLikeAnyArray => "$not_like_any_array" = Operator {
+    InternalNotLikeAnyArray => "$not_like_any_array" = COMPARISON(LIKE_EXPR_ARRAY) {
         constant_expression: StatementOrClause,
         sql: &OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
-        collation: Operates,
         array_element_arguments: [false, true],
-        signatures: LIKE_EXPR_ARRAY,
     },
-    InternalOr => "$or" = Operator {
-        sql: &INFIX,
-        signatures: &[sig!([req(Bool), rep(Bool)] -> Bool)],
-    },
-    InternalSafeArrayAtOffset => "$safe_array_at_offset" = Scalar {
+    InternalOr => "$or" = OPERATOR([Bool, rep(Bool)] -> Bool) { sql: &INFIX },
+    InternalSafeArrayAtOffset => "$safe_array_at_offset" = SCALAR() {
         sql: &CALL.named("array[safe_offset()]"),
         array_element_arguments: [true, false],
     },
-    InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = Scalar {
+    InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = SCALAR() {
         sql: &CALL.named("array[safe_ordinal()]"),
         array_element_arguments: [true, false],
     },
-    InternalSubscript => "$subscript" = Operator {
+    InternalSubscript => "$subscript" = OPERATOR([Json, Int64] -> Json; [Json, String] -> Json) {
         sql: &OPERATOR.no_match(NoMatch::Subscript),
-        signatures: &[sig!([Json, Int64] -> Json), sig!([Json, String] -> Json)],
     },
-    InternalSubtract => "$subtract" = Operator {
-        sql: &INFIX.named("-"),
-        signatures: &[
-            sig!([Int64, Int64] -> Int64),
-            sig!([Numeric, Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric, BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Float64, Float64] -> Float64, FloatingPoint),
-            sig!([Date, Int64] -> Date),
-            sig!([Date, Date] -> Interval),
-            sig!([Timestamp, Timestamp] -> Interval),
-            sig!([Datetime, Datetime] -> Interval),
-            sig!([Time, Time] -> Interval),
-            sig!([Timestamp, Interval] -> Timestamp),
-            sig!([Date, Interval] -> Datetime),
-            sig!([Datetime, Interval] -> Datetime),
-            sig!([Interval, Interval] -> Interval),
-        ],
-    },
-    InternalUnaryMinus => "$unary_minus" = Operator {
-        sql: &OPERATOR.named("-").render(Render::PreUnary("-")),
-        coercible: false,
-        signatures: &[
-            sig!([Int64] -> Int64),
-            sig!([Float64] -> Float64),
-            sig!([Numeric] -> Numeric, Numeric),
-            sig!([BigNumeric] -> BigNumeric, BigNumeric),
-            sig!([Interval] -> Interval, Interval),
-        ],
-    },
+    InternalSubtract => "$subtract" = OPERATOR(
+        [Int64, Int64] -> Int64;
+        [Numeric, Numeric] -> Numeric, Numeric;
+        [BigNumeric, BigNumeric] -> BigNumeric, BigNumeric;
+        [Float64, Float64] -> Float64, FloatingPoint;
+        [Date, Int64] -> Date;
+        [Date, Date] -> Interval;
+        [Timestamp, Timestamp] -> Interval;
+        [Datetime, Datetime] -> Interval;
+        [Time, Time] -> Interval;
+        [Timestamp, Interval] -> Timestamp;
+        [Date, Interval] -> Datetime;
+        [Datetime, Interval] -> Datetime;
+        [Interval, Interval] -> Interval
+    ) { sql: &INFIX.named("-") },
+    InternalUnaryMinus => "$unary_minus" = OPERATOR(
+        [Int64] -> Int64;
+        [Float64] -> Float64;
+        [Numeric] -> Numeric, Numeric;
+        [BigNumeric] -> BigNumeric, BigNumeric;
+        [Interval] -> Interval, Interval
+    ) { sql: &OPERATOR.named("-").render(Render::PreUnary("-")), coercible: false },
 }
 
 #[cfg(test)]

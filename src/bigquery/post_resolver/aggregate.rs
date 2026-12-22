@@ -3,7 +3,7 @@ use super::*;
 use crate::function::{BuiltinFunction, Function};
 
 fn safe_error_name(function: &Function, alias: Option<u8>) -> Cow<'_, str> {
-    if matches!(function, Function::Builtin(builtin) if builtin.definition().safe_qualified_name) {
+    if matches!(function, Function::Builtin(builtin) if builtin.has_sql_group()) {
         function.called_name(alias)
     } else {
         super::bare_called_name(function, alias)

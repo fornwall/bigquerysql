@@ -241,7 +241,10 @@ fn try_signature(
             cost.charge(is_literal(arg), coercion_cost(actual, target));
         }
     }
-    if let Some(reason) = signature.constraint.and_then(|c| c.check(args, explain)) {
+    if let Some(reason) = signature
+        .constraint
+        .and_then(|constraint| constraint.check(&layout, args, explain))
+    {
         return Ok(Err(reason));
     }
     Ok(Ok(Candidate {

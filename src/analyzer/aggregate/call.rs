@@ -206,7 +206,8 @@ impl Analyzer<'_> {
             reject_ungroupable_distinct_argument(&aggregate.args, "Aggregate functions", span)?;
         }
         if let Some(where_clause) = &context.modifiers.where_clause
-            && (aggregate.is_differential_privacy_variant || !function.definition().where_modifier)
+            && (aggregate.is_differential_privacy_variant
+                || !function.definition().clause_modifiers)
         {
             let label = if aggregate.is_differential_privacy_variant {
                 format!(

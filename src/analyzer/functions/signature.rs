@@ -303,12 +303,17 @@ pub(super) enum Constraint {
     LastArgumentNumericOrBigNumeric,
     Interval,
     NoStringLiterals,
-    /// No string literal or string query parameter at these zero-based argument positions.
-    NoLiteralOrParameterStringAt(&'static [usize]),
+    /// No string literal or string query parameter for a parameter of another type.
+    NoStringCoercion,
 }
 
 impl Constraint {
-    pub(super) fn check(self, args: &[r::Expr], explain: Explain) -> Option<String> {
+    pub(super) fn check(
+        self,
+        layout: &ArgumentLayout,
+        args: &[r::Expr],
+        explain: Explain,
+    ) -> Option<String> {
         let any = |pred: fn(&Type) -> bool| args.iter().any(|a| pred(a.ty()));
         let unless =
             |ok: bool, reason: &'static str| (!ok).then(|| explain.say(|| reason.to_string()));
@@ -344,32 +349,21 @@ impl Constraint {
                     explain.say(|| format!("Argument {}: no string literal can be provided", i + 1))
                 })
             }),
-            Constraint::NoLiteralOrParameterStringAt(positions) => {
-                no_literal_or_parameter_string(args, positions, explain)
-            }
+            Constraint::NoStringCoercion => args.iter().enumerate().find_map(|(i, a)| {
+                let is_string = is_string_literal(a)
+                    || matches!(a, r::Expr::Parameter { .. }) && *a.ty() == Type::String;
+                let coerced = layout.param(i)?.ty != BuiltinArgumentType::String;
+                (is_string && coerced).then(|| {
+                    explain.say(|| {
+                        format!(
+                            "Argument {}: no literal or query parameter string can be provided",
+                            i + 1
+                        )
+                    })
+                })
+            }),
         }
     }
-}
-
-fn no_literal_or_parameter_string(
-    args: &[r::Expr],
-    positions: &[usize],
-    explain: Explain,
-) -> Option<String> {
-    args.iter().enumerate().find_map(|(i, a)| {
-        (positions.contains(&i) && (is_string_literal(a) || is_string_parameter(a))).then(|| {
-            explain.say(|| {
-                format!(
-                    "Argument {}: no literal or query parameter string can be provided",
-                    i + 1
-                )
-            })
-        })
-    })
-}
-
-fn is_string_parameter(e: &r::Expr) -> bool {
-    matches!(e, r::Expr::Parameter { .. }) && *e.ty() == Type::String
 }
 
 /// The parameter each argument of a call fills: the required ones, then each repetition of the
@@ -834,18 +828,30 @@ impl Sql {
     }
 }
 
-/// A signature: `sig!([String, Int64] -> String)` takes two required parameters; otherwise each
-/// parameter is a [`Param`], as in `sig!([req(String), opt(Int64)] -> String)`. A
-/// [`Constraint`] may follow the result type.
-macro_rules! sig {
-    ([$($param:ident),+] -> $($rest:tt)*) => { sig!([$(req($param)),+] -> $($rest)*) };
-    ([$($param:expr),* $(,)?] -> $ret:ident $(, $constraint:ident $(($($arg:tt)*))?)?) => {{
+/// Signatures, as in `signatures!([String, opt(Int64)] -> String; [Bytes] -> Bytes)`: a type
+/// alone is a required parameter, and any other parameter calls a function that makes a [`Param`].
+/// A [`Constraint`] may follow the result type. A name stands for a list of signatures.
+macro_rules! signatures {
+    ($shared:ident) => { $shared };
+    ($([$(
+        $param:ident $(($($arg:tt)*) $(.$modifier:ident($($value:tt)*))*)?
+    ),* $(,)?] -> $ret:ident $(, $constraint:ident)?);*) => {{
+        #[allow(unused_imports, reason = "a list of no signatures names no type")]
         use $crate::analyzer::functions::argument_type::BuiltinArgumentType::*;
-        Signature::new(const { &[$($param),*] }, $ret)
-            $(.constrained(Constraint::$constraint $(($($arg)*))?))?
+        &[$(
+            Signature::new(
+                const { &[$(signatures!(
+                    @param $param $(($($arg)*) $(.$modifier($($value)*))*)?
+                )),*] },
+                $ret,
+            )
+            $(.constrained($crate::analyzer::functions::signature::Constraint::$constraint))?
+        ),*]
     }};
+    (@param $ty:ident) => { req($ty) };
+    (@param $($param:tt)*) => { $($param)* };
 }
-pub(super) use sig;
+pub(super) use signatures;
 
 #[cfg(test)]
 mod tests {
@@ -869,13 +875,13 @@ mod tests {
 
     #[test]
     fn arguments_given_by_name_keep_their_parameters_and_sort_into_their_order() {
-        static SIGNATURE: Signature = sig!([
-            req(String),
+        static SIGNATURES: &[Signature] = signatures!([
+            String,
             named_opt(Bool, "first"),
             named_opt(Int64, "second"),
             named_opt(Bytes, "third"),
         ] -> Bool);
-        let mut slots = lay_out(&SIGNATURE, &[None, Some("third"), Some("second")]).unwrap();
+        let mut slots = lay_out(&SIGNATURES[0], &[None, Some("third"), Some("second")]).unwrap();
         assert_eq!(slots.param(1).unwrap().argument_name(), Some("third"));
         assert_eq!(slots.canonicalize(), Some(vec![0, 2, 1]));
         assert_eq!(slots.first_argument(1), None);
@@ -885,12 +891,12 @@ mod tests {
 
     #[test]
     fn a_missing_required_argument_is_reported_by_name() {
-        static SIGNATURE: Signature = sig!([
+        static SIGNATURES: &[Signature] = signatures!([
             pos_or_named(String, "input").required(),
             pos_or_named(ArrayString, "categories").required(),
             named_opt(String, "endpoint"),
         ] -> String);
-        let result = lay_out(&SIGNATURE, &[Some("input"), Some("endpoint")]);
+        let result = lay_out(&SIGNATURES[0], &[Some("input"), Some("endpoint")]);
         assert_eq!(
             result.err().as_deref(),
             Some("Required named argument `categories` is not provided")
