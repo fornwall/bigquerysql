@@ -845,6 +845,7 @@ impl Column {
 pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
     table_indices: HashMap<String, usize>,
+    table_aliases: Vec<(Vec<String>, usize)>,
     named_types: Vec<(Vec<String>, Type)>,
     // Coerced on registration, so binaries that register no graph link no graph Debug code.
     property_graphs: Vec<Arc<dyn PropertyGraph>>,
@@ -882,6 +883,19 @@ impl SimpleCatalog {
     #[must_use]
     pub fn with_table(mut self, table: SimpleTable) -> Self {
         self.push_table(table);
+        self
+    }
+
+    /// Makes the added table named `table` answer to exactly the path `alias` too.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no table of that name was added.
+    #[must_use]
+    pub fn with_table_alias(mut self, alias: &[&str], table: &str) -> Self {
+        let index = self.table_indices[&table.to_lower()];
+        let alias = alias.iter().map(|&name| name.to_owned()).collect();
+        self.table_aliases.push((alias, index));
         self
     }
 
@@ -1010,8 +1024,16 @@ impl Catalog for SimpleCatalog {
     }
 
     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-        path.last()
-            .and_then(|last| self.table_indices.get(crate::ascii::lower(last).as_str()))
+        self.table_aliases
+            .iter()
+            .find(|(alias, _)| {
+                crate::ascii::same_names(alias.iter().map(String::as_str), path.iter().copied())
+            })
+            .map(|(_, index)| index)
+            .or_else(|| {
+                let last = path.last()?;
+                self.table_indices.get(crate::ascii::lower(last).as_str())
+            })
             .map(|&index| Arc::clone(&self.tables[index]) as Arc<dyn Table>)
             .ok_or(CatalogError::NotFound)
     }

@@ -29,7 +29,7 @@ Scores the parser and analyzer against GoogleSQL corpora; reports track measured
   Fixture gaps fail; syntax evidence is not resolved-tree evidence.
 - Use only `src/reference/googlesql_frontend.rs` to call the reference from Rust.
   Differential cases predict verdicts and fail when stale. Put renderer assertions
-  in `tests/reference_dump/`, BigQuery acceptance in `bigquerysql`.
+  in `tests/trees.test`, BigQuery acceptance in `bigquerysql`.
 - Give the evidence for every feature in `src/features.txt`; enable only confirmed
   features. Review the frontend on flips; preserve upstream analyzer-option validation.
 

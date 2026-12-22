@@ -1,0 +1,5594 @@
+# Unfilled optional arguments: in the signature only
+SELECT CURRENT_DATETIME
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [DATETIME]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 := FunctionCall(GoogleSQL:current_datetime(optional(0) STRING) -> DATETIME)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT LAG(Key) OVER (ORDER BY Key) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-order_by=
+            | +-WindowOrdering
+            |   +-order_by_item_list=
+            |     +-OrderByItem
+            |       +-column_ref=
+            |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:lag(INT64, optional(0) INT64, optional(0) INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+==
+# Analytic functions
+SELECT ROW_NUMBER() OVER () FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[$analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(table=KeyValue)
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-analytic_function_list=
+              +-$analytic1#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+==
+SELECT SUM(Key) OVER () FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+SELECT SUM(Key) OVER (ORDER BY Value) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-order_by=
+            | +-WindowOrdering
+            |   +-order_by_item_list=
+            |     +-OrderByItem
+            |       +-column_ref=
+            |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=RANGE)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=CURRENT ROW)
+==
+SELECT SUM(Key) OVER (PARTITION BY Value ORDER BY Key ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-partition_by=
+            | +-WindowPartitioning
+            |   +-partition_by_list=
+            |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            +-order_by=
+            | +-WindowOrdering
+            |   +-order_by_item_list=
+            |     +-OrderByItem
+            |       +-column_ref=
+            |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=OFFSET PRECEDING)
+                      |   +-Literal(type=INT64, value=1)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=CURRENT ROW)
+==
+SELECT SUM(Key) OVER w, COUNT(*) OVER w FROM KeyValue WINDOW w AS (PARTITION BY Value)
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#5 AS `$col1` [INT64]
+| +-$analytic.$analytic2#6 AS `$col2` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$analytic.[$analytic1#5, $analytic2#6]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-partition_by=
+            | +-WindowPartitioning
+            |   +-partition_by_list=
+            |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            +-analytic_function_list=
+              +-$analytic1#5 :=
+              | +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+              |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+              |   +-window_frame=
+              |     +-WindowFrame(frame_unit=ROWS)
+              |       +-start_expr=
+              |       | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+              |       +-end_expr=
+              |         +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+              +-$analytic2#6 :=
+                +-AnalyticFunctionCall(GoogleSQL:$count_star() -> INT64)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+SELECT SUM(Key) OVER (PARTITION BY Value), SUM(Key) OVER (ORDER BY Value) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#5 AS `$col1` [INT64]
+| +-$analytic.$analytic2#6 AS `$col2` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$analytic.[$analytic1#5, $analytic2#6]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+          | +-partition_by=
+          | | +-WindowPartitioning
+          | |   +-partition_by_list=
+          | |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+          | +-analytic_function_list=
+          |   +-$analytic1#5 :=
+          |     +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+          |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+          |       +-window_frame=
+          |         +-WindowFrame(frame_unit=ROWS)
+          |           +-start_expr=
+          |           | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+          |           +-end_expr=
+          |             +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+          +-AnalyticFunctionGroup
+            +-order_by=
+            | +-WindowOrdering
+            |   +-order_by_item_list=
+            |     +-OrderByItem
+            |       +-column_ref=
+            |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            +-analytic_function_list=
+              +-$analytic2#6 :=
+                +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=RANGE)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=CURRENT ROW)
+==
+SELECT Key FROM KeyValue QUALIFY ROW_NUMBER() OVER (ORDER BY Value) = 1
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[KeyValue.Key#1]
+    +-input_scan=
+      +-FilterScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-AnalyticScan
+        |   +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        |   +-input_scan=
+        |   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        |   +-function_group_list=
+        |     +-AnalyticFunctionGroup
+        |       +-order_by=
+        |       | +-WindowOrdering
+        |       |   +-order_by_item_list=
+        |       |     +-OrderByItem
+        |       |       +-column_ref=
+        |       |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+        |       +-analytic_function_list=
+        |         +-$analytic1#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+        +-filter_expr=
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=$analytic.$analytic1#4)
+            +-Literal(type=INT64, value=1)
+==
+SELECT SUM(Key) OVER (PARTITION BY Key + 1 ORDER BY Key * 2) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=[KeyValue.Key#1, $partitionby.$partitionbycol1#5, $orderby.$orderbycol1#6]
+        |   +-expr_list=
+        |   | +-$partitionbycol1#5 :=
+        |   | | +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+        |   | |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |   | |   +-Literal(type=INT64, value=1)
+        |   | +-$orderbycol1#6 :=
+        |   |   +-FunctionCall(GoogleSQL:$multiply(INT64, INT64) -> INT64)
+        |   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |   |     +-Literal(type=INT64, value=2)
+        |   +-input_scan=
+        |     +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-partition_by=
+            | +-WindowPartitioning
+            |   +-partition_by_list=
+            |     +-ColumnRef(type=INT64, column=$partitionby.$partitionbycol1#5)
+            +-order_by=
+            | +-WindowOrdering
+            |   +-order_by_item_list=
+            |     +-OrderByItem
+            |       +-column_ref=
+            |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#6)
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=RANGE)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=CURRENT ROW)
+==
+SELECT FIRST_VALUE(Key IGNORE NULLS) OVER (ORDER BY Value) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-order_by=
+            | +-WindowOrdering
+            |   +-order_by_item_list=
+            |     +-OrderByItem
+            |       +-column_ref=
+            |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:first_value(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-null_handling_modifier=IGNORE_NULLS
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=RANGE)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=CURRENT ROW)
+==
+SELECT COUNT(DISTINCT Key) OVER (PARTITION BY Value) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-partition_by=
+            | +-WindowPartitioning
+            |   +-partition_by_list=
+            |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:count(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-distinct=TRUE
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+SELECT SUM(Key) OVER () + 1 FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#5 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#5]
+    +-expr_list=
+    | +-$col1#5 :=
+    |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |     +-ColumnRef(type=INT64, column=$analytic.$analytic1#4)
+    |     +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+                  +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+# Queries
+SELECT 1 + 2 AS x
+--
+QueryStmt
++-output_column_list=
+| +-$query.x#1 AS x [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.x#1]
+    +-expr_list=
+    | +-x#1 :=
+    |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |     +-Literal(type=INT64, value=1)
+    |     +-Literal(type=INT64, value=2)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT 1
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT CAST(Key AS STRING) AS a FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$query.a#3 AS a [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.a#3]
+    +-expr_list=
+    | +-a#3 :=
+    |   +-Cast(INT64 -> STRING)
+    |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    +-input_scan=
+      +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+==
+SELECT STRUCT(Key AS a, Value AS b).b AS f FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$query.f#3 AS f [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.f#3]
+    +-expr_list=
+    | +-f#3 :=
+    |   +-GetStructField
+    |     +-type=STRING
+    |     +-expr=
+    |     | +-MakeStruct
+    |     |   +-type=STRUCT<a INT64, b STRING>
+    |     |   +-field_list=
+    |     |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |     |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+    |     +-field_idx=1
+    +-input_scan=
+      +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+==
+SELECT b"a\nb" AS v, 'q"q' AS w, NULL AS n, CAST(NULL AS STRING) AS m
+--
+QueryStmt
++-output_column_list=
+| +-$query.v#1 AS v [BYTES]
+| +-$query.w#2 AS w [STRING]
+| +-$query.n#3 AS n [INT64]
+| +-$query.m#4 AS m [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=$query.[v#1, w#2, n#3, m#4]
+    +-expr_list=
+    | +-v#1 := Literal(type=BYTES, value=b"a\x0ab")
+    | +-w#2 := Literal(type=STRING, value='q"q')
+    | +-n#3 := Literal(type=INT64, value=NULL)
+    | +-m#4 := Literal(type=STRING, value=NULL, has_explicit_type=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Queries: more fields
+SELECT DATE '2014-01-01' AS d
+--
+QueryStmt
++-output_column_list=
+| +-$query.d#1 AS d [DATE]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.d#1]
+    +-expr_list=
+    | +-d#1 := Literal(type=DATE, value=2014-01-01, has_explicit_type=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT DATE '2014-1-1' AS d
+--
+QueryStmt
++-output_column_list=
+| +-$query.d#1 AS d [DATE]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.d#1]
+    +-expr_list=
+    | +-d#1 := Literal(type=DATE, value=2014-01-01, has_explicit_type=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT SAFE.SUBSTR('abc', 1) AS s
+--
+QueryStmt
++-output_column_list=
+| +-$query.s#1 AS s [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.s#1]
+    +-expr_list=
+    | +-s#1 :=
+    |   +-FunctionCall({SAFE_ERROR_MODE} GoogleSQL:substr(STRING, INT64, optional(0) INT64) -> STRING)
+    |     +-Literal(type=STRING, value="abc")
+    |     +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT CAST(1 AS FLOAT64) AS f
+--
+QueryStmt
++-output_column_list=
+| +-$query.f#1 AS f [DOUBLE]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.f#1]
+    +-expr_list=
+    | +-f#1 := Literal(type=DOUBLE, value=1, has_explicit_type=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT CAST([] AS ARRAY<STRING>) AS a
+--
+QueryStmt
++-output_column_list=
+| +-$query.a#1 AS a [ARRAY<STRING>]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.a#1]
+    +-expr_list=
+    | +-a#1 := Literal(type=ARRAY<STRING>, value=[], has_explicit_type=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT CAST(STRUCT(Key) AS STRUCT<x INT64>) AS s FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$query.s#3 AS s [STRUCT<x INT64>]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.s#3]
+    +-expr_list=
+    | +-s#3 :=
+    |   +-MakeStruct
+    |     +-type=STRUCT<x INT64>
+    |     +-field_list=
+    |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    +-input_scan=
+      +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+==
+# Scans
+SELECT Key, Value FROM KeyValue WHERE Key > 5 ORDER BY Value DESC LIMIT 3 OFFSET 1
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Value#2 AS Value [STRING]
++-query=
+  +-LimitOffsetScan
+    +-column_list=KeyValue.[Key#1, Value#2]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-OrderByScan
+    |   +-column_list=KeyValue.[Key#1, Value#2]
+    |   +-is_ordered=TRUE
+    |   +-input_scan=
+    |   | +-FilterScan
+    |   |   +-column_list=KeyValue.[Key#1, Value#2]
+    |   |   +-input_scan=
+    |   |   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+    |   |   +-filter_expr=
+    |   |     +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+    |   |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |       +-Literal(type=INT64, value=5)
+    |   +-order_by_item_list=
+    |     +-OrderByItem
+    |       +-column_ref=
+    |       | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+    |       +-is_descending=TRUE
+    +-limit=
+    | +-Literal(type=INT64, value=3)
+    +-offset=
+      +-Literal(type=INT64, value=1)
+==
+SELECT Key FROM KeyValue AS u ORDER BY Value NULLS FIRST
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[KeyValue.Key#1]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1], alias="u")
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+        | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+        +-null_order=NULLS_FIRST
+==
+SELECT Key + 2 AS foo FROM KeyValue ORDER BY Key + foo
+--
+QueryStmt
++-output_column_list=
+| +-$query.foo#3 AS foo [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[$query.foo#3]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[KeyValue.Key#1, $query.foo#3, $orderby.$orderbycol1#4]
+    |   +-expr_list=
+    |   | +-$orderbycol1#4 :=
+    |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |     +-ColumnRef(type=INT64, column=$query.foo#3)
+    |   +-input_scan=
+    |     +-ProjectScan
+    |       +-column_list=[KeyValue.Key#1, $query.foo#3]
+    |       +-expr_list=
+    |       | +-foo#3 :=
+    |       |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |       |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |       |     +-Literal(type=INT64, value=2)
+    |       +-input_scan=
+    |         +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#4)
+==
+select key+1 as k2 from KeyValue order by 1
+--
+QueryStmt
++-output_column_list=
+| +-$query.k2#3 AS k2 [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[$query.k2#3]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[KeyValue.Key#1, $query.k2#3]
+    |   +-expr_list=
+    |   | +-k2#3 :=
+    |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |     +-Literal(type=INT64, value=1)
+    |   +-input_scan=
+    |     +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$query.k2#3)
+==
+select * from KeyValue order by 2, 1
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Value#2 AS Value [STRING]
++-query=
+  +-OrderByScan
+    +-column_list=KeyValue.[Key#1, Value#2]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+    +-order_by_item_list=
+      +-OrderByItem
+      | +-column_ref=
+      |   +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+==
+select key, sum(key) s from KeyValue group by 1 order by 2
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.key#4 AS key [INT64]
+| +-$aggregate.s#3 AS s [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[$groupby.key#4, $aggregate.s#3]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-AggregateScan
+    |   +-column_list=[$groupby.key#4, $aggregate.s#3]
+    |   +-input_scan=
+    |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    |   +-group_by_list=
+    |   | +-key#4 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   +-aggregate_list=
+    |     +-s#3 :=
+    |       +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+    |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$aggregate.s#3)
+==
+# Aggregation
+SELECT COUNT(*) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#3 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.$agg1#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.$agg1#3]
+        +-input_scan=
+        | +-TableScan(table=KeyValue)
+        +-aggregate_list=
+          +-$agg1#3 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+==
+SELECT Key, COUNT(*) FROM KeyValue GROUP BY Key
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.Key#4 AS Key [INT64]
+| +-$aggregate.$agg1#3 AS `$col2` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$groupby.Key#4, $aggregate.$agg1#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$groupby.Key#4, $aggregate.$agg1#3]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-group_by_list=
+        | +-Key#4 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+        +-aggregate_list=
+          +-$agg1#3 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+==
+SELECT SUM(Key), Key FROM KeyValue GROUP BY Key
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#3 AS `$col1` [INT64]
+| +-$groupby.Key#4 AS Key [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.$agg1#3, $groupby.Key#4]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$groupby.Key#4, $aggregate.$agg1#3]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-group_by_list=
+        | +-Key#4 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+        +-aggregate_list=
+          +-$agg1#3 :=
+            +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+              +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+==
+SELECT Key + COUNT(*) FROM KeyValue GROUP BY Key
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#5 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#5]
+    +-expr_list=
+    | +-$col1#5 :=
+    |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |     +-ColumnRef(type=INT64, column=$groupby.Key#4)
+    |     +-ColumnRef(type=INT64, column=$aggregate.$agg1#3)
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$groupby.Key#4, $aggregate.$agg1#3]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-group_by_list=
+        | +-Key#4 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+        +-aggregate_list=
+          +-$agg1#3 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+==
+SELECT Key + 1 FROM KeyValue GROUP BY Key + 1
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.$groupbycol1#3 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$groupby.$groupbycol1#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$groupby.$groupbycol1#3]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-group_by_list=
+          +-$groupbycol1#3 :=
+            +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+              +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+              +-Literal(type=INT64, value=1)
+==
+SELECT Key, COUNT(*) FROM KeyValue GROUP BY Key HAVING COUNT(*) > 1
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.Key#4 AS Key [INT64]
+| +-$aggregate.$agg1#3 AS `$col2` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$groupby.Key#4, $aggregate.$agg1#3]
+    +-input_scan=
+      +-FilterScan
+        +-column_list=[$groupby.Key#4, $aggregate.$agg1#3, $aggregate.$agg2#5]
+        +-input_scan=
+        | +-AggregateScan
+        |   +-column_list=[$groupby.Key#4, $aggregate.$agg1#3, $aggregate.$agg2#5]
+        |   +-input_scan=
+        |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        |   +-group_by_list=
+        |   | +-Key#4 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |   +-aggregate_list=
+        |     +-$agg1#3 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+        |     +-$agg2#5 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+        +-filter_expr=
+          +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=$aggregate.$agg2#5)
+            +-Literal(type=INT64, value=1)
+==
+SELECT 1 FROM KeyValue GROUP BY Key HAVING COUNT(*) > 0
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#4]
+    +-input_scan=
+      +-FilterScan
+        +-column_list=[$query.$col1#4, $aggregate.$agg1#5]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=[$query.$col1#4, $aggregate.$agg1#5]
+        |   +-expr_list=
+        |   | +-$col1#4 := Literal(type=INT64, value=1)
+        |   +-input_scan=
+        |     +-AggregateScan
+        |       +-column_list=[$aggregate.$agg1#5]
+        |       +-input_scan=
+        |       | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        |       +-group_by_list=
+        |       | +-Key#3 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |       +-aggregate_list=
+        |         +-$agg1#5 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+        +-filter_expr=
+          +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=$aggregate.$agg1#5)
+            +-Literal(type=INT64, value=0)
+==
+SELECT AVG(Key) AS a, MIN(Value) AS b, COUNT(DISTINCT Key) AS c FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.a#3 AS a [DOUBLE]
+| +-$aggregate.b#4 AS b [STRING]
+| +-$aggregate.c#5 AS c [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$aggregate.[a#3, b#4, c#5]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=$aggregate.[a#3, b#4, c#5]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-aggregate_list=
+          +-a#3 :=
+          | +-AggregateFunctionCall(GoogleSQL:avg(INT64) -> DOUBLE)
+          |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+          +-b#4 :=
+          | +-AggregateFunctionCall(GoogleSQL:min(STRING) -> STRING)
+          |   +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+          +-c#5 :=
+            +-AggregateFunctionCall(GoogleSQL:count(INT64) -> INT64)
+              +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+              +-distinct=TRUE
+==
+SELECT Key, COUNT(*) AS n FROM KeyValue GROUP BY Key ORDER BY n DESC
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.Key#4 AS Key [INT64]
+| +-$aggregate.n#3 AS n [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[$groupby.Key#4, $aggregate.n#3]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-AggregateScan
+    |   +-column_list=[$groupby.Key#4, $aggregate.n#3]
+    |   +-input_scan=
+    |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    |   +-group_by_list=
+    |   | +-Key#4 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   +-aggregate_list=
+    |     +-n#3 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+        | +-ColumnRef(type=INT64, column=$aggregate.n#3)
+        +-is_descending=TRUE
+==
+SELECT COUNT(*) FROM (SELECT Key FROM KeyValue GROUP BY Key)
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.$agg1#4]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.$agg1#4]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=[$groupby.Key#3]
+        |   +-input_scan=
+        |     +-AggregateScan
+        |       +-column_list=[$groupby.Key#3]
+        |       +-input_scan=
+        |       | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        |       +-group_by_list=
+        |         +-Key#3 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+        +-aggregate_list=
+          +-$agg1#4 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+==
+SELECT SUM(Key) FROM KeyValue WHERE Key > 1 GROUP BY Value HAVING SUM(Key) > 0 ORDER BY Value LIMIT 2
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#3 AS `$col1` [INT64]
++-query=
+  +-LimitOffsetScan
+    +-column_list=[$aggregate.$agg1#3]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-OrderByScan
+    |   +-column_list=[$aggregate.$agg1#3]
+    |   +-is_ordered=TRUE
+    |   +-input_scan=
+    |   | +-FilterScan
+    |   |   +-column_list=[$groupby.Value#4, $aggregate.$agg1#3, $aggregate.$agg2#5]
+    |   |   +-input_scan=
+    |   |   | +-AggregateScan
+    |   |   |   +-column_list=[$groupby.Value#4, $aggregate.$agg1#3, $aggregate.$agg2#5]
+    |   |   |   +-input_scan=
+    |   |   |   | +-FilterScan
+    |   |   |   |   +-column_list=KeyValue.[Key#1, Value#2]
+    |   |   |   |   +-input_scan=
+    |   |   |   |   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+    |   |   |   |   +-filter_expr=
+    |   |   |   |     +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+    |   |   |   |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |   |   |       +-Literal(type=INT64, value=1)
+    |   |   |   +-group_by_list=
+    |   |   |   | +-Value#4 := ColumnRef(type=STRING, column=KeyValue.Value#2)
+    |   |   |   +-aggregate_list=
+    |   |   |     +-$agg1#3 :=
+    |   |   |     | +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+    |   |   |     |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |   |     +-$agg2#5 :=
+    |   |   |       +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+    |   |   |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |   +-filter_expr=
+    |   |     +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+    |   |       +-ColumnRef(type=INT64, column=$aggregate.$agg2#5)
+    |   |       +-Literal(type=INT64, value=0)
+    |   +-order_by_item_list=
+    |     +-OrderByItem
+    |       +-column_ref=
+    |         +-ColumnRef(type=STRING, column=$groupby.Value#4)
+    +-limit=
+      +-Literal(type=INT64, value=2)
+==
+SELECT Key FROM KeyValue GROUP BY 1
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.Key#3 AS Key [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$groupby.Key#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$groupby.Key#3]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-group_by_list=
+          +-Key#3 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+==
+# Joins
+SELECT kv1.Key, kv2.Value FROM KeyValue kv1 JOIN KeyValue kv2 ON kv1.Key = kv2.Key
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Value#4 AS Value [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=KeyValue.[Key#1, Value#4]
+    +-input_scan=
+      +-JoinScan
+        +-column_list=KeyValue.[Key#1, Key#3, Value#4]
+        +-left_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0], alias="kv1")
+        +-right_scan=
+        | +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1], alias="kv2")
+        +-join_expr=
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+==
+SELECT * FROM KeyValue kv1 LEFT JOIN KeyValue kv2 ON TRUE
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Value#2 AS Value [STRING]
+| +-KeyValue.Key#3 AS Key [INT64]
+| +-KeyValue.Value#4 AS Value [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=KeyValue.[Key#1, Value#2, Key#3, Value#4]
+    +-input_scan=
+      +-JoinScan
+        +-column_list=KeyValue.[Key#1, Value#2, Key#3, Value#4]
+        +-join_type=LEFT
+        +-left_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1], alias="kv1")
+        +-right_scan=
+        | +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1], alias="kv2")
+        +-join_expr=
+          +-Literal(type=BOOL, value=true)
+==
+SELECT 1 FROM KeyValue kv1 CROSS JOIN (KeyValue kv2 CROSS JOIN KeyValue kv3)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#7 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#7]
+    +-expr_list=
+    | +-$col1#7 := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-JoinScan
+        +-left_scan=
+        | +-TableScan(table=KeyValue, alias="kv1")
+        +-right_scan=
+          +-JoinScan
+            +-left_scan=
+            | +-TableScan(table=KeyValue, alias="kv2")
+            +-right_scan=
+              +-TableScan(table=KeyValue, alias="kv3")
+==
+SELECT 1 FROM KeyValue a JOIN KeyValue b JOIN KeyValue c ON b.Key = c.Key ON a.Key = b.Key
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#7 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#7]
+    +-expr_list=
+    | +-$col1#7 := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-JoinScan
+        +-column_list=KeyValue.[Key#1, Key#3, Key#5]
+        +-left_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0], alias="a")
+        +-right_scan=
+        | +-JoinScan
+        |   +-column_list=KeyValue.[Key#3, Key#5]
+        |   +-left_scan=
+        |   | +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0], alias="b")
+        |   +-right_scan=
+        |   | +-TableScan(column_list=[KeyValue.Key#5], table=KeyValue, column_index_list=[0], alias="c")
+        |   +-join_expr=
+        |     +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |       +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+        |       +-ColumnRef(type=INT64, column=KeyValue.Key#5)
+        +-join_expr=
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+==
+SELECT kv3.Value FROM KeyValue kv1, KeyValue kv2, KeyValue kv3 WHERE kv1.Key = kv2.Key ORDER BY kv3.Value LIMIT 2
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Value#6 AS Value [STRING]
++-query=
+  +-LimitOffsetScan
+    +-column_list=[KeyValue.Value#6]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-OrderByScan
+    |   +-column_list=[KeyValue.Value#6]
+    |   +-is_ordered=TRUE
+    |   +-input_scan=
+    |   | +-FilterScan
+    |   |   +-column_list=KeyValue.[Key#1, Key#3, Value#6]
+    |   |   +-input_scan=
+    |   |   | +-JoinScan
+    |   |   |   +-column_list=KeyValue.[Key#1, Key#3, Value#6]
+    |   |   |   +-left_scan=
+    |   |   |   | +-JoinScan
+    |   |   |   |   +-column_list=KeyValue.[Key#1, Key#3]
+    |   |   |   |   +-left_scan=
+    |   |   |   |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0], alias="kv1")
+    |   |   |   |   +-right_scan=
+    |   |   |   |     +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0], alias="kv2")
+    |   |   |   +-right_scan=
+    |   |   |     +-TableScan(column_list=[KeyValue.Value#6], table=KeyValue, column_index_list=[1], alias="kv3")
+    |   |   +-filter_expr=
+    |   |     +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+    |   |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |       +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+    |   +-order_by_item_list=
+    |     +-OrderByItem
+    |       +-column_ref=
+    |         +-ColumnRef(type=STRING, column=KeyValue.Value#6)
+    +-limit=
+      +-Literal(type=INT64, value=2)
+==
+# Table subqueries
+SELECT a FROM (SELECT 1 AS a) x
+--
+QueryStmt
++-output_column_list=
+| +-x.a#1 AS a [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[x.a#1]
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=[x.a#1]
+        +-expr_list=
+        | +-a#1 := Literal(type=INT64, value=1)
+        +-input_scan=
+          +-SingleRowScan
+==
+SELECT 1 FROM (SELECT 1 AS a) t, (SELECT 2 AS b)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#3 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#3]
+    +-expr_list=
+    | +-$col1#3 := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-JoinScan
+        +-column_list=[t.a#1, $subquery1.b#2]
+        +-left_scan=
+        | +-ProjectScan
+        |   +-column_list=[t.a#1]
+        |   +-expr_list=
+        |   | +-a#1 := Literal(type=INT64, value=1)
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-right_scan=
+          +-ProjectScan
+            +-column_list=[$subquery1.b#2]
+            +-expr_list=
+            | +-b#2 := Literal(type=INT64, value=2)
+            +-input_scan=
+              +-SingleRowScan
+==
+SELECT 1 FROM (SELECT Key FROM KeyValue ORDER BY Key LIMIT 1)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#3 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#3]
+    +-expr_list=
+    | +-$col1#3 := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-LimitOffsetScan
+        +-column_list=[KeyValue.Key#1]
+        +-input_scan=
+        | +-OrderByScan
+        |   +-column_list=[KeyValue.Key#1]
+        |   +-is_ordered=TRUE
+        |   +-input_scan=
+        |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        |   +-order_by_item_list=
+        |     +-OrderByItem
+        |       +-column_ref=
+        |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        +-limit=
+          +-Literal(type=INT64, value=1)
+==
+SELECT k FROM (SELECT Key AS k FROM KeyValue) t WHERE t.k > 1
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS k [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[KeyValue.Key#1]
+    +-input_scan=
+      +-FilterScan
+        +-column_list=[KeyValue.Key#1]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=[KeyValue.Key#1]
+        |   +-input_scan=
+        |     +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-filter_expr=
+          +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            +-Literal(type=INT64, value=1)
+==
+# TABLESAMPLE
+SELECT Value FROM KeyValue TABLESAMPLE SYSTEM (5 PERCENT)
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Value#2 AS Value [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[KeyValue.Value#2]
+    +-input_scan=
+      +-SampleScan
+        +-column_list=[KeyValue.Value#2]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Value#2], table=KeyValue, column_index_list=[1])
+        +-method="system"
+        +-size=
+        | +-Literal(type=INT64, value=5)
+        +-unit=PERCENT
+==
+# WITH
+WITH q AS (SELECT Key, Value FROM KeyValue) SELECT Key FROM q
+--
+QueryStmt
++-output_column_list=
+| +-q.Key#3 AS Key [INT64]
++-query=
+  +-WithScan
+    +-column_list=[q.Key#3]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=KeyValue.[Key#1, Value#2]
+    |       +-input_scan=
+    |         +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+    +-query=
+      +-ProjectScan
+        +-column_list=[q.Key#3]
+        +-input_scan=
+          +-WithRefScan(column_list=q.[Key#3, Value#4], with_query_name="q")
+==
+WITH q AS (SELECT 1 AS a) SELECT * FROM q x, q y
+--
+QueryStmt
++-output_column_list=
+| +-q.a#2 AS a [INT64]
+| +-q.a#3 AS a [INT64]
++-query=
+  +-WithScan
+    +-column_list=q.[a#2, a#3]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[q.a#1]
+    |       +-expr_list=
+    |       | +-a#1 := Literal(type=INT64, value=1)
+    |       +-input_scan=
+    |         +-SingleRowScan
+    +-query=
+      +-ProjectScan
+        +-column_list=q.[a#2, a#3]
+        +-input_scan=
+          +-JoinScan
+            +-column_list=q.[a#2, a#3]
+            +-left_scan=
+            | +-WithRefScan(column_list=[q.a#2], with_query_name="q")
+            +-right_scan=
+              +-WithRefScan(column_list=[q.a#3], with_query_name="q")
+==
+WITH q AS (SELECT Key FROM KeyValue), r AS (SELECT Key FROM q) SELECT * FROM r
+--
+QueryStmt
++-output_column_list=
+| +-r.Key#4 AS Key [INT64]
++-query=
+  +-WithScan
+    +-column_list=[r.Key#4]
+    +-with_entry_list=
+    | +-WithEntry
+    | | +-with_query_name="q"
+    | | +-with_subquery=
+    | |   +-ProjectScan
+    | |     +-column_list=[KeyValue.Key#1]
+    | |     +-input_scan=
+    | |       +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    | +-WithEntry
+    |   +-with_query_name="r"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[q.Key#3]
+    |       +-input_scan=
+    |         +-WithRefScan(column_list=[q.Key#3], with_query_name="q")
+    +-query=
+      +-ProjectScan
+        +-column_list=[r.Key#4]
+        +-input_scan=
+          +-WithRefScan(column_list=[r.Key#4], with_query_name="r")
+==
+WITH q AS (SELECT 1 AS a) SELECT * FROM (WITH q AS (SELECT 2 AS b) SELECT * FROM q)
+--
+QueryStmt
++-output_column_list=
+| +-q_1.b#3 AS b [INT64]
++-query=
+  +-WithScan
+    +-column_list=[q_1.b#3]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[q.a#1]
+    |       +-expr_list=
+    |       | +-a#1 := Literal(type=INT64, value=1)
+    |       +-input_scan=
+    |         +-SingleRowScan
+    +-query=
+      +-ProjectScan
+        +-column_list=[q_1.b#3]
+        +-input_scan=
+          +-WithScan
+            +-column_list=[q_1.b#3]
+            +-with_entry_list=
+            | +-WithEntry
+            |   +-with_query_name="q_1"
+            |   +-with_subquery=
+            |     +-ProjectScan
+            |       +-column_list=[q.b#2]
+            |       +-expr_list=
+            |       | +-b#2 := Literal(type=INT64, value=2)
+            |       +-input_scan=
+            |         +-SingleRowScan
+            +-query=
+              +-ProjectScan
+                +-column_list=[q_1.b#3]
+                +-input_scan=
+                  +-WithRefScan(column_list=[q_1.b#3], with_query_name="q_1")
+==
+WITH q AS (SELECT 1 AS a) SELECT * FROM q ORDER BY a
+--
+QueryStmt
++-output_column_list=
+| +-q.a#2 AS a [INT64]
++-query=
+  +-WithScan
+    +-column_list=[q.a#2]
+    +-is_ordered=TRUE
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[q.a#1]
+    |       +-expr_list=
+    |       | +-a#1 := Literal(type=INT64, value=1)
+    |       +-input_scan=
+    |         +-SingleRowScan
+    +-query=
+      +-OrderByScan
+        +-column_list=[q.a#2]
+        +-is_ordered=TRUE
+        +-input_scan=
+        | +-WithRefScan(column_list=[q.a#2], with_query_name="q")
+        +-order_by_item_list=
+          +-OrderByItem
+            +-column_ref=
+              +-ColumnRef(type=INT64, column=q.a#2)
+==
+SELECT * FROM (WITH q AS (SELECT 1 AS a) SELECT * FROM q ORDER BY a) t
+--
+QueryStmt
++-output_column_list=
+| +-q.a#2 AS a [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[q.a#2]
+    +-input_scan=
+      +-WithScan
+        +-column_list=[q.a#2]
+        +-with_entry_list=
+        | +-WithEntry
+        |   +-with_query_name="q"
+        |   +-with_subquery=
+        |     +-ProjectScan
+        |       +-column_list=[q.a#1]
+        |       +-expr_list=
+        |       | +-a#1 := Literal(type=INT64, value=1)
+        |       +-input_scan=
+        |         +-SingleRowScan
+        +-query=
+          +-OrderByScan
+            +-column_list=[q.a#2]
+            +-input_scan=
+            | +-WithRefScan(column_list=[q.a#2], with_query_name="q")
+            +-order_by_item_list=
+              +-OrderByItem
+                +-column_ref=
+                  +-ColumnRef(type=INT64, column=q.a#2)
+==
+WITH q AS (SELECT Key, Key FROM KeyValue) SELECT * FROM q
+--
+QueryStmt
++-output_column_list=
+| +-q.Key#4 AS Key [INT64]
+| +-q.Key#4 AS Key [INT64]
++-query=
+  +-WithScan
+    +-column_list=q.[Key#4, Key#4]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=KeyValue.[Key#1, Key#1]
+    |       +-input_scan=
+    |         +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    +-query=
+      +-ProjectScan
+        +-column_list=q.[Key#4, Key#4]
+        +-input_scan=
+          +-WithRefScan(column_list=q.[Key#3, Key#4], with_query_name="q")
+==
+# Set operations and subqueries
+SELECT 1 UNION ALL SELECT 2
+--
+QueryStmt
++-output_column_list=
+| +-$union_all.$col1#3 AS `$col1` [INT64]
++-query=
+  +-SetOperationScan
+    +-column_list=[$union_all.$col1#3]
+    +-op_type=UNION_ALL
+    +-input_item_list=
+      +-SetOperationItem
+      | +-scan=
+      | | +-ProjectScan
+      | |   +-column_list=[$union_all1.$col1#1]
+      | |   +-expr_list=
+      | |   | +-$col1#1 := Literal(type=INT64, value=1)
+      | |   +-input_scan=
+      | |     +-SingleRowScan
+      | +-output_column_list=[$union_all1.$col1#1]
+      +-SetOperationItem
+        +-scan=
+        | +-ProjectScan
+        |   +-column_list=[$union_all2.$col1#2]
+        |   +-expr_list=
+        |   | +-$col1#2 := Literal(type=INT64, value=2)
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-output_column_list=[$union_all2.$col1#2]
+==
+select key from KeyValue union all select key from KeyValue order by 1
+--
+QueryStmt
++-output_column_list=
+| +-$union_all.key#5 AS key [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[$union_all.key#5]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-SetOperationScan
+    |   +-column_list=[$union_all.key#5]
+    |   +-op_type=UNION_ALL
+    |   +-input_item_list=
+    |     +-SetOperationItem
+    |     | +-scan=
+    |     | | +-ProjectScan
+    |     | |   +-column_list=[KeyValue.Key#1]
+    |     | |   +-input_scan=
+    |     | |     +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    |     | +-output_column_list=[KeyValue.Key#1]
+    |     +-SetOperationItem
+    |       +-scan=
+    |       | +-ProjectScan
+    |       |   +-column_list=[KeyValue.Key#3]
+    |       |   +-input_scan=
+    |       |     +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0])
+    |       +-output_column_list=[KeyValue.Key#3]
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$union_all.key#5)
+==
+SELECT (SELECT Key) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#4]
+    +-expr_list=
+    | +-$col1#4 :=
+    |   +-SubqueryExpr
+    |     +-type=INT64
+    |     +-subquery_type=SCALAR
+    |     +-parameter_list=
+    |     | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |     +-subquery=
+    |       +-ProjectScan
+    |         +-column_list=[$expr_subquery.Key#3]
+    |         +-expr_list=
+    |         | +-Key#3 := ColumnRef(type=INT64, column=KeyValue.Key#1, is_correlated=TRUE)
+    |         +-input_scan=
+    |           +-SingleRowScan
+    +-input_scan=
+      +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+==
+SELECT 1 IN (SELECT Key FROM KeyValue)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#3 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#3]
+    +-expr_list=
+    | +-$col1#3 :=
+    |   +-SubqueryExpr
+    |     +-type=BOOL
+    |     +-subquery_type=IN
+    |     +-in_expr=
+    |     | +-Literal(type=INT64, value=1)
+    |     +-subquery=
+    |       +-ProjectScan
+    |         +-column_list=[KeyValue.Key#1]
+    |         +-input_scan=
+    |           +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    +-input_scan=
+      +-SingleRowScan
+==
+# Correlated window keys
+# Partitioning and ordering keys are column references, which can be correlated. A grouping call
+# has a plain column.
+SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
+--
+...
+    |         |           |   +-partition_by_list=
+    |         |           |     +-ColumnRef(type=INT64, column=o.x#1, is_correlated=TRUE)
+...
+==
+SELECT (SELECT COUNT(*) OVER (ORDER BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
+--
+...
+    |         |           |       +-column_ref=
+    |         |           |         +-ColumnRef(type=INT64, column=o.x#1, is_correlated=TRUE)
+...
+==
+SELECT (SELECT m FROM KeyValue MATCH_RECOGNIZE(ORDER BY o.x MEASURES MAX(Key) AS m PATTERN (a) DEFINE a AS TRUE)) FROM (SELECT 1 AS x) o
+--
+...
+    |                 |           +-column_ref=
+    |                 |             +-ColumnRef(type=INT64, column=o.x#1, is_correlated=TRUE)
+...
+==
+# DML
+insert into KeyValue (Key, Value) values (1, 'a')
+--
+InsertStmt
++-table_scan=
+| +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
++-insert_column_list=KeyValue.[Key#1, Value#2]
++-row_list=
+| +-InsertRow
+|   +-value_list=
+|     +-DMLValue
+|     | +-value=
+|     |   +-Literal(type=INT64, value=1)
+|     +-DMLValue
+|       +-value=
+|         +-Literal(type=STRING, value="a")
++-column_access_list=WRITE,WRITE
+==
+insert into KeyValue (Key) values (default), (2)
+--
+InsertStmt
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
++-insert_column_list=[KeyValue.Key#1]
++-row_list=
+| +-InsertRow
+| | +-value_list=
+| |   +-DMLValue
+| |     +-value=
+| |       +-DMLDefault(type=INT64)
+| +-InsertRow
+|   +-value_list=
+|     +-DMLValue
+|       +-value=
+|         +-Literal(type=INT64, value=2)
++-column_access_list=WRITE
+==
+insert into KeyValue (Key, Value) select Key, Value from KeyValue
+--
+InsertStmt
++-table_scan=
+| +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
++-insert_column_list=KeyValue.[Key#1, Value#2]
++-query=
+| +-ProjectScan
+|   +-column_list=KeyValue.[Key#3, Value#4]
+|   +-input_scan=
+|     +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1])
++-query_output_column_list=KeyValue.[Key#3, Value#4]
++-column_access_list=WRITE,WRITE
+==
+delete from KeyValue kv where kv.Key = 1
+--
+DeleteStmt
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0], alias="kv")
++-column_access_list=READ
++-where_expr=
+  +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+    +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    +-Literal(type=INT64, value=1)
+==
+delete from KeyValue where true
+--
+DeleteStmt
++-table_scan=
+| +-TableScan(table=KeyValue)
++-where_expr=
+  +-Literal(type=BOOL, value=true)
+==
+update KeyValue set Value = 'a' where Key = 1
+--
+UpdateStmt
++-table_scan=
+| +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
++-column_access_list=READ,WRITE
++-where_expr=
+| +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-Literal(type=INT64, value=1)
++-update_item_list=
+  +-UpdateItem
+    +-target=
+    | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+    +-set_value=
+      +-DMLValue
+        +-value=
+          +-Literal(type=STRING, value="a")
+==
+update KeyValue set Value = default where true
+--
+UpdateStmt
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Value#2], table=KeyValue, column_index_list=[1])
++-column_access_list=WRITE
++-where_expr=
+| +-Literal(type=BOOL, value=true)
++-update_item_list=
+  +-UpdateItem
+    +-target=
+    | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+    +-set_value=
+      +-DMLValue
+        +-value=
+          +-DMLDefault(type=STRING)
+==
+update KeyValue kv set kv.Value='a' from KeyValue kv2 where kv.Key = kv2.Key
+--
+UpdateStmt
++-table_scan=
+| +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1], alias="kv")
++-column_access_list=READ,WRITE
++-where_expr=
+| +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-ColumnRef(type=INT64, column=KeyValue.Key#3)
++-update_item_list=
+| +-UpdateItem
+|   +-target=
+|   | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+|   +-set_value=
+|     +-DMLValue
+|       +-value=
+|         +-Literal(type=STRING, value="a")
++-from_scan=
+  +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0], alias="kv2")
+==
+merge KeyValue T using KeyValue S on T.Key = S.Key when matched then update set Value = S.Value when not matched then insert (Key, Value) values (S.Key, S.Value)
+--
+MergeStmt
++-table_scan=
+| +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1], alias="T")
++-column_access_list=READ_WRITE,WRITE
++-from_scan=
+| +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1], alias="S")
++-merge_expr=
+| +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-ColumnRef(type=INT64, column=KeyValue.Key#3)
++-when_clause_list=
+  +-MergeWhen
+  | +-match_type=MATCHED
+  | +-action_type=UPDATE
+  | +-update_item_list=
+  |   +-UpdateItem
+  |     +-target=
+  |     | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+  |     +-set_value=
+  |       +-DMLValue
+  |         +-value=
+  |           +-ColumnRef(type=STRING, column=KeyValue.Value#4)
+  +-MergeWhen
+    +-match_type=NOT_MATCHED_BY_TARGET
+    +-action_type=INSERT
+    +-insert_column_list=KeyValue.[Key#1, Value#2]
+    +-insert_row=
+      +-InsertRow
+        +-value_list=
+          +-DMLValue
+          | +-value=
+          |   +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+          +-DMLValue
+            +-value=
+              +-ColumnRef(type=STRING, column=KeyValue.Value#4)
+==
+# DML subqueries
+delete from KeyValue where Key in (select Key from KeyValue)
+--
+DeleteStmt
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
++-column_access_list=READ
++-where_expr=
+  +-SubqueryExpr
+    +-type=BOOL
+    +-subquery_type=IN
+    +-in_expr=
+    | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    +-subquery=
+      +-ProjectScan
+        +-column_list=[KeyValue.Key#3]
+        +-input_scan=
+          +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0])
+==
+update KeyValue set Value = (select Value from KeyValue limit 1) where true
+--
+UpdateStmt
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Value#2], table=KeyValue, column_index_list=[1])
++-column_access_list=WRITE
++-where_expr=
+| +-Literal(type=BOOL, value=true)
++-update_item_list=
+  +-UpdateItem
+    +-target=
+    | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+    +-set_value=
+      +-DMLValue
+        +-value=
+          +-SubqueryExpr
+            +-type=STRING
+            +-subquery_type=SCALAR
+            +-subquery=
+              +-LimitOffsetScan
+                +-column_list=[KeyValue.Value#4]
+                +-input_scan=
+                | +-ProjectScan
+                |   +-column_list=[KeyValue.Value#4]
+                |   +-input_scan=
+                |     +-TableScan(column_list=[KeyValue.Value#4], table=KeyValue, column_index_list=[1])
+                +-limit=
+                  +-Literal(type=INT64, value=1)
+==
+delete from KeyValue where exists(select 1 from KeyValue kv2 where kv2.Key = KeyValue.Key)
+--
+DeleteStmt
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
++-column_access_list=READ
++-where_expr=
+  +-SubqueryExpr
+    +-type=BOOL
+    +-subquery_type=EXISTS
+    +-parameter_list=
+    | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    +-subquery=
+      +-ProjectScan
+        +-column_list=[$expr_subquery.$col1#5]
+        +-expr_list=
+        | +-$col1#5 := Literal(type=INT64, value=1)
+        +-input_scan=
+          +-FilterScan
+            +-column_list=[KeyValue.Key#3]
+            +-input_scan=
+            | +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0], alias="kv2")
+            +-filter_expr=
+              +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+                +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+                +-ColumnRef(type=INT64, column=KeyValue.Key#1, is_correlated=TRUE)
+==
+# DDL
+CREATE OR REPLACE TABLE t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode="ROUND_HALF_EVEN")) OPTIONS(description="q")
+--
+CreateTableStmt
++-name_path=t1
++-create_mode=CREATE_OR_REPLACE
++-option_list=
+| +-description := Literal(type=STRING, value="q")
++-column_definition_list=
+  +-ColumnDefinition
+    +-name="x"
+    +-type=NUMERIC
+    +-annotations=
+    | +-ColumnAnnotations
+    |   +-not_null=TRUE
+    |   +-option_list=
+    |     +-rounding_mode := Literal(type=STRING, value="ROUND_HALF_EVEN")
+    +-column=t1.x#1
+==
+CREATE OR REPLACE TEMP TABLE t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode="ROUND_HALF_EVEN"))
+--
+CreateTableStmt
++-name_path=t1
++-create_scope=CREATE_TEMP
++-create_mode=CREATE_OR_REPLACE
++-column_definition_list=
+  +-ColumnDefinition
+    +-name="x"
+    +-type=NUMERIC
+    +-annotations=
+    | +-ColumnAnnotations
+    |   +-not_null=TRUE
+    |   +-option_list=
+    |     +-rounding_mode := Literal(type=STRING, value="ROUND_HALF_EVEN")
+    +-column=t1.x#1
+==
+CREATE TABLE t1 (a INT64, b STRING, d DATE, PRIMARY KEY (A) NOT ENFORCED, FOREIGN KEY (a, b) REFERENCES KeyValue (Key, Value) NOT ENFORCED) PARTITION BY d
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition(name="a", type=INT64, column=t1.a#1)
+| +-ColumnDefinition(name="b", type=STRING, column=t1.b#2)
+| +-ColumnDefinition(name="d", type=DATE, column=t1.d#3)
++-pseudo_column_list=t1.[_partitiondate#4, _partitiontime#5]
++-primary_key=
+| +-PrimaryKey(column_offset_list=[0], unenforced=TRUE, column_name_list=[A])
++-foreign_key_list=
+| +-ForeignKey(constraint_name="", referencing_column_offset_list=[0, 1], referenced_table=KeyValue, referenced_column_offset_list=[0, 1], match_mode=SIMPLE, update_action=NO_ACTION, delete_action=NO_ACTION, enforced=FALSE, referencing_column_list=a.b)
++-partition_by_list=
+  +-ColumnRef(type=DATE, column=t1.d#3)
+==
+CREATE TABLE t1 (arr ARRAY<INT64>, s STRUCT<a INT64, b STRING>)
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+  +-ColumnDefinition(name="arr", type=ARRAY<INT64>, column=t1.arr#1)
+  +-ColumnDefinition(name="s", type=STRUCT<a INT64, b STRING>, column=t1.s#2)
+==
+CREATE TABLE t1 (s STRUCT<a INT64, b STRING NOT NULL>, r ARRAY<STRUCT<c INT64 NOT NULL>>)
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+  +-ColumnDefinition
+  | +-name="s"
+  | +-type=STRUCT<a INT64, b STRING>
+  | +-annotations=
+  | | +-ColumnAnnotations
+  | |   +-child_list=
+  | |     +-ColumnAnnotations
+  | |     +-ColumnAnnotations(not_null=TRUE)
+  | +-column=t1.s#1
+  +-ColumnDefinition
+    +-name="r"
+    +-type=ARRAY<STRUCT<c INT64>>
+    +-annotations=
+    | +-ColumnAnnotations
+    |   +-child_list=
+    |     +-ColumnAnnotations
+    |       +-child_list=
+    |         +-ColumnAnnotations(not_null=TRUE)
+    +-column=t1.r#2
+==
+CREATE TABLE t1 (e STRUCT<>, n STRUCT<x STRUCT<y INT64 OPTIONS(description="d")>>)
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+  +-ColumnDefinition(name="e", type=STRUCT<>, column=t1.e#1)
+  +-ColumnDefinition
+    +-name="n"
+    +-type=STRUCT<x STRUCT<y INT64>>
+    +-annotations=
+    | +-ColumnAnnotations
+    |   +-child_list=
+    |     +-ColumnAnnotations
+    |       +-child_list=
+    |         +-ColumnAnnotations
+    |           +-option_list=
+    |             +-description := Literal(type=STRING, value="d")
+    +-column=t1.n#2
+==
+CREATE TABLE tt AS SELECT 1 a, 2 b
+--
+CreateTableAsSelectStmt
++-name_path=tt
++-column_definition_list=
+| +-ColumnDefinition(name="a", type=INT64, column=tt.a#3)
+| +-ColumnDefinition(name="b", type=INT64, column=tt.b#4)
++-output_column_list=
+| +-$create_as.a#1 AS a [INT64]
+| +-$create_as.b#2 AS b [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$create_as.[a#1, b#2]
+    +-expr_list=
+    | +-a#1 := Literal(type=INT64, value=1)
+    | +-b#2 := Literal(type=INT64, value=2)
+    +-input_scan=
+      +-SingleRowScan
+==
+# SELECT * EXCEPT and REPLACE
+SELECT * REPLACE (Key+1 AS Key) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$query.Key#3 AS Key [INT64]
+| +-KeyValue.Value#2 AS Value [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.Key#3, KeyValue.Value#2]
+    +-expr_list=
+    | +-Key#3 :=
+    |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |     +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+==
+SELECT *, * EXCEPT (Key) FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Value#2 AS Value [STRING]
+| +-KeyValue.Value#2 AS Value [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=KeyValue.[Key#1, Value#2, Value#2]
+    +-input_scan=
+      +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+==
+# EXTRACT
+SELECT EXTRACT(DATE FROM CAST(NULL AS DATETIME)), EXTRACT(WEEK(TUESDAY) FROM DATE '2020-01-01')
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [DATE]
+| +-$query.$col2#2 AS `$col2` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$query.[$col1#1, $col2#2]
+    +-expr_list=
+    | +-$col1#1 :=
+    | | +-FunctionCall(GoogleSQL:$extract_date(DATETIME) -> DATE)
+    | |   +-Literal(type=DATETIME, value=NULL, has_explicit_type=TRUE)
+    | +-$col2#2 :=
+    |   +-FunctionCall(GoogleSQL:$extract(DATE, ENUM<googlesql.functions.DateTimestampPart>) -> INT64)
+    |     +-Literal(type=DATE, value=2020-01-01, has_explicit_type=TRUE)
+    |     +-Literal(type=ENUM<googlesql.functions.DateTimestampPart>, value=WEEK_TUESDAY)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Struct fields by position
+SELECT STRUCT(1 AS a, 2 AS b)[0]
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-GetStructField
+    |     +-type=INT64
+    |     +-expr=
+    |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
+    |     +-field_idx=0
+    |     +-field_expr_is_positional=TRUE
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT STRUCT(1 AS a, 2 AS b)[OFFSET(0)]
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-GetStructField
+    |     +-type=INT64
+    |     +-expr=
+    |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
+    |     +-field_idx=0
+    |     +-field_expr_is_positional=TRUE
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT STRUCT(1 AS a, 2 AS b)[ORDINAL(1)]
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-GetStructField
+    |     +-type=INT64
+    |     +-expr=
+    |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
+    |     +-field_idx=0
+    |     +-field_expr_is_positional=TRUE
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT STRUCT(1 AS a, 2 AS b)[SAFE_OFFSET(0)]
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-GetStructField
+    |     +-type=INT64
+    |     +-expr=
+    |     | +-Literal(type=STRUCT<a INT64, b INT64>, value={a:1, b:2})
+    |     +-field_idx=0
+    |     +-field_expr_is_positional=TRUE
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT [1,2,3][0]
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:$array_at_offset(ARRAY<INT64>, INT64) -> INT64)
+    |     +-Literal(type=ARRAY<INT64>, value=[1, 2, 3])
+    |     +-Literal(type=INT64, value=0)
+    +-input_scan=
+      +-SingleRowScan
+==
+# DDL: other statements
+DROP TABLE IF EXISTS a.b.t
+--
+DropStmt(object_type="TABLE", is_if_exists=TRUE, name_path=a.b.t)
+==
+DROP SCHEMA ds CASCADE
+--
+DropStmt(object_type="SCHEMA", is_if_exists=FALSE, name_path=ds, drop_mode=CASCADE)
+==
+DROP EXTERNAL TABLE t
+--
+DropStmt(object_type="EXTERNAL TABLE", is_if_exists=FALSE, name_path=t)
+==
+CREATE SCHEMA IF NOT EXISTS ds
+--
+CreateSchemaStmt(name_path=ds, create_mode=CREATE_IF_NOT_EXISTS)
+==
+CREATE SCHEMA IF NOT EXISTS proj.ds3 OPTIONS(description = "x")
+--
+CreateSchemaStmt
++-name_path=proj.ds3
++-create_mode=CREATE_IF_NOT_EXISTS
++-option_list=
+  +-description := Literal(type=STRING, value="x")
+==
+CREATE VIEW v OPTIONS(description="x") AS SELECT 1 AS a
+--
+CreateViewStmt
++-name_path=v
++-option_list=
+| +-description := Literal(type=STRING, value="x")
++-output_column_list=
+| +-$view.a#1 AS a [INT64]
++-query=
+| +-ProjectScan
+|   +-column_list=[$view.a#1]
+|   +-expr_list=
+|   | +-a#1 := Literal(type=INT64, value=1)
+|   +-input_scan=
+|     +-SingleRowScan
++-sql="SELECT 1 AS a"
++-column_definition_list=
+  +-ColumnDefinition(name="a", type=INT64, column=v.a#2)
+==
+CREATE VIEW v (col) AS SELECT Key FROM KeyValue
+--
+CreateViewStmt
++-name_path=v
++-output_column_list=
+| +-KeyValue.Key#1 AS col [INT64]
++-has_explicit_columns=TRUE
++-query=
+| +-ProjectScan
+|   +-column_list=[KeyValue.Key#1]
+|   +-input_scan=
+|     +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
++-sql="SELECT Key FROM KeyValue"
++-column_definition_list=
+  +-ColumnDefinition(name="col", type=INT64, column=v.Key#3)
+==
+ALTER TABLE KeyValue SET OPTIONS(description="a", friendly_name="b")
+--
+AlterTableSetOptionsStmt
++-name_path=KeyValue
++-option_list=
+  +-description := Literal(type=STRING, value="a")
+  +-friendly_name := Literal(type=STRING, value="b")
+==
+ALTER TABLE IF EXISTS nope SET OPTIONS()
+--
+AlterTableSetOptionsStmt(name_path=nope, is_if_exists=TRUE)
+==
+ALTER TABLE KeyValue DROP CONSTRAINT IF EXISTS c
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-DropConstraintAction(is_if_exists=TRUE, name="c")
+==
+ALTER TABLE KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-AddConstraintAction
+    +-is_if_not_exists=FALSE
+    +-constraint=
+    | +-PrimaryKey(column_offset_list=[0], unenforced=TRUE, column_name_list=[Key])
+    +-table=KeyValue
+==
+ALTER TABLE KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(Key) NOT ENFORCED
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-AddConstraintAction
+    +-is_if_not_exists=FALSE
+    +-constraint=
+    | +-ForeignKey(constraint_name="", referencing_column_offset_list=[0], referenced_table=KeyValue, referenced_column_offset_list=[0], match_mode=SIMPLE, update_action=NO_ACTION, delete_action=NO_ACTION, enforced=FALSE, referencing_column_list=Key)
+    +-table=KeyValue
+==
+# Aggregate WHERE after DISTINCT and null handling
+SELECT ARRAY_AGG(DISTINCT Key IGNORE NULLS WHERE Value = 'yes') FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#3 AS `$col1` [ARRAY<INT64>]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.$agg1#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.$agg1#3]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-aggregate_list=
+          +-$agg1#3 :=
+            +-AggregateFunctionCall(GoogleSQL:array_agg(INT64) -> ARRAY<INT64>)
+              +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+              +-distinct=TRUE
+              +-null_handling_modifier=IGNORE_NULLS
+              +-where_expr=
+                +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
+                  +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+                  +-Literal(type=STRING, value="yes")
+==
+# Aggregates with ORDER BY and LIMIT
+SELECT ARRAY_AGG(Key IGNORE NULLS ORDER BY Value DESC LIMIT 1) AS a FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.a#3 AS a [ARRAY<INT64>]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.a#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.a#3]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-aggregate_list=
+          +-a#3 :=
+            +-AggregateFunctionCall(GoogleSQL:array_agg(INT64) -> ARRAY<INT64>)
+              +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+              +-null_handling_modifier=IGNORE_NULLS
+              +-order_by_item_list=
+              | +-OrderByItem
+              |   +-column_ref=
+              |   | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+              |   +-is_descending=TRUE
+              +-limit=
+                +-Literal(type=INT64, value=1)
+==
+SELECT ARRAY_AGG(Key + 1 ORDER BY Key + 1) AS a FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.a#4 AS a [ARRAY<INT64>]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.a#4]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.a#4]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=[KeyValue.Key#1, $orderby.$orderbycol1#3]
+        |   +-expr_list=
+        |   | +-$orderbycol1#3 :=
+        |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+        |   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |   |     +-Literal(type=INT64, value=1)
+        |   +-input_scan=
+        |     +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-aggregate_list=
+          +-a#4 :=
+            +-AggregateFunctionCall(GoogleSQL:array_agg(INT64) -> ARRAY<INT64>)
+              +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#3)
+              +-order_by_item_list=
+                +-OrderByItem
+                  +-column_ref=
+                    +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#3)
+==
+SELECT STRING_AGG(Value ORDER BY Key LIMIT 2) AS s FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.s#3 AS s [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.s#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.s#3]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-aggregate_list=
+          +-s#3 :=
+            +-AggregateFunctionCall(GoogleSQL:string_agg(STRING) -> STRING)
+              +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+              +-order_by_item_list=
+              | +-OrderByItem
+              |   +-column_ref=
+              |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+              +-limit=
+                +-Literal(type=INT64, value=2)
+==
+# Aggregates with their own GROUP BY, hints and HAVING MAX
+CREATE VIEW sq_scratch.multilevel_renderer (value) AS SELECT SUM(SUM(x) GROUP @{abc=1} BY x HAVING COUNT(*) > 0) FROM UNNEST([1,2]) x
+--
+CreateViewStmt
++-name_path=sq_scratch.multilevel_renderer
++-output_column_list=
+| +-$aggregate.$agg1#5 AS value [INT64]
++-has_explicit_columns=TRUE
++-query=
+| +-ProjectScan
+|   +-column_list=[$aggregate.$agg1#5]
+|   +-input_scan=
+|     +-AggregateScan
+|       +-column_list=[$aggregate.$agg1#5]
+|       +-input_scan=
+|       | +-ArrayScan
+|       |   +-column_list=[$array.x#1]
+|       |   +-array_expr_list=
+|       |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+|       |   +-element_column_list=[$array.x#1]
+|       +-aggregate_list=
+|         +-$agg1#5 :=
+|           +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+|             +-ColumnRef(type=INT64, column=$aggregate.$agg1#3)
+|             +-group_by_list=
+|             | +-$groupbymod#2 := ColumnRef(type=INT64, column=$array.x#1)
+|             +-group_by_hint_list=
+|             | +-abc := Literal(type=INT64, value=1)
+|             +-group_by_aggregate_list=
+|             | +-$agg1#3 :=
+|             | | +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+|             | |   +-ColumnRef(type=INT64, column=$array.x#1)
+|             | +-$agg2#4 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+|             +-having_expr=
+|               +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+|                 +-ColumnRef(type=INT64, column=$aggregate.$agg2#4)
+|                 +-Literal(type=INT64, value=0)
++-sql="SELECT SUM(SUM(x) GROUP @{abc=1} BY x HAVING COUNT(*) > 0) FROM UNNEST([1,2]) x"
++-column_definition_list=
+  +-ColumnDefinition(name="value", type=INT64, column=sq_scratch.multilevel_renderer.$col1#6)
+==
+# ALTER TABLE column actions
+ALTER TABLE KeyValue ADD COLUMN bar STRING, ADD COLUMN IF NOT EXISTS baz INT64
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-AddColumnAction
+  | +-is_if_not_exists=FALSE
+  | +-column_definition=
+  |   +-ColumnDefinition(name="bar", type=STRING, column=KeyValue.bar#1)
+  +-AddColumnAction
+    +-is_if_not_exists=TRUE
+    +-column_definition=
+      +-ColumnDefinition(name="baz", type=INT64, column=KeyValue.baz#2)
+==
+ALTER TABLE KeyValue DROP COLUMN Key, ADD COLUMN Key STRING
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-DropColumnAction(is_if_exists=FALSE, name="Key")
+  +-AddColumnAction
+    +-is_if_not_exists=FALSE
+    +-column_definition=
+      +-ColumnDefinition(name="Key", type=STRING, column=KeyValue.Key#1)
+==
+ALTER TABLE KeyValue RENAME COLUMN Key TO k2, RENAME COLUMN IF EXISTS z TO z2
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-RenameColumnAction(name="Key", new_name="k2")
+  +-RenameColumnAction(is_if_exists=TRUE, name="z", new_name="z2")
+==
+ALTER TABLE KeyValue RENAME TO foo.bar
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-RenameToAction(new_path=foo.bar)
+==
+ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='d'), ALTER COLUMN IF EXISTS z DROP NOT NULL, ALTER COLUMN Value DROP DEFAULT
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-AlterColumnOptionsAction
+  | +-column="Key"
+  | +-option_list=
+  |   +-description := Literal(type=STRING, value="d")
+  +-AlterColumnDropNotNullAction(is_if_exists=TRUE, column="z")
+  +-AlterColumnDropDefaultAction(column="Value")
+==
+ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-AlterColumnSetDataTypeAction(column="Key", updated_type=NUMERIC)
+==
+ALTER TABLE ParameterizedValue ALTER COLUMN Value SET DATA TYPE STRING(42)
+--
+AlterTableStmt
++-name_path=ParameterizedValue
++-alter_action_list=
+  +-AlterColumnSetDataTypeAction
+    +-column="Value"
+    +-updated_type=STRING
+    +-updated_type_parameters=(max_length=42)
+    +-updated_annotations=
+      +-ColumnAnnotations(type_parameters=(max_length=42))
+==
+ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci'
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-SetCollateClause
+    +-collation_name=
+      +-Literal(type=STRING, value="und:ci")
+==
+# ALTER of other objects
+# BigQuery supports this for views, but not for materialized views (dry runs 2026-08-02).
+ALTER VIEW IF EXISTS KeyValue ALTER COLUMN Key SET OPTIONS(description = 'd')
+--
+AlterViewStmt
++-name_path=KeyValue
++-alter_action_list=
+| +-AlterColumnOptionsAction
+|   +-column="Key"
+|   +-option_list=
+|     +-description := Literal(type=STRING, value="d")
++-is_if_exists=TRUE
+==
+ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = 'd')
+--
+AlterMaterializedViewStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-SetOptionsAction
+    +-option_list=
+      +-description := Literal(type=STRING, value="d")
+==
+# BigQuery does not look the schema up for this action (dry run 2026-08-02).
+ALTER SCHEMA IF EXISTS entity SET DEFAULT COLLATE 'und:ci'
+--
+AlterSchemaStmt
++-name_path=entity
++-alter_action_list=
+| +-SetCollateClause
+|   +-collation_name=
+|     +-Literal(type=STRING, value="und:ci")
++-is_if_exists=TRUE
+==
+# Analytic functions: aliases, and percentiles without a frame
+SELECT Key, ROW_NUMBER() OVER (ORDER BY Value) AS r FROM KeyValue QUALIFY r = 1
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-$analytic.r#4 AS r [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[KeyValue.Key#1, $analytic.r#4]
+    +-input_scan=
+      +-FilterScan
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.r#4]
+        +-input_scan=
+        | +-AnalyticScan
+        |   +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.r#4]
+        |   +-input_scan=
+        |   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        |   +-function_group_list=
+        |     +-AnalyticFunctionGroup
+        |       +-order_by=
+        |       | +-WindowOrdering
+        |       |   +-order_by_item_list=
+        |       |     +-OrderByItem
+        |       |       +-column_ref=
+        |       |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+        |       +-analytic_function_list=
+        |         +-r#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+        +-filter_expr=
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=$analytic.r#4)
+            +-Literal(type=INT64, value=1)
+==
+SELECT PERCENTILE_CONT(Key, 0.5) OVER () FROM KeyValue
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [DOUBLE]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:percentile_cont(DOUBLE, DOUBLE) -> DOUBLE)
+                  +-Cast(INT64 -> DOUBLE)
+                  | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+                  +-Literal(type=DOUBLE, value=0.5)
+==
+# ASSERT
+ASSERT "123" IN ("123", "456") AS "test description"
+--
+AssertStmt
++-expression=
+| +-FunctionCall(GoogleSQL:$in(STRING, repeated(2) STRING) -> BOOL)
+|   +-Literal(type=STRING, value="123")
+|   +-Literal(type=STRING, value="123")
+|   +-Literal(type=STRING, value="456")
++-description="test description"
+==
+# COLLATE keeps its name argument, even an empty one
+SELECT COLLATE('und:ci', '')
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+    |     +-Literal(type=STRING, value="und:ci")
+    |     +-Literal(type=STRING, value="", preserve_in_literal_remover=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT 'und:ci'
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 := Literal(type=STRING, value="und:ci")
+    +-input_scan=
+      +-SingleRowScan
+==
+# Collation and type parameter annotations
+# A column list and an output column print the annotation (ResolvedColumn::DebugString), a
+# computed column only `name#id` (ShortDebugString).
+SELECT COLLATE('a', 'und:ci') AS s
+--
+QueryStmt
++-output_column_list=
+| +-$query.s#1{Collation:"und:ci"} AS s [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.s#1{Collation:"und:ci"}]
+    +-expr_list=
+    | +-s#1 :=
+    |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+    |     +-type_annotation_map={Collation:"und:ci"}
+    |     +-Literal(type=STRING, value="a")
+    |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+CREATE TABLE t (a ARRAY<STRING COLLATE 'und:ci'>) DEFAULT COLLATE 'und:ci'
+--
+CreateTableStmt
++-name_path=t
++-column_definition_list=
+| +-ColumnDefinition
+|   +-name="a"
+|   +-type=ARRAY<STRING>
+|   +-annotations=
+|   | +-ColumnAnnotations
+|   |   +-child_list=
+|   |     +-ColumnAnnotations
+|   |       +-collation_name=
+|   |         +-Literal(type=STRING, value="und:ci")
+|   +-column=t.a#1
++-collation_name=
+  +-Literal(type=STRING, value="und:ci")
+==
+CREATE TABLE t (c1 STRING(5), c2 STRUCT<a ARRAY<STRING(10)>>)
+--
+CreateTableStmt
++-name_path=t
++-column_definition_list=
+  +-ColumnDefinition
+  | +-name="c1"
+  | +-type=STRING
+  | +-annotations=
+  | | +-ColumnAnnotations(type_parameters=(max_length=5))
+  | +-column=t.c1#1
+  +-ColumnDefinition
+    +-name="c2"
+    +-type=STRUCT<a ARRAY<STRING>>
+    +-annotations=
+    | +-ColumnAnnotations
+    |   +-child_list=
+    |     +-ColumnAnnotations
+    |       +-child_list=
+    |         +-ColumnAnnotations(type_parameters=(max_length=10))
+    +-column=t.c2#2
+==
+# Collation of a scan
+# A column list with one table name prints no annotations; collation_list has them.
+SELECT n, s FROM (SELECT 1 AS n, COLLATE('a', 'und:ci') AS s) GROUP BY n, s
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.n#3 AS n [INT64]
+| +-$groupby.s#4{Collation:"und:ci"} AS s [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=$groupby.[n#3, s#4]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=$groupby.[n#3, s#4]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=$subquery1.[n#1, s#2]
+        |   +-expr_list=
+        |   | +-n#1 := Literal(type=INT64, value=1)
+        |   | +-s#2 :=
+        |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+        |   |     +-type_annotation_map={Collation:"und:ci"}
+        |   |     +-Literal(type=STRING, value="a")
+        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-group_by_list=
+        | +-n#3 := ColumnRef(type=INT64, column=$subquery1.n#1)
+        | +-s#4 := ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=$subquery1.s#2{Collation:"und:ci"})
+        +-collation_list=[_,und:ci]
+==
+SELECT COUNT(*) OVER (PARTITION BY n, s) FROM (SELECT 1 AS n, COLLATE('a', 'und:ci') AS s)
+--
+QueryStmt
++-output_column_list=
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$analytic.$analytic1#4]
+    +-input_scan=
+      +-AnalyticScan
+        +-column_list=[$subquery1.n#1, $subquery1.s#2{Collation:"und:ci"}, $analytic.$analytic1#4]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=$subquery1.[n#1, s#2]
+        |   +-expr_list=
+        |   | +-n#1 := Literal(type=INT64, value=1)
+        |   | +-s#2 :=
+        |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+        |   |     +-type_annotation_map={Collation:"und:ci"}
+        |   |     +-Literal(type=STRING, value="a")
+        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-function_group_list=
+          +-AnalyticFunctionGroup
+            +-partition_by=
+            | +-WindowPartitioning
+            |   +-partition_by_list=
+            |   | +-ColumnRef(type=INT64, column=$subquery1.n#1)
+            |   | +-ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=$subquery1.s#2{Collation:"und:ci"})
+            |   +-collation_list=[_,und:ci]
+            +-analytic_function_list=
+              +-$analytic1#4 :=
+                +-AnalyticFunctionCall(GoogleSQL:$count_star() -> INT64)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+# Collation of an aggregate call
+SELECT COUNT(DISTINCT s) FROM (SELECT COLLATE('a', 'und:ci') AS s)
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#2 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.$agg1#2]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.$agg1#2]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=[$subquery1.s#1{Collation:"und:ci"}]
+        |   +-expr_list=
+        |   | +-s#1 :=
+        |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+        |   |     +-type_annotation_map={Collation:"und:ci"}
+        |   |     +-Literal(type=STRING, value="a")
+        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-aggregate_list=
+          +-$agg1#2 :=
+            +-AggregateFunctionCall(GoogleSQL:count(STRING) -> INT64)
+              +-ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=$subquery1.s#1{Collation:"und:ci"})
+              +-collation_list=[und:ci]
+              +-distinct=TRUE
+==
+# Collation named binary
+# The sample catalog's `binary` collation. COLLATE(x, '') adds no annotation.
+SELECT b, u FROM collated GROUP BY b, u
+--
+QueryStmt
++-output_column_list=
+| +-$groupby.b#3{Collation:"binary"} AS b [STRING]
+| +-$groupby.u#4{Collation:"und:ci"} AS u [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=$groupby.[b#3, u#4]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=$groupby.[b#3, u#4]
+        +-input_scan=
+        | +-TableScan(column_list=collated.[b#1, u#2], table=collated, column_index_list=[0, 1])
+        +-group_by_list=
+        | +-b#3 := ColumnRef(type=STRING, type_annotation_map={Collation:"binary"}, column=collated.b#1{Collation:"binary"})
+        | +-u#4 := ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=collated.u#2{Collation:"und:ci"})
+        +-collation_list=[binary,und:ci]
+==
+# Collation of an IN subquery and of an ORDER BY item
+SELECT s IN (SELECT 'b') FROM (SELECT COLLATE('a', 'und:ci') AS s)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#3 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#3]
+    +-expr_list=
+    | +-$col1#3 :=
+    |   +-SubqueryExpr
+    |     +-type=BOOL
+    |     +-subquery_type=IN
+    |     +-in_expr=
+    |     | +-ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=$subquery1.s#1{Collation:"und:ci"})
+    |     +-in_collation=und:ci
+    |     +-subquery=
+    |       +-ProjectScan
+    |         +-column_list=[$expr_subquery.$col1#2]
+    |         +-expr_list=
+    |         | +-$col1#2 := Literal(type=STRING, value="b")
+    |         +-input_scan=
+    |           +-SingleRowScan
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=[$subquery1.s#1{Collation:"und:ci"}]
+        +-expr_list=
+        | +-s#1 :=
+        |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+        |     +-type_annotation_map={Collation:"und:ci"}
+        |     +-Literal(type=STRING, value="a")
+        |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        +-input_scan=
+          +-SingleRowScan
+==
+SELECT s FROM (SELECT COLLATE('a', 'und:ci') AS s) ORDER BY s
+--
+QueryStmt
++-output_column_list=
+| +-$subquery1.s#1{Collation:"und:ci"} AS s [STRING]
++-query=
+  +-OrderByScan
+    +-column_list=[$subquery1.s#1{Collation:"und:ci"}]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[$subquery1.s#1{Collation:"und:ci"}]
+    |   +-expr_list=
+    |   | +-s#1 :=
+    |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+    |   |     +-type_annotation_map={Collation:"und:ci"}
+    |   |     +-Literal(type=STRING, value="a")
+    |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    |   +-input_scan=
+    |     +-SingleRowScan
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+        | +-ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=$subquery1.s#1{Collation:"und:ci"})
+        +-collation=und:ci
+==
+# Empty collation
+SELECT COLLATE('a', '') AS s
+--
+QueryStmt
++-output_column_list=
+| +-$query.s#1 AS s [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.s#1]
+    +-expr_list=
+    | +-s#1 :=
+    |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+    |     +-Literal(type=STRING, value="a")
+    |     +-Literal(type=STRING, value="", preserve_in_literal_remover=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+# The DDL keeps the empty collation of the source.
+CREATE TABLE tt (a STRING COLLATE '')
+--
+CreateTableStmt
++-name_path=tt
++-column_definition_list=
+  +-ColumnDefinition
+    +-name="a"
+    +-type=STRING
+    +-annotations=
+    | +-ColumnAnnotations
+    |   +-collation_name=
+    |     +-Literal(type=STRING, value="")
+    +-column=tt.a#1
+==
+# Collation of ARRAY_INCLUDES
+# The operation collation is the element's: `und:ci`, not `<und:ci>`.
+CREATE VIEW v AS SELECT ARRAY_INCLUDES(['y'], COLLATE('Y', 'und:ci')) AS a, ARRAY_INCLUDES_ANY(['y'], [COLLATE('Y', 'und:ci')]) AS b
+--
+CreateViewStmt
++-name_path=v
++-output_column_list=
+| +-$view.a#1 AS a [BOOL]
+| +-$view.b#2 AS b [BOOL]
++-query=
+| +-ProjectScan
+|   +-column_list=$view.[a#1, b#2]
+|   +-expr_list=
+|   | +-a#1 :=
+|   | | +-FunctionCall(GoogleSQL:array_includes(ARRAY<STRING> array_to_search, STRING search_value) -> BOOL)
+|   | |   +-Literal(type=ARRAY<STRING>, value=["y"])
+|   | |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+|   | |   | +-type_annotation_map={Collation:"und:ci"}
+|   | |   | +-Literal(type=STRING, value="Y")
+|   | |   | +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+|   | |   +-collation_list=[und:ci]
+|   | +-b#2 :=
+|   |   +-FunctionCall(GoogleSQL:array_includes_any(ARRAY<STRING> array_to_search, ARRAY<STRING> search_values) -> BOOL)
+|   |     +-Literal(type=ARRAY<STRING>, value=["y"])
+|   |     +-FunctionCall(GoogleSQL:$make_array(repeated(1) STRING) -> ARRAY<STRING>)
+|   |     | +-type_annotation_map=<{Collation:"und:ci"}>
+|   |     | +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+|   |     |   +-type_annotation_map={Collation:"und:ci"}
+|   |     |   +-Literal(type=STRING, value="Y")
+|   |     |   +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+|   |     +-collation_list=[und:ci]
+|   +-input_scan=
+|     +-SingleRowScan
++-sql="SELECT ARRAY_INCLUDES(['y'], COLLATE('Y', 'und:ci')) AS a, ARRAY_INCLUDES_ANY(['y'], [COLLATE('Y', 'und:ci')]) AS b"
++-column_definition_list=
+  +-ColumnDefinition(name="a", type=BOOL, column=v.a#3)
+  +-ColumnDefinition(name="b", type=BOOL, column=v.b#4)
+==
+# Collation of ORDER BY in an aggregate
+# Without the collation, `a,B,d,C,e` sorts as `B,C,a,d,e` where BigQuery answers `a,B,C,d,e`.
+SELECT STRING_AGG(x ORDER BY COLLATE(x, 'und:ci')) FROM UNNEST(['a']) AS x
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#3 AS `$col1` [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.$agg1#3]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.$agg1#3]
+        +-input_scan=
+        | +-ProjectScan
+        |   +-column_list=[$array.x#1, $orderby.$orderbycol1#2{Collation:"und:ci"}]
+        |   +-expr_list=
+        |   | +-$orderbycol1#2 :=
+        |   |   +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+        |   |     +-type_annotation_map={Collation:"und:ci"}
+        |   |     +-ColumnRef(type=STRING, column=$array.x#1)
+        |   |     +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        |   +-input_scan=
+        |     +-ArrayScan
+        |       +-column_list=[$array.x#1]
+        |       +-array_expr_list=
+        |       | +-Literal(type=ARRAY<STRING>, value=["a"])
+        |       +-element_column_list=[$array.x#1]
+        +-aggregate_list=
+          +-$agg1#3 :=
+            +-AggregateFunctionCall(GoogleSQL:string_agg(STRING) -> STRING)
+              +-ColumnRef(type=STRING, column=$array.x#1)
+              +-order_by_item_list=
+                +-OrderByItem
+                  +-column_ref=
+                  | +-ColumnRef(type=STRING, type_annotation_map={Collation:"und:ci"}, column=$orderby.$orderbycol1#2{Collation:"und:ci"})
+                  +-collation=und:ci
+==
+# Collation of GREATEST and LEAST
+# collation_list says that the function compares under the collation.
+SELECT GREATEST(COLLATE('B','und:ci'), 'a') AS g
+--
+QueryStmt
++-output_column_list=
+| +-$query.g#1{Collation:"und:ci"} AS g [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.g#1{Collation:"und:ci"}]
+    +-expr_list=
+    | +-g#1 :=
+    |   +-FunctionCall(GoogleSQL:greatest(repeated(2) STRING) -> STRING)
+    |     +-type_annotation_map={Collation:"und:ci"}
+    |     +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+    |     | +-type_annotation_map={Collation:"und:ci"}
+    |     | +-Literal(type=STRING, value="B")
+    |     | +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    |     +-Literal(type=STRING, value="a")
+    |     +-collation_list=[und:ci]
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT LEAST(COLLATE('B','und:ci'), 'a') AS g
+--
+QueryStmt
++-output_column_list=
+| +-$query.g#1{Collation:"und:ci"} AS g [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.g#1{Collation:"und:ci"}]
+    +-expr_list=
+    | +-g#1 :=
+    |   +-FunctionCall(GoogleSQL:least(repeated(2) STRING) -> STRING)
+    |     +-type_annotation_map={Collation:"und:ci"}
+    |     +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+    |     | +-type_annotation_map={Collation:"und:ci"}
+    |     | +-Literal(type=STRING, value="B")
+    |     | +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+    |     +-Literal(type=STRING, value="a")
+    |     +-collation_list=[und:ci]
+    +-input_scan=
+      +-SingleRowScan
+==
+# Column defaults
+CREATE TABLE t (a INT64 DEFAULT CAST(1 as INT64))
+--
+CreateTableStmt
++-name_path=t
++-column_definition_list=
+  +-ColumnDefinition
+    +-name="a"
+    +-type=INT64
+    +-column=t.a#1
+    +-default_value=
+      +-ColumnDefaultValue
+        +-expression=
+        | +-Literal(type=INT64, value=1, has_explicit_type=TRUE)
+        +-sql="CAST(1 as INT64)"
+==
+# A column with a default is resolved after every column without one.
+CREATE TABLE t (a STRING, b INT64 DEFAULT 1, c INT64)
+--
+CreateTableStmt
++-name_path=t
++-column_definition_list=
+  +-ColumnDefinition(name="a", type=STRING, column=t.a#1)
+  +-ColumnDefinition
+  | +-name="b"
+  | +-type=INT64
+  | +-column=t.b#3
+  | +-default_value=
+  |   +-ColumnDefaultValue
+  |     +-expression=
+  |     | +-Literal(type=INT64, value=1)
+  |     +-sql="1"
+  +-ColumnDefinition(name="c", type=INT64, column=t.c#2)
+==
+# `sql` is the source text, quotes included.
+ALTER TABLE KeyValue ALTER COLUMN value SET DEFAULT "prefix_"
+--
+AlterTableStmt
++-name_path=KeyValue
++-alter_action_list=
+  +-AlterColumnSetDefaultAction
+    +-column="value"
+    +-default_value=
+      +-ColumnDefaultValue
+        +-expression=
+        | +-Literal(type=STRING, value="prefix_")
+        +-sql='"prefix_"'
+==
+# The source of a parenthesized default is what is inside the parentheses, spaces included.
+CREATE TABLE t (a FLOAT64 DEFAULT ( rand() ))
+--
+CreateTableStmt
++-name_path=t
++-column_definition_list=
+  +-ColumnDefinition
+    +-name="a"
+    +-type=DOUBLE
+    +-column=t.a#1
+    +-default_value=
+      +-ColumnDefaultValue
+        +-expression=
+        | +-FunctionCall(GoogleSQL:rand() -> DOUBLE)
+        +-sql="rand()"
+==
+# WITH CONNECTION
+# create_table.test records the list for `create table t (a int64) with connection default;`.
+CREATE TABLE t (a INT64) WITH CONNECTION DEFAULT
+--
+CreateTableStmt
++-name_path=t
++-column_definition_list=
+| +-ColumnDefinition(name="a", type=INT64, column=t.a#1)
++-connection_list=
+  +-ConnectionList
+    +-connection=
+      +-Connection(connection=$connection_default)
+==
+# CREATE TABLE AS SELECT with collations
+# The query is cast only where a type differs, and only the columns whose annotations differ
+# (CreateWrapperScanWithCasts): here no cast at all, a column left alone, and a cast that drops a
+# collation. Measured with googlesql-frontend under LANGUAGE_FEATURES_MAXIMUM plus
+# FEATURE_COLLATION_SUPPORT; BigQuery accepts all three (2026-08-02).
+CREATE TABLE t1 (x STRING COLLATE 'und:ci') AS SELECT 'a' AS x
+--
+CreateTableAsSelectStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition
+|   +-name="x"
+|   +-type=STRING
+|   +-annotations=
+|   | +-ColumnAnnotations
+|   |   +-collation_name=
+|   |     +-Literal(type=STRING, value="und:ci")
+|   +-column=t1.x#1
++-output_column_list=
+| +-$create_as.x#2 AS x [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$create_as.x#2]
+    +-expr_list=
+    | +-x#2 := Literal(type=STRING, value="a")
+    +-input_scan=
+      +-SingleRowScan
+==
+CREATE TABLE t1 (x STRING COLLATE 'und:ci', y FLOAT64) AS SELECT COLLATE('a', 'und:ci') AS x, 1 AS y
+--
+CreateTableAsSelectStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition
+| | +-name="x"
+| | +-type=STRING
+| | +-annotations=
+| | | +-ColumnAnnotations
+| | |   +-collation_name=
+| | |     +-Literal(type=STRING, value="und:ci")
+| | +-column=t1.x#1
+| +-ColumnDefinition(name="y", type=DOUBLE, column=t1.y#2)
++-output_column_list=
+| +-$create_as.x#3{Collation:"und:ci"} AS x [STRING]
+| +-$create_as_cast.y#5 AS y [DOUBLE]
++-query=
+  +-ProjectScan
+    +-column_list=[$create_as.x#3{Collation:"und:ci"}, $create_as_cast.y#5]
+    +-expr_list=
+    | +-y#5 := Literal(type=DOUBLE, value=1)
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=$create_as.[x#3, y#4]
+        +-expr_list=
+        | +-x#3 :=
+        | | +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+        | |   +-type_annotation_map={Collation:"und:ci"}
+        | |   +-Literal(type=STRING, value="a")
+        | |   +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        | +-y#4 := Literal(type=INT64, value=1)
+        +-input_scan=
+          +-SingleRowScan
+==
+CREATE TABLE t1 (x STRUCT<a STRING>, y FLOAT64) AS SELECT STRUCT(COLLATE('a', 'und:ci') AS b) AS x, 1 AS y
+--
+CreateTableAsSelectStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition(name="x", type=STRUCT<a STRING>, column=t1.x#1)
+| +-ColumnDefinition(name="y", type=DOUBLE, column=t1.y#2)
++-output_column_list=
+| +-$create_as_cast.x#5 AS x [STRUCT<a STRING>]
+| +-$create_as_cast.y#6 AS y [DOUBLE]
++-query=
+  +-ProjectScan
+    +-column_list=$create_as_cast.[x#5, y#6]
+    +-expr_list=
+    | +-x#5 :=
+    | | +-Cast(STRUCT<b STRING> -> STRUCT<a STRING>)
+    | |   +-ColumnRef(type=STRUCT<b STRING>, type_annotation_map=<{Collation:"und:ci"}>, column=$create_as.x#3<{Collation:"und:ci"}>)
+    | +-y#6 := Literal(type=DOUBLE, value=1)
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=$create_as.[x#3, y#4]
+        +-expr_list=
+        | +-x#3 :=
+        | | +-MakeStruct
+        | |   +-type=STRUCT<b STRING>
+        | |   +-field_list=
+        | |     +-FunctionCall(GoogleSQL:collate(STRING, STRING) -> STRING)
+        | |       +-type_annotation_map={Collation:"und:ci"}
+        | |       +-Literal(type=STRING, value="a")
+        | |       +-Literal(type=STRING, value="und:ci", preserve_in_literal_remover=TRUE)
+        | +-y#4 := Literal(type=INT64, value=1)
+        +-input_scan=
+          +-SingleRowScan
+==
+# Pseudo columns in PARTITION BY
+CREATE TABLE t1 (x INT64) PARTITION BY TIMESTAMP_TRUNC(_PARTITIONTIME, MONTH)
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition(name="x", type=INT64, column=t1.x#1)
++-pseudo_column_list=t1.[_partitiondate#2, _partitiontime#3]
++-partition_by_list=
+  +-FunctionCall(GoogleSQL:timestamp_trunc(TIMESTAMP, ENUM<googlesql.functions.DateTimestampPart>, optional(0) STRING) -> TIMESTAMP)
+    +-ColumnRef(type=TIMESTAMP, column=t1._partitiontime#3)
+    +-Literal(type=ENUM<googlesql.functions.DateTimestampPart>, value=MONTH)
+==
+CREATE TABLE t1 (x INT64) PARTITION BY DATE(_partitiontime)
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition(name="x", type=INT64, column=t1.x#1)
++-pseudo_column_list=t1.[_partitiondate#2, _partitiontime#3]
++-partition_by_list=
+  +-FunctionCall(GoogleSQL:date(TIMESTAMP, optional(0) STRING) -> DATE)
+    +-ColumnRef(type=TIMESTAMP, column=t1._partitiontime#3)
+==
+CREATE TABLE t1 (x INT64) PARTITION BY DATE(_PARTITIONTIME)
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition(name="x", type=INT64, column=t1.x#1)
++-pseudo_column_list=t1.[_partitiondate#2, _partitiontime#3]
++-partition_by_list=
+  +-FunctionCall(GoogleSQL:date(TIMESTAMP, optional(0) STRING) -> DATE)
+    +-ColumnRef(type=TIMESTAMP, column=t1._partitiontime#3)
+==
+# Pseudo columns are declared for a partitioning or clustering clause only
+CREATE TABLE t1 (x INT64)
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+  +-ColumnDefinition(name="x", type=INT64, column=t1.x#1)
+==
+CREATE TABLE t1 (x INT64) CLUSTER BY x
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition(name="x", type=INT64, column=t1.x#1)
++-pseudo_column_list=t1.[_partitiondate#2, _partitiontime#3]
++-cluster_by_list=
+  +-ColumnRef(type=INT64, column=t1.x#1)
+==
+# Partitioning by a pseudo column itself
+CREATE TABLE t1 (a INT64) PARTITION BY _PARTITIONDATE
+--
+CreateTableStmt
++-name_path=t1
++-column_definition_list=
+| +-ColumnDefinition(name="a", type=INT64, column=t1.a#1)
++-pseudo_column_list=t1.[_partitiondate#2, _partitiontime#3]
++-partition_by_list=
+  +-ColumnRef(type=DATE, column=t1._partitiondate#2)
+==
+# Typed constructors
+SELECT ARRAY<FLOAT64>[1, 2] AS a
+--
+QueryStmt
++-output_column_list=
+| +-$query.a#1 AS a [ARRAY<DOUBLE>]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.a#1]
+    +-expr_list=
+    | +-a#1 := Literal(type=ARRAY<DOUBLE>, value=[1, 2], has_explicit_type=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT STRUCT<x INT64>(1) AS s
+--
+QueryStmt
++-output_column_list=
+| +-$query.s#1 AS s [STRUCT<x INT64>]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.s#1]
+    +-expr_list=
+    | +-s#1 := Literal(type=STRUCT<x INT64>, value={x:1}, has_explicit_type=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Measure columns
+SELECT AGG(measure_ratio_price_to_quantity) FROM MeasureTable_SingleKey
+--
+...
+              +-ColumnRef(type=MEASURE<DOUBLE>, column=MeasureTable_SingleKey.measure_ratio_price_to_quantity#12)
+==
+# Graph labels, printed with the name of the graph
+# A wildcard has no label from the catalog.
+GRAPH aml MATCH (n:Person|Account)-[e:Transfer]->(m) RETURN n.id AS id
+--
+...
+              | |   | | |     +-GraphLabel(parse_location=19-25, label=aml.Person)
+              | |   | | |     +-GraphLabel(parse_location=26-33, label=aml.Account)
+...
+              | |   | | | +-GraphLabel(parse_location=38-46, label=aml.Transfer)
+...
+==
+# Graph path types nested in other types
+GRAPH aml MATCH p=(n:Person)-[e:Transfer]->(m:Account) RETURN ARRAY_LENGTH([STRUCT(p AS path)]) AS size
+--
+...
+                |   +-FunctionCall(GoogleSQL:array_length(ARRAY<STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>>) -> INT64)
+                |     +-FunctionCall(GoogleSQL:$make_array(repeated(1) STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>) -> ARRAY<STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>>)
+...
+                |         +-type=STRUCT<path PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>>
+...
+                |           +-ColumnRef(type=PATH<node: GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, data BYTES, id INT64, name STRING>, edge: GRAPH_EDGE(aml)<accountId INT64, amount UINT64, targetAccountId INT64>>, column=$graph_table.p#4)
+...
+==
+# Graph properties of type UINT32
+GRAPH aml MATCH (n:Person) RETURN n.age AS age
+--
+...
+| +-$graph_table.age#2 AS age [UINT32]
+...
+                |   +-GraphGetElementProperty
+                |     +-type=UINT32
+...
+                |     +-property=age(UINT32)
+...
+==
+# Graph measure definitions
+# A property reference has a name but no column (googlesql-frontend 0.12.0, 2026-10-24).
+CREATE PROPERTY GRAPH g NODE TABLES (KeyValue KEY(key) PROPERTIES(MEASURE(SUM(k)) AS metric, key AS k, value))
+--
+CreatePropertyGraphStmt
++-name_path=g
++-node_table_list=
+| +-GraphElementTable
+|   +-alias="KeyValue"
+|   +-input_scan=
+|   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+|   +-key_list=
+|   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-label_name_list=[KeyValue]
+|   +-property_definition_list=
+|     +-GraphPropertyDefinition
+|     | +-expr=
+|     | | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|     | +-sql="key"
+|     | +-property_declaration_name="k"
+|     +-GraphPropertyDefinition
+|     | +-expr=
+|     | | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+|     | +-sql="value"
+|     | +-property_declaration_name="value"
+|     +-GraphPropertyDefinition
+|       +-expr=
+|       | +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+|       |   +-CatalogColumnRef(type=INT64, name="k")
+|       +-sql="SUM(k)"
+|       +-property_declaration_name="metric"
+|       +-is_measure=TRUE
++-label_list=
+| +-GraphElementLabel(name="KeyValue", property_declaration_name_list=[k, value, metric])
++-property_declaration_list=
+  +-GraphPropertyDeclaration(name="k", type=INT64)
+  +-GraphPropertyDeclaration(name="value", type=STRING)
+  +-GraphPropertyDeclaration(name="metric", type=INT64)
+==
+# Graph measure definitions: the case of a property reference
+# The reference keeps the case of the source, whatever the declaration says (googlesql-frontend
+# 0.12.0, 2026-10-24).
+CREATE PROPERTY GRAPH g NODE TABLES (KeyValue KEY(key) PROPERTIES(MEASURE(SUM(K)) AS metric, key AS k, value))
+--
+CreatePropertyGraphStmt
++-name_path=g
++-node_table_list=
+| +-GraphElementTable
+|   +-alias="KeyValue"
+|   +-input_scan=
+|   | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+|   +-key_list=
+|   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-label_name_list=[KeyValue]
+|   +-property_definition_list=
+|     +-GraphPropertyDefinition
+|     | +-expr=
+|     | | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|     | +-sql="key"
+|     | +-property_declaration_name="k"
+|     +-GraphPropertyDefinition
+|     | +-expr=
+|     | | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+|     | +-sql="value"
+|     | +-property_declaration_name="value"
+|     +-GraphPropertyDefinition
+|       +-expr=
+|       | +-AggregateFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+|       |   +-CatalogColumnRef(type=INT64, name="K")
+|       +-sql="SUM(K)"
+|       +-property_declaration_name="metric"
+|       +-is_measure=TRUE
++-label_list=
+| +-GraphElementLabel(name="KeyValue", property_declaration_name_list=[k, value, metric])
++-property_declaration_list=
+  +-GraphPropertyDeclaration(name="k", type=INT64)
+  +-GraphPropertyDeclaration(name="value", type=STRING)
+  +-GraphPropertyDeclaration(name="metric", type=INT64)
+==
+# AGG
+# googlesql-frontend 0.12.0 under FEATURE_ENABLE_MEASURES.
+SELECT AGG(measure_sum_quantity) FROM MeasureTable_SingleKey
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.$agg1#15 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.$agg1#15]
+    +-input_scan=
+      +-AggregateScan
+        +-column_list=[$aggregate.$agg1#15]
+        +-input_scan=
+        | +-TableScan(column_list=[MeasureTable_SingleKey.measure_sum_quantity#9], table=MeasureTable_SingleKey, column_index_list=[8])
+        +-aggregate_list=
+          +-$agg1#15 :=
+            +-AggregateFunctionCall(GoogleSQL:AGG(MEASURE<INT64>) -> INT64)
+              +-ColumnRef(type=MEASURE<INT64>, column=MeasureTable_SingleKey.measure_sum_quantity#9)
+==
+# Hints
+@{h1=4} DELETE FROM KeyValue WHERE true
+--
+DeleteStmt
++-hint_list=
+| +-h1 := Literal(type=INT64, value=4)
++-table_scan=
+| +-TableScan(table=KeyValue)
++-where_expr=
+  +-Literal(type=BOOL, value=true)
+==
+CREATE VIEW v AS SELECT @{ key=1, db1.key='x', `db2`.key=y } 123 AS x
+--
+CreateViewStmt
++-name_path=v
++-output_column_list=
+| +-$view.x#1 AS x [INT64]
++-query=
+| +-ProjectScan
+|   +-column_list=[$view.x#1]
+|   +-hint_list=
+|   | +-key := Literal(type=INT64, value=1)
+|   | +-db1.key := Literal(type=STRING, value="x")
+|   | +-db2.key := Literal(type=STRING, value="y")
+|   +-input_scan=
+|     +-ProjectScan
+|       +-column_list=[$view.x#1]
+|       +-expr_list=
+|       | +-x#1 := Literal(type=INT64, value=123)
+|       +-input_scan=
+|         +-SingleRowScan
++-sql="SELECT @{ key=1, db1.key='x', `db2`.key=y } 123 AS x"
++-column_definition_list=
+  +-ColumnDefinition(name="x", type=INT64, column=v.x#2)
+==
+CREATE VIEW v AS SELECT 1 AS x FROM KeyValue @{hint=kv1}, KeyValue @{hint=kv2} AS kv2, KeyValue @3 AS kv3
+--
+CreateViewStmt
++-name_path=v
++-output_column_list=
+| +-$view.x#7 AS x [INT64]
++-query=
+| +-ProjectScan
+|   +-column_list=[$view.x#7]
+|   +-expr_list=
+|   | +-x#7 := Literal(type=INT64, value=1)
+|   +-input_scan=
+|     +-JoinScan
+|       +-left_scan=
+|       | +-JoinScan
+|       |   +-left_scan=
+|       |   | +-TableScan
+|       |   |   +-hint_list=
+|       |   |   | +-hint := Literal(type=STRING, value="kv1")
+|       |   |   +-table=KeyValue
+|       |   +-right_scan=
+|       |     +-TableScan
+|       |       +-hint_list=
+|       |       | +-hint := Literal(type=STRING, value="kv2")
+|       |       +-table=KeyValue
+|       |       +-alias="kv2"
+|       +-right_scan=
+|         +-TableScan
+|           +-hint_list=
+|           | +-num_shards := Literal(type=INT64, value=3)
+|           +-table=KeyValue
+|           +-alias="kv3"
++-sql="SELECT 1 AS x FROM KeyValue @{hint=kv1}, KeyValue @{hint=kv2} AS kv2, KeyValue @3 AS kv3"
++-column_definition_list=
+  +-ColumnDefinition(name="x", type=INT64, column=v.x#8)
+==
+CREATE VIEW v AS SELECT SUM(x) OVER (PARTITION @123 @{a=1, b=2} BY label ORDER @567 @{c=3, d=4} BY x) AS y FROM t
+--
+CreateViewStmt
++-name_path=v
++-output_column_list=
+| +-$analytic.y#4 AS y [INT64]
++-query=
+| +-ProjectScan
+|   +-column_list=[$analytic.y#4]
+|   +-input_scan=
+|     +-AnalyticScan
+|       +-column_list=[t.x#1, t.label#2, $analytic.y#4]
+|       +-input_scan=
+|       | +-TableScan(column_list=t.[x#1, label#2], table=t, column_index_list=[0, 1])
+|       +-function_group_list=
+|         +-AnalyticFunctionGroup
+|           +-partition_by=
+|           | +-WindowPartitioning
+|           |   +-partition_by_list=
+|           |   | +-ColumnRef(type=STRING, column=t.label#2)
+|           |   +-hint_list=
+|           |     +-num_shards := Literal(type=INT64, value=123)
+|           |     +-a := Literal(type=INT64, value=1)
+|           |     +-b := Literal(type=INT64, value=2)
+|           +-order_by=
+|           | +-WindowOrdering
+|           |   +-order_by_item_list=
+|           |   | +-OrderByItem
+|           |   |   +-column_ref=
+|           |   |     +-ColumnRef(type=INT64, column=t.x#1)
+|           |   +-hint_list=
+|           |     +-num_shards := Literal(type=INT64, value=567)
+|           |     +-c := Literal(type=INT64, value=3)
+|           |     +-d := Literal(type=INT64, value=4)
+|           +-analytic_function_list=
+|             +-y#4 :=
+|               +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+|                 +-ColumnRef(type=INT64, column=t.x#1)
+|                 +-window_frame=
+|                   +-WindowFrame(frame_unit=RANGE)
+|                     +-start_expr=
+|                     | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+|                     +-end_expr=
+|                       +-WindowFrameExpr(boundary_type=CURRENT ROW)
++-sql="SELECT SUM(x) OVER (PARTITION @123 @{a=1, b=2} BY label ORDER @567 @{c=3, d=4} BY x) AS y FROM t"
++-column_definition_list=
+  +-ColumnDefinition(name="y", type=INT64, column=v.y#5)
+==
+SELECT 1 IN @{a=1} (SELECT 1)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#2 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#2]
+    +-expr_list=
+    | +-$col1#2 :=
+    |   +-SubqueryExpr
+    |     +-type=BOOL
+    |     +-subquery_type=IN
+    |     +-in_expr=
+    |     | +-Literal(type=INT64, value=1)
+    |     +-subquery=
+    |     | +-ProjectScan
+    |     |   +-column_list=[$expr_subquery.$col1#1]
+    |     |   +-expr_list=
+    |     |   | +-$col1#1 := Literal(type=INT64, value=1)
+    |     |   +-input_scan=
+    |     |     +-SingleRowScan
+    |     +-hint_list=
+    |       +-a := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT LENGTH(label) @{a=1} FROM t
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#3 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#3]
+    +-expr_list=
+    | +-$col1#3 :=
+    |   +-FunctionCall(GoogleSQL:length(STRING) -> INT64)
+    |     +-ColumnRef(type=STRING, column=t.label#2)
+    |     +-hint_list=
+    |       +-a := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-TableScan(column_list=[t.label#2], table=t, column_index_list=[1])
+==
+WITH w AS (SELECT 1 AS x) SELECT * FROM w @{a=1}
+--
+QueryStmt
++-output_column_list=
+| +-w.x#2 AS x [INT64]
++-query=
+  +-WithScan
+    +-column_list=[w.x#2]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="w"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[w.x#1]
+    |       +-expr_list=
+    |       | +-x#1 := Literal(type=INT64, value=1)
+    |       +-input_scan=
+    |         +-SingleRowScan
+    +-query=
+      +-ProjectScan
+        +-column_list=[w.x#2]
+        +-input_scan=
+          +-WithRefScan
+            +-column_list=[w.x#2]
+            +-hint_list=
+            | +-a := Literal(type=INT64, value=1)
+            +-with_query_name="w"
+==
+# JOIN USING
+SELECT * FROM KeyValue kv1 JOIN KeyValue kv2 USING (value)
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Value#2 AS value [STRING]
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Key#3 AS Key [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=KeyValue.[Value#2, Key#1, Key#3]
+    +-input_scan=
+      +-JoinScan
+        +-column_list=KeyValue.[Key#1, Value#2, Key#3, Value#4]
+        +-left_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1], alias="kv1")
+        +-right_scan=
+        | +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1], alias="kv2")
+        +-join_expr=
+        | +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
+        |   +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+        |   +-ColumnRef(type=STRING, column=KeyValue.Value#4)
+        +-has_using=TRUE
+==
+SELECT Key, kv1.Key, kv2.Key FROM KeyValue kv1 RIGHT JOIN KeyValue kv2 USING (Key)
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#3 AS Key [INT64]
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Key#3 AS Key [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=KeyValue.[Key#3, Key#1, Key#3]
+    +-input_scan=
+      +-JoinScan
+        +-column_list=KeyValue.[Key#1, Key#3]
+        +-join_type=RIGHT
+        +-left_scan=
+        | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0], alias="kv1")
+        +-right_scan=
+        | +-TableScan(column_list=[KeyValue.Key#3], table=KeyValue, column_index_list=[0], alias="kv2")
+        +-join_expr=
+        | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |   +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+        +-has_using=TRUE
+==
+# $and takes one required BOOL and repeats the rest.
+SELECT * FROM KeyValue a JOIN KeyValue b USING (Key, Key, Value, Key)
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS Key [INT64]
+| +-KeyValue.Value#2 AS Value [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=KeyValue.[Key#1, Value#2]
+    +-input_scan=
+      +-JoinScan
+        +-column_list=KeyValue.[Key#1, Value#2, Key#3, Value#4]
+        +-left_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1], alias="a")
+        +-right_scan=
+        | +-TableScan(column_list=KeyValue.[Key#3, Value#4], table=KeyValue, column_index_list=[0, 1], alias="b")
+        +-join_expr=
+        | +-FunctionCall(GoogleSQL:$and(BOOL, repeated(3) BOOL) -> BOOL)
+        |   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+        |   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |   | +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+        |   +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
+        |   | +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+        |   | +-ColumnRef(type=STRING, column=KeyValue.Value#4)
+        |   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+        |     +-ColumnRef(type=INT64, column=KeyValue.Key#3)
+        +-has_using=TRUE
+==
+# FULL JOIN USING casts to the common supertype above the join
+SELECT * FROM (SELECT Key AS k FROM KeyValue) a FULL JOIN (SELECT CAST(Key AS FLOAT64) AS k FROM KeyValue) b USING (k)
+--
+...
+| +-$full_join.k#6 AS k [DOUBLE]
+...
+        |   +-FunctionCall(GoogleSQL:coalesce(repeated(2) DOUBLE) -> DOUBLE)
+        |     +-Cast(INT64 -> DOUBLE)
+...
+            +-join_type=FULL
+...
+            |   |   +-Cast(INT64 -> DOUBLE)
+...
+            |   +-Cast(INT64 -> DOUBLE)
+...
+            +-has_using=TRUE
+==
+# JOIN USING with value tables and arrays
+SELECT * FROM UNNEST([STRUCT('x' AS a, 1 AS b)]) u JOIN (SELECT 2 AS b, 'y' AS c) v USING (b)
+--
+...
+| +-$join_left.b#4 AS b [INT64]
+| +-$query.a#5 AS a [STRING]
+| +-v.c#3 AS c [STRING]
+...
+    +-column_list=[$join_left.b#4, $query.a#5, v.c#3]
+...
+    |   +-GetStructField
+...
+        +-column_list=[$array.u#1, $join_left.b#4, v.b#2, v.c#3]
+...
+        |   +-column_list=[$array.u#1, $join_left.b#4]
+...
+        |   |   +-GetStructField
+...
+        |     +-ArrayScan
+...
+        | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |   +-ColumnRef(type=INT64, column=$join_left.b#4)
+...
+==
+SELECT * FROM UNNEST([1]) t1 JOIN UNNEST([2]) t1 USING (t1)
+--
+QueryStmt
++-output_column_list=
+| +-$array.t1#1 AS t1 [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$array.t1#1]
+    +-input_scan=
+      +-ArrayScan
+        +-column_list=$array.[t1#1, t1#2]
+        +-input_scan=
+        | +-ArrayScan
+        |   +-column_list=[$array.t1#1]
+        |   +-array_expr_list=
+        |   | +-Literal(type=ARRAY<INT64>, value=[1])
+        |   +-element_column_list=[$array.t1#1]
+        +-array_expr_list=
+        | +-Literal(type=ARRAY<INT64>, value=[2])
+        +-element_column_list=[$array.t1#2]
+        +-join_expr=
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=$array.t1#1)
+            +-ColumnRef(type=INT64, column=$array.t1#2)
+==
+SELECT * FROM UNNEST([STRUCT(1 AS b, 'x' AS a)]) u JOIN (SELECT 2 AS b) v USING (b) CROSS JOIN UNNEST([STRUCT(3 AS b, 'z' AS c)]) w
+--
+...
+| +-$join_left.b#3 AS b [INT64]
+| +-$query.a#5 AS a [STRING]
+| +-$query.b#6 AS b [INT64]
+| +-$query.c#7 AS c [STRING]
+...
+    +-column_list=[$join_left.b#3, $query.a#5, $query.b#6, $query.c#7]
+...
+    | | +-GetStructField
+...
+    | | +-GetStructField
+...
+    |   +-GetStructField
+...
+      +-ArrayScan
+        +-column_list=[$array.u#1, $join_left.b#3, v.b#2, $array.w#4]
+...
+        |   +-column_list=[$array.u#1, $join_left.b#3, v.b#2]
+...
+        |   |   +-column_list=[$array.u#1, $join_left.b#3]
+...
+        |   |   |   +-GetStructField
+...
+        |   |     +-ArrayScan
+...
+        |   | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |   |   +-ColumnRef(type=INT64, column=$join_left.b#3)
+...
+==
+# A USING key that is a field of a value table costs a column id that is never printed
+# (join_using.test).
+select t1, t2, '--', * from UNNEST([1]) t1 JOIN UNNEST([(select AS STRUCT 'x' a, 2 t1)]) t2 USING (t1)
+--
+...
+| +-$array.t1#1 AS t1 [INT64]
+...
+| +-$query.$col3#7 AS `$col3` [STRING]
+| +-$array.t1#1 AS t1 [INT64]
+| +-$query.a#8 AS a [STRING]
+...
+    |   +-GetStructField
+...
+      +-ArrayScan
+...
+        | +-ArrayScan
+...
+          +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+...
+            +-GetStructField
+...
+==
+# MATCH_RECOGNIZE
+SELECT first_a, match_no FROM KeyValue MATCH_RECOGNIZE(
+               ORDER BY Key
+               MEASURES first(A.Key) AS first_a, match_number() AS match_no
+               PATTERN (A+)
+               DEFINE A AS Key > PREV(Key)
+               OPTIONS(use_longest_match = true))
+--
+QueryStmt
++-output_column_list=
+| +-$match_recognize.first_a#8 AS first_a [INT64]
+| +-$match_recognize.match_no#9 AS match_no [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$match_recognize.[first_a#8, match_no#9]
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=$match_recognize.[first_a#8, match_no#9]
+        +-expr_list=
+        | +-first_a#8 := ColumnRef(type=INT64, column=$aggregate.$agg1#7)
+        | +-match_no#9 := ColumnRef(type=INT64, column=$match_recognize.$match_number#4)
+        +-input_scan=
+          +-MatchRecognizeScan
+            +-column_list=[$aggregate.$agg1#7, $match_recognize.$match_number#4, $match_recognize.$match_row_number#5]
+            +-input_scan=
+            | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+            +-option_list=
+            | +-use_longest_match := Literal(type=BOOL, value=true)
+            +-analytic_function_group_list=
+            | +-AnalyticFunctionGroup
+            |   +-order_by=
+            |   | +-WindowOrdering
+            |   |   +-order_by_item_list=
+            |   |     +-OrderByItem
+            |   |       +-column_ref=
+            |   |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            |   +-analytic_function_list=
+            |     +-$analytic1#3 :=
+            |       +-AnalyticFunctionCall(GoogleSQL:lag(INT64, optional(0) INT64) -> INT64)
+            |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            +-pattern_variable_definition_list=
+            | +-MatchRecognizeVariableDefinition
+            |   +-name="A"
+            |   +-predicate=
+            |     +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+            |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            |       +-ColumnRef(type=INT64, column=$analytic.$analytic1#3)
+            +-pattern=
+            | +-MatchRecognizePatternQuantification
+            |   +-operand=
+            |   | +-MatchRecognizePatternVariableRef(name="A")
+            |   +-lower_bound=
+            |   | +-Literal(type=INT64, value=1)
+            |   +-is_reluctant=FALSE
+            +-after_match_skip_mode=END_OF_MATCH
+            +-measure_group_list=
+            | +-MeasureGroup
+            |   +-pattern_variable_ref=
+            |   | +-MatchRecognizePatternVariableRef(name="A")
+            |   +-aggregate_list=
+            |     +-$agg1#7 :=
+            |       +-AggregateFunctionCall(GoogleSQL:first(INT64) -> INT64)
+            |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+            |         +-order_by_item_list=
+            |           +-OrderByItem
+            |             +-column_ref=
+            |               +-ColumnRef(type=INT64, column=$match_recognize.$match_row_number#5)
+            +-match_number_column=$match_recognize.$match_number#4
+            +-match_row_number_column=$match_recognize.$match_row_number#5
+            +-classifier_column=$match_recognize.$classifier#6
+==
+# MATCH_RECOGNIZE: navigation functions and options
+SELECT * FROM t MATCH_RECOGNIZE(
+        PARTITION BY x
+        ORDER BY x
+        MEASURES
+          x AS partition_value,
+          first(A.x) AS first_a,
+          last(B.x) AS last_b,
+          min(A.x) + max(B.x) AS extrema,
+          match_number() AS match_no,
+          any_value(match_row_number()) AS row_no,
+          any_value(classifier()) AS class
+        PATTERN (A+ B+)
+        DEFINE
+          A AS x > PREV(x),
+          B AS x < NEXT(x, 2)
+        OPTIONS(use_longest_match = true))
+--
+...
+        | +-match_no#17 := ColumnRef(type=INT64, column=$match_recognize.$match_number#6)
+...
+            +-column_list=[$partitionby.x#3, $aggregate.$agg5#18, $aggregate.$agg6#20, $aggregate.$agg1#10, $aggregate.$agg3#14, $aggregate.$agg2#12, $aggregate.$agg4#15, $match_recognize.$match_number#6, $match_recognize.$match_row_number#7, $match_recognize.$classifier#8]
+...
+            | +-use_longest_match := Literal(type=BOOL, value=true)
+...
+            |     | +-AnalyticFunctionCall(GoogleSQL:lag(INT64, optional(0) INT64) -> INT64)
+...
+            |       +-AnalyticFunctionCall(GoogleSQL:lead(INT64, optional(1) INT64) -> INT64)
+...
+            |     | | +-MatchRecognizePatternVariableRef(name="A")
+...
+            |       | +-MatchRecognizePatternVariableRef(name="B")
+...
+            | |   |   +-ColumnRef(type=INT64, column=$match_recognize.$match_row_number#7)
+...
+            | |       +-ColumnRef(type=STRING, column=$match_recognize.$classifier#8)
+...
+            | | | +-MatchRecognizePatternVariableRef(name="A")
+...
+            | |   |         +-ColumnRef(type=INT64, column=$match_recognize.$match_row_number#7)
+...
+            |   | +-MatchRecognizePatternVariableRef(name="B")
+...
+            |     |         +-ColumnRef(type=INT64, column=$match_recognize.$match_row_number#7)
+...
+            +-match_number_column=$match_recognize.$match_number#6
+            +-match_row_number_column=$match_recognize.$match_row_number#7
+            +-classifier_column=$match_recognize.$classifier#8
+==
+# Aggregation threshold
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=value) COUNT(*) AS c, key FROM KeyValue GROUP BY key
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.c#3 AS c [INT64]
+| +-$groupby.key#4 AS key [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.c#3, $groupby.key#4]
+    +-input_scan=
+      +-AggregationThresholdAggregateScan
+        +-column_list=[$groupby.key#4, $aggregate.c#3]
+        +-input_scan=
+        | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
+        +-group_by_list=
+        | +-key#4 := ColumnRef(type=INT64, column=KeyValue.Key#1)
+        +-aggregate_list=
+        | +-c#3 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+        +-option_list=
+          +-threshold := Literal(type=INT64, value=1)
+          +-privacy_unit_column := ColumnRef(type=STRING, column=KeyValue.Value#2)
+==
+# Assignment operators of options
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold += 10, privacy_unit_column = x) COUNT(*) AS c FROM t
+--
+QueryStmt
++-output_column_list=
+| +-$aggregate.c#3 AS c [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$aggregate.c#3]
+    +-input_scan=
+      +-AggregationThresholdAggregateScan
+        +-column_list=[$aggregate.c#3]
+        +-input_scan=
+        | +-TableScan(column_list=[t.x#1], table=t, column_index_list=[0])
+        +-aggregate_list=
+        | +-c#3 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)
+        +-option_list=
+          +-threshold+=
+          | +-Literal(type=INT64, value=10)
+          +-privacy_unit_column := ColumnRef(type=INT64, column=t.x#1)
+==
+# `tags` is the one option that allows array operators.
+ALTER TABLE t SET OPTIONS(tags += [('a','b')])
+--
+AlterTableSetOptionsStmt
++-name_path=t
++-option_list=
+  +-tags+=
+    +-Literal(type=ARRAY<STRUCT<STRING, STRING>>, value=[{"a", "b"}])
+==
+ALTER TABLE t SET OPTIONS(tags -= [('k','v')])
+--
+AlterTableSetOptionsStmt
++-name_path=t
++-option_list=
+  +-tags-=
+    +-Literal(type=ARRAY<STRUCT<STRING, STRING>>, value=[{"k", "v"}])
+==
+# Aliased queries: qualified and unqualified stars
+(FROM (SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) a JOIN (SELECT 1 AS x) b USING(x)) AS q ORDER BY q.a.y |> SELECT *
+--
+QueryStmt
++-output_column_list=
+| +-$join_left.x#3 AS x [INT64]
+| +-$pipe_select.y#5 AS y [INT64]
++-query=
+...
+==
+(FROM (SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) a JOIN (SELECT 1 AS x) b USING(x)) AS q ORDER BY q.a.y |> SELECT q.*
+--
+QueryStmt
++-output_column_list=
+| +-$join_left.x#3 AS x [INT64]
+| +-$pipe_select.x#5 AS x [INT64]
+| +-$pipe_select.y#6 AS y [INT64]
++-query=
+...
+==
+# Aliased FROM queries keep pseudo columns for ORDER BY
+(FROM PassthroughTableWithPseudoColumn) AS q ORDER BY q._PSEUDO
+--
+QueryStmt
++-output_column_list=
+| +-PassthroughTableWithPseudoColumn.b#1 AS b [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=PassthroughTableWithPseudoColumn.[b#1, _PSEUDO#2]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-TableScan(column_list=PassthroughTableWithPseudoColumn.[b#1, _PSEUDO#2], table=PassthroughTableWithPseudoColumn, column_index_list=[0, 1])
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=PassthroughTableWithPseudoColumn._PSEUDO#2)
+==
+# ORDER BY after parentheses computes its keys above the query
+(SELECT Key AS x FROM KeyValue) ORDER BY x + 1
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS x [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[KeyValue.Key#1]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[KeyValue.Key#1, $orderby.$orderbycol1#3]
+    |   +-expr_list=
+    |   | +-$orderbycol1#3 :=
+    |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |     +-Literal(type=INT64, value=1)
+    |   +-input_scan=
+    |     +-ProjectScan
+    |       +-column_list=[KeyValue.Key#1]
+    |       +-input_scan=
+    |         +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#3)
+==
+# ORDER BY and LIMIT at each level of parentheses
+(SELECT Key AS x FROM KeyValue ORDER BY x LIMIT 2) ORDER BY x DESC LIMIT 1
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS x [INT64]
++-query=
+  +-LimitOffsetScan
+    +-column_list=[KeyValue.Key#1]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-OrderByScan
+    |   +-column_list=[KeyValue.Key#1]
+    |   +-is_ordered=TRUE
+    |   +-input_scan=
+    |   | +-LimitOffsetScan
+    |   |   +-column_list=[KeyValue.Key#1]
+    |   |   +-input_scan=
+    |   |   | +-OrderByScan
+    |   |   |   +-column_list=[KeyValue.Key#1]
+    |   |   |   +-is_ordered=TRUE
+    |   |   |   +-input_scan=
+    |   |   |   | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    |   |   |   +-order_by_item_list=
+    |   |   |     +-OrderByItem
+    |   |   |       +-column_ref=
+    |   |   |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |   |   +-limit=
+    |   |     +-Literal(type=INT64, value=2)
+    |   +-order_by_item_list=
+    |     +-OrderByItem
+    |       +-column_ref=
+    |       | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |       +-is_descending=TRUE
+    +-limit=
+      +-Literal(type=INT64, value=1)
+==
+# ORDER BY after parentheses with an analytic function
+(SELECT Key AS x FROM KeyValue) ORDER BY ROW_NUMBER() OVER (ORDER BY x DESC)
+--
+QueryStmt
++-output_column_list=
+| +-KeyValue.Key#1 AS x [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-AnalyticScan
+    |   +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
+    |   +-input_scan=
+    |   | +-ProjectScan
+    |   |   +-column_list=[KeyValue.Key#1]
+    |   |   +-input_scan=
+    |   |     +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    |   +-function_group_list=
+    |     +-AnalyticFunctionGroup
+    |       +-order_by=
+    |       | +-WindowOrdering
+    |       |   +-order_by_item_list=
+    |       |     +-OrderByItem
+    |       |       +-column_ref=
+    |       |       | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+    |       |       +-is_descending=TRUE
+    |       +-analytic_function_list=
+    |         +-$analytic1#3 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$analytic.$analytic1#3)
+==
+# Aliased value table queries with ORDER BY
+(SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) AS q ORDER BY q.x
+--
+QueryStmt
++-output_column_list=
+| +-q.$col1#1 AS `$value` [STRUCT<x INT64, y INT64>]
++-is_value_table=TRUE
++-query=
+  +-OrderByScan
+    +-column_list=[q.$col1#1]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[q.$col1#1, $orderby.$orderbycol1#2]
+    |   +-expr_list=
+    |   | +-$orderbycol1#2 :=
+    |   |   +-GetStructField
+    |   |     +-type=INT64
+    |   |     +-expr=
+    |   |     | +-ColumnRef(type=STRUCT<x INT64, y INT64>, column=q.$col1#1)
+    |   |     +-field_idx=0
+    |   +-input_scan=
+    |     +-ProjectScan
+    |       +-column_list=[q.$col1#1]
+    |       +-expr_list=
+    |       | +-$col1#1 := Literal(type=STRUCT<x INT64, y INT64>, value={x:1, y:2})
+    |       +-input_scan=
+    |         +-SingleRowScan
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#2)
+==
+# Parentheses keep the range variable of a query
+((SELECT 1 AS x) AS q) ORDER BY q.x
+--
+QueryStmt
++-output_column_list=
+| +-q.x#1 AS x [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[q.x#1]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[q.x#1]
+    |   +-expr_list=
+    |   | +-x#1 := Literal(type=INT64, value=1)
+    |   +-input_scan=
+    |     +-SingleRowScan
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=q.x#1)
+==
+# ORDER BY after parentheses with correlated keys
+SELECT ARRAY((SELECT x FROM UNNEST([1,2]) x) ORDER BY x + outer_x LIMIT 1) FROM UNNEST([3]) outer_x
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#4 AS `$col1` [ARRAY<INT64>]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#4]
+    +-expr_list=
+    | +-$col1#4 :=
+    |   +-SubqueryExpr
+    |     +-type=ARRAY<INT64>
+    |     +-subquery_type=ARRAY
+    |     +-parameter_list=
+    |     | +-ColumnRef(type=INT64, column=$array.outer_x#1)
+    |     +-subquery=
+    |       +-LimitOffsetScan
+    |         +-column_list=[$array.x#2]
+    |         +-is_ordered=TRUE
+    |         +-input_scan=
+    |         | +-OrderByScan
+    |         |   +-column_list=[$array.x#2]
+    |         |   +-is_ordered=TRUE
+    |         |   +-input_scan=
+    |         |   | +-ProjectScan
+    |         |   |   +-column_list=[$array.x#2, $orderby.$orderbycol1#3]
+    |         |   |   +-expr_list=
+    |         |   |   | +-$orderbycol1#3 :=
+    |         |   |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |         |   |   |     +-ColumnRef(type=INT64, column=$array.x#2)
+    |         |   |   |     +-ColumnRef(type=INT64, column=$array.outer_x#1, is_correlated=TRUE)
+    |         |   |   +-input_scan=
+    |         |   |     +-ProjectScan
+    |         |   |       +-column_list=[$array.x#2]
+    |         |   |       +-input_scan=
+    |         |   |         +-ArrayScan
+    |         |   |           +-column_list=[$array.x#2]
+    |         |   |           +-array_expr_list=
+    |         |   |           | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+    |         |   |           +-element_column_list=[$array.x#2]
+    |         |   +-order_by_item_list=
+    |         |     +-OrderByItem
+    |         |       +-column_ref=
+    |         |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#3)
+    |         +-limit=
+    |           +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-ArrayScan
+        +-column_list=[$array.outer_x#1]
+        +-array_expr_list=
+        | +-Literal(type=ARRAY<INT64>, value=[3])
+        +-element_column_list=[$array.outer_x#1]
+==
+# ORDER BY with an analytic function after a set operation
+SELECT 1 AS x UNION ALL SELECT 2 ORDER BY ROW_NUMBER() OVER (ORDER BY x) + 1
+--
+QueryStmt
++-output_column_list=
+| +-$union_all.x#3 AS x [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[$union_all.x#3, $analytic.$analytic1#4]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[$union_all.x#3, $analytic.$analytic1#4, $orderby.$orderbycol1#5]
+    |   +-expr_list=
+    |   | +-$orderbycol1#5 :=
+    |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |   |     +-ColumnRef(type=INT64, column=$analytic.$analytic1#4)
+    |   |     +-Literal(type=INT64, value=1)
+    |   +-input_scan=
+    |     +-AnalyticScan
+    |       +-column_list=[$union_all.x#3, $analytic.$analytic1#4]
+    |       +-input_scan=
+    |       | +-SetOperationScan
+    |       |   +-column_list=[$union_all.x#3]
+    |       |   +-op_type=UNION_ALL
+    |       |   +-input_item_list=
+    |       |     +-SetOperationItem
+    |       |     | +-scan=
+    |       |     | | +-ProjectScan
+    |       |     | |   +-column_list=[$union_all1.x#1]
+    |       |     | |   +-expr_list=
+    |       |     | |   | +-x#1 := Literal(type=INT64, value=1)
+    |       |     | |   +-input_scan=
+    |       |     | |     +-SingleRowScan
+    |       |     | +-output_column_list=[$union_all1.x#1]
+    |       |     +-SetOperationItem
+    |       |       +-scan=
+    |       |       | +-ProjectScan
+    |       |       |   +-column_list=[$union_all2.$col1#2]
+    |       |       |   +-expr_list=
+    |       |       |   | +-$col1#2 := Literal(type=INT64, value=2)
+    |       |       |   +-input_scan=
+    |       |       |     +-SingleRowScan
+    |       |       +-output_column_list=[$union_all2.$col1#2]
+    |       +-function_group_list=
+    |         +-AnalyticFunctionGroup
+    |           +-order_by=
+    |           | +-WindowOrdering
+    |           |   +-order_by_item_list=
+    |           |     +-OrderByItem
+    |           |       +-column_ref=
+    |           |         +-ColumnRef(type=INT64, column=$union_all.x#3)
+    |           +-analytic_function_list=
+    |             +-$analytic1#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#5)
+==
+# ORDER BY after parentheses keeps the order of the query inside
+SELECT ARRAY(((SELECT 1 AS x) ORDER BY x LIMIT 1) ORDER BY x + outer_x LIMIT 1) FROM UNNEST([3]) outer_x
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#4 AS `$col1` [ARRAY<INT64>]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#4]
+    +-expr_list=
+    | +-$col1#4 :=
+    |   +-SubqueryExpr
+    |     +-type=ARRAY<INT64>
+    |     +-subquery_type=ARRAY
+    |     +-parameter_list=
+    |     | +-ColumnRef(type=INT64, column=$array.outer_x#1)
+    |     +-subquery=
+    |       +-LimitOffsetScan
+    |         +-column_list=[$expr_subquery.x#2]
+    |         +-is_ordered=TRUE
+    |         +-input_scan=
+    |         | +-OrderByScan
+    |         |   +-column_list=[$expr_subquery.x#2]
+    |         |   +-is_ordered=TRUE
+    |         |   +-input_scan=
+    |         |   | +-ProjectScan
+    |         |   |   +-column_list=[$expr_subquery.x#2, $orderby.$orderbycol1#3]
+    |         |   |   +-expr_list=
+    |         |   |   | +-$orderbycol1#3 :=
+    |         |   |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |         |   |   |     +-ColumnRef(type=INT64, column=$expr_subquery.x#2)
+    |         |   |   |     +-ColumnRef(type=INT64, column=$array.outer_x#1, is_correlated=TRUE)
+    |         |   |   +-input_scan=
+    |         |   |     +-LimitOffsetScan
+    |         |   |       +-column_list=[$expr_subquery.x#2]
+    |         |   |       +-input_scan=
+    |         |   |       | +-OrderByScan
+    |         |   |       |   +-column_list=[$expr_subquery.x#2]
+    |         |   |       |   +-is_ordered=TRUE
+    |         |   |       |   +-input_scan=
+    |         |   |       |   | +-ProjectScan
+    |         |   |       |   |   +-column_list=[$expr_subquery.x#2]
+    |         |   |       |   |   +-expr_list=
+    |         |   |       |   |   | +-x#2 := Literal(type=INT64, value=1)
+    |         |   |       |   |   +-input_scan=
+    |         |   |       |   |     +-SingleRowScan
+    |         |   |       |   +-order_by_item_list=
+    |         |   |       |     +-OrderByItem
+    |         |   |       |       +-column_ref=
+    |         |   |       |         +-ColumnRef(type=INT64, column=$expr_subquery.x#2)
+    |         |   |       +-limit=
+    |         |   |         +-Literal(type=INT64, value=1)
+    |         |   +-order_by_item_list=
+    |         |     +-OrderByItem
+    |         |       +-column_ref=
+    |         |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#3)
+    |         +-limit=
+    |           +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-ArrayScan
+        +-column_list=[$array.outer_x#1]
+        +-array_expr_list=
+        | +-Literal(type=ARRAY<INT64>, value=[3])
+        +-element_column_list=[$array.outer_x#1]
+==
+# Aliased ordered queries in pipes
+(SELECT 1 AS x) AS q ORDER BY q.x LIMIT 1 |> SELECT q.x
+--
+QueryStmt
++-output_column_list=
+| +-q.x#1 AS x [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[q.x#1]
+    +-is_ordered=TRUE
+    +-input_scan=
+      +-LimitOffsetScan
+        +-column_list=[q.x#1]
+        +-is_ordered=TRUE
+        +-input_scan=
+        | +-OrderByScan
+        |   +-column_list=[q.x#1]
+        |   +-is_ordered=TRUE
+        |   +-input_scan=
+        |   | +-ProjectScan
+        |   |   +-column_list=[q.x#1]
+        |   |   +-expr_list=
+        |   |   | +-x#1 := Literal(type=INT64, value=1)
+        |   |   +-input_scan=
+        |   |     +-SingleRowScan
+        |   +-order_by_item_list=
+        |     +-OrderByItem
+        |       +-column_ref=
+        |         +-ColumnRef(type=INT64, column=q.x#1)
+        +-limit=
+          +-Literal(type=INT64, value=1)
+==
+# ORDER BY after parentheses: window columns come before sort keys
+(SELECT 1 AS x) ORDER BY SUM(x) OVER (PARTITION BY x + 1 ORDER BY x * 2) + 1
+--
+QueryStmt
++-output_column_list=
+| +-$query.x#1 AS x [INT64]
++-query=
+  +-OrderByScan
+    +-column_list=[$query.x#1, $analytic.$analytic1#2]
+    +-is_ordered=TRUE
+    +-input_scan=
+    | +-ProjectScan
+    |   +-column_list=[$query.x#1, $analytic.$analytic1#2, $orderby.$orderbycol1#5]
+    |   +-expr_list=
+    |   | +-$orderbycol1#5 :=
+    |   |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |   |     +-ColumnRef(type=INT64, column=$analytic.$analytic1#2)
+    |   |     +-Literal(type=INT64, value=1)
+    |   +-input_scan=
+    |     +-AnalyticScan
+    |       +-column_list=[$query.x#1, $analytic.$analytic1#2]
+    |       +-input_scan=
+    |       | +-ProjectScan
+    |       |   +-column_list=[$query.x#1, $partitionby.$partitionbycol1#3, $orderby.$orderbycol1#4]
+    |       |   +-expr_list=
+    |       |   | +-$partitionbycol1#3 :=
+    |       |   | | +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |       |   | |   +-ColumnRef(type=INT64, column=$query.x#1)
+    |       |   | |   +-Literal(type=INT64, value=1)
+    |       |   | +-$orderbycol1#4 :=
+    |       |   |   +-FunctionCall(GoogleSQL:$multiply(INT64, INT64) -> INT64)
+    |       |   |     +-ColumnRef(type=INT64, column=$query.x#1)
+    |       |   |     +-Literal(type=INT64, value=2)
+    |       |   +-input_scan=
+    |       |     +-ProjectScan
+    |       |       +-column_list=[$query.x#1]
+    |       |       +-expr_list=
+    |       |       | +-x#1 := Literal(type=INT64, value=1)
+    |       |       +-input_scan=
+    |       |         +-SingleRowScan
+    |       +-function_group_list=
+    |         +-AnalyticFunctionGroup
+    |           +-partition_by=
+    |           | +-WindowPartitioning
+    |           |   +-partition_by_list=
+    |           |     +-ColumnRef(type=INT64, column=$partitionby.$partitionbycol1#3)
+    |           +-order_by=
+    |           | +-WindowOrdering
+    |           |   +-order_by_item_list=
+    |           |     +-OrderByItem
+    |           |       +-column_ref=
+    |           |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#4)
+    |           +-analytic_function_list=
+    |             +-$analytic1#2 :=
+    |               +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
+    |                 +-ColumnRef(type=INT64, column=$query.x#1)
+    |                 +-window_frame=
+    |                   +-WindowFrame(frame_unit=RANGE)
+    |                     +-start_expr=
+    |                     | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+    |                     +-end_expr=
+    |                       +-WindowFrameExpr(boundary_type=CURRENT ROW)
+    +-order_by_item_list=
+      +-OrderByItem
+        +-column_ref=
+          +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#5)
+==
+# Row access policies
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("foo@google.com") FILTER USING (Key = 321)
+--
+CreateRowAccessPolicyStmt
++-name="p1"
++-target_name_path=KeyValue
++-grantee_expr_list=
+| +-Literal(type=STRING, value="foo@google.com")
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
++-predicate=
+| +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-Literal(type=INT64, value=321)
++-predicate_str="Key = 321"
+==
+CREATE OR REPLACE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a", "b") FILTER USING (abs(Key) = 321)
+--
+CreateRowAccessPolicyStmt
++-create_mode=CREATE_OR_REPLACE
++-name="p1"
++-target_name_path=KeyValue
++-grantee_expr_list=
+| +-Literal(type=STRING, value="a")
+| +-Literal(type=STRING, value="b")
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
++-predicate=
+| +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   +-FunctionCall(GoogleSQL:abs(INT64) -> INT64)
+|   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-Literal(type=INT64, value=321)
++-predicate_str="abs(Key) = 321"
+==
+CREATE ROW ACCESS POLICY IF NOT EXISTS p1 ON KeyValue GRANT TO ("a") FILTER USING (NULL)
+--
+CreateRowAccessPolicyStmt
++-create_mode=CREATE_IF_NOT_EXISTS
++-name="p1"
++-target_name_path=KeyValue
++-grantee_expr_list=
+| +-Literal(type=STRING, value="a")
++-table_scan=
+| +-TableScan(table=KeyValue)
++-predicate=
+| +-Literal(type=BOOL, value=NULL)
++-predicate_str="NULL"
+==
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Key = +321 and KeyValue.Value = 'abc')
+--
+CreateRowAccessPolicyStmt
++-name="p1"
++-target_name_path=KeyValue
++-grantee_expr_list=
+| +-Literal(type=STRING, value="a")
++-table_scan=
+| +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
++-predicate=
+| +-FunctionCall(GoogleSQL:$and(BOOL, repeated(1) BOOL) -> BOOL)
+|   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   | +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   | +-Literal(type=INT64, value=321)
+|   +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)
+|     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
+|     +-Literal(type=STRING, value="abc")
++-predicate_str="Key = +321 AND KeyValue.Value = 'abc'"
+==
+DROP ROW ACCESS POLICY foo ON bar
+--
+DropRowAccessPolicyStmt(name="foo", target_name_path=bar)
+==
+DROP ROW ACCESS POLICY IF EXISTS `IF EXISTS foo` ON bar
+--
+DropRowAccessPolicyStmt(is_if_exists=TRUE, name="IF EXISTS foo", target_name_path=bar)
+==
+# Neither DROP form looks the table up. BigQuery does: `DROP ROW ACCESS POLICY p1 ON
+# sq_scratch.no_such_table` answers `Not found: Table ...` (2026-08-02).
+DROP ALL ROW ACCESS POLICIES ON namespace.`all table`
+--
+DropRowAccessPolicyStmt(is_drop_all=TRUE, target_name_path=namespace.`all table`)
+==
+# Row access policies: a parameter as grantee
+# BigQuery accepts `GRANT TO (@@project_id)` (2026-08-02).
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO (@test_param_string) FILTER USING (Key = 1)
+--
+CreateRowAccessPolicyStmt
++-name="p1"
++-target_name_path=KeyValue
++-grantee_expr_list=
+| +-Parameter(type=STRING, name="test_param_string")
++-table_scan=
+| +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
++-predicate=
+| +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
+|   +-Literal(type=INT64, value=1)
++-predicate_str="Key = 1"
+==
+# Named arguments select the overload
+SELECT fn_three_named_args_two_signatures('a', 'b', format_string => 'c')
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(sample_functions:fn_three_named_args_two_signatures(STRING, STRING, STRING format_string) -> BOOL)
+    |     +-Literal(type=STRING, value="a")
+    |     +-Literal(type=STRING, value="b")
+    |     +-Literal(type=STRING, value="c")
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT fn_three_named_args_two_signatures('a', 'b', date_string => 'c')
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(sample_functions:fn_three_named_args_two_signatures(STRING, STRING, STRING date_string) -> BOOL)
+    |     +-Literal(type=STRING, value="a")
+    |     +-Literal(type=STRING, value="b")
+    |     +-Literal(type=STRING, value="c")
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT FN_THREE_NAMED_ARGS_TWO_SIGNATURES('a', 'b', FORMAT_STRING => 'c')
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(sample_functions:fn_three_named_args_two_signatures(STRING, STRING, STRING format_string) -> BOOL)
+    |     +-Literal(type=STRING, value="a")
+    |     +-Literal(type=STRING, value="b")
+    |     +-Literal(type=STRING, value="c")
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT fn_three_named_args_two_signatures('a', 'b', 'c')
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(sample_functions:fn_three_named_args_two_signatures(STRING, STRING, STRING format_string) -> BOOL)
+    |     +-Literal(type=STRING, value="a")
+    |     +-Literal(type=STRING, value="b")
+    |     +-Literal(type=STRING, value="c")
+    +-input_scan=
+      +-SingleRowScan
+==
+# Catalog functions with a SQL body: argument names
+SELECT FloorDiv(6, 2)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(Lazy_resolution_function:FloorDiv(INT64 n, INT64 d) -> INT64)
+    |     +-Literal(type=INT64, value=6)
+    |     +-Literal(type=INT64, value=2)
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT FloorDiv(d => 2, n => 6)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(Lazy_resolution_function:FloorDiv(INT64 n, INT64 d) -> INT64)
+    |     +-Literal(type=INT64, value=6)
+    |     +-Literal(type=INT64, value=2)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Catalog functions with a SQL body: the signature has no argument names
+SELECT UnaryIncrementRefArg(1)
+--
+...
+    |   +-FunctionCall(Lazy_resolution_function:UnaryIncrementRefArg(INT64) -> INT64)
+...
+==
+# Argument names in signatures
+SELECT MAKE_INTERVAL(1, day => 3)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INTERVAL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:make_interval(optional(1) INT64 year, optional(1) INT64 month, optional(1) INT64 day, optional(1) INT64 hour, optional(1) INT64 minute, optional(1) INT64 second) -> INTERVAL)
+    |     +-Literal(type=INT64, value=1)
+    |     +-Literal(type=INT64, value=0)
+    |     +-Literal(type=INT64, value=3)
+    |     +-Literal(type=INT64, value=0)
+    |     +-Literal(type=INT64, value=0)
+    |     +-Literal(type=INT64, value=0)
+    +-input_scan=
+      +-SingleRowScan
+==
+# The name is positional-only: BigQuery answers "Named argument `input_array` does not exist in
+# signature" to `ARRAY_FIRST(input_array => [1, 2])` (dry run 2026-09-11).
+SELECT ARRAY_FIRST([1, 2])
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:array_first(ARRAY<INT64> input_array) -> INT64)
+    |     +-Literal(type=ARRAY<INT64>, value=[1, 2])
+    +-input_scan=
+      +-SingleRowScan
+==
+SELECT TRIM('  abc  ')
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:trim(STRING, optional(0) STRING) -> STRING)
+    |     +-Literal(type=STRING, value="  abc  ")
+    +-input_scan=
+      +-SingleRowScan
+==
+# KLL_QUANTILES.INIT_* defaults
+# BigQuery documents precision 1000 and weight 1; an explicit NULL weight stays NULL. Measured
+# with KLL_WEIGHTS and KLL_FLOAT64_PRIMARY_WITH_DOUBLE_ALIAS, 2026-10-24.
+SELECT kll_quantiles.init_int64(u) FROM UNNEST([1,2]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_int64(INT64, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=INT64, column=$array.u#1)
+              +-Literal(type=INT64, value=1000)
+              +-Literal(type=INT64, value=1)
+==
+SELECT kll_quantiles.init_int64(u, 2000) FROM UNNEST([1,2]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_int64(INT64, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=INT64, column=$array.u#1)
+              +-Literal(type=INT64, value=2000)
+              +-Literal(type=INT64, value=1)
+==
+SELECT kll_quantiles.init_int64(u, weight => 2) FROM UNNEST([1,2]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_int64(INT64, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=INT64, column=$array.u#1)
+              +-Literal(type=INT64, value=1000)
+              +-Literal(type=INT64, value=2)
+==
+SELECT kll_quantiles.init_int64(u, 2000, weight => 2) FROM UNNEST([1,2]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_int64(INT64, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=INT64, column=$array.u#1)
+              +-Literal(type=INT64, value=2000)
+              +-Literal(type=INT64, value=2)
+==
+SELECT kll_quantiles.init_int64(u, weight => NULL) FROM UNNEST([1,2]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_int64(INT64, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=INT64, column=$array.u#1)
+              +-Literal(type=INT64, value=1000)
+              +-Literal(type=INT64, value=NULL)
+==
+SELECT kll_quantiles.init_float64(u) FROM UNNEST([1.0,2.0]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<DOUBLE>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_float64(DOUBLE, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=DOUBLE, column=$array.u#1)
+              +-Literal(type=INT64, value=1000)
+              +-Literal(type=INT64, value=1)
+==
+SELECT kll_quantiles.init_float64(u, 2000) FROM UNNEST([1.0,2.0]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<DOUBLE>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_float64(DOUBLE, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=DOUBLE, column=$array.u#1)
+              +-Literal(type=INT64, value=2000)
+              +-Literal(type=INT64, value=1)
+==
+SELECT kll_quantiles.init_float64(u, weight => 2) FROM UNNEST([1.0,2.0]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<DOUBLE>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_float64(DOUBLE, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=DOUBLE, column=$array.u#1)
+              +-Literal(type=INT64, value=1000)
+              +-Literal(type=INT64, value=2)
+==
+SELECT kll_quantiles.init_float64(u, 2000, weight => 2) FROM UNNEST([1.0,2.0]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<DOUBLE>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_float64(DOUBLE, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=DOUBLE, column=$array.u#1)
+              +-Literal(type=INT64, value=2000)
+              +-Literal(type=INT64, value=2)
+==
+SELECT kll_quantiles.init_float64(u, weight => NULL) FROM UNNEST([1.0,2.0]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<DOUBLE>, value=[1, 2])
+...
+            +-AggregateFunctionCall(GoogleSQL:kll_quantiles.init_float64(DOUBLE, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+              +-ColumnRef(type=DOUBLE, column=$array.u#1)
+              +-Literal(type=INT64, value=1000)
+              +-Literal(type=INT64, value=NULL)
+==
+# KLL_QUANTILES.INIT_* defaults with OVER
+# Measured with KLL_WEIGHTS, KLL_FLOAT64_PRIMARY_WITH_DOUBLE_ALIAS and ANALYTIC_FUNCTIONS,
+# 2026-10-24.
+SELECT kll_quantiles.init_int64(u) OVER () FROM UNNEST([1,2]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+...
+                +-AnalyticFunctionCall(GoogleSQL:kll_quantiles.init_int64(INT64, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+                  +-ColumnRef(type=INT64, column=$array.u#1)
+                  +-Literal(type=INT64, value=1000)
+                  +-Literal(type=INT64, value=1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+SELECT kll_quantiles.init_int64(u, weight => 2) OVER () FROM UNNEST([1,2]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<INT64>, value=[1, 2])
+...
+                +-AnalyticFunctionCall(GoogleSQL:kll_quantiles.init_int64(INT64, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+                  +-ColumnRef(type=INT64, column=$array.u#1)
+                  +-Literal(type=INT64, value=1000)
+                  +-Literal(type=INT64, value=2)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+SELECT kll_quantiles.init_float64(u) OVER () FROM UNNEST([1.0,2.0]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<DOUBLE>, value=[1, 2])
+...
+                +-AnalyticFunctionCall(GoogleSQL:kll_quantiles.init_float64(DOUBLE, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+                  +-ColumnRef(type=DOUBLE, column=$array.u#1)
+                  +-Literal(type=INT64, value=1000)
+                  +-Literal(type=INT64, value=1)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+SELECT kll_quantiles.init_float64(u, weight => 2) OVER () FROM UNNEST([1.0,2.0]) AS u
+--
+...
+        |   | +-Literal(type=ARRAY<DOUBLE>, value=[1, 2])
+...
+                +-AnalyticFunctionCall(GoogleSQL:kll_quantiles.init_float64(DOUBLE, optional(1) INT64, optional(1) INT64 weight) -> BYTES)
+                  +-ColumnRef(type=DOUBLE, column=$array.u#1)
+                  +-Literal(type=INT64, value=1000)
+                  +-Literal(type=INT64, value=2)
+                  +-window_frame=
+                    +-WindowFrame(frame_unit=ROWS)
+                      +-start_expr=
+                      | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
+                      +-end_expr=
+                        +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
+==
+# A filter over a pseudo column keeps all columns of the scan
+SELECT b FROM PassthroughTableWithPseudoColumn WHERE _PSEUDO > 1
+--
+QueryStmt
++-output_column_list=
+| +-PassthroughTableWithPseudoColumn.b#1 AS b [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[PassthroughTableWithPseudoColumn.b#1]
+    +-input_scan=
+      +-FilterScan
+        +-column_list=PassthroughTableWithPseudoColumn.[b#1, _PSEUDO#2]
+        +-input_scan=
+        | +-TableScan(column_list=PassthroughTableWithPseudoColumn.[b#1, _PSEUDO#2], table=PassthroughTableWithPseudoColumn, column_index_list=[0, 1])
+        +-filter_expr=
+          +-FunctionCall(GoogleSQL:$greater(INT64, INT64) -> BOOL)
+            +-ColumnRef(type=INT64, column=PassthroughTableWithPseudoColumn._PSEUDO#2)
+            +-Literal(type=INT64, value=1)
+==
+# NOT IN UNNEST
+SELECT 1 NOT IN UNNEST([1, 2])
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:$not(BOOL) -> BOOL)
+    |     +-FunctionCall(GoogleSQL:$in_array(INT64, ARRAY<INT64>) -> BOOL)
+    |       +-Literal(type=INT64, value=1)
+    |       +-Literal(type=ARRAY<INT64>, value=[1, 2])
+    +-input_scan=
+      +-SingleRowScan
+==
+# FOR SYSTEM_TIME AS OF
+SELECT x FROM t AS historical FOR SYSTEM_TIME AS OF TIMESTAMP '2026-09-15 00:00:00+00'
+--
+QueryStmt
++-output_column_list=
+| +-t.x#1 AS x [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[t.x#1]
+    +-input_scan=
+      +-TableScan
+        +-column_list=[t.x#1]
+        +-table=t
+        +-for_system_time_expr=
+        | +-Literal(type=TIMESTAMP, value=2026-09-15 00:00:00+00, has_explicit_type=TRUE)
+        +-column_index_list=[0]
+        +-alias="historical"
+==
+SELECT x FROM t AS historical FOR SYSTEM_TIME AS OF '2026-09-15 00:00:00+00'
+--
+QueryStmt
++-output_column_list=
+| +-t.x#1 AS x [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[t.x#1]
+    +-input_scan=
+      +-TableScan
+        +-column_list=[t.x#1]
+        +-table=t
+        +-for_system_time_expr=
+        | +-Literal(type=TIMESTAMP, value=2026-09-15 00:00:00+00)
+        +-column_index_list=[0]
+        +-alias="historical"
+==
+# FOR SYSTEM_TIME AS OF with TABLESAMPLE
+SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYSTEM (10 PERCENT)
+--
+QueryStmt
++-output_column_list=
+| +-t.x#1 AS x [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[t.x#1]
+    +-input_scan=
+      +-SampleScan
+        +-column_list=[t.x#1]
+        +-input_scan=
+        | +-TableScan
+        |   +-column_list=[t.x#1]
+        |   +-table=t
+        |   +-for_system_time_expr=
+        |   | +-FunctionCall(GoogleSQL:current_timestamp() -> TIMESTAMP)
+        |   +-column_index_list=[0]
+        +-method="system"
+        +-size=
+        | +-Literal(type=INT64, value=10)
+        +-unit=PERCENT
+==
+# Table functions that forward their input schema
+SELECT * FROM tvf_one_relation_arg_output_schema_is_input_schema(TABLE KeyValue)
+--
+...
+        +-function_call_signature=(ANY TABLE) -> ANY TABLE
+==
+SELECT * FROM tvf_one_relation_arg_output_schema_is_input_schema((SELECT 1 AS a, 'x' AS b, 2.5 AS c))
+--
+...
+        +-function_call_signature=(ANY TABLE) -> ANY TABLE
+==
+# Table functions with collated result columns
+select * from ScalarArgWithCollatedOutputCols('abc')
+--
+...
+| +-ScalarArgWithCollatedOutputCols.col_ci#1{Collation:"und:ci"} AS col_ci [STRING]
+| +-ScalarArgWithCollatedOutputCols.col_array_ci#2<{Collation:"und:ci"}> AS col_array_ci [ARRAY<STRING>]
+| +-ScalarArgWithCollatedOutputCols.col_struct_ci#3<<{Collation:"und:ci"}>,_> AS col_struct_ci [STRUCT<ARRAY<STRING>, INT64>]
+...
+    +-column_list=ScalarArgWithCollatedOutputCols.[col_ci#1, col_array_ci#2, col_struct_ci#3]
+...
+        +-column_list=ScalarArgWithCollatedOutputCols.[col_ci#1, col_array_ci#2, col_struct_ci#3]
+        +-tvf=ScalarArgWithCollatedOutputCols
+        +-signature=(literal STRING) -> TABLE<col_ci STRING{Collation:"und:ci"}, col_array_ci ARRAY<STRING><{Collation:"und:ci"}>, col_struct_ci STRUCT<ARRAY<STRING>, INT64><<{Collation:"und:ci"}>,_>>
+...
+        +-function_call_signature=(STRING arg0) -> TABLE<col_ci STRING{Collation:"und:ci"}, col_array_ci ARRAY<STRING><{Collation:"und:ci"}>, col_struct_ci STRUCT<ARRAY<STRING>, INT64><<{Collation:"und:ci"}>,_>>
+==
+# Table functions with scalar arguments
+# InputArgumentType::DebugString prints `null` for any NULL literal, then `literal` for a literal
+# of a simple type, and nothing for other arguments.
+select out from scalar_only(1)
+--
+...
+        +-signature=(literal INT64) -> TABLE<out INT64>
+...
+==
+select out from scalar_only(NULL)
+--
+...
+        +-signature=(null INT64) -> TABLE<out INT64>
+...
+==
+select out from scalar_only(cast(1 as int64))
+--
+...
+        +-signature=(literal INT64) -> TABLE<out INT64>
+...
+==
+select out from scalar_only(1 + 1)
+--
+...
+        +-signature=(INT64) -> TABLE<out INT64>
+...
+==
+select out from scalar_only((select 1))
+--
+...
+        +-signature=(INT64) -> TABLE<out INT64>
+...
+==
+select * from ScalarArgsOfCollatableTypes('abc', ['abc'], ('abc', 1))
+--
+...
+        +-signature=(literal STRING, ARRAY<STRING>, STRUCT<STRING, INT64>) -> TABLE<arg0 STRING, arg1 ARRAY<STRING>, arg2 STRUCT<STRING, INT64>>
+...
+==
+select * from ScalarArgsOfCollatableTypes(NULL, NULL, NULL)
+--
+...
+        +-signature=(null STRING, null ARRAY<STRING>, null STRUCT<STRING, INT64>) -> TABLE<arg0 STRING, arg1 ARRAY<STRING>, arg2 STRUCT<STRING, INT64>>
+...
+==
+# Undeclared parameters
+[allow_undeclared_parameters]
+SELECT @p
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 := Parameter(parse_location=7-9, type=INT64, name="p", is_untyped=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Undeclared parameters take the type of a coercion
+[allow_undeclared_parameters]
+SELECT @p < "bar"
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:$less(STRING, STRING) -> BOOL)
+    |     +-Parameter(parse_location=7-9, type=STRING, name="p")
+    |     +-Literal(type=STRING, value="bar")
+    +-input_scan=
+      +-SingleRowScan
+==
+[allow_undeclared_parameters]
+SELECT CAST(@p AS DATE)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [DATE]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 := Parameter(parse_location=12-14, type=DATE, name="p")
+    +-input_scan=
+      +-SingleRowScan
+==
+# An INT64 parameter needs no coercion, so it stays untyped.
+[allow_undeclared_parameters]
+SELECT @p < 1
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [BOOL]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:$less(INT64, INT64) -> BOOL)
+    |     +-Parameter(parse_location=7-9, type=INT64, name="p", is_untyped=TRUE)
+    |     +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Undeclared parameters beside a declared one
+[allow_undeclared_parameters]
+SELECT @test_param_string, @other
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [STRING]
+| +-$query.$col2#2 AS `$col2` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$query.[$col1#1, $col2#2]
+    +-expr_list=
+    | +-$col1#1 := Parameter(type=STRING, name="test_param_string")
+    | +-$col2#2 := Parameter(parse_location=27-33, type=INT64, name="other", is_untyped=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Undeclared positional parameters
+[allow_undeclared_parameters]
+[parameter_mode=positional]
+SELECT ?
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 := Parameter(parse_location=7-8, type=INT64, position=1, is_untyped=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+# Undeclared parameters that stay untyped
+# BigQuery answers `Cannot access field x on parameter p whose type is unknown` when `@p.x`
+# follows either expression (dry run 2026-08-04).
+[allow_undeclared_parameters]
+SELECT @p << 1
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:$bitwise_left_shift(INT64, INT64) -> INT64)
+    |     +-Parameter(parse_location=7-9, type=INT64, name="p", is_untyped=TRUE)
+    |     +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-SingleRowScan
+==
+[allow_undeclared_parameters]
+SELECT 1 << @p
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 :=
+    |   +-FunctionCall(GoogleSQL:$bitwise_left_shift(INT64, INT64) -> INT64)
+    |     +-Literal(type=INT64, value=1)
+    |     +-Parameter(parse_location=12-14, type=INT64, name="p", is_untyped=TRUE)
+    +-input_scan=
+      +-SingleRowScan
+==
+# SELECT AS STRUCT
+SELECT AS STRUCT 1 AS a, 2 AS b
+--
+QueryStmt
++-output_column_list=
+| +-$make_struct.$struct#3 AS `$struct` [STRUCT<a INT64, b INT64>]
++-is_value_table=TRUE
++-query=
+  +-ProjectScan
+    +-column_list=[$make_struct.$struct#3]
+    +-expr_list=
+    | +-$struct#3 :=
+    |   +-MakeStruct
+    |     +-type=STRUCT<a INT64, b INT64>
+    |     +-field_list=
+    |       +-ColumnRef(type=INT64, column=$query.a#1)
+    |       +-ColumnRef(type=INT64, column=$query.b#2)
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=$query.[a#1, b#2]
+        +-expr_list=
+        | +-a#1 := Literal(type=INT64, value=1)
+        | +-b#2 := Literal(type=INT64, value=2)
+        +-input_scan=
+          +-SingleRowScan
+==
+# SELECT AS VALUE
+SELECT AS VALUE STRUCT(1 AS a)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#1 AS `$value_column` [STRUCT<a INT64>]
++-is_value_table=TRUE
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#1]
+    +-expr_list=
+    | +-$col1#1 := Literal(type=STRUCT<a INT64>, value={a:1})
+    +-input_scan=
+      +-SingleRowScan
+==
+# Value table columns
+# NameList::AddValueTableColumn names the column after the range variable.
+SELECT * FROM (SELECT AS VALUE 5) q
+--
+QueryStmt
++-output_column_list=
+| +-q.$col1#1 AS q [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[q.$col1#1]
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=[q.$col1#1]
+        +-expr_list=
+        | +-$col1#1 := Literal(type=INT64, value=5)
+        +-input_scan=
+          +-SingleRowScan
+==
+# Without an alias there is no range variable to name it after.
+SELECT * FROM (SELECT AS VALUE 5)
+--
+QueryStmt
++-output_column_list=
+| +-$subquery1.$col1#1 AS `$value_column` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$subquery1.$col1#1]
+    +-input_scan=
+      +-ProjectScan
+        +-column_list=[$subquery1.$col1#1]
+        +-expr_list=
+        | +-$col1#1 := Literal(type=INT64, value=5)
+        +-input_scan=
+          +-SingleRowScan
+==
+WITH q AS (SELECT AS VALUE 5) SELECT * FROM q k
+--
+QueryStmt
++-output_column_list=
+| +-q.$value_column#2 AS k [INT64]
++-query=
+  +-WithScan
+    +-column_list=[q.$value_column#2]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[q.$col1#1]
+    |       +-expr_list=
+    |       | +-$col1#1 := Literal(type=INT64, value=5)
+    |       +-input_scan=
+    |         +-SingleRowScan
+    +-query=
+      +-ProjectScan
+        +-column_list=[q.$value_column#2]
+        +-input_scan=
+          +-WithRefScan(column_list=[q.$value_column#2], with_query_name="q")
+==
+# Value tables in JOIN USING
+# The range variable `k` is a USING key, so the second `k` is not a duplicate alias.
+SELECT 1 FROM (SELECT 2 AS k) t JOIN UNNEST([1]) k USING (k) CROSS JOIN (SELECT 3 AS z) k
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#4 AS `$col1` [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#4]
+    +-expr_list=
+    | +-$col1#4 := Literal(type=INT64, value=1)
+    +-input_scan=
+      +-JoinScan
+        +-column_list=[t.k#1, $array.k#2, k.z#3]
+        +-left_scan=
+        | +-ArrayScan
+        |   +-column_list=[t.k#1, $array.k#2]
+        |   +-input_scan=
+        |   | +-ProjectScan
+        |   |   +-column_list=[t.k#1]
+        |   |   +-expr_list=
+        |   |   | +-k#1 := Literal(type=INT64, value=2)
+        |   |   +-input_scan=
+        |   |     +-SingleRowScan
+        |   +-array_expr_list=
+        |   | +-Literal(type=ARRAY<INT64>, value=[1])
+        |   +-element_column_list=[$array.k#2]
+        |   +-join_expr=
+        |     +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |       +-ColumnRef(type=INT64, column=t.k#1)
+        |       +-ColumnRef(type=INT64, column=$array.k#2)
+        +-right_scan=
+          +-ProjectScan
+            +-column_list=[k.z#3]
+            +-expr_list=
+            | +-z#3 := Literal(type=INT64, value=3)
+            +-input_scan=
+              +-SingleRowScan
+==
+# A RIGHT JOIN USING outputs the column of the right side.
+SELECT k FROM (SELECT AS VALUE 1) k RIGHT JOIN (SELECT 2 AS k) t USING (k)
+--
+QueryStmt
++-output_column_list=
+| +-t.k#2 AS k [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[t.k#2]
+    +-input_scan=
+      +-JoinScan
+        +-column_list=[k.$col1#1, t.k#2]
+        +-join_type=RIGHT
+        +-left_scan=
+        | +-ProjectScan
+        |   +-column_list=[k.$col1#1]
+        |   +-expr_list=
+        |   | +-$col1#1 := Literal(type=INT64, value=1)
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-right_scan=
+        | +-ProjectScan
+        |   +-column_list=[t.k#2]
+        |   +-expr_list=
+        |   | +-k#2 := Literal(type=INT64, value=2)
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-join_expr=
+        | +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+        |   +-ColumnRef(type=INT64, column=k.$col1#1)
+        |   +-ColumnRef(type=INT64, column=t.k#2)
+        +-has_using=TRUE
+==
+# SELECT AS STRUCT without an alias
+SELECT ARRAY(SELECT AS STRUCT 1)
+--
+QueryStmt
++-output_column_list=
+| +-$query.$col1#3 AS `$col1` [ARRAY<STRUCT<INT64>>]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#3]
+    +-expr_list=
+    | +-$col1#3 :=
+    |   +-SubqueryExpr
+    |     +-type=ARRAY<STRUCT<INT64>>
+    |     +-subquery_type=ARRAY
+    |     +-subquery=
+    |       +-ProjectScan
+    |         +-column_list=[$make_struct.$struct#2]
+    |         +-expr_list=
+    |         | +-$struct#2 :=
+    |         |   +-MakeStruct
+    |         |     +-type=STRUCT<INT64>
+    |         |     +-field_list=
+    |         |       +-ColumnRef(type=INT64, column=$expr_subquery.$col1#1)
+    |         +-input_scan=
+    |           +-ProjectScan
+    |             +-column_list=[$expr_subquery.$col1#1]
+    |             +-expr_list=
+    |             | +-$col1#1 := Literal(type=INT64, value=1)
+    |             +-input_scan=
+    |               +-SingleRowScan
+    +-input_scan=
+      +-SingleRowScan
+==
+# Set operations of value tables
+SELECT AS VALUE STRUCT(1 AS a) UNION ALL SELECT AS VALUE STRUCT(2 AS a)
+--
+QueryStmt
++-output_column_list=
+| +-$union_all.$value_column#3 AS `$value_column` [STRUCT<a INT64>]
++-is_value_table=TRUE
++-query=
+  +-SetOperationScan
+    +-column_list=[$union_all.$value_column#3]
+    +-op_type=UNION_ALL
+    +-input_item_list=
+      +-SetOperationItem
+      | +-scan=
+      | | +-ProjectScan
+      | |   +-column_list=[$union_all1.$col1#1]
+      | |   +-expr_list=
+      | |   | +-$col1#1 := Literal(type=STRUCT<a INT64>, value={a:1})
+      | |   +-input_scan=
+      | |     +-SingleRowScan
+      | +-output_column_list=[$union_all1.$col1#1]
+      +-SetOperationItem
+        +-scan=
+        | +-ProjectScan
+        |   +-column_list=[$union_all2.$col1#2]
+        |   +-expr_list=
+        |   | +-$col1#2 := Literal(type=STRUCT<a INT64>, value={a:2})
+        |   +-input_scan=
+        |     +-SingleRowScan
+        +-output_column_list=[$union_all2.$col1#2]
+==
+# WITH names that shadow others
+WITH q AS (SELECT Key a, Key b FROM KeyValue) SELECT * FROM q
+--
+QueryStmt
++-output_column_list=
+| +-q.a#4 AS a [INT64]
+| +-q.a#4 AS b [INT64]
++-query=
+  +-WithScan
+    +-column_list=q.[a#4, a#4]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=KeyValue.[Key#1, Key#1]
+    |       +-input_scan=
+    |         +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
+    +-query=
+      +-ProjectScan
+        +-column_list=q.[a#4, a#4]
+        +-input_scan=
+          +-WithRefScan(column_list=q.[a#3, a#4], with_query_name="q")
+==
+WITH q AS (SELECT 1 a) SELECT * FROM (WITH Q_1 AS (SELECT 2 b), Q AS (SELECT b FROM Q_1) SELECT * FROM q), q
+--
+...
+| +-Q_2.b#4 AS b [INT64]
+...
+    +-column_list=[Q_2.b#4, q.a#5]
+...
+        +-column_list=[Q_2.b#4, q.a#5]
+...
+            +-column_list=[Q_2.b#4, q.a#5]
+...
+            |   +-column_list=[Q_2.b#4]
+...
+            |   |   +-with_query_name="Q_2"
+...
+            |       +-column_list=[Q_2.b#4]
+...
+            |         +-WithRefScan(column_list=[Q_2.b#4], with_query_name="Q_2")
+...
+==
+# WITH RECURSIVE
+WITH RECURSIVE q AS (SELECT 1 AS a) SELECT * FROM q
+--
+QueryStmt
++-output_column_list=
+| +-q.a#2 AS a [INT64]
++-query=
+  +-WithScan
+    +-column_list=[q.a#2]
+    +-with_entry_list=
+    | +-WithEntry
+    |   +-with_query_name="q"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[q.a#1]
+    |       +-expr_list=
+    |       | +-a#1 := Literal(type=INT64, value=1)
+    |       +-input_scan=
+    |         +-SingleRowScan
+    +-query=
+    | +-ProjectScan
+    |   +-column_list=[q.a#2]
+    |   +-input_scan=
+    |     +-WithRefScan(column_list=[q.a#2], with_query_name="q")
+    +-recursive=TRUE
+==
+# Entries are listed in dependency order.
+WITH RECURSIVE r AS (SELECT a FROM s), s AS (SELECT 2 a) SELECT a FROM r
+--
+QueryStmt
++-output_column_list=
+| +-r.a#3 AS a [INT64]
++-query=
+  +-WithScan
+    +-column_list=[r.a#3]
+    +-with_entry_list=
+    | +-WithEntry
+    | | +-with_query_name="s"
+    | | +-with_subquery=
+    | |   +-ProjectScan
+    | |     +-column_list=[s.a#1]
+    | |     +-expr_list=
+    | |     | +-a#1 := Literal(type=INT64, value=2)
+    | |     +-input_scan=
+    | |       +-SingleRowScan
+    | +-WithEntry
+    |   +-with_query_name="r"
+    |   +-with_subquery=
+    |     +-ProjectScan
+    |       +-column_list=[s.a#2]
+    |       +-input_scan=
+    |         +-WithRefScan(column_list=[s.a#2], with_query_name="s")
+    +-query=
+    | +-ProjectScan
+    |   +-column_list=[r.a#3]
+    |   +-input_scan=
+    |     +-WithRefScan(column_list=[r.a#3], with_query_name="r")
+    +-recursive=TRUE
+==
+WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q WHERE a < 3) SELECT * FROM q
+--
+...
+    |     +-RecursiveScan
+...
+    |       +-op_type=UNION_ALL
+...
+    |           |       | +-RecursiveRefScan(column_list=[q.a#3])
+...
+    |     +-WithRefScan(column_list=[q.a#5], with_query_name="q")
+    +-recursive=TRUE
+==
+# Pseudo columns without a name
+SELECT key FROM AnonymousPseudoColumn
+--
+QueryStmt
++-output_column_list=
+| +-AnonymousPseudoColumn.key#1 AS key [INT32]
++-query=
+  +-ProjectScan
+    +-column_list=[AnonymousPseudoColumn.key#1]
+    +-input_scan=
+      +-TableScan(column_list=[AnonymousPseudoColumn.key#1], table=AnonymousPseudoColumn, column_index_list=[0])
+==
+SELECT * FROM AnonymousPseudoColumn
+--
+QueryStmt
++-output_column_list=
+| +-AnonymousPseudoColumn.key#1 AS key [INT32]
++-query=
+  +-ProjectScan
+    +-column_list=[AnonymousPseudoColumn.key#1]
+    +-input_scan=
+      +-TableScan(column_list=[AnonymousPseudoColumn.key#1], table=AnonymousPseudoColumn, column_index_list=[0])
+==
+SELECT p.* FROM AnonymousPseudoColumn AS p
+--
+QueryStmt
++-output_column_list=
+| +-AnonymousPseudoColumn.key#1 AS key [INT32]
++-query=
+  +-ProjectScan
+    +-column_list=[AnonymousPseudoColumn.key#1]
+    +-input_scan=
+      +-TableScan(column_list=[AnonymousPseudoColumn.key#1], table=AnonymousPseudoColumn, column_index_list=[0], alias="p")
+==
+SELECT `$col2` FROM AnonymousPseudoColumn
+--
+ERROR: Unrecognized name: `$col2` [at 1:8]
+==
+SELECT p.`$col2` FROM AnonymousPseudoColumn AS p
+--
+ERROR: Name $col2 not found inside p [at 1:10]
+==
+# A table with the name of a constant
+SELECT a, name_conflict_field FROM name_conflict_table
+--
+QueryStmt
++-output_column_list=
+| +-name_conflict_table.a#1 AS a [STRING]
+| +-name_conflict_table.name_conflict_field#2 AS name_conflict_field [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=name_conflict_table.[a#1, name_conflict_field#2]
+    +-input_scan=
+      +-TableScan(column_list=name_conflict_table.[a#1, name_conflict_field#2], table=name_conflict_table, column_index_list=[0, 1])
+==
+SELECT name_conflict_table.a, name_conflict_table.name_conflict_field FROM name_conflict_table
+--
+QueryStmt
++-output_column_list=
+| +-name_conflict_table.a#1 AS a [STRING]
+| +-name_conflict_table.name_conflict_field#2 AS name_conflict_field [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=name_conflict_table.[a#1, name_conflict_field#2]
+    +-input_scan=
+      +-TableScan(column_list=name_conflict_table.[a#1, name_conflict_field#2], table=name_conflict_table, column_index_list=[0, 1])
+==
+SELECT t.a, t.name_conflict_field FROM name_conflict_table AS t
+--
+QueryStmt
++-output_column_list=
+| +-name_conflict_table.a#1 AS a [STRING]
+| +-name_conflict_table.name_conflict_field#2 AS name_conflict_field [STRING]
++-query=
+  +-ProjectScan
+    +-column_list=name_conflict_table.[a#1, name_conflict_field#2]
+    +-input_scan=
+      +-TableScan(column_list=name_conflict_table.[a#1, name_conflict_field#2], table=name_conflict_table, column_index_list=[0, 1], alias="t")

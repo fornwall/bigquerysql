@@ -125,88 +125,7 @@ fn complex_collated_table() -> SimpleTable {
     )
 }
 
-struct SampleCatalog {
-    objects: SimpleCatalog,
-}
-
-impl Catalog for SampleCatalog {
-    fn find_table(
-        &self,
-        path: &[&str],
-    ) -> Result<Arc<dyn Table>, bigquerysql::catalog::CatalogError> {
-        let prefix = path
-            .iter()
-            .take_while(|part| part.eq_ignore_ascii_case("recursive_catalog"))
-            .count();
-        if let [catalog, name] = &path[prefix..]
-            && catalog.eq_ignore_ascii_case("nested_catalog")
-            && name.eq_ignore_ascii_case("NestedKeyValue")
-        {
-            return self.objects.find_table(&["KeyValue"]);
-        }
-        self.objects.find_table(path)
-    }
-
-    fn find_table_valued_function(
-        &self,
-        path: &[&str],
-    ) -> Result<
-        Arc<dyn bigquerysql::catalog::TableValuedFunction>,
-        bigquerysql::catalog::CatalogError,
-    > {
-        self.objects.find_table_valued_function(path)
-    }
-
-    fn find_model(
-        &self,
-        path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::catalog::Model>, bigquerysql::catalog::CatalogError> {
-        self.objects.find_model(path)
-    }
-
-    fn find_connection(
-        &self,
-        path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::catalog::Connection>, bigquerysql::catalog::CatalogError> {
-        self.objects.find_connection(path)
-    }
-
-    fn find_function(
-        &self,
-        path: &[&str],
-    ) -> Result<Arc<dyn UserDefinedFunction>, bigquerysql::catalog::CatalogError> {
-        self.objects.find_function(path)
-    }
-
-    fn find_procedure(
-        &self,
-        path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::catalog::Procedure>, bigquerysql::catalog::CatalogError> {
-        self.objects.find_procedure(path)
-    }
-
-    fn find_type(&self, path: &[&str]) -> Result<Type, bigquerysql::catalog::CatalogError> {
-        self.objects.find_type(path)
-    }
-
-    fn find_property_graph(
-        &self,
-        path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::catalog::PropertyGraph>, bigquerysql::catalog::CatalogError>
-    {
-        self.objects.find_property_graph(path)
-    }
-
-    fn find_constant(
-        &self,
-        path: &[&str],
-    ) -> Result<(Arc<dyn bigquerysql::catalog::Constant>, usize), bigquerysql::catalog::CatalogError>
-    {
-        self.objects.find_constant(path)
-    }
-}
-
-pub fn sample_catalog() -> impl Catalog {
+pub fn sample_catalog() -> SimpleCatalog {
     let mut catalog = SimpleCatalog::new();
     for table in [
         t("Value", &[("Value", Type::Int64), ("Value_1", Type::Int64)]),
@@ -775,11 +694,16 @@ pub fn sample_catalog() -> impl Catalog {
     catalog.extend(endpoint_graph_tables());
     let multi = aml_multi_property_graph(&catalog);
     let composite = aml_composite_key_property_graph(&catalog);
-    SampleCatalog {
-        objects: catalog
-            .with_property_graph(multi)
-            .with_property_graph(composite),
+    catalog = catalog
+        .with_property_graph(multi)
+        .with_property_graph(composite);
+    // GoogleSQL's `recursive_catalog` contains itself.
+    let mut nested = vec!["nested_catalog", "NestedKeyValue"];
+    for _ in 0..4 {
+        catalog = catalog.with_table_alias(&nested, "KeyValue");
+        nested.insert(0, "recursive_catalog");
     }
+    catalog
 }
 
 fn sample_measure_tables() -> [SimpleTable; 3] {
@@ -3680,100 +3604,6 @@ fn nested_collation_fixture_preserves_upstream_field_paths() {
 }
 
 #[test]
-fn anonymous_pseudo_columns_stay_outside_named_and_star_projections() {
-    let catalog = sample_catalog();
-    let table = catalog.find_table(&["AnonymousPseudoColumn"]).unwrap();
-    assert_eq!(table.columns().len(), 2);
-    let anonymous = &table.columns()[1];
-    assert_eq!(anonymous.name(), "");
-    assert_eq!(anonymous.ty(), &Type::String);
-    assert!(anonymous.is_pseudo_column());
-    for sql in [
-        "SELECT key FROM AnonymousPseudoColumn",
-        "SELECT * FROM AnonymousPseudoColumn",
-        "SELECT p.* FROM AnonymousPseudoColumn AS p",
-    ] {
-        let analysis = bigquerysql::analyze(sql, &catalog).unwrap();
-        let bigquerysql::resolved::Statement::Query(query) = analysis.statement() else {
-            panic!("a table read must be a query");
-        };
-        assert_eq!(query.output_columns.len(), 1, "{sql}");
-        assert_eq!(query.output_columns[0].name.as_ref(), "key", "{sql}");
-        assert_eq!(query.output_columns[0].column.ty, Type::Int32, "{sql}");
-    }
-    for sql in [
-        "SELECT `$col2` FROM AnonymousPseudoColumn",
-        "SELECT p.`$col2` FROM AnonymousPseudoColumn AS p",
-    ] {
-        assert!(bigquerysql::analyze(sql, &catalog).is_err(), "{sql}");
-    }
-}
-
-#[test]
-fn nested_table_aliases_share_identity_only_at_registered_paths() {
-    let catalog = sample_catalog();
-    let original = catalog.find_table(&["KeyValue"]).unwrap();
-    for path in [
-        vec!["nested_catalog", "NestedKeyValue"],
-        vec!["NESTED_CATALOG", "nestedkeyvalue"],
-        vec!["recursive_catalog", "nested_catalog", "NestedKeyValue"],
-        vec![
-            "recursive_catalog",
-            "recursive_catalog",
-            "nested_catalog",
-            "NestedKeyValue",
-        ],
-    ] {
-        let alias = catalog.find_table(&path).unwrap();
-        assert!(
-            Arc::ptr_eq(&original, &alias),
-            "LoadNestedCatalogs registers the existing KeyValue object at {path:?}",
-        );
-        assert_eq!(alias.name(), "KeyValue");
-    }
-    for path in [
-        vec!["NestedKeyValue"],
-        vec!["nested_catalog.NestedKeyValue"],
-        vec!["recursive_catalog", "nested_catalog.NestedKeyValue"],
-        vec!["other_catalog", "NestedKeyValue"],
-        vec!["nested_catalog", "other_catalog", "NestedKeyValue"],
-        vec!["recursive_catalog", "NestedKeyValue"],
-        vec!["recursive_catalog", "bad name", "NestedKeyValue"],
-    ] {
-        assert!(
-            matches!(catalog.find_table(&path), Err(CatalogError::NotFound)),
-            "a nested table alias must not leak to an unregistered path: {path:?}",
-        );
-    }
-}
-
-#[test]
-fn nested_table_aliases_bind_the_written_range_name() {
-    let catalog = sample_catalog();
-    for sql in [
-        "SELECT NestedKeyValue.Key FROM nested_catalog.NestedKeyValue",
-        "SELECT k.Key FROM nested_catalog.NestedKeyValue AS k",
-        "SELECT NestedKeyValue.Key FROM recursive_catalog.recursive_catalog.nested_catalog.NestedKeyValue",
-    ] {
-        let analysis = bigquerysql::analyze(sql, &catalog).unwrap();
-        let bigquerysql::resolved::Statement::Query(query) = analysis.statement() else {
-            panic!("a table read must be a query");
-        };
-        assert_eq!(query.output_columns.len(), 1);
-        let column = &query.output_columns[0].column;
-        assert_eq!(column.ty, Type::Int64);
-        assert_eq!(column.table_name.as_ref(), "KeyValue");
-    }
-    assert!(
-        bigquerysql::analyze(
-            "SELECT KeyValue.Key FROM nested_catalog.NestedKeyValue",
-            &catalog
-        )
-        .is_err()
-    );
-}
-
-#[test]
 fn sample_views_keep_their_analyzed_output_schema_and_view_category() {
     let catalog = sample_catalog();
     for (name, body) in [
@@ -3817,26 +3647,6 @@ fn sample_views_keep_their_analyzed_output_schema_and_view_category() {
         catalog.find_table(&["KeyValue"]).unwrap().kind(),
         Some(TableKind::BaseTable)
     );
-}
-
-#[test]
-fn name_conflict_table_columns_resolve_before_the_unmodelled_constant_path() {
-    let catalog = sample_catalog();
-    for sql in [
-        "SELECT a, name_conflict_field FROM name_conflict_table",
-        "SELECT name_conflict_table.a, name_conflict_table.name_conflict_field FROM name_conflict_table",
-        "SELECT t.a, t.name_conflict_field FROM name_conflict_table AS t",
-    ] {
-        let analysis = bigquerysql::analyze(sql, &catalog).unwrap();
-        let bigquerysql::resolved::Statement::Query(query) = analysis.statement() else {
-            panic!("a table read must be a query");
-        };
-        assert_eq!(query.output_columns.len(), 2);
-        for column in &query.output_columns {
-            assert_eq!(column.column.ty, Type::String);
-            assert_eq!(column.column.table_name.as_ref(), "name_conflict_table");
-        }
-    }
 }
 
 #[test]
