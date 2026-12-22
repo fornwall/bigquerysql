@@ -65,6 +65,9 @@ fn capped_levenshtein_distance(left: &[u8], right: &[u8], cap: usize) -> usize {
                 .min(cap);
             diagonal = above;
         }
+        if row[start - 1..=end].iter().all(|distance| *distance == cap) {
+            return cap;
+        }
     }
     row[right.len()]
 }
