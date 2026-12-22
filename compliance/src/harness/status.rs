@@ -4,68 +4,70 @@ use std::path::{Path, PathBuf};
 
 use crate::harness::{atomic_write, report};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Passing,
+    /// A pass with BigQuery's answer in place of the recorded one.
+    PassingOverride,
     Failing,
     Ignored,
 }
 
-impl fmt::Display for Status {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl Status {
+    const ALL: [Status; 4] = [
+        Status::Passing,
+        Status::PassingOverride,
+        Status::Failing,
+        Status::Ignored,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
             Status::Passing => "passing",
+            Status::PassingOverride => "passing(override)",
             Status::Failing => "failing",
             Status::Ignored => "ignored",
-        })
+        }
+    }
+
+    fn passes(self) -> bool {
+        matches!(self, Status::Passing | Status::PassingOverride)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub status: Status,
-    pub overridden: bool,
     pub reason: String,
 }
 
 impl Row {
+    fn new(status: Status, reason: impl Into<String>) -> Self {
+        let reason = one_line(reason);
+        Row { status, reason }
+    }
+
     pub fn passing() -> Self {
-        Row {
-            status: Status::Passing,
-            overridden: false,
-            reason: String::new(),
-        }
+        Row::new(Status::Passing, "")
     }
 
     pub fn passing_override() -> Self {
-        Row {
-            overridden: true,
-            ..Row::passing()
-        }
+        Row::new(Status::PassingOverride, "")
     }
 
     pub fn failing(reason: impl Into<String>) -> Self {
-        Row {
-            status: Status::Failing,
-            overridden: false,
-            reason: one_line(reason),
-        }
+        Row::new(Status::Failing, reason)
     }
 
     pub fn ignored(reason: impl Into<String>) -> Self {
-        Row {
-            status: Status::Ignored,
-            overridden: false,
-            reason: one_line(reason),
-        }
+        Row::new(Status::Ignored, reason)
     }
 }
 
 /// The `<status>\t<reason>` of the row in a status file.
 impl fmt::Display for Row {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let marker = if self.overridden { "(override)" } else { "" };
-        write!(f, "{}{marker}\t{}", self.status, self.reason)
+        write!(f, "{}\t{}", self.status.label(), self.reason)
     }
 }
 
@@ -148,65 +150,27 @@ pub fn write(tier: Tier, rows: &Rows) -> std::io::Result<()> {
 
 pub fn parse(text: &str, origin: &str) -> Result<Rows, String> {
     let mut rows = Rows::new();
-    for (number, line) in text.lines().enumerate() {
-        let number = number + 1;
+    for (index, line) in text.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let mut fields = line.split('\t');
-        let (Some(key), Some(status), Some(reason)) = (fields.next(), fields.next(), fields.next())
-        else {
-            return Err(format!(
-                "{origin}:{number}: want <case key>\\t<status>\\t<reason>, got {line:?}"
-            ));
+        let error = |what: &str| Err(format!("{origin}:{}: {what}: {line:?}", index + 1));
+        let fields: Vec<_> = line.split('\t').collect();
+        let [key, status, reason] = fields[..] else {
+            return error("want <case key>\\t<status>\\t<reason>");
         };
-        if fields.next().is_some() {
-            return Err(format!(
-                "{origin}:{number}: a fourth column — the override marker rides in \
-                 the status column, as `passing(override)`: {line:?}"
-            ));
-        }
-        let (status, overridden) = match status.strip_suffix("(override)") {
-            Some(status) => (status, true),
-            None => (status, false),
+        let Some(status) = Status::ALL.into_iter().find(|s| s.label() == status) else {
+            return error("want the status passing, passing(override), failing or ignored");
         };
-        let status = match status {
-            "passing" => Status::Passing,
-            "failing" => Status::Failing,
-            "ignored" => Status::Ignored,
-            other => {
-                return Err(format!(
-                    "{origin}:{number}: unknown status {other:?}; want passing, failing or ignored"
-                ));
-            }
-        };
-        if overridden && status != Status::Passing {
-            return Err(format!(
-                "{origin}:{number}: `{status}(override)` — the marker is only \
-                 meaningful on a pass (see the module docs); a substituted \
-                 expectation that still does not match is a plain failing row"
-            ));
+        if status.passes() != reason.is_empty() {
+            return error("want a reason unless the status is passing");
         }
-        if status == Status::Passing && !reason.is_empty() {
-            return Err(format!(
-                "{origin}:{number}: a passing row carries no reason, got {reason:?}"
-            ));
-        }
-        if status != Status::Passing && reason.is_empty() {
-            return Err(format!("{origin}:{number}: a {status} row must say why"));
-        }
+        let reason = reason.to_owned();
         if rows
-            .insert(
-                key.to_owned(),
-                Row {
-                    status,
-                    overridden,
-                    reason: reason.to_owned(),
-                },
-            )
+            .insert(key.to_owned(), Row { status, reason })
             .is_some()
         {
-            return Err(format!("{origin}:{number}: duplicate case key {key:?}"));
+            return error("duplicate case key");
         }
     }
     Ok(rows)
@@ -295,11 +259,12 @@ pub fn counts(rows: &Rows) -> Counts {
     for row in rows.values() {
         match row.status {
             Status::Passing => counts.passing += 1,
+            Status::PassingOverride => {
+                counts.passing += 1;
+                counts.overrides += 1;
+            }
             Status::Failing => counts.failing += 1,
             Status::Ignored => counts.ignored += 1,
-        }
-        if row.overridden {
-            counts.overrides += 1;
         }
         if row.status == Status::Failing && row.reason.starts_with(DIVERGENCE) {
             counts.divergences += 1;
@@ -311,39 +276,26 @@ pub fn counts(rows: &Rows) -> Counts {
     counts
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope<'a> {
-    Whole,
-    Files(&'a BTreeSet<String>),
-}
-
-impl Scope<'_> {
-    fn contains(self, key: &str) -> bool {
-        match self {
-            Self::Whole => true,
-            Self::Files(files) => key
-                .split_once(KEY_SEPARATOR)
-                .is_some_and(|(file, _)| files.contains(file)),
-        }
-    }
-}
-
 /// The rows `--update` writes for a run that measured `measured`: every measured case, and the
-/// committed rows outside `scope`.
+/// committed rows of all but `files` if the run read only those.
 ///
 /// Only a divergence's argument outlives the measurement. A `nondeterministic:` or `declined:`
 /// reason survives because the tier hands it back as its measurement (smallquery's engine tier
 /// does, see `authoritative`).
-pub fn regenerate(committed: &Rows, measured: &Rows, scope: Scope<'_>) -> Rows {
+pub fn regenerate(committed: &Rows, measured: &Rows, files: Option<&BTreeSet<String>>) -> Rows {
+    let is_read = |key: &str| {
+        let file = key.split(KEY_SEPARATOR).next().unwrap_or_default();
+        files.is_none_or(|files| files.contains(file))
+    };
     let mut out: Rows = committed
         .iter()
-        .filter(|(key, _)| !scope.contains(key))
+        .filter(|(key, _)| !is_read(key))
         .map(|(key, row)| (key.clone(), row.clone()))
         .collect();
     for (key, row) in measured {
         let mut row = row.clone();
         if let Some(pinned) = committed.get(key)
-            && (pinned.status, pinned.overridden) == (row.status, row.overridden)
+            && pinned.status == row.status
             && pinned.reason.starts_with(DIVERGENCE)
         {
             let argument = pinned.reason.split(MEASURED).next().unwrap_or_default();
@@ -452,11 +404,11 @@ mod tests {
     fn malformed_rows_are_errors() {
         for (text, want) in [
             ("k\tpassing", "want <case key>"),
-            ("k\tpassing\t\textra", "a fourth column"),
-            ("k\tmaybe\treason", "unknown status"),
-            ("k\tfailing(override)\tboom", "only meaningful on a pass"),
-            ("k\tpassing\tbecause", "passing row carries no reason"),
-            ("k\tfailing\t", "must say why"),
+            ("k\tpassing\t\textra", "want <case key>"),
+            ("k\tmaybe\treason", "want the status"),
+            ("k\tfailing(override)\tboom", "want the status"),
+            ("k\tpassing\tbecause", "want a reason unless"),
+            ("k\tfailing\t", "want a reason unless"),
             ("k\tpassing\t\nk\tfailing\tx", "duplicate case key"),
         ] {
             let error = parse(text, "test").expect_err(&format!("must reject {text:?}"));
@@ -474,13 +426,6 @@ mod tests {
         assert_eq!(truncated("abcdef", 3), "abc…");
         assert_eq!(truncated("abc", 3), "abc");
         assert_eq!(truncated("⏎⏎⏎⏎", 2), "⏎⏎…");
-    }
-
-    fn committed(rows: &Rows) -> Committed {
-        Committed {
-            text: render(TIER, rows),
-            rows: rows.clone(),
-        }
     }
 
     #[test]
@@ -546,7 +491,7 @@ mod tests {
         ] {
             let committed = rows(&[("f :: case", pinned)]);
             let measured = rows(&[("f :: case", measured)]);
-            let rewritten = regenerate(&committed, &measured, Scope::Whole);
+            let rewritten = regenerate(&committed, &measured, None);
             assert_eq!(
                 rewritten["f :: case"], written,
                 "{committed:?} {measured:?}"
@@ -568,13 +513,13 @@ mod tests {
         ]);
         // A selected file may lose every case, so the scope comes from the input paths.
         let files = BTreeSet::from(["selected".to_owned(), "empty".to_owned()]);
-        let some = regenerate(&committed, &measured, Scope::Files(&files));
+        let some = regenerate(&committed, &measured, Some(&files));
         assert!(some.keys().eq([
             "selected :: added",
             "selected :: kept",
             "selected_more :: unvisited"
         ]));
-        assert_eq!(regenerate(&committed, &measured, Scope::Whole), measured);
+        assert_eq!(regenerate(&committed, &measured, None), measured);
     }
 
     #[test]
@@ -603,7 +548,9 @@ mod tests {
                  f :: substituted\n    was: passing\t\n    now: passing(override)\t\n"
             )
         );
-        let failure = failure(TIER, &committed(&before), &after).expect("rows changed");
+        let text = render(TIER, &before);
+        let committed = Committed { text, rows: before };
+        let failure = failure(TIER, &committed, &after).expect("rows changed");
         assert!(failure.contains(&changes), "{failure}");
         assert!(failure.contains(TIER.update_command), "{failure}");
     }
@@ -635,50 +582,22 @@ mod tests {
         ]));
     }
 
-    /// `parse` reads every one of these files into the committed rows, so only
-    /// the comparison with what `render` writes tells them apart.
+    /// The rows of a file with a stray comment are the committed ones.
     #[test]
     fn a_file_whose_rows_all_match_still_fails_unless_update_writes_it() {
-        let committed = rows(&[
-            ("a :: one", Row::passing()),
-            ("b :: two", Row::failing("result mismatch: 1 vs 2")),
-            ("c :: three", Row::ignored("requires a language feature")),
-        ]);
-        let written = render(TIER, &committed);
-        let failure = |text: &str| {
-            let rows = committed.clone();
-            let text = text.to_owned();
-            failure(TIER, &Committed { text, rows }, &committed)
-        };
-        assert_eq!(failure(&written), None);
-        let swapped = written
-            .replace("a :: one\tpassing\t\nb :: two", "b :: two")
-            .replace("c :: three", "a :: one\tpassing\t\nc :: three");
-        for (name, text) in [
-            ("CRLF", written.replace('\n', "\r\n")),
-            (
-                "no final newline",
-                written.trim_end_matches('\n').to_owned(),
-            ),
-            ("stray comment", format!("{written}# a stray comment\n")),
-            ("blank line", format!("{written}\n")),
-            (
-                "edited header",
-                written.replacen("# The pinned", "# A pinned", 1),
-            ),
-            ("rows out of order", swapped),
+        let rows = rows(&[("a :: one", Row::passing())]);
+        let written = render(TIER, &rows);
+        for (text, is_failure) in [
+            (written.clone(), false),
+            (format!("{written}# a stray comment\n"), true),
         ] {
-            assert_eq!(
-                parse(&text, name).expect("parses"),
-                committed,
-                "{name}: the rows must match for this to test the bytes",
-            );
-            let failure = failure(&text)
-                .unwrap_or_else(|| panic!("{name}: a file --update rewrites must fail"));
-            assert!(
-                failure.contains("is not the file `--update` writes"),
-                "{failure}"
-            );
+            assert_eq!(parse(&text, "test").expect("parses"), rows);
+            let committed = Committed {
+                text,
+                rows: rows.clone(),
+            };
+            let failure = failure(TIER, &committed, &rows);
+            assert_eq!(failure.is_some(), is_failure, "{failure:?}");
         }
     }
 

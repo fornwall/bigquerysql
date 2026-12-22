@@ -4,7 +4,7 @@
 
 use std::process::ExitCode;
 
-use bigquerysql_compliance::harness::status::{self, Scope};
+use bigquerysql_compliance::harness::status;
 use bigquerysql_compliance::harness::{outcome::Evaluations, report};
 use bigquerysql_compliance::{analyzer, corpus, parser};
 
@@ -70,7 +70,7 @@ fn run() -> Result<ExitCode, String> {
     let mut details = String::new();
     for (tier, dir, evaluations, measured) in tiers {
         let committed = status::read_committed(tier)?;
-        let rows = status::regenerate(&committed.rows, &measured, Scope::Whole);
+        let rows = status::regenerate(&committed.rows, &measured, None);
         println!("{}", report::headline(tier.name, &status::counts(&rows)));
         details += &report::summary(tier.name, &dir, evaluations);
         details += &report::detail(tier.name, evaluations);
