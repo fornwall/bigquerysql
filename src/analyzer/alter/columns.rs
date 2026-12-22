@@ -144,6 +144,18 @@ impl Analyzer<'_> {
         alter: &Alter<'_>,
     ) -> Result<r::AlterAction> {
         let name = column_action_name(&action.kind);
+        let sets_generated = |kind: &_| matches!(kind, ast::AlterColumnKind::SetGenerated(_));
+        if sets_generated(&action.kind)
+            && alter.earlier_actions.iter().any(|earlier| {
+                matches!(earlier, ast::AlterAction::AlterColumn(earlier)
+                    if sets_generated(&earlier.kind))
+            })
+        {
+            return Err(Error::invalid_clause(
+                Some(action.span),
+                "ALTER TABLE does not support multiple SET GENERATED actions",
+            ));
+        }
         if alter.object == r::AlterObject::MaterializedView {
             alter.table_or_none()?;
             return Err(Error::feature_not_enabled(
@@ -217,7 +229,26 @@ impl Analyzer<'_> {
                     },
                 )))
             }
-            ast::AlterColumnKind::SetGenerated(_) => Err(Error::unsupported("identity columns")),
+            ast::AlterColumnKind::SetGenerated(generated) => {
+                let ast::GeneratedColumnValue::Identity(identity) = &generated.value else {
+                    unreachable!("ALTER COLUMN SET GENERATED parses only an identity clause");
+                };
+                let table = alter.table_or_none()?;
+                let ty = table
+                    .and_then(|table| column_named(table, &column))
+                    .map(|column| &column.ty);
+                let mode = generated.generated_mode;
+                let (identity, error) = self.resolve_identity(mode, identity, ty, is_if_exists)?;
+                if let Some(error) = error {
+                    self.deferred_errors
+                        .defer(ErrorPriority::AlteredIdentity, error);
+                }
+                Ok(r::AlterAction::AlterColumnSetGenerated {
+                    is_if_exists,
+                    column,
+                    identity,
+                })
+            }
         }
     }
 

@@ -106,12 +106,22 @@ impl Analyzer<'_> {
         {
             self.deferred_errors.defer_hidden_column(resolved.id);
         }
+        let mut identity = None;
         if let Some(generated) = generated {
-            let declared = (!matches!(schema.kind, ast::ColumnSchemaKind::Inferred))
-                .then_some((&ty, annotations.as_ref()));
-            let error = self.generated_column_error(generated, declared, scope)?;
-            self.deferred_errors
-                .defer_generated_column(resolved.id, error);
+            let error = if let ast::GeneratedColumnValue::Identity(clause) = &generated.value {
+                let mode = generated.generated_mode;
+                let (resolved, error) = self.resolve_identity(mode, clause, Some(&ty), false)?;
+                identity = Some(resolved);
+                error
+            } else {
+                let declared = (!matches!(schema.kind, ast::ColumnSchemaKind::Inferred))
+                    .then_some((&ty, annotations.as_ref()));
+                Some(self.generated_column_error(generated, declared, scope)?)
+            };
+            if let Some(error) = error {
+                self.deferred_errors
+                    .defer_generated_column(resolved.id, error);
+            }
         }
         Ok(r::ColumnDefinition {
             name: column.name.name.clone(),
@@ -119,6 +129,7 @@ impl Analyzer<'_> {
             annotations,
             column: resolved,
             default_value,
+            identity,
         })
     }
 

@@ -11,6 +11,7 @@ pub(crate) enum ErrorPriority {
     DmlFeature,
     GraphPathModeSimple,
     RoutineOptionName,
+    AlteredIdentity,
     RoutineBody,
     CloneOrCopyFromPartition,
     BuiltinTvf,

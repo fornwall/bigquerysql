@@ -263,6 +263,7 @@ macro_rules! text_values {
 text_values! {
     bool: |set| if *set { "TRUE" } else { "FALSE" }, unset if !set;
     usize: |number| number.to_string();
+    i64: |number| number.to_string();
     str: |string| to_string_literal(string), unset if string.is_empty();
     String: |string| to_string_literal(string), unset if string.is_empty();
     Vec<String>: |path| joined(".", path, |name| to_identifier_literal(name)), unset if path.is_empty();
@@ -282,6 +283,7 @@ text_values! {
     r::ArgumentKind: |kind| kind.label(), unset if *kind == r::ArgumentKind::Scalar;
     ast::ColumnPropagationMode: |mode| mode.label(),
         unset if *mode == ast::ColumnPropagationMode::Strict;
+    ast::GeneratedMode: |mode| mode.label(), unset if *mode == ast::GeneratedMode::Always;
     r::IndexType: |ty| format!("INDEX_{}", ty.label());
     r::NodeSource: |source| to_string_literal(source.label());
 
@@ -629,7 +631,8 @@ trees! {
         connection = connection_node(&*connection.connection)
     }
     ColumnDefinition("ColumnDefinition") |definition| {
-        name, type = &definition.ty, annotations, column, default_value
+        name, type = &definition.ty, annotations, column, default_value,
+        generated_column_info = definition.identity.as_ref().map(identity_node)
     }
     ColumnDefaultValue("ColumnDefaultValue") |default| { expression, sql }
     ColumnAnnotations("ColumnAnnotations") |annotations| {
@@ -757,6 +760,14 @@ impl Tree for r::AlterAction {
                 is_if_exists,
                 column,
             } => node!("AlterColumnDropGeneratedAction"; is_if_exists?, column),
+            A::AlterColumnSetGenerated {
+                is_if_exists,
+                column,
+                identity,
+            } => node!(
+                "AlterColumnSetGeneratedAction";
+                is_if_exists?, column, generated_column_info = identity_node(identity),
+            ),
             A::AlterColumnDropDefault {
                 is_if_exists,
                 column,
@@ -770,6 +781,22 @@ impl Tree for r::AlterAction {
             ),
         }
     }
+}
+
+fn identity_node(identity: &r::IdentityColumn) -> Node {
+    let sequence = node!(
+        "IdentityColumnInfo", identity;
+        start_with_value = &identity.start_with,
+        increment_by_value = &identity.increment_by,
+        max_value = &i64::MAX,
+        min_value = &i64::MIN,
+        cycling_enabled = &false,
+    );
+    node!(
+        "GeneratedColumnInfo";
+        generated_mode? = &identity.generated_mode,
+        identity_column_info = sequence,
+    )
 }
 
 fn connection_node(connection: &dyn c::Connection) -> Node {

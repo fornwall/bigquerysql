@@ -216,6 +216,7 @@ macro_rules! enums {
 leaves! {
     u8 => |value| ("{value}");
     usize => |value| ("{value}");
+    i64 => |value| ("{value}");
     crate::Span => |span| ("{span}");
     str => |text| ("{}", Quoted(text));
     String, unless "" => |text| ("{}", Quoted(text));
@@ -266,7 +267,7 @@ enums! {
     AfterMatchSkipMode, AlterObject, ArgumentKind unless Scalar, AssignmentOp unless Assign,
     ColumnPropagationMode unless Strict, CreateMode unless CreateDefault,
     DeterminismLevel unless Unspecified, DropMode unless Unspecified, EdgeOrientation,
-    ErrorMode unless DefaultErrorMode, FrameUnit, GraphLabelOp, GraphPathModeKind,
+    ErrorMode unless DefaultErrorMode, FrameUnit, GeneratedMode unless Always, GraphLabelOp, GraphPathModeKind,
     GraphPathSearchPrefix, HavingModifierKind, IndexType, JoinType, LoadInsertionMode,
     MergeActionType, MergeMatchType, NodeSource, NullHandlingModifier unless DefaultNullHandling,
     NullOrderMode unless Unspecified, ObjectAccess, ProcedureParameterMode unless NotSet,

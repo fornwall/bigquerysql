@@ -393,9 +393,10 @@ impl Parser<'_> {
             min_value: self
                 .parse_identity_value(&[kw::MINVALUE])?
                 .map(|(value, span)| IdentityColumnMinValue { value, span }),
+            is_cycling: self.eat(kw::CYCLE),
             span: identity,
         };
-        if !self.eat(kw::CYCLE) {
+        if !identity.is_cycling {
             self.eat_pair(kw::NO, kw::CYCLE);
         }
         identity.span = identity.span.to(self.expect(TokenKind::RParen)?);

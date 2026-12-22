@@ -75,46 +75,41 @@ pub(super) fn repeated_column_of_a_schema(stmt: &r::Statement) -> Result<()> {
     ))
 }
 
-pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {
-    if matches!(stmt, r::Statement::LoadData(_))
-        || cluster_by_columns(stmt).count() > crate::bigquery::table_schema::CLUSTERING_FIELD_LIMIT
-    {
-        return Ok(());
-    }
+/// The first column that a table cannot cluster by.
+pub(super) fn unsupported_clustering_column(stmt: &r::Statement) -> Result<()> {
+    let table_default = created_table(stmt).map(|table| &table.collation_name);
     for column in cluster_by_columns(stmt) {
-        if let Some(ty) = unclusterable(&column.ty) {
+        let name = &column.name;
+        if let Some(definition) = definition_of(stmt, column) {
+            if definition.identity.is_some() {
+                return reject(format!(
+                    "Clustering on identity columns is not supported. Column: {name}."
+                ));
+            }
+            if definition_has_collation(definition, table_default) {
+                return reject(format!(
+                    "Fields specified for clustering cannot have collation. Invalid field: {name}."
+                ));
+            }
+        }
+        if !matches!(stmt, r::Statement::LoadData(_))
+            && let Some(ty) = unclusterable(&column.ty)
+        {
             return reject(format!(
-                "Field {} has type {ty}, which is not supported for clustering.",
-                column.name
+                "Field {name} has type {ty}, which is not supported for clustering."
             ));
         }
     }
     Ok(())
 }
 
-pub(super) fn cluster_by_collation(stmt: &r::Statement) -> Result<()> {
-    let table_default = created_table(stmt).map(|table| &table.collation_name);
-    let Some(definitions) = declared_columns(stmt) else {
-        return Ok(());
-    };
-    for entry in cluster_by_list(stmt) {
-        let r::Expr::ColumnRef { column, .. } = entry else {
-            continue;
-        };
-        let Some(definition) = definitions
-            .iter()
-            .find(|definition| definition.column.id == column.id)
-        else {
-            continue;
-        };
-        if definition_has_collation(definition, table_default) {
-            return reject(format!(
-                "Fields specified for clustering cannot have collation. Invalid field: {}.",
-                definition.name
-            ));
-        }
-    }
-    Ok(())
+/// The definition of a column that a `PARTITION BY` or `CLUSTER BY` clause of `stmt` names.
+pub(super) fn definition_of<'s>(
+    stmt: &'s r::Statement,
+    column: &r::ResolvedColumn,
+) -> Option<&'s r::ColumnDefinition> {
+    let mut definitions = declared_columns(stmt)?.iter();
+    definitions.find(|definition| definition.column.id == column.id)
 }
 
 fn definition_has_collation(

@@ -14,6 +14,15 @@ tree_types! {
         /// The column as the statement's other expressions reference it.
         pub column: ResolvedColumn,
         pub default_value: Option<ColumnDefaultValue>,
+        /// The sequence that fills the column, if it is an identity column.
+        pub identity: Option<IdentityColumn>,
+    }
+
+    /// `GENERATED ... AS IDENTITY (...)` of a column. BigQuery supports neither limits nor a cycle.
+    pub struct IdentityColumn {
+        pub generated_mode: GeneratedMode,
+        pub start_with: i64,
+        pub increment_by: i64,
     }
 
     /// A column's `DEFAULT` expression.
@@ -500,6 +509,11 @@ tree_types! {
             is_if_exists: bool,
             column: String,
         },
+        AlterColumnSetGenerated {
+            is_if_exists: bool,
+            column: String,
+            identity: IdentityColumn,
+        },
         AlterColumnSetDataType(Box<AlterColumnSetDataTypeAction>),
         AlterColumnSetDefault(Box<AlterColumnSetDefaultAction>),
         /// `REBUILD` of an index.
@@ -695,6 +709,7 @@ impl AlterObject {
             | AlterAction::AlterColumnDropNotNull { .. }
             | AlterAction::AlterColumnDropDefault { .. }
             | AlterAction::AlterColumnDropGenerated { .. }
+            | AlterAction::AlterColumnSetGenerated { .. }
             | AlterAction::AlterColumnSetDefault(_)
             | AlterAction::AlterColumnSetDataType(_) => self == AlterObject::Table,
             AlterAction::Rebuild => false,
@@ -719,6 +734,7 @@ impl AlterAction {
             AlterAction::AlterColumnDropNotNull { .. } => "ALTER COLUMN DROP NOT NULL",
             AlterAction::AlterColumnDropDefault { .. } => "ALTER COLUMN DROP DEFAULT",
             AlterAction::AlterColumnDropGenerated { .. } => "ALTER COLUMN DROP GENERATED",
+            AlterAction::AlterColumnSetGenerated { .. } => "ALTER COLUMN SET GENERATED",
             AlterAction::AlterColumnSetDataType(_) => "ALTER COLUMN SET DATA TYPE",
             AlterAction::AlterColumnSetDefault(_) => "ALTER COLUMN SET DEFAULT",
             AlterAction::Rebuild => "REBUILD",

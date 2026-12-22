@@ -357,6 +357,9 @@ impl Validator<'_> {
             AlterAction::AlterColumnDropGenerated { column, .. } => {
                 ("AlterColumnDropGeneratedAction", column)
             }
+            AlterAction::AlterColumnSetGenerated { column, .. } => {
+                ("AlterColumnSetGeneratedAction", column)
+            }
             AlterAction::AlterColumnSetDefault(set) => ("AlterColumnSetDefaultAction", &set.column),
             AlterAction::AlterColumnSetDataType(set) => {
                 self.check_set_data_type(set);

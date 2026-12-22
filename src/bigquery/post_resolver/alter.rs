@@ -235,6 +235,102 @@ pub(super) fn alter_object_mixed_actions(stmt: &r::Statement) -> Result<()> {
     ))
 }
 
+/// The error for the action at `at` where an earlier one does the same to the same column.
+pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> Result<()> {
+    let action = &alter.alter_action_list[at];
+    let Some(column) = altered_column(action) else {
+        return Ok(());
+    };
+    let sets_type = matches!(action, r::AlterAction::AlterColumnSetDataType(_));
+    let mut earlier = alter.alter_action_list[..at].iter();
+    if !earlier.any(|earlier| {
+        std::mem::discriminant(earlier) == std::mem::discriminant(action)
+            && altered_column(earlier).is_some_and(|earlier| {
+                earlier == column || sets_type && earlier.eq_ignore_case(column)
+            })
+    }) {
+        return Ok(());
+    }
+    if sets_type {
+        return reject(format!(
+            "Cannot set column `{column}` data type multiple times."
+        ));
+    }
+    let name = action.sql();
+    reject(format!(
+        "ALTER {} supports only one {} statement for each column.",
+        alter.object.sql(),
+        name.find("DROP").map_or(name, |drop| &name[drop..]),
+    ))
+}
+
+/// Two actions that BigQuery does not combine for one column.
+pub(super) fn conflicting_column_actions(stmt: &r::Statement) -> Result<()> {
+    use r::AlterAction as A;
+    let r::Statement::AlterObject(alter) = stmt else {
+        return Ok(());
+    };
+    let actions = &alter.alter_action_list;
+    for (at, action) in actions.iter().enumerate() {
+        let Some(column) = altered_column(action) else {
+            continue;
+        };
+        for earlier in &actions[..at] {
+            if altered_column(earlier) != Some(column) {
+                continue;
+            }
+            let repeated = match (earlier, action) {
+                (A::AlterColumnSetGenerated { .. }, A::AlterColumnSetDefault(_)) => {
+                    return reject(format!(
+                        "Cannot set default value for column {column}, which is an identity \
+                         column."
+                    ));
+                }
+                (A::AlterColumnSetDefault(_), A::AlterColumnSetGenerated { .. }) => {
+                    return reject(format!(
+                        "Cannot set identity column for column {column}, which has a default \
+                         value."
+                    ));
+                }
+                (A::AlterColumnSetDefault(_), A::AlterColumnDropDefault { .. })
+                | (A::AlterColumnDropDefault { .. }, A::AlterColumnSetDefault(_)) => "DEFAULT",
+                (A::AlterColumnSetGenerated { .. }, A::AlterColumnDropGenerated { .. })
+                | (A::AlterColumnDropGenerated { .. }, A::AlterColumnSetGenerated { .. }) => {
+                    "GENERATED"
+                }
+                _ => continue,
+            };
+            return reject(format!(
+                "Column {column} specified multiple times in ALTER COLUMN SET/DROP {repeated}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The column of an `ALTER COLUMN` action.
+fn altered_column(action: &r::AlterAction) -> Option<&str> {
+    match action {
+        r::AlterAction::AlterColumnOptions { column, .. }
+        | r::AlterAction::AlterColumnDropNotNull { column, .. }
+        | r::AlterAction::AlterColumnDropDefault { column, .. }
+        | r::AlterAction::AlterColumnDropGenerated { column, .. }
+        | r::AlterAction::AlterColumnSetGenerated { column, .. } => Some(column),
+        r::AlterAction::AlterColumnSetDataType(set) => Some(&set.column),
+        r::AlterAction::AlterColumnSetDefault(set) => Some(&set.column),
+        r::AlterAction::SetOptions { .. }
+        | r::AlterAction::AddConstraint(_)
+        | r::AlterAction::DropConstraint { .. }
+        | r::AlterAction::DropPrimaryKey { .. }
+        | r::AlterAction::AddColumn(_)
+        | r::AlterAction::DropColumn { .. }
+        | r::AlterAction::RenameColumn { .. }
+        | r::AlterAction::RenameTo { .. }
+        | r::AlterAction::SetCollate { .. }
+        | r::AlterAction::Rebuild => None,
+    }
+}
+
 pub(super) fn action_after_set_options(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
@@ -270,6 +366,7 @@ fn action_group(action: &r::AlterAction) -> &'static str {
         r::AlterAction::AlterColumnOptions { .. }
         | r::AlterAction::AlterColumnDropNotNull { .. }
         | r::AlterAction::AlterColumnDropGenerated { .. }
+        | r::AlterAction::AlterColumnSetGenerated { .. }
         | r::AlterAction::AlterColumnDropDefault { .. }
         | r::AlterAction::AlterColumnSetDefault(_) => {
             "ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | \

@@ -103,9 +103,9 @@ fn labels_then_clustering(
         labels::labels(stmt, values)?;
         cluster_by::cluster_by_field_count(stmt)?;
         cluster_by::repeated_column_of_a_schema(stmt)?;
-        cluster_by::cluster_by_collation(stmt)?;
+        partition_by::partition_by_identity_column(stmt)?;
     }
-    cluster_by::cluster_by_unsupported_types(stmt)
+    cluster_by::unsupported_clustering_column(stmt)
 }
 
 pub(crate) fn validate(
@@ -191,6 +191,8 @@ fn rules_from_table_option_values(
     table_function::declared_table_columns(stmt)?;
     schema_options::schema_expirations_are_positive(stmt, values)?;
     alter::action_after_set_options(stmt)?;
+    deferred.report(ErrorPriority::AlteredIdentity)?;
+    alter::conflicting_column_actions(stmt)?;
     routine_language::scalar_function_language(stmt)?;
     deferred.report(ErrorPriority::RoutineBody)?;
     routine_language::stored_function_determinism(stmt)?;
@@ -200,6 +202,9 @@ fn rules_from_table_option_values(
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         column_walk::column_annotations(stmt, values, deferred)?;
         external_table::declared_schema(stmt, values)?;
+    }
+    if let r::Statement::CreateTableAsSelect(_) | r::Statement::LoadData(_) = stmt {
+        column_walk::written_identity_column(created_table(stmt))?;
     }
     option_values::view_option_values(stmt)?;
     deferred.report(ErrorPriority::BuiltinTvf)?;

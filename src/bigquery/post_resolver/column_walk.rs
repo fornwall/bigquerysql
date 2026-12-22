@@ -36,6 +36,25 @@ pub(super) fn column_annotations(
     }
 }
 
+/// A `GENERATED ALWAYS` column that the query or the files of a new table would write.
+pub(super) fn written_identity_column(table: Option<&r::CreateTableBase>) -> Result<()> {
+    let is_always = |column: &&r::ColumnDefinition| {
+        let mode = column
+            .identity
+            .as_ref()
+            .map(|identity| identity.generated_mode);
+        mode == Some(ast::GeneratedMode::Always)
+    };
+    let columns = table.map_or(&[][..], |table| &table.column_definition_list);
+    match columns.iter().find(is_always) {
+        Some(column) => reject(format!(
+            "Cannot explicitly write to GENERATED ALWAYS identity column '{}'",
+            column.name
+        )),
+        None => Ok(()),
+    }
+}
+
 struct ColumnWalk<'w, 'c> {
     values: &'w mut OptionValueChecker<'c>,
     deferred: &'w DeferredErrors,

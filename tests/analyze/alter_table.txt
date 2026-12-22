@@ -87,9 +87,8 @@ ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 OPTIONS(description='d
   For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot contain OPTIONS at [1:53]
 ALTER TABLE KeyValue ALTER COLUMN nope DROP GENERATED
   Column not found: nope at [1:35]
-ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
-  unsupported: identity columns
-  BigQuery: accepted
+ALTER TABLE KeyValue ALTER COLUMN Value SET GENERATED ALWAYS AS IDENTITY ()
+  Identity columns must have an integer type at [1:65]
 
 # A computed rounding mode leaves later errors unsupported
 ALTER TABLE KeyValue ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN')), ADD COLUMN zq_s STRUCT<x INT64, X INT64>
@@ -588,3 +587,21 @@ ALTER TABLE IF EXISTS nope DROP COLUMN c
   ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
 ALTER VIEW nope ADD COLUMN c INT64
   ADD COLUMN not supported in ALTER VIEW at [1:17]
+
+# ALTER TABLE does each thing to a column once
+ALTER TABLE KeyValue ALTER COLUMN Value DROP NOT NULL, ALTER COLUMN Key SET DEFAULT 1, ALTER COLUMN Key SET DEFAULT 2
+  ALTER TABLE supports only one ALTER COLUMN SET DEFAULT statement for each column.
+ALTER TABLE KeyValue ALTER COLUMN Key DROP DEFAULT, ALTER COLUMN Key DROP DEFAULT, ALTER COLUMN Value SET OPTIONS(rounding_mode='x')
+  ALTER TABLE supports only one DROP DEFAULT statement for each column.
+ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='a'), ALTER COLUMN Key SET OPTIONS(rounding_mode='x')
+  ALTER TABLE supports only one ALTER COLUMN SET OPTIONS statement for each column.
+ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC, ALTER COLUMN KEY SET DATA TYPE NUMERIC
+  Cannot set column `KEY` data type multiple times.
+ALTER TABLE KeyValue ALTER COLUMN Key SET DEFAULT 1, ALTER COLUMN Key DROP DEFAULT
+  Column Key specified multiple times in ALTER COLUMN SET/DROP DEFAULT
+ALTER TABLE KeyValue ALTER COLUMN Key DROP GENERATED, ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
+  Column Key specified multiple times in ALTER COLUMN SET/DROP GENERATED
+ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY (), ALTER COLUMN Key SET DEFAULT 1
+  Cannot set default value for column Key, which is an identity column.
+ALTER TABLE KeyValue ALTER COLUMN Key SET DEFAULT 1, ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
+  Cannot set identity column for column Key, which has a default value.

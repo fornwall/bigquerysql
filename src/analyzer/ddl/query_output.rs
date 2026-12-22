@@ -142,6 +142,7 @@ impl Analyzer<'_> {
                         nc.column.collation.clone(),
                     ),
                     default_value: None,
+                    identity: None,
                 })
                 .collect(),
         };

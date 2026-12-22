@@ -46,6 +46,8 @@ CREATE TABLE sq_scratch.zz_clc (x STRING) DEFAULT COLLATE 'und:ci' CLUSTER BY x
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y BYTES) CLUSTER BY x, y
   Fields specified for clustering cannot have collation. Invalid field: x.
+CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y BYTES) CLUSTER BY y, x
+  Field y has type BYTES, which is not supported for clustering.
 CREATE TABLE sq_scratch.zz_clc (x ARRAY<STRING COLLATE 'und:ci'>) CLUSTER BY x
   CLUSTER BY columns may only have simple types, but column x has type ARRAY<STRING>
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y STRING) CLUSTER BY x, UPPER(y)
@@ -64,8 +66,8 @@ CREATE TABLE sq_scratch.zz_clc CLUSTER BY x AS SELECT COLLATE('a', 'und:ci') AS 
   Fields specified for clustering cannot have collation. Invalid field: x.
 CREATE MATERIALIZED VIEW sq_scratch.zz_clc CLUSTER BY x AS SELECT COLLATE(name, 'und:ci') AS x FROM sq_scratch.gt_person
   Fields specified for clustering cannot have collation. Invalid field: x.
-# The fixture leaves gt_person's primary key unanswered, so the collation rule stands down.
 CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', FOREIGN KEY (x) REFERENCES sq_scratch.gt_person(name) NOT ENFORCED) CLUSTER BY x
+  Fields specified for clustering cannot have collation. Invalid field: x.
   BigQuery: Table sq_scratch.gt_person does not have Primary Key constraints
 
 # Shape rules are checked before the type rule
@@ -77,8 +79,9 @@ CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d, e, a AS SELECT b'x' AS
   Same column cannot be used multiple times as clustering column: 'a'
 CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, a, b, c, d, e AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d, b'x' AS e
   Same column cannot be used multiple times as clustering column: 'a'
-# An unenforced foreign key stops the scan before the type rule.
 CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (b) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, b, c, d, e
+  Field a has type BYTES, which is not supported for clustering.
+  BigQuery: Table KeyValue does not have Primary Key constraints
 
 # A cluster by entry must be a column
 CREATE TABLE sq_scratch.b_cl_probe (a STRING, b INT64) CLUSTER BY LOWER(a)

@@ -93,8 +93,8 @@ fn is_unset(
     }))
 }
 
-/// Declared columns where the format reads its own schema, then the first collated field,
-/// in column and field order.
+/// Declared columns where the format reads its own schema, then the first identity column or
+/// collated field, in column and field order.
 pub(super) fn declared_schema(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
@@ -115,6 +115,13 @@ pub(super) fn declared_schema(
         ));
     }
     for column in columns {
+        if column.identity.is_some() {
+            return reject(format!(
+                "Field {} is specified as an identity column, but identity columns are not \
+                 enabled.",
+                column.name
+            ));
+        }
         if let Some(annotations) = &column.annotations
             && let Some(field) = first_collated_field(&column.name, &column.ty, annotations)
         {

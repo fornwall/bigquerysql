@@ -73,7 +73,7 @@ fn a_word_without_effect_leaves_no_trace_in_the_tree() {
             "ALTER TABLE t ALTER CONSTRAINT c NOT ENFORCED",
         ),
         (
-            "CREATE TABLE t (a INT64 GENERATED ALWAYS AS IDENTITY(   CYCLE))",
+            "CREATE TABLE t (a INT64 GENERATED ALWAYS AS IDENTITY(        ))",
             "CREATE TABLE t (a INT64 GENERATED ALWAYS AS IDENTITY(NO CYCLE))",
         ),
     ] {

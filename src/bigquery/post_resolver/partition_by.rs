@@ -1,4 +1,4 @@
-use super::cluster_by::column_entry;
+use super::cluster_by::{column_entry, definition_of};
 use super::*;
 use crate::analyzer::is_constant_expression;
 use crate::ascii::AsciiCase as _;
@@ -41,6 +41,20 @@ pub(super) fn partition_by_expression(stmt: &r::Statement) -> Result<()> {
     } else {
         QUERY_PARTITION_BY_MESSAGE
     })
+}
+
+pub(super) fn partition_by_identity_column(stmt: &r::Statement) -> Result<()> {
+    if let Some(created) = Created::of(stmt)
+        && let [r::Expr::FunctionCall { args, .. }] = created.partition_by_list
+        && let Some(column) = args.first().and_then(column_entry)
+        && definition_of(stmt, column).is_some_and(|definition| definition.identity.is_some())
+    {
+        return reject(format!(
+            "Partitioning on identity columns is not supported. Column: {}.",
+            column.name
+        ));
+    }
+    Ok(())
 }
 
 fn partition_expr_allowed(table: Created<'_>, expr: &r::Expr) -> bool {

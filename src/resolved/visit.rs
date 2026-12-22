@@ -210,7 +210,7 @@ macro_rules! node_parts {
 node_parts! {
     LikeTable, CastFormat, RelationArgumentScan, AggregateBase, CreateTableBase,
     CreateViewBase, AddConstraintAction, AddColumnAction, AlterColumnSetDataTypeAction,
-    AlterColumnSetDefaultAction, Constraint, InsertSource, TvfScan, RelationArgument,
+    AlterColumnSetDefaultAction, IdentityColumn, Constraint, InsertSource, TvfScan, RelationArgument,
     DescriptorArgument, ArrayScan, SampleScan, FilterScan, ProjectScan, AggregateScan,
     DifferentialPrivacyAggregateScan, AggregationThresholdAggregateScan, PivotScan, PivotExpr,
     PivotForExpr, PivotValueExpr, UnpivotScan, AnalyticScan, MatchRecognizeScan, OrderByScan,

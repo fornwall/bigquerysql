@@ -436,7 +436,8 @@ fn altered_option_values(
             return reject("Unknown option: location");
         }
     }
-    for action in &alter.alter_action_list {
+    for (at, action) in alter.alter_action_list.iter().enumerate() {
+        super::alter::repeated_column_action(alter, at)?;
         match action {
             r::AlterAction::SetOptions { option_list } => {
                 return altered_options(option_list, OptionTarget::altered(alter.object), values);

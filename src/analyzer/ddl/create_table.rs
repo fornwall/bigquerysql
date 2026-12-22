@@ -392,6 +392,7 @@ impl Analyzer<'_> {
                     annotations: annotations_of_copied_collation(&resolved.collation),
                     column: resolved,
                     default_value: None,
+                    identity: None,
                 }
             })
             .collect()

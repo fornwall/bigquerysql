@@ -1,5 +1,5 @@
-//! Generated columns. BigQuery resolves the expression of each, and then supports only a call of
-//! `AI.EMBED`.
+//! Generated columns: identity columns, and those with an expression. BigQuery resolves the
+//! expression, and then supports only a call of `AI.EMBED`.
 
 use super::types::CoercionMode;
 use super::{Analyzer, NamedColumn, Scope};
@@ -37,6 +37,20 @@ impl Analyzer<'_> {
                     continue;
                 }
                 let column = columns[at];
+                let mut others = resolved.iter().flatten();
+                if let Some(ast::ColumnInfo::Generated(generated)) = column.schema.info.as_deref()
+                    && matches!(generated.value, ast::GeneratedColumnValue::Identity(_))
+                    && let Some(other) = others.find(|column| column.identity.is_some())
+                {
+                    return Err(Error::invalid_clause(
+                        Some(column.span),
+                        format!(
+                            "A table can have at most one identity column; column {} is already \
+                             specified as an identity column",
+                            other.name
+                        ),
+                    ));
+                }
                 match self.resolve_column_definition(column, table_name, &scope, option_target) {
                     Ok(definition) => {
                         Rc::make_mut(&mut scope.columns).push(named(&definition));
@@ -67,13 +81,123 @@ impl Analyzer<'_> {
         generated: &ast::GeneratedColumnInfo,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let ast::GeneratedColumnValue::Expr(expr) = &generated.value else {
-            return Err(Error::unsupported("identity columns"));
+        let expr = match &generated.value {
+            ast::GeneratedColumnValue::Expr(expr) => expr,
+            ast::GeneratedColumnValue::Identity(identity) => {
+                return Err(Error::invalid_clause(
+                    Some(identity.span),
+                    "An identity column must have an explicit type",
+                ));
+            }
         };
         self.enclosed(
             |enclosing| enclosing.stored_column = generated.stored_mode == ast::StoredMode::Stored,
             |analyzer| analyzer.resolve_expr_in_clause(CLAUSE, expr, scope),
         )
+    }
+
+    /// Resolves the clause of an identity column, and returns the error for what BigQuery does not
+    /// support in it. `ty` is the column's type, or `None` for a column that `IF EXISTS` lets be
+    /// missing; `is_if_exists` tells whether that is the column's own.
+    pub(super) fn resolve_identity(
+        &mut self,
+        generated_mode: ast::GeneratedMode,
+        identity: &ast::IdentityColumnInfo,
+        ty: Option<&Type>,
+        is_if_exists: bool,
+    ) -> Result<(r::IdentityColumn, Option<&'static str>)> {
+        if ty.is_some_and(|ty| *ty != Type::Int64) {
+            return Err(Error::type_mismatch(
+                Some(identity.span),
+                "Identity columns must have an integer type",
+            ));
+        }
+        let mut value = |clause: &str, expr: Option<&ast::Expr>, default: i64| {
+            let Some(expr) = expr else {
+                return Ok(default);
+            };
+            let mut value =
+                self.resolve_expr_in_clause("IDENTITY clause", expr, &Scope::default())?;
+            if let Some(ty) = ty {
+                value = self.coerce_expr_to_type(
+                    value,
+                    ty,
+                    CoercionMode::ImplicitAssignment,
+                    Some(expr.span()),
+                    AnalysisKind::TypeMismatch,
+                    &|target, actual| {
+                        format!(
+                            "{clause} value has type {actual} which cannot be assigned to an \
+                             identity column with type {target}"
+                        )
+                    },
+                )?;
+            }
+            match value {
+                r::Expr::Literal {
+                    value: r::Value::Int64(value),
+                    ..
+                } => Ok(value),
+                _ => Err(Error::type_mismatch(
+                    Some(expr.span()),
+                    "Identity column attributes must be an integer value",
+                )),
+            }
+        };
+        let (max_default, min_default) = if ty.is_some() {
+            (i64::MAX, i64::MIN)
+        } else {
+            (1, 1)
+        };
+        let start_with = identity.start_with.as_ref().map(|clause| &clause.value);
+        let start_with = value("START WITH", start_with, 1)?;
+        let increment_clause = identity.increment_by.as_ref();
+        let increment_by = value(
+            "INCREMENT BY",
+            increment_clause.map(|clause| &clause.value),
+            1,
+        )?;
+        let max = identity.max_value.as_ref().map(|clause| &clause.value);
+        let max = value("MAXVALUE", max, max_default)?;
+        let min = identity.min_value.as_ref().map(|clause| &clause.value);
+        let min = value("MINVALUE", min, min_default)?;
+        for (is_beyond, limit, name, relation) in [
+            (start_with < min, min, "MINVALUE", "greater"),
+            (start_with > max, max, "MAXVALUE", "less"),
+        ] {
+            if is_beyond {
+                return Err(Error::invalid_clause(
+                    Some(identity.span),
+                    format!(
+                        "Invalid START WITH value {start_with} and {name} value {limit}; START \
+                         WITH must be {relation} than or equal to {name}"
+                    ),
+                ));
+            }
+        }
+        if increment_by == 0 {
+            return Err(Error::invalid_clause(
+                increment_clause.map(|clause| clause.span),
+                "INCREMENT BY cannot be 0",
+            ));
+        }
+        let has_limit =
+            |limit, default, unlimited| limit != unlimited && !(is_if_exists && limit == default);
+        let unsupported = if has_limit(max, max_default, i64::MAX) {
+            Some("MAXVALUE for identity columns is not supported")
+        } else if has_limit(min, min_default, i64::MIN) {
+            Some("MINVALUE for identity columns is not supported")
+        } else {
+            identity
+                .is_cycling
+                .then_some("Cycling is not supported for identity columns")
+        };
+        let identity = r::IdentityColumn {
+            generated_mode,
+            start_with,
+            increment_by,
+        };
+        Ok((identity, unsupported))
     }
 
     /// The error BigQuery gives for a generated column whose expression resolves. `declared` is
