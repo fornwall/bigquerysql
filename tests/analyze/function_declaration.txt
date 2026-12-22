@@ -672,19 +672,12 @@ CREATE FUNCTION myfunc(x INT64) AS (x + 1)
   tree: CreateFunctionStmt name_path=[myfunc] arguments=[(name=x, ty=INT64)] result=INT64 language=SQL code="x + 1" function_expression=FunctionCall($add, args=[ArgumentRef(name=x, INT64), Literal(Int64(1), INT64)], INT64)
 CREATE FUNCTION myfunc(x INT64) RETURNS FLOAT64 AS (x + 1)
   tree: CreateFunctionStmt name_path=[myfunc] has_explicit_return_type arguments=[(name=x, ty=INT64)] result=FLOAT64 language=SQL code="x + 1" function_expression=Cast(FunctionCall($add, args=[ArgumentRef(name=x, INT64), Literal(Int64(1), INT64)], INT64), FLOAT64)
-CREATE OR REPLACE TEMP FUNCTION myfunc() AS ((SELECT 1))
-  tree: CreateFunctionStmt name_path=[myfunc] is_temp create_mode=CreateOrReplace result=INT64 language=SQL code="(SELECT 1)" function_expression=SubqueryExpr(Scalar, INT64)
-    subquery: ProjectScan column_list=[$expr_subquery.$col1#1]
-      exprs: column=$expr_subquery.$col1#1 INT64 expr=Literal(Int64(1), INT64)
-      input: SingleRowScan
 CREATE FUNCTION json_path(j STRING, p STRING) AS (JSON_VALUE(j, p))
   tree: CreateFunctionStmt name_path=[json_path] arguments=[(name=j, ty=STRING), (name=p, ty=STRING)] result=STRING language=SQL code="JSON_VALUE(j, p)" function_expression=FunctionCall(json_value, args=[ArgumentRef(name=j, STRING), ArgumentRef(name=p, STRING)], STRING)
 
 # A non sql function carries its language and code and resolves no body
 CREATE FUNCTION myfunc() RETURNS STRING LANGUAGE js AS ''
   tree: CreateFunctionStmt name_path=[myfunc] has_explicit_return_type result=STRING language=js
-CREATE TEMP FUNCTION jsf(x FLOAT64) RETURNS FLOAT64 NOT DETERMINISTIC LANGUAGE js AS "return x+1;"
-  tree: CreateFunctionStmt name_path=[jsf] is_temp has_explicit_return_type arguments=[(name=x, ty=FLOAT64)] result=FLOAT64 language=js code="return x+1;" determinism_level=NotDeterministic
 CREATE AGGREGATE FUNCTION agg(x STRING, y INT64 NOT AGGREGATE) RETURNS BYTES LANGUAGE js AS "test program"
   tree: CreateFunctionStmt name_path=[agg] has_explicit_return_type arguments=[(name=x, ty=STRING), (name=y, ty=INT64, is_not_aggregate)] result=BYTES is_aggregate language=js code="test program"
 
@@ -832,15 +825,12 @@ CREATE TEMP AGGREGATE FUNCTION a.f(x INT64) AS (x)
   Temporary function name contains a period, which is not allowed at [1:32]
 CREATE TEMP FUNCTION a.f() RETURNS INT64 LANGUAGE js AS 'return 1'
   Temporary function name contains a period, which is not allowed at [1:22]
-
-# A temporary function's name is a word, checked after its declaration but before option values
-CREATE TEMP FUNCTION `a b`() OPTIONS(library=1) AS (1)
-  Unsupported characters in temp function name "a b". Supported characters are (a-z|A-Z|0-9|_)
-CREATE TEMP FUNCTION `1a`() AS (1)
-  Unsupported characters in temp function name "1a". Supported characters are (a-z|A-Z|0-9|_)
-CREATE TEMP FUNCTION `a b`() AS (nope)
-  Unrecognized name: nope at [1:34]
-CREATE TEMP FUNCTION `_A1`() AS (1)
+CREATE OR REPLACE TEMP FUNCTION f() AS (1)
+  CREATE TEMPORARY FUNCTION statements must be followed by an actual query.
+CREATE TEMP AGGREGATE FUNCTION f(x INT64) AS (nosuch)
+  CREATE TEMPORARY FUNCTION statements must be followed by an actual query.
+CREATE TEMP FUNCTION f() AS ((SELECT x FROM `zz*q.t`))
+  CREATE TEMPORARY FUNCTION statements must be followed by an actual query.
 
 # A stored sql function takes no determinism specifier
 CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC AS (s)
@@ -855,10 +845,6 @@ CREATE FUNCTION f(s STRING) RETURNS STRING VOLATILE LANGUAGE js AS 'return s;'
   Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.
 CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC LANGUAGE js AS 'return s;'
   tree: CreateFunctionStmt name_path=[f] has_explicit_return_type arguments=[(name=s, ty=STRING)] result=STRING language=js code="return s;" determinism_level=NotDeterministic
-
-# A temporary function takes any determinism specifier
-CREATE TEMP FUNCTION f(s STRING) RETURNS STRING IMMUTABLE AS (s)
-  tree: CreateFunctionStmt name_path=[f] is_temp has_explicit_return_type arguments=[(name=s, ty=STRING)] result=STRING language=SQL code=s function_expression=ArgumentRef(name=s, STRING) determinism_level=Immutable
 
 # A spark procedure runs one body or main file and needs a connection
 # Measured 2026-12-06: after its options are set, a Java or Scala procedure runs no body and

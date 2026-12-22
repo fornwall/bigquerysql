@@ -69,8 +69,6 @@ SELECT SAFE.scalar(1), f(x WHERE x > 1) AS r FROM t
 # A templated aggregate declaration is rejected unpositioned
 CREATE AGGREGATE FUNCTION d.f(x ANY TYPE) AS (SUM(x))
   ANY TYPE arguments are not supported for aggregate functions
-CREATE TEMP AGGREGATE FUNCTION f(x ANY TYPE) AS (SUM(x))
-  User defined aggregate function does not support template argument
 CREATE AGGREGATE FUNCTION d.f(x INT64, y ANY TYPE) AS (SUM(x))
   ANY TYPE arguments are not supported for aggregate functions
 CREATE FUNCTION d.f(x ANY TYPE) AS (x)

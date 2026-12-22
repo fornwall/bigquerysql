@@ -50,15 +50,15 @@ pub enum StoredBodies {
     AsRead,
 }
 
-/// Whether the statement runs where temporary tables can live: in a multi-statement script or
-/// in a session.
+/// Whether the statement runs where temporary tables and functions can live: in a
+/// multi-statement script or in a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TemporaryTableHolder {
     /// The statement runs in a multi-statement script or a session, so
-    /// `CREATE TEMP TABLE` is allowed.
+    /// `CREATE TEMP TABLE` and `CREATE TEMP FUNCTION` are allowed.
     ScriptOrSession,
-    /// The statement runs alone, outside a script or a session, so `CREATE TEMP TABLE` is
-    /// rejected. This is the default.
+    /// The statement runs alone, outside a script or a session, so both are rejected. This is
+    /// the default.
     None,
 }
 
@@ -144,8 +144,8 @@ impl AnalyzeOptions {
         self
     }
 
-    /// Sets whether the statement runs in a script or session, where `CREATE TEMP TABLE` is
-    /// allowed. The default is a statement that runs on its own.
+    /// Sets whether the statement runs in a script or session, where `CREATE TEMP TABLE` and
+    /// `CREATE TEMP FUNCTION` are allowed. The default is a statement that runs on its own.
     #[must_use]
     pub fn with_temporary_table_holder(mut self, holder: TemporaryTableHolder) -> Self {
         self.temporary_table_holder = holder;

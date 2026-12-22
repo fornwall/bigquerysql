@@ -303,6 +303,9 @@ fn precedes_names(statement: &Statement, holder: TemporaryTableHolder) -> bool {
     };
     match &statement.unhinted().kind {
         StatementKind::CreateProcedure(_) => true,
+        StatementKind::CreateFunction(create) => {
+            create.scope == CreateScope::Temporary && holder == TemporaryTableHolder::None
+        }
         StatementKind::Alter(alter) => crate::analyzer::alter::statement_error(alter).is_some(),
         StatementKind::CreateSchema(create) => create.is_or_replace,
         StatementKind::CreateExternalSchema(create) => create.is_or_replace,

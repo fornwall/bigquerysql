@@ -266,6 +266,11 @@ experimental: any release may change its API.
 
 - `resolved::Expr::literal`, `typed_literal` and `call` build a constant and a plain
   function call.
+- Analysis refuses the names of tables, datasets, projects and routines that BigQuery
+  refuses, and `service::object_name` checks a name from another place. It also answers a
+  `CREATE TEMP FUNCTION` that is a request of its own, and gives the errors of such a
+  `CREATE PROCEDURE` the prefix `Query error: ` or `Invalid value: `.
+- `AlterAction::AddReplica` and `DropReplica`, for `ALTER SCHEMA`.
 - `GENERATED ... AS IDENTITY` in `CREATE TABLE` and `ALTER COLUMN ... SET GENERATED`:
   `resolved::ColumnDefinition::identity` holds an `IdentityColumn`, and
   `AlterAction` has the variant `AlterColumnSetGenerated`.

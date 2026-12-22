@@ -110,7 +110,7 @@ fn renumbering_columns_and_back_restores_the_tree() {
         "WITH(a AS x, b AS a+1, (SELECT b))",
     ];
     for body in bodies {
-        let sql = format!("CREATE TEMP FUNCTION f(x INT64) AS ({body})");
+        let sql = format!("CREATE FUNCTION f(x INT64) AS ({body})");
         let mut statement = analyzed(&sql);
         let original = statement.clone();
         let mut renumber = |change: fn(usize) -> usize| {

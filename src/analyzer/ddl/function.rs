@@ -157,13 +157,18 @@ impl Analyzer<'_> {
         stmt: &ast::CreateFunctionStatement,
     ) -> Result<r::Statement> {
         let name = &stmt.declaration.name;
-        if stmt.scope == ast::CreateScope::Temporary
-            && (name.names.len() > 1 || name.names.iter().any(|id| id.name.contains('.')))
-        {
-            reject!(
-                name.span,
-                "Temporary function name contains a period, which is not allowed"
-            );
+        if stmt.scope == ast::CreateScope::Temporary {
+            if name.names.len() > 1 || name.names.iter().any(|id| id.name.contains('.')) {
+                reject!(
+                    name.span,
+                    "Temporary function name contains a period, which is not allowed"
+                );
+            }
+            if self.analyze_options.temporary_table_holder == crate::TemporaryTableHolder::None {
+                reject!(
+                    "CREATE TEMPORARY FUNCTION statements must be followed by an actual query."
+                );
+            }
         }
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
         let create_mode = create_mode_of!(stmt, "CREATE FUNCTION")?;

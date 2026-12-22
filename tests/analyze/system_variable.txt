@@ -103,8 +103,6 @@ CREATE OR REPLACE VIEW d.v AS SELECT (SELECT @@dataset_id) AS p
   Invalid reference to system variable @@dataset_id
 CREATE FUNCTION d.f() AS (@@dataset_id)
   Invalid reference to system variable @@dataset_id
-CREATE TEMP FUNCTION f_sv3() AS (@@dataset_id)
-  Invalid reference to system variable @@dataset_id; in function f_sv3
 CREATE TABLE FUNCTION d.tf() AS (SELECT @@dataset_id AS d)
   Invalid reference to system variable @@dataset_id
 CREATE TABLE d.t AS SELECT @@dataset_id AS d
