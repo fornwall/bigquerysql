@@ -24,10 +24,10 @@ CREATE OR REPLACE VIEW vv AS SELECT AS VALUE STRUCT(1 AS a)
 # EXPORT DATA checks its options and then the exported columns as a query's
 EXPORT DATA OPTIONS(uri='gs://a/*') AS SELECT AS VALUE 1
   Option 'format' is missing or empty.
-# measured by dry run, whose message for a query's value table differs in the same way
 EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT AS VALUE 1
-  Only value tables of type struct are supported but result type is INT64
-  BigQuery: No support for value tables that are not of type struct. Type is INT64
+  No support for value tables that are not of type struct. Type is INT64
+EXPORT DATA OPTIONS(uri='gs://a/*', format='json') AS SELECT AS VALUE [1]
+  No support for value tables that are not of type struct. Type is ARRAY<INT64>
 EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT AS VALUE STRUCT(1)
   Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
 EXPORT DATA OPTIONS(uri='gs://a/*', format='csv') AS SELECT 1 AS `a!b`

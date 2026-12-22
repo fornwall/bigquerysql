@@ -12,14 +12,17 @@ pub(super) fn result_columns(stmt: &r::Statement) -> Option<(&[r::OutputColumn],
     }
 }
 
-/// A dry run says `No support for value tables that are not of type struct. Type is INT64`
-/// instead; this is the message of an executed query.
+/// The message for a query is that of its execution: a dry run answers it as EXPORT DATA.
 pub(super) fn value_table_of_a_non_struct(stmt: &r::Statement) -> Result<()> {
-    match result_columns(stmt) {
-        Some(([output], true)) if !matches!(output.column.ty, Type::Struct(_)) => reject(format!(
-            "Only value tables of type struct are supported but result type is {}",
+    let ty = match result_columns(stmt) {
+        Some(([output], true)) if !matches!(output.column.ty, Type::Struct(_)) => {
             output.column.ty.short_type_name()
-        )),
-        _ => Ok(()),
-    }
+        }
+        _ => return Ok(()),
+    };
+    reject(if matches!(stmt, r::Statement::ExportData(_)) {
+        format!("No support for value tables that are not of type struct. Type is {ty}")
+    } else {
+        format!("Only value tables of type struct are supported but result type is {ty}")
+    })
 }
