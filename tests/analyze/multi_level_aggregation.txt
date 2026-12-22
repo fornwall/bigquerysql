@@ -34,7 +34,7 @@ SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x, 2)) FROM UNNEST([1, 2]) AS 
 
 # Grouped uda argument stays correlated in nested groups
 CREATE AGGREGATE FUNCTION sq_scratch.ml_correlated_grouping_constness(key INT64) AS (SUM((SELECT SUM(key GROUP BY key) FROM UNNEST([1,2,3])) GROUP BY key))
-  tree: CreateFunctionStmt name_path=[sq_scratch, ml_correlated_grouping_constness] return_type=INT64 arguments=[(name=key, Concrete(INT64))] result=Concrete INT64 is_aggregate language=SQL code="SUM((SELECT SUM(key GROUP BY key) FROM UNNEST([1,2,3])) GROUP BY key)" function_expression=ColumnRef($aggregate.$agg1#5 INT64)
+  tree: CreateFunctionStmt name_path=[sq_scratch, ml_correlated_grouping_constness] arguments=[(name=key, ty=INT64)] result=INT64 is_aggregate language=SQL code="SUM((SELECT SUM(key GROUP BY key) FROM UNNEST([1,2,3])) GROUP BY key)" function_expression=ColumnRef($aggregate.$agg1#5 INT64)
     aggregate_expression_list: column=$aggregate.$agg1#5 INT64 expr=AggregateFunctionCall(sum, args=[SubqueryExpr(Scalar, parameter_list=[($group_by_list.$groupbymod#1 INT64)], INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#1 INT64, ArgumentRef(name=key, INT64, argument_kind=Aggregate, parse_location=[150-153]))]), INT64)
       subquery: ProjectScan column_list=[$aggregate.$agg1#4]
         input: AggregateScan column_list=[$aggregate.$agg1#4]
@@ -43,7 +43,7 @@ CREATE AGGREGATE FUNCTION sq_scratch.ml_correlated_grouping_constness(key INT64)
 
 # Grouped uda argument crosses subqueries with constant arrays
 CREATE AGGREGATE FUNCTION sq_scratch.ml_subquery_mla(key INT64, arr1 ARRAY<INT64> NOT AGGREGATE) AS (CORR(key, (SELECT MAX(key GROUP BY key) FROM UNNEST(arr1)) GROUP BY key))
-  tree: CreateFunctionStmt name_path=[sq_scratch, ml_subquery_mla] return_type=FLOAT64 arguments=[(name=key, Concrete(INT64)), (name=arr1, Concrete(ARRAY<INT64>), is_not_aggregate)] result=Concrete FLOAT64 is_aggregate language=SQL code="CORR(key, (SELECT MAX(key GROUP BY key) FROM UNNEST(arr1)) GROUP BY key)" function_expression=ColumnRef($aggregate.$agg1#5 FLOAT64)
+  tree: CreateFunctionStmt name_path=[sq_scratch, ml_subquery_mla] arguments=[(name=key, ty=INT64), (name=arr1, ty=ARRAY<INT64>, is_not_aggregate)] result=FLOAT64 is_aggregate language=SQL code="CORR(key, (SELECT MAX(key GROUP BY key) FROM UNNEST(arr1)) GROUP BY key)" function_expression=ColumnRef($aggregate.$agg1#5 FLOAT64)
     aggregate_expression_list: column=$aggregate.$agg1#5 FLOAT64 expr=AggregateFunctionCall(corr, args=[Cast(ColumnRef($group_by_list.$groupbymod#1 INT64), FLOAT64), Cast(SubqueryExpr(Scalar, parameter_list=[($group_by_list.$groupbymod#1 INT64)], INT64), FLOAT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#1 INT64, ArgumentRef(name=key, INT64, argument_kind=Aggregate, parse_location=[169-172]))]), FLOAT64)
       subquery: ProjectScan column_list=[$aggregate.$agg1#4]
         input: AggregateScan column_list=[$aggregate.$agg1#4]

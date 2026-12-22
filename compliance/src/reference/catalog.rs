@@ -9,10 +9,9 @@ use bigquerysql::catalog::{
     GraphPropertyDefinition, SimpleConnection, SimpleModel, SimplePropertyGraph,
     SimpleTableValuedFunction, Table, TableKind, TableValuedFunctionArgument,
     TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
-    UserDefinedArgument, UserDefinedFunction, UserDefinedFunctionSignature, WindowOrdering,
-    WindowSupport,
+    UserDefinedFunction, WindowOrdering, WindowSupport,
 };
-use bigquerysql::resolved::{FunctionKind, Value};
+use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument, Value};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
 use bigquerysql::{Catalog, Column, Error, SimpleCatalog, SimpleTable, Type};
 use std::sync::{Arc, LazyLock};
@@ -424,16 +423,16 @@ pub struct SampleFunction {
     name_path: Vec<String>,
     /// The words before the name, such as `sql aggregate function`.
     description: &'static str,
-    signature: UserDefinedFunctionSignature,
+    signature: FunctionSignature,
 }
 
 impl SampleFunction {
     fn new(entry: &Entry) -> SampleFunction {
         let argument = |text: &str| {
             let column = &columns(text)[0];
-            UserDefinedArgument {
-                name: Some(column.name().to_owned()).filter(|name| !name.is_empty()),
-                ty: column.ty().clone(),
+            FunctionSignatureArgument {
+                name: column.name().to_owned(),
+                ty: Some(column.ty().clone()),
                 is_not_aggregate: false,
             }
         };
@@ -441,9 +440,9 @@ impl SampleFunction {
         SampleFunction {
             name_path: vec![entry.name.to_owned()],
             description: entry.kind,
-            signature: UserDefinedFunctionSignature {
+            signature: FunctionSignature {
                 arguments: split_list(arguments).map(argument).collect(),
-                result_type: analyze_type(result).expect(result).ty,
+                result: Some(analyze_type(result).expect(result).ty),
             },
         }
     }
@@ -501,7 +500,7 @@ impl UserDefinedFunction for SampleFunction {
         }
     }
 
-    fn signature(&self) -> &UserDefinedFunctionSignature {
+    fn signature(&self) -> &FunctionSignature {
         &self.signature
     }
 

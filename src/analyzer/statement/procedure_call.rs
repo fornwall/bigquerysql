@@ -104,7 +104,7 @@ impl Analyzer<'_> {
                 "Procedure OUT/INOUT argument must be a variable",
             ));
         }
-        let r::SignatureType::Concrete(target) = &parameter.ty else {
+        let Some(target) = &parameter.ty else {
             return Err(Error::unsupported(
                 "calling a procedure with an ANY TYPE parameter",
             ));

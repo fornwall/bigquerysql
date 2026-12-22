@@ -98,9 +98,7 @@ pub(super) fn stored_function_determinism(function: &r::CreateFunctionStmt) -> R
 
 pub(super) fn templated_aggregate_argument(function: &r::CreateFunctionStmt) -> Result<()> {
     let mut arguments = function.signature.arguments.iter();
-    if !function.is_aggregate
-        || !arguments.any(|argument| matches!(argument.ty, r::SignatureType::AnyType))
-    {
+    if !function.is_aggregate || !arguments.any(|argument| argument.ty.is_none()) {
         return Ok(());
     }
     Err(Error::invalid_clause(

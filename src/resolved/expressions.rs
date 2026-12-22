@@ -281,16 +281,6 @@ impl SignatureArgument {
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
-
-    /// Whether the parameter has a concrete type.
-    pub fn has_concrete_type(&self) -> bool {
-        self.ty.is_some()
-    }
-
-    /// Whether the parameter matched no argument of the call.
-    pub fn supplies_no_argument(&self) -> bool {
-        self.occurrences == 0
-    }
 }
 
 /// The signature a function call matched.

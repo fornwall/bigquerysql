@@ -473,7 +473,7 @@ impl Analyzer<'_> {
         let mut keep = 2usize.saturating_sub(args.len());
         let kept: Vec<r::SignatureArgument> = (call.signature.arguments(&call.args).into_iter())
             .filter(|argument| {
-                !argument.supplies_no_argument() || {
+                argument.occurrences > 0 || {
                     let room = keep > 0;
                     keep = keep.saturating_sub(1);
                     room

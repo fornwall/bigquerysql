@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
 use super::ddl::function::FunctionArgument;
-use super::expr::call::{UnresolvedCall, UserDefinedParameter, user_defined_call};
+use super::expr::call::{UnresolvedCall, user_defined_call};
 use super::{Analyzer, functions};
-use crate::catalog::{
-    TableValuedFunctionArgumentKind, UserDefinedArgument, UserDefinedFunctionSignature,
-};
+use crate::catalog::TableValuedFunctionArgumentKind;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::UserDefinedFunction;
 use crate::resolved as r;
@@ -18,14 +16,8 @@ pub(super) struct TemplatedFunctions<'a> {
     resolving: Vec<Vec<String>>,
     /// The default project of the template body this analyzer resolves.
     pub(super) default_project: Option<&'a str>,
-    /// The bodies specialized so far, one per template and argument types.
-    specializations: Vec<TemplatedSpecialization>,
-}
-
-struct TemplatedSpecialization {
-    template: Arc<dyn UserDefinedFunction>,
-    signature: UserDefinedFunctionSignature,
-    function: Arc<dyn UserDefinedFunction>,
+    /// Each template called so far with the function it specializes to for the argument types.
+    specializations: Vec<[Arc<dyn UserDefinedFunction>; 2]>,
 }
 
 impl Analyzer<'_> {
@@ -36,20 +28,7 @@ impl Analyzer<'_> {
         call: &UnresolvedCall<'_>,
         args: Vec<r::Expr>,
     ) -> Result<functions::ResolvedCall> {
-        let template = function
-            .templated_body()
-            .expect("the caller selected a SQL template");
-        let parameters: Vec<_> = (template.signature.arguments.iter())
-            .map(|parameter| UserDefinedParameter {
-                name: Some(&parameter.name),
-                ty: match &parameter.ty {
-                    r::SignatureType::Concrete(ty) => Some(ty),
-                    r::SignatureType::AnyType => None,
-                },
-                is_not_aggregate: false,
-            })
-            .collect();
-        let args = self.bind_user_defined_arguments(&**function, call, &parameters, args)?;
+        let args = self.bind_user_defined_arguments(&**function, call, args)?;
         let name = &call.name;
         let resolving = &self.templated_functions.resolving;
         if (resolving.iter()).any(|path| ascii::same_names(path, function.name_path())) {
@@ -60,39 +39,35 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let arguments: Vec<_> = (template.signature.arguments.iter().zip(&args))
-            .map(|(parameter, arg)| UserDefinedArgument::new(&*parameter.name, arg.ty().clone()))
-            .collect();
+        let mut arguments = function.signature().arguments.clone();
+        for (argument, arg) in arguments.iter_mut().zip(&args) {
+            argument.ty = Some(arg.ty().clone());
+        }
         let specializations = &self.templated_functions.specializations;
-        let known = specializations.iter().position(|known| {
-            Arc::ptr_eq(&known.template, function) && known.signature.arguments == arguments
+        let known = specializations.iter().find(|[template, specialized]| {
+            Arc::ptr_eq(template, function) && specialized.signature().arguments == arguments
         });
-        let known = match known {
-            Some(known) => known,
+        let specialized = match known {
+            Some([_, specialized]) => Arc::clone(specialized),
             None => {
-                let specialization =
-                    self.specialize_template(Arc::clone(function), name, call.span, arguments)?;
+                let specialized =
+                    self.specialize_template(&**function, name, call.span, arguments, &args)?;
                 let specializations = &mut self.templated_functions.specializations;
-                specializations.push(specialization);
-                specializations.len() - 1
+                specializations.push([Arc::clone(function), Arc::clone(&specialized)]);
+                specialized
             }
         };
-        let known = &self.templated_functions.specializations[known];
-        Ok(user_defined_call(
-            Arc::clone(&known.function),
-            &parameters,
-            args,
-            known.signature.result_type.clone(),
-        ))
+        user_defined_call(specialized, args)
     }
 
     fn specialize_template(
         &mut self,
-        function: Arc<dyn UserDefinedFunction>,
+        function: &dyn UserDefinedFunction,
         name: &str,
         span: Span,
-        arguments: Vec<UserDefinedArgument>,
-    ) -> Result<TemplatedSpecialization> {
+        arguments: Vec<r::FunctionSignatureArgument>,
+        args: &[r::Expr],
+    ) -> Result<Arc<dyn UserDefinedFunction>> {
         let template = function
             .templated_body()
             .expect("the caller selected a SQL template");
@@ -115,10 +90,10 @@ impl Analyzer<'_> {
         let resolving = &mut analyzer.templated_functions.resolving;
         resolving.clone_from(&self.templated_functions.resolving);
         resolving.push(function.name_path().to_vec());
-        let body_arguments: Vec<_> = (template.signature.arguments.iter().zip(&arguments))
-            .map(|(parameter, argument)| FunctionArgument {
-                name: parameter.name.clone(),
-                kind: TableValuedFunctionArgumentKind::Scalar(argument.ty.clone()),
+        let body_arguments: Vec<_> = (arguments.iter().zip(args))
+            .map(|(argument, arg)| FunctionArgument {
+                name: argument.name.clone(),
+                kind: TableValuedFunctionArgumentKind::Scalar(arg.ty().clone()),
                 mode: ast::ProcedureParameterMode::In,
                 argument_kind: r::ArgumentKind::Scalar,
             })
@@ -177,9 +152,9 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let body = match &template.signature.result {
-            r::SignatureType::AnyType => body,
-            r::SignatureType::Concrete(ty) => analyzer
+        let body = match &function.signature().result {
+            None => body,
+            Some(ty) => analyzer
                 .coerce_to_declared_return_type(body, ty, None)
                 .map_err(|error| {
                     Error::analysis_of(
@@ -194,16 +169,8 @@ impl Analyzer<'_> {
                 })?,
         };
         self.next_column_id = analyzer.next_column_id;
-        let signature = UserDefinedFunctionSignature {
-            arguments,
-            result_type: body.ty().clone(),
-        };
-        let specialized = function.specialize_sql_body(signature.clone(), body)?;
-        Ok(TemplatedSpecialization {
-            template: function,
-            signature,
-            function: specialized,
-        })
+        let result = Some(body.ty().clone());
+        function.specialize_sql_body(r::FunctionSignature { arguments, result }, body)
     }
 }
 

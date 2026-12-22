@@ -148,7 +148,7 @@ CALL BQ.ABORT_SESSION()
 
 # Abort session abort named
 CALL bq.abort_session(session_id => 'id')
-  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION] arguments=[(name=session_id, mode=In, Concrete(STRING))]
+  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION] arguments=[(name=session_id, mode=In, ty=STRING)]
     argument_list: expr=Literal(String("id"), STRING) mode=In
 
 # Abort session quoted path

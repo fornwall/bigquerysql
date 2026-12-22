@@ -137,10 +137,10 @@ fn table_function_language(
 
 impl FunctionArgument {
     /// The type of a parameter of a scalar function or procedure, which take no table.
-    fn signature_type(&self) -> r::SignatureType {
+    fn signature_type(&self) -> Option<Type> {
         match &self.kind {
-            TableValuedFunctionArgumentKind::Scalar(ty) => r::SignatureType::Concrete(ty.clone()),
-            TableValuedFunctionArgumentKind::AnyScalar => r::SignatureType::AnyType,
+            TableValuedFunctionArgumentKind::Scalar(ty) => Some(ty.clone()),
+            TableValuedFunctionArgumentKind::AnyScalar => None,
             other => unreachable!("an earlier check rejects a parameter that takes {other:?}"),
         }
     }
@@ -228,9 +228,7 @@ impl Analyzer<'_> {
         }
         let mut aggregate_expression_list = Vec::new();
         let mut function_expression = None;
-        let mut return_type = declared_return_type
-            .clone()
-            .unwrap_or_else(|| Type::Struct(Vec::new().into()));
+        let mut result = declared_return_type.clone();
         if let Some(sql) = sql_body
             && !templated
         {
@@ -256,7 +254,7 @@ impl Analyzer<'_> {
             }
             function_expression = Some(match &declared_return_type {
                 None => {
-                    return_type = resolved.ty().clone();
+                    result = Some(resolved.ty().clone());
                     resolved
                 }
                 Some(declared) => self.coerce_to_declared_return_type(
@@ -295,28 +293,22 @@ impl Analyzer<'_> {
         let option_list =
             self.resolve_routine_options_list(stmt.options.as_ref(), OptionTarget::Function)?;
 
-        let signature_result = if templated && declared_return_type.is_none() {
-            r::SignatureType::AnyType
-        } else {
-            r::SignatureType::Concrete(return_type.clone())
-        };
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             hint_list: Vec::new(),
             name_path: identifier_vector(&stmt.declaration.name),
             is_temp,
             create_mode,
             has_explicit_return_type,
-            return_type,
-            signature: r::ScalarFunctionSignature {
+            signature: r::FunctionSignature {
                 arguments: arguments
                     .iter()
-                    .map(|argument| r::ScalarFunctionSignatureArgument {
+                    .map(|argument| r::FunctionSignatureArgument {
                         name: argument.name.clone(),
                         ty: argument.signature_type(),
                         is_not_aggregate: argument.argument_kind == r::ArgumentKind::NotAggregate,
                     })
                     .collect(),
-                result: signature_result,
+                result,
             },
             is_aggregate: stmt.is_aggregate,
             language: language_string,

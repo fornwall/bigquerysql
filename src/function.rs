@@ -3,7 +3,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use crate::Type;
+use crate::resolved::FunctionSignature;
 
 pub use crate::analyzer::functions::builtins::BuiltinFunction;
 
@@ -56,39 +56,6 @@ pub struct WindowSupport {
     pub null_handling: bool,
 }
 
-/// One argument of a [`UserDefinedFunctionSignature`].
-#[derive(Debug, Clone, PartialEq)]
-pub struct UserDefinedArgument {
-    /// The argument's declared name; `None` if it has none.
-    pub name: Option<String>,
-    /// The argument's declared type. A SQL function with an `ANY TYPE` argument has a
-    /// [`TemplatedFunctionBody`] instead of a signature that calls are matched against.
-    pub ty: Type,
-    /// Whether an aggregate function declares the argument `NOT AGGREGATE`, so a call
-    /// passes it a constant rather than a per-row value.
-    pub is_not_aggregate: bool,
-}
-
-impl UserDefinedArgument {
-    /// An argument named `name` of type `ty`, as `CREATE FUNCTION` declares one.
-    pub fn new(name: impl Into<String>, ty: Type) -> Self {
-        UserDefinedArgument {
-            name: Some(name.into()),
-            ty,
-            is_not_aggregate: false,
-        }
-    }
-}
-
-/// The arguments and the result type of a user-defined function.
-#[derive(Debug, Clone, PartialEq)]
-pub struct UserDefinedFunctionSignature {
-    /// The arguments in declaration order.
-    pub arguments: Vec<UserDefinedArgument>,
-    /// The type a call returns.
-    pub result_type: Type,
-}
-
 /// The clauses that calls to a function which is not a routine may use, though BigQuery
 /// rejects them in calls to every routine; see
 /// [`UserDefinedFunction::catalog_function_options`].
@@ -114,8 +81,6 @@ pub struct ResolvedFunctionBody<'a> {
 /// for the types of the arguments it passes.
 #[derive(Debug, Clone, Copy)]
 pub struct TemplatedFunctionBody<'a> {
-    /// The declared signature, with its `ANY TYPE` arguments.
-    pub signature: &'a crate::resolved::ScalarFunctionSignature,
     /// The SQL text `expression`'s spans refer to.
     pub source: &'a str,
     /// The body's expression.
@@ -167,11 +132,12 @@ pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
     /// The function a call to a function with a [`templated_body`](Self::templated_body)
     /// resolves to, once analysis has analyzed the body for the call's argument types:
     /// `signature` holds those types and the result type, and `body` the analyzed body. The
-    /// returned function keeps this function's name and returns `body` from
-    /// [`resolved_body`](Self::resolved_body). The default fails as unsupported.
+    /// returned function keeps this function's name and returns `signature` from
+    /// [`signature`](Self::signature) and `body` from [`resolved_body`](Self::resolved_body).
+    /// The default fails as unsupported.
     fn specialize_sql_body(
         &self,
-        _signature: UserDefinedFunctionSignature,
+        _signature: FunctionSignature,
         _body: crate::resolved::Expr,
     ) -> crate::Result<Arc<dyn UserDefinedFunction>> {
         Err(crate::Error::unsupported(
@@ -207,9 +173,9 @@ pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
     /// Whether the function is scalar, aggregate or analytic.
     fn kind(&self) -> FunctionKind;
     /// The signature that calls are matched against, whose arguments have the names the body of a
-    /// SQL function uses. Analysis does not ask for that of a function with a
-    /// [`templated_body`](Self::templated_body).
-    fn signature(&self) -> &UserDefinedFunctionSignature;
+    /// SQL function uses. Only a function with a [`templated_body`](Self::templated_body) has
+    /// `ANY TYPE` in it.
+    fn signature(&self) -> &FunctionSignature;
 }
 
 impl dyn UserDefinedFunction + '_ {

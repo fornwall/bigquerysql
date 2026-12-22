@@ -1,8 +1,9 @@
 use bigquerysql::catalog::{
-    CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument,
-    UserDefinedFunction, UserDefinedFunctionSignature,
+    CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, UserDefinedFunction,
 };
-use bigquerysql::resolved::{ComputedColumn, Expr, FunctionKind};
+use bigquerysql::resolved::{
+    ComputedColumn, Expr, FunctionKind, FunctionSignature, FunctionSignatureArgument,
+};
 use std::sync::OnceLock;
 
 use crate::schema::columns;
@@ -11,7 +12,7 @@ use crate::schema::columns;
 pub(crate) struct StubFunction {
     pub(crate) name_path: Vec<String>,
     pub(crate) kind: FunctionKind,
-    pub(crate) signature: UserDefinedFunctionSignature,
+    pub(crate) signature: FunctionSignature,
     pub(crate) is_volatile: bool,
     pub(crate) options: Option<CatalogFunctionOptions>,
     pub(crate) name_in_errors: Option<FunctionNameInErrors<'static>>,
@@ -26,13 +27,17 @@ pub(crate) fn function(declaration: &str) -> StubFunction {
     let (name, rest) = declaration.split_once('(').expect("arguments");
     let (arguments, result_type) = rest.rsplit_once(") ").expect("a result type");
     let arguments = columns(arguments);
-    let argument = |c: &bigquerysql::Column| UserDefinedArgument::new(c.name(), c.ty().clone());
+    let argument = |c: &bigquerysql::Column| FunctionSignatureArgument {
+        name: c.name().to_owned(),
+        ty: Some(c.ty().clone()),
+        is_not_aggregate: false,
+    };
     StubFunction {
         name_path: name.split('.').map(str::to_string).collect(),
         kind: FunctionKind::Scalar,
-        signature: UserDefinedFunctionSignature {
+        signature: FunctionSignature {
             arguments: arguments.iter().map(argument).collect(),
-            result_type: columns(&format!("r {result_type}"))[0].ty().clone(),
+            result: Some(columns(&format!("r {result_type}"))[0].ty().clone()),
         },
         is_volatile: false,
         options: None,
@@ -51,7 +56,7 @@ impl UserDefinedFunction for StubFunction {
         self.kind
     }
 
-    fn signature(&self) -> &UserDefinedFunctionSignature {
+    fn signature(&self) -> &FunctionSignature {
         &self.signature
     }
 

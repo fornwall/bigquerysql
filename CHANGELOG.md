@@ -31,8 +31,11 @@ experimental: any release may change its API.
   block, as in BigQuery. An engine that expands the function's stored body must give
   the body column ids of its own: `map_column_ids`, now a method of
   `resolved::visit::VisitableMut`, also renumbers a scan.
-- `resolved::SignatureType` replaces `ScalarFunctionSignatureType` and
-  `ProcedureArgumentKind`.
+- `resolved::FunctionSignature` is the signature of a user-defined function both in
+  `CreateFunctionStmt` and from `UserDefinedFunction::signature()`, in place of
+  `ScalarFunctionSignature` and `UserDefinedFunctionSignature`. A type in it, or in a
+  `ProcedureSignature`, is `None` for `ANY TYPE`. `CreateFunctionStmt::return_type` and
+  `TemplatedFunctionBody::signature`, which repeated it, are gone.
 - A resolved call has `alias: Option<u8>`, an index into
   `BuiltinFunction::aliases()`, in place of `written_alias`.
 - `BuiltinFunction::lookup(&[name])` replaces `lookup_by_name_or_alias(name)` and

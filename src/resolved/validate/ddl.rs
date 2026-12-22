@@ -204,17 +204,16 @@ impl Validator<'_> {
     }
 
     pub(super) fn check_create_function(&mut self, c: &CreateFunctionStmt) -> IdSet {
-        use SignatureType::{AnyType, Concrete};
         let body = c.function_expression.as_ref();
         let mut arguments = c.signature.arguments.iter();
-        let is_templated = arguments.any(|argument| matches!(argument.ty, AnyType));
+        let is_templated = arguments.any(|argument| argument.ty.is_none());
         report! { self,
-            if matches!(&c.signature.result, Concrete(ty) if *ty != c.return_type) =>
-                "return_type is {}, which the signature does not return", c.return_type;
+            if c.signature.result.is_none() && !is_templated =>
+                "only a templated function takes its return type from each call";
             if body.is_some() != (c.language == "SQL" && !is_templated) =>
                 "only a non-templated SQL function has a resolved body";
-            if body.is_some_and(|body| *body.ty() != c.return_type) =>
-                "the body does not produce the return type {}", c.return_type;
+            if body.is_some_and(|body| Some(body.ty()) != c.signature.result.as_ref()) =>
+                "the body does not produce the type the signature returns";
             if !c.aggregate_expression_list.is_empty() && !c.is_aggregate =>
                 "only CREATE AGGREGATE FUNCTION computes aggregates before the final expression";
         }

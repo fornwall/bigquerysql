@@ -12,7 +12,6 @@ use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
 use crate::resolved as r;
-use crate::types::Type;
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -132,14 +131,6 @@ fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Sp
         Some(span),
         format!("Chained function call cannot use {rejected}"),
     ))
-}
-
-/// A parameter of a user-defined function.
-pub(in crate::analyzer) struct UserDefinedParameter<'a> {
-    pub(in crate::analyzer) name: Option<&'a str>,
-    /// `None` for `ANY TYPE`.
-    pub(in crate::analyzer) ty: Option<&'a Type>,
-    pub(in crate::analyzer) is_not_aggregate: bool,
 }
 
 /// The error for a repeated name, or an argument by position after a named one, in a call of a
@@ -584,22 +575,8 @@ impl Analyzer<'_> {
         if function.templated_body().is_some() {
             return self.resolve_templated_function_call(function, call, args);
         }
-        let signature = function.signature();
-        let parameters = signature.arguments.iter();
-        let parameters: Vec<_> = parameters
-            .map(|parameter| UserDefinedParameter {
-                name: parameter.name.as_deref(),
-                ty: Some(&parameter.ty),
-                is_not_aggregate: parameter.is_not_aggregate,
-            })
-            .collect();
-        let args = self.bind_user_defined_arguments(&**function, call, &parameters, args)?;
-        Ok(user_defined_call(
-            Arc::clone(function),
-            &parameters,
-            args,
-            signature.result_type.clone(),
-        ))
+        let args = self.bind_user_defined_arguments(&**function, call, args)?;
+        user_defined_call(Arc::clone(function), args)
     }
 
     /// Coerces the arguments of a call to the parameters of a user-defined function, in whose
@@ -608,9 +585,9 @@ impl Analyzer<'_> {
         &self,
         function: &dyn UserDefinedFunction,
         call: &UnresolvedCall<'_>,
-        parameters: &[UserDefinedParameter<'_>],
         args: Vec<r::Expr>,
     ) -> Result<Vec<r::Expr>> {
+        let parameters = &function.signature().arguments;
         let spans = functions::ArgumentSpans::Source(call.args);
         functions::reject_measure_arguments(&args, &spans, call.span)?;
         if args.iter().any(|arg| arg.ty().contains_measure()) {
@@ -620,16 +597,12 @@ impl Analyzer<'_> {
         }
         let input = call.args.input();
         let no_match = |args: &[r::Expr], reason: &str| {
-            let arguments = parameters.iter().map(|parameter| {
-                let ty = parameter.ty.map(Type::short_type_name);
-                (parameter.name, ty.unwrap_or_else(|| "ANY".to_owned()))
-            });
             functions::message::no_matching_user_defined_signature(
-                function, &call.name, args, &input, arguments, reason, call.span,
+                function, &call.name, args, &input, reason, call.span,
             )
         };
         let parameter_of = |name: ArgumentName<'_>| {
-            functions::position_of_name(parameters.iter().map(|p| p.name), name.name)
+            functions::position_of_name(parameters.iter().map(|p| Some(&*p.name)), name.name)
         };
         let mut names = input.names.iter().flatten();
         let (declared, given) = (parameters.len(), args.len());
@@ -667,7 +640,7 @@ impl Analyzer<'_> {
         for (index, (parameter, &position)) in parameters.iter().zip(&positions).enumerate() {
             let arg = args[position].clone();
             let at = spans.at(position);
-            coerced.push(match parameter.ty {
+            coerced.push(match &parameter.ty {
                 None => arg,
                 Some(ty) if implicitly_coerces_to(&arg, ty) => {
                     add_cast_or_convert_literal(arg, ty, self.fold_env(), at)?
@@ -690,8 +663,8 @@ impl Analyzer<'_> {
                     r::Expr::Literal { .. } | r::Expr::Parameter { .. }
                 )
             {
-                let label = match parameter.name.filter(|_| input.name(position).is_some()) {
-                    Some(name) => format!("'{name}'"),
+                let label = match input.name(position) {
+                    Some(_) => format!("'{}'", parameter.name),
                     None => (index + 1).to_string(),
                 };
                 return Err(Error::invalid_clause_argument(
@@ -703,7 +676,7 @@ impl Analyzer<'_> {
                 ));
             }
             if function.is_sql_function() {
-                functions::reject_sql_argument_annotations(arg, parameter.name, at)?;
+                functions::reject_sql_argument_annotations(arg, &parameter.name, at)?;
             }
         }
         Ok(coerced)
@@ -867,24 +840,34 @@ fn with_suggestion(mut error: Error, suggestion: &str) -> Error {
     error
 }
 
-/// The call of a user-defined function with `args` for `parameters`.
+/// The call of a user-defined function without `ANY TYPE` in its signature, with an argument for
+/// each parameter.
 pub(in crate::analyzer) fn user_defined_call(
     function: Arc<dyn UserDefinedFunction>,
-    parameters: &[UserDefinedParameter<'_>],
     args: Vec<r::Expr>,
-    ty: Type,
-) -> functions::ResolvedCall {
-    let arguments = parameters.iter().zip(&args).map(|(parameter, arg)| {
-        r::SignatureArgument::required(arg.ty().clone()).named(parameter.name)
-    });
-    functions::ResolvedCall {
+) -> Result<functions::ResolvedCall> {
+    let signature = function.signature();
+    let Some(ty) = signature.result.clone() else {
+        return Err(Error::unsupported(
+            "a call to a function whose signature has no result type and which has no templated_body",
+        ));
+    };
+    let arguments = signature
+        .arguments
+        .iter()
+        .zip(&args)
+        .map(|(parameter, arg)| {
+            let name = Some(&*parameter.name).filter(|name| !name.is_empty());
+            r::SignatureArgument::required(arg.ty().clone()).named(name)
+        });
+    Ok(functions::ResolvedCall {
+        signature: r::CallSignature::of(arguments.collect(), &args),
         function: Function::UserDefined(function),
         alias: None,
-        signature: r::CallSignature::of(arguments.collect(), &args),
         args,
         ty,
         collation_list: r::OperationCollation::default(),
-    }
+    })
 }
 
 #[cfg(test)]

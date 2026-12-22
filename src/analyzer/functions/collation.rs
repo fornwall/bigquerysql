@@ -103,15 +103,12 @@ pub(in crate::analyzer) fn annotation_map_debug(collation: &Collation) -> String
 
 pub(in crate::analyzer) fn reject_sql_argument_annotations(
     argument: &r::Expr,
-    parameter_name: Option<&str>,
+    parameter_name: &str,
     span: Span,
 ) -> Result<()> {
     if !argument.value_collation().is_specified() {
         return Ok(());
     }
-    let parameter_name = parameter_name.ok_or_else(|| {
-        Error::unsupported("a collated argument to an unnamed SQL function parameter")
-    })?;
     Err(Error::invalid_clause_argument(
         Some(span),
         format!(

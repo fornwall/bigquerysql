@@ -222,9 +222,9 @@ node_parts! {
     GraphCallScan, WindowPartitioning, WindowOrdering, AggregateCall, AggregateGrouping,
     AnalyticCall, AggregateHavingModifier, WindowFrame, WindowFrameExpr,
     SubqueryExpr, WithExpr, ArrayAggregate, GraphGetElementProperty, KeyColumnRef,
-    GraphLabelExpr, GraphMakeArrayVariable, ScalarFunctionSignature,
-    ScalarFunctionSignatureArgument, ProcedureSignature, ProcedureSignatureArgument,
-    SignatureType, TableValuedFunctionIdentity, GraphExpandCall, GraphExpandJoin,
+    GraphLabelExpr, GraphMakeArrayVariable, FunctionSignature,
+    FunctionSignatureArgument, ProcedureSignature, ProcedureSignatureArgument,
+    TableValuedFunctionIdentity, GraphExpandCall, GraphExpandJoin,
     GraphExpandJoinKey,
 }
 

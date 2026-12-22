@@ -200,12 +200,11 @@ pub(super) fn no_matching_signature(
 
 /// The error for a call of a user-defined function whose arguments do not match its signature,
 /// which `arguments` lists the names and types of.
-pub(in crate::analyzer) fn no_matching_user_defined_signature<'n>(
+pub(in crate::analyzer) fn no_matching_user_defined_signature(
     function: &dyn UserDefinedFunction,
     name: &str,
     args: &[r::Expr],
     input: &CallInput<'_>,
-    arguments: impl Iterator<Item = (Option<&'n str>, String)>,
     reason: &str,
     span: Span,
 ) -> Error {
@@ -214,12 +213,15 @@ pub(in crate::analyzer) fn no_matching_user_defined_signature<'n>(
         argument_types_text(args, input)
     });
     let by_name = input.names.iter().any(Option::is_some);
-    let arguments: Vec<String> = arguments
-        .map(|(argument, ty)| match argument.filter(|_| by_name) {
-            Some(argument) => format!("[{argument}=>]{ty}"),
-            None => ty,
-        })
-        .collect();
+    let arguments = function.signature().arguments.iter().map(|argument| {
+        let ty = (argument.ty.as_ref()).map_or_else(|| "ANY".to_owned(), Type::short_type_name);
+        if by_name && !argument.name.is_empty() {
+            format!("[{}=>]{ty}", argument.name)
+        } else {
+            ty
+        }
+    });
+    let arguments: Vec<String> = arguments.collect();
     let signature_name = function.name_in_errors().map_or_else(
         || name.to_owned(),
         |in_errors| in_errors.signature_name(&function.name_path().join(".")),

@@ -226,8 +226,7 @@ tree_types! {
         pub create_mode: CreateMode,
         /// Whether the statement declares `RETURNS`.
         pub has_explicit_return_type: bool,
-        pub return_type: Type,
-        pub signature: ScalarFunctionSignature,
+        pub signature: FunctionSignature,
         /// Whether this is `CREATE AGGREGATE FUNCTION`.
         pub is_aggregate: bool,
         /// `SQL` for a SQL body, otherwise the written `LANGUAGE`, such as `js`.
@@ -563,31 +562,31 @@ tree_types! {
         ForeignKey(ForeignKey),
     }
 
-    /// The signature a `CREATE FUNCTION` declares.
-    pub struct ScalarFunctionSignature {
-        pub arguments: Vec<ScalarFunctionSignatureArgument>,
-        pub result: SignatureType,
+    /// The signature of a user-defined function, as `CREATE FUNCTION` declares it.
+    pub struct FunctionSignature {
+        pub arguments: Vec<FunctionSignatureArgument>,
+        /// The type a call returns; `None` for that of the body each call analyzes, when an
+        /// argument is `ANY TYPE` and the declaration has no `RETURNS`.
+        pub result: Option<Type>,
     }
 
-    /// One parameter of a `CREATE FUNCTION`.
-    pub struct ScalarFunctionSignatureArgument {
+    /// One parameter of a user-defined function.
+    pub struct FunctionSignatureArgument {
+        /// Empty if the parameter has none, which `CREATE FUNCTION` does not allow.
         pub name: String,
-        pub ty: SignatureType,
-        /// Whether an aggregate function's parameter was declared `NOT AGGREGATE`.
+        /// `None` for `ANY TYPE`.
+        pub ty: Option<Type>,
+        /// Whether an aggregate function's parameter was declared `NOT AGGREGATE`, so a call
+        /// passes it a constant rather than a per-row value.
         pub is_not_aggregate: bool,
-    }
-
-    /// The type of a parameter or result of a function or procedure: concrete or `ANY TYPE`.
-    pub enum SignatureType {
-        Concrete(Type),
-        AnyType,
     }
 
     /// One parameter of a procedure signature.
     pub struct ProcedureSignatureArgument {
         pub name: String,
         pub mode: ProcedureParameterMode,
-        pub ty: SignatureType,
+        /// `None` for `ANY TYPE`.
+        pub ty: Option<Type>,
     }
 
     /// The parameters of a procedure.

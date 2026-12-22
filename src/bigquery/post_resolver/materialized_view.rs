@@ -348,12 +348,8 @@ fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColu
                 let (function, args, parent): (&dyn UserDefinedFunction, &[r::Expr], _) =
                     *bindings.get(scope?)?;
                 let signature = function.signature();
-                let index = signature.arguments.iter().position(|argument| {
-                    argument
-                        .name
-                        .as_ref()
-                        .is_some_and(|argument| argument.eq_ignore_case(name))
-                })?;
+                let mut parameters = signature.arguments.iter();
+                let index = parameters.position(|parameter| parameter.name.eq_ignore_case(name))?;
                 expr = args.get(index)?;
                 scope = parent;
             }

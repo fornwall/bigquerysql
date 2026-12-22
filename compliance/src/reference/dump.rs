@@ -438,10 +438,12 @@ impl Tree for r::Statement {
             r::Statement::CreateFunction(s) => {
                 let argument_names = s.signature.arguments.iter().map(|argument| &argument.name);
                 let argument_names: Vec<_> = argument_names.cloned().collect();
+                let result = s.signature.result.clone();
+                let result = result.unwrap_or_else(|| Type::Struct(Vec::new().into()));
                 fields!(
                     create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
                     has_explicit_return_type?,
-                    return_type,
+                    return_type = &result,
                     argument_name_list = (!argument_names.is_empty()).then(|| names(&argument_names)),
                     signature = Text(scalar_signature_string(&s.signature)),
                     is_aggregate?,
@@ -1533,7 +1535,7 @@ fn collation_list<'a>(collations: impl ExactSizeIterator<Item = &'a Collation>) 
 
 fn signature_string(signature: &[r::SignatureArgument]) -> String {
     joined(", ", signature, |argument| {
-        let occurrences = if argument.has_concrete_type() {
+        let occurrences = if argument.ty.is_some() {
             format!("({})", argument.occurrences)
         } else {
             String::new()
@@ -1554,16 +1556,13 @@ fn signature_string(signature: &[r::SignatureArgument]) -> String {
     })
 }
 
-fn signature_type_string(ty: &r::SignatureType) -> String {
-    match ty {
-        r::SignatureType::Concrete(ty) => ty.debug_string(),
-        r::SignatureType::AnyType => "ANY TYPE".to_owned(),
-    }
+fn signature_type_string(ty: Option<&Type>) -> String {
+    ty.map_or_else(|| "ANY TYPE".to_owned(), Type::debug_string)
 }
 
-fn scalar_signature_string(signature: &r::ScalarFunctionSignature) -> String {
+fn scalar_signature_string(signature: &r::FunctionSignature) -> String {
     let arguments = joined(", ", &signature.arguments, |argument| {
-        let ty = signature_type_string(&argument.ty);
+        let ty = signature_type_string(argument.ty.as_ref());
         let option = if argument.is_not_aggregate {
             "{is_not_aggregate: true} "
         } else {
@@ -1573,13 +1572,13 @@ fn scalar_signature_string(signature: &r::ScalarFunctionSignature) -> String {
     });
     format!(
         "({arguments}) -> {}",
-        signature_type_string(&signature.result)
+        signature_type_string(signature.result.as_ref())
     )
 }
 
 fn procedure_signature_string(signature: &r::ProcedureSignature) -> String {
     let arguments = joined(", ", &signature.arguments, |argument| {
-        let ty = signature_type_string(&argument.ty);
+        let ty = signature_type_string(argument.ty.as_ref());
         let mode = argument.mode.label();
         let mode = mode.map(|mode| format!("{{procedure_argument_mode: {mode}}} "));
         format!("{ty} {}{}", mode.unwrap_or_default(), argument.name)

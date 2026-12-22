@@ -4,7 +4,8 @@ use crate::types::Type;
 
 pub(super) fn reject_unreturnable_types(statement: &r::Statement, span: Span) -> Result<()> {
     if let r::Statement::CreateFunction(create) = statement {
-        return reject_type(&create.return_type, span);
+        let result = create.signature.result.iter();
+        return { result }.try_for_each(|ty| reject_type(ty, span));
     }
     let mut columns = statement.output_columns().iter();
     columns.try_for_each(|output| reject_type(&output.column.ty, span))
