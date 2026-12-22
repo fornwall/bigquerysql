@@ -5,9 +5,9 @@
 //! child node, a value whose fields count as the holder's own, or nothing to visit.
 //! [`super::visit`] sorts the types into those three groups.
 
+use super::dump::Dumper;
 use super::visit::{Node, NodeMut};
 use super::{ResolvedColumn, ScanSpine, SharedColumns};
-use std::sync::Arc;
 
 /// Receives the child nodes and columns in the fields of a node.
 pub(super) trait Visitor<'a> {
@@ -42,14 +42,32 @@ pub(super) trait VisitorMut<'a> {
     fn column(&mut self, _column: &'a mut ResolvedColumn) {}
 }
 
-/// A type [`tree_types!`] defines: visits each of its fields in declaration order.
+/// A type [`tree_types!`] defines: visits or writes each of its fields in declaration order.
 pub(super) trait Fields {
+    /// The name of an enum's variant, or nothing for a struct.
+    fn variant(&self) -> &'static str;
+    fn write_fields<'a>(&'a self, d: &mut Dumper<'a>);
     fn visit_fields<'a, V: Visitor<'a>>(&'a self, visitor: &mut V);
     fn visit_fields_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V);
 }
 
-/// The type of a field; by default it holds nothing to visit.
+/// The type of a field; by default it holds nothing to visit or write.
 pub(super) trait Field {
+    /// Writes a field that is always present: between brackets, it needs no name.
+    fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        self.write_item(d.expected(name), d);
+    }
+
+    /// Writes a field that may be absent, or without a name an item of a list.
+    fn write_item<'a>(&'a self, _name: &'static str, _d: &mut Dumper<'a>) {}
+
+    fn write_slice<'a>(slice: &'a [Self], name: &'static str, d: &mut Dumper<'a>)
+    where
+        Self: Sized,
+    {
+        d.list(name, slice);
+    }
+
     fn visit<'a, V: Visitor<'a>>(&'a self, _visitor: &mut V) {}
     fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, _visitor: &mut V) {}
 
@@ -96,6 +114,14 @@ macro_rules! tree_types {
         }
 
         impl $crate::resolved::tree_types::Fields for $name {
+            fn variant(&self) -> &'static str {
+                ""
+            }
+
+            fn write_fields<'a>(&'a self, d: &mut $crate::resolved::dump::Dumper<'a>) {
+                $( $crate::resolved::tree_types::Field::write(&self.$field, stringify!($field), d); )*
+            }
+
             fn visit_fields<'a, V: $crate::resolved::tree_types::Visitor<'a>>(&'a self, visitor: &mut V) {
                 let $name { $($field),* } = self;
                 $( tree_types!(@visit $field, visitor $(, $read)?); )*
@@ -133,6 +159,21 @@ macro_rules! tree_types {
         }
 
         impl $crate::resolved::tree_types::Fields for $name {
+            fn variant(&self) -> &'static str {
+                match self {
+                    $( $name::$variant { .. } => stringify!($variant), )*
+                }
+            }
+
+            fn write_fields<'a>(&'a self, d: &mut $crate::resolved::dump::Dumper<'a>) {
+                match self {$(
+                    $name::$variant $((tree_types!(@name inner $inner)))? $({ $($field),* })? => {
+                        $( <$inner as $crate::resolved::tree_types::Field>::write(inner, "", d); )?
+                        $($( $crate::resolved::tree_types::Field::write($field, stringify!($field), d); )*)?
+                    }
+                )*}
+            }
+
             fn visit_fields<'a, V: $crate::resolved::tree_types::Visitor<'a>>(&'a self, visitor: &mut V) {
                 match self {$(
                     $name::$variant $((tree_types!(@name inner $inner)))? $({ $($field),* })? => {
@@ -180,6 +221,14 @@ impl<'a, V: Visitor<'a>> Visitor<'a> for Reads<'_, V> {
 }
 
 impl Field for ResolvedColumn {
+    fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        d.column(name, self);
+    }
+
+    fn write_slice<'a>(slice: &'a [Self], name: &'static str, d: &mut Dumper<'a>) {
+        d.columns(name, slice);
+    }
+
     fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
         visitor.column(self);
     }
@@ -190,6 +239,14 @@ impl Field for ResolvedColumn {
 }
 
 impl Field for SharedColumns {
+    fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        self[..].write(name, d);
+    }
+
+    fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        d.columns(name, self);
+    }
+
     fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
         if V::VISITS_COLUMNS {
             self.iter().for_each(|column| visitor.column(column));
@@ -206,6 +263,16 @@ impl Field for SharedColumns {
 }
 
 impl<T: Field> Field for [T] {
+    fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        if !self.is_empty() {
+            self.write_item(name, d);
+        }
+    }
+
+    fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        T::write_slice(self, name, d);
+    }
+
     fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
         if !self.is_empty() {
             T::visit_slice(self, visitor);
@@ -220,6 +287,16 @@ impl<T: Field> Field for [T] {
 }
 
 impl<T: Field> Field for Option<T> {
+    fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        self.write_item(name, d);
+    }
+
+    fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+        if let Some(value) = self {
+            value.write_item(name, d);
+        }
+    }
+
     fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
         if let Some(value) = self {
             value.visit(visitor);
@@ -237,6 +314,14 @@ impl<T: Field> Field for Option<T> {
 macro_rules! owners {
     ($( [$($generics:tt)*] $ty:ty; )*) => {$(
         impl<$($generics)*> Field for $ty {
+            fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+                (**self).write(name, d);
+            }
+
+            fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+                (**self).write_item(name, d);
+            }
+
             fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
                 (**self).visit(visitor);
             }
@@ -253,5 +338,3 @@ owners! {
     [T: Field + ?Sized] Box<T>;
     [] ScanSpine;
 }
-
-impl<T: ?Sized> Field for Arc<T> {}

@@ -1,25 +1,5 @@
-use super::{catalog, request, resolved};
+use super::{catalog, request};
 use bigquerysql::ErrorKind;
-
-#[test]
-fn each_statement_builds_its_own_resolved_node() {
-    assert_eq!(
-        resolved("CREATE CONNECTION `us.c` OPTIONS(connection_type = 'CLOUD_RESOURCE')")
-            .lines()
-            .next(),
-        Some("CreateConnectionStmt"),
-    );
-    assert_eq!(
-        resolved("CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')")
-            .lines()
-            .next(),
-        Some("CreateExternalSchemaStmt"),
-    );
-    assert_eq!(
-        resolved("UNDROP SCHEMA ds").lines().next(),
-        Some("UndropStmt SCHEMA"),
-    );
-}
 
 #[test]
 fn a_request_checks_the_schema_location_before_analysis() {

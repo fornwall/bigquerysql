@@ -1,12 +1,12 @@
 # Expression subqueries resolve into one node per kind
 SELECT EXISTS(SELECT 2)
-  tree: SubqueryExpr(EXISTS) [BOOL]
+  tree: SubqueryExpr(Exists, BOOL)
 SELECT ARRAY(SELECT 3)
-  tree: SubqueryExpr(ARRAY) [ARRAY<INT64>]
+  tree: SubqueryExpr(Array, ARRAY<INT64>)
 SELECT 1 IN (SELECT 4)
-  tree: SubqueryExpr(IN) [BOOL]
+  tree: SubqueryExpr(In, in_expr=Literal(Int64(1), INT64), BOOL)
 SELECT 1 NOT IN (SELECT 4)
-  tree: $not(SubqueryExpr(IN) [BOOL]
+  tree: FunctionCall($not, args=[SubqueryExpr(In
 
 # Invalid subqueries are rejected
 SELECT (SELECT Key, Value FROM KeyValue)
@@ -63,9 +63,9 @@ SELECT nosuch + **COLUMNS(['a']) FROM (SELECT 1 AS a)
 
 # The typed constructors take their types from the written type
 SELECT ARRAY<FLOAT64>[x] AS a FROM t
-  tree: a#3 := $make_array(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64]) [ARRAY<FLOAT64>]
+  tree: a#3 ARRAY<FLOAT64> expr=FunctionCall($make_array, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64)], ARRAY<FLOAT64>)
 SELECT STRUCT<a FLOAT64, b STRING>(x, label) AS s FROM t
-  tree: s#3 := MakeStruct(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], ColumnRef(t.label#2) [STRING]) [STRUCT<a FLOAT64, b STRING>]
+  tree: s#3 STRUCT<a FLOAT64, b STRING> expr=MakeStruct(fields=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), ColumnRef(t.label#2 STRING)], STRUCT<a FLOAT64, b STRING>)
 
 # Typed constructor rejections
 SELECT ARRAY<INT64>['a']
@@ -117,32 +117,32 @@ SELECT ARRAY<NUMERIC>[1.5]
 SELECT STRUCT<BIGNUMERIC>(1.5)
   tree: Struct([Decimal("1.5")])
 SELECT STRUCT<x STRUCT<a NUMERIC>>(STRUCT(1.5 AS b))
-  tree: [STRUCT<x STRUCT<a NUMERIC>>]
+  tree: column=$query.$col1#1 STRUCT<x STRUCT<a NUMERIC>>
 SELECT ARRAY<STRUCT<a DATE>>[STRUCT('2020-01-01' AS b)]
-  tree: [ARRAY<STRUCT<a DATE>>]
+  tree: column=$query.$col1#1 ARRAY<STRUCT<a DATE>>
 
 # A literal does not vote on the candidate supertype
 # A FLOAT64 literal takes the decimal side's type.
 SELECT COALESCE(CAST(NULL AS NUMERIC), 1.5)
-  tree: [NUMERIC]
+  tree: column=$query.$col1#1 NUMERIC
 SELECT IF(true, CAST(NULL AS NUMERIC), 1.5)
-  tree: [NUMERIC]
+  tree: column=$query.$col1#1 NUMERIC
 SELECT GREATEST(CAST(NULL AS NUMERIC), 1.5)
-  tree: [NUMERIC]
+  tree: column=$query.$col1#1 NUMERIC
 SELECT LEAST(CAST(NULL AS BIGNUMERIC), 1.5)
-  tree: [BIGNUMERIC]
+  tree: column=$query.$col1#1 BIGNUMERIC
 SELECT [CAST(NULL AS NUMERIC), 1.5]
-  tree: [ARRAY<NUMERIC>]
+  tree: column=$query.$col1#1 ARRAY<NUMERIC>
 SELECT (SELECT CAST(NULL AS NUMERIC)) UNION ALL (SELECT 1.5)
-  tree: [NUMERIC]
+  tree: column=$union_all1.$col1#2 NUMERIC
 SELECT IF(true, 1, 1.5)
-  tree: [FLOAT64]
+  tree: column=$query.$col1#1 FLOAT64
 SELECT [1, 1.5]
-  tree: [ARRAY<FLOAT64>]
+  tree: column=$query.$col1#1 ARRAY<FLOAT64>
 SELECT 1 > 1.5
-  tree: [FLOAT64]
+  tree: Literal(Float64(1.0), FLOAT64)
 SELECT COALESCE(CAST(1 AS NUMERIC), 2)
-  tree: [NUMERIC]
+  tree: column=$query.$col1#1 NUMERIC
 SELECT CAST(1 AS NUMERIC) > 1
   tree: $greater
 SELECT IF(true, CAST(NULL AS NUMERIC), 1e300)
@@ -182,7 +182,7 @@ SELECT ARRAY_CONCAT([1.5], [CAST(1 AS NUMERIC)])
 
 # A written type is what the empty array takes
 SELECT STRUCT<x ARRAY<STRUCT<a INT64>>>([])
-  tree: [STRUCT<x ARRAY<STRUCT<a INT64>>>]
+  tree: column=$query.$col1#1 STRUCT<x ARRAY<STRUCT<a INT64>>>
 SELECT STRUCT<INT64>([])
   Could not cast literal [] to type INT64 at [1:22]
 SELECT STRUCT<x STRING>([])
@@ -190,29 +190,29 @@ SELECT STRUCT<x STRING>([])
 
 # An untyped empty array does not vote on the common supertype
 SELECT CASE WHEN true THEN [] ELSE [1.0] END AS x
-  tree: x := $query.x#1 [ARRAY<FLOAT64>]
-  tree: Literal(Array([])) [ARRAY<FLOAT64>]
+  tree: name=x column=$query.x#1 ARRAY<FLOAT64>
+  tree: Literal(Array([]), ARRAY<FLOAT64>)
 SELECT COALESCE([], [1.0]) AS x
-  tree: x := $query.x#1 [ARRAY<FLOAT64>]
-  tree: Literal(Array([])) [ARRAY<FLOAT64>]
+  tree: name=x column=$query.x#1 ARRAY<FLOAT64>
+  tree: Literal(Array([]), ARRAY<FLOAT64>)
 SELECT CASE WHEN true THEN [] ELSE NULL END AS x
-  tree: x := $query.x#1 [ARRAY<INT64>]
+  tree: name=x column=$query.x#1 ARRAY<INT64>
 SELECT Key FROM AllPseudoColumns UNION ALL SELECT [] FROM AllPseudoColumns
   Could not cast literal [] to type INT32 at [1:51]
 
 # Struct constructors resolve to a literal or a make struct
 SELECT STRUCT(x, label AS l) AS s FROM t
-  tree: s := $query.s#3 [STRUCT<x INT64, l STRING>]
+  tree: name=s column=$query.s#3 STRUCT<x INT64, l STRING>
 SELECT STRUCT(1 AS a, 'x' AS b) AS s
-  tree: Literal(Struct([Int64(1), String("x")])) [STRUCT<a INT64, b STRING>]
+  tree: Literal(Struct([Int64(1), String("x")]), STRUCT<a INT64, b STRING>)
 SELECT AS VALUE STRUCT()
-  tree: Literal(Struct([])) [STRUCT<>]
+  tree: Literal(Struct([]), STRUCT<>)
 SELECT (1, NULL) AS s
-  tree: MakeStruct(Literal(Int64(1)) [INT64], Literal(Null) [INT64])
+  tree: MakeStruct(fields=[Literal(Int64(1), INT64), Literal(Null, INT64)]
 SELECT (1, CAST(NULL AS STRING)) AS s
-  tree: MakeStruct(Literal(Int64(1)) [INT64], Literal(Null, has_explicit_type) [STRING]) [STRUCT<INT64, STRING>]
+  tree: MakeStruct(fields=[Literal(Int64(1), INT64), Literal(Null, STRING, has_explicit_type)], STRUCT<INT64, STRING>)
 SELECT (CAST(NULL AS INT64), CAST(NULL AS STRING)) AS s
-  tree: Literal(Struct([Null, Null]), has_explicit_type) [STRUCT<INT64, STRING>]
+  tree: Literal(Struct([Null, Null]), STRUCT<INT64, STRING>, has_explicit_type)
 
 # A braced constructor is an error at its start
 SELECT UPDATE(STRUCT(1 AS x)){x: 2}
@@ -249,53 +249,44 @@ SELECT IF(TRUE, STRUCT(CAST(1 AS INT64), 'bad'), STRUCT(2, DATE '2020-01-01'))
 # Expression subqueries resolve into one node per kind
 SELECT (SELECT 1)
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#2 [INT64]
-    ProjectScan [$query.$col1#2]
-      $col1#2 := SubqueryExpr(SCALAR) [INT64]
-        subquery:
-          ProjectScan [$expr_subquery.$col1#1]
-            $col1#1 := Literal(Int64(1)) [INT64]
-            SingleRowScan
-      SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#2 INT64
+    query: ProjectScan column_list=[$query.$col1#2]
+      exprs: column=$query.$col1#2 INT64 expr=SubqueryExpr(Scalar, INT64)
+        subquery: ProjectScan column_list=[$expr_subquery.$col1#1]
+          exprs: column=$expr_subquery.$col1#1 INT64 expr=Literal(Int64(1), INT64)
+          input: SingleRowScan
+      input: SingleRowScan
 
 # A correlated subquery lists the columns it reads from outside
 SELECT (SELECT Key) FROM KeyValue
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#4 [INT64]
-    ProjectScan [$query.$col1#4]
-      $col1#4 := SubqueryExpr(SCALAR) [INT64]
-        parameter_list: KeyValue.Key#1
-        subquery:
-          ProjectScan [$expr_subquery.Key#3]
-            Key#3 := ColumnRef(KeyValue.Key#1, correlated) [INT64]
-            SingleRowScan
-      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=$col1 column=$query.$col1#4 INT64
+    query: ProjectScan column_list=[$query.$col1#4]
+      exprs: column=$query.$col1#4 INT64 expr=SubqueryExpr(Scalar, parameter_list=[(KeyValue.Key#1 INT64)], INT64)
+        subquery: ProjectScan column_list=[$expr_subquery.Key#3]
+          exprs: column=$expr_subquery.Key#3 INT64 expr=ColumnRef(KeyValue.Key#1 INT64, is_correlated)
+          input: SingleRowScan
+      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # The typed constructors take their types from the written type
 SELECT ARRAY<FLOAT64>[1, 2] AS a
   tree: QueryStmt
-    output_columns:
-      a := $query.a#1 [ARRAY<FLOAT64>]
-    ProjectScan [$query.a#1]
-      a#1 := Literal(Array([Float64(1.0), Float64(2.0)]), has_explicit_type) [ARRAY<FLOAT64>]
-      SingleRowScan
+    output_columns: name=a column=$query.a#1 ARRAY<FLOAT64>
+    query: ProjectScan column_list=[$query.a#1]
+      exprs: column=$query.a#1 ARRAY<FLOAT64> expr=Literal(Array([Float64(1.0), Float64(2.0)]), ARRAY<FLOAT64>, has_explicit_type)
+      input: SingleRowScan
 SELECT STRUCT<x INT64, y STRING>(NULL, 'a') AS s
   tree: QueryStmt
-    output_columns:
-      s := $query.s#1 [STRUCT<x INT64, y STRING>]
-    ProjectScan [$query.s#1]
-      s#1 := Literal(Struct([Null, String("a")]), has_explicit_type) [STRUCT<x INT64, y STRING>]
-      SingleRowScan
+    output_columns: name=s column=$query.s#1 STRUCT<x INT64, y STRING>
+    query: ProjectScan column_list=[$query.s#1]
+      exprs: column=$query.s#1 STRUCT<x INT64, y STRING> expr=Literal(Struct([Null, String("a")]), STRUCT<x INT64, y STRING>, has_explicit_type)
+      input: SingleRowScan
 SELECT AS VALUE STRUCT<>()
-  tree: QueryStmt
-    output_columns:
-      $value_column := $query.$col1#1 [STRUCT<>]
-    is_value_table
-    ProjectScan [$query.$col1#1]
-      $col1#1 := Literal(Struct([]), has_explicit_type) [STRUCT<>]
-      SingleRowScan
+  tree: QueryStmt is_value_table
+    output_columns: name=$value_column column=$query.$col1#1 STRUCT<>
+    query: ProjectScan column_list=[$query.$col1#1]
+      exprs: column=$query.$col1#1 STRUCT<> expr=Literal(Struct([]), STRUCT<>, has_explicit_type)
+      input: SingleRowScan
 
 # A templated array slot infers from the non literal member
 SELECT ARRAY_CONCAT([CAST(1 AS NUMERIC)], [1.5])
@@ -304,20 +295,18 @@ SELECT ARRAY_CONCAT([CAST(1 AS NUMERIC)], [1.5])
 # A written type is what the empty array takes
 SELECT STRUCT<x ARRAY<STRING>>([]) AS s
   tree: QueryStmt
-    output_columns:
-      s := $query.s#1 [STRUCT<x ARRAY<STRING>>]
-    ProjectScan [$query.s#1]
-      s#1 := Literal(Struct([Array([])]), has_explicit_type) [STRUCT<x ARRAY<STRING>>]
-      SingleRowScan
+    output_columns: name=s column=$query.s#1 STRUCT<x ARRAY<STRING>>
+    query: ProjectScan column_list=[$query.s#1]
+      exprs: column=$query.s#1 STRUCT<x ARRAY<STRING>> expr=Literal(Struct([Array([])]), STRUCT<x ARRAY<STRING>>, has_explicit_type)
+      input: SingleRowScan
 
 # Struct constructors resolve to a literal or a make struct
 SELECT (x, label) AS s FROM t
   tree: QueryStmt
-    output_columns:
-      s := $query.s#3 [STRUCT<INT64, STRING>]
-    ProjectScan [$query.s#3]
-      s#3 := MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) [STRUCT<INT64, STRING>]
-      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    output_columns: name=s column=$query.s#3 STRUCT<INT64, STRING>
+    query: ProjectScan column_list=[$query.s#3]
+      exprs: column=$query.s#3 STRUCT<INT64, STRING> expr=MakeStruct(fields=[ColumnRef(t.x#1 INT64), ColumnRef(t.label#2 STRING)], STRUCT<INT64, STRING>)
+      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # A select list unpack is refused before its operand resolves
 SELECT **COLUMNS(['a', nosuch]) FROM (SELECT 1 AS a)
@@ -414,66 +403,55 @@ SELECT a FROM (SELECT 1 AS a) GROUP BY GROUPING SETS((a, **COLUMNS(['a'])))
 # Struct supertype is fieldwise and keeps only dominant names
 SELECT STRUCT(1 AS a) = STRUCT(1.5 AS b)
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#1 [BOOL]
-    ProjectScan [$query.$col1#1]
-      $col1#1 := $equal(Literal(Struct([Float64(1.0)])) [STRUCT<a FLOAT64>], Literal(Struct([Float64(1.5)])) [STRUCT<a FLOAT64>]) [BOOL]
-      SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#1 BOOL
+    query: ProjectScan column_list=[$query.$col1#1]
+      exprs: column=$query.$col1#1 BOOL expr=FunctionCall($equal, args=[Literal(Struct([Float64(1.0)]), STRUCT<a FLOAT64>), Literal(Struct([Float64(1.5)]), STRUCT<a FLOAT64>)], BOOL)
+      input: SingleRowScan
 
 # An expression subquery inside an aggregating query reads the post grouping column
 SELECT Key, (SELECT Key) FROM KeyValue kv GROUP BY Key
   tree: QueryStmt
-    output_columns:
-      Key := $groupby.Key#4 [INT64]
-      $col2 := $query.$col2#6 [INT64]
-    ProjectScan [$groupby.Key#4, $query.$col2#6]
-      $col2#6 := SubqueryExpr(SCALAR) [INT64]
-        parameter_list: $groupby.Key#4
-        subquery:
-          ProjectScan [$expr_subquery.Key#5]
-            Key#5 := ColumnRef($groupby.Key#4, correlated) [INT64]
-            SingleRowScan
-      AggregateScan [$groupby.Key#4]
-        group_by: Key#4 := ColumnRef(KeyValue.Key#1) [INT64]
-        TableScan(KeyValue AS kv) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=Key column=$groupby.Key#4 INT64
+    output_columns: name=$col2 column=$query.$col2#6 INT64
+    query: ProjectScan column_list=[$groupby.Key#4, $query.$col2#6]
+      exprs: column=$query.$col2#6 INT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.Key#4 INT64)], INT64)
+        subquery: ProjectScan column_list=[$expr_subquery.Key#5]
+          exprs: column=$expr_subquery.Key#5 INT64 expr=ColumnRef($groupby.Key#4 INT64, is_correlated)
+          input: SingleRowScan
+      input: AggregateScan column_list=[$groupby.Key#4]
+        group_by_list: column=$groupby.Key#4 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+        input: TableScan table=KeyValue path=KeyValue alias=kv column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # An uncorrelated subquery beside an aggregate keeps its own aggregation
 SELECT SUM(x), (SELECT COUNT(*) FROM UNNEST([1, 2])) FROM UNNEST([1, 2]) AS x
   tree: QueryStmt
-    output_columns:
-      $col1 := $aggregate.$agg1#2 [INT64]
-      $col2 := $query.$col2#5 [INT64]
-    ProjectScan [$aggregate.$agg1#2, $query.$col2#5]
-      $col2#5 := SubqueryExpr(SCALAR) [INT64]
-        subquery:
-          ProjectScan [$aggregate.$agg1#4]
-            AggregateScan [$aggregate.$agg1#4]
-              aggregate: $agg1#4 := $count_star() [INT64]
-              ArrayScan []
-                element: $unnest1#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
-      AggregateScan [$aggregate.$agg1#2]
-        aggregate: $agg1#2 := sum(ColumnRef($array.x#1) [INT64]) [INT64]
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=$col1 column=$aggregate.$agg1#2 INT64
+    output_columns: name=$col2 column=$query.$col2#5 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#2, $query.$col2#5]
+      exprs: column=$query.$col2#5 INT64 expr=SubqueryExpr(Scalar, INT64)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#4]
+          input: AggregateScan column_list=[$aggregate.$agg1#4]
+            aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall($count_star, INT64)
+            input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#3]
+      input: AggregateScan column_list=[$aggregate.$agg1#2]
+        aggregate_list: column=$aggregate.$agg1#2 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # A subquery group by over a correlated column groups by the correlated reference
 SELECT ARRAY(SELECT MAX(k.Key) FROM KeyValue k GROUP BY k.Key, kv.Key) FROM KeyValue kv GROUP BY Key
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#14 [ARRAY<INT64>]
-    ProjectScan [$query.$col1#14]
-      $col1#14 := SubqueryExpr(ARRAY) [ARRAY<INT64>]
-        parameter_list: $groupby.Key#8
-        subquery:
-          ProjectScan [$aggregate.$agg1#11]
-            AggregateScan [$aggregate.$agg1#11]
-              group_by: Key#12 := ColumnRef(KeyValue.Key#9) [INT64]
-              group_by: Key#13 := ColumnRef($groupby.Key#8, correlated) [INT64]
-              aggregate: $agg1#11 := max(ColumnRef(KeyValue.Key#9) [INT64]) [INT64]
-              TableScan(KeyValue AS k) [KeyValue.Key#9] column_index_list=[0]
-      AggregateScan [$groupby.Key#8]
-        group_by: Key#8 := ColumnRef(KeyValue.Key#1) [INT64]
-        TableScan(KeyValue AS kv) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=$col1 column=$query.$col1#14 ARRAY<INT64>
+    query: ProjectScan column_list=[$query.$col1#14]
+      exprs: column=$query.$col1#14 ARRAY<INT64> expr=SubqueryExpr(Array, parameter_list=[($groupby.Key#8 INT64)], ARRAY<INT64>)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#11]
+          input: AggregateScan column_list=[$aggregate.$agg1#11]
+            group_by_list: column=$groupby.Key#12 INT64 expr=ColumnRef(KeyValue.Key#9 INT64)
+            group_by_list: column=$groupby.Key#13 INT64 expr=ColumnRef($groupby.Key#8 INT64, is_correlated)
+            aggregate_list: column=$aggregate.$agg1#11 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef(KeyValue.Key#9 INT64)], INT64)
+            input: TableScan table=KeyValue path=KeyValue alias=k column_list=[KeyValue.Key#9] column_index_list=[0]
+      input: AggregateScan column_list=[$groupby.Key#8]
+        group_by_list: column=$groupby.Key#8 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+        input: TableScan table=KeyValue path=KeyValue alias=kv column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A later empty array cannot become a union scalar
 SELECT x FROM UNNEST([1]) AS x UNION ALL SELECT []

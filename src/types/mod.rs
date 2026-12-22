@@ -311,7 +311,7 @@ impl TypeParameters {
         }
     }
 
-    /// Renders the parameters as resolved-tree dumps do, such as `(max_length=10)`.
+    /// Renders the parameters as GoogleSQL's debug strings do, such as `(max_length=10)`.
     pub fn debug_string(self) -> Option<String> {
         match self {
             Self::Unspecified => None,
@@ -876,7 +876,7 @@ impl Type {
         self.name_in(NameStyle::Internal).into_owned()
     }
 
-    /// The type as resolved-tree dumps print it, in GoogleSQL's internal spelling.
+    /// The type as GoogleSQL's debug strings of resolved trees print it.
     pub fn debug_string(&self) -> String {
         self.name_in(NameStyle::Debug).into_owned()
     }
@@ -930,7 +930,7 @@ enum NameStyle {
     Internal,
     /// As `Message`, with those internal names.
     InternalMessage,
-    /// In full, as resolved-tree dumps do.
+    /// In full, as GoogleSQL's debug strings do.
     Debug,
 }
 

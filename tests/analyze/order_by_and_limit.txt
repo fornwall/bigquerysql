@@ -1,19 +1,17 @@
 # Order by keys separate ordinals errors and ambiguity
 SELECT x FROM t ORDER BY (1)
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef(t.x#1) [INT64] ASC
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=t.x#1 INT64
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT x FROM t ORDER BY x, x
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef(t.x#1) [INT64] ASC
-      order_by: ColumnRef(t.x#1) [INT64] ASC
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=t.x#1 INT64
+      items: column=t.x#1 INT64
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT Key AS k, Key AS k FROM KeyValue ORDER BY k
   Column name k is ambiguous at [1:50]
 SELECT x FROM t ORDER BY nonesuch
@@ -29,13 +27,13 @@ SELECT x FROM t ORDER BY 0
 SELECT x FROM t ORDER BY -1
   ORDER BY column number item is out of range. Column numbers must be greater than or equal to one. Found : -1 at [1:26]
 SELECT x FROM t ORDER BY CAST(NULL AS INT64)
-  tree: $orderbycol1#3 := Literal(Null, has_explicit_type) [INT64]
+  tree: $orderbycol1#3 INT64 expr=Literal(Null, INT64, has_explicit_type)
 
 # A name carried by two from columns is ambiguous
 SELECT c FROM dup
   Column name c is ambiguous at [1:8]
 SELECT * FROM dup
-  tree: TableScan(dup) [dup.c#1, dup.c#2] column_index_list=[0, 1]
+  tree: TableScan table=dup path=dup column_list=[dup.c#1, dup.c#2] column_index_list=[0, 1]
 
 # A limit count must be a non negative integer constant
 SELECT 1 LIMIT 1.5
@@ -79,7 +77,7 @@ SELECT 1 LIMIT CAST(CAST(2.0 AS STRING) AS INT64)
 SELECT 1 LIMIT CAST(CAST(2.0 AS NUMERIC) AS INT64)
   tree: has_explicit_type
 SELECT 1 LIMIT CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)
-  tree: Literal(Int64(2), has_explicit_type)
+  tree: Literal(Int64(2), INT64, has_explicit_type)
 
 # A placement error names its clause
 SELECT 1 LIMIT SUM(1)
@@ -277,230 +275,200 @@ SELECT (SELECT y FROM UNNEST([1]) y LIMIT x) FROM UNNEST([1]) x
 # Order by wraps the projection and prefers a select list alias
 SELECT x FROM t ORDER BY x
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef(t.x#1) [INT64] ASC
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=t.x#1 INT64
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Each layer keeps its ordering and limit
 ((SELECT x FROM t ORDER BY x DESC LIMIT 2) ORDER BY x) LIMIT 1 OFFSET 1
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    LimitOffsetScan [t.x#1]
-      limit: Literal(Int64(1)) [INT64]
-      offset: Literal(Int64(1)) [INT64]
-      OrderByScan [t.x#1]
-        order_by: ColumnRef(t.x#1) [INT64] ASC
-        LimitOffsetScan [t.x#1]
-          limit: Literal(Int64(2)) [INT64]
-          OrderByScan [t.x#1]
-            order_by: ColumnRef(t.x#1) [INT64] DESC
-            TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: LimitOffsetScan limit=Literal(Int64(1), INT64) offset=Literal(Int64(1), INT64) column_list=[t.x#1] is_ordered
+      input: OrderByScan column_list=[t.x#1] is_ordered
+        items: column=t.x#1 INT64
+        input: LimitOffsetScan limit=Literal(Int64(2), INT64) column_list=[t.x#1]
+          input: OrderByScan column_list=[t.x#1] is_ordered
+            items: column=t.x#1 INT64 is_descending
+            input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Outer computed keys do not become query outputs
 (SELECT x FROM t ORDER BY x LIMIT 3) ORDER BY -x LIMIT 1
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    LimitOffsetScan [t.x#1]
-      limit: Literal(Int64(1)) [INT64]
-      OrderByScan [t.x#1]
-        order_by: ColumnRef($orderby.$orderbycol1#3) [INT64] ASC
-        ProjectScan [t.x#1, $orderby.$orderbycol1#3]
-          $orderbycol1#3 := $unary_minus(ColumnRef(t.x#1) [INT64]) [INT64]
-          LimitOffsetScan [t.x#1]
-            limit: Literal(Int64(3)) [INT64]
-            OrderByScan [t.x#1]
-              order_by: ColumnRef(t.x#1) [INT64] ASC
-              TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[t.x#1] is_ordered
+      input: OrderByScan column_list=[t.x#1] is_ordered
+        items: column=$orderby.$orderbycol1#3 INT64
+        input: ProjectScan column_list=[t.x#1, $orderby.$orderbycol1#3]
+          exprs: column=$orderby.$orderbycol1#3 INT64 expr=FunctionCall($unary_minus, args=[ColumnRef(t.x#1 INT64)], INT64)
+          input: LimitOffsetScan limit=Literal(Int64(3), INT64) column_list=[t.x#1]
+            input: OrderByScan column_list=[t.x#1] is_ordered
+              items: column=t.x#1 INT64
+              input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Parentheses keep an inner range variable
 ((SELECT x FROM t) AS q) ORDER BY q.x
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef(t.x#1) [INT64] ASC
-      ProjectScan [t.x#1]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=t.x#1 INT64
+      input: ProjectScan column_list=[t.x#1]
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # An alias survives modifiers and pipe continuation
 (SELECT x FROM t) AS q ORDER BY q.x LIMIT 2 |> SELECT q.x
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    ProjectScan [t.x#1]
-      LimitOffsetScan [t.x#1]
-        limit: Literal(Int64(2)) [INT64]
-        OrderByScan [t.x#1]
-          order_by: ColumnRef(t.x#1) [INT64] ASC
-          ProjectScan [t.x#1]
-            TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: ProjectScan column_list=[t.x#1] is_ordered
+      input: LimitOffsetScan limit=Literal(Int64(2), INT64) column_list=[t.x#1] is_ordered
+        input: OrderByScan column_list=[t.x#1] is_ordered
+          items: column=t.x#1 INT64
+          input: ProjectScan column_list=[t.x#1]
+            input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Outer analytics run over the inner query output
 (SELECT x FROM t) ORDER BY ROW_NUMBER() OVER (ORDER BY x DESC)
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1, $analytic.$analytic1#3]
-      order_by: ColumnRef($analytic.$analytic1#3) [INT64] ASC
-      AnalyticScan [t.x#1, $analytic.$analytic1#3]
-        group ORDER BY t.x#1 DESC
-          $analytic1#3 := row_number() [INT64]
-        ProjectScan [t.x#1]
-          TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1, $analytic.$analytic1#3] is_ordered
+      items: column=$analytic.$analytic1#3 INT64
+      input: AnalyticScan column_list=[t.x#1, $analytic.$analytic1#3]
+        function_group_list: order_by=(order_by_item_list=[(t.x#1 INT64, is_descending)])
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(row_number, INT64)
+        input: ProjectScan column_list=[t.x#1]
+          input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Aliased value tables keep anonymous outputs
 (SELECT AS VALUE STRUCT(1 AS x)) AS q ORDER BY q.x
-  tree: QueryStmt
-    output_columns:
-      $value := q.$col1#1 [STRUCT<x INT64>]
-    is_value_table
-    OrderByScan [q.$col1#1]
-      order_by: ColumnRef($orderby.$orderbycol1#2) [INT64] ASC
-      ProjectScan [q.$col1#1, $orderby.$orderbycol1#2]
-        $orderbycol1#2 := GetStructField(ColumnRef(q.$col1#1) [STRUCT<x INT64>], 0) [INT64]
-        ProjectScan [q.$col1#1]
-          $col1#1 := Literal(Struct([Int64(1)])) [STRUCT<x INT64>]
-          SingleRowScan
+  tree: QueryStmt is_value_table
+    output_columns: name=$value column=q.$col1#1 STRUCT<x INT64>
+    query: OrderByScan column_list=[q.$col1#1] is_ordered
+      items: column=$orderby.$orderbycol1#2 INT64
+      input: ProjectScan column_list=[q.$col1#1, $orderby.$orderbycol1#2]
+        exprs: column=$orderby.$orderbycol1#2 INT64 expr=GetStructField(ColumnRef(q.$col1#1 STRUCT<x INT64>), 0, INT64)
+        input: ProjectScan column_list=[q.$col1#1]
+          exprs: column=q.$col1#1 STRUCT<x INT64> expr=Literal(Struct([Int64(1)]), STRUCT<x INT64>)
+          input: SingleRowScan
 
 # Outer limit preserves an inner order
 (SELECT x FROM t ORDER BY x) LIMIT 1
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    LimitOffsetScan [t.x#1]
-      limit: Literal(Int64(1)) [INT64]
-      OrderByScan [t.x#1]
-        order_by: ColumnRef(t.x#1) [INT64] ASC
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: LimitOffsetScan limit=Literal(Int64(1), INT64) column_list=[t.x#1] is_ordered
+      input: OrderByScan column_list=[t.x#1] is_ordered
+        items: column=t.x#1 INT64
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Desc and nulls first set the direction and the null order
 SELECT x, label FROM t ORDER BY x DESC NULLS FIRST, label ASC
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-      label := t.label#2 [STRING]
-    OrderByScan [t.x#1, t.label#2]
-      order_by: ColumnRef(t.x#1) [INT64] DESC NULLS FIRST
-      order_by: ColumnRef(t.label#2) [STRING] ASC
-      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    output_columns: name=x column=t.x#1 INT64
+    output_columns: name=label column=t.label#2 STRING
+    query: OrderByScan column_list=[t.x#1, t.label#2] is_ordered
+      items: column=t.x#1 INT64 is_descending null_order=NullsFirst
+      items: column=t.label#2 STRING
+      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # Order by alias shadows a same named table column
 SELECT label AS x FROM t ORDER BY x
   tree: QueryStmt
-    output_columns:
-      x := t.label#2 [STRING]
-    OrderByScan [t.label#2]
-      order_by: ColumnRef(t.label#2) [STRING] ASC
-      TableScan(t) [t.label#2] column_index_list=[1]
+    output_columns: name=x column=t.label#2 STRING
+    query: OrderByScan column_list=[t.label#2] is_ordered
+      items: column=t.label#2 STRING
+      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
 
 # Order by resolves a select list alias
 SELECT x + 1 AS y FROM t ORDER BY y
   tree: QueryStmt
-    output_columns:
-      y := $query.y#3 [INT64]
-    OrderByScan [$query.y#3]
-      order_by: ColumnRef($query.y#3) [INT64] ASC
-      ProjectScan [t.x#1, $query.y#3]
-        y#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=y column=$query.y#3 INT64
+    query: OrderByScan column_list=[$query.y#3] is_ordered
+      items: column=$query.y#3 INT64
+      input: ProjectScan column_list=[t.x#1, $query.y#3]
+        exprs: column=$query.y#3 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], INT64)
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Order by expression over a select list alias stacks projections
 SELECT x + 2 AS foo FROM t ORDER BY x + foo
   tree: QueryStmt
-    output_columns:
-      foo := $query.foo#3 [INT64]
-    OrderByScan [$query.foo#3]
-      order_by: ColumnRef($orderby.$orderbycol1#4) [INT64] ASC
-      ProjectScan [t.x#1, $query.foo#3, $orderby.$orderbycol1#4]
-        $orderbycol1#4 := $add(ColumnRef(t.x#1) [INT64], ColumnRef($query.foo#3) [INT64]) [INT64]
-        ProjectScan [t.x#1, $query.foo#3]
-          foo#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]
-          TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=foo column=$query.foo#3 INT64
+    query: OrderByScan column_list=[$query.foo#3] is_ordered
+      items: column=$orderby.$orderbycol1#4 INT64
+      input: ProjectScan column_list=[t.x#1, $query.foo#3, $orderby.$orderbycol1#4]
+        exprs: column=$orderby.$orderbycol1#4 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), ColumnRef($query.foo#3 INT64)], INT64)
+        input: ProjectScan column_list=[t.x#1, $query.foo#3]
+          exprs: column=$query.foo#3 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], INT64)
+          input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Order by sort columns are numbered by item ordinal and deduplicated
 SELECT x FROM t ORDER BY x, x + 1, x + 1
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef(t.x#1) [INT64] ASC
-      order_by: ColumnRef($orderby.$orderbycol2#3) [INT64] ASC
-      order_by: ColumnRef($orderby.$orderbycol2#3) [INT64] ASC
-      ProjectScan [t.x#1, $orderby.$orderbycol2#3]
-        $orderbycol2#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=t.x#1 INT64
+      items: column=$orderby.$orderbycol2#3 INT64
+      items: column=$orderby.$orderbycol2#3 INT64
+      input: ProjectScan column_list=[t.x#1, $orderby.$orderbycol2#3]
+        exprs: column=$orderby.$orderbycol2#3 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], INT64)
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # An order by scan sits above the projection over the filter scan
 SELECT x FROM t WHERE x > 0 ORDER BY label DESC
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef(t.label#2) [STRING] DESC
-      FilterScan
-        predicate: $greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-        TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=t.label#2 STRING is_descending
+      input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[t.x#1, t.label#2]
+        input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # Order by expression becomes a sort column
 SELECT x FROM t ORDER BY x + 1 DESC
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef($orderby.$orderbycol1#3) [INT64] DESC
-      ProjectScan [t.x#1, $orderby.$orderbycol1#3]
-        $orderbycol1#3 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=$orderby.$orderbycol1#3 INT64 is_descending
+      input: ProjectScan column_list=[t.x#1, $orderby.$orderbycol1#3]
+        exprs: column=$orderby.$orderbycol1#3 INT64 expr=FunctionCall($add, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64)], INT64)
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Order by expression over a non projected column with where and limit
 SELECT x FROM t WHERE x > 0 ORDER BY label || 'a' DESC LIMIT 5
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    LimitOffsetScan [t.x#1]
-      limit: Literal(Int64(5)) [INT64]
-      OrderByScan [t.x#1]
-        order_by: ColumnRef($orderby.$orderbycol1#3) [STRING] DESC
-        ProjectScan [t.x#1, t.label#2, $orderby.$orderbycol1#3]
-          $orderbycol1#3 := concat(ColumnRef(t.label#2) [STRING], Literal(String("a")) [STRING]) [STRING]
-          FilterScan
-            predicate: $greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-            TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    output_columns: name=x column=t.x#1 INT64
+    query: LimitOffsetScan limit=Literal(Int64(5), INT64) column_list=[t.x#1] is_ordered
+      input: OrderByScan column_list=[t.x#1] is_ordered
+        items: column=$orderby.$orderbycol1#3 STRING is_descending
+        input: ProjectScan column_list=[t.x#1, t.label#2, $orderby.$orderbycol1#3]
+          exprs: column=$orderby.$orderbycol1#3 STRING expr=FunctionCall(concat, args=[ColumnRef(t.label#2 STRING), Literal(String("a"), STRING)], STRING)
+          input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[t.x#1, t.label#2]
+            input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 
 # Order by qualified name still resolves against the from scope
 SELECT x AS y FROM t ORDER BY t.x
   tree: QueryStmt
-    output_columns:
-      y := t.x#1 [INT64]
-    OrderByScan [t.x#1]
-      order_by: ColumnRef(t.x#1) [INT64] ASC
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=y column=t.x#1 INT64
+    query: OrderByScan column_list=[t.x#1] is_ordered
+      items: column=t.x#1 INT64
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Order by key boundaries separate ordinals errors and ambiguity
 SELECT Key AS k, Key AS k FROM KeyValue ORDER BY 1
   tree: QueryStmt
-    output_columns:
-      k := KeyValue.Key#1 [INT64]
-      k := KeyValue.Key#1 [INT64]
-    OrderByScan [KeyValue.Key#1, KeyValue.Key#1]
-      order_by: ColumnRef(KeyValue.Key#1) [INT64] ASC
-      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=k column=KeyValue.Key#1 INT64
+    output_columns: name=k column=KeyValue.Key#1 INT64
+    query: OrderByScan column_list=[KeyValue.Key#1, KeyValue.Key#1] is_ordered
+      items: column=KeyValue.Key#1 INT64
+      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # An ordinal past the select list is rejected rather than called unported
 SELECT x FROM t ORDER BY 5
   ORDER BY is out of SELECT column number range: 5 at [1:26]
 SELECT * FROM t ORDER BY 2
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-      label := t.label#2 [STRING]
-    OrderByScan [t.x#1, t.label#2]
-      order_by: ColumnRef(t.label#2) [STRING] ASC
-      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    output_columns: name=x column=t.x#1 INT64
+    output_columns: name=label column=t.label#2 STRING
+    query: OrderByScan column_list=[t.x#1, t.label#2] is_ordered
+      items: column=t.label#2 STRING
+      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 SELECT x FROM t ORDER BY 5, nonesuch
   Unrecognized name: nonesuch at [1:29]
 SELECT x FROM t ORDER BY 1, 5
@@ -517,34 +485,27 @@ SELECT dup.c FROM dup
 # Limit wraps the projection in a limit offset scan with no offset
 SELECT x FROM t LIMIT 10
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    LimitOffsetScan [t.x#1]
-      limit: Literal(Int64(10)) [INT64]
-      ProjectScan [t.x#1]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: LimitOffsetScan limit=Literal(Int64(10), INT64) column_list=[t.x#1]
+      input: ProjectScan column_list=[t.x#1]
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Offset adds a second constant child to the limit offset scan
 SELECT x FROM t LIMIT 10 OFFSET 5
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    LimitOffsetScan [t.x#1]
-      limit: Literal(Int64(10)) [INT64]
-      offset: Literal(Int64(5)) [INT64]
-      ProjectScan [t.x#1]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: LimitOffsetScan limit=Literal(Int64(10), INT64) offset=Literal(Int64(5), INT64) column_list=[t.x#1]
+      input: ProjectScan column_list=[t.x#1]
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # A limit offset scan sits above the order by scan
 SELECT x FROM t ORDER BY x LIMIT 10
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    LimitOffsetScan [t.x#1]
-      limit: Literal(Int64(10)) [INT64]
-      OrderByScan [t.x#1]
-        order_by: ColumnRef(t.x#1) [INT64] ASC
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: LimitOffsetScan limit=Literal(Int64(10), INT64) column_list=[t.x#1] is_ordered
+      input: OrderByScan column_list=[t.x#1] is_ordered
+        items: column=t.x#1 INT64
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # A limit count must be a non negative integer constant
 SELECT 1 LIMIT ALL

@@ -224,27 +224,23 @@ SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false
 # A with entry shadows a catalog table and renames by select alias
 WITH KeyValue AS (SELECT 1 AS a) SELECT * FROM KeyValue
   tree: QueryStmt
-    output_columns:
-      a := KeyValue.a#2 [INT64]
-    WithScan [KeyValue.a#2]
-      with_entry: KeyValue
-        ProjectScan [KeyValue.a#1]
-          a#1 := Literal(Int64(1)) [INT64]
-          SingleRowScan
-      query:
-        ProjectScan [KeyValue.a#2]
-          WithRefScan(KeyValue) [KeyValue.a#2]
+    output_columns: name=a column=KeyValue.a#2 INT64
+    query: WithScan column_list=[KeyValue.a#2]
+      entries: name=KeyValue
+        subquery: ProjectScan column_list=[KeyValue.a#1]
+          exprs: column=KeyValue.a#1 INT64 expr=Literal(Int64(1), INT64)
+          input: SingleRowScan
+      query: ProjectScan column_list=[KeyValue.a#2]
+        input: WithRefScan with_query_name=KeyValue column_list=[KeyValue.a#2]
 WITH q AS (SELECT Key AS k FROM KeyValue) SELECT k FROM q
   tree: QueryStmt
-    output_columns:
-      k := q.k#3 [INT64]
-    WithScan [q.k#3]
-      with_entry: q
-        ProjectScan [KeyValue.Key#1]
-          TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
-      query:
-        ProjectScan [q.k#3]
-          WithRefScan(q) [q.k#3]
+    output_columns: name=k column=q.k#3 INT64
+    query: WithScan column_list=[q.k#3]
+      entries: name=q
+        subquery: ProjectScan column_list=[KeyValue.Key#1]
+          input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
+      query: ProjectScan column_list=[q.k#3]
+        input: WithRefScan with_query_name=q column_list=[q.k#3]
 
 # The with clause rejections are upstreams
 WITH q AS (SELECT 1 a), q AS (SELECT 2 a) SELECT * FROM q

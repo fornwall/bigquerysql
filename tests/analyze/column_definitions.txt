@@ -166,7 +166,7 @@ CREATE SCHEMA zz_w39_schema DEFAULT COLLATE 'binary' OPTIONS(use_longest_match =
 
 # A bare identifier option value is a string literal
 CREATE TABLE tt (x INT64 OPTIONS(description = abc))
-  tree: description := Literal(String("abc")) [STRING]
+  tree: name=description value=Literal(String("abc"), STRING)
 CREATE TABLE tt (x INT64) OPTIONS (description = (abc))
   Unrecognized name: abc at [1:51]
 CREATE TABLE tt (x INT64) OPTIONS (description = abc.def)
@@ -283,11 +283,10 @@ CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC OPTIONS(rounding_mode = 'ROUND_HA
 CREATE TABLE sq_scratch.r9 (a ARRAY<NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<FLOAT64> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
   Field b with type FLOAT has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = NULL))
-  tree: CreateTableStmt
-    name_path: sq_scratch.r9
-    ColumnDefinition a [INT64] := sq_scratch.r9.a#1
-      option_list:
-        rounding_mode := Literal(Null) [STRING]
+  tree: CreateTableStmt name_path=[sq_scratch, r9]
+    column_definition_list: name=a ty=INT64 column=sq_scratch.r9.a#1 INT64
+      annotations:
+        option_list: name=rounding_mode value=Literal(Null, STRING)
 
 # Rounding mode on a field waits for every field option value
 CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b NUMERIC OPTIONS(rounding_mode = 'nope'))

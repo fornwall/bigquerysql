@@ -1,6 +1,6 @@
 # Select distinct groups by the projected output
 SELECT DISTINCT x, label FROM t
-  tree: AggregateScan [$distinct.x#
+  tree: AggregateScan column_list=[$distinct.x#
   tree: $distinct.label#
 SELECT DISTINCT 1
   Query without FROM clause cannot use SELECT DISTINCT at [1:1]
@@ -13,18 +13,18 @@ SELECT x + RAND() AS z, x, COUNT(*) FROM t GROUP BY ALL
 SELECT x + RAND() AS z, label, COUNT(*) FROM t GROUP BY ALL
   Column `z`, which is included in the grouping list by GROUP BY ALL, contains a volatile expression which must be explicitly listed as a group by key. To include this expression in GROUP BY, explicitly enumerate group by columns at [1:8]
 SELECT x FROM t GROUP BY ROLLUP(x)
-  tree: grouping sets: ROLLUP
+  tree: grouping_set_list=[Rollup(
 SELECT x FROM t GROUP BY CUBE(x)
-  tree: grouping sets: CUBE
+  tree: grouping_set_list=[Cube(
 SELECT x FROM t GROUP BY GROUPING SETS(x, ())
-  tree: grouping sets: SET
+  tree: grouping_set_list=[Set(
 SELECT COUNT(*) FROM t GROUP BY ()
   tree: AggregateScan
 SELECT x, GROUPING(x) FROM t GROUP BY ROLLUP(x)
-  tree: grouping_call:
-  tree: GROUPING($groupby.x
+  tree: grouping_call_list:
+  tree: grouping_call_list: group_by_column=$groupby.x
 SELECT ANY_VALUE(x HAVING MAX label) FROM t
-  tree: HAVING MAX
+  tree: having_modifier=(Max
 SELECT ARRAY_AGG(x) FROM t
 SELECT STRING_AGG(label) FROM t
 SELECT GROUPING(label) FROM t GROUP BY ROLLUP(x)
@@ -35,17 +35,17 @@ SELECT x FROM t GROUP BY x, ROLLUP(x)
 # Grouping matches an argument however the key was written
 # BigQuery accepts each
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY 1 ORDER BY x1
-  tree: grouping_call: $grouping_call1
+  tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY x1 ORDER BY x1
-  tree: grouping_call: $grouping_call1
+  tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY 1 ORDER BY GROUPING(x+1), GROUPING(x1)
-  tree: grouping_call: $grouping_call1
+  tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY GROUPING SETS(1, x+1, x1) ORDER BY x1
-  tree: grouping_call: $grouping_call1
+  tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY ROLLUP(1, x+1, label) ORDER BY GROUPING(x+1)
-  tree: grouping_call: $grouping_call1
+  tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY CUBE(1, x1, label) ORDER BY GROUPING(x1)
-  tree: grouping_call: $grouping_call1
+  tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+2) FROM t GROUP BY 1 ORDER BY x1
   GROUPING must have an argument that exists within the group-by expression list. at [1:19]
 SELECT x+1 AS x1, GROUPING(x1) FROM t GROUP BY 1
@@ -260,16 +260,15 @@ SELECT 1 FROM (SELECT 1 k) GROUP BY k+1 HAVING k+1 > 0
 # A grouped field path makes its extensions readable
 SELECT T.a.b.c, T.a.b.c.d FROM (SELECT STRUCT(STRUCT(STRUCT(1 AS d) AS c) AS b) AS a) T GROUP BY T.a.b.c
   tree: QueryStmt
-    output_columns:
-      c := $groupby.c#2 [STRUCT<d INT64>]
-      d := $query.d#3 [INT64]
-    ProjectScan [$groupby.c#2, $query.d#3]
-      d#3 := GetStructField(ColumnRef($groupby.c#2) [STRUCT<d INT64>], 0) [INT64]
-      AggregateScan [$groupby.c#2]
-        group_by: c#2 := GetStructField(GetStructField(ColumnRef(T.a#1) [STRUCT<b STRUCT<c STRUCT<d INT64>>>], 0) [STRUCT<c STRUCT<d INT64>>], 0) [STRUCT<d INT64>]
-        ProjectScan [T.a#1]
-          a#1 := Literal(Struct([Struct([Struct([Int64(1)])])])) [STRUCT<b STRUCT<c STRUCT<d INT64>>>]
-          SingleRowScan
+    output_columns: name=c column=$groupby.c#2 STRUCT<d INT64>
+    output_columns: name=d column=$query.d#3 INT64
+    query: ProjectScan column_list=[$groupby.c#2, $query.d#3]
+      exprs: column=$query.d#3 INT64 expr=GetStructField(ColumnRef($groupby.c#2 STRUCT<d INT64>), 0, INT64)
+      input: AggregateScan column_list=[$groupby.c#2]
+        group_by_list: column=$groupby.c#2 STRUCT<d INT64> expr=GetStructField(GetStructField(ColumnRef(T.a#1 STRUCT<b STRUCT<c STRUCT<d INT64>>>), 0, STRUCT<c STRUCT<d INT64>>), 0, STRUCT<d INT64>)
+        input: ProjectScan column_list=[T.a#1]
+          exprs: column=T.a#1 STRUCT<b STRUCT<c STRUCT<d INT64>>> expr=Literal(Struct([Struct([Struct([Int64(1)])])]), STRUCT<b STRUCT<c STRUCT<d INT64>>>)
+          input: SingleRowScan
 SELECT T.a.b FROM (SELECT STRUCT(STRUCT(STRUCT(1 AS d) AS c) AS b) AS a) T GROUP BY T.a.b.c
   SELECT list expression references T.a.b which is neither grouped nor aggregated at [1:8]
 SELECT a.b, z FROM (SELECT STRUCT(1 AS b) a, 2 z) GROUP BY z
@@ -279,9 +278,9 @@ SELECT a, z FROM (SELECT STRUCT(1 AS b) a, 2 z) GROUP BY z
 
 # Grouping by a select alias keeps the items field path
 SELECT a.b AS c FROM (SELECT STRUCT(1 AS b) a) GROUP BY 1 ORDER BY a.b
-  tree: order_by: ColumnRef($groupby.c#3) [INT64] ASC
+  tree: items: column=$groupby.c#3 INT64
 SELECT (SELECT o.s.a AS c FROM t GROUP BY c ORDER BY o.s.a LIMIT 1) FROM (SELECT STRUCT(1 AS a) s) o
-  tree: $orderbycol1#6 := GetStructField(ColumnRef(o.s#1, correlated) [STRUCT<a INT64>], 0)
+  tree: $orderbycol1#6 INT64 expr=GetStructField(ColumnRef(o.s#1 STRUCT<a INT64>, is_correlated), 0, INT64)
 
 # A select alias is visible inside a having aggregate
 SELECT SUM(k) AS s FROM (SELECT 1 k) HAVING SUM(s) > 5
@@ -325,72 +324,63 @@ SELECT SAFE.LENGTH('a'), (SELECT COUNT(*) FROM UNNEST([1]) z GROUP BY STRUCT(z A
 # Group by resolves into an aggregate scan
 SELECT Key, COUNT(*) AS n FROM KeyValue GROUP BY Key
   tree: QueryStmt
-    output_columns:
-      Key := $groupby.Key#4 [INT64]
-      n := $aggregate.n#3 [INT64]
-    ProjectScan [$groupby.Key#4, $aggregate.n#3]
-      AggregateScan [$groupby.Key#4, $aggregate.n#3]
-        group_by: Key#4 := ColumnRef(KeyValue.Key#1) [INT64]
-        aggregate: n#3 := $count_star() [INT64]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=Key column=$groupby.Key#4 INT64
+    output_columns: name=n column=$aggregate.n#3 INT64
+    query: ProjectScan column_list=[$groupby.Key#4, $aggregate.n#3]
+      input: AggregateScan column_list=[$groupby.Key#4, $aggregate.n#3]
+        group_by_list: column=$groupby.Key#4 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+        aggregate_list: column=$aggregate.n#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 SELECT COUNT(*) AS n FROM KeyValue
   tree: QueryStmt
-    output_columns:
-      n := $aggregate.n#3 [INT64]
-    ProjectScan [$aggregate.n#3]
-      AggregateScan [$aggregate.n#3]
-        aggregate: n#3 := $count_star() [INT64]
-        TableScan(KeyValue) [] column_index_list=[]
+    output_columns: name=n column=$aggregate.n#3 INT64
+    query: ProjectScan column_list=[$aggregate.n#3]
+      input: AggregateScan column_list=[$aggregate.n#3]
+        aggregate_list: column=$aggregate.n#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+        input: TableScan table=KeyValue path=KeyValue
 
 # The group by column takes the select alias and the ordinal resolves to it
 SELECT 1 AS one FROM KeyValue GROUP BY Key, Key
   tree: QueryStmt
-    output_columns:
-      one := $query.one#4 [INT64]
-    ProjectScan [$query.one#4]
-      one#4 := Literal(Int64(1)) [INT64]
-      AggregateScan []
-        group_by: Key#3 := ColumnRef(KeyValue.Key#1) [INT64]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=one column=$query.one#4 INT64
+    query: ProjectScan column_list=[$query.one#4]
+      exprs: column=$query.one#4 INT64 expr=Literal(Int64(1), INT64)
+      input: AggregateScan
+        group_by_list: column=$groupby.Key#3 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 SELECT Key, Key + 1, Key + 2 AS k2 FROM KeyValue GROUP BY Key, 2, k2
   tree: QueryStmt
-    output_columns:
-      Key := $groupby.Key#3 [INT64]
-      $col2 := $groupby.$col2#4 [INT64]
-      k2 := $groupby.k2#5 [INT64]
-    ProjectScan [$groupby.Key#3, $groupby.$col2#4, $groupby.k2#5]
-      AggregateScan [$groupby.Key#3, $groupby.$col2#4, $groupby.k2#5]
-        group_by: Key#3 := ColumnRef(KeyValue.Key#1) [INT64]
-        group_by: $col2#4 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-        group_by: k2#5 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=Key column=$groupby.Key#3 INT64
+    output_columns: name=$col2 column=$groupby.$col2#4 INT64
+    output_columns: name=k2 column=$groupby.k2#5 INT64
+    query: ProjectScan column_list=[$groupby.Key#3, $groupby.$col2#4, $groupby.k2#5]
+      input: AggregateScan column_list=[$groupby.Key#3, $groupby.$col2#4, $groupby.k2#5]
+        group_by_list: column=$groupby.Key#3 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+        group_by_list: column=$groupby.$col2#4 INT64 expr=FunctionCall($add, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], INT64)
+        group_by_list: column=$groupby.k2#5 INT64 expr=FunctionCall($add, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(2), INT64)], INT64)
+        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A key repeated in one grouping set groups once
 SELECT u FROM UNNEST([1, 2]) AS u GROUP BY ROLLUP(u, (u, u))
   tree: QueryStmt
-    output_columns:
-      u := $groupby.u#2 [INT64]
-    ProjectScan [$groupby.u#2]
-      AggregateScan [$groupby.u#2]
-        group_by: u#2 := ColumnRef($array.u#1) [INT64]
-        grouping sets: ROLLUP (($groupby.u#2), ($groupby.u#2))
-        ArrayScan [$array.u#1]
-          element: u#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=u column=$groupby.u#2 INT64
+    query: ProjectScan column_list=[$groupby.u#2]
+      input: AggregateScan grouping_set_list=[Rollup([(column_list=[ColumnRef($groupby.u#2 INT64)]), (column_list=[ColumnRef($groupby.u#2 INT64)])])] column_list=[$groupby.u#2]
+        group_by_list: column=$groupby.u#2 INT64 expr=ColumnRef($array.u#1 INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.u#1] column_list=[$array.u#1]
 
 # Having resolves into a filter over the aggregate scan
 SELECT Key, COUNT(*) AS n FROM KeyValue GROUP BY Key HAVING COUNT(*) > 1
   tree: QueryStmt
-    output_columns:
-      Key := $groupby.Key#4 [INT64]
-      n := $aggregate.n#3 [INT64]
-    ProjectScan [$groupby.Key#4, $aggregate.n#3]
-      FilterScan
-        predicate: $greater(ColumnRef($aggregate.$agg2#5) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
-        AggregateScan [$groupby.Key#4, $aggregate.n#3, $aggregate.$agg2#5]
-          group_by: Key#4 := ColumnRef(KeyValue.Key#1) [INT64]
-          aggregate: n#3 := $count_star() [INT64]
-          aggregate: $agg2#5 := $count_star() [INT64]
-          TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=Key column=$groupby.Key#4 INT64
+    output_columns: name=n column=$aggregate.n#3 INT64
+    query: ProjectScan column_list=[$groupby.Key#4, $aggregate.n#3]
+      input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef($aggregate.$agg2#5 INT64), Literal(Int64(1), INT64)], BOOL) column_list=[$groupby.Key#4, $aggregate.n#3, $aggregate.$agg2#5]
+        input: AggregateScan column_list=[$groupby.Key#4, $aggregate.n#3, $aggregate.$agg2#5]
+          group_by_list: column=$groupby.Key#4 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+          aggregate_list: column=$aggregate.n#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+          aggregate_list: column=$aggregate.$agg2#5 INT64 expr=AggregateFunctionCall($count_star, INT64)
+          input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A group by modifier is reported at the query level group by item first
 SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y)
@@ -415,50 +405,40 @@ SELECT GROUPING(x) OVER () FROM UNNEST([1]) AS x
 # Grouping constructs build grouping set nodes
 SELECT x, GROUPING(x) AS g, COUNT(*) AS n FROM UNNEST([1]) AS x GROUP BY ROLLUP(x)
   tree: QueryStmt
-    output_columns:
-      x := $groupby.x#4 [INT64]
-      g := $grouping_call.$grouping_call1#5 [INT64]
-      n := $aggregate.n#3 [INT64]
-    ProjectScan [$groupby.x#4, $grouping_call.$grouping_call1#5, $aggregate.n#3]
-      AggregateScan [$groupby.x#4, $aggregate.n#3, $grouping_call.$grouping_call1#5]
-        group_by: x#4 := ColumnRef($array.x#1) [INT64]
-        aggregate: n#3 := $count_star() [INT64]
-        grouping sets: ROLLUP (($groupby.x#4))
-        grouping_call: $grouping_call1#5 := GROUPING($groupby.x#4)
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
+    output_columns: name=x column=$groupby.x#4 INT64
+    output_columns: name=g column=$grouping_call.$grouping_call1#5 INT64
+    output_columns: name=n column=$aggregate.n#3 INT64
+    query: ProjectScan column_list=[$groupby.x#4, $grouping_call.$grouping_call1#5, $aggregate.n#3]
+      input: AggregateScan grouping_set_list=[Rollup([(column_list=[ColumnRef($groupby.x#4 INT64)])])] column_list=[$groupby.x#4, $aggregate.n#3, $grouping_call.$grouping_call1#5]
+        group_by_list: column=$groupby.x#4 INT64 expr=ColumnRef($array.x#1 INT64)
+        aggregate_list: column=$aggregate.n#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+        grouping_call_list: group_by_column=$groupby.x#4 INT64 output_column=$grouping_call.$grouping_call1#5 INT64
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # A subquery after grouping reads a grouping column
 SELECT GROUPING(a) AS g FROM UNNEST([1]) AS a GROUP BY a HAVING EXISTS(SELECT g)
   tree: QueryStmt
-    output_columns:
-      g := $grouping_call.$grouping_call1#4 [INT64]
-    ProjectScan [$grouping_call.$grouping_call1#4]
-      FilterScan
-        predicate: SubqueryExpr(EXISTS) [BOOL]
-          parameter_list: $grouping_call.$grouping_call1#4
-          subquery:
-            ProjectScan [$expr_subquery.g#5]
-              g#5 := ColumnRef($grouping_call.$grouping_call1#4, correlated) [INT64]
-              SingleRowScan
-        AggregateScan [$groupby.a#3, $grouping_call.$grouping_call1#4]
-          group_by: a#3 := ColumnRef($array.a#1) [INT64]
-          grouping_call: $grouping_call1#4 := GROUPING($groupby.a#3)
-          ArrayScan [$array.a#1]
-            element: a#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
+    output_columns: name=g column=$grouping_call.$grouping_call1#4 INT64
+    query: ProjectScan column_list=[$grouping_call.$grouping_call1#4]
+      input: FilterScan predicate=SubqueryExpr(Exists, parameter_list=[($grouping_call.$grouping_call1#4 INT64)], BOOL) column_list=[$groupby.a#3, $grouping_call.$grouping_call1#4]
+        input: AggregateScan column_list=[$groupby.a#3, $grouping_call.$grouping_call1#4]
+          group_by_list: column=$groupby.a#3 INT64 expr=ColumnRef($array.a#1 INT64)
+          grouping_call_list: group_by_column=$groupby.a#3 INT64 output_column=$grouping_call.$grouping_call1#4 INT64
+          input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.a#1] column_list=[$array.a#1]
+        subquery: ProjectScan column_list=[$expr_subquery.g#5]
+          exprs: column=$expr_subquery.g#5 INT64 expr=ColumnRef($grouping_call.$grouping_call1#4 INT64, is_correlated)
+          input: SingleRowScan
 
 # Group by all groups by a column only a cast format reads
 SELECT CAST(b'a' AS STRING FORMAT x) AS f, COUNT(*) AS n FROM UNNEST(['HEX']) AS x GROUP BY ALL
   tree: QueryStmt
-    output_columns:
-      f := $groupby.f#3 [STRING]
-      n := $aggregate.n#2 [INT64]
-    ProjectScan [$groupby.f#3, $aggregate.n#2]
-      AggregateScan [$groupby.f#3, $aggregate.n#2]
-        group_by: f#3 := Cast(Literal(Bytes([97])) [BYTES], format=ColumnRef($array.x#1) [STRING]) [STRING]
-        aggregate: n#2 := $count_star() [INT64]
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([String("HEX")])) [ARRAY<STRING>]
+    output_columns: name=f column=$groupby.f#3 STRING
+    output_columns: name=n column=$aggregate.n#2 INT64
+    query: ProjectScan column_list=[$groupby.f#3, $aggregate.n#2]
+      input: AggregateScan column_list=[$groupby.f#3, $aggregate.n#2]
+        group_by_list: column=$groupby.f#3 STRING expr=Cast(Literal(Bytes([97]), BYTES), STRING, format=(ColumnRef($array.x#1 STRING)))
+        aggregate_list: column=$aggregate.n#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([String("HEX")]), ARRAY<STRING>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Group by all requires naming a volatile key
 SELECT (RAND() + x) IN (SELECT 0.5) FROM UNNEST([1]) AS x GROUP BY ALL
@@ -469,18 +449,14 @@ SELECT CAST(CAST(x AS BYTES) AS STRING FORMAT IF(RAND() > 0.5, 'HEX', 'BASE64'))
 # Group by all does not look for volatile calls in a subquery
 SELECT (SELECT RAND() + x) FROM UNNEST([1]) AS x GROUP BY ALL
   tree: QueryStmt
-    output_columns:
-      $col1 := $groupby.$col1#3 [FLOAT64]
-    ProjectScan [$groupby.$col1#3]
-      AggregateScan [$groupby.$col1#3]
-        group_by: $col1#3 := SubqueryExpr(SCALAR) [FLOAT64]
-          parameter_list: $array.x#1
-          subquery:
-            ProjectScan [$expr_subquery.$col1#2]
-              $col1#2 := $add(rand() [FLOAT64], Cast(ColumnRef($array.x#1, correlated) [INT64]) [FLOAT64]) [FLOAT64]
-              SingleRowScan
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
+    output_columns: name=$col1 column=$groupby.$col1#3 FLOAT64
+    query: ProjectScan column_list=[$groupby.$col1#3]
+      input: AggregateScan column_list=[$groupby.$col1#3]
+        group_by_list: column=$groupby.$col1#3 FLOAT64 expr=SubqueryExpr(Scalar, parameter_list=[($array.x#1 INT64)], FLOAT64)
+          subquery: ProjectScan column_list=[$expr_subquery.$col1#2]
+            exprs: column=$expr_subquery.$col1#2 FLOAT64 expr=FunctionCall($add, args=[FunctionCall(rand, FLOAT64), Cast(ColumnRef($array.x#1 INT64, is_correlated), FLOAT64)], FLOAT64)
+            input: SingleRowScan
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # A cast format that aggregates makes the column aggregate
 SELECT CAST(b'a' AS STRING FORMAT MAX(x)) AS f FROM UNNEST(['HEX']) AS x GROUP BY f
@@ -495,79 +471,73 @@ SELECT CAST(b'a' AS STRING FORMAT ANY_VALUE(x) OVER ()) AS f FROM UNNEST(['HEX']
 # Order by falls back to a grouped expression and having does not
 SELECT 1 FROM (SELECT 1 k) GROUP BY k+1 ORDER BY k+1
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    OrderByScan [$query.$col1#3]
-      order_by: ColumnRef($groupby.$groupbycol1#2) [INT64] ASC
-      ProjectScan [$groupby.$groupbycol1#2, $query.$col1#3]
-        $col1#3 := Literal(Int64(1)) [INT64]
-        AggregateScan [$groupby.$groupbycol1#2]
-          group_by: $groupbycol1#2 := $add(ColumnRef($subquery1.k#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-          ProjectScan [$subquery1.k#1]
-            k#1 := Literal(Int64(1)) [INT64]
-            SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: OrderByScan column_list=[$query.$col1#3] is_ordered
+      items: column=$groupby.$groupbycol1#2 INT64
+      input: ProjectScan column_list=[$groupby.$groupbycol1#2, $query.$col1#3]
+        exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
+        input: AggregateScan column_list=[$groupby.$groupbycol1#2]
+          group_by_list: column=$groupby.$groupbycol1#2 INT64 expr=FunctionCall($add, args=[ColumnRef($subquery1.k#1 INT64), Literal(Int64(1), INT64)], INT64)
+          input: ProjectScan column_list=[$subquery1.k#1]
+            exprs: column=$subquery1.k#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
 
 # Grouping by a select alias keeps the items field path
 SELECT a.b AS c FROM (SELECT STRUCT(STRUCT(1 AS d) AS b) a) GROUP BY c ORDER BY a.b.d
   tree: QueryStmt
-    output_columns:
-      c := $groupby.c#3 [STRUCT<d INT64>]
-    OrderByScan [$groupby.c#3]
-      order_by: ColumnRef($orderby.$orderbycol1#4) [INT64] ASC
-      ProjectScan [$groupby.c#3, $orderby.$orderbycol1#4]
-        $orderbycol1#4 := GetStructField(ColumnRef($groupby.c#3) [STRUCT<d INT64>], 0) [INT64]
-        AggregateScan [$groupby.c#3]
-          group_by: c#3 := ColumnRef($pre_groupby.c#2) [STRUCT<d INT64>]
-          ProjectScan [$subquery1.a#1, $pre_groupby.c#2]
-            c#2 := GetStructField(ColumnRef($subquery1.a#1) [STRUCT<b STRUCT<d INT64>>], 0) [STRUCT<d INT64>]
-            ProjectScan [$subquery1.a#1]
-              a#1 := Literal(Struct([Struct([Int64(1)])])) [STRUCT<b STRUCT<d INT64>>]
-              SingleRowScan
+    output_columns: name=c column=$groupby.c#3 STRUCT<d INT64>
+    query: OrderByScan column_list=[$groupby.c#3] is_ordered
+      items: column=$orderby.$orderbycol1#4 INT64
+      input: ProjectScan column_list=[$groupby.c#3, $orderby.$orderbycol1#4]
+        exprs: column=$orderby.$orderbycol1#4 INT64 expr=GetStructField(ColumnRef($groupby.c#3 STRUCT<d INT64>), 0, INT64)
+        input: AggregateScan column_list=[$groupby.c#3]
+          group_by_list: column=$groupby.c#3 STRUCT<d INT64> expr=ColumnRef($pre_groupby.c#2 STRUCT<d INT64>)
+          input: ProjectScan column_list=[$subquery1.a#1, $pre_groupby.c#2]
+            exprs: column=$pre_groupby.c#2 STRUCT<d INT64> expr=GetStructField(ColumnRef($subquery1.a#1 STRUCT<b STRUCT<d INT64>>), 0, STRUCT<d INT64>)
+            input: ProjectScan column_list=[$subquery1.a#1]
+              exprs: column=$subquery1.a#1 STRUCT<b STRUCT<d INT64>> expr=Literal(Struct([Struct([Int64(1)])]), STRUCT<b STRUCT<d INT64>>)
+              input: SingleRowScan
 SELECT a.b AS c FROM (SELECT STRUCT(1 AS b) a) GROUP BY c ORDER BY a
   ORDER BY clause expression references column a which is neither grouped nor aggregated at [1:68]
 
 # A select alias is visible inside a having aggregate
 SELECT Key AS k FROM KeyValue GROUP BY Key HAVING SUM(k) > 5
   tree: QueryStmt
-    output_columns:
-      k := $groupby.Key#3 [INT64]
-    ProjectScan [$groupby.Key#3]
-      FilterScan
-        predicate: $greater(ColumnRef($aggregate.$agg1#4) [INT64], Literal(Int64(5)) [INT64]) [BOOL]
-        AggregateScan [$groupby.Key#3, $aggregate.$agg1#4]
-          group_by: Key#3 := ColumnRef(KeyValue.Key#1) [INT64]
-          aggregate: $agg1#4 := sum(ColumnRef(KeyValue.Key#1) [INT64]) [INT64]
-          TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=k column=$groupby.Key#3 INT64
+    query: ProjectScan column_list=[$groupby.Key#3]
+      input: FilterScan predicate=FunctionCall($greater, args=[ColumnRef($aggregate.$agg1#4 INT64), Literal(Int64(5), INT64)], BOOL) column_list=[$groupby.Key#3, $aggregate.$agg1#4]
+        input: AggregateScan column_list=[$groupby.Key#3, $aggregate.$agg1#4]
+          group_by_list: column=$groupby.Key#3 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+          aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef(KeyValue.Key#1 INT64)], INT64)
+          input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # Select distinct groups by the projected output
 SELECT DISTINCT x FROM t
   tree: QueryStmt
-    output_columns:
-      x := $distinct.x#3 [INT64]
-    AggregateScan [$distinct.x#3]
-      group_by: x#3 := ColumnRef(t.x#1) [INT64]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=$distinct.x#3 INT64
+    query: AggregateScan column_list=[$distinct.x#3]
+      group_by_list: column=$distinct.x#3 INT64 expr=ColumnRef(t.x#1 INT64)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # A field path written twice in group by is one grouping key
 SELECT COUNT(*) AS n FROM KeyValue GROUP BY Key, Key
   tree: QueryStmt
-    output_columns:
-      n := $aggregate.n#3 [INT64]
-    ProjectScan [$aggregate.n#3]
-      AggregateScan [$aggregate.n#3]
-        group_by: Key#4 := ColumnRef(KeyValue.Key#1) [INT64]
-        aggregate: n#3 := $count_star() [INT64]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+    output_columns: name=n column=$aggregate.n#3 INT64
+    query: ProjectScan column_list=[$aggregate.n#3]
+      input: AggregateScan column_list=[$aggregate.n#3]
+        group_by_list: column=$groupby.Key#4 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
+        aggregate_list: column=$aggregate.n#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 SELECT COUNT(*) AS n FROM nested GROUP BY st.a, st.a
-  tree: group_by: a#4 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0) [INT64]
+  tree: group_by_list: column=$groupby.a#4 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
 CREATE TABLE FUNCTION tf(n INT64) AS SELECT COUNT(*) AS c FROM KeyValue GROUP BY n, n
-  tree: group_by: n#4 := ArgumentRef(n) [INT64]
+  tree: group_by_list: column=$groupby.n#4 INT64 expr=ArgumentRef(name=n, INT64)
 
 # A group by ordinal resolves to the select alias
 SELECT Key AS k FROM KeyValue GROUP BY 1
-  tree: group_by: k#3 := ColumnRef(KeyValue.Key#1) [INT64]
+  tree: group_by_list: column=$groupby.k#3 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
 SELECT Key AS k FROM KeyValue GROUP BY k
-  tree: group_by: k#3 := ColumnRef(KeyValue.Key#1) [INT64]
+  tree: group_by_list: column=$groupby.k#3 INT64 expr=ColumnRef(KeyValue.Key#1 INT64)
 
 # Distinct needs a groupable argument in two layers
 SELECT MIN(DISTINCT st) FROM nested
@@ -575,13 +545,13 @@ SELECT MIN(DISTINCT st) FROM nested
 
 # The result types of aggregate functions
 SELECT SUM(Key) AS a, AVG(Key) AS b, MIN(Key) AS c, MIN(Value) AS d, COUNT(Value) AS e, COUNT(*) AS f, ANY_VALUE(Value) AS g, COUNTIF(Key > 0) AS h, LOGICAL_AND(Key > 0) AS i, LOGICAL_OR(Key > 0) AS j FROM KeyValue
-  tree: a := $aggregate.a#3 [INT64]
-  tree: b := $aggregate.b#4 [FLOAT64]
-  tree: c := $aggregate.c#5 [INT64]
-  tree: d := $aggregate.d#6 [STRING]
-  tree: e := $aggregate.e#7 [INT64]
-  tree: f := $aggregate.f#8 [INT64]
-  tree: g := $aggregate.g#9 [STRING]
-  tree: h := $aggregate.h#10 [INT64]
-  tree: i := $aggregate.i#11 [BOOL]
-  tree: j := $aggregate.j#12 [BOOL]
+  tree: name=a column=$aggregate.a#3 INT64
+  tree: name=b column=$aggregate.b#4 FLOAT64
+  tree: name=c column=$aggregate.c#5 INT64
+  tree: name=d column=$aggregate.d#6 STRING
+  tree: name=e column=$aggregate.e#7 INT64
+  tree: name=f column=$aggregate.f#8 INT64
+  tree: name=g column=$aggregate.g#9 STRING
+  tree: name=h column=$aggregate.h#10 INT64
+  tree: name=i column=$aggregate.i#11 BOOL
+  tree: name=j column=$aggregate.j#12 BOOL

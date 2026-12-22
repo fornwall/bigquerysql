@@ -140,4 +140,4 @@ SELECT LENGTH(label) @{h=@bad_param} FROM t
 
 # A bare name as a hint value is a string
 SELECT LENGTH(label) @{h=someword} FROM t
-  tree: h := Literal(String
+  tree: hint_list=[(name=h, Literal(String

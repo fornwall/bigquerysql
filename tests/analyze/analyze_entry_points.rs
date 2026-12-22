@@ -234,8 +234,8 @@ fn statements_are_analyzed_with_the_same_options_up_to_the_first_error() {
                 .expect("another statement")
                 .map(|a| a.statement().debug_string())
         };
-        assert!(next().unwrap().contains("Parameter(@first) [INT64]"));
-        assert!(next().unwrap().contains("Parameter(@second) [STRING]"));
+        assert!(next().unwrap().contains("Parameter(@first, INT64)"));
+        assert!(next().unwrap().contains("Parameter(@second, STRING)"));
         assert_eq!(next().unwrap_err().to_string(), refusal);
         assert!(analyses.next().is_none());
     }

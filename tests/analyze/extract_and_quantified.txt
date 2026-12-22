@@ -30,19 +30,19 @@ SELECT EXTRACT(YEAR FROM 'abc')
 
 # Quantified like lowers to one of its eight builtins
 SELECT 'a' LIKE ANY ('a', 'b')
-  tree: $like_any(Literal(String("a")) [STRING], Literal(String("a")) [STRING], Literal(String("b")) [STRING]) [BOOL]
+  tree: FunctionCall($like_any, args=[Literal(String("a"), STRING), Literal(String("a"), STRING), Literal(String("b"), STRING)], BOOL)
 SELECT 'a' LIKE SOME ('a')
-  tree: $like_any(Literal(String("a")) [STRING], Literal(String("a")) [STRING]) [BOOL]
+  tree: FunctionCall($like_any, args=[Literal(String("a"), STRING), Literal(String("a"), STRING)], BOOL)
 SELECT 'a' LIKE ALL ('a')
-  tree: $like_all(Literal(String("a")) [STRING], Literal(String("a")) [STRING]) [BOOL]
+  tree: FunctionCall($like_all, args=[Literal(String("a"), STRING), Literal(String("a"), STRING)], BOOL)
 SELECT 'a' NOT LIKE ANY ('a')
-  tree: $not_like_any(Literal(String("a")) [STRING], Literal(String("a")) [STRING]) [BOOL]
+  tree: FunctionCall($not_like_any, args=[Literal(String("a"), STRING), Literal(String("a"), STRING)], BOOL)
 SELECT 'a' NOT LIKE ALL ('a')
-  tree: $not_like_all(Literal(String("a")) [STRING], Literal(String("a")) [STRING]) [BOOL]
+  tree: FunctionCall($not_like_all, args=[Literal(String("a"), STRING), Literal(String("a"), STRING)], BOOL)
 SELECT 'a' LIKE ANY UNNEST(['a'])
-  tree: $like_any_array(Literal(String("a")) [STRING], Literal(Array([String("a")])) [ARRAY<STRING>]) [BOOL]
+  tree: FunctionCall($like_any_array, args=[Literal(String("a"), STRING), Literal(Array([String("a")]), ARRAY<STRING>)], BOOL)
 SELECT b'a' NOT LIKE ALL UNNEST([b'a'])
-  tree: $not_like_all_array(Literal(Bytes([97])) [BYTES], Literal(Array([Bytes([97])])) [ARRAY<BYTES>]) [BOOL]
+  tree: FunctionCall($not_like_all_array, args=[Literal(Bytes([97]), BYTES), Literal(Array([Bytes([97])]), ARRAY<BYTES>)], BOOL)
 
 # Quantified comparisons and like subqueries are rejected
 SELECT 1 = ANY (1, 2)
@@ -205,15 +205,13 @@ SELECT 1 >= ALL (1, 2)
 # Extract lowers to the builtin its date part selects
 SELECT EXTRACT(YEAR FROM d) FROM dated
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    ProjectScan [$query.$col1#3]
-      $col1#3 := $extract(ColumnRef(dated.d#1) [DATE], Literal(DatePart(Year)) [DATE_TIME_PART]) [INT64]
-      TableScan(dated) [dated.d#1] column_index_list=[0]
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: ProjectScan column_list=[$query.$col1#3]
+      exprs: column=$query.$col1#3 INT64 expr=FunctionCall($extract, args=[ColumnRef(dated.d#1 DATE), Literal(DatePart(Year), DATE_TIME_PART)], INT64)
+      input: TableScan table=dated path=dated column_list=[dated.d#1] column_index_list=[0]
 SELECT EXTRACT(week(sunday) FROM d) FROM dated
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    ProjectScan [$query.$col1#3]
-      $col1#3 := $extract(ColumnRef(dated.d#1) [DATE], Literal(DatePart(Week)) [DATE_TIME_PART]) [INT64]
-      TableScan(dated) [dated.d#1] column_index_list=[0]
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: ProjectScan column_list=[$query.$col1#3]
+      exprs: column=$query.$col1#3 INT64 expr=FunctionCall($extract, args=[ColumnRef(dated.d#1 DATE), Literal(DatePart(Week), DATE_TIME_PART)], INT64)
+      input: TableScan table=dated path=dated column_list=[dated.d#1] column_index_list=[0]

@@ -12,54 +12,48 @@ GRAPH g CALL () { GRAPH g RETURN 1 AS one } RETURN 1 AS result
 
 # Braces make each kind of subquery
 SELECT VALUE { GRAPH g RETURN 1 AS one } AS value
-  tree: value#2 := SubqueryExpr(SCALAR) [INT64]
+  tree: value#2 INT64 expr=SubqueryExpr(Scalar, INT64)
 SELECT ARRAY { GRAPH g RETURN 1 AS one } AS values
-  tree: values#2 := SubqueryExpr(ARRAY) [ARRAY<INT64>]
+  tree: values#2 ARRAY<INT64> expr=SubqueryExpr(Array, ARRAY<INT64>)
 SELECT 1 IN { GRAPH g RETURN 1 AS one } AS found
-  tree: found#2 := SubqueryExpr(IN) [BOOL]
-  tree: in_expr: Literal(Int64(1)) [INT64]
+  tree: found#2 BOOL expr=SubqueryExpr(In, in_expr=Literal(Int64(1), INT64), BOOL)
+  tree: in_expr=Literal(Int64(1), INT64)
 SELECT EXISTS { GRAPH g (n) } AS found
-  tree: found#3 := SubqueryExpr(EXISTS) [BOOL]
-  tree: literal_true#2 := Literal(Bool(true)) [BOOL]
+  tree: found#3 BOOL expr=SubqueryExpr(Exists, BOOL)
+  tree: literal_true#2 BOOL expr=Literal(Bool(true), BOOL)
 SELECT EXISTS { GRAPH g MATCH (n) } AS found
-  tree: literal_true#2 := Literal(Bool(true)) [BOOL]
+  tree: literal_true#2 BOOL expr=Literal(Bool(true), BOOL)
 
 # An omitted graph is the enclosing one, whose columns are correlated
 GRAPH g LET x = 1 RETURN VALUE { MATCH (n) RETURN x AS y } AS value
-  tree: parameter_list: $graph_table.x#1
-  tree: y#3 := ColumnRef($graph_table.x#1, correlated) [INT64]
+  tree: parameter_list=[($graph_table.x#1 INT64)]
+  tree: y#3 INT64 expr=ColumnRef($graph_table.x#1 INT64, is_correlated)
 GRAPH g RETURN VALUE { RETURN 1 AS y } AS value
   Match should be the first operator when the graph reference is omitted at [1:24]
 
 # An inline call receives only the columns it captures
 SELECT VALUE { GRAPH g CALL (outer_x) { RETURN outer_x AS y } RETURN y AS y } AS result FROM (SELECT 1 AS outer_x)
   tree: QueryStmt
-    output_columns:
-      result := $query.result#4 [INT64]
-    ProjectScan [$query.result#4]
-      result#4 := SubqueryExpr(SCALAR) [INT64]
-        parameter_list: $subquery1.outer_x#1
-        subquery:
-          GraphTableScan(g) [$graph_table.y#3]
-            GraphLinearScan [$graph_table.y#3]
-              GraphLinearScan [$graph_table.y#3]
-                GraphCallScan [$graph_table.y#2]
-                  parameters: [$subquery1.outer_x#1 (correlated)]
-                  subquery:
-                    GraphTableScan(g) [$graph_table.y#2]
-                      GraphLinearScan [$graph_table.y#2]
-                        GraphLinearScan [$graph_table.y#2]
-                          ProjectScan [$graph_table.y#2]
-                            y#2 := ColumnRef($subquery1.outer_x#1, correlated) [INT64]
-                            SingleRowScan
-                  input:
-                    SingleRowScan
-                ProjectScan [$graph_table.y#3]
-                  y#3 := ColumnRef($graph_table.y#2) [INT64]
-                  GraphRefScan [$graph_table.y#2]
-      ProjectScan [$subquery1.outer_x#1]
-        outer_x#1 := Literal(Int64(1)) [INT64]
-        SingleRowScan
+    output_columns: name=result column=$query.result#4 INT64
+    query: ProjectScan column_list=[$query.result#4]
+      exprs: column=$query.result#4 INT64 expr=SubqueryExpr(Scalar, parameter_list=[($subquery1.outer_x#1 INT64)], INT64)
+        subquery: GraphTableScan property_graph=g column_list=[$graph_table.y#3]
+          input_scan: GraphLinearScan column_list=[$graph_table.y#3]
+            scan_list: GraphLinearScan column_list=[$graph_table.y#3]
+              scan_list: GraphCallScan parameter_list=[($subquery1.outer_x#1 INT64, is_correlated)] column_list=[$graph_table.y#2]
+                subquery: GraphTableScan property_graph=g column_list=[$graph_table.y#2]
+                  input_scan: GraphLinearScan column_list=[$graph_table.y#2]
+                    scan_list: GraphLinearScan column_list=[$graph_table.y#2]
+                      scan_list: ProjectScan column_list=[$graph_table.y#2]
+                        exprs: column=$graph_table.y#2 INT64 expr=ColumnRef($subquery1.outer_x#1 INT64, is_correlated)
+                        input: SingleRowScan
+                input_scan: SingleRowScan
+              scan_list: ProjectScan column_list=[$graph_table.y#3]
+                exprs: column=$graph_table.y#3 INT64 expr=ColumnRef($graph_table.y#2 INT64)
+                input: GraphRefScan column_list=[$graph_table.y#2]
+      input: ProjectScan column_list=[$subquery1.outer_x#1]
+        exprs: column=$subquery1.outer_x#1 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 GRAPH g LET k = 1 CALL (k) { MATCH (n) RETURN COUNT(*) OVER (PARTITION BY k) AS c } RETURN c
-  tree: parameters: [$graph_table.k#1]
-  tree: group PARTITION BY $graph_table.k#1 (correlated)
+  tree: GraphCallScan parameter_list=[($graph_table.k#1 INT64)]
+  tree: partition_by_list=[($graph_table.k#1 INT64, is_correlated)]

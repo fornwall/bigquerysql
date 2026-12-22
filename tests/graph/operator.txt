@@ -19,25 +19,21 @@ GRAPH g MATCH (a)-[e]->(b) RETURN [e, a] AS x
 # Operators read the graph table before them
 GRAPH g LET x = 1 FILTER WHERE x > 0 RETURN x + 1 AS y ORDER BY y DESC OFFSET 0 LIMIT 1
   tree: QueryStmt
-    output_columns:
-      y := $graph_table.y#2 [INT64]
-    GraphTableScan(g) [$graph_table.y#2]
-      GraphLinearScan [$graph_table.y#2]
-        GraphLinearScan [$graph_table.y#2]
-          ProjectScan [$graph_table.x#1]
-            x#1 := Literal(Int64(1)) [INT64]
-            SingleRowScan
-          FilterScan
-            predicate: $greater(ColumnRef($graph_table.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-            GraphRefScan [$graph_table.x#1]
-          LimitOffsetScan [$graph_table.y#2]
-            limit: Literal(Int64(1)) [INT64]
-            offset: Literal(Int64(0)) [INT64]
-            OrderByScan [$graph_table.y#2]
-              order_by: ColumnRef($graph_table.y#2) [INT64] DESC
-              ProjectScan [$graph_table.x#1, $graph_table.y#2]
-                y#2 := $add(ColumnRef($graph_table.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-                GraphRefScan [$graph_table.x#1]
+    output_columns: name=y column=$graph_table.y#2 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.y#2]
+      input_scan: GraphLinearScan column_list=[$graph_table.y#2]
+        scan_list: GraphLinearScan column_list=[$graph_table.y#2]
+          scan_list: ProjectScan column_list=[$graph_table.x#1]
+            exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+          scan_list: FilterScan predicate=FunctionCall($greater, args=[ColumnRef($graph_table.x#1 INT64), Literal(Int64(0), INT64)], BOOL) column_list=[$graph_table.x#1]
+            input: GraphRefScan column_list=[$graph_table.x#1]
+          scan_list: LimitOffsetScan limit=Literal(Int64(1), INT64) offset=Literal(Int64(0), INT64) column_list=[$graph_table.y#2] is_ordered
+            input: OrderByScan column_list=[$graph_table.y#2] is_ordered
+              items: column=$graph_table.y#2 INT64 is_descending
+              input: ProjectScan column_list=[$graph_table.x#1, $graph_table.y#2]
+                exprs: column=$graph_table.y#2 INT64 expr=FunctionCall($add, args=[ColumnRef($graph_table.x#1 INT64), Literal(Int64(1), INT64)], INT64)
+                input: GraphRefScan column_list=[$graph_table.x#1]
 GRAPH g FILTER 1 RETURN 1 AS x
   WHERE clause should return type BOOL, but returns INT64 at [1:16]
 SELECT *
@@ -45,19 +41,19 @@ SELECT *
 
 # RETURN publishes its columns as those of the graph table
 GRAPH g LET n = 1 RETURN *
-  tree: n#2 := ColumnRef($graph_table.n#1) [INT64]
+  tree: n#2 INT64 expr=ColumnRef($graph_table.n#1 INT64)
 GRAPH g MATCH (n) RETURN COUNT(*) AS count
-  tree: aggregate: count#2 := $count_star() [INT64]
+  tree: aggregate_list: column=$graph_table.count#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
 GRAPH g LET k = 1 RETURN k AS key, COUNT(*) AS count GROUP BY k
-  tree: key := $graph_table.k#3 [INT64]
-  tree: group_by: k#3 := ColumnRef($graph_table.k#1) [INT64]
+  tree: name=key column=$graph_table.k#3 INT64
+  tree: group_by_list: column=$graph_table.k#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
 GRAPH g LET k = 1 RETURN k AS key, COUNT(*) AS count GROUP BY ALL
-  tree: key := $graph_table.key#3 [INT64]
-  tree: group_by: key#3 := ColumnRef($graph_table.k#1) [INT64]
+  tree: name=key column=$graph_table.key#3 INT64
+  tree: group_by_list: column=$graph_table.key#3 INT64 expr=ColumnRef($graph_table.k#1 INT64)
 GRAPH g LET k = 1 RETURN DISTINCT *
-  tree: AggregateScan [$graph_table.k#3]
+  tree: AggregateScan column_list=[$graph_table.k#3]
 GRAPH g LET k = 1 RETURN *, 2 AS two
-  tree: GraphTableScan(g) [$graph_table.k#2, $graph_table.two#3]
+  tree: GraphTableScan property_graph=g column_list=[$graph_table.k#2, $graph_table.two#3]
 GRAPH g LET k = 2 RETURN 1 AS one ORDER BY k
-  tree: OrderByScan [$graph_table.one#2]
-  tree: order_by: ColumnRef($graph_table.k#1) [INT64] ASC
+  tree: OrderByScan column_list=[$graph_table.one#2]
+  tree: items: column=$graph_table.k#1 INT64

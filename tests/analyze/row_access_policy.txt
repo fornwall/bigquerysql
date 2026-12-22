@@ -33,12 +33,8 @@ CREATE ROW ACCESS POLICY IF NOT EXISTS ON KeyValue GRANT TO ('a') FILTER USING (
 CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
   BigQuery: Missing policy id
 CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)
-  tree: CreateRowAccessPolicyStmt ON KeyValue
-    grantee: Literal(String("a")) [STRING]
-    table_scan:
-      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
-    predicate: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
-    predicate_str: Key = 1
+  tree: CreateRowAccessPolicyStmt target_name_path=[KeyValue] grantee_expr_list=[Literal(String("a"), STRING)] predicate=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(1), INT64)], BOOL) predicate_str="Key = 1"
+    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A predicate the unparser cannot render is unsupported
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key BETWEEN 1 AND 2)
@@ -56,43 +52,39 @@ ALTER ALL ROW ACCESS POLICIES ON KeyValue REVOKE FROM ALL
 
 # Row access policy statements have a compact rendering of their own
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("foo@google.com") FILTER USING (Key = 321)
-  tree: CreateRowAccessPolicyStmt p1 ON KeyValue
-    grantee: Literal(String("foo@google.com")) [STRING]
-    table_scan:
-      TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
-    predicate: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(321)) [INT64]) [BOOL]
-    predicate_str: Key = 321
+  tree: CreateRowAccessPolicyStmt name=p1 target_name_path=[KeyValue] grantee_expr_list=[Literal(String("foo@google.com"), STRING)] predicate=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(321), INT64)], BOOL) predicate_str="Key = 321"
+    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 DROP ROW ACCESS POLICY foo ON bar
-  tree: DropRowAccessPolicyStmt foo ON bar
+  tree: DropRowAccessPolicyStmt name=foo target_name_path=[bar]
 DROP ROW ACCESS POLICY IF EXISTS foo ON bar
-  tree: DropRowAccessPolicyStmt foo ON bar IF EXISTS
+  tree: DropRowAccessPolicyStmt is_if_exists name=foo target_name_path=[bar]
 DROP ALL ROW ACCESS POLICIES ON bar
-  tree: DropRowAccessPolicyStmt ALL ON bar
+  tree: DropRowAccessPolicyStmt is_drop_all target_name_path=[bar]
 
 # The predicate prints at most one pair of redundant parentheses, and none around a leaf
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = (1))
-  tree: predicate_str: Key = 1
+  tree: predicate_str="Key = 1"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = ((1)))
-  tree: predicate_str: Key = 1
+  tree: predicate_str="Key = 1"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Value = ('x'))
-  tree: predicate_str: Value = 'x'
+  tree: predicate_str="Value = 'x'"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((NULL))
-  tree: predicate_str: NULL
+  tree: predicate_str=NULL
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((TRUE))
-  tree: predicate_str: TRUE
+  tree: predicate_str=TRUE
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((Key) = 1)
-  tree: predicate_str: (Key) = 1
+  tree: predicate_str="(Key) = 1"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (((Key)) = 1)
-  tree: predicate_str: (Key) = 1
+  tree: predicate_str="(Key) = 1"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = (1 + 2))
-  tree: predicate_str: Key = (1 + 2)
+  tree: predicate_str="Key = (1 + 2)"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = ((1 + 2)))
-  tree: predicate_str: Key = (1 + 2)
+  tree: predicate_str="Key = (1 + 2)"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((Key = 1))
-  tree: predicate_str: (Key = 1)
+  tree: predicate_str="(Key = 1)"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (((Key = 1)))
-  tree: predicate_str: (Key = 1)
+  tree: predicate_str="(Key = 1)"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = (-1))
-  tree: predicate_str: Key = (-1)
+  tree: predicate_str="Key = (-1)"
 CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ((Key = 1) AND ((Value = 'a')))
-  tree: predicate_str: (Key = 1) AND (Value = 'a')
+  tree: predicate_str="(Key = 1) AND (Value = 'a')"

@@ -1,44 +1,44 @@
 # System variables resolve to their types
 SELECT @@dataset_id
-  tree: SystemVariable(dataset_id, type=STRING)
+  tree: SystemVariable(dataset_id, STRING)
 SELECT @@project_id
-  tree: SystemVariable(project_id, type=STRING)
+  tree: SystemVariable(project_id, STRING)
 SELECT @@time_zone
-  tree: SystemVariable(time_zone, type=STRING)
+  tree: SystemVariable(time_zone, STRING)
 SELECT @@location
-  tree: SystemVariable(location, type=STRING)
+  tree: SystemVariable(location, STRING)
 SELECT @@query_label
-  tree: SystemVariable(query_label, type=STRING)
+  tree: SystemVariable(query_label, STRING)
 SELECT @@reservation
-  tree: SystemVariable(reservation, type=STRING)
+  tree: SystemVariable(reservation, STRING)
 SELECT @@session_id
-  tree: SystemVariable(session_id, type=STRING)
+  tree: SystemVariable(session_id, STRING)
 SELECT @@last_job_id
-  tree: SystemVariable(last_job_id, type=STRING)
+  tree: SystemVariable(last_job_id, STRING)
 SELECT @@current_job_id
-  tree: SystemVariable(current_job_id, type=STRING)
+  tree: SystemVariable(current_job_id, STRING)
 SELECT @@row_count
-  tree: SystemVariable(row_count, type=INT64)
+  tree: SystemVariable(row_count, INT64)
 SELECT @@error.message
-  tree: SystemVariable(error.message, type=STRING)
+  tree: SystemVariable(error.message, STRING)
 SELECT @@error.statement_text
-  tree: SystemVariable(error.statement_text, type=STRING)
+  tree: SystemVariable(error.statement_text, STRING)
 SELECT @@error.formatted_stack_trace
-  tree: SystemVariable(error.formatted_stack_trace, type=STRING)
+  tree: SystemVariable(error.formatted_stack_trace, STRING)
 SELECT @@error.stack_trace
-  tree: SystemVariable(error.stack_trace, type=ARRAY<STRUCT<line INT64, column INT64, filename STRING, location STRING>>)
+  tree: SystemVariable(error.stack_trace, ARRAY<STRUCT<line INT64, column INT64, filename STRING, location STRING>>)
 SELECT @@script.job_id
-  tree: SystemVariable(script.job_id, type=STRING)
+  tree: SystemVariable(script.job_id, STRING)
 SELECT @@script.creation_time
-  tree: SystemVariable(script.creation_time, type=TIMESTAMP)
+  tree: SystemVariable(script.creation_time, TIMESTAMP)
 SELECT @@script.bytes_processed
-  tree: SystemVariable(script.bytes_processed, type=INT64)
+  tree: SystemVariable(script.bytes_processed, INT64)
 SELECT @@script.bytes_billed
-  tree: SystemVariable(script.bytes_billed, type=INT64)
+  tree: SystemVariable(script.bytes_billed, INT64)
 SELECT @@script.slot_ms
-  tree: SystemVariable(script.slot_ms, type=INT64)
+  tree: SystemVariable(script.slot_ms, INT64)
 SELECT @@script.num_child_jobs
-  tree: SystemVariable(script.num_child_jobs, type=INT64)
+  tree: SystemVariable(script.num_child_jobs, INT64)
 
 # Unknown system variables are unrecognized by their head
 SELECT @@nosuchvar

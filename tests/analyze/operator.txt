@@ -1,74 +1,74 @@
 # Operators lower to their builtins
 SELECT TRUE IS NULL
-  tree: $is_null(Literal(Bool(true)) [BOOL]) [BOOL]
+  tree: FunctionCall($is_null, args=[Literal(Bool(true), BOOL)], BOOL)
 SELECT NULL IS NULL
-  tree: $is_null(Literal(Null) [INT64]) [BOOL]
+  tree: FunctionCall($is_null, args=[Literal(Null, INT64)], BOOL)
 SELECT (x > 0) IS UNKNOWN FROM t
-  tree: $is_null($greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]) [BOOL]
+  tree: FunctionCall($is_null, args=[FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL)], BOOL)
 SELECT (x > 0) IS TRUE FROM t
   tree: $is_true
 SELECT NULL IS FALSE
-  tree: $is_false(Literal(Null) [BOOL]) [BOOL]
+  tree: FunctionCall($is_false, args=[Literal(Null, BOOL)], BOOL)
 SELECT x NOT BETWEEN 1 AND 10 FROM t
-  tree: $not($between(
+  tree: FunctionCall($not, args=[FunctionCall($between
 SELECT x IS NOT DISTINCT FROM 0 FROM t
-  tree: $is_not_distinct_from(
+  tree: FunctionCall($is_not_distinct_from, args=
 SELECT x IS DISTINCT FROM NULL FROM t
-  tree: $is_distinct_from(
+  tree: FunctionCall($is_distinct_from, args=
 SELECT NULL IS NOT DISTINCT FROM NULL
-  tree: $is_not_distinct_from(
+  tree: FunctionCall($is_not_distinct_from, args=
 SELECT x NOT IN (1, 2) FROM t
-  tree: $not($in(
+  tree: FunctionCall($not, args=[FunctionCall($in
 SELECT label NOT LIKE 'a%' FROM t
-  tree: $not($like(
+  tree: FunctionCall($not, args=[FunctionCall($like
 SELECT 3 & 5 FROM t
-  tree: $bitwise_and(Literal(Int64(3))
+  tree: FunctionCall($bitwise_and, args=[Literal(Int64(3), INT64)
 SELECT 3 ^ 5 FROM t
-  tree: $bitwise_xor(
+  tree: FunctionCall($bitwise_xor, args=
 SELECT x >> 1 FROM t
-  tree: $bitwise_right_shift(
+  tree: FunctionCall($bitwise_right_shift, args=
 
 # Case lowers with an explicit else and supertyped branches
 SELECT CASE WHEN NULL THEN 1 ELSE 0 END
-  tree: $case_no_value(Literal(Null) [BOOL]
+  tree: FunctionCall($case_no_value, args=[Literal(Null, BOOL)
 SELECT CASE WHEN ERROR('x') THEN 1 ELSE 0 END
-  tree: $case_no_value(Cast(error(Literal(String("x")) [STRING]) [BOOL]) [BOOL]
+  tree: FunctionCall($case_no_value, args=[Cast(FunctionCall(error, args=[Literal(String("x"), STRING)], BOOL), BOOL)
 SELECT CASE x WHEN 1 THEN 1 ELSE 2.5 END AS c FROM t
-  tree: c := $query.c#3 [FLOAT64]
+  tree: name=c column=$query.c#3 FLOAT64
 SELECT CASE WHEN true THEN 1 END AS c
-  tree: $case_no_value(Literal(Bool(true)) [BOOL], Literal(Int64(1)) [INT64], Literal(Null) [INT64]) [INT64]
+  tree: FunctionCall($case_no_value, args=[Literal(Bool(true), BOOL), Literal(Int64(1), INT64), Literal(Null, INT64)], INT64)
 SELECT CASE 1 WHEN 1 THEN 'a' END AS c
-  tree: $case_with_value(Literal(Int64(1)) [INT64], Literal(Int64(1)) [INT64], Literal(String("a")) [STRING], Literal(Null) [STRING]) [STRING]
+  tree: FunctionCall($case_with_value, args=[Literal(Int64(1), INT64), Literal(Int64(1), INT64), Literal(String("a"), STRING), Literal(Null, STRING)], STRING)
 
 # A logical chain is one variadic call
 SELECT (1=1) AND (2=2) AND (3=3) AS c
-  tree: $and($equal(Literal(Int64(1)) [INT64], Literal(Int64(1)) [INT64]) [BOOL], $equal(Literal(Int64(2)) [INT64], Literal(Int64(2)) [INT64]) [BOOL], $equal(Literal(Int64(3)) [INT64], Literal(Int64(3)) [INT64]) [BOOL]) [BOOL]
+  tree: FunctionCall($and, args=[FunctionCall($equal, args=[Literal(Int64(1), INT64), Literal(Int64(1), INT64)], BOOL), FunctionCall($equal, args=[Literal(Int64(2), INT64), Literal(Int64(2), INT64)], BOOL), FunctionCall($equal, args=[Literal(Int64(3), INT64), Literal(Int64(3), INT64)], BOOL)], BOOL)
 SELECT true OR false OR true AS c
-  tree: $or(Literal(Bool(true)) [BOOL], Literal(Bool(false)) [BOOL], Literal(Bool(true)) [BOOL]) [BOOL]
+  tree: FunctionCall($or, args=[Literal(Bool(true), BOOL), Literal(Bool(false), BOOL), Literal(Bool(true), BOOL)], BOOL)
 
 # Bare null operands take their slot type
 SELECT NULL OR NULL AS b
-  tree: $or(Literal(Null) [BOOL], Literal(Null) [BOOL]) [BOOL]
+  tree: FunctionCall($or, args=[Literal(Null, BOOL), Literal(Null, BOOL)], BOOL)
 SELECT CASE WHEN x > 0 THEN NULL ELSE NULL END AS c FROM t
-  tree: c := $query.c#3 [INT64]
+  tree: name=c column=$query.c#3 INT64
 SELECT NULL IS TRUE AS b
-  tree: $is_true(Literal(Null) [BOOL]) [BOOL]
+  tree: FunctionCall($is_true, args=[Literal(Null, BOOL)], BOOL)
 SELECT label BETWEEN 'a' AND NULL AS b FROM t
-  tree: $between(ColumnRef(t.label#2) [STRING], Literal(String("a")) [STRING], Literal(Null) [STRING]) [BOOL]
+  tree: FunctionCall($between, args=[ColumnRef(t.label#2 STRING), Literal(String("a"), STRING), Literal(Null, STRING)], BOOL)
 SELECT NULL BETWEEN NULL AND NULL AS b
-  tree: $between(Literal(Null) [INT64], Literal(Null) [INT64], Literal(Null) [INT64]) [BOOL]
+  tree: FunctionCall($between, args=[Literal(Null, INT64), Literal(Null, INT64), Literal(Null, INT64)], BOOL)
 SELECT label IN ('a', NULL) AS m FROM t
-  tree: $in(ColumnRef(t.label#2) [STRING], Literal(String("a")) [STRING], Literal(Null) [STRING]) [BOOL]
+  tree: FunctionCall($in, args=[ColumnRef(t.label#2 STRING), Literal(String("a"), STRING), Literal(Null, STRING)], BOOL)
 SELECT x FROM t WHERE NULL
-  tree: predicate: Literal(Null) [BOOL]
+  tree: predicate=Literal(Null, BOOL)
 SELECT x << NULL FROM t
-  tree: $bitwise_left_shift(ColumnRef(t.x#1) [INT64], Literal(Null) [INT64]) [INT64]
+  tree: FunctionCall($bitwise_left_shift, args=[ColumnRef(t.x#1 INT64), Literal(Null, INT64)], INT64)
 SELECT x >> NULL FROM t
-  tree: $bitwise_right_shift(ColumnRef(t.x#1) [INT64], Literal(Null) [INT64]) [INT64]
+  tree: FunctionCall($bitwise_right_shift, args=[ColumnRef(t.x#1 INT64), Literal(Null, INT64)], INT64)
 
 # Safe prefix becomes an error mode on the call
 SELECT SAFE.SUBSTR(label, 1) AS n FROM t
-  tree: substr({SAFE_ERROR_MODE} ColumnRef(t.label#2) [STRING]
+  tree: FunctionCall(substr, args=[ColumnRef(t.label#2 STRING), Literal(Int64(1), INT64)], STRING, error_mode=SafeErrorMode)
 SELECT safe.safe.length(label) FROM t
   Function not found: safe.length at [1:8]
 SELECT safe.net.parse_ip(label) FROM t
@@ -315,15 +315,15 @@ SELECT SAFE_KEY(0)
 
 # Concat operator lowers by operand type
 SELECT b"a" || b"b" AS v
-  tree: concat(Literal(Bytes([97])) [BYTES], Literal(Bytes([98])) [BYTES]) [BYTES]
+  tree: FunctionCall(concat, args=[Literal(Bytes([97]), BYTES), Literal(Bytes([98]), BYTES)], BYTES)
 SELECT arr || arr FROM nested
-  tree: array_concat(
+  tree: FunctionCall(array_concat, args=
 SELECT [] || [1]
-  tree: [ARRAY<INT64>]
+  tree: column=$query.$col1#1 ARRAY<INT64>
 SELECT [1] || []
-  tree: [ARRAY<INT64>]
+  tree: column=$query.$col1#1 ARRAY<INT64>
 SELECT [] || []
-  tree: [ARRAY<INT64>]
+  tree: column=$query.$col1#1 ARRAY<INT64>
 SELECT 'a' || 'b'
 SELECT true || 'x'
 SELECT [1] || [2] || [3]
@@ -589,7 +589,7 @@ SELECT STRUCT(1 AS a) = STRUCT(2 AS a)
 
 # Unary plus requires a numeric operand
 SELECT +1.5 AS n
-  tree: n := $query.n#1 [FLOAT64]
+  tree: name=n column=$query.n#1 FLOAT64
 SELECT +[1]
   Operands of + must be numeric type but was ARRAY<INT64> at [1:9]
 SELECT +(('abc'))
@@ -812,99 +812,88 @@ SELECT b'a' || 'b' || 'c'
 # Both not equal spellings lower to the same builtin
 SELECT x <> 0 AS d FROM t
   tree: QueryStmt
-    output_columns:
-      d := $query.d#3 [BOOL]
-    ProjectScan [$query.d#3]
-      d#3 := $not_equal(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=d column=$query.d#3 BOOL
+    query: ProjectScan column_list=[$query.d#3]
+      exprs: column=$query.d#3 BOOL expr=FunctionCall($not_equal, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Is not null lowers to not wrapping is null
 SELECT x IS NOT NULL AS present FROM t
   tree: QueryStmt
-    output_columns:
-      present := $query.present#3 [BOOL]
-    ProjectScan [$query.present#3]
-      present#3 := $not($is_null(ColumnRef(t.x#1) [INT64]) [BOOL]) [BOOL]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=present column=$query.present#3 BOOL
+    query: ProjectScan column_list=[$query.present#3]
+      exprs: column=$query.present#3 BOOL expr=FunctionCall($not, args=[FunctionCall($is_null, args=[ColumnRef(t.x#1 INT64)], BOOL)], BOOL)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Is unknown lowers to is null over an explicitly typed bool operand
 SELECT TRUE IS UNKNOWN AS u
   tree: QueryStmt
-    output_columns:
-      u := $query.u#1 [BOOL]
-    ProjectScan [$query.u#1]
-      u#1 := $is_null(Literal(Bool(true), has_explicit_type) [BOOL]) [BOOL]
-      SingleRowScan
+    output_columns: name=u column=$query.u#1 BOOL
+    query: ProjectScan column_list=[$query.u#1]
+      exprs: column=$query.u#1 BOOL expr=FunctionCall($is_null, args=[Literal(Bool(true), BOOL, has_explicit_type)], BOOL)
+      input: SingleRowScan
 SELECT NULL IS NOT UNKNOWN AS u
   tree: QueryStmt
-    output_columns:
-      u := $query.u#1 [BOOL]
-    ProjectScan [$query.u#1]
-      u#1 := $not($is_null(Literal(Null, has_explicit_type) [BOOL]) [BOOL]) [BOOL]
-      SingleRowScan
+    output_columns: name=u column=$query.u#1 BOOL
+    query: ProjectScan column_list=[$query.u#1]
+      exprs: column=$query.u#1 BOOL expr=FunctionCall($not, args=[FunctionCall($is_null, args=[Literal(Null, BOOL, has_explicit_type)], BOOL)], BOOL)
+      input: SingleRowScan
 
 # Between lowers to a three argument between builtin
 SELECT x BETWEEN 1 AND 10 AS b FROM t
   tree: QueryStmt
-    output_columns:
-      b := $query.b#3 [BOOL]
-    ProjectScan [$query.b#3]
-      b#3 := $between(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64], Literal(Int64(10)) [INT64]) [BOOL]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=b column=$query.b#3 BOOL
+    query: ProjectScan column_list=[$query.b#3]
+      exprs: column=$query.b#3 BOOL expr=FunctionCall($between, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64), Literal(Int64(10), INT64)], BOOL)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Is distinct from lowers to its own null safe builtins
 SELECT x IS DISTINCT FROM 0 AS d FROM t
   tree: QueryStmt
-    output_columns:
-      d := $query.d#3 [BOOL]
-    ProjectScan [$query.d#3]
-      d#3 := $is_distinct_from(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=d column=$query.d#3 BOOL
+    query: ProjectScan column_list=[$query.d#3]
+      exprs: column=$query.d#3 BOOL expr=FunctionCall($is_distinct_from, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # In list lowers to a variadic in builtin
 SELECT x IN (1, 2, 3) AS m FROM t
   tree: QueryStmt
-    output_columns:
-      m := $query.m#3 [BOOL]
-    ProjectScan [$query.m#3]
-      m#3 := $in(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64], Literal(Int64(2)) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=m column=$query.m#3 BOOL
+    query: ProjectScan column_list=[$query.m#3]
+      exprs: column=$query.m#3 BOOL expr=FunctionCall($in, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64), Literal(Int64(2), INT64), Literal(Int64(3), INT64)], BOOL)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Like lowers to a like builtin over string operands
 SELECT label LIKE 'a%' AS m FROM t
   tree: QueryStmt
-    output_columns:
-      m := $query.m#3 [BOOL]
-    ProjectScan [$query.m#3]
-      m#3 := $like(ColumnRef(t.label#2) [STRING], Literal(String("a%")) [STRING]) [BOOL]
-      TableScan(t) [t.label#2] column_index_list=[1]
+    output_columns: name=m column=$query.m#3 BOOL
+    query: ProjectScan column_list=[$query.m#3]
+      exprs: column=$query.m#3 BOOL expr=FunctionCall($like, args=[ColumnRef(t.label#2 STRING), Literal(String("a%"), STRING)], BOOL)
+      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
 
 # Bitwise operators lower to builtins returning the operand type
 SELECT x << 2 | ~x AS r FROM t
   tree: QueryStmt
-    output_columns:
-      r := $query.r#3 [INT64]
-    ProjectScan [$query.r#3]
-      r#3 := $bitwise_or($bitwise_left_shift(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64], $bitwise_not(ColumnRef(t.x#1) [INT64]) [INT64]) [INT64]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=r column=$query.r#3 INT64
+    query: ProjectScan column_list=[$query.r#3]
+      exprs: column=$query.r#3 INT64 expr=FunctionCall($bitwise_or, args=[FunctionCall($bitwise_left_shift, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], INT64), FunctionCall($bitwise_not, args=[ColumnRef(t.x#1 INT64)], INT64)], INT64)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Searched case lowers to case no value over bool conditions
 SELECT CASE WHEN x > 0 THEN 1 ELSE 0 END AS c FROM t
   tree: QueryStmt
-    output_columns:
-      c := $query.c#3 [INT64]
-    ProjectScan [$query.c#3]
-      c#3 := $case_no_value($greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL], Literal(Int64(1)) [INT64], Literal(Int64(0)) [INT64]) [INT64]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=c column=$query.c#3 INT64
+    query: ProjectScan column_list=[$query.c#3]
+      exprs: column=$query.c#3 INT64 expr=FunctionCall($case_no_value, args=[FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL), Literal(Int64(1), INT64), Literal(Int64(0), INT64)], INT64)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Value case lowers to case with value and supertypes its branches
 SELECT CASE x WHEN 1 THEN 'a' ELSE 'b' END AS c FROM t
   tree: QueryStmt
-    output_columns:
-      c := $query.c#3 [STRING]
-    ProjectScan [$query.c#3]
-      c#3 := $case_with_value(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64], Literal(String("a")) [STRING], Literal(String("b")) [STRING]) [STRING]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=c column=$query.c#3 STRING
+    query: ProjectScan column_list=[$query.c#3]
+      exprs: column=$query.c#3 STRING expr=FunctionCall($case_with_value, args=[ColumnRef(t.x#1 INT64), Literal(Int64(1), INT64), Literal(String("a"), STRING), Literal(String("b"), STRING)], STRING)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # A literal null operand is rejected at the operand it was written at
 SELECT -NULL
@@ -921,51 +910,46 @@ SELECT [] IS DISTINCT FROM JSON '1'
 # Unary plus requires a numeric operand
 SELECT +1 AS n
   tree: QueryStmt
-    output_columns:
-      n := $query.n#1 [INT64]
-    ProjectScan [$query.n#1]
-      n#1 := Literal(Int64(1)) [INT64]
-      SingleRowScan
+    output_columns: name=n column=$query.n#1 INT64
+    query: ProjectScan column_list=[$query.n#1]
+      exprs: column=$query.n#1 INT64 expr=Literal(Int64(1), INT64)
+      input: SingleRowScan
 
 # The concat operator lowers to one variadic concat
 SELECT label || 'x' || 'y' AS v FROM t
   tree: QueryStmt
-    output_columns:
-      v := $query.v#3 [STRING]
-    ProjectScan [$query.v#3]
-      v#3 := concat(ColumnRef(t.label#2) [STRING], Literal(String("x")) [STRING], Literal(String("y")) [STRING]) [STRING]
-      TableScan(t) [t.label#2] column_index_list=[1]
+    output_columns: name=v column=$query.v#3 STRING
+    query: ProjectScan column_list=[$query.v#3]
+      exprs: column=$query.v#3 STRING expr=FunctionCall(concat, args=[ColumnRef(t.label#2 STRING), Literal(String("x"), STRING), Literal(String("y"), STRING)], STRING)
+      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
 SELECT CONCAT('a' || 'b', 'c') AS v
   tree: QueryStmt
-    output_columns:
-      v := $query.v#1 [STRING]
-    ProjectScan [$query.v#1]
-      v#1 := concat(concat(Literal(String("a")) [STRING], Literal(String("b")) [STRING]) [STRING], Literal(String("c")) [STRING]) [STRING]
-      SingleRowScan
+    output_columns: name=v column=$query.v#1 STRING
+    query: ProjectScan column_list=[$query.v#1]
+      exprs: column=$query.v#1 STRING expr=FunctionCall(concat, args=[FunctionCall(concat, args=[Literal(String("a"), STRING), Literal(String("b"), STRING)], STRING), Literal(String("c"), STRING)], STRING)
+      input: SingleRowScan
 
 # The concat operator requires matching string or bytes operands
 SELECT x || label AS v FROM t
   tree: QueryStmt
-    output_columns:
-      v := $query.v#3 [STRING]
-    ProjectScan [$query.v#3]
-      v#3 := concat(Cast(ColumnRef(t.x#1) [INT64]) [STRING], ColumnRef(t.label#2) [STRING]) [STRING]
-      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+    output_columns: name=v column=$query.v#3 STRING
+    query: ProjectScan column_list=[$query.v#3]
+      exprs: column=$query.v#3 STRING expr=FunctionCall(concat, args=[Cast(ColumnRef(t.x#1 INT64), STRING), ColumnRef(t.label#2 STRING)], STRING)
+      input: TableScan table=t path=t column_list=[t.x#1, t.label#2] column_index_list=[0, 1]
 SELECT [1] || [2] AS v
   tree: QueryStmt
-    output_columns:
-      v := $query.v#1 [ARRAY<INT64>]
-    ProjectScan [$query.v#1]
-      v#1 := array_concat(Literal(Array([Int64(1)])) [ARRAY<INT64>], Literal(Array([Int64(2)])) [ARRAY<INT64>]) [ARRAY<INT64>]
-      SingleRowScan
+    output_columns: name=v column=$query.v#1 ARRAY<INT64>
+    query: ProjectScan column_list=[$query.v#1]
+      exprs: column=$query.v#1 ARRAY<INT64> expr=FunctionCall(array_concat, args=[Literal(Array([Int64(1)]), ARRAY<INT64>), Literal(Array([Int64(2)]), ARRAY<INT64>)], ARRAY<INT64>)
+      input: SingleRowScan
 
 # Both not equal spellings lower to the same builtin
 SELECT x != 0 AS d FROM t
-  tree: $not_equal(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
+  tree: FunctionCall($not_equal, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL)
 
 # Safe prefix becomes an error mode on the call
 SELECT saFE.SUBSTR(label, 1) AS n FROM t
-  tree: SAFE_ERROR_MODE
+  tree: error_mode=SafeErrorMode
 
 # Arithmetic mismatches list every overload
 SELECT 'a' / true

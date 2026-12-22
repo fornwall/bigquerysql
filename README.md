@@ -236,7 +236,7 @@ Apache-2.0; see
 [`resolved`]: src/resolved/mod.rs
 [`resolved::Statement`]: src/resolved/mod.rs
 [`resolved::visit`]: src/resolved/visit.rs
-[`debug_string`]: src/resolved/dump/mod.rs
+[`debug_string`]: src/resolved/dump.rs
 [`resolved::validate`]: src/resolved/validate/mod.rs
 [`Error`]: src/error.rs
 [`ErrorKind`]: src/error.rs

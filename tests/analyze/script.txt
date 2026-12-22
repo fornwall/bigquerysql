@@ -18,17 +18,13 @@ ASSERT (WITH RECURSIVE q AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM q WHERE n
 
 # Assert resolves its expression and keeps the decoded description
 ASSERT 1 = 1
-  tree: AssertStmt
-    expression: $equal(Literal(Int64(1)) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+  tree: AssertStmt expression=FunctionCall($equal, args=[Literal(Int64(1), INT64), Literal(Int64(1), INT64)], BOOL)
 ASSERT TRUE AS "a \"quoted\" reason"
-  tree: AssertStmt
-    expression: Literal(Bool(true)) [BOOL]
-    description: a "quoted" reason
+  tree: AssertStmt expression=Literal(Bool(true), BOOL) description="a \"quoted\" reason"
 
 # An assert expression must be bool and an untyped null becomes one
 ASSERT NULL
-  tree: AssertStmt
-    expression: Literal(Null) [BOOL]
+  tree: AssertStmt expression=Literal(Null, BOOL)
 ASSERT 'x' AS 'desc'
   ASSERT expression should return type BOOL, but returns STRING at [1:8]
 
@@ -36,13 +32,11 @@ ASSERT 'x' AS 'desc'
 ASSERT x = 1
   Unrecognized name: x at [1:8]
 ASSERT (SELECT COUNT(*) FROM t) > 0
-  tree: AssertStmt
-    expression: $greater(SubqueryExpr(SCALAR) [INT64]
-      subquery:
-        ProjectScan [$aggregate.$agg1#3]
-          AggregateScan [$aggregate.$agg1#3]
-            aggregate: $agg1#3 := $count_star() [INT64]
-            TableScan(t) [] column_index_list=[], Literal(Int64(0)) [INT64]) [BOOL]
+  tree: AssertStmt expression=FunctionCall($greater, args=[SubqueryExpr(Scalar, INT64), Literal(Int64(0), INT64)], BOOL)
+    subquery: ProjectScan column_list=[$aggregate.$agg1#3]
+      input: AggregateScan column_list=[$aggregate.$agg1#3]
+        aggregate_list: column=$aggregate.$agg1#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+        input: TableScan table=t path=t
 
 # A transaction boundary resolves to its own statement
 BEGIN TRANSACTION

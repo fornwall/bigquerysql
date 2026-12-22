@@ -130,11 +130,10 @@ SELECT CAST(ERROR('x') AS STRING(10))
 # dbt's contract probe resolves to a bare typed NULL literal.
 SELECT CAST(NULL AS NUMERIC(10, 2)) AS amount
   tree: QueryStmt
-    output_columns:
-      amount := $query.amount#1 [NUMERIC]
-    ProjectScan [$query.amount#1]
-      amount#1 := Literal(Null, has_explicit_type) [NUMERIC]
-      SingleRowScan
+    output_columns: name=amount column=$query.amount#1 NUMERIC
+    query: ProjectScan column_list=[$query.amount#1]
+      exprs: column=$query.amount#1 NUMERIC expr=Literal(Null, NUMERIC, has_explicit_type)
+      input: SingleRowScan
 # The empty-array short-circuit needs an array target; otherwise the cast itself fails.
 SELECT CAST([] AS STRING(10))
   Invalid cast from ARRAY<INT64> to STRING at [1:13]
@@ -167,29 +166,24 @@ SELECT CAST(STRUCT(NULL) AS STRUCT<a STRING(10)>)
 
 # Create table carries the type parameters of a column and of its subfields
 CREATE TABLE sq_scratch.tp1 (a NUMERIC(5, 2), b STRING(3), c BYTES(3))
-  tree: CreateTableStmt
-    name_path: sq_scratch.tp1
-    ColumnDefinition a [NUMERIC] := sq_scratch.tp1.a#1
-      type_parameters: (precision=5,scale=2)
-    ColumnDefinition b [STRING] := sq_scratch.tp1.b#2
-      type_parameters: (max_length=3)
-    ColumnDefinition c [BYTES] := sq_scratch.tp1.c#3
-      type_parameters: (max_length=3)
+  tree: CreateTableStmt name_path=[sq_scratch, tp1]
+    column_definition_list: name=a ty=NUMERIC column=sq_scratch.tp1.a#1 NUMERIC
+      annotations: type_parameters=(5, 2)
+    column_definition_list: name=b ty=STRING column=sq_scratch.tp1.b#2 STRING
+      annotations: type_parameters=(3)
+    column_definition_list: name=c ty=BYTES column=sq_scratch.tp1.c#3 BYTES
+      annotations: type_parameters=(3)
 CREATE TABLE sq_scratch.tp8 (a ARRAY<STRING(5)>)
-  tree: CreateTableStmt
-    name_path: sq_scratch.tp8
-    ColumnDefinition a [ARRAY<STRING>] := sq_scratch.tp8.a#1
-      child 0:
-        type_parameters: (max_length=5)
+  tree: CreateTableStmt name_path=[sq_scratch, tp8]
+    column_definition_list: name=a ty=ARRAY<STRING> column=sq_scratch.tp8.a#1 ARRAY<STRING>
+      annotations:
+        child_list: type_parameters=(5)
 CREATE TABLE sq_scratch.tp9 (a STRUCT<x STRING(5)>)
-  tree: CreateTableStmt
-    name_path: sq_scratch.tp9
-    ColumnDefinition a [STRUCT<x STRING>] := sq_scratch.tp9.a#1
-      child 0:
-        type_parameters: (max_length=5)
+  tree: CreateTableStmt name_path=[sq_scratch, tp9]
+    column_definition_list: name=a ty=STRUCT<x STRING> column=sq_scratch.tp9.a#1 STRUCT<x STRING>
+      annotations:
+        child_list: type_parameters=(5)
 CREATE TABLE sq_scratch.tp17 (s STRING(5) NOT NULL)
-  tree: CreateTableStmt
-    name_path: sq_scratch.tp17
-    ColumnDefinition s [STRING] := sq_scratch.tp17.s#1
-      not_null
-      type_parameters: (max_length=5)
+  tree: CreateTableStmt name_path=[sq_scratch, tp17]
+    column_definition_list: name=s ty=STRING column=sq_scratch.tp17.s#1 STRING
+      annotations: not_null type_parameters=(5)

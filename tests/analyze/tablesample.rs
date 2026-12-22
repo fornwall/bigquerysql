@@ -28,8 +28,5 @@ fn tablesample_takes_parameters_for_its_size_and_seed() {
     .expect("a DOUBLE parameter is a legal percentage")
     .statement()
     .debug_string();
-    assert!(
-        dump.contains("size: Parameter(@percent) [FLOAT64]"),
-        "{dump}"
-    );
+    assert!(dump.contains("size=Parameter(@percent, FLOAT64)"), "{dump}");
 }

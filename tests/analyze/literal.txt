@@ -1,12 +1,12 @@
 # Integer literals fold their sign and reject overflow
 SELECT -1.5 AS n
-  tree: Literal(Float64(-1.5)) [FLOAT64]
+  tree: Literal(Float64(-1.5), FLOAT64)
 SELECT -0x1F AS n
-  tree: Literal(Int64(-31)) [INT64]
+  tree: Literal(Int64(-31), INT64)
 SELECT -9223372036854775808 AS n
-  tree: Literal(Int64(-9223372036854775808)) [INT64]
+  tree: Literal(Int64(-9223372036854775808), INT64)
 SELECT -x FROM t
-  tree: $unary_minus(ColumnRef(t.x#1) [INT64]) [INT64]
+  tree: FunctionCall($unary_minus, args=[ColumnRef(t.x#1 INT64)], INT64)
 SELECT -9223372036854775809
   Invalid integer literal: -9223372036854775809 at [1:8]
 SELECT 9223372036854775808
@@ -18,25 +18,25 @@ SELECT -0xFFFFFFFFFFFFFFFF
 
 # Decimal operands keep the widest decimal type
 SELECT CAST(1 AS NUMERIC) + CAST(2 AS NUMERIC) AS n
-  tree: n := $query.n#1 [NUMERIC]
+  tree: name=n column=$query.n#1 NUMERIC
 SELECT CAST(1 AS NUMERIC) - 2 AS n
-  tree: n := $query.n#1 [NUMERIC]
+  tree: name=n column=$query.n#1 NUMERIC
 SELECT 1 * CAST(2 AS BIGNUMERIC) AS n
-  tree: n := $query.n#1 [BIGNUMERIC]
+  tree: name=n column=$query.n#1 BIGNUMERIC
 SELECT CAST(1 AS BIGNUMERIC) + CAST(2 AS NUMERIC) AS n
-  tree: n := $query.n#1 [BIGNUMERIC]
+  tree: name=n column=$query.n#1 BIGNUMERIC
 SELECT CAST(1 AS NUMERIC) / CAST(2 AS NUMERIC) AS n
-  tree: n := $query.n#1 [NUMERIC]
+  tree: name=n column=$query.n#1 NUMERIC
 SELECT CAST(1 AS BIGNUMERIC) / 2 AS n
-  tree: n := $query.n#1 [BIGNUMERIC]
+  tree: name=n column=$query.n#1 BIGNUMERIC
 SELECT 1 / 2 AS n
-  tree: n := $query.n#1 [FLOAT64]
+  tree: name=n column=$query.n#1 FLOAT64
 SELECT IFNULL(CAST(1 AS NUMERIC), 2) AS n
-  tree: n := $query.n#1 [NUMERIC]
+  tree: name=n column=$query.n#1 NUMERIC
 SELECT COALESCE(CAST(1 AS BIGNUMERIC), CAST(2 AS NUMERIC)) AS n
-  tree: n := $query.n#1 [BIGNUMERIC]
+  tree: name=n column=$query.n#1 BIGNUMERIC
 SELECT CASE WHEN true THEN CAST(1 AS NUMERIC) ELSE 2 END AS n
-  tree: n := $query.n#1 [NUMERIC]
+  tree: name=n column=$query.n#1 NUMERIC
 
 # A float literal reaching a decimal reparses its written text
 SELECT CAST(1 AS NUMERIC) + 1.5 AS n
@@ -57,13 +57,13 @@ SELECT [CAST(1 AS BIGNUMERIC), .11e1]
   tree: Decimal("1.1")
 # Spellings of one double keep their own texts, whichever resolves first.
 SELECT CAST(1 AS NUMERIC) + 1.0000000005 AS a, 1.00000000049999999 AS b
-  tree: Literal(Decimal("1.000000001")) [NUMERIC]
+  tree: Literal(Decimal("1.000000001"), NUMERIC)
 SELECT 1.00000000049999999 AS b, CAST(1 AS NUMERIC) + 1.0000000005 AS a
-  tree: Literal(Decimal("1.000000001")) [NUMERIC]
+  tree: Literal(Decimal("1.000000001"), NUMERIC)
 SELECT CAST(0 AS NUMERIC) + 99999999999999999999999999999.999999999 AS a, 1e29 AS b
-  tree: Literal(Decimal("99999999999999999999999999999.999999999")) [NUMERIC]
+  tree: Literal(Decimal("99999999999999999999999999999.999999999"), NUMERIC)
 SELECT 1e29 AS b, CAST(0 AS NUMERIC) + 99999999999999999999999999999.999999999 AS a
-  tree: Literal(Decimal("99999999999999999999999999999.999999999")) [NUMERIC]
+  tree: Literal(Decimal("99999999999999999999999999999.999999999"), NUMERIC)
 
 # A float literal without a decimal value is unsupported
 SELECT x FROM UNNEST([CAST(1 AS NUMERIC), 1e40]) x
@@ -75,63 +75,63 @@ SELECT [CAST(NULL AS BIGNUMERIC), 1e300]
 
 # Operands coerce to the type their signature unifies on
 SELECT x = 1.5 AS v FROM t
-  tree: $equal(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(1.5)) [FLOAT64]) [BOOL]
+  tree: FunctionCall($equal, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(1.5), FLOAT64)], BOOL)
 SELECT x + 1.5 AS v FROM t
-  tree: $add(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(1.5)) [FLOAT64]) [FLOAT64]
+  tree: FunctionCall($add, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(1.5), FLOAT64)], FLOAT64)
 SELECT 1 / 2 AS v
-  tree: $divide(Literal(Float64(1.0)) [FLOAT64], Literal(Float64(2.0)) [FLOAT64]) [FLOAT64]
+  tree: FunctionCall($divide, args=[Literal(Float64(1.0), FLOAT64), Literal(Float64(2.0), FLOAT64)], FLOAT64)
 SELECT 1 BETWEEN x AND 2.5 AS v FROM t
-  tree: $between(Literal(Float64(1.0)) [FLOAT64], Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [BOOL]
+  tree: FunctionCall($between, args=[Literal(Float64(1.0), FLOAT64), Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(2.5), FLOAT64)], BOOL)
 SELECT x IN (1, 2.5) AS v FROM t
-  tree: $in(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(1.0)) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [BOOL]
+  tree: FunctionCall($in, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(1.0), FLOAT64), Literal(Float64(2.5), FLOAT64)], BOOL)
 SELECT x IS DISTINCT FROM 2.5 AS v FROM t
-  tree: $is_distinct_from(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [BOOL]
+  tree: FunctionCall($is_distinct_from, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(2.5), FLOAT64)], BOOL)
 SELECT CASE WHEN true THEN x ELSE 2.5 END AS v FROM t
-  tree: $case_no_value(Literal(Bool(true)) [BOOL], Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [FLOAT64]
+  tree: FunctionCall($case_no_value, args=[Literal(Bool(true), BOOL), Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(2.5), FLOAT64)], FLOAT64)
 SELECT CASE x WHEN 2.5 THEN 1 END AS v FROM t
-  tree: $case_with_value(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64], Literal(Int64(1)) [INT64], Literal(Null) [INT64]) [INT64]
+  tree: FunctionCall($case_with_value, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(2.5), FLOAT64), Literal(Int64(1), INT64), Literal(Null, INT64)], INT64)
 
 # A string literal folds into a temporal slot
 SELECT d = '2020-01-01' FROM dated
-  tree: $equal(ColumnRef(dated.d#1) [DATE], Literal(Date(18262)) [DATE]) [BOOL]
+  tree: FunctionCall($equal, args=[ColumnRef(dated.d#1 DATE), Literal(Date(18262), DATE)], BOOL)
 SELECT '2020-01-01' + 1
-  tree: $add(Literal(Date(18262)) [DATE], Literal(Int64(1)) [INT64]) [DATE]
+  tree: FunctionCall($add, args=[Literal(Date(18262), DATE), Literal(Int64(1), INT64)], DATE)
 SELECT 1 + '2020-01-01'
-  tree: $add(Literal(Int64(1)) [INT64], Literal(Date(18262)) [DATE]) [DATE]
+  tree: FunctionCall($add, args=[Literal(Int64(1), INT64), Literal(Date(18262), DATE)], DATE)
 SELECT '2020-01-02' - '2020-01-01'
-  tree: $subtract(Literal(Date(18263)) [DATE], Literal(Date(18262)) [DATE]) [INTERVAL]
+  tree: FunctionCall($subtract, args=[Literal(Date(18263), DATE), Literal(Date(18262), DATE)], INTERVAL)
 SELECT '2020-01-01 00:00:00+00' = TIMESTAMP '2020-01-01 00:00:00+00'
-  tree: $equal(Literal(Timestamp(1577836800000000000000)) [TIMESTAMP], Literal(Timestamp(1577836800000000000000), has_explicit_type) [TIMESTAMP]) [BOOL]
+  tree: FunctionCall($equal, args=[Literal(Timestamp(1577836800000000000000), TIMESTAMP), Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type)], BOOL)
 SELECT '2020-01-01 10:00:00' = DATETIME '2020-01-01 10:00:00'
-  tree: $equal(Literal(Datetime { days: 18262, nanos: 36000000000000 }) [DATETIME], Literal(Datetime { days: 18262, nanos: 36000000000000 }, has_explicit_type) [DATETIME]) [BOOL]
+  tree: FunctionCall($equal, args=[Literal(Datetime { days: 18262, nanos: 36000000000000 }, DATETIME), Literal(Datetime { days: 18262, nanos: 36000000000000 }, DATETIME, has_explicit_type)], BOOL)
 SELECT '10:00:00' = TIME '10:00:00'
-  tree: $equal(Literal(Time(36000000000000)) [TIME], Literal(Time(36000000000000), has_explicit_type) [TIME]) [BOOL]
+  tree: FunctionCall($equal, args=[Literal(Time(36000000000000), TIME), Literal(Time(36000000000000), TIME, has_explicit_type)], BOOL)
 SELECT ARRAY<DATE>['2020-01-01']
-  tree: Literal(Array([Date(18262)]), has_explicit_type) [ARRAY<DATE>]
+  tree: Literal(Array([Date(18262)]), ARRAY<DATE>, has_explicit_type)
 SELECT STRUCT<DATE>('2020-01-01')
-  tree: Literal(Struct([Date(18262)]), has_explicit_type) [STRUCT<DATE>]
+  tree: Literal(Struct([Date(18262)]), STRUCT<DATE>, has_explicit_type)
 INSERT INTO dated (d) VALUES ('2020-01-01')
-  tree: value: Literal(Date(18262)) [DATE]
+  tree: value_list: Value Literal(Date(18262), DATE)
 UPDATE dated SET d = '2020-01-01' WHERE true
-  tree: set_value: Literal(Date(18262)) [DATE]
+  tree: set_value: Value Literal(Date(18262), DATE)
 SELECT '2020-1-1' = DATE '2020-01-01'
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT d IN ('2020-01-01') FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT d BETWEEN '2020-01-01' AND '2020-12-31' FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT CASE WHEN true THEN d ELSE '2020-01-01' END FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT [d, '2020-01-01'] FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT IFNULL(d, '2020-01-01') FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT COALESCE(d, '2020-01-01') FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT CASE d WHEN '2020-01-01' THEN 1 END FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT GREATEST(d, '2020-01-01') FROM dated
-  tree: Literal(Date(18262)) [DATE]
+  tree: Literal(Date(18262), DATE)
 SELECT d = s FROM dated
   No matching signature for operator = for argument types: DATE, STRING
     Signature: T1 = T1
@@ -322,90 +322,82 @@ SELECT STRUCT(DATE '2020-01-01') = STRUCT('abc')
 
 # Struct supertype is fieldwise and keeps only dominant names
 SELECT IF(TRUE, STRUCT(x AS a), STRUCT(1.5 AS b)) FROM (SELECT 1 AS x)
-  tree: if(Literal(Bool(true)) [BOOL], MakeStruct(Cast(ColumnRef($subquery1.x#1) [INT64]) [FLOAT64]) [STRUCT<a FLOAT64>], Literal(Struct([Float64(1.5)])) [STRUCT<a FLOAT64>]) [STRUCT<a FLOAT64>]
+  tree: FunctionCall(if, args=[Literal(Bool(true), BOOL), MakeStruct(fields=[Cast(ColumnRef($subquery1.x#1 INT64), FLOAT64)], STRUCT<a FLOAT64>), Literal(Struct([Float64(1.5)]), STRUCT<a FLOAT64>)], STRUCT<a FLOAT64>)
 
 # Minus folds into a literal operand
 SELECT -1 AS n
   tree: QueryStmt
-    output_columns:
-      n := $query.n#1 [INT64]
-    ProjectScan [$query.n#1]
-      n#1 := Literal(Int64(-1)) [INT64]
-      SingleRowScan
+    output_columns: name=n column=$query.n#1 INT64
+    query: ProjectScan column_list=[$query.n#1]
+      exprs: column=$query.n#1 INT64 expr=Literal(Int64(-1), INT64)
+      input: SingleRowScan
 
 # Untyped null defaults to int64
 SELECT NULL AS n
   tree: QueryStmt
-    output_columns:
-      n := $query.n#1 [INT64]
-    ProjectScan [$query.n#1]
-      n#1 := Literal(Null) [INT64]
-      SingleRowScan
+    output_columns: name=n column=$query.n#1 INT64
+    query: ProjectScan column_list=[$query.n#1]
+      exprs: column=$query.n#1 INT64 expr=Literal(Null, INT64)
+      input: SingleRowScan
 
 # Null coerces to bool in logical op
 SELECT NULL AND TRUE AS b
   tree: QueryStmt
-    output_columns:
-      b := $query.b#1 [BOOL]
-    ProjectScan [$query.b#1]
-      b#1 := $and(Literal(Null) [BOOL], Literal(Bool(true)) [BOOL]) [BOOL]
-      SingleRowScan
+    output_columns: name=b column=$query.b#1 BOOL
+    query: ProjectScan column_list=[$query.b#1]
+      exprs: column=$query.b#1 BOOL expr=FunctionCall($and, args=[Literal(Null, BOOL), Literal(Bool(true), BOOL)], BOOL)
+      input: SingleRowScan
 
 # Null case branch takes sibling type
 SELECT CASE WHEN x > 0 THEN NULL ELSE 'y' END AS c FROM t
   tree: QueryStmt
-    output_columns:
-      c := $query.c#3 [STRING]
-    ProjectScan [$query.c#3]
-      c#3 := $case_no_value($greater(ColumnRef(t.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL], Literal(Null) [STRING], Literal(String("y")) [STRING]) [STRING]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=c column=$query.c#3 STRING
+    query: ProjectScan column_list=[$query.c#3]
+      exprs: column=$query.c#3 STRING expr=FunctionCall($case_no_value, args=[FunctionCall($greater, args=[ColumnRef(t.x#1 INT64), Literal(Int64(0), INT64)], BOOL), Literal(Null, STRING), Literal(String("y"), STRING)], STRING)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Bytes literal resolves to its decoded byte sequence
 SELECT b"y" AS v
   tree: QueryStmt
-    output_columns:
-      v := $query.v#1 [BYTES]
-    ProjectScan [$query.v#1]
-      v#1 := Literal(Bytes([121])) [BYTES]
-      SingleRowScan
+    output_columns: name=v column=$query.v#1 BYTES
+    query: ProjectScan column_list=[$query.v#1]
+      exprs: column=$query.v#1 BYTES expr=Literal(Bytes([121]), BYTES)
+      input: SingleRowScan
 
 # A string literal carries its decoded value not its spelling
 SELECT '\x41\x42' AS v
   tree: QueryStmt
-    output_columns:
-      v := $query.v#1 [STRING]
-    ProjectScan [$query.v#1]
-      v#1 := Literal(String("AB")) [STRING]
-      SingleRowScan
+    output_columns: name=v column=$query.v#1 STRING
+    query: ProjectScan column_list=[$query.v#1]
+      exprs: column=$query.v#1 STRING expr=Literal(String("AB"), STRING)
+      input: SingleRowScan
 
 # Adjacent string literals resolve to one concatenated value
 SELECT "ab" "cd" AS v
   tree: QueryStmt
-    output_columns:
-      v := $query.v#1 [STRING]
-    ProjectScan [$query.v#1]
-      v#1 := Literal(String("abcd")) [STRING]
-      SingleRowScan
+    output_columns: name=v column=$query.v#1 STRING
+    query: ProjectScan column_list=[$query.v#1]
+      exprs: column=$query.v#1 STRING expr=Literal(String("abcd"), STRING)
+      input: SingleRowScan
 
 # Hex integer literal resolves to its decoded int64 value
 SELECT 0x1F + 0x0 AS n
   tree: QueryStmt
-    output_columns:
-      n := $query.n#1 [INT64]
-    ProjectScan [$query.n#1]
-      n#1 := $add(Literal(Int64(31)) [INT64], Literal(Int64(0)) [INT64]) [INT64]
-      SingleRowScan
+    output_columns: name=n column=$query.n#1 INT64
+    query: ProjectScan column_list=[$query.n#1]
+      exprs: column=$query.n#1 INT64 expr=FunctionCall($add, args=[Literal(Int64(31), INT64), Literal(Int64(0), INT64)], INT64)
+      input: SingleRowScan
 
 # A float literal is a FLOAT64, however written
 SELECT 1.5, 1., .5, 1.5e3
-  tree: $col1#1 := Literal(Float64(1.5)) [FLOAT64]
-  tree: $col2#2 := Literal(Float64(1.0)) [FLOAT64]
-  tree: $col3#3 := Literal(Float64(0.5)) [FLOAT64]
-  tree: $col4#4 := Literal(Float64(1500.0)) [FLOAT64]
+  tree: $col1#1 FLOAT64 expr=Literal(Float64(1.5), FLOAT64)
+  tree: $col2#2 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
+  tree: $col3#3 FLOAT64 expr=Literal(Float64(0.5), FLOAT64)
+  tree: $col4#4 FLOAT64 expr=Literal(Float64(1500.0), FLOAT64)
 # Two literals of one FLOAT64 value each keep their own text.
 SELECT [CAST(1 AS BIGNUMERIC), 1.1, 1.1000000000000000888178419700125232338905334472656250]
-  tree: Literal(Array([Decimal("1"), Decimal("1.1"), Decimal("1.10000000000000008881784197001252323389")]), has_explicit_type) [ARRAY<BIGNUMERIC>]
+  tree: Literal(Array([Decimal("1"), Decimal("1.1"), Decimal("1.10000000000000008881784197001252323389")]), ARRAY<BIGNUMERIC>, has_explicit_type)
 
 # A struct supertype is fieldwise and keeps only dominant names
 SELECT [STRUCT(NULL AS x), STRUCT(STRUCT(1 AS leaked) AS x)]
-  tree: $col1 := $query.$col1#1 [ARRAY<STRUCT<x STRUCT<INT64>>>]
+  tree: name=$col1 column=$query.$col1#1 ARRAY<STRUCT<x STRUCT<INT64>>>

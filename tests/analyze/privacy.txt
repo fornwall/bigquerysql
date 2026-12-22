@@ -1,21 +1,21 @@
 # Differential privacy select builds its dedicated scan
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=0.01, max_groups_contributed=1, privacy_unit_column=x) COUNT(*) AS c, label FROM t GROUP BY label
   tree: DifferentialPrivacyAggregateScan
-  tree: $differential_privacy_count_star()
-  tree: epsilon := Literal(Float64(1.0)) [FLOAT64]
-  tree: delta := Literal(Float64(0.01)) [FLOAT64]
-  tree: max_groups_contributed := Literal(Int64(1)) [INT64]
-  tree: privacy_unit_column := ColumnRef(t.x#1) [INT64]
+  tree: AggregateFunctionCall($differential_privacy_count_star, INT64)
+  tree: name=epsilon value=Literal(Float64(1.0), FLOAT64)
+  tree: name=delta value=Literal(Float64(0.01), FLOAT64)
+  tree: name=max_groups_contributed value=Literal(Int64(1), INT64)
+  tree: name=privacy_unit_column value=ColumnRef(t.x#1 INT64)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=x) SUM(x, contribution_bounds_per_group => (0, 100)) FROM t
-  tree: $differential_privacy_sum(ColumnRef(t.x#1) [INT64], Literal(Struct([Int64(0), Int64(100)])) [STRUCT<INT64, INT64>])
+  tree: AggregateFunctionCall($differential_privacy_sum, args=[ColumnRef(t.x#1 INT64), Literal(Struct([Int64(0), Int64(100)]), STRUCT<INT64, INT64>)]
 
 # A parenthesized privacy unit column is still a path expression
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=(x)) COUNT(*) FROM t
-  tree: privacy_unit_column := ColumnRef(t.x#1) [INT64]
+  tree: name=privacy_unit_column value=ColumnRef(t.x#1 INT64)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=((x))) COUNT(*) FROM t
-  tree: privacy_unit_column := ColumnRef(t.x#1) [INT64]
+  tree: name=privacy_unit_column value=ColumnRef(t.x#1 INT64)
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=(value)) COUNT(*) FROM KeyValue
-  tree: privacy_unit_column := ColumnRef(KeyValue.Value#2) [STRING]
+  tree: name=privacy_unit_column value=ColumnRef(KeyValue.Value#2 STRING)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, privacy_unit_column=('x')) COUNT(*) FROM t
   Differential privacy option must be a path expression at [1:76]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, privacy_unit_column=(SELECT 1)) COUNT(*) FROM t
@@ -24,14 +24,14 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, privacy_unit_column=(SELEC
 # Aggregation threshold select builds its dedicated ordinary aggregate scan
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=value) COUNT(*) AS c, key FROM KeyValue GROUP BY key
   tree: AggregationThresholdAggregateScan
-  tree: aggregate: c#3 := $count_star() [INT64]
-  tree: threshold := Literal(Int64(1)) [INT64]
-  tree: privacy_unit_column := ColumnRef(KeyValue.Value#2) [STRING]
+  tree: $aggregate.c#3 INT64 expr=AggregateFunctionCall($count_star, INT64)
+  tree: name=threshold value=Literal(Int64(1), INT64)
+  tree: name=privacy_unit_column value=ColumnRef(KeyValue.Value#2 STRING)
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=x) COUNT(*), label FROM t GROUP BY ROLLUP(label)
-  tree: grouping sets: ROLLUP
+  tree: grouping_set_list=[Rollup(
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=value) 1 AS one FROM KeyValue GROUP BY key
-  tree: AggregationThresholdAggregateScan []
-  tree: group_by: key#
+  tree: AggregationThresholdAggregateScan
+  tree: group_by_list: column=$groupby.key#
 
 # Aggregation threshold option and query errors
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(no_such_option=1, privacy_unit_column=uid) COUNT(*) FROM (SELECT 1 AS uid)
@@ -65,7 +65,7 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) x FROM t
 
 # Differential privacy enum options resolve
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, group_selection_strategy=LAPLACE_THRESHOLD, privacy_unit_column=label) COUNT(*) FROM t
-  tree: group_selection_strategy := Literal(Enum(1)) [DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY]
+  tree: name=group_selection_strategy value=Literal(Enum(1), DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(group_selection_strategy=NOT_A_STRATEGY) COUNT(*) FROM t
   InvalidClauseArgument: Invalid enum value NOT_A_STRATEGY for type DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:67]
 
@@ -96,11 +96,11 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_c
 
 # A coerced dp bound is a float64 pair literal
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, max_groups_contributed=1, privacy_unit_column=uid) AVG(uid, contribution_bounds_per_group => (0,100)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
-  tree: $differential_privacy_avg(Cast(GetStructField(ColumnRef($array.$unnest1#1) [STRUCT<uid INT64, d FLOAT64>], 0) [INT64]) [FLOAT64], Literal(Struct([Float64(0.0), Float64(100.0)])) [STRUCT<FLOAT64, FLOAT64>]) [FLOAT64]
+  tree: FunctionCall($differential_privacy_avg, args=[Cast(GetStructField(ColumnRef($array.$unnest1#1 STRUCT<uid INT64, d FLOAT64>), 0, INT64), FLOAT64), Literal(Struct([Float64(0.0), Float64(100.0)]), STRUCT<FLOAT64, FLOAT64>)], FLOAT64)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, max_groups_contributed=1, privacy_unit_column=uid) SUM(uid, contribution_bounds_per_group => (0.5, 1)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
-  tree: $differential_privacy_sum(Cast(GetStructField(ColumnRef($array.$unnest1#1) [STRUCT<uid INT64, d FLOAT64>], 0) [INT64]) [FLOAT64], Literal(Struct([Float64(0.5), Float64(1.0)])) [STRUCT<FLOAT64, FLOAT64>]) [FLOAT64]
+  tree: FunctionCall($differential_privacy_sum, args=[Cast(GetStructField(ColumnRef($array.$unnest1#1 STRUCT<uid INT64, d FLOAT64>), 0, INT64), FLOAT64), Literal(Struct([Float64(0.5), Float64(1.0)]), STRUCT<FLOAT64, FLOAT64>)], FLOAT64)
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, max_groups_contributed=1, privacy_unit_column=uid) AVG(d, contribution_bounds_per_group => STRUCT<a INT64, b INT64>(0, 1)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
-  tree: Literal(Struct([Float64(0.0), Float64(1.0)]), has_explicit_type) [STRUCT<FLOAT64, FLOAT64>]) [FLOAT64]
+  tree: Literal(Struct([Float64(0.0), Float64(1.0)]), STRUCT<FLOAT64, FLOAT64>, has_explicit_type)], FLOAT64)
 
 # A dp aggregate rejects argument modifiers as an aggregate operator
 # Every DP aggregate is a `$differential_privacy_*` operator, so its modifier refusals say
@@ -140,11 +140,11 @@ SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold += 10, privacy_unit_column =
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon += 1) COUNT(*) AS c FROM (SELECT 1 AS id, 2 AS x)
   A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit column at [1:1]
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon += 1, delta = 1e-5, privacy_unit_column = id) COUNT(*) AS c FROM (SELECT 1 AS id, 2 AS x)
-  tree: epsilon+= Literal(Float64(1.0)) [FLOAT64]
+  tree: name=epsilon value=Literal(Float64(1.0), FLOAT64)
 
 # The default assignment operator keeps printing its own spelling
 ALTER TABLE t SET OPTIONS(description = 'x')
-  tree: description := Literal(String("x")) [STRING]
+  tree: name=description value=Literal(String("x"), STRING)
 
 # Only the enabled dp options are accepted
 SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=event_id, max_groups_contributed=3) COUNT(x) FROM (SELECT 1 AS event_id, 2 AS x)

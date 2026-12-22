@@ -96,7 +96,7 @@ fn prepare_resolved(phase: &str, nesting: Nesting) -> Option<Phase> {
         "compare_resolved" => Box::new(move || forget((tree == copy, tree, copy))),
         "debug_resolved" => Box::new(move || forget((write!(Sink(0), "{tree:?}"), tree))),
         "render_resolved" => Box::new(move || {
-            forget((tree.statement().write_debug_string(&mut Sink(0)), tree));
+            forget((tree.statement().debug_string(), tree));
         }),
         "validate" => Box::new(move || {
             forget((resolved::validate::validate(tree.statement()), tree));

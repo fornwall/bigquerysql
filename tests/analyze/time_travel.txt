@@ -138,34 +138,24 @@ SELECT * FROM (SELECT [1] arr) t WHERE EXISTS(SELECT * FROM t.arr FOR SYSTEM_TIM
 # Timestamp snapshot stays on the scan
 SELECT x FROM t AS historical FOR SYSTEM TIME AS OF TIMESTAMP '2026-09-15 00:00:00+00'
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    ProjectScan [t.x#1]
-      TableScan(t AS historical) [t.x#1] column_index_list=[0]
-        for_system_time_expr:
-          Literal(Timestamp(1789430400000000000000), has_explicit_type) [TIMESTAMP]
+    output_columns: name=x column=t.x#1 INT64
+    query: ProjectScan column_list=[t.x#1]
+      input: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1789430400000000000000), TIMESTAMP, has_explicit_type) alias=historical column_list=[t.x#1] column_index_list=[0]
 
 # String snapshot coercion preserves literal explicitness
 SELECT x FROM t FOR SYSTEM_TIME AS OF '2026-09-15 00:00:00+00'
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    ProjectScan [t.x#1]
-      TableScan(t) [t.x#1] column_index_list=[0]
-        for_system_time_expr:
-          Literal(Timestamp(1789430400000000000000)) [TIMESTAMP]
+    output_columns: name=x column=t.x#1 INT64
+    query: ProjectScan column_list=[t.x#1]
+      input: TableScan table=t path=t for_system_time_expr=Literal(Timestamp(1789430400000000000000), TIMESTAMP) column_list=[t.x#1] column_index_list=[0]
 
 # Sampling retains the snapshot
 SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYSTEM (10 PERCENT)
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    ProjectScan [t.x#1]
-      SampleScan(system, Percent) [t.x#1]
-        size: Literal(Int64(10)) [INT64]
-        TableScan(t) [t.x#1] column_index_list=[0]
-          for_system_time_expr:
-            current_timestamp() [TIMESTAMP]
+    output_columns: name=x column=t.x#1 INT64
+    query: ProjectScan column_list=[t.x#1]
+      input: SampleScan method=system size=Literal(Int64(10), INT64) unit=Percent column_list=[t.x#1]
+        input_scan: TableScan table=t path=t for_system_time_expr=FunctionCall(current_timestamp, TIMESTAMP) column_list=[t.x#1] column_index_list=[0]
 
 # A snapshot time of another type is a type error
 SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()
@@ -209,15 +199,12 @@ CREATE TABLE FUNCTION sq_scratch.tt_struct_arg(p STRUCT<arr ARRAY<INT64>>) AS SE
 # A snapshot stays on its catalog scan
 SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    ProjectScan [t.x#1]
-      TableScan(t) [t.x#1] column_index_list=[0]
-        for_system_time_expr:
-          current_timestamp() [TIMESTAMP]
+    output_columns: name=x column=t.x#1 INT64
+    query: ProjectScan column_list=[t.x#1]
+      input: TableScan table=t path=t for_system_time_expr=FunctionCall(current_timestamp, TIMESTAMP) column_list=[t.x#1] column_index_list=[0]
 WITH historical AS (SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()) SELECT * FROM historical
-  tree: for_system_time_expr:
+  tree: for_system_time_expr=
 
 # A snapshot time can name a constant
 SELECT * FROM t FOR SYSTEM_TIME AS OF snapshot_time
-  tree: Constant(snapshot_time) [TIMESTAMP]
+  tree: Constant(snapshot_time, TIMESTAMP)

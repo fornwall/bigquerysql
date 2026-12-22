@@ -21,32 +21,28 @@ SELECT arr[OFFSET(DISTINCT 0)] FROM nested
 # A struct subscript reads a literal field position
 SELECT st[0] FROM nested
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    ProjectScan [$query.$col1#3]
-      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
-      TableScan(nested) [nested.st#2] column_index_list=[1]
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: ProjectScan column_list=[$query.$col1#3]
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[OFFSET(0)] FROM nested
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    ProjectScan [$query.$col1#3]
-      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
-      TableScan(nested) [nested.st#2] column_index_list=[1]
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: ProjectScan column_list=[$query.$col1#3]
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[ORDINAL(1)] FROM nested
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    ProjectScan [$query.$col1#3]
-      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
-      TableScan(nested) [nested.st#2] column_index_list=[1]
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: ProjectScan column_list=[$query.$col1#3]
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT st[SAFE_OFFSET(0)] FROM nested
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    ProjectScan [$query.$col1#3]
-      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
-      TableScan(nested) [nested.st#2] column_index_list=[1]
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: ProjectScan column_list=[$query.$col1#3]
+      exprs: column=$query.$col1#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64, field_expr_is_positional)
+      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 SELECT label[OFFSET(0)] FROM t
   Subscript access using [OFFSET()] is not supported on values of type STRING at [1:13]
 SELECT label[SAFE_KEY('a')] FROM t
@@ -62,11 +58,11 @@ SELECT st[KEY('a')] FROM nested
 
 # Struct field access resolves to get struct field
 SELECT st.b FROM nested
-  tree: b := $query.b#3 [STRING]
+  tree: name=b column=$query.b#3 STRING
 SELECT st.A FROM nested
   tree: GetStructField
 SELECT STRUCT(1 AS a).a
-  tree: a#1 := GetStructField(Literal(Struct([Int64(1)])) [STRUCT<a INT64>], 0) [INT64]
+  tree: a#1 INT64 expr=GetStructField(Literal(Struct([Int64(1)]), STRUCT<a INT64>), 0, INT64)
 SELECT st.(a) FROM nested
   Generalized field access is not supported on expressions of type STRUCT<a INT64, b STRING> at [1:12]
 SELECT x.(a.b) FROM t
@@ -96,27 +92,27 @@ SELECT CAST(NULL AS JSON).a AS a FROM UNNEST([1]) ORDER BY 1
 
 # All literal array constructor folds into an array literal
 SELECT [] AS a
-  tree: a := $query.a#1 [ARRAY<INT64>]
+  tree: name=a column=$query.a#1 ARRAY<INT64>
 SELECT [NULL] AS a
-  tree: a := $query.a#1 [ARRAY<INT64>]
+  tree: name=a column=$query.a#1 ARRAY<INT64>
 SELECT [1, NULL, 3] AS a
-  tree: Literal(Array([Int64(1), Null, Int64(3)])) [ARRAY<INT64>]
+  tree: Literal(Array([Int64(1), Null, Int64(3)]), ARRAY<INT64>)
 
 # Make array result type comes from the dominant coerced argument
 SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1 AS X)]
-  tree: Literal(Array([Struct([Int64(1)])]), has_explicit_type) [ARRAY<STRUCT<x INT64>>]
+  tree: Literal(Array([Struct([Int64(1)])]), ARRAY<STRUCT<x INT64>>, has_explicit_type)
 SELECT ARRAY<STRUCT<x INT64>>[s] FROM (SELECT STRUCT(x AS X) AS s FROM t)
-  tree: $make_array(ColumnRef($subquery1.s#3) [STRUCT<X INT64>]) [ARRAY<STRUCT<X INT64>>]
+  tree: FunctionCall($make_array, args=[ColumnRef($subquery1.s#3 STRUCT<X INT64>)], ARRAY<STRUCT<X INT64>>)
 SELECT ARRAY<STRUCT<x INT64>>[s, u] FROM (SELECT STRUCT(x AS X) AS s, STRUCT(x AS xX) AS u FROM t)
-  tree: [ARRAY<STRUCT<X INT64>>]
+  tree: column=$query.$col1#5 ARRAY<STRUCT<X INT64>>
 SELECT ARRAY<STRUCT<x INT64>>[u, s] FROM (SELECT STRUCT(x AS X) AS s, STRUCT(x AS xX) AS u FROM t)
-  tree: [ARRAY<STRUCT<x INT64>>]
+  tree: column=$query.$col1#5 ARRAY<STRUCT<x INT64>>
 
 # Array element type is the common supertype of the elements
 SELECT [1, 2.5] AS a
-  tree: Literal(Array([Float64(1.0), Float64(2.5)])) [ARRAY<FLOAT64>]
+  tree: Literal(Array([Float64(1.0), Float64(2.5)]), ARRAY<FLOAT64>)
 SELECT [x, 2.5] AS a FROM t
-  tree: $make_array(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [ARRAY<FLOAT64>]
+  tree: FunctionCall($make_array, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(2.5), FLOAT64)], ARRAY<FLOAT64>)
 SELECT ['a', b'b']
   Array elements of types {STRING, BYTES} do not have a common supertype at [1:8]
 SELECT ['a', 3]
@@ -138,27 +134,27 @@ SELECT [arr] FROM nested
 SELECT [[1], nosuch]
   Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
 SELECT [CAST(1 AS NUMERIC), 2] AS a
-  tree: Literal(Array([Decimal("1"), Decimal("2")]), has_explicit_type) [ARRAY<NUMERIC>]
+  tree: Literal(Array([Decimal("1"), Decimal("2")]), ARRAY<NUMERIC>, has_explicit_type)
 
 # An array of structs supertypes field by field
 SELECT [STRUCT(5.0 AS x, 1.0 AS y), STRUCT(5.0, 2.0)]
-  tree: Literal(Array([Struct([Float64(5.0), Float64(1.0)]), Struct([Float64(5.0), Float64(2.0)])])) [ARRAY<STRUCT<x FLOAT64, y FLOAT64>>]
+  tree: Literal(Array([Struct([Float64(5.0), Float64(1.0)]), Struct([Float64(5.0), Float64(2.0)])]), ARRAY<STRUCT<x FLOAT64, y FLOAT64>>)
 SELECT [STRUCT(1 AS a), STRUCT(1.5 AS b)]
-  tree: Literal(Array([Struct([Float64(1.0)]), Struct([Float64(1.5)])])) [ARRAY<STRUCT<a FLOAT64>>]
+  tree: Literal(Array([Struct([Float64(1.0)]), Struct([Float64(1.5)])]), ARRAY<STRUCT<a FLOAT64>>)
 SELECT [STRUCT(1 AS a), STRUCT(2 AS b)]
-  tree: Literal(Array([Struct([Int64(1)]), Struct([Int64(2)])])) [ARRAY<STRUCT<a INT64>>]
+  tree: Literal(Array([Struct([Int64(1)]), Struct([Int64(2)])]), ARRAY<STRUCT<a INT64>>)
 SELECT [STRUCT(2 AS b), STRUCT(1 AS a)]
-  tree: Literal(Array([Struct([Int64(2)]), Struct([Int64(1)])])) [ARRAY<STRUCT<b INT64>>]
+  tree: Literal(Array([Struct([Int64(2)]), Struct([Int64(1)])]), ARRAY<STRUCT<b INT64>>)
 SELECT [STRUCT(STRUCT(1 AS i) AS s), STRUCT(STRUCT(2 AS j))]
-  tree: Literal(Array([Struct([Struct([Int64(1)])]), Struct([Struct([Int64(2)])])])) [ARRAY<STRUCT<s STRUCT<i INT64>>>]
+  tree: Literal(Array([Struct([Struct([Int64(1)])]), Struct([Struct([Int64(2)])])]), ARRAY<STRUCT<s STRUCT<i INT64>>>)
 SELECT [STRUCT(NULL AS s, 1 AS k), STRUCT(STRUCT(2 AS j), 2)]
-  tree: $make_array(MakeStruct(Literal(Null) [STRUCT<INT64>], Literal(Int64(1)) [INT64]) [STRUCT<s STRUCT<INT64>, k INT64>], Literal(Struct([Struct([Int64(2)]), Int64(2)])) [STRUCT<s STRUCT<INT64>, k INT64>]) [ARRAY<STRUCT<s STRUCT<INT64>, k INT64>>]
+  tree: FunctionCall($make_array, args=[MakeStruct(fields=[Literal(Null, STRUCT<INT64>), Literal(Int64(1), INT64)], STRUCT<s STRUCT<INT64>, k INT64>), Literal(Struct([Struct([Int64(2)]), Int64(2)]), STRUCT<s STRUCT<INT64>, k INT64>)], ARRAY<STRUCT<s STRUCT<INT64>, k INT64>>)
 SELECT [STRUCT(NULL AS q), STRUCT(1 AS b)]
-  tree: $make_array(MakeStruct(Literal(Null) [INT64]) [STRUCT<q INT64>], Literal(Struct([Int64(1)])) [STRUCT<q INT64>]) [ARRAY<STRUCT<q INT64>>]
+  tree: FunctionCall($make_array, args=[MakeStruct(fields=[Literal(Null, INT64)], STRUCT<q INT64>), Literal(Struct([Int64(1)]), STRUCT<q INT64>)], ARRAY<STRUCT<q INT64>>)
 SELECT [STRUCT(1 AS k, 10 AS v), STRUCT(1, NULL), STRUCT(2, 20)]
-  tree: $make_array(Literal(Struct([Int64(1), Int64(10)])) [STRUCT<k INT64, v INT64>], MakeStruct(Literal(Int64(1)) [INT64], Literal(Null) [INT64]) [STRUCT<k INT64, v INT64>], Literal(Struct([Int64(2), Int64(20)])) [STRUCT<k INT64, v INT64>]) [ARRAY<STRUCT<k INT64, v INT64>>]
+  tree: FunctionCall($make_array, args=[Literal(Struct([Int64(1), Int64(10)]), STRUCT<k INT64, v INT64>), MakeStruct(fields=[Literal(Int64(1), INT64), Literal(Null, INT64)], STRUCT<k INT64, v INT64>), Literal(Struct([Int64(2), Int64(20)]), STRUCT<k INT64, v INT64>)], ARRAY<STRUCT<k INT64, v INT64>>)
 SELECT [STRUCT(1 AS a, 'x' AS b), STRUCT(NULL, NULL)]
-  tree: $make_array(Literal(Struct([Int64(1), String("x")])) [STRUCT<a INT64, b STRING>], MakeStruct(Literal(Null) [INT64], Literal(Null) [STRING]) [STRUCT<a INT64, b STRING>]) [ARRAY<STRUCT<a INT64, b STRING>>]
+  tree: FunctionCall($make_array, args=[Literal(Struct([Int64(1), String("x")]), STRUCT<a INT64, b STRING>), MakeStruct(fields=[Literal(Null, INT64), Literal(Null, STRING)], STRUCT<a INT64, b STRING>)], ARRAY<STRUCT<a INT64, b STRING>>)
 SELECT [STRUCT(NULL, NULL), STRUCT(1 AS a, 'x' AS b)]
   Array elements of types {STRUCT<INT64, INT64>, STRUCT<a INT64, b STRING>} do not have a common supertype at [1:8]
 SELECT [NULL, STRUCT(NULL, NULL), STRUCT(1 AS a, 'x' AS b)]
@@ -212,54 +208,48 @@ SELECT RANGE_BUCKET(1.0, [1, 2])
 # Array subscript lowers to its position builtin
 SELECT arr[OFFSET(0)] AS e FROM nested
   tree: QueryStmt
-    output_columns:
-      e := $query.e#3 [INT64]
-    ProjectScan [$query.e#3]
-      e#3 := $array_at_offset(ColumnRef(nested.arr#1) [ARRAY<INT64>], Literal(Int64(0)) [INT64]) [INT64]
-      TableScan(nested) [nested.arr#1] column_index_list=[0]
+    output_columns: name=e column=$query.e#3 INT64
+    query: ProjectScan column_list=[$query.e#3]
+      exprs: column=$query.e#3 INT64 expr=FunctionCall($array_at_offset, args=[ColumnRef(nested.arr#1 ARRAY<INT64>), Literal(Int64(0), INT64)], INT64)
+      input: TableScan table=nested path=nested column_list=[nested.arr#1] column_index_list=[0]
 
 # Struct field access resolves to get struct field
 SELECT nested.st.a AS f FROM nested
   tree: QueryStmt
-    output_columns:
-      f := $query.f#3 [INT64]
-    ProjectScan [$query.f#3]
-      f#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0) [INT64]
-      TableScan(nested) [nested.st#2] column_index_list=[1]
+    output_columns: name=f column=$query.f#3 INT64
+    query: ProjectScan column_list=[$query.f#3]
+      exprs: column=$query.f#3 INT64 expr=GetStructField(ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>), 0, INT64)
+      input: TableScan table=nested path=nested column_list=[nested.st#2] column_index_list=[1]
 
 # Field access on a json value
 SELECT CAST(NULL AS JSON).a
   tree: QueryStmt
-    output_columns:
-      a := $query.a#1 [JSON]
-    ProjectScan [$query.a#1]
-      a#1 := GetJsonField(Literal(Null, has_explicit_type) [JSON], a) [JSON]
-      SingleRowScan
+    output_columns: name=a column=$query.a#1 JSON
+    query: ProjectScan column_list=[$query.a#1]
+      exprs: column=$query.a#1 JSON expr=GetJsonField(Literal(Null, JSON, has_explicit_type), field_name=a, JSON)
+      input: SingleRowScan
 SELECT json_col.a.b AS f FROM JSONTable
   tree: QueryStmt
-    output_columns:
-      f := $query.f#2 [JSON]
-    ProjectScan [$query.f#2]
-      f#2 := GetJsonField(GetJsonField(ColumnRef(JSONTable.json_col#1) [JSON], a) [JSON], b) [JSON]
-      TableScan(JSONTable) [JSONTable.json_col#1] column_index_list=[0]
+    output_columns: name=f column=$query.f#2 JSON
+    query: ProjectScan column_list=[$query.f#2]
+      exprs: column=$query.f#2 JSON expr=GetJsonField(GetJsonField(ColumnRef(JSONTable.json_col#1 JSON), field_name=a, JSON), field_name=b, JSON)
+      input: TableScan table=JSONTable path=JSONTable column_list=[JSONTable.json_col#1] column_index_list=[0]
 
 # All literal array constructor folds into an array literal
 SELECT [1, 2, 3] AS a
   tree: QueryStmt
-    output_columns:
-      a := $query.a#1 [ARRAY<INT64>]
-    ProjectScan [$query.a#1]
-      a#1 := Literal(Array([Int64(1), Int64(2), Int64(3)])) [ARRAY<INT64>]
-      SingleRowScan
+    output_columns: name=a column=$query.a#1 ARRAY<INT64>
+    query: ProjectScan column_list=[$query.a#1]
+      exprs: column=$query.a#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)
+      input: SingleRowScan
 
 # Array constructor with a non literal element lowers to make array
 SELECT [x, 2] AS a FROM t
   tree: QueryStmt
-    output_columns:
-      a := $query.a#3 [ARRAY<INT64>]
-    ProjectScan [$query.a#3]
-      a#3 := $make_array(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [ARRAY<INT64>]
-      TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=a column=$query.a#3 ARRAY<INT64>
+    query: ProjectScan column_list=[$query.a#3]
+      exprs: column=$query.a#3 ARRAY<INT64> expr=FunctionCall($make_array, args=[ColumnRef(t.x#1 INT64), Literal(Int64(2), INT64)], ARRAY<INT64>)
+      input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # Array element type is the common supertype of the elements
 SELECT [([1])]

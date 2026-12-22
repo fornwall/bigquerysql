@@ -58,33 +58,34 @@ SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', TRUE)
 
 # A catalog function returns the columns that are read, and all of them to a graph
 SELECT value, label FROM emit(1)
-  tree: TvfScan(emit) [emit.value#1, emit.label#2] column_index_list=[0, 1]
+  tree: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING> column_index_list=[0, 1] column_list=[emit.value#1, emit.label#2]
 SELECT label FROM emit(1) AS e
-  tree: TvfScan(emit AS e) [emit.label#2] column_index_list=[1]
+  tree: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING> column_index_list=[1] alias=e column_list=[emit.label#2]
 SELECT 1 FROM emit(1)
-  tree: TvfScan(emit) [] column_index_list=[]
+  tree: QueryStmt
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: ProjectScan column_list=[$query.$col1#3]
+      exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
+      input: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING>
+        argument_list: Expr Literal(Int64(1), INT64)
 # The signature of the call holds the NaN of its argument, which equals itself there
 SELECT result FROM takes_float64(CAST('nan' AS FLOAT64))
 GRAPH ds.g LET x = 1 CALL emit(x) YIELD value AS y RETURN y AS result
   tree: QueryStmt
-    output_columns:
-      result := $graph_table.result#4 [INT64]
-    GraphTableScan(ds.g) [$graph_table.result#4]
-      GraphLinearScan [$graph_table.result#4]
-        GraphLinearScan [$graph_table.result#4]
-          ProjectScan [$graph_table.x#1]
-            x#1 := Literal(Int64(1)) [INT64]
-            SingleRowScan
-          GraphCallScan [$graph_table.x#1, emit.value#2, emit.label#3]
-            parameters: [$graph_table.x#1]
-            subquery:
-              TvfScan(emit) [emit.value#2, emit.label#3] column_index_list=[0, 1]
-                argument: ColumnRef($graph_table.x#1, correlated) [INT64]
-            input:
-              GraphRefScan [$graph_table.x#1]
-          ProjectScan [$graph_table.result#4]
-            result#4 := ColumnRef(emit.value#2) [INT64]
-            GraphRefScan [$graph_table.x#1, emit.value#2]
+    output_columns: name=result column=$graph_table.result#4 INT64
+    query: GraphTableScan property_graph=ds.g column_list=[$graph_table.result#4]
+      input_scan: GraphLinearScan column_list=[$graph_table.result#4]
+        scan_list: GraphLinearScan column_list=[$graph_table.result#4]
+          scan_list: ProjectScan column_list=[$graph_table.x#1]
+            exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+          scan_list: GraphCallScan parameter_list=[($graph_table.x#1 INT64)] column_list=[$graph_table.x#1, emit.value#2, emit.label#3]
+            subquery: TvfScan tvf=Catalog emit function_call_signature=(input => INT64) -> TABLE<value INT64, label STRING> column_index_list=[0, 1] column_list=[emit.value#2, emit.label#3]
+              argument_list: Expr ColumnRef($graph_table.x#1 INT64, is_correlated)
+            input_scan: GraphRefScan column_list=[$graph_table.x#1]
+          scan_list: ProjectScan column_list=[$graph_table.result#4]
+            exprs: column=$graph_table.result#4 INT64 expr=ColumnRef(emit.value#2 INT64)
+            input: GraphRefScan column_list=[$graph_table.x#1, emit.value#2]
 GRAPH ds.g MATCH (n) CALL twice(n.id) YIELD `a b` RETURN 1 AS x
   Ambiguous name: `a b` at [1:45]
 # BigQuery answers 400 invalidQuery for a missing function and 404 notFound for a missing table
@@ -93,38 +94,37 @@ SELECT * FROM missing_tvf(no_such_column)
 
 # A subquery in an argument of a graph call receives its variables as correlated columns
 GRAPH ds.g LET x = 1 CALL emit((SELECT (SELECT z + x) FROM UNNEST([1]) AS z)) YIELD value AS y RETURN y AS result
-  tree: parameters: [$graph_table.x#1]
-  tree: parameter_list: $graph_table.x#1 (correlated)
-  tree: parameter_list: $graph_table.x#1 (correlated), $array.z#2
+  tree: GraphCallScan parameter_list=[($graph_table.x#1 INT64)]
+  tree: SubqueryExpr(Scalar, parameter_list=[($graph_table.x#1 INT64, is_correlated)]
+  tree: parameter_list=[($graph_table.x#1 INT64, is_correlated), ($array.z#2 INT64)]
 GRAPH ds.g MATCH (n) CALL emit((SELECT n.id)) YIELD value AS y RETURN y AS result
-  tree: parameters: [$element_table.n#1]
-  tree: parameter_list: $element_table.n#1 (correlated)
+  tree: GraphCallScan parameter_list=[($element_table.n#1 GRAPH_NODE(ds.g)<id INT64>)]
+  tree: SubqueryExpr(Scalar, parameter_list=[($element_table.n#1 GRAPH_NODE(ds.g)<id INT64>, is_correlated)]
 GRAPH ds.g LET x = 1 CALL emit(VALUE { MATCH (m) WHERE m.id = x RETURN m.id }) YIELD value AS y RETURN y AS result
-  tree: parameters: [$graph_table.x#1]
-  tree: parameter_list: $graph_table.x#1 (correlated)
+  tree: GraphCallScan parameter_list=[($graph_table.x#1 INT64)]
+  tree: SubqueryExpr(Scalar, parameter_list=[($graph_table.x#1 INT64, is_correlated)]
 # The column SUM(a) aggregates is no parameter of the call
 GRAPH ds.g LET x = 1 CALL emit(x + (SELECT z FROM GRAPH_TABLE(ds.g LET a = [1, 2] LET z = SUM(a) RETURN z))) YIELD value AS y RETURN y AS result
-  tree: parameters: [$graph_table.x#1]
+  tree: GraphCallScan parameter_list=[($graph_table.x#1 INT64)]
 
 # CALL PER () passes the working table, whose names its other arguments cannot use
 GRAPH ds.g LET id=1, old=2 CALL PER() whole_table(delta=>3) YIELD value AS id RETURN id
   tree: QueryStmt
-    output_columns:
-      id := $graph_table.id#5 [INT64]
-    GraphTableScan(ds.g) [$graph_table.id#5]
-      GraphLinearScan [$graph_table.id#5]
-        GraphLinearScan [$graph_table.id#5]
-          ProjectScan [$graph_table.id#1, $graph_table.old#2]
-            id#1 := Literal(Int64(1)) [INT64]
-            old#2 := Literal(Int64(2)) [INT64]
-            SingleRowScan
-          TvfScan(whole_table) [whole_table.value#3, whole_table.label#4] column_index_list=[0, 1]
-            argument: relation [$graph_table.id#1, $graph_table.old#2]
-            argument: Literal(Int64(3)) [INT64]
-              GraphRefScan [$graph_table.id#1, $graph_table.old#2]
-          ProjectScan [$graph_table.id#5]
-            id#5 := ColumnRef(whole_table.value#3) [INT64]
-            GraphRefScan [whole_table.value#3]
+    output_columns: name=id column=$graph_table.id#5 INT64
+    query: GraphTableScan property_graph=ds.g column_list=[$graph_table.id#5]
+      input_scan: GraphLinearScan column_list=[$graph_table.id#5]
+        scan_list: GraphLinearScan column_list=[$graph_table.id#5]
+          scan_list: ProjectScan column_list=[$graph_table.id#1, $graph_table.old#2]
+            exprs: column=$graph_table.id#1 INT64 expr=Literal(Int64(1), INT64)
+            exprs: column=$graph_table.old#2 INT64 expr=Literal(Int64(2), INT64)
+            input: SingleRowScan
+          scan_list: TvfScan tvf=Catalog whole_table function_call_signature=(TABLE, delta => INT64) -> TABLE<value INT64, label STRING> column_index_list=[0, 1] column_list=[whole_table.value#3, whole_table.label#4]
+            argument_list: Relation argument_column_list=[$graph_table.id#1, $graph_table.old#2]
+              scan: GraphRefScan column_list=[$graph_table.id#1, $graph_table.old#2]
+            argument_list: Expr Literal(Int64(3), INT64)
+          scan_list: ProjectScan column_list=[$graph_table.id#5]
+            exprs: column=$graph_table.id#5 INT64 expr=ColumnRef(whole_table.value#3 INT64)
+            input: GraphRefScan column_list=[whole_table.value#3]
 GRAPH ds.g LET ID=1 CALL PER() whole_table(id) RETURN value
   Name 'ID', defined in the current scope, cannot be used as a TVF argument in a CALL PER() with an empty list at [1:44]
 GRAPH ds.g LET id=1 CALL PER() whole_table((SELECT id)) RETURN value
@@ -146,35 +146,29 @@ GRAPH ds.g LET id=1 CALL PER() repeated_output(2) YIELD value RETURN value
 # BigQuery's answers are in smallquery-spectests' gql/graphs-within-sql/graph-expand.yml
 SELECT * FROM GRAPH_EXPAND('ds.g')
   tree: QueryStmt
-    output_columns:
-      PersonTable_id := GRAPH_EXPAND.PersonTable_id#1 [INT64]
-      PersonTable_person_id := GRAPH_EXPAND.PersonTable_person_id#2 [INT64]
-    ProjectScan [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
-      TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2] column_index_list=[0, 1]
-        expands: PersonTable [InputColumn(0), InputColumn(0)]
-        argument: Literal(String("ds.g")) [STRING]
-        argument: Literal(Null, has_explicit_type) [STRING]
-        argument: Literal(Null, has_explicit_type) [BOOL]
+    output_columns: name=PersonTable_id column=GRAPH_EXPAND.PersonTable_id#1 INT64
+    output_columns: name=PersonTable_person_id column=GRAPH_EXPAND.PersonTable_person_id#2 INT64
+    query: ProjectScan column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
+      input: TvfScan tvf=GraphExpand node_table=ds.g.PersonTable values=[InputColumn(0), InputColumn(0)] function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_id INT64, PersonTable_person_id INT64> column_index_list=[0, 1] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.PersonTable_person_id#2]
+        argument_list: Expr Literal(String("ds.g"), STRING)
+        argument_list: Expr Literal(Null, STRING, has_explicit_type)
+        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
 SELECT * FROM GRAPH_EXPAND('ds.unsorted')
-  tree: TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_Bravo#1, GRAPH_EXPAND.PersonTable_Zeta#2, GRAPH_EXPAND.PersonTable_apple#3] column_index_list=[0, 1, 2]
-  tree: expands: PersonTable [InputColumn(2), InputColumn(0), InputColumn(1)]
+  tree: TvfScan tvf=GraphExpand node_table=ds.unsorted.PersonTable values=[InputColumn(2), InputColumn(0), InputColumn(1)] function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_Bravo INT64, PersonTable_Zeta INT64, PersonTable_apple INT64> column_index_list=[0, 1, 2] column_list=[GRAPH_EXPAND.PersonTable_Bravo#1, GRAPH_EXPAND.PersonTable_Zeta#2, GRAPH_EXPAND.PersonTable_apple#3]
+  tree: values=[InputColumn(2), InputColumn(0), InputColumn(1)]
 SELECT * FROM GRAPH_EXPAND('ds.looped')
-  tree: TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_id#1] column_index_list=[0]
+  tree: TvfScan tvf=GraphExpand node_table=ds.looped.PersonTable values=[InputColumn(0)] function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_id INT64> column_index_list=[0] column_list=[GRAPH_EXPAND.PersonTable_id#1]
 SELECT * FROM GRAPH_EXPAND('ds.joined')
   tree: QueryStmt
-    output_columns:
-      PersonTable_id := GRAPH_EXPAND.PersonTable_id#1 [INT64]
-      LinkTable_since := GRAPH_EXPAND.LinkTable_since#2 [INT64]
-      LinkTable_source_id := GRAPH_EXPAND.LinkTable_source_id#3 [INT64]
-      OtherTable_id := GRAPH_EXPAND.OtherTable_id#4 [INT64]
-    ProjectScan [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
-      TvfScan(GRAPH_EXPAND) [GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4] column_index_list=[0, 1, 2, 3]
-        expands: PersonTable [InputColumn(0)]
-        over: LinkTable [InputColumn(0), InputColumn(1)]
-        to: OtherTable [InputColumn(0)]
-        argument: Literal(String("ds.joined")) [STRING]
-        argument: Literal(Null, has_explicit_type) [STRING]
-        argument: Literal(Null, has_explicit_type) [BOOL]
+    output_columns: name=PersonTable_id column=GRAPH_EXPAND.PersonTable_id#1 INT64
+    output_columns: name=LinkTable_since column=GRAPH_EXPAND.LinkTable_since#2 INT64
+    output_columns: name=LinkTable_source_id column=GRAPH_EXPAND.LinkTable_source_id#3 INT64
+    output_columns: name=OtherTable_id column=GRAPH_EXPAND.OtherTable_id#4 INT64
+    query: ProjectScan column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
+      input: TvfScan tvf=GraphExpand node_table=ds.joined.PersonTable values=[InputColumn(0)] joined=(ds.joined.LinkTable, edge_values=[InputColumn(0), InputColumn(1)], ds.joined.OtherTable, values=[InputColumn(0)], from_keys=[(InputColumn(0), InputColumn(1))], to_keys=[(InputColumn(0), InputColumn(2))]) function_call_signature=(STRING, [start_node => STRING], [flatten_results => BOOL]) -> TABLE<PersonTable_id INT64, LinkTable_since INT64, LinkTable_source_id INT64, OtherTable_id INT64> column_index_list=[0, 1, 2, 3] column_list=[GRAPH_EXPAND.PersonTable_id#1, GRAPH_EXPAND.LinkTable_since#2, GRAPH_EXPAND.LinkTable_source_id#3, GRAPH_EXPAND.OtherTable_id#4]
+        argument_list: Expr Literal(String("ds.joined"), STRING)
+        argument_list: Expr Literal(Null, STRING, has_explicit_type)
+        argument_list: Expr Literal(Null, BOOL, has_explicit_type)
 SELECT Person_id FROM GRAPH_EXPAND('ds.g')
   BigQuery: Unrecognized name: Person_id; Did you mean PersonTable_id? at [1:8]
   Unrecognized name: Person_id at [1:8]

@@ -156,45 +156,42 @@ SELECT * FROM ML.DESCRIBE_DATA((SELECT 1 AS x), STRUCT(3 AS num_quantiles))
 
 # Optional arguments keep their slots and take their defaults
 SELECT * FROM optional_relation_and_mode()
-  tree: argument: Literal(Null) [INT64]
-  tree: argument: omitted
-  tree: argument: Literal(String("default")) [STRING]
+  tree: argument_list: Expr Literal(Null, INT64)
+  tree: argument_list: Omitted
+  tree: argument_list: Expr Literal(String("default"), STRING)
 SELECT * FROM optional_relation_and_mode(input => (SELECT * FROM KeyValue))
-  tree: argument: relation [KeyValue.Key#1, KeyValue.Value#2]
+  tree: argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
 SELECT * FROM optional_relation_and_mode(mode => 'chosen')
-  tree: argument: Literal(String("chosen")) [STRING]
+  tree: argument_list: Expr Literal(String("chosen"), STRING)
 SELECT * FROM optional_scalars(finish => 4, lo => 1)
   tree: QueryStmt
-    output_columns:
-      out := optional_scalars.out#1 [INT64]
-    ProjectScan [optional_scalars.out#1]
-      TvfScan(optional_scalars) [optional_scalars.out#1] column_index_list=[0]
-        argument: Literal(Int64(1)) [INT64]
-        argument: Literal(Int64(2)) [INT64]
-        argument: Literal(Int64(4)) [INT64]
+    output_columns: name=out column=optional_scalars.out#1 INT64
+    query: ProjectScan column_list=[optional_scalars.out#1]
+      input: TvfScan tvf=Catalog optional_scalars function_call_signature=(lo => INT64, [hi => INT64], [finish => INT64]) -> TABLE<out INT64> column_index_list=[0] column_list=[optional_scalars.out#1]
+        argument_list: Expr Literal(Int64(1), INT64)
+        argument_list: Expr Literal(Int64(2), INT64)
+        argument_list: Expr Literal(Int64(4), INT64)
 
 # Trailing arguments without a default add nothing to the call
 SELECT * FROM optional_scalar_relation_model('value')
   tree: QueryStmt
-    output_columns:
-      out := optional_scalar_relation_model.out#1 [INT64]
-    ProjectScan [optional_scalar_relation_model.out#1]
-      TvfScan(optional_scalar_relation_model) [optional_scalar_relation_model.out#1] column_index_list=[0]
-        argument: Literal(String("value")) [STRING]
+    output_columns: name=out column=optional_scalar_relation_model.out#1 INT64
+    query: ProjectScan column_list=[optional_scalar_relation_model.out#1]
+      input: TvfScan tvf=Catalog optional_scalar_relation_model function_call_signature=([STRING], [TABLE], [MODEL]) -> TABLE<out INT64> column_index_list=[0] column_list=[optional_scalar_relation_model.out#1]
+        argument_list: Expr Literal(String("value"), STRING)
 SELECT * FROM optional_scalar_relation_model('value', TABLE KeyValue)
   tree: QueryStmt
-    output_columns:
-      out := optional_scalar_relation_model.out#3 [INT64]
-    ProjectScan [optional_scalar_relation_model.out#3]
-      TvfScan(optional_scalar_relation_model) [optional_scalar_relation_model.out#3] column_index_list=[0]
-        argument: Literal(String("value")) [STRING]
-        argument: relation [KeyValue.Key#1, KeyValue.Value#2]
-          TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=table_clause
+    output_columns: name=out column=optional_scalar_relation_model.out#3 INT64
+    query: ProjectScan column_list=[optional_scalar_relation_model.out#3]
+      input: TvfScan tvf=Catalog optional_scalar_relation_model function_call_signature=([STRING], [TABLE], [MODEL]) -> TABLE<out INT64> column_index_list=[0] column_list=[optional_scalar_relation_model.out#3]
+        argument_list: Expr Literal(String("value"), STRING)
+        argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
+          scan: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=TableClause
 
 # A pipe call places its input only where the slot is certain
 FROM KeyValue |> CALL relation_and_optional_scalar()
-  tree: argument: relation [KeyValue.Key#1, KeyValue.Value#2]
-  tree: argument: Literal(Int64(2)) [INT64]
+  tree: argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
+  tree: argument_list: Expr Literal(Int64(2), INT64)
 FROM KeyValue |> CALL optional_relation_and_mode()
   unsupported: implicit pipe input for catalog TVFs with optional preceding or named-only table arguments
 FROM KeyValue |> CALL optional_named_only_relation()
@@ -228,13 +225,13 @@ SELECT out FROM AsWritten(1)
 
 # An argument may be a model, a connection or a descriptor
 SELECT out FROM takes_a_model(TABLE KeyValue, MODEL nested_catalog.onedoublemodel)
-  tree: argument: model nested_catalog.OneDoubleModel
+  tree: argument_list: Model nested_catalog.OneDoubleModel
 SELECT out FROM takes_a_connection(CONNECTION nested_catalog.NestedConnection)
-  tree: argument: connection nested_catalog.NestedConnection
+  tree: argument_list: Connection nested_catalog.NestedConnection
 SELECT * FROM tvf_one_descriptor_resolved_names_one_relation_arg(DESCRIPTOR(int64a, int64b), (SELECT Key AS int64a, Key AS int64b FROM KeyValue))
-  tree: argument: descriptor(int64a, int64b) [KeyValue.Key#1, KeyValue.Key#1]
+  tree: argument_list: Descriptor descriptor_column_list=[KeyValue.Key#1, KeyValue.Key#1] descriptor_column_name_list=[int64a, int64b]
 SELECT * FROM tvf_one_relation_arg_one_descriptor((SELECT CAST(42 AS INT64) AS int64a), DESCRIPTOR(anything_at_all))
-  tree: argument: descriptor(anything_at_all) []
+  tree: argument_list: Descriptor descriptor_column_name_list=[anything_at_all]
 
 # An argument never fills a slot of another kind
 # The list of argument types spells a model and a connection by kind and a descriptor as INT64,
@@ -271,7 +268,7 @@ SELECT out FROM named_only(1)
       Positional argument at 1 is invalid because argument `value` can only be referred to by name at [1:17]
 # In a scalar slot a query in parentheses is a scalar subquery.
 SELECT out FROM scalar_only((SELECT 1))
-  tree: argument: SubqueryExpr(SCALAR) [INT64]
+  tree: argument_list: Expr SubqueryExpr(Scalar, INT64)
 
 # An unnamed relation column is listed as a bare type
 # BigQuery lists GAP_FILL's relation the same way, a written `$a` alias included.
@@ -305,68 +302,64 @@ SELECT * FROM tvf_one_relation_arg_with_fixed_output((SELECT 1 AS `$a`), 1)
 # BigQuery does so too.
 SELECT arg0 FROM ScalarArgsOfCollatableTypes(arg2 => ('c', 1), arg1 => ['b'], arg0 => 'a')
   tree: QueryStmt
-    output_columns:
-      arg0 := ScalarArgsOfCollatableTypes.arg0#1 [STRING]
-    ProjectScan [ScalarArgsOfCollatableTypes.arg0#1]
-      TvfScan(ScalarArgsOfCollatableTypes) [ScalarArgsOfCollatableTypes.arg0#1] column_index_list=[0]
-        argument: Literal(String("a")) [STRING]
-        argument: Literal(Array([String("b")])) [ARRAY<STRING>]
-        argument: Literal(Struct([String("c"), Int64(1)])) [STRUCT<STRING, INT64>]
+    output_columns: name=arg0 column=ScalarArgsOfCollatableTypes.arg0#1 STRING
+    query: ProjectScan column_list=[ScalarArgsOfCollatableTypes.arg0#1]
+      input: TvfScan tvf=Catalog ScalarArgsOfCollatableTypes function_call_signature=(arg0 => STRING, arg1 => ARRAY<STRING>, arg2 => STRUCT<STRING, INT64>) -> TABLE<arg0 STRING, arg1 ARRAY<STRING>, arg2 STRUCT<STRING, INT64>> column_index_list=[0] column_list=[ScalarArgsOfCollatableTypes.arg0#1]
+        argument_list: Expr Literal(String("a"), STRING)
+        argument_list: Expr Literal(Array([String("b")]), ARRAY<STRING>)
+        argument_list: Expr Literal(Struct([String("c"), Int64(1)]), STRUCT<STRING, INT64>)
 SELECT out FROM named_relation_arg(table => (SELECT 1 AS x))
-  tree: argument: relation [$subquery1.x#1]
+  tree: argument_list: Relation argument_column_list=[$subquery1.x#1]
 
 # A tree marks each scan that a TABLE clause built
 WITH q AS (SELECT TRUE AS x) SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE q)
-  tree: WithRefScan(q) [q.x#2] node_source=table_clause
+  tree: WithRefScan with_query_name=q column_list=[q.x#2] node_source=TableClause
 SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE tvf_one_relation_arg_with_fixed_output(TABLE KeyValue))
   tree: QueryStmt
-    output_columns:
-      column_bool := tvf_one_relation_arg_with_fixed_output.column_bool#5 [BOOL]
-      column_bytes := tvf_one_relation_arg_with_fixed_output.column_bytes#6 [BYTES]
-    ProjectScan [tvf_one_relation_arg_with_fixed_output.column_bool#5, tvf_one_relation_arg_with_fixed_output.column_bytes#6]
-      TvfScan(tvf_one_relation_arg_with_fixed_output) [tvf_one_relation_arg_with_fixed_output.column_bool#5, tvf_one_relation_arg_with_fixed_output.column_bytes#6] column_index_list=[0, 1]
-        argument: relation [tvf_one_relation_arg_with_fixed_output.column_bool#3, tvf_one_relation_arg_with_fixed_output.column_bytes#4]
-          TvfScan(tvf_one_relation_arg_with_fixed_output) [tvf_one_relation_arg_with_fixed_output.column_bool#3, tvf_one_relation_arg_with_fixed_output.column_bytes#4] column_index_list=[0, 1] node_source=table_clause
-            argument: relation [KeyValue.Key#1, KeyValue.Value#2]
-              TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=table_clause
+    output_columns: name=column_bool column=tvf_one_relation_arg_with_fixed_output.column_bool#5 BOOL
+    output_columns: name=column_bytes column=tvf_one_relation_arg_with_fixed_output.column_bytes#6 BYTES
+    query: ProjectScan column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#5, tvf_one_relation_arg_with_fixed_output.column_bytes#6]
+      input: TvfScan tvf=Catalog tvf_one_relation_arg_with_fixed_output function_call_signature=(TABLE) -> TABLE<column_bool BOOL, column_bytes BYTES> column_index_list=[0, 1] column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#5, tvf_one_relation_arg_with_fixed_output.column_bytes#6]
+        argument_list: Relation argument_column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#3, tvf_one_relation_arg_with_fixed_output.column_bytes#4]
+          scan: TvfScan tvf=Catalog tvf_one_relation_arg_with_fixed_output function_call_signature=(TABLE) -> TABLE<column_bool BOOL, column_bytes BYTES> column_index_list=[0, 1] node_source=TableClause column_list=[tvf_one_relation_arg_with_fixed_output.column_bool#3, tvf_one_relation_arg_with_fixed_output.column_bytes#4]
+            argument_list: Relation argument_column_list=[KeyValue.Key#1, KeyValue.Value#2]
+              scan: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1] node_source=TableClause
 
 # A relation of the required shape is projected and cast into it
 SELECT out FROM key_value_shaped((SELECT 'v' AS Value, 1 AS Key))
   tree: QueryStmt
-    output_columns:
-      out := key_value_shaped.out#3 [INT64]
-    ProjectScan [key_value_shaped.out#3]
-      TvfScan(key_value_shaped) [key_value_shaped.out#3] column_index_list=[0]
-        argument: relation [$subquery1.Key#2, $subquery1.Value#1]
-          ProjectScan [$subquery1.Key#2, $subquery1.Value#1]
-            ProjectScan [$subquery1.Value#1, $subquery1.Key#2]
-              Value#1 := Literal(String("v")) [STRING]
-              Key#2 := Literal(Int64(1)) [INT64]
-              SingleRowScan
+    output_columns: name=out column=key_value_shaped.out#3 INT64
+    query: ProjectScan column_list=[key_value_shaped.out#3]
+      input: TvfScan tvf=Catalog key_value_shaped function_call_signature=(TABLE<Key INT64, Value STRING>) -> TABLE<out INT64> column_index_list=[0] column_list=[key_value_shaped.out#3]
+        argument_list: Relation argument_column_list=[$subquery1.Key#2, $subquery1.Value#1]
+          scan: ProjectScan column_list=[$subquery1.Key#2, $subquery1.Value#1]
+            input: ProjectScan column_list=[$subquery1.Value#1, $subquery1.Key#2]
+              exprs: column=$subquery1.Value#1 STRING expr=Literal(String("v"), STRING)
+              exprs: column=$subquery1.Key#2 INT64 expr=Literal(Int64(1), INT64)
+              input: SingleRowScan
 SELECT out FROM score_shaped((SELECT 1 AS Score))
   tree: QueryStmt
-    output_columns:
-      out := score_shaped.out#3 [INT64]
-    ProjectScan [score_shaped.out#3]
-      TvfScan(score_shaped) [score_shaped.out#3] column_index_list=[0]
-        argument: relation [$subquery2.Score#2]
-          ProjectScan [$subquery2.Score#2]
-            Score#2 := Cast(ColumnRef($subquery1.Score#1) [INT64]) [FLOAT64]
-            ProjectScan [$subquery1.Score#1]
-              Score#1 := Literal(Int64(1)) [INT64]
-              SingleRowScan
+    output_columns: name=out column=score_shaped.out#3 INT64
+    query: ProjectScan column_list=[score_shaped.out#3]
+      input: TvfScan tvf=Catalog score_shaped function_call_signature=(TABLE<Score FLOAT64>) -> TABLE<out INT64> column_index_list=[0] column_list=[score_shaped.out#3]
+        argument_list: Relation argument_column_list=[$subquery2.Score#2]
+          scan: ProjectScan column_list=[$subquery2.Score#2]
+            exprs: column=$subquery2.Score#2 FLOAT64 expr=Cast(ColumnRef($subquery1.Score#1 INT64), FLOAT64)
+            input: ProjectScan column_list=[$subquery1.Score#1]
+              exprs: column=$subquery1.Score#1 INT64 expr=Literal(Int64(1), INT64)
+              input: SingleRowScan
 SELECT out FROM key_value_shaped_taking_extras((SELECT 1 AS Key, 'v' AS Value, 2 AS more))
-  tree: argument: relation [$subquery1.Key#1, $subquery1.Value#2]
+  tree: argument_list: Relation argument_column_list=[$subquery1.Key#1, $subquery1.Value#2]
 
 # The output is declared, forwarded, or left to the function
 SELECT * FROM declares_no_columns()
-  tree: TvfScan(declares_no_columns) [declares_no_columns.column_bool#1, declares_no_columns.column_bytes#2] column_index_list=[0, 1]
+  tree: TvfScan tvf=Catalog declares_no_columns function_call_signature=() -> TABLE<> column_index_list=[0, 1] column_list=[declares_no_columns.column_bool#1, declares_no_columns.column_bytes#2]
 SELECT * FROM forward_input((SELECT 1 AS a, 'x' AS b, 2.5 AS c))
-  tree: TvfScan(forward_input) [forward_input.a#4, forward_input.b#5, forward_input.c#6] column_index_list=[0, 1, 2]
+  tree: TvfScan tvf=Catalog forward_input function_call_signature=(TABLE) -> ANY TABLE column_index_list=[0, 1, 2] column_list=[forward_input.a#4, forward_input.b#5, forward_input.c#6]
 SELECT * FROM tvf_append_columns((SELECT 1 AS append_col_int64_but_longer))
-  tree: TvfScan(tvf_append_columns) [tvf_append_columns.append_col_int64_but_longer#2, tvf_append_columns.append_col_int64#3, tvf_append_columns.append_col_string#4] column_index_list=[0, 1, 2]
+  tree: TvfScan tvf=Catalog tvf_append_columns function_call_signature=(TABLE) -> ANY TABLE column_index_list=[0, 1, 2] column_list=[tvf_append_columns.append_col_int64_but_longer#2, tvf_append_columns.append_col_int64#3, tvf_append_columns.append_col_string#4]
 SELECT * FROM appends_an_offset(TABLE KeyValue)
-  tree: TvfScan(appends_an_offset) [appends_an_offset.Key#3, appends_an_offset.Value#4, appends_an_offset.offset#5] column_index_list=[0, 1, 2]
+  tree: TvfScan tvf=Catalog appends_an_offset function_call_signature=(TABLE) -> ANY TABLE column_index_list=[0, 1, 2] column_list=[appends_an_offset.Key#3, appends_an_offset.Value#4, appends_an_offset.offset#5]
 SELECT * FROM refuses_without_a_reason(TABLE KeyValue)
   Invalid table-valued function refuses_without_a_reason at [1:15]
 

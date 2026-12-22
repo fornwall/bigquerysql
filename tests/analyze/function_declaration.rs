@@ -12,9 +12,7 @@ fn a_language_procedure_needs_a_spark_language_and_an_engine_option() {
     )
     .unwrap();
     assert!(
-        tree.contains(
-            "  language: python\n  code: print(1)\n  external_security: SQL_SECURITY_INVOKER\n"
-        ),
+        tree.contains(" language=python code=\"print(1)\" external_security=Invoker"),
         "{tree}"
     );
 }

@@ -310,93 +310,69 @@ LOAD DATA INTO ds.t (a DATE) PARTITION BY a OPTIONS(require_partition_filter = t
 # An exported query keeps its output columns and its option list
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV') AS SELECT Key, Value FROM KeyValue
   tree: ExportDataStmt
-    option_list:
-      uri := Literal(String("gs://b/x-*.csv")) [STRING]
-      format := Literal(String("CSV")) [STRING]
-    output_columns:
-      Key := KeyValue.Key#1 [INT64]
-      Value := KeyValue.Value#2 [STRING]
-    query:
-      ProjectScan [KeyValue.Key#1, KeyValue.Value#2]
-        TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    option_list: name=uri value=Literal(String("gs://b/x-*.csv"), STRING)
+    option_list: name=format value=Literal(String("CSV"), STRING)
+    output_column_list: name=Key column=KeyValue.Key#1 INT64
+    output_column_list: name=Value column=KeyValue.Value#2 STRING
+    query: ProjectScan column_list=[KeyValue.Key#1, KeyValue.Value#2]
+      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV', header=true, compression='GZIP') AS SELECT 1 AS a, 2 AS a
   tree: ExportDataStmt
-    option_list:
-      uri := Literal(String("gs://b/x-*.csv")) [STRING]
-      format := Literal(String("CSV")) [STRING]
-      header := Literal(Bool(true)) [BOOL]
-      compression := Literal(String("GZIP")) [STRING]
-    output_columns:
-      a := $export_data.a#1 [INT64]
-      a := $export_data.a#2 [INT64]
-    query:
-      ProjectScan [$export_data.a#1, $export_data.a#2]
-        a#1 := Literal(Int64(1)) [INT64]
-        a#2 := Literal(Int64(2)) [INT64]
-        SingleRowScan
+    option_list: name=uri value=Literal(String("gs://b/x-*.csv"), STRING)
+    option_list: name=format value=Literal(String("CSV"), STRING)
+    option_list: name=header value=Literal(Bool(true), BOOL)
+    option_list: name=compression value=Literal(String("GZIP"), STRING)
+    output_column_list: name=a column=$export_data.a#1 INT64
+    output_column_list: name=a column=$export_data.a#2 INT64
+    query: ProjectScan column_list=[$export_data.a#1, $export_data.a#2]
+      exprs: column=$export_data.a#1 INT64 expr=Literal(Int64(1), INT64)
+      exprs: column=$export_data.a#2 INT64 expr=Literal(Int64(2), INT64)
+      input: SingleRowScan
 
 # An exported value table keeps the value column
 EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='JSON') AS SELECT AS VALUE STRUCT(1 AS a)
-  tree: ExportDataStmt value_table
-    option_list:
-      uri := Literal(String("gs://b/x-*.csv")) [STRING]
-      format := Literal(String("JSON")) [STRING]
-    output_columns:
-      $value_column := $export_data.$col1#1 [STRUCT<a INT64>]
-    query:
-      ProjectScan [$export_data.$col1#1]
-        $col1#1 := Literal(Struct([Int64(1)])) [STRUCT<a INT64>]
-        SingleRowScan
+  tree: ExportDataStmt is_value_table
+    option_list: name=uri value=Literal(String("gs://b/x-*.csv"), STRING)
+    option_list: name=format value=Literal(String("JSON"), STRING)
+    output_column_list: name=$value_column column=$export_data.$col1#1 STRUCT<a INT64>
+    query: ProjectScan column_list=[$export_data.$col1#1]
+      exprs: column=$export_data.$col1#1 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
+      input: SingleRowScan
 
 # An exported model is a name path and an option list
 EXPORT MODEL ds.m
-  tree: ExportModelStmt ds.m
+  tree: ExportModelStmt model_name_path=[ds, m]
 EXPORT MODEL ds.m OPTIONS(uri='gs://b/m', format='ML_TF_SAVED_MODEL', trial_id=1)
-  tree: ExportModelStmt ds.m
-    option_list:
-      uri := Literal(String("gs://b/m")) [STRING]
-      format := Literal(String("ML_TF_SAVED_MODEL")) [STRING]
-      trial_id := Literal(Int64(1)) [INT64]
+  tree: ExportModelStmt model_name_path=[ds, m]
+    option_list: name=uri value=Literal(String("gs://b/m"), STRING)
+    option_list: name=format value=Literal(String("ML_TF_SAVED_MODEL"), STRING)
+    option_list: name=trial_id value=Literal(Int64(1), INT64)
 
 # A load shares the create table base with the statement that writes one
 LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-  tree: LoadDataStmt INTO
-    name_path: ds.t
-    from_files_option_list:
-      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
-      format := Literal(String("CSV")) [STRING]
+  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t]
+    from_files_option_list: name=uris value=Literal(Array([String("gs://b/x.csv")]), ARRAY<STRING>)
+    from_files_option_list: name=format value=Literal(String("CSV"), STRING)
 LOAD DATA OVERWRITE ds.t (name STRING, post_abbr STRING) OPTIONS(description='x') FROM FILES(uris=['gs://b/x.csv'], format='CSV', skip_leading_rows=1)
-  tree: LoadDataStmt OVERWRITE
-    name_path: ds.t
-    option_list:
-      description := Literal(String("x")) [STRING]
-    ColumnDefinition name [STRING] := ds.t.name#1
-    ColumnDefinition post_abbr [STRING] := ds.t.post_abbr#2
-    from_files_option_list:
-      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
-      format := Literal(String("CSV")) [STRING]
-      skip_leading_rows := Literal(Int64(1)) [INT64]
+  tree: LoadDataStmt insertion_mode=Overwrite name_path=[ds, t]
+    option_list: name=description value=Literal(String("x"), STRING)
+    column_definition_list: name=name ty=STRING column=ds.t.name#1 STRING
+    column_definition_list: name=post_abbr ty=STRING column=ds.t.post_abbr#2 STRING
+    from_files_option_list: name=uris value=Literal(Array([String("gs://b/x.csv")]), ARRAY<STRING>)
+    from_files_option_list: name=format value=Literal(String("CSV"), STRING)
+    from_files_option_list: name=skip_leading_rows value=Literal(Int64(1), INT64)
 LOAD DATA INTO ds.t (d DATE) PARTITION BY d CLUSTER BY d FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-  tree: LoadDataStmt INTO
-    name_path: ds.t
-    ColumnDefinition d [DATE] := ds.t.d#1
-    pseudo_column_list: ds.t._partitiondate#2, ds.t._partitiontime#3
-    partition_by_list:
-      ColumnRef(ds.t.d#1) [DATE]
-    cluster_by_list:
-      ColumnRef(ds.t.d#1) [DATE]
-    from_files_option_list:
-      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
-      format := Literal(String("CSV")) [STRING]
+  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t] pseudo_column_list=[ds.t._partitiondate#2, ds.t._partitiontime#3] partition_by_list=[ColumnRef(ds.t.d#1 DATE)] cluster_by_list=[ColumnRef(ds.t.d#1 DATE)]
+    column_definition_list: name=d ty=DATE column=ds.t.d#1 DATE
+    from_files_option_list: name=uris value=Literal(Array([String("gs://b/x.csv")]), ARRAY<STRING>)
+    from_files_option_list: name=format value=Literal(String("CSV"), STRING)
 
 # A load resolves the connection the exports refuse
 LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv'], format='CSV') WITH CONNECTION sq_scratch.conn
-  tree: LoadDataStmt INTO
-    name_path: ds.t
-    connection: sq_scratch.conn
-    from_files_option_list:
-      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
-      format := Literal(String("CSV")) [STRING]
+  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t]
+    connection: connection=sq_scratch.conn
+    from_files_option_list: name=uris value=Literal(Array([String("gs://b/x.csv")]), ARRAY<STRING>)
+    from_files_option_list: name=format value=Literal(String("CSV"), STRING)
 
 # Export data reads uri then the query then the option map then format
 EXPORT DATA AS SELECT 1 AS a
@@ -480,12 +456,10 @@ LOAD DATA INTO ds.t (a STRING COLLATE 'und:ci') CLUSTER BY a FROM FILES(uris=['g
 LOAD DATA INTO ds.t (a STRING COLLATE 'xx') FROM FILES(uris=['gs://b/x.csv'], format='CSV')
   Collation 'xx' is unsupported.
 LOAD DATA INTO ds.t (a INT64) COLLATE 'xx' FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-  tree: LoadDataStmt INTO
-    name_path: ds.t
-    ColumnDefinition a [INT64] := ds.t.a#1
-    from_files_option_list:
-      uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
-      format := Literal(String("CSV")) [STRING]
+  tree: LoadDataStmt insertion_mode=Into name_path=[ds, t] collation_name="xx"
+    column_definition_list: name=a ty=INT64 column=ds.t.a#1 INT64
+    from_files_option_list: name=uris value=Literal(Array([String("gs://b/x.csv")]), ARRAY<STRING>)
+    from_files_option_list: name=format value=Literal(String("CSV"), STRING)
 
 # Load data reads a partition only table option
 LOAD DATA INTO ds.t (a INT64) OPTIONS(require_partition_filter=true) FROM FILES(uris=['gs://b/x.csv'], format='CSV')

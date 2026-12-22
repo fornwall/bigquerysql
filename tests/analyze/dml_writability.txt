@@ -54,21 +54,17 @@ INSERT INTO stamped(_PARTITIONTIME) VALUES(TIMESTAMP '2020-01-01')
 
 # An omitted insert column list names only the writable columns that are not pseudo columns
 INSERT INTO open VALUES(1)
-  tree: insert_column_list: open.a#1
+  tree: insert_column_list=[open.a#1]
 INSERT INTO generated VALUES(1, 2)
-  tree: insert_column_list: generated.a#1, generated.b#3
+  tree: insert_column_list=[generated.a#1, generated.b#3]
 MERGE generated t USING source_pair s ON false WHEN NOT MATCHED THEN INSERT ROW
-  tree: MergeStmt
-    column_access_list: WRITE, WRITE
-    merge_expr: Literal(Bool(false)) [BOOL]
-    table_scan:
-      TableScan(generated AS t) [generated.a#1, generated.b#3] column_index_list=[0, 2]
-    from_scan:
-      TableScan(source_pair AS s) [source_pair.a#4, source_pair.b#5] column_index_list=[0, 1]
-    MergeWhen NOT_MATCHED_BY_TARGET INSERT
-      insert_column_list: generated.a#1, generated.b#3
-      value: ColumnRef(source_pair.a#4) [INT64]
-      value: ColumnRef(source_pair.b#5) [INT64]
+  tree: MergeStmt column_access_list=[Write, Write] merge_expr=Literal(Bool(false), BOOL)
+    table_scan: table=generated path=generated alias=t column_list=[generated.a#1, generated.b#3] column_index_list=[0, 2]
+    when_clause_list: match_type=NotMatchedByTarget action_type=Insert insert_column_list=[generated.a#1, generated.b#3]
+      insert_row:
+        value_list: Value ColumnRef(source_pair.a#4 INT64)
+        value_list: Value ColumnRef(source_pair.b#5 INT64)
+    from_scan: TableScan table=source_pair path=source_pair alias=s column_list=[source_pair.a#4, source_pair.b#5] column_index_list=[0, 1]
 
 # A column may allow only an update to DEFAULT
 UPDATE to_default SET a = DEFAULT WHERE true

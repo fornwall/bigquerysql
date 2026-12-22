@@ -1,10 +1,10 @@
 # A function is found in any case, quoted as a whole or by part, unless a builtin has its name
 SELECT project.ds.twice(21), PrOjEcT.DS.TWICE(22), `project.ds.twice`(23)
-  tree: $col1#1 := project.ds.twice(Literal(Int64(21)) [INT64]) [INT64]
-  tree: $col2#2 := project.ds.twice(Literal(Int64(22)) [INT64]) [INT64]
-  tree: $col3#3 := project.ds.twice(Literal(Int64(23)) [INT64]) [INT64]
+  tree: $col1#1 INT64 expr=FunctionCall(project.ds.twice, args=[Literal(Int64(21), INT64)], INT64)
+  tree: $col2#2 INT64 expr=FunctionCall(project.ds.twice, args=[Literal(Int64(22), INT64)], INT64)
+  tree: $col3#3 INT64 expr=FunctionCall(project.ds.twice, args=[Literal(Int64(23), INT64)], INT64)
 SELECT ABS(21)
-  tree: := abs(
+  tree: expr=FunctionCall(abs
 SELECT NET.IP_FROM_STRING(1)
   No matching signature for function NET.IP_FROM_STRING
     Argument types: INT64
@@ -15,9 +15,9 @@ SELECT missing_dataset.missing_function(21)
 
 # Arguments coerce as a literal or through a cast
 SELECT ds.as_date('2024-01-02')
-  tree: ds.as_date(Literal(Date(19724)) [DATE]) [DATE]
+  tree: FunctionCall(ds.as_date, args=[Literal(Date(19724), DATE)], DATE)
 SELECT ds.as_numeric(a) FROM t
-  tree: ds.as_numeric(Cast(ColumnRef(t.a#1) [INT64]) [NUMERIC]) [NUMERIC]
+  tree: FunctionCall(ds.as_numeric, args=[Cast(ColumnRef(t.a#1 INT64), NUMERIC)], NUMERIC)
 SELECT ds.as_date(s) FROM t
   No matching signature for function ds.as_date
     Argument types: STRING

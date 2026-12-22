@@ -2,43 +2,34 @@
 # The wrapper column keeps the query column's name and takes a fresh id; a literal is
 # converted in place rather than wrapped in a Cast.
 CREATE TABLE t1 (x FLOAT64) AS SELECT 1 AS x
-  tree: CreateTableAsSelectStmt
-    name_path: t1
-    ColumnDefinition x [FLOAT64] := t1.x#1
-    output_columns:
-      x := $create_as_cast.x#3 [FLOAT64]
-    query:
-      ProjectScan [$create_as_cast.x#3]
-        x#3 := Literal(Float64(1.0)) [FLOAT64]
-        ProjectScan [$create_as.x#2]
-          x#2 := Literal(Int64(1)) [INT64]
-          SingleRowScan
+  tree: CreateTableAsSelectStmt name_path=[t1]
+    column_definition_list: name=x ty=FLOAT64 column=t1.x#1 FLOAT64
+    output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
+    query: ProjectScan column_list=[$create_as_cast.x#3]
+      exprs: column=$create_as_cast.x#3 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
+      input: ProjectScan column_list=[$create_as.x#2]
+        exprs: column=$create_as.x#2 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 # An untyped NULL reaches the wrapper as an INT64 literal and is retyped.
 CREATE TABLE t1 (x STRING) AS SELECT NULL AS x
-  tree: CreateTableAsSelectStmt
-    name_path: t1
-    ColumnDefinition x [STRING] := t1.x#1
-    output_columns:
-      x := $create_as_cast.x#3 [STRING]
-    query:
-      ProjectScan [$create_as_cast.x#3]
-        x#3 := Literal(Null) [STRING]
-        ProjectScan [$create_as.x#2]
-          x#2 := Literal(Null) [INT64]
-          SingleRowScan
+  tree: CreateTableAsSelectStmt name_path=[t1]
+    column_definition_list: name=x ty=STRING column=t1.x#1 STRING
+    output_column_list: name=x column=$create_as_cast.x#3 STRING
+    query: ProjectScan column_list=[$create_as_cast.x#3]
+      exprs: column=$create_as_cast.x#3 STRING expr=Literal(Null, STRING)
+      input: ProjectScan column_list=[$create_as.x#2]
+        exprs: column=$create_as.x#2 INT64 expr=Literal(Null, INT64)
+        input: SingleRowScan
 # Field names alone make two STRUCTs unequal, so a rename is a coercion.
 CREATE TABLE t1 (x STRUCT<a INT64>) AS SELECT STRUCT(1 AS b) AS x
-  tree: CreateTableAsSelectStmt
-    name_path: t1
-    ColumnDefinition x [STRUCT<a INT64>] := t1.x#1
-    output_columns:
-      x := $create_as_cast.x#3 [STRUCT<a INT64>]
-    query:
-      ProjectScan [$create_as_cast.x#3]
-        x#3 := Literal(Struct([Int64(1)])) [STRUCT<a INT64>]
-        ProjectScan [$create_as.x#2]
-          x#2 := Literal(Struct([Int64(1)])) [STRUCT<b INT64>]
-          SingleRowScan
+  tree: CreateTableAsSelectStmt name_path=[t1]
+    column_definition_list: name=x ty=STRUCT<a INT64> column=t1.x#1 STRUCT<a INT64>
+    output_column_list: name=x column=$create_as_cast.x#3 STRUCT<a INT64>
+    query: ProjectScan column_list=[$create_as_cast.x#3]
+      exprs: column=$create_as_cast.x#3 STRUCT<a INT64> expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>)
+      input: ProjectScan column_list=[$create_as.x#2]
+        exprs: column=$create_as.x#2 STRUCT<b INT64> expr=Literal(Struct([Int64(1)]), STRUCT<b INT64>)
+        input: SingleRowScan
 
 # The create as cast projection applies declared collation
 CREATE TABLE t1 (x ARRAY<STRING COLLATE 'und:ci'>) AS SELECT [] AS x
@@ -127,7 +118,7 @@ CREATE TABLE a.b.t (x INT64)
 # A column carries the type parameters of itself and its subfields
 # The precision ceiling is the maximum precision plus the scale.
 CREATE TABLE sq_scratch.s22 (n NUMERIC(35, 9))
-  tree: (precision=35,scale=9)
+  tree: type_parameters=(35, 9)
 CREATE TABLE sq_scratch.tp10 (s BIGNUMERIC(5, 2))
 CREATE TABLE sq_scratch.tp18 (n BIGNUMERIC(5))
 CREATE TABLE sq_scratch.s21 (n NUMERIC(29, 0))
@@ -139,7 +130,7 @@ CREATE TABLE sq_scratch.rm (n NUMERIC(5, 2) OPTIONS(rounding_mode = 'ROUND_HALF_
 # An external table accepts the default connection
 # A table-valued function's connection argument refuses `DEFAULT`.
 CREATE EXTERNAL TABLE et WITH CONNECTION DEFAULT OPTIONS(format='CSV', uris=['gs://b/y'])
-  tree: connection: $connection_default
+  tree: connection=$connection_default
 
 # Invalid external tables are rejected
 CREATE EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])
@@ -304,86 +295,65 @@ CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'
 
 # Create table as select numbers its columns after the query
 CREATE TABLE tt AS SELECT 1 a, 2 b
-  tree: CreateTableAsSelectStmt
-    name_path: tt
-    ColumnDefinition a [INT64] := tt.a#3
-    ColumnDefinition b [INT64] := tt.b#4
-    output_columns:
-      a := $create_as.a#1 [INT64]
-      b := $create_as.b#2 [INT64]
-    query:
-      ProjectScan [$create_as.a#1, $create_as.b#2]
-        a#1 := Literal(Int64(1)) [INT64]
-        b#2 := Literal(Int64(2)) [INT64]
-        SingleRowScan
+  tree: CreateTableAsSelectStmt name_path=[tt]
+    column_definition_list: name=a ty=INT64 column=tt.a#3 INT64
+    column_definition_list: name=b ty=INT64 column=tt.b#4 INT64
+    output_column_list: name=a column=$create_as.a#1 INT64
+    output_column_list: name=b column=$create_as.b#2 INT64
+    query: ProjectScan column_list=[$create_as.a#1, $create_as.b#2]
+      exprs: column=$create_as.a#1 INT64 expr=Literal(Int64(1), INT64)
+      exprs: column=$create_as.b#2 INT64 expr=Literal(Int64(2), INT64)
+      input: SingleRowScan
 CREATE TABLE t1 (x INT64) AS SELECT 1 AS y
-  tree: CreateTableAsSelectStmt
-    name_path: t1
-    ColumnDefinition x [INT64] := t1.x#1
-    output_columns:
-      x := $create_as.y#2 [INT64]
-    query:
-      ProjectScan [$create_as.y#2]
-        y#2 := Literal(Int64(1)) [INT64]
-        SingleRowScan
+  tree: CreateTableAsSelectStmt name_path=[t1]
+    column_definition_list: name=x ty=INT64 column=t1.x#1 INT64
+    output_column_list: name=x column=$create_as.y#2 INT64
+    query: ProjectScan column_list=[$create_as.y#2]
+      exprs: column=$create_as.y#2 INT64 expr=Literal(Int64(1), INT64)
+      input: SingleRowScan
 CREATE TABLE t1 AS SELECT Key FROM KeyValue
-  tree: CreateTableAsSelectStmt
-    name_path: t1
-    ColumnDefinition Key [INT64] := t1.Key#3
-    output_columns:
-      Key := KeyValue.Key#1 [INT64]
-    query:
-      ProjectScan [KeyValue.Key#1]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+  tree: CreateTableAsSelectStmt name_path=[t1]
+    column_definition_list: name=Key ty=INT64 column=t1.Key#3 INT64
+    output_column_list: name=Key column=KeyValue.Key#1 INT64
+    query: ProjectScan column_list=[KeyValue.Key#1]
+      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A declared type the query only coerces to gets a create as cast projection
 CREATE TABLE t1 (x FLOAT64, y INT64) AS SELECT Key, Key FROM KeyValue
-  tree: CreateTableAsSelectStmt
-    name_path: t1
-    ColumnDefinition x [FLOAT64] := t1.x#1
-    ColumnDefinition y [INT64] := t1.y#2
-    output_columns:
-      x := $create_as_cast.Key#5 [FLOAT64]
-      y := KeyValue.Key#3 [INT64]
-    query:
-      ProjectScan [$create_as_cast.Key#5, KeyValue.Key#3]
-        Key#5 := Cast(ColumnRef(KeyValue.Key#3) [INT64]) [FLOAT64]
-        ProjectScan [KeyValue.Key#3, KeyValue.Key#3]
-          TableScan(KeyValue) [KeyValue.Key#3] column_index_list=[0]
+  tree: CreateTableAsSelectStmt name_path=[t1]
+    column_definition_list: name=x ty=FLOAT64 column=t1.x#1 FLOAT64
+    column_definition_list: name=y ty=INT64 column=t1.y#2 INT64
+    output_column_list: name=x column=$create_as_cast.Key#5 FLOAT64
+    output_column_list: name=y column=KeyValue.Key#3 INT64
+    query: ProjectScan column_list=[$create_as_cast.Key#5, KeyValue.Key#3]
+      exprs: column=$create_as_cast.Key#5 FLOAT64 expr=Cast(ColumnRef(KeyValue.Key#3 INT64), FLOAT64)
+      input: ProjectScan column_list=[KeyValue.Key#3, KeyValue.Key#3]
+        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#3] column_index_list=[0]
 CREATE TABLE t1 (x FLOAT64) AS SELECT ERROR('x') AS x
-  tree: CreateTableAsSelectStmt
-    name_path: t1
-    ColumnDefinition x [FLOAT64] := t1.x#1
-    output_columns:
-      x := $create_as_cast.x#3 [FLOAT64]
-    query:
-      ProjectScan [$create_as_cast.x#3]
-        x#3 := Cast(ColumnRef($create_as.x#2) [INT64]) [FLOAT64]
-        ProjectScan [$create_as.x#2]
-          x#2 := error(Literal(String("x")) [STRING]) [INT64]
-          SingleRowScan
+  tree: CreateTableAsSelectStmt name_path=[t1]
+    column_definition_list: name=x ty=FLOAT64 column=t1.x#1 FLOAT64
+    output_column_list: name=x column=$create_as_cast.x#3 FLOAT64
+    query: ProjectScan column_list=[$create_as_cast.x#3]
+      exprs: column=$create_as_cast.x#3 FLOAT64 expr=Cast(ColumnRef($create_as.x#2 INT64), FLOAT64)
+      input: ProjectScan column_list=[$create_as.x#2]
+        exprs: column=$create_as.x#2 INT64 expr=FunctionCall(error, args=[Literal(String("x"), STRING)], INT64)
+        input: SingleRowScan
 
 # Create external table resolves its columns partition columns and connection
 CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
-  tree: CreateExternalTableStmt
-    name_path: a.b.et
-    create_mode: CREATE_OR_REPLACE
-    option_list:
-      format := Literal(String("CSV")) [STRING]
-      uris := Literal(Array([String("gs://bucket/y.csv")])) [ARRAY<STRING>]
-    ColumnDefinition x [INT64] := a.b.et.x#1
-      not_null
-    ColumnDefinition y [STRING] := a.b.et.y#2
-    connection: sq_scratch.conn
+  tree: CreateExternalTableStmt name_path=[a, b, et] create_mode=CreateOrReplace
+    option_list: name=format value=Literal(String("CSV"), STRING)
+    option_list: name=uris value=Literal(Array([String("gs://bucket/y.csv")]), ARRAY<STRING>)
+    column_definition_list: name=x ty=INT64 column=a.b.et.x#1 INT64
+      annotations: not_null
+    column_definition_list: name=y ty=STRING column=a.b.et.y#2 STRING
+    connection: connection=sq_scratch.conn
     with_partition_columns:
-      ColumnDefinition p [INT64] := a.b.et.p#3
+      column_definition_list: name=p ty=INT64 column=a.b.et.p#3 INT64
 CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS(format='CSV', uris=['gs://b/y'])
-  tree: CreateExternalTableStmt
-    name_path: et
-    create_mode: CREATE_IF_NOT_EXISTS
-    option_list:
-      format := Literal(String("CSV")) [STRING]
-      uris := Literal(Array([String("gs://b/y")])) [ARRAY<STRING>]
+  tree: CreateExternalTableStmt name_path=[et] create_mode=CreateIfNotExists
+    option_list: name=format value=Literal(String("CSV"), STRING)
+    option_list: name=uris value=Literal(Array([String("gs://b/y")]), ARRAY<STRING>)
 
 # An external table refuses an option name bigquery does not know
 CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], labels=b'x')
@@ -397,22 +367,17 @@ CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.c
 
 # Create table resolves its column definitions
 CREATE TABLE t1 (a INT64, b STRING)
-  tree: CreateTableStmt
-    name_path: t1
-    ColumnDefinition a [INT64] := t1.a#1
-    ColumnDefinition b [STRING] := t1.b#2
+  tree: CreateTableStmt name_path=[t1]
+    column_definition_list: name=a ty=INT64 column=t1.a#1 INT64
+    column_definition_list: name=b ty=STRING column=t1.b#2 STRING
 
 # Create table carries its modifiers options and annotations
 CREATE OR REPLACE TABLE sq_scratch.t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
-  tree: CreateTableStmt
-    name_path: sq_scratch.t1
-    create_mode: CREATE_OR_REPLACE
-    option_list:
-      description := Literal(String("q")) [STRING]
-    ColumnDefinition x [NUMERIC] := sq_scratch.t1.x#1
-      not_null
-      option_list:
-        rounding_mode := Literal(String("ROUND_HALF_EVEN")) [STRING]
+  tree: CreateTableStmt name_path=[sq_scratch, t1] create_mode=CreateOrReplace
+    option_list: name=description value=Literal(String("q"), STRING)
+    column_definition_list: name=x ty=NUMERIC column=sq_scratch.t1.x#1 NUMERIC
+      annotations: not_null
+        option_list: name=rounding_mode value=Literal(String("ROUND_HALF_EVEN"), STRING)
 
 # A lone temp table wants a script or session and says so without a position
 CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')

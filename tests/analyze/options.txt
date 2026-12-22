@@ -439,16 +439,12 @@ ALTER TABLE IF EXISTS t ADD COLUMN z INT64
 CREATE TABLE tt (x INT64) OPTIONS (description = TestConstantInt64)
   Unable to determine if TestConstantInt64 is a string or expression.  If a string is intended, please enclose it with quotation marks.  If an expression is intended, please enclose it with parentheses. at [1:50]
 CREATE TABLE tt (x INT64) OPTIONS (description = notaconstant)
-  tree: CreateTableStmt
-    name_path: tt
-    option_list:
-      description := Literal(String("notaconstant")) [STRING]
-    ColumnDefinition x [INT64] := tt.x#1
+  tree: CreateTableStmt name_path=[tt]
+    option_list: name=description value=Literal(String("notaconstant"), STRING)
+    column_definition_list: name=x ty=INT64 column=tt.x#1 INT64
 
 # A bare identifier option value becomes a string literal
 CREATE TABLE tt (x INT64) OPTIONS (description = abc)
-  tree: CreateTableStmt
-    name_path: tt
-    option_list:
-      description := Literal(String("abc")) [STRING]
-    ColumnDefinition x [INT64] := tt.x#1
+  tree: CreateTableStmt name_path=[tt]
+    option_list: name=description value=Literal(String("abc"), STRING)
+    column_definition_list: name=x ty=INT64 column=tt.x#1 INT64

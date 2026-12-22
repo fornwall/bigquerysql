@@ -411,7 +411,7 @@ violations! {
                 relation.scan = ScanSpine::new(Scan::SingleRow);
             },
             [
-                "[misplaced history bounds] TvfScan: a history call whose input is a table_argument does not read a table scan",
+                "[misplaced history bounds] TvfScan: a history call whose input is a TableArgument does not read a table scan",
                 "[column not visible] TvfScan: relation argument column #1 is not produced by the argument's own scan",
                 "[column not visible] TvfScan: relation argument column #2 is not produced by the argument's own scan",
             ];

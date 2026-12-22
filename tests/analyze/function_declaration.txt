@@ -662,110 +662,43 @@ CREATE TABLE FUNCTION f() WITH CONNECTION c OPTIONS (a = 1) AS SELECT 1 x
 
 # A sql function body reads its declared arguments as argument refs
 CREATE FUNCTION myfunc(x INT64) AS (x + 1)
-  tree: CreateFunctionStmt
-    name_path: myfunc
-    signature: (INT64 x) -> INT64
-    language: SQL
-    code: x + 1
-    function_expression: $add(ArgumentRef(x) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+  tree: CreateFunctionStmt name_path=[myfunc] return_type=INT64 arguments=[(name=x, Concrete(INT64))] result=Concrete INT64 language=SQL code="x + 1" function_expression=FunctionCall($add, args=[ArgumentRef(name=x, INT64), Literal(Int64(1), INT64)], INT64)
 CREATE FUNCTION myfunc(x INT64) RETURNS FLOAT64 AS (x + 1)
-  tree: CreateFunctionStmt
-    name_path: myfunc
-    signature: (INT64 x) -> FLOAT64
-    language: SQL
-    code: x + 1
-    has_explicit_return_type
-    function_expression: Cast($add(ArgumentRef(x) [INT64], Literal(Int64(1)) [INT64]) [INT64]) [FLOAT64]
+  tree: CreateFunctionStmt name_path=[myfunc] has_explicit_return_type return_type=FLOAT64 arguments=[(name=x, Concrete(INT64))] result=Concrete FLOAT64 language=SQL code="x + 1" function_expression=Cast(FunctionCall($add, args=[ArgumentRef(name=x, INT64), Literal(Int64(1), INT64)], INT64), FLOAT64)
 CREATE OR REPLACE TEMP FUNCTION myfunc() AS ((SELECT 1))
-  tree: CreateFunctionStmt
-    name_path: myfunc
-    create_scope: CREATE_TEMP
-    create_mode: CREATE_OR_REPLACE
-    signature: () -> INT64
-    language: SQL
-    code: (SELECT 1)
-    function_expression: SubqueryExpr(SCALAR) [INT64]
-      subquery:
-        ProjectScan [$expr_subquery.$col1#1]
-          $col1#1 := Literal(Int64(1)) [INT64]
-          SingleRowScan
+  tree: CreateFunctionStmt name_path=[myfunc] is_temp create_mode=CreateOrReplace return_type=INT64 result=Concrete INT64 language=SQL code="(SELECT 1)" function_expression=SubqueryExpr(Scalar, INT64)
+    subquery: ProjectScan column_list=[$expr_subquery.$col1#1]
+      exprs: column=$expr_subquery.$col1#1 INT64 expr=Literal(Int64(1), INT64)
+      input: SingleRowScan
 CREATE FUNCTION json_path(j STRING, p STRING) AS (JSON_VALUE(j, p))
-  tree: CreateFunctionStmt
-    name_path: json_path
-    signature: (STRING j, STRING p) -> STRING
-    language: SQL
-    code: JSON_VALUE(j, p)
-    function_expression: json_value(ArgumentRef(j) [STRING], ArgumentRef(p) [STRING]) [STRING]
+  tree: CreateFunctionStmt name_path=[json_path] return_type=STRING arguments=[(name=j, Concrete(STRING)), (name=p, Concrete(STRING))] result=Concrete STRING language=SQL code="JSON_VALUE(j, p)" function_expression=FunctionCall(json_value, args=[ArgumentRef(name=j, STRING), ArgumentRef(name=p, STRING)], STRING)
 
 # A non sql function carries its language and code and resolves no body
 CREATE FUNCTION myfunc() RETURNS STRING LANGUAGE js AS ''
-  tree: CreateFunctionStmt
-    name_path: myfunc
-    signature: () -> STRING
-    language: js
-    code: 
-    has_explicit_return_type
+  tree: CreateFunctionStmt name_path=[myfunc] has_explicit_return_type return_type=STRING result=Concrete STRING language=js
 CREATE TEMP FUNCTION jsf(x FLOAT64) RETURNS FLOAT64 NOT DETERMINISTIC LANGUAGE js AS "return x+1;"
-  tree: CreateFunctionStmt
-    name_path: jsf
-    create_scope: CREATE_TEMP
-    signature: (FLOAT64 x) -> FLOAT64
-    language: js
-    code: return x+1;
-    has_explicit_return_type
-    determinism_level: DETERMINISM_NOT_DETERMINISTIC
+  tree: CreateFunctionStmt name_path=[jsf] is_temp has_explicit_return_type return_type=FLOAT64 arguments=[(name=x, Concrete(FLOAT64))] result=Concrete FLOAT64 language=js code="return x+1;" determinism_level=NotDeterministic
 CREATE AGGREGATE FUNCTION agg(x STRING, y INT64 NOT AGGREGATE) RETURNS BYTES LANGUAGE js AS "test program"
-  tree: CreateFunctionStmt
-    name_path: agg
-    signature: (STRING x, INT64 {is_not_aggregate: true} y) -> BYTES
-    is_aggregate
-    language: js
-    code: test program
-    has_explicit_return_type
+  tree: CreateFunctionStmt name_path=[agg] has_explicit_return_type return_type=BYTES arguments=[(name=x, Concrete(STRING)), (name=y, Concrete(INT64), is_not_aggregate)] result=Concrete BYTES is_aggregate language=js code="test program"
 
 # A templated declaration keeps its body unresolved until a call supplies types
 CREATE FUNCTION anyf(x ANY TYPE) AS (x)
-  tree: CreateFunctionStmt
-    name_path: anyf
-    signature: (ANY TYPE x) -> ANY TYPE
-    language: SQL
-    code: x
+  tree: CreateFunctionStmt name_path=[anyf] return_type=STRUCT<> arguments=[(name=x, AnyType)] result=AnyType language=SQL code=x
 CREATE TABLE FUNCTION tf(t ANY TABLE) RETURNS TABLE<x STRING> AS SELECT 'a' AS x
-  tree: CreateTableFunctionStmt
-    name_path: tf
-    argument_name_list: [t]
-    signature: (ANY TABLE t) -> TABLE<x STRING>
-    language: SQL
-    code: SELECT 'a' AS x
-    has_explicit_return_schema
+  tree: CreateTableFunctionStmt name_path=[tf] argument_name_list=[t] signature=(t => TABLE) -> TABLE<x STRING> has_explicit_return_schema language=SQL code="SELECT 'a' AS x"
 
 # A table functions body reads a table argument through a relation argument scan
 CREATE TABLE FUNCTION tf(n INT64) RETURNS TABLE<c INT64> AS SELECT n AS c
-  tree: CreateTableFunctionStmt
-    name_path: tf
-    argument_name_list: [n]
-    signature: (INT64 n) -> TABLE<c INT64>
-    language: SQL
-    code: SELECT n AS c
-    has_explicit_return_schema
-    output_columns:
-      c := $query.c#1 [INT64]
-    query:
-      ProjectScan [$query.c#1]
-        c#1 := ArgumentRef(n) [INT64]
-        SingleRowScan
+  tree: CreateTableFunctionStmt name_path=[tf] argument_name_list=[n] signature=(n => INT64) -> TABLE<c INT64> has_explicit_return_schema language=SQL code="SELECT n AS c"
+    output_column_list: name=c column=$query.c#1 INT64
+    query: ProjectScan column_list=[$query.c#1]
+      exprs: column=$query.c#1 INT64 expr=ArgumentRef(name=n, INT64)
+      input: SingleRowScan
 CREATE TABLE FUNCTION tf(t TABLE<a INT64>) AS SELECT a AS c FROM t
-  tree: CreateTableFunctionStmt
-    name_path: tf
-    argument_name_list: [t]
-    signature: (TABLE<a INT64> t) -> TABLE<c INT64>
-    language: SQL
-    code: SELECT a AS c FROM t
-    output_columns:
-      c := t.a#1 [INT64]
-    query:
-      ProjectScan [t.a#1]
-        RelationArgumentScan(t) [t.a#1]
+  tree: CreateTableFunctionStmt name_path=[tf] argument_name_list=[t] signature=(t => TABLE<a INT64>) -> TABLE<c INT64> language=SQL code="SELECT a AS c FROM t"
+    output_column_list: name=c column=t.a#1 INT64
+    query: ProjectScan column_list=[t.a#1]
+      input: RelationArgumentScan name=t column_list=[t.a#1]
 
 # A default value is refused on a templated function parameter too
 CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c
@@ -773,30 +706,16 @@ CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c
 
 # A procedure resolves into a signature over its declared argument modes
 CREATE PROCEDURE p()⏎BEGIN⏎END
-  tree: CreateProcedureStmt
-    name_path: p
-    argument_name_list: []
-    signature: () -> <void>
-    procedure_body: "BEGIN\nEND"
+  tree: CreateProcedureStmt name_path=[p] procedure_body="BEGIN\nEND"
 CREATE PROCEDURE ds.p(OUT a STRING, IN b INT64, INOUT c FLOAT64) OPTIONS(description = "z", strict_mode = true) BEGIN SET a = "t"; END
-  tree: CreateProcedureStmt
-    name_path: ds.p
-    option_list:
-      description := Literal(String("z")) [STRING]
-      strict_mode := Literal(Bool(true)) [BOOL]
-    argument_name_list: [a, b, c]
-    signature: (STRING {procedure_argument_mode: OUT} a, INT64 {procedure_argument_mode: IN} b, FLOAT64 {procedure_argument_mode: INOUT} c) -> <void>
-    procedure_body: 'BEGIN SET a = "t"; END'
+  tree: CreateProcedureStmt name_path=[ds, p] argument_name_list=[a, b, c] arguments=[(name=a, mode=Out, Concrete(STRING)), (name=b, mode=In, Concrete(INT64)), (name=c, mode=InOut, Concrete(FLOAT64))] procedure_body="BEGIN SET a = \"t\"; END"
+    option_list: name=description value=Literal(String("z"), STRING)
+    option_list: name=strict_mode value=Literal(Bool(true), BOOL)
 
 # A procedures templated argument resolves under a loose strict mode
 CREATE PROCEDURE p(v ANY TYPE) OPTIONS(strict_mode = false) BEGIN END
-  tree: CreateProcedureStmt
-    name_path: p
-    option_list:
-      strict_mode := Literal(Bool(false)) [BOOL]
-    argument_name_list: [v]
-    signature: (ANY TYPE v) -> <void>
-    procedure_body: "BEGIN END"
+  tree: CreateProcedureStmt name_path=[p] argument_name_list=[v] arguments=[(name=v, AnyType)] procedure_body="BEGIN END"
+    option_list: name=strict_mode value=Literal(Bool(false), BOOL)
 
 # A language procedure without an engine option is refused at the statement
 CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python AS "print(1)"
@@ -804,32 +723,14 @@ CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python AS "pr
 
 # An aggregate function body hoists its aggregates into an aggregate expression list
 CREATE AGGREGATE FUNCTION agg(x INT64) AS (SUM(x))
-  tree: CreateFunctionStmt
-    name_path: agg
-    signature: (INT64 x) -> INT64
-    is_aggregate
-    language: SQL
-    code: SUM(x)
-    aggregate: $agg1#1 := sum(ArgumentRef(x, AGGREGATE) [INT64]) [INT64]
-    function_expression: ColumnRef($aggregate.$agg1#1) [INT64]
+  tree: CreateFunctionStmt name_path=[agg] return_type=INT64 arguments=[(name=x, Concrete(INT64))] result=Concrete INT64 is_aggregate language=SQL code="SUM(x)" function_expression=ColumnRef($aggregate.$agg1#1 INT64)
+    aggregate_expression_list: column=$aggregate.$agg1#1 INT64 expr=AggregateFunctionCall(sum, args=[ArgumentRef(name=x, INT64, argument_kind=Aggregate, parse_location=[47-48])], INT64)
 CREATE AGGREGATE FUNCTION agg(x INT64, y INT64 NOT AGGREGATE) AS (SUM(x) + y + COUNT(*))
-  tree: CreateFunctionStmt
-    name_path: agg
-    signature: (INT64 x, INT64 {is_not_aggregate: true} y) -> INT64
-    is_aggregate
-    language: SQL
-    code: SUM(x) + y + COUNT(*)
-    aggregate: $agg1#1 := sum(ArgumentRef(x, AGGREGATE) [INT64]) [INT64]
-    aggregate: $agg2#2 := $count_star() [INT64]
-    function_expression: $add($add(ColumnRef($aggregate.$agg1#1) [INT64], ArgumentRef(y, NOT_AGGREGATE) [INT64]) [INT64], ColumnRef($aggregate.$agg2#2) [INT64]) [INT64]
+  tree: CreateFunctionStmt name_path=[agg] return_type=INT64 arguments=[(name=x, Concrete(INT64)), (name=y, Concrete(INT64), is_not_aggregate)] result=Concrete INT64 is_aggregate language=SQL code="SUM(x) + y + COUNT(*)" function_expression=FunctionCall($add, args=[FunctionCall($add, args=[ColumnRef($aggregate.$agg1#1 INT64), ArgumentRef(name=y, INT64, argument_kind=NotAggregate)], INT64), ColumnRef($aggregate.$agg2#2 INT64)], INT64)
+    aggregate_expression_list: column=$aggregate.$agg1#1 INT64 expr=AggregateFunctionCall(sum, args=[ArgumentRef(name=x, INT64, argument_kind=Aggregate, parse_location=[70-71])], INT64)
+    aggregate_expression_list: column=$aggregate.$agg2#2 INT64 expr=AggregateFunctionCall($count_star, INT64)
 CREATE AGGREGATE FUNCTION agg(x INT64) AS (1)
-  tree: CreateFunctionStmt
-    name_path: agg
-    signature: (INT64 x) -> INT64
-    is_aggregate
-    language: SQL
-    code: 1
-    function_expression: Literal(Int64(1)) [INT64]
+  tree: CreateFunctionStmt name_path=[agg] return_type=INT64 arguments=[(name=x, Concrete(INT64))] result=Concrete INT64 is_aggregate language=SQL code=1 function_expression=Literal(Int64(1), INT64)
 
 # Collated scalar result is rejected
 CREATE FUNCTION sq_scratch.collated_return_gap_0915() AS (COLLATE('a', 'und:ci'))
@@ -845,21 +746,13 @@ CREATE TABLE FUNCTION sq_scratch.collated_array_return_gap_0915() RETURNS TABLE<
 
 # An unreturned collated column is allowed
 CREATE TABLE FUNCTION sq_scratch.collation_extra_result() RETURNS TABLE<y INT64> AS SELECT 1 AS y, COLLATE('a', 'und:ci') AS x
-  tree: CreateTableFunctionStmt
-    name_path: sq_scratch.collation_extra_result
-    argument_name_list: []
-    signature: () -> TABLE<y INT64>
-    language: SQL
-    code: SELECT 1 AS y, COLLATE('a', 'und:ci') AS x
-    has_explicit_return_schema
-    output_columns:
-      y := $query.y#1 [INT64]
-    query:
-      ProjectScan [$query.y#1]
-        ProjectScan [$query.y#1, $query.x#2]
-          y#1 := Literal(Int64(1)) [INT64]
-          x#2 COLLATE und:ci := collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
-          SingleRowScan
+  tree: CreateTableFunctionStmt name_path=[sq_scratch, collation_extra_result] signature=() -> TABLE<y INT64> has_explicit_return_schema language=SQL code="SELECT 1 AS y, COLLATE('a', 'und:ci') AS x"
+    output_column_list: name=y column=$query.y#1 INT64
+    query: ProjectScan column_list=[$query.y#1]
+      input: ProjectScan column_list=[$query.y#1, $query.x#2]
+        exprs: column=$query.y#1 INT64 expr=Literal(Int64(1), INT64)
+        exprs: column=$query.x#2 STRING collation=und:ci expr=FunctionCall(collate, args=[Literal(String("a"), STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
+        input: SingleRowScan
 
 # A missing required output precedes collation
 CREATE TABLE FUNCTION sq_scratch.collation_missing_result() RETURNS TABLE<missing STRING> AS SELECT COLLATE('a', 'und:ci') AS x
@@ -945,25 +838,11 @@ CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC AS (nope)
 CREATE FUNCTION f(s STRING) RETURNS STRING VOLATILE LANGUAGE js AS 'return s;'
   Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.
 CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC LANGUAGE js AS 'return s;'
-  tree: CreateFunctionStmt
-    name_path: f
-    signature: (STRING s) -> STRING
-    language: js
-    code: return s;
-    has_explicit_return_type
-    determinism_level: DETERMINISM_NOT_DETERMINISTIC
+  tree: CreateFunctionStmt name_path=[f] has_explicit_return_type return_type=STRING arguments=[(name=s, Concrete(STRING))] result=Concrete STRING language=js code="return s;" determinism_level=NotDeterministic
 
 # A temporary function takes any determinism specifier
 CREATE TEMP FUNCTION f(s STRING) RETURNS STRING IMMUTABLE AS (s)
-  tree: CreateFunctionStmt
-    name_path: f
-    create_scope: CREATE_TEMP
-    signature: (STRING s) -> STRING
-    language: SQL
-    code: s
-    has_explicit_return_type
-    determinism_level: DETERMINISM_IMMUTABLE
-    function_expression: ArgumentRef(s) [STRING]
+  tree: CreateFunctionStmt name_path=[f] is_temp has_explicit_return_type return_type=STRING arguments=[(name=s, Concrete(STRING))] result=Concrete STRING language=SQL code=s function_expression=ArgumentRef(name=s, STRING) determinism_level=Immutable
 
 # A spark procedure runs one body or main file and needs a connection
 # Measured 2026-12-06: after its options are set, a Java or Scala procedure runs no body and

@@ -265,44 +265,30 @@ SELECT 1 FROM (SELECT 1 AS a) TABLESAMPLE SYSTEM (1 PERCENT)
 # Tablesample resolves the sample scan fields bigquery reaches
 SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT)
   tree: QueryStmt
-    output_columns:
-      x := t.x#1 [INT64]
-    ProjectScan [t.x#1]
-      SampleScan(system, Percent) [t.x#1]
-        size: Literal(Int64(5)) [INT64]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=x column=t.x#1 INT64
+    query: ProjectScan column_list=[t.x#1]
+      input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent column_list=[t.x#1]
+        input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # A view body carries the sample scan fields a query is refused for
 CREATE VIEW v AS SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
-  tree: CreateViewStmt
-    name_path: v
-    output_columns:
-      x := t.x#1 [INT64]
-    ColumnDefinition x [INT64] := v.x#3
-    sql: SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
-    query:
-      ProjectScan [t.x#1]
-        SampleScan(system, Percent) [t.x#1]
-          size: Literal(Int64(5)) [INT64]
-          repeatable: Literal(Int64(7)) [INT64]
-          TableScan(t) [t.x#1] column_index_list=[0]
+  tree: CreateViewStmt name_path=[v] sql="SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)"
+    output_column_list: name=x column=t.x#1 INT64
+    column_definition_list: name=x ty=INT64 column=v.x#3 INT64
+    query: ProjectScan column_list=[t.x#1]
+      input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent repeatable_argument=Literal(Int64(7), INT64) column_list=[t.x#1]
+        input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT x FROM t TABLESAMPLE SYSTEM (5 PERCENT) REPEATABLE(7)
   REPEATABLE clause is unsupported.
 CREATE VIEW v AS SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
-  tree: CreateViewStmt
-    name_path: v
-    output_columns:
-      x := t.x#1 [INT64]
-      w := $sample_weight.w#3 [FLOAT64]
-    ColumnDefinition x [INT64] := v.x#4
-    ColumnDefinition w [FLOAT64] := v.w#5
-    sql: SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
-    query:
-      ProjectScan [t.x#1, $sample_weight.w#3]
-        SampleScan(system, Percent) [t.x#1, $sample_weight.w#3]
-          size: Literal(Int64(5)) [INT64]
-          weight: $sample_weight.w#3
-          TableScan(t) [t.x#1] column_index_list=[0]
+  tree: CreateViewStmt name_path=[v] sql="SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w"
+    output_column_list: name=x column=t.x#1 INT64
+    output_column_list: name=w column=$sample_weight.w#3 FLOAT64
+    column_definition_list: name=x ty=INT64 column=v.x#4 INT64
+    column_definition_list: name=w ty=FLOAT64 column=v.w#5 FLOAT64
+    query: ProjectScan column_list=[t.x#1, $sample_weight.w#3]
+      input: SampleScan method=system size=Literal(Int64(5), INT64) unit=Percent weight_column=$sample_weight.w#3 FLOAT64 column_list=[t.x#1, $sample_weight.w#3]
+        input_scan: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 SELECT x, w FROM t TABLESAMPLE SYSTEM (5 PERCENT) WITH WEIGHT AS w
   WITH WEIGHT is unsupported with TABLESAMPLE.
 

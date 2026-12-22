@@ -14,7 +14,7 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
         ("SELECT ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVEN')", 2),
     ] {
         let dump = analyzed(sql).debug_string();
-        let folded = format!("Literal(Enum({number})) [ROUNDING_MODE]");
+        let folded = format!("Literal(Enum({number}), ROUNDING_MODE)");
         assert!(dump.contains(&folded), "{sql}:\n{dump}");
     }
     let listing = |types: &str, numeric: &str, bignumeric: &str| {

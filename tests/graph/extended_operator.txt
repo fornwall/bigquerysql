@@ -71,26 +71,23 @@ GRAPH g RETURN 1 AS x UNION ALL RETURN 's' AS x
 # WITH and FOR make a new working table
 GRAPH g LET xs = [COLLATE('a','und:ci')] WITH xs AS ys FOR y IN ys WITH OFFSET AS off RETURN y = 'A' AS same, off
   tree: QueryStmt
-    output_columns:
-      same := $graph_table.same#5 [BOOL]
-      off := $graph_table.off#6 [INT64]
-    GraphTableScan(g) [$graph_table.same#5, $graph_table.off#6]
-      GraphLinearScan [$graph_table.same#5, $graph_table.off#6]
-        GraphLinearScan [$graph_table.same#5, $graph_table.off#6]
-          ProjectScan [$graph_table.xs#1]
-            xs#1 COLLATE [und:ci] := $make_array(collate(Literal(String("a")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]) [ARRAY<STRING>]
-            SingleRowScan
-          ProjectScan [$graph_table.ys#2]
-            ys#2 COLLATE [und:ci] := ColumnRef($graph_table.xs#1) [ARRAY<STRING>]
-            GraphRefScan [$graph_table.xs#1]
-          ArrayScan [$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
-            element: y#3 COLLATE und:ci := ColumnRef($graph_table.ys#2) [ARRAY<STRING>]
-            offset: off#4
-            GraphRefScan [$graph_table.ys#2]
-          ProjectScan [$graph_table.same#5, $graph_table.off#6]
-            same#5 := $equal(ColumnRef($graph_table.y#3) [STRING], Literal(String("A")) [STRING]) [BOOL] operation_collation=und:ci
-            off#6 := ColumnRef($graph_table.off#4) [INT64]
-            GraphRefScan [$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
+    output_columns: name=same column=$graph_table.same#5 BOOL
+    output_columns: name=off column=$graph_table.off#6 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_table.same#5, $graph_table.off#6]
+      input_scan: GraphLinearScan column_list=[$graph_table.same#5, $graph_table.off#6]
+        scan_list: GraphLinearScan column_list=[$graph_table.same#5, $graph_table.off#6]
+          scan_list: ProjectScan column_list=[$graph_table.xs#1]
+            exprs: column=$graph_table.xs#1 ARRAY<STRING> collation=[und:ci] expr=FunctionCall($make_array, args=[FunctionCall(collate, args=[Literal(String("a"), STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)], collation_list=_->[und:ci], ARRAY<STRING>)
+            input: SingleRowScan
+          scan_list: ProjectScan column_list=[$graph_table.ys#2]
+            exprs: column=$graph_table.ys#2 ARRAY<STRING> collation=[und:ci] expr=ColumnRef($graph_table.xs#1 ARRAY<STRING>, collation=[und:ci])
+            input: GraphRefScan column_list=[$graph_table.xs#1]
+          scan_list: ArrayScan array_expr_list=[ColumnRef($graph_table.ys#2 ARRAY<STRING>, collation=[und:ci])] element_column_list=[$graph_table.y#3] array_offset_column=$graph_table.off#4 INT64 column_list=[$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
+            input: GraphRefScan column_list=[$graph_table.ys#2]
+          scan_list: ProjectScan column_list=[$graph_table.same#5, $graph_table.off#6]
+            exprs: column=$graph_table.same#5 BOOL expr=FunctionCall($equal, args=[ColumnRef($graph_table.y#3 STRING, collation=und:ci), Literal(String("A"), STRING)], collation_list=und:ci->_, BOOL)
+            exprs: column=$graph_table.off#6 INT64 expr=ColumnRef($graph_table.off#4 INT64)
+            input: GraphRefScan column_list=[$graph_table.ys#2, $graph_table.y#3, $graph_table.off#4]
 
 # A sample operand that is a parameter is type checked rather than coerced
 # BigQuery has no BERNOULLI, so a well-typed operand gets as far as the unpositioned method check
@@ -122,27 +119,25 @@ SELECT (SELECT COUNT(*) FROM GRAPH_TABLE(g LET y = 1 RETURN y) gt TABLESAMPLE RE
 # A set operation matches columns by name and casts them to their common supertype
 GRAPH g RETURN 1 AS x, 2 AS y UNION ALL RETURN 3 AS y, 4.5 AS x
   tree: QueryStmt
-    output_columns:
-      x := $graph_set_op.x#5 [FLOAT64]
-      y := $graph_set_op.y#6 [INT64]
-    GraphTableScan(g) [$graph_set_op.x#5, $graph_set_op.y#6]
-      GraphLinearScan [$graph_set_op.x#5, $graph_set_op.y#6]
-        SetOperationScan(UNION_ALL) [$graph_set_op.x#5, $graph_set_op.y#6]
-          column_match_mode: CORRESPONDING
-          input: [$graph_set_op1_cast.x#7, $graph_table.y#2]
-            GraphLinearScan [$graph_set_op1_cast.x#7, $graph_table.y#2]
-              ProjectScan [$graph_set_op1_cast.x#7, $graph_table.y#2]
-                x#7 := Literal(Float64(1.0)) [FLOAT64]
-                ProjectScan [$graph_table.x#1, $graph_table.y#2]
-                  x#1 := Literal(Int64(1)) [INT64]
-                  y#2 := Literal(Int64(2)) [INT64]
-                  SingleRowScan
-          input: [$graph_table.x#4, $graph_table.y#3]
-            GraphLinearScan [$graph_table.x#4, $graph_table.y#3]
-              ProjectScan [$graph_table.y#3, $graph_table.x#4]
-                y#3 := Literal(Int64(3)) [INT64]
-                x#4 := Literal(Float64(4.5)) [FLOAT64]
-                SingleRowScan
+    output_columns: name=x column=$graph_set_op.x#5 FLOAT64
+    output_columns: name=y column=$graph_set_op.y#6 INT64
+    query: GraphTableScan property_graph=g column_list=[$graph_set_op.x#5, $graph_set_op.y#6]
+      input_scan: GraphLinearScan column_list=[$graph_set_op.x#5, $graph_set_op.y#6]
+        scan_list: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$graph_set_op.x#5, $graph_set_op.y#6]
+          input_item_list: output_column_list=[$graph_set_op1_cast.x#7, $graph_table.y#2]
+            scan: GraphLinearScan column_list=[$graph_set_op1_cast.x#7, $graph_table.y#2]
+              scan_list: ProjectScan column_list=[$graph_set_op1_cast.x#7, $graph_table.y#2]
+                exprs: column=$graph_set_op1_cast.x#7 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
+                input: ProjectScan column_list=[$graph_table.x#1, $graph_table.y#2]
+                  exprs: column=$graph_table.x#1 INT64 expr=Literal(Int64(1), INT64)
+                  exprs: column=$graph_table.y#2 INT64 expr=Literal(Int64(2), INT64)
+                  input: SingleRowScan
+          input_item_list: output_column_list=[$graph_table.x#4, $graph_table.y#3]
+            scan: GraphLinearScan column_list=[$graph_table.x#4, $graph_table.y#3]
+              scan_list: ProjectScan column_list=[$graph_table.y#3, $graph_table.x#4]
+                exprs: column=$graph_table.y#3 INT64 expr=Literal(Int64(3), INT64)
+                exprs: column=$graph_table.x#4 FLOAT64 expr=Literal(Float64(4.5), FLOAT64)
+                input: SingleRowScan
 GRAPH g RETURN 1 AS x FULL UNION ALL RETURN 2 AS x
   Gql set operation does not support column propagation mode at [1:23]
 GRAPH g RETURN 1 AS x LEFT UNION ALL RETURN 2 AS x

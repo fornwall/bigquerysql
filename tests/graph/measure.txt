@@ -163,9 +163,9 @@ SELECT [m,n] FROM pair
 
 # AGG returns the type a measure is declared with
 SELECT AGG(m) AS total FROM measures
-  tree: total#2 := AGG(ColumnRef(measures.m#1) [MEASURE<INT64>]) [INT64]
+  tree: total#2 INT64 expr=AggregateFunctionCall(AGG, args=[ColumnRef(measures.m#1 MEASURE<INT64>)], INT64)
 SELECT AGG(m) AS total FROM totals
-  tree: total#2 := AGG(ColumnRef(totals.m#1) [MEASURE<STRUCT<total INT64>>]) [STRUCT<total INT64>]
+  tree: total#2 STRUCT<total INT64> expr=AggregateFunctionCall(AGG, args=[ColumnRef(totals.m#1 MEASURE<STRUCT<total INT64>>)], STRUCT<total INT64>)
 
 # AGG requires a measure and none of the modifiers of an aggregate function
 # BigQuery dry runs over GRAPH_EXPAND on 2026-10-24 via bq_oracle.py

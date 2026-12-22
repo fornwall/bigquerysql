@@ -59,9 +59,9 @@ DROP PROCEDURE p
 
 # Every drop target type bigquery analyzes resolves
 DROP EXTERNAL TABLE et
-  tree: DropStmt EXTERNAL TABLE et
+  tree: DropStmt object_type="EXTERNAL TABLE" name_path=[et]
 DROP PROPERTY GRAPH g
-  tree: DropStmt PROPERTY GRAPH g
+  tree: DropStmt object_type="PROPERTY GRAPH" name_path=[g]
 
 # A property graph type is an unsupported drop target
 DROP PROPERTY GRAPH TYPE g
@@ -69,12 +69,12 @@ DROP PROPERTY GRAPH TYPE g
 
 # Drop materialized view has its own resolved node
 DROP MATERIALIZED VIEW ds.mv
-  tree: DropMaterializedViewStmt ds.mv
+  tree: DropMaterializedViewStmt name_path=[ds, mv]
 DROP MATERIALIZED VIEW IF EXISTS ds.mv
-  tree: DropMaterializedViewStmt ds.mv IF EXISTS
+  tree: DropMaterializedViewStmt is_if_exists name_path=[ds, mv]
 
 # Drop snapshot table has its own resolved node
 DROP SNAPSHOT TABLE ds.snap
-  tree: DropSnapshotTableStmt ds.snap
+  tree: DropSnapshotTableStmt name_path=[ds, snap]
 DROP SNAPSHOT TABLE IF EXISTS ds.snap
-  tree: DropSnapshotTableStmt ds.snap IF EXISTS
+  tree: DropSnapshotTableStmt is_if_exists name_path=[ds, snap]

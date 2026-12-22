@@ -36,9 +36,8 @@ mod signature;
 
 use arguments::{BoundArguments, match_signature};
 pub use signature::relation_schema_text;
-use signature::{
-    Call, arity_mismatch, check_arguments, signature_text, tvf_signature_error, wrong_argument_kind,
-};
+pub(crate) use signature::signature_text;
+use signature::{Call, arity_mismatch, check_arguments, tvf_signature_error, wrong_argument_kind};
 
 const NON_SCALAR_GRAPH_EXPAND_ARGUMENT: &str = "non-scalar GRAPH_EXPAND argument";
 

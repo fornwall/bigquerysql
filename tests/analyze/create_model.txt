@@ -94,54 +94,36 @@ CREATE MODEL m OPTIONS(model_type='linear_reg') AS (a AS (SELECT 1 AS x) WITH DE
 
 # Create model resolves its query input output and aliased queries
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS label, 2 AS f
-  tree: CreateModelStmt
-    name_path: m
-    option_list:
-      model_type := Literal(String("linear_reg")) [STRING]
-    output_columns:
-      label := $create_as.label#1 [INT64]
-      f := $create_as.f#2 [INT64]
-    query:
-      ProjectScan [$create_as.label#1, $create_as.f#2]
-        label#1 := Literal(Int64(1)) [INT64]
-        f#2 := Literal(Int64(2)) [INT64]
-        SingleRowScan
+  tree: CreateModelStmt name_path=[m]
+    option_list: name=model_type value=Literal(String("linear_reg"), STRING)
+    output_column_list: name=label column=$create_as.label#1 INT64
+    output_column_list: name=f column=$create_as.f#2 INT64
+    query: ProjectScan column_list=[$create_as.label#1, $create_as.f#2]
+      exprs: column=$create_as.label#1 INT64 expr=Literal(Int64(1), INT64)
+      exprs: column=$create_as.f#2 INT64 expr=Literal(Int64(2), INT64)
+      input: SingleRowScan
 CREATE MODEL IF NOT EXISTS m INPUT (a INT64) OUTPUT (b BOOL) OPTIONS(model_type='linear_reg')
-  tree: CreateModelStmt
-    name_path: m
-    create_mode: CREATE_IF_NOT_EXISTS
-    option_list:
-      model_type := Literal(String("linear_reg")) [STRING]
-    input_column_definition_list:
-      ColumnDefinition a [INT64] := m.a#1
-    output_column_definition_list:
-      ColumnDefinition b [BOOL] := m.b#2
+  tree: CreateModelStmt name_path=[m] create_mode=CreateIfNotExists
+    option_list: name=model_type value=Literal(String("linear_reg"), STRING)
+    input_column_definition_list: name=a ty=INT64 column=m.a#1 INT64
+    output_column_definition_list: name=b ty=BOOL column=m.b#2 BOOL
 CREATE MODEL m REMOTE WITH CONNECTION sq_scratch.conn OPTIONS(endpoint='e')
-  tree: CreateModelStmt
-    name_path: m
-    option_list:
-      endpoint := Literal(String("e")) [STRING]
-    is_remote
-    connection: sq_scratch.conn
+  tree: CreateModelStmt name_path=[m] is_remote
+    option_list: name=endpoint value=Literal(String("e"), STRING)
+    connection: connection=sq_scratch.conn
 CREATE MODEL m OPTIONS(model_type='linear_reg') AS (training_data AS (SELECT 1 a), custom_holiday AS (SELECT 2 b))
-  tree: CreateModelStmt
-    name_path: m
-    option_list:
-      model_type := Literal(String("linear_reg")) [STRING]
-    aliased_query training_data:
-      output_columns:
-        a := training_data.a#1 [INT64]
-      query:
-        ProjectScan [training_data.a#1]
-          a#1 := Literal(Int64(1)) [INT64]
-          SingleRowScan
-    aliased_query custom_holiday:
-      output_columns:
-        b := custom_holiday.b#2 [INT64]
-      query:
-        ProjectScan [custom_holiday.b#2]
-          b#2 := Literal(Int64(2)) [INT64]
-          SingleRowScan
+  tree: CreateModelStmt name_path=[m]
+    option_list: name=model_type value=Literal(String("linear_reg"), STRING)
+    aliased_query_list: alias=training_data
+      output_column_list: name=a column=training_data.a#1 INT64
+      query: ProjectScan column_list=[training_data.a#1]
+        exprs: column=training_data.a#1 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
+    aliased_query_list: alias=custom_holiday
+      output_column_list: name=b column=custom_holiday.b#2 INT64
+      query: ProjectScan column_list=[custom_holiday.b#2]
+        exprs: column=custom_holiday.b#2 INT64 expr=Literal(Int64(2), INT64)
+        input: SingleRowScan
 
 # A temporary model may not be qualified
 CREATE TEMP MODEL sq_scratch.m OPTIONS(model_type='linear_reg') AS SELECT nope

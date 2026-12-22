@@ -34,183 +34,126 @@ SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x, 2)) FROM UNNEST([1, 2]) AS 
 
 # Grouped uda argument stays correlated in nested groups
 CREATE AGGREGATE FUNCTION sq_scratch.ml_correlated_grouping_constness(key INT64) AS (SUM((SELECT SUM(key GROUP BY key) FROM UNNEST([1,2,3])) GROUP BY key))
-  tree: CreateFunctionStmt
-    name_path: sq_scratch.ml_correlated_grouping_constness
-    signature: (INT64 key) -> INT64
-    is_aggregate
-    language: SQL
-    code: SUM((SELECT SUM(key GROUP BY key) FROM UNNEST([1,2,3])) GROUP BY key)
-    aggregate: $agg1#5 := sum(SubqueryExpr(SCALAR) [INT64]
-      parameter_list: $group_by_list.$groupbymod#1
-      subquery:
-        ProjectScan [$aggregate.$agg1#4]
-          AggregateScan [$aggregate.$agg1#4]
-            aggregate: $agg1#4 := sum(ColumnRef($group_by_list.$groupbymod#1, correlated) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#3 := ColumnRef($group_by_list.$groupbymod#1, correlated) [INT64]] AGGREGATES []
-            ArrayScan []
-              element: $unnest1#2 := Literal(Array([Int64(1), Int64(2), Int64(3)])) [ARRAY<INT64>]) [INT64] GROUP BY [$group_by_list.$groupbymod#1 := ArgumentRef(key, AGGREGATE) [INT64]] AGGREGATES []
-    function_expression: ColumnRef($aggregate.$agg1#5) [INT64]
+  tree: CreateFunctionStmt name_path=[sq_scratch, ml_correlated_grouping_constness] return_type=INT64 arguments=[(name=key, Concrete(INT64))] result=Concrete INT64 is_aggregate language=SQL code="SUM((SELECT SUM(key GROUP BY key) FROM UNNEST([1,2,3])) GROUP BY key)" function_expression=ColumnRef($aggregate.$agg1#5 INT64)
+    aggregate_expression_list: column=$aggregate.$agg1#5 INT64 expr=AggregateFunctionCall(sum, args=[SubqueryExpr(Scalar, parameter_list=[($group_by_list.$groupbymod#1 INT64)], INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#1 INT64, ArgumentRef(name=key, INT64, argument_kind=Aggregate, parse_location=[150-153]))]), INT64)
+      subquery: ProjectScan column_list=[$aggregate.$agg1#4]
+        input: AggregateScan column_list=[$aggregate.$agg1#4]
+          aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($group_by_list.$groupbymod#1 INT64, is_correlated)], multi_level=(group_by_list=[($group_by_list.$groupbymod#3 INT64, ColumnRef($group_by_list.$groupbymod#1 INT64, is_correlated))]), INT64)
+          input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#2]
 
 # Grouped uda argument crosses subqueries with constant arrays
 CREATE AGGREGATE FUNCTION sq_scratch.ml_subquery_mla(key INT64, arr1 ARRAY<INT64> NOT AGGREGATE) AS (CORR(key, (SELECT MAX(key GROUP BY key) FROM UNNEST(arr1)) GROUP BY key))
-  tree: CreateFunctionStmt
-    name_path: sq_scratch.ml_subquery_mla
-    signature: (INT64 key, ARRAY<INT64> {is_not_aggregate: true} arr1) -> FLOAT64
-    is_aggregate
-    language: SQL
-    code: CORR(key, (SELECT MAX(key GROUP BY key) FROM UNNEST(arr1)) GROUP BY key)
-    aggregate: $agg1#5 := corr(Cast(ColumnRef($group_by_list.$groupbymod#1) [INT64]) [FLOAT64], Cast(SubqueryExpr(SCALAR) [INT64]
-      parameter_list: $group_by_list.$groupbymod#1
-      subquery:
-        ProjectScan [$aggregate.$agg1#4]
-          AggregateScan [$aggregate.$agg1#4]
-            aggregate: $agg1#4 := max(ColumnRef($group_by_list.$groupbymod#1, correlated) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#3 := ColumnRef($group_by_list.$groupbymod#1, correlated) [INT64]] AGGREGATES []
-            ArrayScan []
-              element: $unnest1#2 := ArgumentRef(arr1, NOT_AGGREGATE) [ARRAY<INT64>]) [FLOAT64]) [FLOAT64] GROUP BY [$group_by_list.$groupbymod#1 := ArgumentRef(key, AGGREGATE) [INT64]] AGGREGATES []
-    function_expression: ColumnRef($aggregate.$agg1#5) [FLOAT64]
+  tree: CreateFunctionStmt name_path=[sq_scratch, ml_subquery_mla] return_type=FLOAT64 arguments=[(name=key, Concrete(INT64)), (name=arr1, Concrete(ARRAY<INT64>), is_not_aggregate)] result=Concrete FLOAT64 is_aggregate language=SQL code="CORR(key, (SELECT MAX(key GROUP BY key) FROM UNNEST(arr1)) GROUP BY key)" function_expression=ColumnRef($aggregate.$agg1#5 FLOAT64)
+    aggregate_expression_list: column=$aggregate.$agg1#5 FLOAT64 expr=AggregateFunctionCall(corr, args=[Cast(ColumnRef($group_by_list.$groupbymod#1 INT64), FLOAT64), Cast(SubqueryExpr(Scalar, parameter_list=[($group_by_list.$groupbymod#1 INT64)], INT64), FLOAT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#1 INT64, ArgumentRef(name=key, INT64, argument_kind=Aggregate, parse_location=[169-172]))]), FLOAT64)
+      subquery: ProjectScan column_list=[$aggregate.$agg1#4]
+        input: AggregateScan column_list=[$aggregate.$agg1#4]
+          aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(max, args=[ColumnRef($group_by_list.$groupbymod#1 INT64, is_correlated)], multi_level=(group_by_list=[($group_by_list.$groupbymod#3 INT64, ColumnRef($group_by_list.$groupbymod#1 INT64, is_correlated))]), INT64)
+          input: ArrayScan array_expr_list=[ArgumentRef(name=arr1, ARRAY<INT64>, argument_kind=NotAggregate)] element_column_list=[$array.$unnest1#2]
 
 # Scalar tvf arguments stay constant despite local grouping
 CREATE TABLE FUNCTION sq_scratch.ml_complex_tvf(TwoIntsTable TABLE<first INT64, second INT64>, int64_arg INT64) AS SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64
-  tree: CreateTableFunctionStmt
-    name_path: sq_scratch.ml_complex_tvf
-    argument_name_list: [TwoIntsTable, int64_arg]
-    signature: (TABLE<first INT64, second INT64> TwoIntsTable, INT64 int64_arg) -> TABLE<result_1 INT64, result_2 FLOAT64>
-    language: SQL
-    code: SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64
-    output_columns:
-      result_1 := $aggregate.result_1#10 [INT64]
-      result_2 := $query.result_2#16 [FLOAT64]
-    query:
-      ProjectScan [$aggregate.result_1#10, $query.result_2#16]
-        result_2#16 := SubqueryExpr(SCALAR) [FLOAT64]
-          parameter_list: $groupby.int64#7
-          subquery:
-            ProjectScan [$aggregate.$agg1#15]
-              AggregateScan [$aggregate.$agg1#15]
-                aggregate: $agg1#15 := sum($add($add(ColumnRef($aggregate.$agg1#14) [FLOAT64], Cast(ColumnRef($group_by_list.$groupbymod#13) [INT64]) [FLOAT64]) [FLOAT64], Cast(ColumnRef($groupby.int64#7, correlated) [INT64]) [FLOAT64]) [FLOAT64]) [FLOAT64] GROUP BY [$group_by_list.$groupbymod#13 := ColumnRef(TwoIntsTable.second#12) [INT64]] AGGREGATES [$aggregate.$agg1#14 := avg(ColumnRef(TwoIntsTable.first#11) [INT64]) [FLOAT64]]
-                RelationArgumentScan(TwoIntsTable) [TwoIntsTable.first#11, TwoIntsTable.second#12]
-        AggregateScan [$groupby.int64#7, $aggregate.result_1#10]
-          group_by: int64#7 := ColumnRef(S.int64#1) [INT64]
-          aggregate: result_1#10 := sum($add(ArgumentRef(int64_arg) [INT64], ColumnRef($group_by_list.$groupbymod#8) [INT64]) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#8 := ColumnRef(S.int64#1) [INT64], $group_by_list.$groupbymod#9 := ArgumentRef(int64_arg) [INT64]] AGGREGATES []
-          ProjectScan [S.int64#1]
-            int64#1 := Literal(Int64(1)) [INT64]
-            SingleRowScan
+  tree: CreateTableFunctionStmt name_path=[sq_scratch, ml_complex_tvf] argument_name_list=[TwoIntsTable, int64_arg] signature=(TwoIntsTable => TABLE<first INT64, second INT64>, int64_arg => INT64) -> TABLE<result_1 INT64, result_2 FLOAT64> language=SQL code="SELECT SUM(int64_arg + S.int64 GROUP BY int64_arg) AS result_1, (SELECT SUM(AVG(first) + second + S.int64 GROUP BY second) FROM TwoIntsTable) AS result_2 FROM (SELECT 1 AS int64) AS S GROUP BY S.int64"
+    output_column_list: name=result_1 column=$aggregate.result_1#10 INT64
+    output_column_list: name=result_2 column=$query.result_2#16 FLOAT64
+    query: ProjectScan column_list=[$aggregate.result_1#10, $query.result_2#16]
+      exprs: column=$query.result_2#16 FLOAT64 expr=SubqueryExpr(Scalar, parameter_list=[($groupby.int64#7 INT64)], FLOAT64)
+        subquery: ProjectScan column_list=[$aggregate.$agg1#15]
+          input: AggregateScan column_list=[$aggregate.$agg1#15]
+            aggregate_list: column=$aggregate.$agg1#15 FLOAT64 expr=AggregateFunctionCall(sum, args=[FunctionCall($add, args=[FunctionCall($add, args=[ColumnRef($aggregate.$agg1#14 FLOAT64), Cast(ColumnRef($group_by_list.$groupbymod#13 INT64), FLOAT64)], FLOAT64), Cast(ColumnRef($groupby.int64#7 INT64, is_correlated), FLOAT64)], FLOAT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#13 INT64, ColumnRef(TwoIntsTable.second#12 INT64))], aggregate_list=[($aggregate.$agg1#14 FLOAT64, AggregateFunctionCall(avg, args=[ColumnRef(TwoIntsTable.first#11 INT64)], FLOAT64))]), FLOAT64)
+            input: RelationArgumentScan name=TwoIntsTable column_list=[TwoIntsTable.first#11, TwoIntsTable.second#12]
+      input: AggregateScan column_list=[$groupby.int64#7, $aggregate.result_1#10]
+        group_by_list: column=$groupby.int64#7 INT64 expr=ColumnRef(S.int64#1 INT64)
+        aggregate_list: column=$aggregate.result_1#10 INT64 expr=AggregateFunctionCall(sum, args=[FunctionCall($add, args=[ArgumentRef(name=int64_arg, INT64), ColumnRef($group_by_list.$groupbymod#8 INT64)], INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#8 INT64, ColumnRef(S.int64#1 INT64)), ($group_by_list.$groupbymod#9 INT64, ArgumentRef(name=int64_arg, INT64))]), INT64)
+        input: ProjectScan column_list=[S.int64#1]
+          exprs: column=S.int64#1 INT64 expr=Literal(Int64(1), INT64)
+          input: SingleRowScan
 
 # Grouped nested sum
 SELECT SUM(SUM(x) GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x
   tree: QueryStmt
-    output_columns:
-      $col1 := $aggregate.$agg1#4 [INT64]
-    ProjectScan [$aggregate.$agg1#4]
-      AggregateScan [$aggregate.$agg1#4]
-        aggregate: $agg1#4 := sum(ColumnRef($aggregate.$agg1#3) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#2 := mod(ColumnRef($array.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]] AGGREGATES [$aggregate.$agg1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64]]
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=$col1 column=$aggregate.$agg1#4 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#4]
+      input: AggregateScan column_list=[$aggregate.$agg1#4]
+        aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg1#3 INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped scalar argument combines aggregates
 SELECT SUM(SUM(x)+COUNT(*) GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x
   tree: QueryStmt
-    output_columns:
-      $col1 := $aggregate.$agg1#5 [INT64]
-    ProjectScan [$aggregate.$agg1#5]
-      AggregateScan [$aggregate.$agg1#5]
-        aggregate: $agg1#5 := sum($add(ColumnRef($aggregate.$agg1#3) [INT64], ColumnRef($aggregate.$agg2#4) [INT64]) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#2 := mod(ColumnRef($array.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]] AGGREGATES [$aggregate.$agg1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64], $aggregate.$agg2#4 := $count_star() [INT64]]
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=$col1 column=$aggregate.$agg1#5 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#5]
+      input: AggregateScan column_list=[$aggregate.$agg1#5]
+        aggregate_list: column=$aggregate.$agg1#5 INT64 expr=AggregateFunctionCall(sum, args=[FunctionCall($add, args=[ColumnRef($aggregate.$agg1#3 INT64), ColumnRef($aggregate.$agg2#4 INT64)], INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)), ($aggregate.$agg2#4 INT64, AggregateFunctionCall($count_star, INT64))]), INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped distinct and null handling
 SELECT ARRAY_AGG(DISTINCT SUM(x) IGNORE NULLS GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x
   tree: QueryStmt
-    output_columns:
-      $col1 := $aggregate.$agg1#4 [ARRAY<INT64>]
-    ProjectScan [$aggregate.$agg1#4]
-      AggregateScan [$aggregate.$agg1#4]
-        aggregate: $agg1#4 := array_agg(DISTINCT ColumnRef($aggregate.$agg1#3) [INT64]) [ARRAY<INT64>] IGNORE_NULLS GROUP BY [$group_by_list.$groupbymod#2 := mod(ColumnRef($array.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]] AGGREGATES [$aggregate.$agg1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64]]
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=$col1 column=$aggregate.$agg1#4 ARRAY<INT64>
+    query: ProjectScan column_list=[$aggregate.$agg1#4]
+      input: AggregateScan column_list=[$aggregate.$agg1#4]
+        aggregate_list: column=$aggregate.$agg1#4 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($aggregate.$agg1#3 INT64)], distinct, null_handling=IgnoreNulls, multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), ARRAY<INT64>)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped order resolves composite key
 CREATE VIEW v AS SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY MOD(x,2) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x
-  tree: CreateViewStmt
-    name_path: v
-    output_columns:
-      y := $aggregate.y#4 [ARRAY<INT64>]
-    ColumnDefinition y [ARRAY<INT64>] := v.y#5
-    sql: SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY MOD(x,2) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x
-    query:
-      ProjectScan [$aggregate.y#4]
-        AggregateScan [$aggregate.y#4]
-          aggregate: y#4 := array_agg(ColumnRef($aggregate.$agg1#3) [INT64]) [ARRAY<INT64>] IGNORE_NULLS ORDER BY $group_by_list.$groupbymod#2 DESC LIMIT Literal(Int64(1)) [INT64] GROUP BY [$group_by_list.$groupbymod#2 := mod(ColumnRef($array.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]] AGGREGATES [$aggregate.$agg1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64]]
-          ArrayScan [$array.x#1]
-            element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+  tree: CreateViewStmt name_path=[v] sql="SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY MOD(x,2) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x"
+    output_column_list: name=y column=$aggregate.y#4 ARRAY<INT64>
+    column_definition_list: name=y ty=ARRAY<INT64> column=v.y#5 ARRAY<INT64>
+    query: ProjectScan column_list=[$aggregate.y#4]
+      input: AggregateScan column_list=[$aggregate.y#4]
+        aggregate_list: column=$aggregate.y#4 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($aggregate.$agg1#3 INT64)], null_handling=IgnoreNulls, order_by_item_list=[($group_by_list.$groupbymod#2 INT64, is_descending)], limit=Literal(Int64(1), INT64), multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), ARRAY<INT64>)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped order introduces inner aggregate
 CREATE VIEW v AS SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY COUNT(*) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x
-  tree: CreateViewStmt
-    name_path: v
-    output_columns:
-      y := $aggregate.y#5 [ARRAY<INT64>]
-    ColumnDefinition y [ARRAY<INT64>] := v.y#6
-    sql: SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY COUNT(*) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x
-    query:
-      ProjectScan [$aggregate.y#5]
-        AggregateScan [$aggregate.y#5]
-          aggregate: y#5 := array_agg(ColumnRef($aggregate.$agg1#3) [INT64]) [ARRAY<INT64>] IGNORE_NULLS ORDER BY $aggregate.$agg2#4 DESC LIMIT Literal(Int64(1)) [INT64] GROUP BY [$group_by_list.$groupbymod#2 := mod(ColumnRef($array.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]] AGGREGATES [$aggregate.$agg1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64], $aggregate.$agg2#4 := $count_star() [INT64]]
-          ArrayScan [$array.x#1]
-            element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+  tree: CreateViewStmt name_path=[v] sql="SELECT ARRAY_AGG(SUM(x) IGNORE NULLS GROUP BY MOD(x,2) ORDER BY COUNT(*) DESC LIMIT 1) AS y FROM UNNEST([1,2]) x"
+    output_column_list: name=y column=$aggregate.y#5 ARRAY<INT64>
+    column_definition_list: name=y ty=ARRAY<INT64> column=v.y#6 ARRAY<INT64>
+    query: ProjectScan column_list=[$aggregate.y#5]
+      input: AggregateScan column_list=[$aggregate.y#5]
+        aggregate_list: column=$aggregate.y#5 ARRAY<INT64> expr=AggregateFunctionCall(array_agg, args=[ColumnRef($aggregate.$agg1#3 INT64)], null_handling=IgnoreNulls, order_by_item_list=[($aggregate.$agg2#4 INT64, is_descending)], limit=Literal(Int64(1), INT64), multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)), ($aggregate.$agg2#4 INT64, AggregateFunctionCall($count_star, INT64))]), ARRAY<INT64>)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped where reads pre group input
 SELECT SUM(SUM(x) WHERE x > 0 GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x
   tree: QueryStmt
-    output_columns:
-      $col1 := $aggregate.$agg1#4 [INT64]
-    ProjectScan [$aggregate.$agg1#4]
-      AggregateScan [$aggregate.$agg1#4]
-        aggregate: $agg1#4 := sum(ColumnRef($aggregate.$agg1#3) [INT64]) [INT64] WHERE $greater(ColumnRef($array.x#1) [INT64], Literal(Int64(0)) [INT64]) [BOOL] GROUP BY [$group_by_list.$groupbymod#2 := mod(ColumnRef($array.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]] AGGREGATES [$aggregate.$agg1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64]]
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=$col1 column=$aggregate.$agg1#4 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#4]
+      input: AggregateScan column_list=[$aggregate.$agg1#4]
+        aggregate_list: column=$aggregate.$agg1#4 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg1#3 INT64)], where_expr=FunctionCall($greater, args=[ColumnRef($array.x#1 INT64), Literal(Int64(0), INT64)], BOOL), multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, FunctionCall(mod, args=[ColumnRef($array.x#1 INT64), Literal(Int64(2), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped outer keys are inherited
 SELECT x, SUM(SUM(x)+x GROUP BY x+1) FROM UNNEST([1,2]) x GROUP BY x
   tree: QueryStmt
-    output_columns:
-      x := $groupby.x#2 [INT64]
-      $col2 := $aggregate.$agg1#6 [INT64]
-    ProjectScan [$groupby.x#2, $aggregate.$agg1#6]
-      AggregateScan [$groupby.x#2, $aggregate.$agg1#6]
-        group_by: x#2 := ColumnRef($array.x#1) [INT64]
-        aggregate: $agg1#6 := sum($add(ColumnRef($aggregate.$agg1#5) [INT64], ColumnRef($group_by_list.$groupbymod#3) [INT64]) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#3 := ColumnRef($array.x#1) [INT64], $group_by_list.$groupbymod#4 := $add(ColumnRef($array.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]] AGGREGATES [$aggregate.$agg1#5 := sum(ColumnRef($array.x#1) [INT64]) [INT64]]
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=x column=$groupby.x#2 INT64
+    output_columns: name=$col2 column=$aggregate.$agg1#6 INT64
+    query: ProjectScan column_list=[$groupby.x#2, $aggregate.$agg1#6]
+      input: AggregateScan column_list=[$groupby.x#2, $aggregate.$agg1#6]
+        group_by_list: column=$groupby.x#2 INT64 expr=ColumnRef($array.x#1 INT64)
+        aggregate_list: column=$aggregate.$agg1#6 INT64 expr=AggregateFunctionCall(sum, args=[FunctionCall($add, args=[ColumnRef($aggregate.$agg1#5 INT64), ColumnRef($group_by_list.$groupbymod#3 INT64)], INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#3 INT64, ColumnRef($array.x#1 INT64)), ($group_by_list.$groupbymod#4 INT64, FunctionCall($add, args=[ColumnRef($array.x#1 INT64), Literal(Int64(1), INT64)], INT64))], aggregate_list=[($aggregate.$agg1#5 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped view preserves having expression
 CREATE VIEW v AS SELECT SUM(SUM(x) GROUP BY x HAVING COUNT(*) > 0) AS y FROM UNNEST([1,2]) x
-  tree: CreateViewStmt
-    name_path: v
-    output_columns:
-      y := $aggregate.y#5 [INT64]
-    ColumnDefinition y [INT64] := v.y#6
-    sql: SELECT SUM(SUM(x) GROUP BY x HAVING COUNT(*) > 0) AS y FROM UNNEST([1,2]) x
-    query:
-      ProjectScan [$aggregate.y#5]
-        AggregateScan [$aggregate.y#5]
-          aggregate: y#5 := sum(ColumnRef($aggregate.$agg1#3) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#2 := ColumnRef($array.x#1) [INT64]] AGGREGATES [$aggregate.$agg1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64], $aggregate.$agg2#4 := $count_star() [INT64]] HAVING $greater(ColumnRef($aggregate.$agg2#4) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-          ArrayScan [$array.x#1]
-            element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+  tree: CreateViewStmt name_path=[v] sql="SELECT SUM(SUM(x) GROUP BY x HAVING COUNT(*) > 0) AS y FROM UNNEST([1,2]) x"
+    output_column_list: name=y column=$aggregate.y#5 INT64
+    column_definition_list: name=y ty=INT64 column=v.y#6 INT64
+    query: ProjectScan column_list=[$aggregate.y#5]
+      input: AggregateScan column_list=[$aggregate.y#5]
+        aggregate_list: column=$aggregate.y#5 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg1#3 INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, ColumnRef($array.x#1 INT64))], aggregate_list=[($aggregate.$agg1#3 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64)), ($aggregate.$agg2#4 INT64, AggregateFunctionCall($count_star, INT64))], having_expr=FunctionCall($greater, args=[ColumnRef($aggregate.$agg2#4 INT64), Literal(Int64(0), INT64)], BOOL)), INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped view preserves three levels
 CREATE VIEW v AS SELECT SUM(SUM(SUM(x) GROUP BY x) GROUP BY x) AS y FROM UNNEST([1,2]) x
-  tree: CreateViewStmt
-    name_path: v
-    output_columns:
-      y := $aggregate.y#6 [INT64]
-    ColumnDefinition y [INT64] := v.y#7
-    sql: SELECT SUM(SUM(SUM(x) GROUP BY x) GROUP BY x) AS y FROM UNNEST([1,2]) x
-    query:
-      ProjectScan [$aggregate.y#6]
-        AggregateScan [$aggregate.y#6]
-          aggregate: y#6 := sum(ColumnRef($aggregate.$agg1#5) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#2 := ColumnRef($array.x#1) [INT64]] AGGREGATES [$aggregate.$agg1#5 := sum(ColumnRef($aggregate.$agg1#4) [INT64]) [INT64] GROUP BY [$group_by_list.$groupbymod#3 := ColumnRef($array.x#1) [INT64]] AGGREGATES [$aggregate.$agg1#4 := sum(ColumnRef($array.x#1) [INT64]) [INT64]]]
-          ArrayScan [$array.x#1]
-            element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+  tree: CreateViewStmt name_path=[v] sql="SELECT SUM(SUM(SUM(x) GROUP BY x) GROUP BY x) AS y FROM UNNEST([1,2]) x"
+    output_column_list: name=y column=$aggregate.y#6 INT64
+    column_definition_list: name=y ty=INT64 column=v.y#7 INT64
+    query: ProjectScan column_list=[$aggregate.y#6]
+      input: AggregateScan column_list=[$aggregate.y#6]
+        aggregate_list: column=$aggregate.y#6 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg1#5 INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#2 INT64, ColumnRef($array.x#1 INT64))], aggregate_list=[($aggregate.$agg1#5 INT64, AggregateFunctionCall(sum, args=[ColumnRef($aggregate.$agg1#4 INT64)], multi_level=(group_by_list=[($group_by_list.$groupbymod#3 INT64, ColumnRef($array.x#1 INT64))], aggregate_list=[($aggregate.$agg1#4 INT64, AggregateFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], INT64))]), INT64))]), INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Grouped arguments reject ungrouped names
 SELECT SUM(SUM(x)+MOD(x,2) GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x

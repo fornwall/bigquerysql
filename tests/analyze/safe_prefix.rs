@@ -4,7 +4,10 @@ use super::resolved;
 fn assert_safe_error_mode(sqls: &[&str]) {
     for sql in sqls {
         let tree = resolved(sql);
-        assert!(tree.contains("{SAFE_ERROR_MODE}"), "for `{sql}`:\n{tree}");
+        assert!(
+            tree.contains("error_mode=SafeErrorMode"),
+            "for `{sql}`:\n{tree}"
+        );
     }
 }
 

@@ -8,7 +8,6 @@ use crate::catalog::{
 use crate::types::StructField;
 
 mod deep_chains;
-mod dump;
 mod nodes;
 mod statements;
 mod validate;

@@ -1,6 +1,6 @@
 # Interval literals over strings and integers resolve
 SELECT INTERVAL CAST(NULL AS STRING) YEAR
-  tree: Literal(Null) [INTERVAL]
+  tree: Literal(Null, INTERVAL)
 SELECT INTERVAL '1-2' DAY
   Invalid INTERVAL value '1-2' at [1:8]
 SELECT INTERVAL 'Long' YEAR
@@ -24,83 +24,81 @@ SELECT INTERVAL 1 DAY TO HOUR
 SELECT INTERVAL x YEAR FROM (SELECT 'a' AS x)
   Invalid interval literal. Expected INTERVAL keyword to be followed by an INT64 expression or STRING literal at [1:17]
 SELECT INTERVAL x MONTH FROM t
-  tree: $interval(ColumnRef(t.x#1) [INT64], Literal(DatePart(Month)) [DATE_TIME_PART]) [INTERVAL]
+  tree: FunctionCall($interval, args=[ColumnRef(t.x#1 INT64), Literal(DatePart(Month), DATE_TIME_PART)], INTERVAL)
 SELECT INTERVAL 10000 YEAR * 2
-  tree: $multiply($interval(Literal(Int64(10000)) [INT64], Literal(DatePart(Year)) [DATE_TIME_PART]) [INTERVAL], Literal(Int64(2)) [INT64]) [INTERVAL]
+  tree: FunctionCall($multiply, args=[FunctionCall($interval, args=[Literal(Int64(10000), INT64), Literal(DatePart(Year), DATE_TIME_PART)], INTERVAL), Literal(Int64(2), INT64)], INTERVAL)
 SELECT TIMESTAMP '2020-01-01 00:00:00+00' + INTERVAL 1 MONTH
-  tree: $interval(Literal(Int64(1)) [INT64], Literal(DatePart(Month)) [DATE_TIME_PART]) [INTERVAL]) [TIMESTAMP]
+  tree: FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Month), DATE_TIME_PART)], INTERVAL)], TIMESTAMP)
 SELECT CAST(DATE '2020-01-31' + INTERVAL 1 MONTH AS STRING)
-  tree: $interval(Literal(Int64(1)) [INT64], Literal(DatePart(Month)) [DATE_TIME_PART]) [INTERVAL]) [DATETIME]) [STRING]
+  tree: FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Month), DATE_TIME_PART)], INTERVAL)], DATETIME), STRING)
 
 # Date time arithmetic resolves to add and subtract overloads
 SELECT DATE '2020-01-01' + 1
-  tree: $add(Literal(Date(18262), has_explicit_type) [DATE], Literal(Int64(1)) [INT64]) [DATE]
+  tree: FunctionCall($add, args=[Literal(Date(18262), DATE, has_explicit_type), Literal(Int64(1), INT64)], DATE)
 SELECT 1 + DATE '2020-01-01'
-  tree: $add(Literal(Int64(1)) [INT64], Literal(Date(18262), has_explicit_type) [DATE]) [DATE]
+  tree: FunctionCall($add, args=[Literal(Int64(1), INT64), Literal(Date(18262), DATE, has_explicit_type)], DATE)
 SELECT DATE '2020-01-01' - 1
-  tree: $subtract(Literal(Date(18262), has_explicit_type) [DATE], Literal(Int64(1)) [INT64]) [DATE]
+  tree: FunctionCall($subtract, args=[Literal(Date(18262), DATE, has_explicit_type), Literal(Int64(1), INT64)], DATE)
 SELECT TIMESTAMP '2020-01-01 00:00:00+00' - TIMESTAMP '2020-01-02 00:00:00+00'
-  tree: $subtract(Literal(Timestamp(1577836800000000000000), has_explicit_type) [TIMESTAMP], Literal(Timestamp(1577923200000000000000), has_explicit_type) [TIMESTAMP]) [INTERVAL]
+  tree: FunctionCall($subtract, args=[Literal(Timestamp(1577836800000000000000), TIMESTAMP, has_explicit_type), Literal(Timestamp(1577923200000000000000), TIMESTAMP, has_explicit_type)], INTERVAL)
 SELECT d + 1 FROM dated
-  tree: $add(ColumnRef(dated.d#1) [DATE], Literal(Int64(1)) [INT64]) [DATE]
+  tree: FunctionCall($add, args=[ColumnRef(dated.d#1 DATE), Literal(Int64(1), INT64)], DATE)
 SELECT d - 1 FROM dated
-  tree: $subtract(ColumnRef(dated.d#1) [DATE], Literal(Int64(1)) [INT64]) [DATE]
+  tree: FunctionCall($subtract, args=[ColumnRef(dated.d#1 DATE), Literal(Int64(1), INT64)], DATE)
 SELECT d - d FROM dated
-  tree: $subtract(ColumnRef(dated.d#1) [DATE], ColumnRef(dated.d#1) [DATE]) [INTERVAL]
+  tree: FunctionCall($subtract, args=[ColumnRef(dated.d#1 DATE), ColumnRef(dated.d#1 DATE)], INTERVAL)
 SELECT d - DATETIME '2020-01-01 00:00:00' FROM dated
-  tree: $subtract(Cast(ColumnRef(dated.d#1) [DATE]) [DATETIME], Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]) [INTERVAL]
+  tree: FunctionCall($subtract, args=[Cast(ColumnRef(dated.d#1 DATE), DATETIME), Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)], INTERVAL)
 
 # A date literal widened to datetime keeps its value
 # Upstream widens to the epoch instead (https://github.com/google/GoogleSQL/issues/170).
 SELECT DATE '2020-01-01' = DATETIME '2020-01-01 00:00:00'
-  tree: $equal(Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME], Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]) [BOOL]
+  tree: FunctionCall($equal, args=[Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type), Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)], BOOL)
 SELECT COALESCE(DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')
-  tree: Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]
+  tree: Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)
 SELECT IF(true, DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')
-  tree: Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]
+  tree: Literal(Datetime { days: 18262, nanos: 0 }, DATETIME, has_explicit_type)
 
 # Interval literals over strings and integers resolve
 select interval concat("1", "2") month
   Invalid interval literal. Expected INTERVAL keyword to be followed by an INT64 expression or STRING literal at [1:17]
 SELECT INTERVAL 1 DAY
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#1 [INTERVAL]
-    ProjectScan [$query.$col1#1]
-      $col1#1 := $interval(Literal(Int64(1)) [INT64], Literal(DatePart(Day)) [DATE_TIME_PART]) [INTERVAL]
-      SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#1 INTERVAL
+    query: ProjectScan column_list=[$query.$col1#1]
+      exprs: column=$query.$col1#1 INTERVAL expr=FunctionCall($interval, args=[Literal(Int64(1), INT64), Literal(DatePart(Day), DATE_TIME_PART)], INTERVAL)
+      input: SingleRowScan
 
 # Date time arithmetic resolves as the registered add and subtract overloads
 SELECT DATE '2020-03-01' - DATE '2020-01-01'
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#1 [INTERVAL]
-    ProjectScan [$query.$col1#1]
-      $col1#1 := $subtract(Literal(Date(18322), has_explicit_type) [DATE], Literal(Date(18262), has_explicit_type) [DATE]) [INTERVAL]
-      SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#1 INTERVAL
+    query: ProjectScan column_list=[$query.$col1#1]
+      exprs: column=$query.$col1#1 INTERVAL expr=FunctionCall($subtract, args=[Literal(Date(18322), DATE, has_explicit_type), Literal(Date(18262), DATE, has_explicit_type)], INTERVAL)
+      input: SingleRowScan
 
 # An interval literal holds months, days and nanoseconds
 SELECT INTERVAL '1' YEAR, INTERVAL '1' QUARTER, INTERVAL '2' WEEK, INTERVAL '+1' MILLISECOND
-  tree: $col1#1 := Literal(Interval { months: 12, days: 0, nanos: 0 }) [INTERVAL]
-  tree: $col2#2 := Literal(Interval { months: 3, days: 0, nanos: 0 }) [INTERVAL]
-  tree: $col3#3 := Literal(Interval { months: 0, days: 14, nanos: 0 }) [INTERVAL]
-  tree: $col4#4 := Literal(Interval { months: 0, days: 0, nanos: 1000000 }) [INTERVAL]
+  tree: $col1#1 INTERVAL expr=Literal(Interval(Interval { months: 12, days: 0, nanos: 0 }), INTERVAL)
+  tree: $col2#2 INTERVAL expr=Literal(Interval(Interval { months: 3, days: 0, nanos: 0 }), INTERVAL)
+  tree: $col3#3 INTERVAL expr=Literal(Interval(Interval { months: 0, days: 14, nanos: 0 }), INTERVAL)
+  tree: $col4#4 INTERVAL expr=Literal(Interval(Interval { months: 0, days: 0, nanos: 1000000 }), INTERVAL)
 SELECT INTERVAL '-1.123456789' SECOND, INTERVAL '-1-2' YEAR TO MONTH, INTERVAL '1 2' DAY TO HOUR, INTERVAL '17:23.123456789' MINUTE TO SECOND
-  tree: $col1#1 := Literal(Interval { months: 0, days: 0, nanos: -1123456789 }) [INTERVAL]
-  tree: $col2#2 := Literal(Interval { months: -14, days: 0, nanos: 0 }) [INTERVAL]
-  tree: $col3#3 := Literal(Interval { months: 0, days: 1, nanos: 7200000000000 }) [INTERVAL]
-  tree: $col4#4 := Literal(Interval { months: 0, days: 0, nanos: 1043123456789 }) [INTERVAL]
+  tree: $col1#1 INTERVAL expr=Literal(Interval(Interval { months: 0, days: 0, nanos: -1123456789 }), INTERVAL)
+  tree: $col2#2 INTERVAL expr=Literal(Interval(Interval { months: -14, days: 0, nanos: 0 }), INTERVAL)
+  tree: $col3#3 INTERVAL expr=Literal(Interval(Interval { months: 0, days: 1, nanos: 7200000000000 }), INTERVAL)
+  tree: $col4#4 INTERVAL expr=Literal(Interval(Interval { months: 0, days: 0, nanos: 1043123456789 }), INTERVAL)
 SELECT INTERVAL '1-2 3 4:5:6.789' YEAR TO SECOND, INTERVAL '-1 -2 -3' MONTH TO HOUR, INTERVAL '-1:2:3.456' HOUR TO SECOND
-  tree: $col1#1 := Literal(Interval { months: 14, days: 3, nanos: 14706789000000 }) [INTERVAL]
-  tree: $col2#2 := Literal(Interval { months: -1, days: -2, nanos: -10800000000000 }) [INTERVAL]
-  tree: $col3#3 := Literal(Interval { months: 0, days: 0, nanos: -3723456000000 }) [INTERVAL]
+  tree: $col1#1 INTERVAL expr=Literal(Interval(Interval { months: 14, days: 3, nanos: 14706789000000 }), INTERVAL)
+  tree: $col2#2 INTERVAL expr=Literal(Interval(Interval { months: -1, days: -2, nanos: -10800000000000 }), INTERVAL)
+  tree: $col3#3 INTERVAL expr=Literal(Interval(Interval { months: 0, days: 0, nanos: -3723456000000 }), INTERVAL)
 # One digit more, as above, is an error.
 SELECT INTERVAL '+0000000000000000000000000000001 1' DAY TO HOUR, INTERVAL '-000000000000000000000000000000001 1' DAY TO HOUR
-  tree: $col1#1 := Literal(Interval { months: 0, days: 1, nanos: 3600000000000 }) [INTERVAL]
-  tree: $col2#2 := Literal(Interval { months: 0, days: -1, nanos: 3600000000000 }) [INTERVAL]
+  tree: $col1#1 INTERVAL expr=Literal(Interval(Interval { months: 0, days: 1, nanos: 3600000000000 }), INTERVAL)
+  tree: $col2#2 INTERVAL expr=Literal(Interval(Interval { months: 0, days: -1, nanos: 3600000000000 }), INTERVAL)
 SELECT (DATE '2020-01-01', CAST('1-0' AS INTERVAL)), [STRUCT(CAST('1-0' AS INTERVAL))]
-  tree: $col1#1 := Literal(Struct([Date(18262), Interval { months: 12, days: 0, nanos: 0 }])
-  tree: $col2#2 := Literal(Array([Struct([Interval { months: 12, days: 0, nanos: 0 }])])
+  tree: $col1#1 STRUCT<DATE, INTERVAL> expr=Literal(Struct([Date(18262), Interval(Interval { months: 12, days: 0, nanos: 0 })]), STRUCT<DATE, INTERVAL>
+  tree: $col2#2 ARRAY<STRUCT<INTERVAL>> expr=Literal(Array([Struct([Interval(Interval { months: 12, days: 0, nanos: 0 })])]), ARRAY<STRUCT<INTERVAL>>
 
 # Other operands match no overload
 SELECT TIME '10:00:00' + INTERVAL 1 HOUR

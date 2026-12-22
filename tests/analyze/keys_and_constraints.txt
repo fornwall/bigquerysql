@@ -313,9 +313,9 @@ CREATE TABLE t1 (a INT64, b STRING, PRIMARY KEY (A) NOT ENFORCED, FOREIGN KEY (a
 
 # Create table resolves its keys
 CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES KeyValue (Key) NOT ENFORCED)
-  tree: foreign_key: [a] REFERENCES KeyValue [0]
+  tree: foreign_key_list: referencing_column_offset_list=[0] referenced_table=KeyValue referenced_path=KeyValue referenced_column_offset_list=[0] referencing_column_list=[a]
 CREATE TABLE t1 (x INT64, PRIMARY KEY(x) NOT ENFORCED)
-  tree: primary_key: [x]
+  tree: primary_key: column_offset_list=[0] column_name_list=[x]
 
 # A foreign key column type must support equality
 CREATE TABLE tt (x GEOGRAPHY REFERENCES GeographyTable (geo1))
@@ -325,7 +325,7 @@ CREATE TABLE tt (x JSON, FOREIGN KEY (x) REFERENCES JSONTable (json_col))
 CREATE TABLE tt (x STRING, FOREIGN KEY (x) REFERENCES KeyValue (Key))
   Referenced column Key from KeyValue is not compatible with the referencing column x at [1:65]
 CREATE TABLE tt (x FLOAT64, FOREIGN KEY (x) REFERENCES KeyValue (Key) NOT ENFORCED)
-  tree: foreign_key: [x] REFERENCES KeyValue [0]
+  tree: foreign_key_list: referencing_column_offset_list=[0] referenced_table=KeyValue referenced_path=KeyValue referenced_column_offset_list=[0] referencing_column_list=[x]
 
 # A ctas key needs explicit column definitions
 CREATE TABLE tt (PRIMARY KEY (x)) AS SELECT 1 AS x
@@ -355,16 +355,14 @@ CREATE TABLE t1 AS SELECT COUNT(DISTINCT [n]) AS x FROM UNNEST([1,2]) AS n
 
 # Create table resolves its primary and foreign keys
 CREATE TABLE t1 (c1 INT64, c2 STRING, PRIMARY KEY (C1) NOT ENFORCED)
-  tree: CreateTableStmt
-    name_path: t1
-    ColumnDefinition c1 [INT64] := t1.c1#1
-    ColumnDefinition c2 [STRING] := t1.c2#2
-    primary_key: [C1]
+  tree: CreateTableStmt name_path=[t1]
+    column_definition_list: name=c1 ty=INT64 column=t1.c1#1 INT64
+    column_definition_list: name=c2 ty=STRING column=t1.c2#2 STRING
+    primary_key: column_offset_list=[0] column_name_list=[C1]
 CREATE TABLE t1 (c1 INT64 PRIMARY KEY NOT ENFORCED)
-  tree: CreateTableStmt
-    name_path: t1
-    ColumnDefinition c1 [INT64] := t1.c1#1
-    primary_key: [c1]
+  tree: CreateTableStmt name_path=[t1]
+    column_definition_list: name=c1 ty=INT64 column=t1.c1#1 INT64
+    primary_key: column_offset_list=[0] column_name_list=[c1]
 
 # The duplicate constraint name check runs before the next element
 CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyValue (Key), CONSTRAINT c FOREIGN KEY (y) REFERENCES KeyValue (Key), CONSTRAINT d FOREIGN KEY (nosuch) REFERENCES KeyValue (Key))
@@ -374,7 +372,7 @@ CREATE TABLE tt (x INT64, y INT64, CONSTRAINT c FOREIGN KEY (x) REFERENCES KeyVa
 
 # INT64 and UINT64 compare without a common supertype
 CREATE TABLE tt (x INT64, FOREIGN KEY (x) REFERENCES narrow (u64) NOT ENFORCED)
-  tree: foreign_key: [x] REFERENCES narrow [0]
+  tree: foreign_key_list: referencing_column_offset_list=[0] referenced_table=narrow referenced_path=narrow referenced_column_offset_list=[0] referencing_column_list=[x]
 
 # ALTER TABLE cannot add a foreign key to the table itself
 # The rule stands down beside a foreign key it cannot judge, and CREATE is outside it.

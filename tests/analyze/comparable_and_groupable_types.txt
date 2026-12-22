@@ -29,13 +29,13 @@ SELECT arr IS DISTINCT FROM arr FROM nested
 SELECT st IS NOT DISTINCT FROM st FROM nested
   IS NOT DISTINCT FROM can't be used with arguments of type STRUCT
 SELECT IF(true, STRUCT(1 AS a), STRUCT(1.5 AS a))
-  tree: if(Literal(Bool(true)) [BOOL], Literal(Struct([Float64(1.0)])) [STRUCT<a FLOAT64>], Literal(Struct([Float64(1.5)])) [STRUCT<a FLOAT64>]) [STRUCT<a FLOAT64>]
+  tree: FunctionCall(if, args=[Literal(Bool(true), BOOL), Literal(Struct([Float64(1.0)]), STRUCT<a FLOAT64>), Literal(Struct([Float64(1.5)]), STRUCT<a FLOAT64>)], STRUCT<a FLOAT64>)
 SELECT IF(true, CAST(NULL AS STRUCT<a INT64>), CAST(NULL AS STRUCT<A INT64>))
-  tree: [STRUCT<a INT64>]
+  tree: column=$query.$col1#1 STRUCT<a INT64>
 SELECT arr IS NULL FROM nested
-  tree: $is_null(ColumnRef(nested.arr#1) [ARRAY<INT64>]) [BOOL]
+  tree: FunctionCall($is_null, args=[ColumnRef(nested.arr#1 ARRAY<INT64>)], BOOL)
 SELECT st IS NOT NULL FROM nested
-  tree: $is_null(ColumnRef(nested.st#2)
+  tree: FunctionCall($is_null, args=[ColumnRef(nested.st#2
 SELECT COALESCE(arr, 1) FROM nested
   No matching signature for function COALESCE
     Argument types: ARRAY<INT64>, INT64

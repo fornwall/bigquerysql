@@ -1,12 +1,12 @@
 # A set operation resolves into one scan with an item per branch
 SELECT 1 UNION DISTINCT SELECT 2
-  tree: SetOperationScan(UNION_DISTINCT)
+  tree: SetOperationScan op_type=UnionDistinct
   tree: $union_distinct.$col1
 SELECT 1 INTERSECT DISTINCT SELECT 2
-  tree: SetOperationScan(INTERSECT_DISTINCT)
+  tree: SetOperationScan op_type=IntersectDistinct
   tree: $intersect_distinct.$col1
 SELECT 1 EXCEPT DISTINCT SELECT 2
-  tree: SetOperationScan(EXCEPT_DISTINCT)
+  tree: SetOperationScan op_type=ExceptDistinct
   tree: $except_distinct.$col1
 
 # Invalid set operations are rejected
@@ -190,267 +190,237 @@ SELECT AS INT64 x FROM t
 # Aliased operands
 (SELECT 1 AS x) AS q1 UNION ALL (SELECT 2 AS x) AS q2
   tree: QueryStmt
-    output_columns:
-      x := $union_all.x#3 [INT64]
-    SetOperationScan(UNION_ALL) [$union_all.x#3]
-      input: [q1.x#1]
-        ProjectScan [q1.x#1]
-          x#1 := Literal(Int64(1)) [INT64]
-          SingleRowScan
-      input: [q2.x#2]
-        ProjectScan [q2.x#2]
-          x#2 := Literal(Int64(2)) [INT64]
-          SingleRowScan
+    output_columns: name=x column=$union_all.x#3 INT64
+    query: SetOperationScan op_type=UnionAll column_list=[$union_all.x#3]
+      input_item_list: output_column_list=[q1.x#1]
+        scan: ProjectScan column_list=[q1.x#1]
+          exprs: column=q1.x#1 INT64 expr=Literal(Int64(1), INT64)
+          input: SingleRowScan
+      input_item_list: output_column_list=[q2.x#2]
+        scan: ProjectScan column_list=[q2.x#2]
+          exprs: column=q2.x#2 INT64 expr=Literal(Int64(2), INT64)
+          input: SingleRowScan
 
 # Recursive by name with aliased operands
 WITH RECURSIVE t AS ((SELECT 1 AS n, 'seed' AS label) AS seed UNION ALL BY NAME (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t ORDER BY n
   tree: QueryStmt
-    output_columns:
-      n := t.n#9 [INT64]
-      label := t.label#10 [STRING]
-    WithScan(recursive) [t.n#9, t.label#10]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.n#3, $union_all.label#4]
-          non_recursive_term: [seed.n#1, seed.label#2]
-            ProjectScan [seed.n#1, seed.label#2]
-              n#1 := Literal(Int64(1)) [INT64]
-              label#2 := Literal(String("seed")) [STRING]
-              SingleRowScan
-          recursive_term: [step.n#8, step.label#7]
-            ProjectScan [step.n#8, step.label#7] node_source=resolver_set_operation_corresponding
-              ProjectScan [step.label#7, step.n#8]
-                label#7 := concat(ColumnRef(t.label#6) [STRING], Literal(String("!")) [STRING]) [STRING]
-                n#8 := $add(ColumnRef(t.n#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.n#5) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-                  RecursiveRefScan [t.n#5, t.label#6]
-      query:
-        OrderByScan [t.n#9, t.label#10]
-          order_by: ColumnRef(t.n#9) [INT64] ASC
-          WithRefScan(t) [t.n#9, t.label#10]
+    output_columns: name=n column=t.n#9 INT64
+    output_columns: name=label column=t.label#10 STRING
+    query: WithScan column_list=[t.n#9, t.label#10] is_ordered recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.n#3, $union_all.label#4]
+          non_recursive_term: output_column_list=[seed.n#1, seed.label#2]
+            scan: ProjectScan column_list=[seed.n#1, seed.label#2]
+              exprs: column=seed.n#1 INT64 expr=Literal(Int64(1), INT64)
+              exprs: column=seed.label#2 STRING expr=Literal(String("seed"), STRING)
+              input: SingleRowScan
+          recursive_term: output_column_list=[step.n#8, step.label#7]
+            scan: ProjectScan column_list=[step.n#8, step.label#7] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[step.label#7, step.n#8]
+                exprs: column=step.label#7 STRING expr=FunctionCall(concat, args=[ColumnRef(t.label#6 STRING), Literal(String("!"), STRING)], STRING)
+                exprs: column=step.n#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.n#5 INT64), Literal(Int64(1), INT64)], INT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.n#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.n#5, t.label#6]
+                  input: RecursiveRefScan column_list=[t.n#5, t.label#6]
+      query: OrderByScan column_list=[t.n#9, t.label#10] is_ordered
+        items: column=t.n#9 INT64
+        input: WithRefScan with_query_name=t column_list=[t.n#9, t.label#10]
 
 # Recursive by name reorders recursive outputs
 WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT CONCAT(b, 'y') AS b, a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#9 [INT64]
-      b := t.b#10 [STRING]
-    WithScan(recursive) [t.a#9, t.b#10]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
-          non_recursive_term: [$union_all1.a#1, $union_all1.b#2]
-            ProjectScan [$union_all1.a#1, $union_all1.b#2]
-              a#1 := Literal(Int64(1)) [INT64]
-              b#2 := Literal(String("x")) [STRING]
-              SingleRowScan
-          recursive_term: [$union_all2.a#8, $union_all2.b#7]
-            ProjectScan [$union_all2.a#8, $union_all2.b#7] node_source=resolver_set_operation_corresponding
-              ProjectScan [$union_all2.b#7, $union_all2.a#8]
-                b#7 := concat(ColumnRef(t.b#6) [STRING], Literal(String("y")) [STRING]) [STRING]
-                a#8 := $add(ColumnRef(t.a#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.a#5) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-                  RecursiveRefScan [t.a#5, t.b#6]
-      query:
-        ProjectScan [t.a#9, t.b#10]
-          WithRefScan(t) [t.a#9, t.b#10]
+    output_columns: name=a column=t.a#9 INT64
+    output_columns: name=b column=t.b#10 STRING
+    query: WithScan column_list=[t.a#9, t.b#10] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#3, $union_all.b#4]
+          non_recursive_term: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+            scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+              exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+              exprs: column=$union_all1.b#2 STRING expr=Literal(String("x"), STRING)
+              input: SingleRowScan
+          recursive_term: output_column_list=[$union_all2.a#8, $union_all2.b#7]
+            scan: ProjectScan column_list=[$union_all2.a#8, $union_all2.b#7] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[$union_all2.b#7, $union_all2.a#8]
+                exprs: column=$union_all2.b#7 STRING expr=FunctionCall(concat, args=[ColumnRef(t.b#6 STRING), Literal(String("y"), STRING)], STRING)
+                exprs: column=$union_all2.a#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.a#5 INT64), Literal(Int64(1), INT64)], INT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.a#5, t.b#6]
+                  input: RecursiveRefScan column_list=[t.a#5, t.b#6]
+      query: ProjectScan column_list=[t.a#9, t.b#10]
+        input: WithRefScan with_query_name=t column_list=[t.a#9, t.b#10]
 
 # Recursive strict corresponding reorders recursive outputs
 WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL STRICT CORRESPONDING SELECT CONCAT(b, 'y') AS b, a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#9 [INT64]
-      b := t.b#10 [STRING]
-    WithScan(recursive) [t.a#9, t.b#10]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
-          non_recursive_term: [$union_all1.a#1, $union_all1.b#2]
-            ProjectScan [$union_all1.a#1, $union_all1.b#2]
-              a#1 := Literal(Int64(1)) [INT64]
-              b#2 := Literal(String("x")) [STRING]
-              SingleRowScan
-          recursive_term: [$union_all2.a#8, $union_all2.b#7]
-            ProjectScan [$union_all2.a#8, $union_all2.b#7] node_source=resolver_set_operation_corresponding
-              ProjectScan [$union_all2.b#7, $union_all2.a#8]
-                b#7 := concat(ColumnRef(t.b#6) [STRING], Literal(String("y")) [STRING]) [STRING]
-                a#8 := $add(ColumnRef(t.a#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.a#5) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-                  RecursiveRefScan [t.a#5, t.b#6]
-      query:
-        ProjectScan [t.a#9, t.b#10]
-          WithRefScan(t) [t.a#9, t.b#10]
+    output_columns: name=a column=t.a#9 INT64
+    output_columns: name=b column=t.b#10 STRING
+    query: WithScan column_list=[t.a#9, t.b#10] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#3, $union_all.b#4]
+          non_recursive_term: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+            scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+              exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+              exprs: column=$union_all1.b#2 STRING expr=Literal(String("x"), STRING)
+              input: SingleRowScan
+          recursive_term: output_column_list=[$union_all2.a#8, $union_all2.b#7]
+            scan: ProjectScan column_list=[$union_all2.a#8, $union_all2.b#7] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[$union_all2.b#7, $union_all2.a#8]
+                exprs: column=$union_all2.b#7 STRING expr=FunctionCall(concat, args=[ColumnRef(t.b#6 STRING), Literal(String("y"), STRING)], STRING)
+                exprs: column=$union_all2.a#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.a#5 INT64), Literal(Int64(1), INT64)], INT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.a#5, t.b#6]
+                  input: RecursiveRefScan column_list=[t.a#5, t.b#6]
+      query: ProjectScan column_list=[t.a#9, t.b#10]
+        input: WithRefScan with_query_name=t column_list=[t.a#9, t.b#10]
 
 # Recursive by name combines seed types before binding recursion
 WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'y' AS b, 2.5 AS a UNION ALL BY NAME SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#13 [FLOAT64]
-      b := t.b#14 [STRING]
-    WithScan(recursive) [t.a#13, t.b#14]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#5, $union_all.b#6]
-          non_recursive_term: [$union_all.a#8, $union_all.b#9]
-            SetOperationScan(UNION_ALL) [$union_all.a#8, $union_all.b#9]
-              column_match_mode: CORRESPONDING
-              input: [$union_all1_cast.a#7, $union_all1.b#2]
-                ProjectScan [$union_all1_cast.a#7, $union_all1.b#2]
-                  a#7 := Literal(Float64(1.0)) [FLOAT64]
-                  ProjectScan [$union_all1.a#1, $union_all1.b#2]
-                    a#1 := Literal(Int64(1)) [INT64]
-                    b#2 := Literal(String("x")) [STRING]
-                    SingleRowScan
-              input: [$union_all2.a#4, $union_all2.b#3]
-                ProjectScan [$union_all2.a#4, $union_all2.b#3] node_source=resolver_set_operation_corresponding
-                  ProjectScan [$union_all2.b#3, $union_all2.a#4]
-                    b#3 := Literal(String("y")) [STRING]
-                    a#4 := Literal(Float64(2.5)) [FLOAT64]
-                    SingleRowScan
-          recursive_term: [$union_all3.a#12, t.b#11]
-            ProjectScan [$union_all3.a#12, t.b#11] node_source=resolver_set_operation_corresponding
-              ProjectScan [t.b#11, $union_all3.a#12]
-                a#12 := $add(ColumnRef(t.a#10) [FLOAT64], Literal(Float64(1.0)) [FLOAT64]) [FLOAT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.a#10) [FLOAT64], Literal(Float64(2.0)) [FLOAT64]) [BOOL]
-                  RecursiveRefScan [t.a#10, t.b#11]
-      query:
-        ProjectScan [t.a#13, t.b#14]
-          WithRefScan(t) [t.a#13, t.b#14]
+    output_columns: name=a column=t.a#13 FLOAT64
+    output_columns: name=b column=t.b#14 STRING
+    query: WithScan column_list=[t.a#13, t.b#14] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#5, $union_all.b#6]
+          non_recursive_term: output_column_list=[$union_all.a#8, $union_all.b#9]
+            scan: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.a#8, $union_all.b#9]
+              input_item_list: output_column_list=[$union_all1_cast.a#7, $union_all1.b#2]
+                scan: ProjectScan column_list=[$union_all1_cast.a#7, $union_all1.b#2]
+                  exprs: column=$union_all1_cast.a#7 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
+                  input: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+                    exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+                    exprs: column=$union_all1.b#2 STRING expr=Literal(String("x"), STRING)
+                    input: SingleRowScan
+              input_item_list: output_column_list=[$union_all2.a#4, $union_all2.b#3]
+                scan: ProjectScan column_list=[$union_all2.a#4, $union_all2.b#3] node_source=SetOperationCorresponding
+                  input: ProjectScan column_list=[$union_all2.b#3, $union_all2.a#4]
+                    exprs: column=$union_all2.b#3 STRING expr=Literal(String("y"), STRING)
+                    exprs: column=$union_all2.a#4 FLOAT64 expr=Literal(Float64(2.5), FLOAT64)
+                    input: SingleRowScan
+          recursive_term: output_column_list=[$union_all3.a#12, t.b#11]
+            scan: ProjectScan column_list=[$union_all3.a#12, t.b#11] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[t.b#11, $union_all3.a#12]
+                exprs: column=$union_all3.a#12 FLOAT64 expr=FunctionCall($add, args=[ColumnRef(t.a#10 FLOAT64), Literal(Float64(1.0), FLOAT64)], FLOAT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#10 FLOAT64), Literal(Float64(2.0), FLOAT64)], BOOL) column_list=[t.a#10, t.b#11]
+                  input: RecursiveRefScan column_list=[t.a#10, t.b#11]
+      query: ProjectScan column_list=[t.a#13, t.b#14]
+        input: WithRefScan with_query_name=t column_list=[t.a#13, t.b#14]
 
 # Recursive by name casts in written order before reordering
 WITH RECURSIVE t AS (SELECT NUMERIC '1' AS a, 'x' AS b UNION ALL BY NAME SELECT b, 2 AS a FROM t WHERE a < 2) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#9 [NUMERIC]
-      b := t.b#10 [STRING]
-    WithScan(recursive) [t.a#9, t.b#10]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
-          non_recursive_term: [$union_all1.a#1, $union_all1.b#2]
-            ProjectScan [$union_all1.a#1, $union_all1.b#2]
-              a#1 := Literal(Decimal("1"), has_explicit_type) [NUMERIC]
-              b#2 := Literal(String("x")) [STRING]
-              SingleRowScan
-          recursive_term: [$union_all2_cast.a#8, t.b#6]
-            ProjectScan [$union_all2_cast.a#8, t.b#6] node_source=resolver_set_operation_corresponding
-              ProjectScan [t.b#6, $union_all2_cast.a#8]
-                a#8 := Literal(Decimal("2")) [NUMERIC]
-                ProjectScan [t.b#6, $union_all2.a#7]
-                  a#7 := Literal(Int64(2)) [INT64]
-                  FilterScan
-                    predicate: $less(ColumnRef(t.a#5) [NUMERIC], Literal(Decimal("2")) [NUMERIC]) [BOOL]
-                    RecursiveRefScan [t.a#5, t.b#6]
-      query:
-        ProjectScan [t.a#9, t.b#10]
-          WithRefScan(t) [t.a#9, t.b#10]
+    output_columns: name=a column=t.a#9 NUMERIC
+    output_columns: name=b column=t.b#10 STRING
+    query: WithScan column_list=[t.a#9, t.b#10] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#3, $union_all.b#4]
+          non_recursive_term: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+            scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+              exprs: column=$union_all1.a#1 NUMERIC expr=Literal(Decimal("1"), NUMERIC, has_explicit_type)
+              exprs: column=$union_all1.b#2 STRING expr=Literal(String("x"), STRING)
+              input: SingleRowScan
+          recursive_term: output_column_list=[$union_all2_cast.a#8, t.b#6]
+            scan: ProjectScan column_list=[$union_all2_cast.a#8, t.b#6] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[t.b#6, $union_all2_cast.a#8]
+                exprs: column=$union_all2_cast.a#8 NUMERIC expr=Literal(Decimal("2"), NUMERIC)
+                input: ProjectScan column_list=[t.b#6, $union_all2.a#7]
+                  exprs: column=$union_all2.a#7 INT64 expr=Literal(Int64(2), INT64)
+                  input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#5 NUMERIC), Literal(Decimal("2"), NUMERIC)], BOOL) column_list=[t.a#5, t.b#6]
+                    input: RecursiveRefScan column_list=[t.a#5, t.b#6]
+      query: ProjectScan column_list=[t.a#9, t.b#10]
+        input: WithRefScan with_query_name=t column_list=[t.a#9, t.b#10]
 
 # Recursive by name preserves nested seed and recursive queries
 WITH RECURSIVE t AS ((SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'z' AS b, 2 AS a) UNION ALL BY NAME (SELECT CONCAT(b, 'y') AS b, a + 2 AS a FROM t WHERE a < 3)) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#13 [INT64]
-      b := t.b#14 [STRING]
-    WithScan(recursive) [t.a#13, t.b#14]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#7, $union_all.b#8]
-          non_recursive_term: [$union_all.a#5, $union_all.b#6]
-            SetOperationScan(UNION_ALL) [$union_all.a#5, $union_all.b#6]
-              column_match_mode: CORRESPONDING
-              input: [$union_all1.a#1, $union_all1.b#2]
-                ProjectScan [$union_all1.a#1, $union_all1.b#2]
-                  a#1 := Literal(Int64(1)) [INT64]
-                  b#2 := Literal(String("x")) [STRING]
-                  SingleRowScan
-              input: [$union_all2.a#4, $union_all2.b#3]
-                ProjectScan [$union_all2.a#4, $union_all2.b#3] node_source=resolver_set_operation_corresponding
-                  ProjectScan [$union_all2.b#3, $union_all2.a#4]
-                    b#3 := Literal(String("z")) [STRING]
-                    a#4 := Literal(Int64(2)) [INT64]
-                    SingleRowScan
-          recursive_term: [$union_all2.a#12, $union_all2.b#11]
-            ProjectScan [$union_all2.a#12, $union_all2.b#11] node_source=resolver_set_operation_corresponding
-              ProjectScan [$union_all2.b#11, $union_all2.a#12]
-                b#11 := concat(ColumnRef(t.b#10) [STRING], Literal(String("y")) [STRING]) [STRING]
-                a#12 := $add(ColumnRef(t.a#9) [INT64], Literal(Int64(2)) [INT64]) [INT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.a#9) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-                  RecursiveRefScan [t.a#9, t.b#10]
-      query:
-        ProjectScan [t.a#13, t.b#14]
-          WithRefScan(t) [t.a#13, t.b#14]
+    output_columns: name=a column=t.a#13 INT64
+    output_columns: name=b column=t.b#14 STRING
+    query: WithScan column_list=[t.a#13, t.b#14] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#7, $union_all.b#8]
+          non_recursive_term: output_column_list=[$union_all.a#5, $union_all.b#6]
+            scan: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_list=[$union_all.a#5, $union_all.b#6]
+              input_item_list: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+                scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+                  exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+                  exprs: column=$union_all1.b#2 STRING expr=Literal(String("x"), STRING)
+                  input: SingleRowScan
+              input_item_list: output_column_list=[$union_all2.a#4, $union_all2.b#3]
+                scan: ProjectScan column_list=[$union_all2.a#4, $union_all2.b#3] node_source=SetOperationCorresponding
+                  input: ProjectScan column_list=[$union_all2.b#3, $union_all2.a#4]
+                    exprs: column=$union_all2.b#3 STRING expr=Literal(String("z"), STRING)
+                    exprs: column=$union_all2.a#4 INT64 expr=Literal(Int64(2), INT64)
+                    input: SingleRowScan
+          recursive_term: output_column_list=[$union_all2.a#12, $union_all2.b#11]
+            scan: ProjectScan column_list=[$union_all2.a#12, $union_all2.b#11] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[$union_all2.b#11, $union_all2.a#12]
+                exprs: column=$union_all2.b#11 STRING expr=FunctionCall(concat, args=[ColumnRef(t.b#10 STRING), Literal(String("y"), STRING)], STRING)
+                exprs: column=$union_all2.a#12 INT64 expr=FunctionCall($add, args=[ColumnRef(t.a#9 INT64), Literal(Int64(2), INT64)], INT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#9 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.a#9, t.b#10]
+                  input: RecursiveRefScan column_list=[t.a#9, t.b#10]
+      query: ProjectScan column_list=[t.a#13, t.b#14]
+        input: WithRefScan with_query_name=t column_list=[t.a#13, t.b#14]
 
 # Recursive by name preserves collation across reordering
 WITH RECURSIVE t AS (SELECT 1 AS a, COLLATE('x', 'und:ci') AS b UNION ALL BY NAME SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#8 [INT64]
-      b := t.b#9 [STRING] COLLATE und:ci
-    WithScan(recursive) [t.a#8, t.b#9]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
-          non_recursive_term: [$union_all1.a#1, $union_all1.b#2]
-            ProjectScan [$union_all1.a#1, $union_all1.b#2]
-              a#1 := Literal(Int64(1)) [INT64]
-              b#2 COLLATE und:ci := collate(Literal(String("x")) [STRING], Literal(String("und:ci")) [STRING]) [STRING]
-              SingleRowScan
-          recursive_term: [$union_all2.a#7, t.b#6]
-            ProjectScan [$union_all2.a#7, t.b#6] node_source=resolver_set_operation_corresponding
-              ProjectScan [t.b#6, $union_all2.a#7]
-                a#7 := $add(ColumnRef(t.a#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.a#5) [INT64], Literal(Int64(2)) [INT64]) [BOOL]
-                  RecursiveRefScan [t.a#5, t.b#6]
-      query:
-        ProjectScan [t.a#8, t.b#9]
-          WithRefScan(t) [t.a#8, t.b#9]
+    output_columns: name=a column=t.a#8 INT64
+    output_columns: name=b column=t.b#9 STRING collation=und:ci
+    query: WithScan column_list=[t.a#8, t.b#9] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#3, $union_all.b#4]
+          non_recursive_term: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+            scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+              exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+              exprs: column=$union_all1.b#2 STRING collation=und:ci expr=FunctionCall(collate, args=[Literal(String("x"), STRING), Literal(String("und:ci"), STRING)], collation_list=_->und:ci, STRING)
+              input: SingleRowScan
+          recursive_term: output_column_list=[$union_all2.a#7, t.b#6]
+            scan: ProjectScan column_list=[$union_all2.a#7, t.b#6] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[t.b#6, $union_all2.a#7]
+                exprs: column=$union_all2.a#7 INT64 expr=FunctionCall($add, args=[ColumnRef(t.a#5 INT64), Literal(Int64(1), INT64)], INT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#5 INT64), Literal(Int64(2), INT64)], BOOL) column_list=[t.a#5, t.b#6]
+                  input: RecursiveRefScan column_list=[t.a#5, t.b#6]
+      query: ProjectScan column_list=[t.a#8, t.b#9]
+        input: WithRefScan with_query_name=t column_list=[t.a#8, t.b#9]
 
 # Recursive pipe union resolves its seed
 WITH RECURSIVE t AS (SELECT 1 AS a |> UNION ALL (SELECT a + 1 FROM t WHERE a < 3)) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#5 [INT64]
-    WithScan(recursive) [t.a#5]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#2]
-          non_recursive_term: [$union_all1.a#1]
-            ProjectScan [$union_all1.a#1]
-              a#1 := Literal(Int64(1)) [INT64]
-              SingleRowScan
-          recursive_term: [$union_all1.$col1#4]
-            ProjectScan [$union_all1.$col1#4]
-              $col1#4 := $add(ColumnRef(t.a#3) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-              FilterScan
-                predicate: $less(ColumnRef(t.a#3) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-                RecursiveRefScan [t.a#3]
-      query:
-        ProjectScan [t.a#5]
-          WithRefScan(t) [t.a#5]
+    output_columns: name=a column=t.a#5 INT64
+    query: WithScan column_list=[t.a#5] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#2]
+          non_recursive_term: output_column_list=[$union_all1.a#1]
+            scan: ProjectScan column_list=[$union_all1.a#1]
+              exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+              input: SingleRowScan
+          recursive_term: output_column_list=[$union_all1.$col1#4]
+            scan: ProjectScan column_list=[$union_all1.$col1#4]
+              exprs: column=$union_all1.$col1#4 INT64 expr=FunctionCall($add, args=[ColumnRef(t.a#3 INT64), Literal(Int64(1), INT64)], INT64)
+              input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#3 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.a#3]
+                input: RecursiveRefScan column_list=[t.a#3]
+      query: ProjectScan column_list=[t.a#5]
+        input: WithRefScan with_query_name=t column_list=[t.a#5]
 
 # Recursive pipe by name reorders recursive outputs
 WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b |> UNION ALL BY NAME (SELECT CONCAT(b, 'y') AS b, a + 1 AS a FROM t WHERE a < 3)) SELECT * FROM t
   tree: QueryStmt
-    output_columns:
-      a := t.a#9 [INT64]
-      b := t.b#10 [STRING]
-    WithScan(recursive) [t.a#9, t.b#10]
-      with_entry: t
-        RecursiveScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
-          non_recursive_term: [$union_all1.a#1, $union_all1.b#2]
-            ProjectScan [$union_all1.a#1, $union_all1.b#2]
-              a#1 := Literal(Int64(1)) [INT64]
-              b#2 := Literal(String("x")) [STRING]
-              SingleRowScan
-          recursive_term: [$union_all1.a#8, $union_all1.b#7]
-            ProjectScan [$union_all1.a#8, $union_all1.b#7] node_source=resolver_set_operation_corresponding
-              ProjectScan [$union_all1.b#7, $union_all1.a#8]
-                b#7 := concat(ColumnRef(t.b#6) [STRING], Literal(String("y")) [STRING]) [STRING]
-                a#8 := $add(ColumnRef(t.a#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-                FilterScan
-                  predicate: $less(ColumnRef(t.a#5) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-                  RecursiveRefScan [t.a#5, t.b#6]
-      query:
-        ProjectScan [t.a#9, t.b#10]
-          WithRefScan(t) [t.a#9, t.b#10]
+    output_columns: name=a column=t.a#9 INT64
+    output_columns: name=b column=t.b#10 STRING
+    query: WithScan column_list=[t.a#9, t.b#10] recursive
+      entries: name=t
+        subquery: RecursiveScan op_type=UnionAll column_list=[$union_all.a#3, $union_all.b#4]
+          non_recursive_term: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+            scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+              exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+              exprs: column=$union_all1.b#2 STRING expr=Literal(String("x"), STRING)
+              input: SingleRowScan
+          recursive_term: output_column_list=[$union_all1.a#8, $union_all1.b#7]
+            scan: ProjectScan column_list=[$union_all1.a#8, $union_all1.b#7] node_source=SetOperationCorresponding
+              input: ProjectScan column_list=[$union_all1.b#7, $union_all1.a#8]
+                exprs: column=$union_all1.b#7 STRING expr=FunctionCall(concat, args=[ColumnRef(t.b#6 STRING), Literal(String("y"), STRING)], STRING)
+                exprs: column=$union_all1.a#8 INT64 expr=FunctionCall($add, args=[ColumnRef(t.a#5 INT64), Literal(Int64(1), INT64)], INT64)
+                input: FilterScan predicate=FunctionCall($less, args=[ColumnRef(t.a#5 INT64), Literal(Int64(3), INT64)], BOOL) column_list=[t.a#5, t.b#6]
+                  input: RecursiveRefScan column_list=[t.a#5, t.b#6]
+      query: ProjectScan column_list=[t.a#9, t.b#10]
+        input: WithRefScan with_query_name=t column_list=[t.a#9, t.b#10]
 
 # Recursive by name reports final written query index
 WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL BY NAME SELECT a AS b FROM t) SELECT * FROM t
@@ -471,170 +441,150 @@ WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL CORRESPONDING SELECT a FROM t UNION
 # A set operation resolves into one scan with an item per branch
 SELECT 1 AS a UNION ALL SELECT 2 AS b
   tree: QueryStmt
-    output_columns:
-      a := $union_all.a#3 [INT64]
-    SetOperationScan(UNION_ALL) [$union_all.a#3]
-      input: [$union_all1.a#1]
-        ProjectScan [$union_all1.a#1]
-          a#1 := Literal(Int64(1)) [INT64]
-          SingleRowScan
-      input: [$union_all2.b#2]
-        ProjectScan [$union_all2.b#2]
-          b#2 := Literal(Int64(2)) [INT64]
-          SingleRowScan
+    output_columns: name=a column=$union_all.a#3 INT64
+    query: SetOperationScan op_type=UnionAll column_list=[$union_all.a#3]
+      input_item_list: output_column_list=[$union_all1.a#1]
+        scan: ProjectScan column_list=[$union_all1.a#1]
+          exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+          input: SingleRowScan
+      input_item_list: output_column_list=[$union_all2.b#2]
+        scan: ProjectScan column_list=[$union_all2.b#2]
+          exprs: column=$union_all2.b#2 INT64 expr=Literal(Int64(2), INT64)
+          input: SingleRowScan
 
 # A set operation casts only the branches that need it
 SELECT 1 UNION ALL SELECT 1.5
   tree: QueryStmt
-    output_columns:
-      $col1 := $union_all.$col1#3 [FLOAT64]
-    SetOperationScan(UNION_ALL) [$union_all.$col1#3]
-      input: [$union_all1_cast.$col1#4]
-        ProjectScan [$union_all1_cast.$col1#4]
-          $col1#4 := Literal(Float64(1.0)) [FLOAT64]
-          ProjectScan [$union_all1.$col1#1]
-            $col1#1 := Literal(Int64(1)) [INT64]
-            SingleRowScan
-      input: [$union_all2.$col1#2]
-        ProjectScan [$union_all2.$col1#2]
-          $col1#2 := Literal(Float64(1.5)) [FLOAT64]
-          SingleRowScan
+    output_columns: name=$col1 column=$union_all.$col1#3 FLOAT64
+    query: SetOperationScan op_type=UnionAll column_list=[$union_all.$col1#3]
+      input_item_list: output_column_list=[$union_all1_cast.$col1#4]
+        scan: ProjectScan column_list=[$union_all1_cast.$col1#4]
+          exprs: column=$union_all1_cast.$col1#4 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
+          input: ProjectScan column_list=[$union_all1.$col1#1]
+            exprs: column=$union_all1.$col1#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+      input_item_list: output_column_list=[$union_all2.$col1#2]
+        scan: ProjectScan column_list=[$union_all2.$col1#2]
+          exprs: column=$union_all2.$col1#2 FLOAT64 expr=Literal(Float64(1.5), FLOAT64)
+          input: SingleRowScan
 
 # A corresponding set operation that needs no reordering adds no scan
 SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING SELECT 3 AS a, 4 AS b
   tree: QueryStmt
-    output_columns:
-      a := $union_all.a#5 [INT64]
-      b := $union_all.b#6 [INT64]
-    SetOperationScan(UNION_ALL) [$union_all.a#5, $union_all.b#6]
-      column_match_mode: CORRESPONDING
-      column_propagation_mode: INNER
-      input: [$union_all1.a#1, $union_all1.b#2]
-        ProjectScan [$union_all1.a#1, $union_all1.b#2]
-          a#1 := Literal(Int64(1)) [INT64]
-          b#2 := Literal(Int64(2)) [INT64]
-          SingleRowScan
-      input: [$union_all2.a#3, $union_all2.b#4]
-        ProjectScan [$union_all2.a#3, $union_all2.b#4]
-          a#3 := Literal(Int64(3)) [INT64]
-          b#4 := Literal(Int64(4)) [INT64]
-          SingleRowScan
+    output_columns: name=a column=$union_all.a#5 INT64
+    output_columns: name=b column=$union_all.b#6 INT64
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Inner column_list=[$union_all.a#5, $union_all.b#6]
+      input_item_list: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+        scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+          exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+          exprs: column=$union_all1.b#2 INT64 expr=Literal(Int64(2), INT64)
+          input: SingleRowScan
+      input_item_list: output_column_list=[$union_all2.a#3, $union_all2.b#4]
+        scan: ProjectScan column_list=[$union_all2.a#3, $union_all2.b#4]
+          exprs: column=$union_all2.a#3 INT64 expr=Literal(Int64(3), INT64)
+          exprs: column=$union_all2.b#4 INT64 expr=Literal(Int64(4), INT64)
+          input: SingleRowScan
 
 # A corresponding set operation reorders the branch that needs it
 SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING SELECT 3 AS b, 4 AS a
   tree: QueryStmt
-    output_columns:
-      a := $union_all.a#5 [INT64]
-      b := $union_all.b#6 [INT64]
-    SetOperationScan(UNION_ALL) [$union_all.a#5, $union_all.b#6]
-      column_match_mode: CORRESPONDING
-      column_propagation_mode: INNER
-      input: [$union_all1.a#1, $union_all1.b#2]
-        ProjectScan [$union_all1.a#1, $union_all1.b#2]
-          a#1 := Literal(Int64(1)) [INT64]
-          b#2 := Literal(Int64(2)) [INT64]
-          SingleRowScan
-      input: [$union_all2.a#4, $union_all2.b#3]
-        ProjectScan [$union_all2.a#4, $union_all2.b#3] node_source=resolver_set_operation_corresponding
-          ProjectScan [$union_all2.b#3, $union_all2.a#4]
-            b#3 := Literal(Int64(3)) [INT64]
-            a#4 := Literal(Int64(4)) [INT64]
-            SingleRowScan
+    output_columns: name=a column=$union_all.a#5 INT64
+    output_columns: name=b column=$union_all.b#6 INT64
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Inner column_list=[$union_all.a#5, $union_all.b#6]
+      input_item_list: output_column_list=[$union_all1.a#1, $union_all1.b#2]
+        scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+          exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+          exprs: column=$union_all1.b#2 INT64 expr=Literal(Int64(2), INT64)
+          input: SingleRowScan
+      input_item_list: output_column_list=[$union_all2.a#4, $union_all2.b#3]
+        scan: ProjectScan column_list=[$union_all2.a#4, $union_all2.b#3] node_source=SetOperationCorresponding
+          input: ProjectScan column_list=[$union_all2.b#3, $union_all2.a#4]
+            exprs: column=$union_all2.b#3 INT64 expr=Literal(Int64(3), INT64)
+            exprs: column=$union_all2.a#4 INT64 expr=Literal(Int64(4), INT64)
+            input: SingleRowScan
 
 # A full corresponding set operation pads the missing names with nulls
 SELECT 1 AS a FULL UNION ALL CORRESPONDING SELECT 'x' AS b
   tree: QueryStmt
-    output_columns:
-      a := $union_all.a#3 [INT64]
-      b := $union_all.b#4 [STRING]
-    SetOperationScan(UNION_ALL) [$union_all.a#3, $union_all.b#4]
-      column_match_mode: CORRESPONDING
-      column_propagation_mode: FULL
-      input: [$union_all1.a#1, $null_column_for_outer_set_op.b#5]
-        ProjectScan [$union_all1.a#1, $null_column_for_outer_set_op.b#5] node_source=resolver_set_operation_corresponding
-          b#5 := Literal(Null) [STRING]
-          ProjectScan [$union_all1.a#1]
-            a#1 := Literal(Int64(1)) [INT64]
-            SingleRowScan
-      input: [$null_column_for_outer_set_op.a#6, $union_all2.b#2]
-        ProjectScan [$null_column_for_outer_set_op.a#6, $union_all2.b#2] node_source=resolver_set_operation_corresponding
-          a#6 := Literal(Null) [INT64]
-          ProjectScan [$union_all2.b#2]
-            b#2 := Literal(String("x")) [STRING]
-            SingleRowScan
+    output_columns: name=a column=$union_all.a#3 INT64
+    output_columns: name=b column=$union_all.b#4 STRING
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Full column_list=[$union_all.a#3, $union_all.b#4]
+      input_item_list: output_column_list=[$union_all1.a#1, $null_column_for_outer_set_op.b#5]
+        scan: ProjectScan column_list=[$union_all1.a#1, $null_column_for_outer_set_op.b#5] node_source=SetOperationCorresponding
+          exprs: column=$null_column_for_outer_set_op.b#5 STRING expr=Literal(Null, STRING)
+          input: ProjectScan column_list=[$union_all1.a#1]
+            exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+            input: SingleRowScan
+      input_item_list: output_column_list=[$null_column_for_outer_set_op.a#6, $union_all2.b#2]
+        scan: ProjectScan column_list=[$null_column_for_outer_set_op.a#6, $union_all2.b#2] node_source=SetOperationCorresponding
+          exprs: column=$null_column_for_outer_set_op.a#6 INT64 expr=Literal(Null, INT64)
+          input: ProjectScan column_list=[$union_all2.b#2]
+            exprs: column=$union_all2.b#2 STRING expr=Literal(String("x"), STRING)
+            input: SingleRowScan
 
 # A left corresponding set operation keeps the left names and pads them
 SELECT 1 AS a, 'y' AS c LEFT UNION ALL CORRESPONDING SELECT 'x' AS b, 2 AS a
   tree: QueryStmt
-    output_columns:
-      a := $union_all.a#5 [INT64]
-      c := $union_all.c#6 [STRING]
-    SetOperationScan(UNION_ALL) [$union_all.a#5, $union_all.c#6]
-      column_match_mode: CORRESPONDING
-      column_propagation_mode: LEFT
-      input: [$union_all1.a#1, $union_all1.c#2]
-        ProjectScan [$union_all1.a#1, $union_all1.c#2]
-          a#1 := Literal(Int64(1)) [INT64]
-          c#2 := Literal(String("y")) [STRING]
-          SingleRowScan
-      input: [$union_all2.a#4, $null_column_for_outer_set_op.c#7]
-        ProjectScan [$union_all2.a#4, $null_column_for_outer_set_op.c#7] node_source=resolver_set_operation_corresponding
-          c#7 := Literal(Null) [STRING]
-          ProjectScan [$union_all2.b#3, $union_all2.a#4]
-            b#3 := Literal(String("x")) [STRING]
-            a#4 := Literal(Int64(2)) [INT64]
-            SingleRowScan
+    output_columns: name=a column=$union_all.a#5 INT64
+    output_columns: name=c column=$union_all.c#6 STRING
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Left column_list=[$union_all.a#5, $union_all.c#6]
+      input_item_list: output_column_list=[$union_all1.a#1, $union_all1.c#2]
+        scan: ProjectScan column_list=[$union_all1.a#1, $union_all1.c#2]
+          exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+          exprs: column=$union_all1.c#2 STRING expr=Literal(String("y"), STRING)
+          input: SingleRowScan
+      input_item_list: output_column_list=[$union_all2.a#4, $null_column_for_outer_set_op.c#7]
+        scan: ProjectScan column_list=[$union_all2.a#4, $null_column_for_outer_set_op.c#7] node_source=SetOperationCorresponding
+          exprs: column=$null_column_for_outer_set_op.c#7 STRING expr=Literal(Null, STRING)
+          input: ProjectScan column_list=[$union_all2.b#3, $union_all2.a#4]
+            exprs: column=$union_all2.b#3 STRING expr=Literal(String("x"), STRING)
+            exprs: column=$union_all2.a#4 INT64 expr=Literal(Int64(2), INT64)
+            input: SingleRowScan
 
 # A corresponding by list names and prunes the output
 SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING BY (B) SELECT 3 AS b, 4 AS a
   tree: QueryStmt
-    output_columns:
-      B := $union_all.B#5 [INT64]
-    SetOperationScan(UNION_ALL) [$union_all.B#5]
-      column_match_mode: CORRESPONDING_BY
-      column_propagation_mode: INNER
-      input: [$union_all1.b#2]
-        ProjectScan [$union_all1.b#2] node_source=resolver_set_operation_corresponding
-          ProjectScan [$union_all1.a#1, $union_all1.b#2]
-            a#1 := Literal(Int64(1)) [INT64]
-            b#2 := Literal(Int64(2)) [INT64]
-            SingleRowScan
-      input: [$union_all2.b#3]
-        ProjectScan [$union_all2.b#3] node_source=resolver_set_operation_corresponding
-          ProjectScan [$union_all2.b#3, $union_all2.a#4]
-            b#3 := Literal(Int64(3)) [INT64]
-            a#4 := Literal(Int64(4)) [INT64]
-            SingleRowScan
+    output_columns: name=B column=$union_all.B#5 INT64
+    query: SetOperationScan op_type=UnionAll column_match_mode=CorrespondingBy column_propagation_mode=Inner column_list=[$union_all.B#5]
+      input_item_list: output_column_list=[$union_all1.b#2]
+        scan: ProjectScan column_list=[$union_all1.b#2] node_source=SetOperationCorresponding
+          input: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+            exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+            exprs: column=$union_all1.b#2 INT64 expr=Literal(Int64(2), INT64)
+            input: SingleRowScan
+      input_item_list: output_column_list=[$union_all2.b#3]
+        scan: ProjectScan column_list=[$union_all2.b#3] node_source=SetOperationCorresponding
+          input: ProjectScan column_list=[$union_all2.b#3, $union_all2.a#4]
+            exprs: column=$union_all2.b#3 INT64 expr=Literal(Int64(3), INT64)
+            exprs: column=$union_all2.a#4 INT64 expr=Literal(Int64(4), INT64)
+            input: SingleRowScan
 
 # A corresponding set operation casts before it reorders and never casts a dropped column
 SELECT 1 AS a, 'x' AS b UNION ALL CORRESPONDING SELECT 2.5 AS a, 3 AS c
   tree: QueryStmt
-    output_columns:
-      a := $union_all.a#5 [FLOAT64]
-    SetOperationScan(UNION_ALL) [$union_all.a#5]
-      column_match_mode: CORRESPONDING
-      column_propagation_mode: INNER
-      input: [$union_all1_cast.a#6]
-        ProjectScan [$union_all1_cast.a#6] node_source=resolver_set_operation_corresponding
-          ProjectScan [$union_all1_cast.a#6, $union_all1.b#2]
-            a#6 := Literal(Float64(1.0)) [FLOAT64]
-            ProjectScan [$union_all1.a#1, $union_all1.b#2]
-              a#1 := Literal(Int64(1)) [INT64]
-              b#2 := Literal(String("x")) [STRING]
-              SingleRowScan
-      input: [$union_all2.a#3]
-        ProjectScan [$union_all2.a#3] node_source=resolver_set_operation_corresponding
-          ProjectScan [$union_all2.a#3, $union_all2.c#4]
-            a#3 := Literal(Float64(2.5)) [FLOAT64]
-            c#4 := Literal(Int64(3)) [INT64]
-            SingleRowScan
+    output_columns: name=a column=$union_all.a#5 FLOAT64
+    query: SetOperationScan op_type=UnionAll column_match_mode=Corresponding column_propagation_mode=Inner column_list=[$union_all.a#5]
+      input_item_list: output_column_list=[$union_all1_cast.a#6]
+        scan: ProjectScan column_list=[$union_all1_cast.a#6] node_source=SetOperationCorresponding
+          input: ProjectScan column_list=[$union_all1_cast.a#6, $union_all1.b#2]
+            exprs: column=$union_all1_cast.a#6 FLOAT64 expr=Literal(Float64(1.0), FLOAT64)
+            input: ProjectScan column_list=[$union_all1.a#1, $union_all1.b#2]
+              exprs: column=$union_all1.a#1 INT64 expr=Literal(Int64(1), INT64)
+              exprs: column=$union_all1.b#2 STRING expr=Literal(String("x"), STRING)
+              input: SingleRowScan
+      input_item_list: output_column_list=[$union_all2.a#3]
+        scan: ProjectScan column_list=[$union_all2.a#3] node_source=SetOperationCorresponding
+          input: ProjectScan column_list=[$union_all2.a#3, $union_all2.c#4]
+            exprs: column=$union_all2.a#3 FLOAT64 expr=Literal(Float64(2.5), FLOAT64)
+            exprs: column=$union_all2.c#4 INT64 expr=Literal(Int64(3), INT64)
+            input: SingleRowScan
 
 # An alias of an operand names the table of its columns
 WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t
-  tree: RecursiveScan(UNION_ALL) [$union_all.n#2]
-  tree: non_recursive_term: [seed.n#1]
-  tree: recursive_term: [step.n#4]
+  tree: RecursiveScan op_type=UnionAll column_list=[$union_all.n#2]
+  tree: non_recursive_term: output_column_list=[seed.n#1]
+  tree: recursive_term: output_column_list=[step.n#4]
 WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t
-  tree: RecursiveScan(UNION_ALL) [$union_all.n#2]
-  tree: non_recursive_term: [seed.n#1]
-  tree: recursive_term: [step.n#4]
+  tree: RecursiveScan op_type=UnionAll column_list=[$union_all.n#2]
+  tree: non_recursive_term: output_column_list=[seed.n#1]
+  tree: recursive_term: output_column_list=[step.n#4]

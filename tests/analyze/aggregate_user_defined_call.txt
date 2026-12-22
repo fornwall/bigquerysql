@@ -1,12 +1,11 @@
 # An aggregate routine call is hoisted like any aggregate
 SELECT f(x) AS r FROM t
   tree: QueryStmt
-    output_columns:
-      r := $aggregate.r#2 [INT64]
-    ProjectScan [$aggregate.r#2]
-      AggregateScan [$aggregate.r#2]
-        aggregate: r#2 := f(ColumnRef(t.x#1) [INT64]) [INT64]
-        TableScan(t) [t.x#1] column_index_list=[0]
+    output_columns: name=r column=$aggregate.r#2 INT64
+    query: ProjectScan column_list=[$aggregate.r#2]
+      input: AggregateScan column_list=[$aggregate.r#2]
+        aggregate_list: column=$aggregate.r#2 INT64 expr=AggregateFunctionCall(f, args=[ColumnRef(t.x#1 INT64)], INT64)
+        input: TableScan table=t path=t column_list=[t.x#1] column_index_list=[0]
 
 # A routine call rejects modifiers and over clauses
 # measured against temporary functions of the same shapes
@@ -101,17 +100,16 @@ SELECT sql_scalar(x => COLLATE('x', 'und:ci'))
 # A horizontal aggregate reads the elements of its array
 GRAPH graph LET x=[1,2,3] LET z=f(x) RETURN z
   tree: QueryStmt
-    output_columns:
-      z := $graph_table.z#4 [INT64]
-    GraphTableScan(graph) [$graph_table.z#4]
-      GraphLinearScan [$graph_table.z#4]
-        GraphLinearScan [$graph_table.z#4]
-          ProjectScan [$graph_table.x#1]
-            x#1 := Literal(Array([Int64(1), Int64(2), Int64(3)])) [ARRAY<INT64>]
-            SingleRowScan
-          ProjectScan [$graph_table.x#1, $graph_table.z#3]
-            z#3 := ArrayAggregate(element=$horizontal_aggregate.x#2) [ColumnRef($graph_table.x#1) [ARRAY<INT64>]] PRECOMPUTE [] AGGREGATE f(ColumnRef($horizontal_aggregate.x#2) [INT64]) [INT64]
-            GraphRefScan [$graph_table.x#1]
-          ProjectScan [$graph_table.z#4]
-            z#4 := ColumnRef($graph_table.z#3) [INT64]
-            GraphRefScan [$graph_table.x#1, $graph_table.z#3]
+    output_columns: name=z column=$graph_table.z#4 INT64
+    query: GraphTableScan property_graph=graph column_list=[$graph_table.z#4]
+      input_scan: GraphLinearScan column_list=[$graph_table.z#4]
+        scan_list: GraphLinearScan column_list=[$graph_table.z#4]
+          scan_list: ProjectScan column_list=[$graph_table.x#1]
+            exprs: column=$graph_table.x#1 ARRAY<INT64> expr=Literal(Array([Int64(1), Int64(2), Int64(3)]), ARRAY<INT64>)
+            input: SingleRowScan
+          scan_list: ProjectScan column_list=[$graph_table.x#1, $graph_table.z#3]
+            exprs: column=$graph_table.z#3 INT64 expr=ArrayAggregate(ColumnRef($graph_table.x#1 ARRAY<INT64>), $horizontal_aggregate.x#2 INT64, AggregateFunctionCall(f, args=[ColumnRef($horizontal_aggregate.x#2 INT64)], INT64))
+            input: GraphRefScan column_list=[$graph_table.x#1]
+          scan_list: ProjectScan column_list=[$graph_table.z#4]
+            exprs: column=$graph_table.z#4 INT64 expr=ColumnRef($graph_table.z#3 INT64)
+            input: GraphRefScan column_list=[$graph_table.x#1, $graph_table.z#3]

@@ -33,7 +33,7 @@ EXECUTE IMMEDIATE 'select 1' INTO a USING 1 AS x
 # BigQuery's resolver accepts the clause, which fails later with `BigLake config must have
 # storage_uri specified`.
 CREATE TABLE t1 (x INT64) WITH CONNECTION sq_scratch.conn
-  tree: connection: sq_scratch.conn
+  tree: connection=sq_scratch.conn
 
 # Call reports a missing procedure
 CALL p(1)
@@ -147,19 +147,16 @@ CREATE PROPERTY GRAPH TYPE g NODE TYPES ()
 
 # Abort session abort current
 CALL BQ.ABORT_SESSION()
-  tree: CallStmt
-    procedure: BQ.ABORT_SESSION
+  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION]
 
 # Abort session abort named
 CALL bq.abort_session(session_id => 'id')
-  tree: CallStmt
-    procedure: BQ.ABORT_SESSION
-    argument: Literal(String("id")) [STRING]
+  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION] arguments=[(name=session_id, mode=In, Concrete(STRING))]
+    argument_list: expr=Literal(String("id"), STRING) mode=In
 
 # Abort session quoted path
 CALL `BQ.ABORT_SESSION`()
-  tree: CallStmt
-    procedure: BQ.ABORT_SESSION
+  tree: CallStmt system_procedure=AbortSession procedure_name_path=[BQ, ABORT_SESSION]
 
 # Abort session arity
 CALL BQ.ABORT_SESSION('a', 'b')

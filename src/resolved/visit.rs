@@ -20,6 +20,7 @@
 //! # Ok::<(), bigquerysql::Error>(())
 //! ```
 
+use super::dump::Dumper;
 use super::tree_types::{Field, Fields, Visitor, VisitorMut};
 use super::*;
 
@@ -66,6 +67,18 @@ macro_rules! nodes {
                 }
             }
 
+            pub(super) fn variant(self) -> &'static str {
+                match self {
+                    $( Node::$ty(node) => node.variant(), )*
+                }
+            }
+
+            pub(super) fn write_fields(self, d: &mut Dumper<'a>) {
+                match self {
+                    $( Node::$ty(node) => node.write_fields(d), )*
+                }
+            }
+
             fn visit_fields(self, visitor: &mut impl Visitor<'a>) {
                 // A table scan is a node of its own only as a statement's target.
                 if let Node::Scan(Scan::Table(table)) = self {
@@ -109,6 +122,23 @@ macro_rules! nodes {
             }
 
             impl Field for $ty {
+                fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+                    // The content of a variant, as in `Scan::Table(TableScan)`.
+                    if name.is_empty() && self.variant().is_empty() {
+                        self.write_fields(d);
+                    } else {
+                        d.node(name, d.expected(name), Node::$ty(self));
+                    }
+                }
+
+                fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+                    d.node(name, name, Node::$ty(self));
+                }
+
+                fn write_slice<'a>(slice: &'a [Self], name: &'static str, d: &mut Dumper<'a>) {
+                    d.nodes(name, slice);
+                }
+
                 fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
                     visitor.node(Node::$ty(self));
                 }
@@ -154,6 +184,18 @@ nodes! {
 macro_rules! node_parts {
     ($($ty:ident),* $(,)?) => {$(
         impl Field for $ty {
+            fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+                if self.variant().is_empty() {
+                    self.write_fields(d);
+                } else {
+                    self.write_item(d.expected(name), d);
+                }
+            }
+
+            fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
+                d.part(name, self);
+            }
+
             fn visit<'a, V: Visitor<'a>>(&'a self, visitor: &mut V) {
                 self.visit_fields(visitor);
             }
@@ -182,30 +224,6 @@ node_parts! {
     ScalarFunctionSignatureArgument, ProcedureSignature, ProcedureSignatureArgument,
     SignatureType, TableValuedFunctionIdentity, GraphExpandCall, GraphExpandJoin,
     GraphExpandJoinKey,
-}
-
-/// Lists the field types that hold neither nodes nor columns.
-macro_rules! leaves {
-    ($($ty:ty),* $(,)?) => {
-        $( impl Field for $ty {} )*
-    };
-}
-
-leaves! {
-    bool, u8, usize, str, String, &'static [&'static str], crate::Span, Type, Collation,
-    crate::types::CollationName, crate::types::CollationNameTree, crate::types::TypeParameters,
-    crate::types::TypeParameterTree, Function, SystemProcedure,
-    crate::catalog::TableValuedFunctionSignature, Value, FloatLiteralId,
-    CallSignature, OperationCollation, ErrorMode, ArgumentKind, ParameterBinding,
-    ParameterDeclaration, NullOrderMode, NullHandlingModifier, SubqueryType,
-    HavingModifierKind, FrameUnit, NodeSource, SampleUnit, JoinType, SetOperationType,
-    SetOperationColumnMatchMode, ColumnPropagationMode, RecursiveSetOperationType,
-    AfterMatchSkipMode, RowPatternAnchor, RowPatternOp,
-    BuiltinTableValuedFunction, crate::catalog::GraphPropertyValue, ConcreteTvfSignature, HistoryBounds, GraphLabelOp,
-    EdgeOrientation, GraphPathModeKind, GraphPathCost, GraphPathSearchPrefix, ObjectAccess,
-    MergeActionType, CreateMode, IndexType,
-    AlterObject, AssignmentOp, MergeMatchType, LoadInsertionMode,
-    SqlSecurity, DeterminismLevel, ProcedureParameterMode, DropMode,
 }
 
 /// Collects the child nodes.

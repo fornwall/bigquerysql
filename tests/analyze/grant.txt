@@ -1,14 +1,11 @@
 # A dcl statement keeps its object type as written
 # BigQuery compares the object type case-insensitively but echoes it verbatim.
 GRANT `roles/bigquery.dataViewer` ON table KeyValue TO 'user:a@b.c'
-  tree: GrantStmt ON table KeyValue
-    Privilege roles/bigquery.dataViewer
-    grantee: Literal(String("user:a@b.c")) [STRING]
+  tree: GrantStmt object_type_list=[table] name_path=[KeyValue] grantee_expr_list=[Literal(String("user:a@b.c"), STRING)]
+    privilege_list: action_type="roles/bigquery.dataViewer"
 # ALL is the empty privilege list, not a privilege named `ALL`.
 REVOKE ALL ON PROJECT p FROM 'user:a@b.c'
-  tree: RevokeStmt ON PROJECT p
-    privilege_list: ALL
-    grantee: Literal(String("user:a@b.c")) [STRING]
+  tree: RevokeStmt object_type_list=[PROJECT] name_path=[p] grantee_expr_list=[Literal(String("user:a@b.c"), STRING)]
 
 # The five object types BigQuery accepts resolve
 GRANT SELECT ON VIEW KeyValue TO 'g'
@@ -39,26 +36,23 @@ GRANT SELECT(no_such_column) ON TABLE KeyValue TO 'g'
 
 # A dcl statement keeps its object type as written and its grantees as expressions
 GRANT SELECT ON TABLE KeyValue TO 'g'
-  tree: GrantStmt ON TABLE KeyValue
-    Privilege SELECT
-    grantee: Literal(String("g")) [STRING]
+  tree: GrantStmt object_type_list=[TABLE] name_path=[KeyValue] grantee_expr_list=[Literal(String("g"), STRING)]
+    privilege_list: action_type=SELECT
 GRANT ALL PRIVILEGES ON MATERIALIZED VIEW ds.v TO 'a', 'b'
-  tree: GrantStmt ON MATERIALIZED VIEW ds.v
-    privilege_list: ALL
-    grantee: Literal(String("a")) [STRING]
-    grantee: Literal(String("b")) [STRING]
+  tree: GrantStmt object_type_list=[MATERIALIZED, VIEW] name_path=[ds, v] grantee_expr_list=[Literal(String("a"), STRING), Literal(String("b"), STRING)]
 REVOKE SELECT, INSERT ON SCHEMA ds FROM 'g'
-  tree: RevokeStmt ON SCHEMA ds
-    Privilege SELECT
-    Privilege INSERT
-    grantee: Literal(String("g")) [STRING]
+  tree: RevokeStmt object_type_list=[SCHEMA] name_path=[ds] grantee_expr_list=[Literal(String("g"), STRING)]
+    privilege_list: action_type=SELECT
+    privilege_list: action_type=INSERT
 
 # A privilege may name columns but not fields inside one
 REVOKE SELECT(Key, Value), INSERT(Value) ON TABLE KeyValue FROM 'g'
-  tree: RevokeStmt ON TABLE KeyValue
-    Privilege SELECT(Key, Value)
-    Privilege INSERT(Value)
-    grantee: Literal(String("g")) [STRING]
+  tree: RevokeStmt object_type_list=[TABLE] name_path=[KeyValue] grantee_expr_list=[Literal(String("g"), STRING)]
+    privilege_list: action_type=SELECT
+      unit_list: name_path=[Key]
+      unit_list: name_path=[Value]
+    privilege_list: action_type=INSERT
+      unit_list: name_path=[Value]
 GRANT SELECT (a.b) ON TABLE KeyValue TO 'g'
   Privileges on nested fields are not supported in GRANT at [1:15]
 

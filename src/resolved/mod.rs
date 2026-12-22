@@ -25,7 +25,7 @@
 //! Node and field names follow GoogleSQL's resolved AST without the `Resolved`
 //! prefix: `ResolvedFilterScan` is [`FilterScan`], reached through
 //! [`Scan::Filter`]. [`visit`] walks a tree, [`Statement::debug_string`] renders
-//! it in GoogleSQL's debug format, and [`validate`](validate::validate) checks
+//! it as text, and [`validate`](validate::validate) checks
 //! its structural invariants.
 //!
 //! ```

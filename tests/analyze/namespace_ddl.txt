@@ -382,42 +382,27 @@ CREATE OR REPLACE SCHEMA sq_scratch_probe_zz OPTIONS(zzz_not_an_option = 1)
 
 # Each statement builds the node upstream names
 CREATE CONNECTION `us.c` OPTIONS(connection_type = 'CLOUD_RESOURCE')
-  tree: CreateConnectionStmt
-    name_path: us.c
-    option_list:
-      connection_type := Literal(String("CLOUD_RESOURCE")) [STRING]
+  tree: CreateConnectionStmt name_path=[us.c]
+    option_list: name=connection_type value=Literal(String("CLOUD_RESOURCE"), STRING)
 CREATE CONNECTION IF NOT EXISTS `a.b.c.d` OPTIONS(connection_type = 'CLOUD_RESOURCE', description = 'd', friendly_name = 'f')
-  tree: CreateConnectionStmt
-    name_path: a.b.c.d
-    create_mode: CREATE_IF_NOT_EXISTS
-    option_list:
-      connection_type := Literal(String("CLOUD_RESOURCE")) [STRING]
-      description := Literal(String("d")) [STRING]
-      friendly_name := Literal(String("f")) [STRING]
+  tree: CreateConnectionStmt name_path=[a.b.c.d] create_mode=CreateIfNotExists
+    option_list: name=connection_type value=Literal(String("CLOUD_RESOURCE"), STRING)
+    option_list: name=description value=Literal(String("d"), STRING)
+    option_list: name=friendly_name value=Literal(String("f"), STRING)
 CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'google-cloudspanner:/projects/p/instances/i/databases/d')
-  tree: CreateExternalSchemaStmt
-    name_path: es
-    option_list:
-      external_source := Literal(String("google-cloudspanner:/projects/p/instances/i/databases/d")) [STRING]
+  tree: CreateExternalSchemaStmt name_path=[es]
+    option_list: name=external_source value=Literal(String("google-cloudspanner:/projects/p/instances/i/databases/d"), STRING)
 CREATE EXTERNAL SCHEMA IF NOT EXISTS es WITH CONNECTION sq_scratch.conn OPTIONS(external_source = 'x', location = 'US', labels = [('a', 'b')])
-  tree: CreateExternalSchemaStmt
-    connection: sq_scratch.conn
-    name_path: es
-    create_mode: CREATE_IF_NOT_EXISTS
-    option_list:
-      external_source := Literal(String("x")) [STRING]
-      location := Literal(String("US")) [STRING]
-      labels := Literal(Array([Struct([String("a"), String("b")])])) [ARRAY<STRUCT<STRING, STRING>>]
+  tree: CreateExternalSchemaStmt name_path=[es] create_mode=CreateIfNotExists
+    connection: connection=sq_scratch.conn
+    option_list: name=external_source value=Literal(String("x"), STRING)
+    option_list: name=location value=Literal(String("US"), STRING)
+    option_list: name=labels value=Literal(Array([Struct([String("a"), String("b")])]), ARRAY<STRUCT<STRING, STRING>>)
 UNDROP SCHEMA ds
-  tree: UndropStmt SCHEMA
-    name_path: ds
+  tree: UndropStmt schema_object_kind=SCHEMA name_path=[ds]
 UNDROP SCHEMA IF NOT EXISTS `bigquerytest-503519.ds` FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01' OPTIONS(location = 'US')
-  tree: UndropStmt SCHEMA
-    name_path: bigquerytest-503519.ds
-    is_if_not_exists
-    for_system_time_expr: Literal(Timestamp(1767225600000000000000), has_explicit_type) [TIMESTAMP]
-    option_list:
-      location := Literal(String("US")) [STRING]
+  tree: UndropStmt schema_object_kind=SCHEMA name_path=[bigquerytest-503519.ds] is_if_not_exists for_system_time_expr=Literal(Timestamp(1767225600000000000000), TIMESTAMP, has_explicit_type)
+    option_list: name=location value=Literal(String("US"), STRING)
 
 # The two or replace refusals of this family differ in position and in rank
 CREATE OR REPLACE CONNECTION zz_bare_conn OPTIONS(connection_type = 'CLOUD_RESOURCE')
@@ -433,8 +418,16 @@ CREATE TEMPORARY EXTERNAL SCHEMA es OPTIONS(description = 'x')
 
 # A project domain is whatever carries a dot and only the id half is character checked
 DROP EXTERNAL SCHEMA `GOOGLE.com:foo.ds`
-  tree: DropStmt EXTERNAL SCHEMA GOOGLE.com:foo.ds
+  tree: DropStmt object_type="EXTERNAL SCHEMA" name_path=["GOOGLE.com:foo.ds"]
 
 # A with connection clause takes a property list
 CREATE EXTERNAL SCHEMA foo WITH CONNECTION (k1 = 'v1') OPTIONS ()
   Multiple connections in CONNECTION clause is not supported at [1:33]
+
+# Each statement has a resolved node of its own.
+CREATE CONNECTION `us.c` OPTIONS(connection_type = 'CLOUD_RESOURCE')
+  tree: CreateConnectionStmt
+CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')
+  tree: CreateExternalSchemaStmt
+UNDROP SCHEMA ds
+  tree: UndropStmt

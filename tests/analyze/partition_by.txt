@@ -233,15 +233,9 @@ CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY RANGE_BUCKET(id, GENERATE_AR
 
 # Partition by and cluster by resolve against the declared columns
 CREATE TABLE t1 (a DATE, b STRING) PARTITION BY a CLUSTER BY b
-  tree: CreateTableStmt
-    name_path: t1
-    ColumnDefinition a [DATE] := t1.a#1
-    ColumnDefinition b [STRING] := t1.b#2
-    pseudo_column_list: t1._partitiondate#3, t1._partitiontime#4
-    partition_by_list:
-      ColumnRef(t1.a#1) [DATE]
-    cluster_by_list:
-      ColumnRef(t1.b#2) [STRING]
+  tree: CreateTableStmt name_path=[t1] pseudo_column_list=[t1._partitiondate#3, t1._partitiontime#4] partition_by_list=[ColumnRef(t1.a#1 DATE)] cluster_by_list=[ColumnRef(t1.b#2 STRING)]
+    column_definition_list: name=a ty=DATE column=t1.a#1 DATE
+    column_definition_list: name=b ty=STRING column=t1.b#2 STRING
 
 # A volatile call is not a constant partitioning expression
 CREATE TABLE tt (x INT64) PARTITION BY CAST(1 AS INT64)
@@ -253,19 +247,11 @@ create table t1 (c1 int64) partition by (select key from KeyValue)
 
 # A ddl pseudo column resolves nowhere but the partitioning clauses
 CREATE TABLE t1 (x DATE) PARTITION BY x
-  tree: CreateTableStmt
-    name_path: t1
-    ColumnDefinition x [DATE] := t1.x#1
-    pseudo_column_list: t1._partitiondate#2, t1._partitiontime#3
-    partition_by_list:
-      ColumnRef(t1.x#1) [DATE]
+  tree: CreateTableStmt name_path=[t1] pseudo_column_list=[t1._partitiondate#2, t1._partitiontime#3] partition_by_list=[ColumnRef(t1.x#1 DATE)]
+    column_definition_list: name=x ty=DATE column=t1.x#1 DATE
 
 # A ddl pseudo column list prints between the definitions and the keys
 CREATE TABLE t1 (x INT64, PRIMARY KEY (x) NOT ENFORCED) PARTITION BY _PARTITIONDATE
-  tree: CreateTableStmt
-    name_path: t1
-    ColumnDefinition x [INT64] := t1.x#1
-    pseudo_column_list: t1._partitiondate#2, t1._partitiontime#3
-    primary_key: [x]
-    partition_by_list:
-      ColumnRef(t1._partitiondate#2) [DATE]
+  tree: CreateTableStmt name_path=[t1] pseudo_column_list=[t1._partitiondate#2, t1._partitiontime#3] partition_by_list=[ColumnRef(t1._partitiondate#2 DATE)]
+    column_definition_list: name=x ty=INT64 column=t1.x#1 INT64
+    primary_key: column_offset_list=[0] column_name_list=[x]

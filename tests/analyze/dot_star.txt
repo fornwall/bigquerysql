@@ -1,17 +1,17 @@
 # Dot star expands a range variable to its columns
 SELECT t.* FROM (SELECT 1 AS a, 'x' AS b) AS t
-  tree: a := t.a#1 [INT64]
-  tree: b := t.b#2 [STRING]
+  tree: name=a column=t.a#1 INT64
+  tree: name=b column=t.b#2 STRING
 SELECT t.* REPLACE ('y' AS b) FROM (SELECT 1 AS a, 'x' AS b) AS t
-  tree: b#3 := Literal(String("y")) [STRING]
+  tree: b#3 STRING expr=Literal(String("y"), STRING)
 
 # Dot star expands a struct value through get struct field
 SELECT s.* FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s)
-  tree: a#2 := GetStructField(ColumnRef($subquery1.s#1) [STRUCT<a INT64, b INT64>], 0) [INT64]
+  tree: a#2 INT64 expr=GetStructField(ColumnRef($subquery1.s#1 STRUCT<a INT64, b INT64>), 0, INT64)
 # A later source's subquery must not take an earlier source's pending column into its own
 # scan chain, so both land in one $preproject scan.
 SELECT STRUCT(1 AS a).*, (SELECT AS STRUCT 2 AS b, 3 AS c).*
-  tree: ProjectScan [$preproject.$struct#1, $preproject.$struct#5]
+  tree: ProjectScan column_list=[$preproject.$struct#1, $preproject.$struct#5]
 
 # Dot star rejections match BigQuery
 SELECT key.* FROM (SELECT 1 AS key)

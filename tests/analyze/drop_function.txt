@@ -1,10 +1,10 @@
 # Drop function resolves its name and argument types
 # An empty parameter list is a written signature, distinct from writing none.
 DROP FUNCTION ds.f()
-  tree: DropFunctionStmt ds.f()
+  tree: DropFunctionStmt name_path=[ds, f] argument_types=[]
 # Argument names, NOT AGGREGATE and DEFAULT are read and dropped; a repeated name is no error.
 DROP FUNCTION ds.f(x INT64, INT64 NOT AGGREGATE, a INT64 DEFAULT 1, x INT64)
-  tree: DropFunctionStmt ds.f(INT64, INT64, INT64, INT64)
+  tree: DropFunctionStmt name_path=[ds, f] argument_types=[INT64, INT64, INT64, INT64]
 
 # Drop function argument errors point at the type
 # The `abcdefgh` rows tell the type's start from the parameter's.
@@ -42,14 +42,14 @@ DROP FUNCTION ds.f(x TABLE<z INT64>)
 
 # A drop function resolves its name and its optional argument types
 DROP FUNCTION ds.f
-  tree: DropFunctionStmt ds.f
+  tree: DropFunctionStmt name_path=[ds, f]
 DROP FUNCTION IF EXISTS ds.f
-  tree: DropFunctionStmt ds.f IF EXISTS
+  tree: DropFunctionStmt is_if_exists name_path=[ds, f]
 DROP FUNCTION ds.f(INT64, STRUCT<a STRING, b INT64>)
-  tree: DropFunctionStmt ds.f(INT64, STRUCT<a STRING, b INT64>)
+  tree: DropFunctionStmt name_path=[ds, f] argument_types=[INT64, STRUCT<a STRING, b INT64>]
 
 # Drop table function has its own resolved node and refuses a signature
 DROP TABLE FUNCTION ds.f
-  tree: DropTableFunctionStmt ds.f
+  tree: DropTableFunctionStmt name_path=[ds, f]
 DROP TABLE FUNCTION IF EXISTS ds.f
-  tree: DropTableFunctionStmt ds.f IF EXISTS
+  tree: DropTableFunctionStmt is_if_exists name_path=[ds, f]

@@ -1,48 +1,48 @@
 # Overloads are chosen by argument type
 SELECT ABS(x) AS a FROM t
-  tree: abs(ColumnRef(t.x#1) [INT64]) [INT64]
+  tree: FunctionCall(abs, args=[ColumnRef(t.x#1 INT64)], INT64)
 SELECT ABS(2.5) AS a
-  tree: abs(Literal(Float64(2.5)) [FLOAT64]) [FLOAT64]
+  tree: FunctionCall(abs, args=[Literal(Float64(2.5), FLOAT64)], FLOAT64)
 SELECT STARTS_WITH(label, 'a') AS b FROM t
-  tree: starts_with(ColumnRef(t.label#2) [STRING], Literal(String("a")) [STRING]) [BOOL]
+  tree: FunctionCall(starts_with, args=[ColumnRef(t.label#2 STRING), Literal(String("a"), STRING)], BOOL)
 SELECT lower(label) FROM t
-  tree: lower(ColumnRef(t.label#2) [STRING]) [STRING]
+  tree: FunctionCall(lower, args=[ColumnRef(t.label#2 STRING)], STRING)
 SELECT SUBSTRING(label, 1) FROM t
-  tree: substr(ColumnRef(t.label#2) [STRING], Literal(Int64(1)) [INT64]) [STRING]
+  tree: FunctionCall(substr, alias=0, args=[ColumnRef(t.label#2 STRING), Literal(Int64(1), INT64)], STRING)
 SELECT IFNULL(x, 2.5) AS n FROM t
-  tree: ifnull(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [FLOAT64]
+  tree: FunctionCall(ifnull, args=[Cast(ColumnRef(t.x#1 INT64), FLOAT64), Literal(Float64(2.5), FLOAT64)], FLOAT64)
 SELECT COALESCE(label, 'z') AS c FROM t
-  tree: coalesce(ColumnRef(t.label#2) [STRING], Literal(String("z")) [STRING]) [STRING]
+  tree: FunctionCall(coalesce, args=[ColumnRef(t.label#2 STRING), Literal(String("z"), STRING)], STRING)
 SELECT CONCAT(b"a", b"b") AS c
-  tree: concat(Literal(Bytes([97])) [BYTES], Literal(Bytes([98])) [BYTES]) [BYTES]
+  tree: FunctionCall(concat, args=[Literal(Bytes([97]), BYTES), Literal(Bytes([98]), BYTES)], BYTES)
 SELECT COALESCE(NULL)
-  tree: coalesce(Literal(Null) [INT64]) [INT64]
+  tree: FunctionCall(coalesce, args=[Literal(Null, INT64)], INT64)
 
 # An error call is retyped to the position that consumes it
 SELECT ERROR('x')
-  tree: error(Literal(String("x")) [STRING]) [INT64]
+  tree: FunctionCall(error, args=[Literal(String("x"), STRING)], INT64)
 SELECT CONCAT('a', ERROR('x'))
-  tree: concat(Literal(String("a")) [STRING], Cast(error(Literal(String("x")) [STRING]) [STRING]) [STRING]) [STRING]
+  tree: FunctionCall(concat, args=[Literal(String("a"), STRING), Cast(FunctionCall(error, args=[Literal(String("x"), STRING)], STRING), STRING)], STRING)
 SELECT COALESCE('abc', ERROR('def'))
-  tree: coalesce(Literal(String("abc")) [STRING], Cast(error(Literal(String("def")) [STRING]) [STRING]) [STRING]) [STRING]
+  tree: FunctionCall(coalesce, args=[Literal(String("abc"), STRING), Cast(FunctionCall(error, args=[Literal(String("def"), STRING)], STRING), STRING)], STRING)
 SELECT COALESCE(ERROR('a'), ERROR('b'))
-  tree: coalesce(error(Literal(String("a")) [STRING]) [INT64], error(Literal(String("b")) [STRING]) [INT64]) [INT64]
+  tree: FunctionCall(coalesce, args=[FunctionCall(error, args=[Literal(String("a"), STRING)], INT64), FunctionCall(error, args=[Literal(String("b"), STRING)], INT64)], INT64)
 SELECT COALESCE(ERROR('x'), v) FROM measured
-  tree: coalesce(Cast(error(Literal(String("x")) [STRING]) [FLOAT64]) [FLOAT64], ColumnRef(measured.v#1) [FLOAT64]) [FLOAT64]
+  tree: FunctionCall(coalesce, args=[Cast(FunctionCall(error, args=[Literal(String("x"), STRING)], FLOAT64), FLOAT64), ColumnRef(measured.v#1 FLOAT64)], FLOAT64)
 SELECT ERROR('x') AND true
-  tree: $and(Cast(error(Literal(String("x")) [STRING]) [BOOL]) [BOOL], Literal(Bool(true)) [BOOL]) [BOOL]
+  tree: FunctionCall($and, args=[Cast(FunctionCall(error, args=[Literal(String("x"), STRING)], BOOL), BOOL), Literal(Bool(true), BOOL)], BOOL)
 SELECT x FROM t WHERE ERROR('x')
-  tree: predicate: Cast(error(Literal(String("x")) [STRING]) [BOOL]) [BOOL]
+  tree: predicate=Cast(FunctionCall(error, args=[Literal(String("x"), STRING)], BOOL), BOOL)
 SELECT ERROR('x') << 1
-  tree: $bitwise_left_shift(error(Literal(String("x")) [STRING]) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+  tree: FunctionCall($bitwise_left_shift, args=[FunctionCall(error, args=[Literal(String("x"), STRING)], INT64), Literal(Int64(1), INT64)], INT64)
 SELECT [1, ERROR('x')]
-  tree: $make_array(Literal(Int64(1)) [INT64], error(Literal(String("x")) [STRING]) [INT64]) [ARRAY<INT64>]
+  tree: FunctionCall($make_array, args=[Literal(Int64(1), INT64), FunctionCall(error, args=[Literal(String("x"), STRING)], INT64)], ARRAY<INT64>)
 SELECT CAST(ERROR('x') AS INT64)
-  tree: Cast(error(Literal(String("x")) [STRING]) [INT64]) [INT64]
+  tree: Cast(FunctionCall(error, args=[Literal(String("x"), STRING)], INT64), INT64)
 SELECT SAFE_CAST(ERROR('x') AS STRING)
-  tree: SafeCast(error(Literal(String("x")) [STRING]) [STRING]) [STRING]
+  tree: Cast(FunctionCall(error, args=[Literal(String("x"), STRING)], STRING), STRING, return_null_on_error)
 SELECT ERROR('x') UNION ALL SELECT 'a'
-  tree: $col1#4 := Cast(ColumnRef($union_all1.$col1#1) [INT64]) [STRING]
+  tree: $col1#4 STRING expr=Cast(ColumnRef($union_all1.$col1#1 INT64), STRING)
 SELECT COALESCE(e, 'a') FROM (SELECT ERROR('x') AS e)
   No matching signature for function COALESCE
     Argument types: INT64, STRING
@@ -187,12 +187,12 @@ SELECT PREV(x) OVER (ORDER BY nope) FROM UNNEST([1]) AS x
 
 # Aggregate call modifiers resolve
 SELECT ARRAY_AGG(x IGNORE NULLS ORDER BY x DESC NULLS LAST LIMIT 5) FROM t
-  tree: IGNORE_NULLS ORDER BY
+  tree: null_handling=IgnoreNulls, order_by_item_list=
 # The default null order spelled out; BigQuery refuses `DESC NULLS FIRST`.
 SELECT ARRAY_AGG(x IGNORE NULLS ORDER BY x DESC NULLS LAST LIMIT 5) FROM t
-  tree: DESC NULLS LAST LIMIT Literal(Int64(5))
+  tree: is_descending, null_order=NullsLast)], limit=Literal(Int64(5), INT64)
 SELECT ANY_VALUE(x HAVING MAX x) FROM t
-  tree: HAVING MAX ColumnRef
+  tree: having_modifier=(Max, ColumnRef
 SELECT ARRAY_AGG(x IGNORE NULLS) FROM t
 SELECT ARRAY_AGG(x ORDER BY x) FROM t
 SELECT ARRAY_AGG(x LIMIT 5) FROM t
@@ -269,7 +269,7 @@ SELECT COALESCE()
 
 # In subquery casts only between unequal equivalent types
 SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS b))
-  tree: Cast(ColumnRef($expr_subquery.$col1#1) [STRUCT<b INT64>]) [STRUCT<a INT64>]
+  tree: Cast(ColumnRef($expr_subquery.$col1#1 STRUCT<b INT64>), STRUCT<a INT64>)
 SELECT 'a' IN (SELECT 1)
   Cannot execute IN subquery with uncomparable types STRING and INT64 at [1:8]
 
@@ -576,29 +576,26 @@ SELECT nosuch[OFFSET(1 AS z)]
 # A builtin call carries its canonical name and overload result type
 SELECT LENGTH(label) AS n FROM t
   tree: QueryStmt
-    output_columns:
-      n := $query.n#3 [INT64]
-    ProjectScan [$query.n#3]
-      n#3 := length(ColumnRef(t.label#2) [STRING]) [INT64]
-      TableScan(t) [t.label#2] column_index_list=[1]
+    output_columns: name=n column=$query.n#3 INT64
+    query: ProjectScan column_list=[$query.n#3]
+      exprs: column=$query.n#3 INT64 expr=FunctionCall(length, args=[ColumnRef(t.label#2 STRING)], INT64)
+      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
 
 # A variadic builtin keeps every argument and picks its overload
 SELECT CONCAT(label, 'x', 'y') AS c FROM t
   tree: QueryStmt
-    output_columns:
-      c := $query.c#3 [STRING]
-    ProjectScan [$query.c#3]
-      c#3 := concat(ColumnRef(t.label#2) [STRING], Literal(String("x")) [STRING], Literal(String("y")) [STRING]) [STRING]
-      TableScan(t) [t.label#2] column_index_list=[1]
+    output_columns: name=c column=$query.c#3 STRING
+    query: ProjectScan column_list=[$query.c#3]
+      exprs: column=$query.c#3 STRING expr=FunctionCall(concat, args=[ColumnRef(t.label#2 STRING), Literal(String("x"), STRING), Literal(String("y"), STRING)], STRING)
+      input: TableScan table=t path=t column_list=[t.label#2] column_index_list=[1]
 
 # A named argument lands in the slot the registry names and the rest take defaults
 SELECT MAKE_INTERVAL(second => 1, minute => 2) AS i
   tree: QueryStmt
-    output_columns:
-      i := $query.i#1 [INTERVAL]
-    ProjectScan [$query.i#1]
-      i#1 := make_interval(Literal(Int64(0)) [INT64], Literal(Int64(0)) [INT64], Literal(Int64(0)) [INT64], Literal(Int64(0)) [INT64], Literal(Int64(2)) [INT64], Literal(Int64(1)) [INT64]) [INTERVAL]
-      SingleRowScan
+    output_columns: name=i column=$query.i#1 INTERVAL
+    query: ProjectScan column_list=[$query.i#1]
+      exprs: column=$query.i#1 INTERVAL expr=FunctionCall(make_interval, args=[Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(0), INT64), Literal(Int64(2), INT64), Literal(Int64(1), INT64)], INTERVAL)
+      input: SingleRowScan
 
 # The chained input is named in the argument list only where the call is chained
 SELECT rand('abc')
@@ -611,85 +608,72 @@ SELECT (1).safe.sqrt()
 # An unread computed columns destination kms name is not checked
 SELECT x FROM (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS b, 1 AS x)
   tree: QueryStmt
-    output_columns:
-      x := $subquery1.x#2 [INT64]
-    ProjectScan [$subquery1.x#2]
-      ProjectScan [$subquery1.b#1, $subquery1.x#2]
-        b#1 := keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]
-        x#2 := Literal(Int64(1)) [INT64]
-        SingleRowScan
+    output_columns: name=x column=$subquery1.x#2 INT64
+    query: ProjectScan column_list=[$subquery1.x#2]
+      input: ProjectScan column_list=[$subquery1.b#1, $subquery1.x#2]
+        exprs: column=$subquery1.b#1 BYTES expr=FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)
+        exprs: column=$subquery1.x#2 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 
 # An unused with querys destination kms name is not checked
 WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k) SELECT 1
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#2 [INT64]
-    WithScan [$query.$col1#2]
-      with_entry: t
-        ProjectScan [t.k#1]
-          k#1 := keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]
-          SingleRowScan
-      query:
-        ProjectScan [$query.$col1#2]
-          $col1#2 := Literal(Int64(1)) [INT64]
-          SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#2 INT64
+    query: WithScan column_list=[$query.$col1#2]
+      entries: name=t
+        subquery: ProjectScan column_list=[t.k#1]
+          exprs: column=t.k#1 BYTES expr=FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)
+          input: SingleRowScan
+      query: ProjectScan column_list=[$query.$col1#2]
+        exprs: column=$query.$col1#2 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 
 # A with entry read only by an unused with entry is not checked
 WITH t AS (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS k), u AS (SELECT k FROM t) SELECT 1
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    WithScan [$query.$col1#3]
-      with_entry: t
-        ProjectScan [t.k#1]
-          k#1 := keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]
-          SingleRowScan
-      with_entry: u
-        ProjectScan [t.k#2]
-          WithRefScan(t) [t.k#2]
-      query:
-        ProjectScan [$query.$col1#3]
-          $col1#3 := Literal(Int64(1)) [INT64]
-          SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: WithScan column_list=[$query.$col1#3]
+      entries: name=t
+        subquery: ProjectScan column_list=[t.k#1]
+          exprs: column=t.k#1 BYTES expr=FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)
+          input: SingleRowScan
+      entries: name=u
+        subquery: ProjectScan column_list=[t.k#2]
+          input: WithRefScan with_query_name=t column_list=[t.k#2]
+      query: ProjectScan column_list=[$query.$col1#3]
+        exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 
 # A filter in an unused with query is not checked
 WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0) SELECT 1
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#3 [INT64]
-    WithScan [$query.$col1#3]
-      with_entry: t
-        ProjectScan [t.k#2]
-          k#2 := Literal(Int64(1)) [INT64]
-          FilterScan
-            predicate: $greater(length(keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-            ArrayScan []
-              element: $unnest1#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
-      query:
-        ProjectScan [$query.$col1#3]
-          $col1#3 := Literal(Int64(1)) [INT64]
-          SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#3 INT64
+    query: WithScan column_list=[$query.$col1#3]
+      entries: name=t
+        subquery: ProjectScan column_list=[t.k#2]
+          exprs: column=t.k#2 INT64 expr=Literal(Int64(1), INT64)
+          input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
+            input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#1]
+      query: ProjectScan column_list=[$query.$col1#3]
+        exprs: column=$query.$col1#3 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 
 # A filter in a with query read only by an unused one is not checked
 WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0), u AS (SELECT * FROM t) SELECT 1
   tree: QueryStmt
-    output_columns:
-      $col1 := $query.$col1#4 [INT64]
-    WithScan [$query.$col1#4]
-      with_entry: t
-        ProjectScan [t.k#2]
-          k#2 := Literal(Int64(1)) [INT64]
-          FilterScan
-            predicate: $greater(length(keys.rewrap_keyset(Literal(String("x")) [STRING], Literal(String("y")) [STRING], Literal(Bytes([120])) [BYTES]) [BYTES]) [INT64], Literal(Int64(0)) [INT64]) [BOOL]
-            ArrayScan []
-              element: $unnest1#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
-      with_entry: u
-        ProjectScan [t.k#3]
-          WithRefScan(t) [t.k#3]
-      query:
-        ProjectScan [$query.$col1#4]
-          $col1#4 := Literal(Int64(1)) [INT64]
-          SingleRowScan
+    output_columns: name=$col1 column=$query.$col1#4 INT64
+    query: WithScan column_list=[$query.$col1#4]
+      entries: name=t
+        subquery: ProjectScan column_list=[t.k#2]
+          exprs: column=t.k#2 INT64 expr=Literal(Int64(1), INT64)
+          input: FilterScan predicate=FunctionCall($greater, args=[FunctionCall(length, args=[FunctionCall(keys.rewrap_keyset, args=[Literal(String("x"), STRING), Literal(String("y"), STRING), Literal(Bytes([120]), BYTES)], BYTES)], INT64), Literal(Int64(0), INT64)], BOOL)
+            input: ArrayScan array_expr_list=[Literal(Array([Int64(1)]), ARRAY<INT64>)] element_column_list=[$array.$unnest1#1]
+      entries: name=u
+        subquery: ProjectScan column_list=[t.k#3]
+          input: WithRefScan with_query_name=t column_list=[t.k#3]
+      query: ProjectScan column_list=[$query.$col1#4]
+        exprs: column=$query.$col1#4 INT64 expr=Literal(Int64(1), INT64)
+        input: SingleRowScan
 
 # A filter in a read with query is refused
 WITH t AS (SELECT 1 AS k FROM UNNEST([1]) WHERE LENGTH(KEYS.REWRAP_KEYSET('x', 'y', b'x')) > 0) SELECT * FROM t
@@ -734,12 +718,12 @@ SELECT SAFE.ML.PREDICT(1)
 
 # IN casts only between unequal equivalent types
 SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS a))
-  tree: $col1#2 := SubqueryExpr(IN)
+  tree: $col1#2 BOOL expr=SubqueryExpr(In, in_expr=Literal(Struct([Int64(1)]), STRUCT<a INT64>), BOOL)
 
 # An array position is cast to INT64
 SELECT [1,2][OFFSET(i32)] FROM narrow
-  tree: $col1#3 := $array_at_offset(Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>], Cast(ColumnRef(narrow.i32#1) [INT32]) [INT64]) [INT64]
+  tree: $col1#3 INT64 expr=FunctionCall($array_at_offset, args=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>), Cast(ColumnRef(narrow.i32#1 INT32), INT64)], INT64)
 SELECT [1,2][OFFSET(u32)] FROM narrow
-  tree: $col1#3 := $array_at_offset(Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>], Cast(ColumnRef(narrow.u32#2) [UINT32]) [INT64]) [INT64]
+  tree: $col1#3 INT64 expr=FunctionCall($array_at_offset, args=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>), Cast(ColumnRef(narrow.u32#2 UINT32), INT64)], INT64)
 SELECT [1,2][OFFSET('s')] FROM narrow
   Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]

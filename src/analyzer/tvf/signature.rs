@@ -156,7 +156,7 @@ fn input_user_facing_name(resolution: &TvfArgumentResolution) -> String {
     }
 }
 
-pub(super) fn signature_text(
+pub(crate) fn signature_text(
     sql_name: &str,
     signature: &TableValuedFunctionSignature,
     with_argument_names: bool,

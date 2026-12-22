@@ -370,34 +370,30 @@ SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=0.01, privacy_unit_c
 # Report options do not resolve names
 SELECT SUM(x WITH REPORT(foo=missing)) OVER () FROM UNNEST([1,2]) AS x
   tree: QueryStmt
-    output_columns:
-      $col1 := $analytic.$analytic1#3 [INT64]
-    ProjectScan [$analytic.$analytic1#3]
-      AnalyticScan [$array.x#1, $analytic.$analytic1#3]
-        group
-          $analytic1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
-        ArrayScan [$array.x#1]
-          element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+    output_columns: name=$col1 column=$analytic.$analytic1#3 INT64
+    query: ProjectScan column_list=[$analytic.$analytic1#3]
+      input: AnalyticScan column_list=[$array.x#1, $analytic.$analytic1#3]
+        function_group_list:
+          analytic_function_list: column=$analytic.$analytic1#3 INT64 expr=AnalyticFunctionCall(sum, args=[ColumnRef($array.x#1 INT64)], window_frame=(Rows, UnboundedPreceding, UnboundedFollowing), INT64)
+        input: ArrayScan array_expr_list=[Literal(Array([Int64(1), Int64(2)]), ARRAY<INT64>)] element_column_list=[$array.x#1] column_list=[$array.x#1]
 
 # Where filter keeps input columns
 SELECT SUM(Key WHERE Value = 'yes') FROM KeyValue
   tree: QueryStmt
-    output_columns:
-      $col1 := $aggregate.$agg1#3 [INT64]
-    ProjectScan [$aggregate.$agg1#3]
-      AggregateScan [$aggregate.$agg1#3]
-        aggregate: $agg1#3 := sum(ColumnRef(KeyValue.Key#1) [INT64]) [INT64] WHERE $equal(ColumnRef(KeyValue.Value#2) [STRING], Literal(String("yes")) [STRING]) [BOOL]
-        TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    output_columns: name=$col1 column=$aggregate.$agg1#3 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#3]
+      input: AggregateScan column_list=[$aggregate.$agg1#3]
+        aggregate_list: column=$aggregate.$agg1#3 INT64 expr=AggregateFunctionCall(sum, args=[ColumnRef(KeyValue.Key#1 INT64)], where_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Value#2 STRING), Literal(String("yes"), STRING)], BOOL), INT64)
+        input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
 
 # Where filter coerces null to bool
 SELECT COUNT(* WHERE NULL) FROM KeyValue
   tree: QueryStmt
-    output_columns:
-      $col1 := $aggregate.$agg1#3 [INT64]
-    ProjectScan [$aggregate.$agg1#3]
-      AggregateScan [$aggregate.$agg1#3]
-        aggregate: $agg1#3 := $count_star() [INT64] WHERE Literal(Null) [BOOL]
-        TableScan(KeyValue) [] column_index_list=[]
+    output_columns: name=$col1 column=$aggregate.$agg1#3 INT64
+    query: ProjectScan column_list=[$aggregate.$agg1#3]
+      input: AggregateScan column_list=[$aggregate.$agg1#3]
+        aggregate_list: column=$aggregate.$agg1#3 INT64 expr=AggregateFunctionCall($count_star, where_expr=Literal(Null, BOOL), INT64)
+        input: TableScan table=KeyValue path=KeyValue
 
 # A scalar call refuses null handling before resolving its arguments
 SELECT ABS(missing IGNORE NULLS)

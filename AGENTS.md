@@ -76,7 +76,8 @@ scripts/fuzz.sh [seconds]
 - Define parse nodes with `node!`, which derives their children and dump line from their
   fields, and list them in `ast/visit.rs`'s `nodes!`. Never hand-write a node or its dump.
 - Define resolved tree types with `tree_types!`, marking the columns a node reads `as read`,
-  and list them in `resolved/visit.rs` as a node, a part of its holder, or a leaf.
+  and list them in `resolved/visit.rs` as a node or a part of its holder. List other field
+  types in `resolved/dump.rs`, which derives the debug string.
 - Match resolved enums exhaustively; share arm bodies, never variant lists.
 - Give an enum with the same variants in the parse tree and the resolved tree one definition,
   in `src/ast/`.

@@ -4,7 +4,6 @@ use crate::catalog::{
     Column, Connection, GraphEdgeTable, GraphNodeTable, GraphPropertyValue, Model,
     TableValuedFunction, TableValuedFunctionSignature,
 };
-use crate::labelled_enum::labelled_enum;
 use crate::types::Type;
 use std::sync::Arc;
 
@@ -183,29 +182,25 @@ pub struct HistoryBounds {
     pub evaluation: HistoryBoundsEvaluation,
 }
 
-labelled_enum! {
-    /// The table argument of a change history function.
-    pub enum HistoryInput {
-        /// A base table written as `TABLE t`.
-        TableArgument => "table_argument",
-        /// A direct read of a base or wildcard table written another way,
-        /// such as the input of a pipe `CALL`.
-        TableRead => "table_read",
-        /// An argument whose rows do not come straight from a base table.
-        NotABaseTable => "not_a_base_table",
-    }
-    pub fn label(self) -> &'static str;
+/// The table argument of a change history function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HistoryInput {
+    /// A base table written as `TABLE t`.
+    TableArgument,
+    /// A direct read of a base or wildcard table written another way,
+    /// such as the input of a pipe `CALL`.
+    TableRead,
+    /// An argument whose rows do not come straight from a base table.
+    NotABaseTable,
 }
 
-labelled_enum! {
-    /// When a change history function's timestamp arguments are evaluated.
-    pub enum HistoryBoundsEvaluation {
-        /// When the statement runs.
-        AtStatementTime => "at_statement_time",
-        /// In a view or table function body, each time a later statement reads it.
-        Stored => "stored",
-        /// Where the evaluation time is not established, such as in DML.
-        Unmeasured => "unmeasured",
-    }
-    pub fn label(self) -> &'static str;
+/// When a change history function's timestamp arguments are evaluated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HistoryBoundsEvaluation {
+    /// When the statement runs.
+    AtStatementTime,
+    /// In a view or table function body, each time a later statement reads it.
+    Stored,
+    /// Where the evaluation time is not established, such as in DML.
+    Unmeasured,
 }

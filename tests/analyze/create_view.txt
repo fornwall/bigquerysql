@@ -1,17 +1,11 @@
 # A materialized view resolves like a view
 CREATE OR REPLACE MATERIALIZED VIEW mv OPTIONS(description = 'd') AS SELECT Key AS k FROM KeyValue
-  tree: CreateMaterializedViewStmt
-    name_path: mv
-    create_mode: CREATE_OR_REPLACE
-    option_list:
-      description := Literal(String("d")) [STRING]
-    output_columns:
-      k := KeyValue.Key#1 [INT64]
-    ColumnDefinition k [INT64] := mv.k#3
-    sql: SELECT Key AS k FROM KeyValue
-    query:
-      ProjectScan [KeyValue.Key#1]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+  tree: CreateMaterializedViewStmt name_path=[mv] create_mode=CreateOrReplace sql="SELECT Key AS k FROM KeyValue"
+    option_list: name=description value=Literal(String("d"), STRING)
+    output_column_list: name=k column=KeyValue.Key#1 INT64
+    column_definition_list: name=k ty=INT64 column=mv.k#3 INT64
+    query: ProjectScan column_list=[KeyValue.Key#1]
+      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A recursive view resolves its body and is then rejected
 CREATE OR REPLACE RECURSIVE VIEW a.b AS SELECT 1 AS n
@@ -195,42 +189,28 @@ CREATE TEMP RECURSIVE VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS x
 
 # A materialized view resolves like a view with a partitioning list
 CREATE MATERIALIZED VIEW mv AS SELECT Key AS k FROM KeyValue
-  tree: CreateMaterializedViewStmt
-    name_path: mv
-    output_columns:
-      k := KeyValue.Key#1 [INT64]
-    ColumnDefinition k [INT64] := mv.k#3
-    sql: SELECT Key AS k FROM KeyValue
-    query:
-      ProjectScan [KeyValue.Key#1]
-        TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
+  tree: CreateMaterializedViewStmt name_path=[mv] sql="SELECT Key AS k FROM KeyValue"
+    output_column_list: name=k column=KeyValue.Key#1 INT64
+    column_definition_list: name=k ty=INT64 column=mv.k#3 INT64
+    query: ProjectScan column_list=[KeyValue.Key#1]
+      input: TableScan table=KeyValue path=KeyValue column_list=[KeyValue.Key#1] column_index_list=[0]
 
 # A partitioning expression of a materialized view names the created columns
 CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT d, s FROM dated
-  tree: CreateMaterializedViewStmt
-    name_path: mv
-    output_columns:
-      d := dated.d#1 [DATE]
-      s := dated.s#2 [STRING]
-    ColumnDefinition d [DATE] := mv.d#3
-    ColumnDefinition s [STRING] := mv.s#4
-    sql: SELECT d, s FROM dated
-    query:
-      ProjectScan [dated.d#1, dated.s#2]
-        TableScan(dated) [dated.d#1, dated.s#2] column_index_list=[0, 1]
-    partition_by_list:
-      ColumnRef(mv.d#3) [DATE]
-    cluster_by_list:
-      ColumnRef(mv.s#4) [STRING]
+  tree: CreateMaterializedViewStmt name_path=[mv] sql="SELECT d, s FROM dated" partition_by_list=[ColumnRef(mv.d#3 DATE)] cluster_by_list=[ColumnRef(mv.s#4 STRING)]
+    output_column_list: name=d column=dated.d#1 DATE
+    output_column_list: name=s column=dated.s#2 STRING
+    column_definition_list: name=d ty=DATE column=mv.d#3 DATE
+    column_definition_list: name=s ty=STRING column=mv.s#4 STRING
+    query: ProjectScan column_list=[dated.d#1, dated.s#2]
+      input: TableScan table=dated path=dated column_list=[dated.d#1, dated.s#2] column_index_list=[0, 1]
 CREATE MATERIALIZED VIEW mv PARTITION BY zz AS SELECT Key AS k FROM KeyValue
   Unrecognized name: zz at [1:42]
 
 # A replica source is a table scan and leaves the view body empty
 CREATE MATERIALIZED VIEW mv AS REPLICA OF KeyValue
-  tree: CreateMaterializedViewStmt
-    name_path: mv
-    replica_source:
-      TableScan(KeyValue) [] column_index_list=[]
+  tree: CreateMaterializedViewStmt name_path=[mv]
+    replica_source: table=KeyValue path=KeyValue
 CREATE MATERIALIZED VIEW mv AS REPLICA OF no_such_table
   Table not found: no_such_table at [1:43]
 

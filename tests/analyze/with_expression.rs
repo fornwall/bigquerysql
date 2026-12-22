@@ -45,11 +45,11 @@ fn a_variable_shadows_a_column_and_a_range_variable_of_the_same_name() {
     let shadowed_column =
         resolved("SELECT WITH(Value AS 2, Key + Value + LENGTH(KeyValue.Value)) FROM KeyValue");
     assert!(
-        shadowed_column.contains("ColumnRef($with_expr.Value#3) [INT64]"),
+        shadowed_column.contains("ColumnRef($with_expr.Value#3 INT64)"),
         "{shadowed_column}",
     );
     assert!(
-        shadowed_column.contains("length(ColumnRef(KeyValue.Value#2) [STRING])"),
+        shadowed_column.contains("FunctionCall(length, args=[ColumnRef(KeyValue.Value#2 STRING)]"),
         "a table-qualified path still reaches the column:\n{shadowed_column}",
     );
 }

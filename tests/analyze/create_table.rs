@@ -18,7 +18,7 @@ fn a_column_carries_the_type_parameters_of_itself_and_its_subfields() {
         "CREATE TABLE sq_scratch.rm (n NUMERIC(5, 2) OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))",
     ];
     for sql in accepted {
-        assert!(resolved(sql).contains("type_parameters: ("), "for `{sql}`");
+        assert!(resolved(sql).contains(" type_parameters=("), "for `{sql}`");
     }
     assert!(!resolved("CREATE TABLE t1 (x STRING)").contains("type_parameters"));
 }

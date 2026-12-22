@@ -200,8 +200,7 @@ impl Validator<'_> {
             report! { self, "TvfScan",
                 MisplacedHistoryBounds if bounds.input != HistoryInput::NotABaseTable
                     && !reads_a_table =>
-                    "a history call whose input is a {} does not read a table scan",
-                    bounds.input.label();
+                    "a history call whose input is a {:?} does not read a table scan", bounds.input;
             }
         }
     }

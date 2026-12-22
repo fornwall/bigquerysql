@@ -428,7 +428,7 @@ mod tests {
                 let statement = crate::analyze_with(sql, &catalog, &options)
                     .unwrap_or_else(|e| panic!("{sql}: {}", e.upstream_string()))
                     .into_statement();
-                assert!(statement.debug_string().contains("Parameter(@p) [INT64]"));
+                assert!(statement.debug_string().contains("Parameter(@p, INT64)"));
             }
             assert_eq!(
                 crate::analyze_with("SELECT @q", &catalog, &options)

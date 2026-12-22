@@ -52,13 +52,13 @@ fn bound_parameter_values_keep_their_parameter_nodes() {
             "@n STRING",
             ParameterBinding::Name("N".to_owned()),
             "SELECT KEYS.REWRAP_KEYSET('x', @N, b'x')",
-            "Parameter(@n) [STRING]",
+            "Parameter(@n, STRING)",
         ),
         (
             "?STRING",
             ParameterBinding::Position(1),
             "SELECT KEYS.REWRAP_KEYSET('x', ?, b'x')",
-            "Parameter(?1) [STRING]",
+            "Parameter(?1, STRING)",
         ),
     ] {
         let options = AnalyzeOptions::default()

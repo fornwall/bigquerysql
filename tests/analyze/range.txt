@@ -16,15 +16,15 @@ SELECT RANGE < DATE > '[2020-01-01, 2020-02-01)'
 
 # Range literal dumps its element type and endpoints
 SELECT RANGE<DATE> '[UNBOUNDED, 2020-02-01)' AS r
-  tree: Literal(Range(RANGE<DATE> "[UNBOUNDED, 2020-02-01)"), has_explicit_type)
+  tree: Literal(Range(RANGE<DATE> "[UNBOUNDED, 2020-02-01)"), RANGE<DATE>, has_explicit_type)
 SELECT RANGE<DATE> '[unbounded, NULL)' AS r
-  tree: Literal(Range(RANGE<DATE> "[UNBOUNDED, UNBOUNDED)"), has_explicit_type)
+  tree: Literal(Range(RANGE<DATE> "[UNBOUNDED, UNBOUNDED)"), RANGE<DATE>, has_explicit_type)
 SELECT RANGE<DATETIME> '[2020-01-01 12:34:56.789, UNBOUNDED)' AS r
-  tree: Literal(Range(RANGE<DATETIME> "[2020-01-01 12:34:56.789, UNBOUNDED)"), has_explicit_type)
+  tree: Literal(Range(RANGE<DATETIME> "[2020-01-01 12:34:56.789, UNBOUNDED)"), RANGE<DATETIME>, has_explicit_type)
 SELECT RANGE<DATETIME> '[2020-01-01, 2020-02-01)' AS r
-  tree: Literal(Range(RANGE<DATETIME> "[2020-01-01 00:00:00, 2020-02-01 00:00:00)"), has_explicit_type)
+  tree: Literal(Range(RANGE<DATETIME> "[2020-01-01 00:00:00, 2020-02-01 00:00:00)"), RANGE<DATETIME>, has_explicit_type)
 SELECT RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, UNBOUNDED)' AS r
-  tree: Literal(Range(RANGE<TIMESTAMP> "[2020-01-01 00:00:00+00, UNBOUNDED)"), has_explicit_type)
+  tree: Literal(Range(RANGE<TIMESTAMP> "[2020-01-01 00:00:00+00, UNBOUNDED)"), RANGE<TIMESTAMP>, has_explicit_type)
 
 # Range literal body is bracketed and split by comma space
 SELECT RANGE<DATE> '[2020-01-01,2020-02-01)'
@@ -93,11 +93,11 @@ SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATETIME>)
 SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING)
 SELECT CAST(CAST(NULL AS STRING) AS RANGE<DATE>)
 SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING) AS s
-  tree: Literal(String("[2020-01-01, 2020-02-01)"), has_explicit_type) [STRING]
+  tree: Literal(String("[2020-01-01, 2020-02-01)"), STRING, has_explicit_type)
 SELECT CAST('[2020-01-01, 2020-02-01)' AS RANGE<DATE>) AS r
-  tree: Literal(Range(RANGE<DATE> "[2020-01-01, 2020-02-01)"), has_explicit_type) [RANGE<DATE>]
+  tree: Literal(Range(RANGE<DATE> "[2020-01-01, 2020-02-01)"), RANGE<DATE>, has_explicit_type)
 SELECT CAST('bogus' AS RANGE<DATE>) AS r
-  tree: Cast(Literal(String("bogus")) [STRING]) [RANGE<DATE>]
+  tree: Cast(Literal(String("bogus"), STRING), RANGE<DATE>)
 
 # Range supertype requires matching elements
 SELECT IF(TRUE, RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01, 2020-02-01)')
@@ -137,7 +137,7 @@ CREATE TABLE sq_scratch.rng_probe (r RANGE<INT64>)
   Unsupported type: RANGE<INT64> is not supported at [1:38]
 CREATE TABLE sq_scratch.rng_probe (r RANGE<DATE> NOT NULL, a ARRAY<RANGE<DATE>>, s STRUCT<r RANGE<DATE>>, d RANGE<DATE> DEFAULT RANGE<DATE> '[2020-01-01, 2020-02-01)')
 CREATE TABLE sq_scratch.t (r RANGE<DATE>)
-  tree: ColumnDefinition r [RANGE<DATE>] := sq_scratch.t.r#1
+  tree: column_definition_list: name=r ty=RANGE<DATE> column=sq_scratch.t.r#1
 
 # Range compares groups and orders
 SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' < RANGE<DATE> '[2020-01-01, 2020-02-01)'
@@ -369,48 +369,47 @@ SELECT SAFE.GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVA
 # A range literal carries the element kind and both endpoints
 SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r
   tree: QueryStmt
-    output_columns:
-      r := $query.r#1 [RANGE<DATE>]
-    ProjectScan [$query.r#1]
-      r#1 := Literal(Range(RANGE<DATE> "[2020-01-01, 2020-02-01)"), has_explicit_type) [RANGE<DATE>]
-      SingleRowScan
+    output_columns: name=r column=$query.r#1 RANGE<DATE>
+    query: ProjectScan column_list=[$query.r#1]
+      exprs: column=$query.r#1 RANGE<DATE> expr=Literal(Range(RANGE<DATE> "[2020-01-01, 2020-02-01)"), RANGE<DATE>, has_explicit_type)
+      input: SingleRowScan
 
 # The type of a range function follows its element type
 SELECT RANGE(DATE '2020-01-01', DATE '2020-02-01') AS v
-  tree: v := $query.v#1 [RANGE<DATE>]
+  tree: name=v column=$query.v#1 RANGE<DATE>
 SELECT RANGE(NULL, DATE '2020-02-01') AS v
-  tree: v := $query.v#1 [RANGE<DATE>]
+  tree: name=v column=$query.v#1 RANGE<DATE>
 SELECT RANGE(DATETIME '2020-01-01 00:00:00', DATETIME '2020-02-01 00:00:00') AS v
-  tree: v := $query.v#1 [RANGE<DATETIME>]
+  tree: name=v column=$query.v#1 RANGE<DATETIME>
 SELECT RANGE(TIMESTAMP '2020-01-01 00:00:00+00', TIMESTAMP '2020-02-01 00:00:00+00') AS v
-  tree: v := $query.v#1 [RANGE<TIMESTAMP>]
+  tree: name=v column=$query.v#1 RANGE<TIMESTAMP>
 SELECT RANGE_START(RANGE<DATE> '[2020-01-01, 2020-02-01)') AS v
-  tree: v := $query.v#1 [DATE]
+  tree: name=v column=$query.v#1 DATE
 SELECT RANGE_START(RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)') AS v
-  tree: v := $query.v#1 [DATETIME]
+  tree: name=v column=$query.v#1 DATETIME
 SELECT RANGE_START(RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, 2020-02-01 00:00:00+00)') AS v
-  tree: v := $query.v#1 [TIMESTAMP]
+  tree: name=v column=$query.v#1 TIMESTAMP
 SELECT RANGE_END(RANGE<DATE> '[2020-01-01, 2020-02-01)') AS v
-  tree: v := $query.v#1 [DATE]
+  tree: name=v column=$query.v#1 DATE
 SELECT RANGE_END(RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)') AS v
-  tree: v := $query.v#1 [DATETIME]
+  tree: name=v column=$query.v#1 DATETIME
 SELECT RANGE_END(RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, 2020-02-01 00:00:00+00)') AS v
-  tree: v := $query.v#1 [TIMESTAMP]
+  tree: name=v column=$query.v#1 TIMESTAMP
 SELECT RANGE_START(CAST(NULL AS RANGE<DATE>)) AS v
-  tree: v := $query.v#1 [DATE]
+  tree: name=v column=$query.v#1 DATE
 SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', DATE '2020-01-15') AS v
-  tree: v := $query.v#1 [BOOL]
+  tree: name=v column=$query.v#1 BOOL
 SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)') AS v
-  tree: v := $query.v#1 [BOOL]
+  tree: name=v column=$query.v#1 BOOL
 SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)') AS v
-  tree: v := $query.v#1 [RANGE<DATE>]
+  tree: name=v column=$query.v#1 RANGE<DATE>
 SELECT RANGE_INTERSECT(RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)', RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)') AS v
-  tree: v := $query.v#1 [RANGE<DATETIME>]
+  tree: name=v column=$query.v#1 RANGE<DATETIME>
 SELECT RANGE_INTERSECT(RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, 2020-02-01 00:00:00+00)', RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, 2020-02-01 00:00:00+00)') AS v
-  tree: v := $query.v#1 [RANGE<TIMESTAMP>]
+  tree: name=v column=$query.v#1 RANGE<TIMESTAMP>
 SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY) AS v
-  tree: v := $query.v#1 [ARRAY<RANGE<DATE>>]
+  tree: name=v column=$query.v#1 ARRAY<RANGE<DATE>>
 SELECT GENERATE_RANGE_ARRAY(RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)', INTERVAL 1 DAY) AS v
-  tree: v := $query.v#1 [ARRAY<RANGE<DATETIME>>]
+  tree: name=v column=$query.v#1 ARRAY<RANGE<DATETIME>>
 SELECT GENERATE_RANGE_ARRAY(RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, 2020-02-01 00:00:00+00)', INTERVAL 1 DAY) AS v
-  tree: v := $query.v#1 [ARRAY<RANGE<TIMESTAMP>>]
+  tree: name=v column=$query.v#1 ARRAY<RANGE<TIMESTAMP>>

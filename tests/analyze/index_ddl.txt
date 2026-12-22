@@ -37,7 +37,7 @@ CREATE UNIQUE VECTOR INDEX i ON nested(arr) OPTIONS(index_type = 'IVF')
 
 # Or replace is rejected only on a search index
 CREATE OR REPLACE VECTOR INDEX i ON nested(arr) OPTIONS(index_type = 'IVF')
-  tree: CreateIndexStmt i ON nested VECTOR CREATE_OR_REPLACE
+  tree: CreateIndexStmt name_path=[i] create_mode=CreateOrReplace table_name_path=[nested] index_type=Vector
 # The sentence names CREATE INDEX for a vector index too.
 CREATE OR REPLACE VECTOR INDEX IF NOT EXISTS i ON nested(arr) OPTIONS(index_type = 'IVF')
   CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
@@ -56,13 +56,13 @@ DROP VECTOR INDEX a.b.i ON KeyValue
 DROP SEARCH INDEX IF EXISTS a.b.i ON KeyValue
   The DROP SEARCH INDEX statement requires an index name, not a path at [1:29]
 CREATE SEARCH INDEX a.b.i ON KeyValue(Value)
-  tree: CreateIndexStmt a.b.i ON KeyValue SEARCH
+  tree: CreateIndexStmt name_path=[a, b, i] table_name_path=[KeyValue] index_type=Search
 
 # Dropping an index never resolves its table
 DROP SEARCH INDEX IF EXISTS i ON no_such_table
-  tree: DropIndexStmt i ON no_such_table SEARCH IF EXISTS
+  tree: DropIndexStmt is_if_exists name=i table_name_path=[no_such_table] index_type=Search
 DROP SEARCH INDEX i ON no_such_table
-  tree: DropIndexStmt i
+  tree: DropIndexStmt name=i table_name_path=[no_such_table] index_type=Search
 # Upstream's DropIndexStmt holds no table scan, so execution checks the table and the index.
 DROP SEARCH INDEX zz_si ON sq_scratch.zz_no_such_table
   BigQuery: Not found: Table bigquerytest-503519:sq_scratch.zz_no_such_table
@@ -164,80 +164,59 @@ CREATE INDEX sq_completion_syntax20261024 ON sq_scratch.sq_completion_missing202
 
 # A created search index carries its table scan and its items
 CREATE SEARCH INDEX i ON KeyValue(Value)
-  tree: CreateIndexStmt i ON KeyValue SEARCH
-    table_scan:
-      TableScan(KeyValue) [KeyValue.Value#2] column_index_list=[1]
-    index_item_list:
-      IndexItem: ColumnRef(KeyValue.Value#2) [STRING]
+  tree: CreateIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Search
+    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Value#2] column_index_list=[1]
+    index_item_list: column_ref=ColumnRef(KeyValue.Value#2 STRING)
 CREATE SEARCH INDEX IF NOT EXISTS a.b.i ON KeyValue(Key, Value) OPTIONS(analyzer='LOG_ANALYZER')
-  tree: CreateIndexStmt a.b.i ON KeyValue SEARCH CREATE_IF_NOT_EXISTS
-    table_scan:
-      TableScan(KeyValue) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
-    index_item_list:
-      IndexItem: ColumnRef(KeyValue.Key#1) [INT64]
-      IndexItem: ColumnRef(KeyValue.Value#2) [STRING]
-    option_list:
-      analyzer := Literal(String("LOG_ANALYZER")) [STRING]
+  tree: CreateIndexStmt name_path=[a, b, i] create_mode=CreateIfNotExists table_name_path=[KeyValue] index_type=Search
+    table_scan: table=KeyValue path=KeyValue column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
+    index_item_list: column_ref=ColumnRef(KeyValue.Key#1 INT64)
+    index_item_list: column_ref=ColumnRef(KeyValue.Value#2 STRING)
+    option_list: name=analyzer value=Literal(String("LOG_ANALYZER"), STRING)
 CREATE SEARCH INDEX i ON KeyValue AS kv (kv.Value)
-  tree: CreateIndexStmt i ON KeyValue SEARCH
-    table_scan:
-      TableScan(KeyValue AS kv) [KeyValue.Value#2] column_index_list=[1]
-    index_item_list:
-      IndexItem: ColumnRef(KeyValue.Value#2) [STRING]
+  tree: CreateIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Search
+    table_scan: table=KeyValue path=KeyValue alias=kv column_list=[KeyValue.Value#2] column_index_list=[1]
+    index_item_list: column_ref=ColumnRef(KeyValue.Value#2 STRING)
 
 # Indexing every column names none of them
 CREATE SEARCH INDEX i ON KeyValue(ALL COLUMNS)
-  tree: CreateIndexStmt i ON KeyValue SEARCH ALL COLUMNS
-    table_scan:
-      TableScan(KeyValue) [] column_index_list=[]
+  tree: CreateIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Search index_all_columns
+    table_scan: table=KeyValue path=KeyValue
 
 # A created vector index reads its options first and may be replaced
 CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type='IVF', distance_type='COSINE')
-  tree: CreateIndexStmt i ON nested VECTOR
-    table_scan:
-      TableScan(nested) [nested.arr#1] column_index_list=[0]
-    index_item_list:
-      IndexItem: ColumnRef(nested.arr#1) [ARRAY<INT64>]
-    option_list:
-      index_type := Literal(String("IVF")) [STRING]
-      distance_type := Literal(String("COSINE")) [STRING]
+  tree: CreateIndexStmt name_path=[i] table_name_path=[nested] index_type=Vector
+    table_scan: table=nested path=nested column_list=[nested.arr#1] column_index_list=[0]
+    index_item_list: column_ref=ColumnRef(nested.arr#1 ARRAY<INT64>)
+    option_list: name=index_type value=Literal(String("IVF"), STRING)
+    option_list: name=distance_type value=Literal(String("COSINE"), STRING)
 CREATE OR REPLACE VECTOR INDEX i ON nested(arr) STORING(st) OPTIONS(index_type='IVF')
-  tree: CreateIndexStmt i ON nested VECTOR CREATE_OR_REPLACE
-    table_scan:
-      TableScan(nested) [nested.arr#1, nested.st#2] column_index_list=[0, 1]
-    index_item_list:
-      IndexItem: ColumnRef(nested.arr#1) [ARRAY<INT64>]
-    storing_expression_list:
-      ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>]
-    option_list:
-      index_type := Literal(String("IVF")) [STRING]
+  tree: CreateIndexStmt name_path=[i] create_mode=CreateOrReplace table_name_path=[nested] index_type=Vector storing_expression_list=[ColumnRef(nested.st#2 STRUCT<a INT64, b STRING>)]
+    table_scan: table=nested path=nested column_list=[nested.arr#1, nested.st#2] column_index_list=[0, 1]
+    index_item_list: column_ref=ColumnRef(nested.arr#1 ARRAY<INT64>)
+    option_list: name=index_type value=Literal(String("IVF"), STRING)
 
 # An altered index keeps its kind its table and its actions
 ALTER SEARCH INDEX i ON KeyValue REBUILD
-  tree: AlterIndexStmt i ON KeyValue SEARCH
-    table_scan:
-      TableScan(KeyValue) [] column_index_list=[]
-    RebuildAction
+  tree: AlterIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Search
+    table_scan: table=KeyValue path=KeyValue
+    alter_action_list: Rebuild
 ALTER SEARCH INDEX IF EXISTS i ON KeyValue SET OPTIONS(zz_not_an_option=1)
-  tree: AlterIndexStmt i ON KeyValue SEARCH IF EXISTS
-    table_scan:
-      TableScan(KeyValue) [] column_index_list=[]
-    SetOptionsAction
-      option_list:
-        zz_not_an_option := Literal(Int64(1)) [INT64]
+  tree: AlterIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Search is_if_exists
+    table_scan: table=KeyValue path=KeyValue
+    alter_action_list: SetOptions
+      option_list: name=zz_not_an_option value=Literal(Int64(1), INT64)
 ALTER VECTOR INDEX i ON KeyValue SET OPTIONS(index_type='IVF')
-  tree: AlterIndexStmt i ON KeyValue VECTOR
-    table_scan:
-      TableScan(KeyValue) [] column_index_list=[]
-    SetOptionsAction
-      option_list:
-        index_type := Literal(String("IVF")) [STRING]
+  tree: AlterIndexStmt name_path=[i] table_name_path=[KeyValue] index_type=Vector
+    table_scan: table=KeyValue path=KeyValue
+    alter_action_list: SetOptions
+      option_list: name=index_type value=Literal(String("IVF"), STRING)
 
 # A dropped index resolves without reading the table it names
 DROP SEARCH INDEX IF EXISTS i ON a.b.no_such_table
-  tree: DropIndexStmt i ON a.b.no_such_table SEARCH IF EXISTS
+  tree: DropIndexStmt is_if_exists name=i table_name_path=[a, b, no_such_table] index_type=Search
 DROP VECTOR INDEX i ON KeyValue
-  tree: DropIndexStmt i ON KeyValue VECTOR
+  tree: DropIndexStmt name=i table_name_path=[KeyValue] index_type=Vector
 
 # An index item is a column of the indexed table named once
 CREATE SEARCH INDEX i ON KeyValue(no_such_column)
