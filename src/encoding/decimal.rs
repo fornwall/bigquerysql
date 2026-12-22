@@ -435,22 +435,6 @@ pub fn numeric_coefficient_from_double(value: f64) -> Result<i128, NumericFromDo
     })
 }
 
-/// The `FLOAT64` nearest to a `NUMERIC` coefficient's value.
-pub fn numeric_coefficient_to_double(coefficient: i128) -> f64 {
-    let magnitude = coefficient.unsigned_abs();
-    if magnitude <= 1 << f64::MANTISSA_DIGITS {
-        // Both operands are exact, so the division rounds once.
-        return coefficient as i64 as f64 / NUMERIC_SCALING_FACTOR as f64;
-    }
-    let shift = magnitude.leading_zeros();
-    let shifted = magnitude << shift;
-    // The quotient has more bits than a double, so its lowest bit only decides ties.
-    let quotient = shifted / NUMERIC_SCALING_FACTOR;
-    let quotient = quotient | u128::from(quotient * NUMERIC_SCALING_FACTOR != shifted);
-    let result = quotient as f64 / (1_u128 << shift) as f64;
-    if coefficient < 0 { -result } else { result }
-}
-
 /// A `NUMERIC` coefficient rounded half away from zero to an integer; `None`
 /// when that is outside `INT64`.
 pub fn numeric_coefficient_to_int64(coefficient: i128) -> Option<i64> {
@@ -468,20 +452,6 @@ pub fn to_int64(text: &str, kind: DecimalKind) -> Option<i64> {
             bignumeric_coefficient_to_int64(&parse_bignumeric_coefficient(text)?)
         }
     }
-}
-
-/// Adds one to a big-endian string of ASCII decimal digits, prepending `1`
-/// when every digit carries (`999` becomes `1000`).
-pub fn increment_digits(digits: &mut Vec<u8>) {
-    for digit in digits.iter_mut().rev() {
-        if *digit == b'9' {
-            *digit = b'0';
-        } else {
-            *digit += 1;
-            return;
-        }
-    }
-    digits.insert(0, b'1');
 }
 
 fn render(negative: bool, mut magnitude: U256, kind: DecimalKind) -> String {
@@ -846,35 +816,6 @@ mod tests {
                 numeric_coefficient_from_double(input),
                 coefficient.ok_or(error),
                 "{input:e}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_numeric_coefficient_converts_to_the_nearest_double() {
-        let scale = NUMERIC_SCALING_FACTOR as i128;
-        let max = NUMERIC_MAX_COEFFICIENT;
-        let half = scale / 2;
-        let mut coefficients = vec![0, 1, -1, max, -max, half - 1, half, half + 1, scale - 1];
-        for bound in [i128::from(i64::MAX) * scale, i128::from(i64::MIN) * scale] {
-            coefficients.extend([bound, bound + half - 1, bound + half, bound - half]);
-        }
-        let tens = (0..38).map(|power| 10_i128.pow(power));
-        for power in tens.chain([32, 64, 96].map(|shift| 1 << shift)) {
-            coefficients.extend([power - 1, power, power + 1, -power + 1, -power, -power - 1]);
-        }
-        let mut random = random_numbers(0x1cea_5e11_ab1e_0f5e);
-        for _ in 0..20_000 {
-            let [high, low, shift] = [(); 3].map(|()| random.next().unwrap());
-            let wide = (i128::from(high as i64) << 64) | i128::from(low);
-            coefficients.push((wide >> (shift % 128)) % (max + 1));
-        }
-        for coefficient in coefficients {
-            let text = numeric_coefficient_to_string(coefficient);
-            assert_eq!(
-                numeric_coefficient_to_double(coefficient).to_bits(),
-                text.parse::<f64>().unwrap().to_bits(),
-                "{text}"
             );
         }
     }

@@ -22,20 +22,6 @@ pub fn render(d: f64) -> String {
     out
 }
 
-/// `NaN`, `Infinity` or `-Infinity` for a non-finite `d`, as BigQuery's JSON
-/// output spells them; otherwise what `finite` returns.
-pub fn render_non_finite_or(d: f64, finite: impl FnOnce() -> String) -> String {
-    if d.is_nan() {
-        "NaN".to_owned()
-    } else if d == f64::INFINITY {
-        "Infinity".to_owned()
-    } else if d == f64::NEG_INFINITY {
-        "-Infinity".to_owned()
-    } else {
-        finite()
-    }
-}
-
 /// C's `%g` form of `x` (six significant digits), as BigQuery's error
 /// messages print doubles.
 pub fn six_digits(x: f64) -> String {

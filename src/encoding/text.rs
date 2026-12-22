@@ -4,7 +4,7 @@
 /// Whether BigQuery, following Unicode 17, maps `c` to itself where `char`'s
 /// newer data may not: a scalar Unicode 17 left unassigned, or one of four
 /// lowercase letters that Unicode 18 paired with new capitals.
-fn uncased_in_unicode_17(c: char) -> bool {
+pub fn uncased_in_unicode_17(c: char) -> bool {
     super::unicode_version::assigned_after_unicode_17(c)
         || matches!(c, '\u{277}' | '\u{27C}' | '\u{AB4B}' | '\u{AB4C}')
 }
@@ -69,45 +69,6 @@ pub fn case_map_str(s: &str, upper: bool) -> String {
     out
 }
 
-/// `INITCAP`'s mapping for a capitalized scalar: its full uppercase when that
-/// is one scalar, else the single scalar BigQuery uses.
-pub fn simple_uppercase(c: char) -> char {
-    if uncased_in_unicode_17(c) {
-        return c;
-    }
-    let mut mapped = c.to_uppercase();
-    let first = mapped.next().expect("a case mapping is never empty");
-    if mapped.next().is_none() {
-        return first;
-    }
-    match c as u32 {
-        cp @ (0x1F80..=0x1F87 | 0x1F90..=0x1F97 | 0x1FA0..=0x1FA7) => {
-            char::from_u32(cp + 8).expect("the runs stay inside the Greek Extended block")
-        }
-        0x1FB3 => '\u{1FBC}',
-        0x1FC3 => '\u{1FCC}',
-        0x1FF3 => '\u{1FFC}',
-        _ => c,
-    }
-}
-
-/// `INITCAP`'s mapping for the other scalars: the full lowercase when that is
-/// one scalar, `i` for `İ`, else `c` itself.
-pub fn simple_lowercase(c: char) -> char {
-    if uncased_in_unicode_17(c) {
-        return c;
-    }
-    let mut mapped = c.to_lowercase();
-    let first = mapped.next().expect("a case mapping is never empty");
-    if mapped.next().is_none() {
-        return first;
-    }
-    match c {
-        '\u{0130}' => 'i',
-        _ => c,
-    }
-}
-
 /// `UPPER(bytes)` when `upper`, else `LOWER(bytes)`: only ASCII letters
 /// change.
 pub fn case_map_bytes(bytes: &[u8], upper: bool) -> Vec<u8> {
@@ -129,20 +90,20 @@ pub fn byte_set(bytes: &[u8]) -> [bool; 256] {
 
 /// `b` without its leading (when `left`) and trailing (when `right`) bytes in
 /// `in_set`, as `TRIM`, `LTRIM` and `RTRIM` on `BYTES` do.
-pub fn trim_bytes<'a>(b: &'a [u8], in_set: &[bool; 256], left: bool, right: bool) -> &'a [u8] {
-    let mut lo = 0;
-    let mut hi = b.len();
-    if left {
-        while lo < hi && in_set[b[lo] as usize] {
-            lo += 1;
-        }
+pub fn trim_bytes<'a>(mut b: &'a [u8], in_set: &[bool; 256], left: bool, right: bool) -> &'a [u8] {
+    while left
+        && let [first, rest @ ..] = b
+        && in_set[usize::from(*first)]
+    {
+        b = rest;
     }
-    if right {
-        while hi > lo && in_set[b[hi - 1] as usize] {
-            hi -= 1;
-        }
+    while right
+        && let [rest @ .., last] = b
+        && in_set[usize::from(*last)]
+    {
+        b = rest;
     }
-    &b[lo..hi]
+    b
 }
 
 /// `s` without its leading (when `left`) and trailing (when `right`)
@@ -256,7 +217,7 @@ pub fn translate_bytes(out: &mut Vec<u8>, table: &ByteTable, s: &[u8]) -> Result
 
 #[cfg(test)]
 mod case_mapping_tests {
-    use super::{case_map_str, simple_lowercase, simple_uppercase, uncased_in_unicode_17};
+    use super::case_map_str;
 
     #[test]
     fn a_scalar_uncased_in_unicode_17_maps_to_itself() {
@@ -271,40 +232,11 @@ mod case_mapping_tests {
             let text = c.to_string();
             assert_eq!(case_map_str(&text, true), text, "U+{:04X}", c as u32);
             assert_eq!(case_map_str(&text, false), text, "U+{:04X}", c as u32);
-            assert_eq!(simple_uppercase(c), c, "U+{:04X}", c as u32);
-            assert_eq!(simple_lowercase(c), c, "U+{:04X}", c as u32);
         }
         assert_eq!(
             case_map_str("\u{1DF41}ab\u{1DF95}", true),
             "\u{1DF41}AB\u{1DF95}"
         );
         assert_eq!(case_map_str("AB\u{A7DD}İ", false), "ab\u{A7DD}i\u{307}");
-    }
-
-    #[test]
-    fn every_character_with_a_longer_full_mapping_was_surveyed() {
-        let mut longer_upper = Vec::new();
-        let mut longer_lower = Vec::new();
-        for cp in 0..=u32::from(char::MAX) {
-            let Some(c) = char::from_u32(cp).filter(|&c| !uncased_in_unicode_17(c)) else {
-                continue;
-            };
-            if c.to_uppercase().nth(1).is_some() {
-                longer_upper.push(c);
-            }
-            if c.to_lowercase().nth(1).is_some() {
-                longer_lower.push(c);
-            }
-        }
-        assert_eq!(longer_upper.len(), 102);
-        assert_eq!(longer_lower, ['\u{0130}']);
-        assert_eq!(simple_lowercase('\u{0130}'), 'i');
-        longer_upper.retain(|&c| simple_uppercase(c) != c);
-        assert_eq!(longer_upper.len(), 27);
-        for (c, upper) in ["ᾀᾈ", "ᾇᾏ", "ᾐᾘ", "ᾗᾟ", "ᾠᾨ", "ᾧᾯ", "ᾳᾼ", "ῃῌ", "ῳῼ"]
-            .map(|pair| (pair.chars().next().unwrap(), pair.chars().last().unwrap()))
-        {
-            assert_eq!(simple_uppercase(c), upper);
-        }
     }
 }

@@ -16,7 +16,6 @@ pub mod interval;
 pub mod json;
 mod json_dtoa;
 pub mod literal;
-pub mod parse_decimal;
 pub mod project;
 pub mod range;
 pub mod rfc4648;
