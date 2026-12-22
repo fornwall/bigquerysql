@@ -175,6 +175,7 @@ impl Parser<'_> {
     }
 
     /// Consumes the current token, unless it is the end of input.
+    #[inline(never)] // a thousand callers would each have a copy
     pub(super) fn bump(&mut self) -> Span {
         let span = self.span();
         if !self.at_eof() {
@@ -202,6 +203,7 @@ impl Parser<'_> {
         self.at(want).then(|| self.bump())
     }
 
+    #[inline(never)]
     pub(super) fn expect(&mut self, want: impl Terminal) -> Result<Span> {
         self.eat_span(&want).ok_or_else(|| self.expected(want))
     }
