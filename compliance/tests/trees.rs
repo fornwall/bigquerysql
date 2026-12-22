@@ -13,7 +13,7 @@ use bigquerysql::{
     resolved::{Expr, Value, validate::validate},
     types::{
         Collation, GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType,
-        StructField, TypeParameters,
+        StructField, TypeParameterTree, TypeParameters,
     },
 };
 use bigquerysql_compliance::{
@@ -53,8 +53,10 @@ fn catalog() -> SimpleCatalog {
         .with_table(SimpleTable::new(
             "ParameterizedValue",
             vec![
-                Column::new("Value", Type::String)
-                    .with_type_parameters(TypeParameters::StringLength(1)),
+                Column::new("Value", Type::String).with_type_parameter_tree(TypeParameterTree {
+                    parameters: TypeParameters::StringLength(1),
+                    ..Default::default()
+                }),
             ],
         ))
         .with_table(SimpleTable::new(

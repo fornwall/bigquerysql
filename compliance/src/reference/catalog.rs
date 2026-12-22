@@ -312,7 +312,7 @@ fn table(entry: &Entry) -> SimpleTable {
         table = table.with_primary_key(key);
     }
     match entry.clause("uid") {
-        Some((_, column)) => table.with_anonymization_user_id_column(column),
+        Some((_, column)) => table.with_anonymization_user_id_column([column]),
         None => table,
     }
 }

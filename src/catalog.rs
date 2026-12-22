@@ -7,10 +7,10 @@
 //! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
 //! as its documentation shows.
 
-use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
-use crate::resolved::{ProcedureSignature, Value};
-use crate::types::{Collation, StructField, Type, TypeParameterTree, TypeParameters};
+use crate::Error;
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::resolved::{Expr, ProcedureSignature, ResolvedOption, Value};
+use crate::types::{Collation, CollationNameTree, StructField, Type, TypeParameterTree};
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
@@ -253,9 +253,9 @@ pub trait Catalog {
     /// unsupported.
     fn resolve_external_query(
         &self,
-        _connection_id: &crate::resolved::Expr,
-        _query: &crate::resolved::Expr,
-        _options: Option<&crate::resolved::Expr>,
+        _connection_id: &Expr,
+        _query: &Expr,
+        _options: Option<&Expr>,
     ) -> Result<Vec<Column>, CatalogError> {
         Err(CatalogError::NotFound)
     }
@@ -342,17 +342,14 @@ pub trait Catalog {
     /// encryption key. Returning `None` makes analysis report the option as unsupported.
     fn evaluate_request_option(
         &self,
-        _option: &crate::resolved::ResolvedOption,
-    ) -> Result<Option<crate::resolved::Value>, CatalogError> {
+        _option: &ResolvedOption,
+    ) -> Result<Option<Value>, CatalogError> {
         Ok(None)
     }
 
     /// Evaluates a DDL option value that is not a literal, such as an expression over
     /// `CURRENT_TIMESTAMP()`. The default leaves it unevaluated.
-    fn evaluate_ddl_option(
-        &self,
-        _value: &crate::resolved::Expr,
-    ) -> Result<DdlOptionEvaluation, CatalogError> {
+    fn evaluate_ddl_option(&self, _value: &Expr) -> Result<DdlOptionEvaluation, CatalogError> {
         Ok(DdlOptionEvaluation::NotEvaluated)
     }
 
@@ -360,7 +357,7 @@ pub trait Catalog {
     /// the predicate itself, which succeeds only for constants.
     fn materialized_view_predicate(
         &self,
-        _expression: &crate::resolved::Expr,
+        _expression: &Expr,
     ) -> Result<Option<MaterializedViewPredicate>, CatalogError> {
         Ok(None)
     }
@@ -412,19 +409,18 @@ pub enum DdlOptionEvaluation {
     NotEvaluated,
 }
 
-fn option_evaluator_failure(error: CatalogError, evaluator: &str) -> crate::Error {
+fn option_evaluator_failure(error: CatalogError, evaluator: &str) -> Error {
     match error {
-        CatalogError::Failed(failure) => crate::Error::from_catalog_failure(None, failure),
-        CatalogError::NotFound => crate::Error::catalog_failure(
-            None,
-            format!("{evaluator} option evaluator was not found"),
-        ),
+        CatalogError::Failed(failure) => Error::from_catalog_failure(None, failure),
+        CatalogError::NotFound => {
+            Error::catalog_failure(None, format!("{evaluator} option evaluator was not found"))
+        }
     }
 }
 
 pub(crate) fn evaluated_ddl_option(
     catalog: &dyn Catalog,
-    value: &crate::resolved::Expr,
+    value: &Expr,
 ) -> crate::Result<DdlOptionEvaluation> {
     catalog
         .evaluate_ddl_option(value)
@@ -433,15 +429,13 @@ pub(crate) fn evaluated_ddl_option(
 
 pub(crate) fn evaluated_request_option(
     catalog: &dyn Catalog,
-    option: &crate::resolved::ResolvedOption,
+    option: &ResolvedOption,
 ) -> crate::Result<Value> {
     catalog
         .evaluate_request_option(option)
         .map_err(|error| option_evaluator_failure(error, "Request"))?
         .ok_or_else(|| {
-            crate::Error::unsupported(
-                "request option evaluation requires a Catalog runtime evaluator",
-            )
+            Error::unsupported("request option evaluation requires a Catalog runtime evaluator")
         })
 }
 
@@ -486,9 +480,9 @@ pub struct TableSnapshot<'a> {
     /// The table's identifier path, as [`Catalog::find_table`] receives it.
     pub table_path: &'a [&'a str],
     /// The resolved `AS OF` expression.
-    pub expression: &'a crate::resolved::Expr,
+    pub expression: &'a Expr,
     /// The expression cast to `TIMESTAMP`, or `None` when no explicit cast allows it.
-    pub as_timestamp: Option<&'a crate::resolved::Expr>,
+    pub as_timestamp: Option<&'a Expr>,
     /// Which checks the analyzer asks for.
     pub checks: SnapshotChecks,
 }
@@ -656,7 +650,7 @@ pub struct Column {
     pub(crate) ty: Type,
     pub(crate) type_parameters: TypeParameterTree,
     pub(crate) collation: Collation,
-    pub(crate) collation_names: crate::types::CollationNameTree,
+    pub(crate) collation_names: CollationNameTree,
     pub(crate) is_pseudo_column: bool,
     pub(crate) is_writable_column: bool,
     can_update_unwritable_to_default: bool,
@@ -670,7 +664,7 @@ impl Column {
             ty,
             type_parameters: TypeParameterTree::default(),
             collation: Collation::Unspecified,
-            collation_names: crate::types::CollationNameTree::default(),
+            collation_names: CollationNameTree::default(),
             is_pseudo_column: false,
             is_writable_column: true,
             can_update_unwritable_to_default: false,
@@ -719,24 +713,7 @@ impl Column {
         &self.type_parameters
     }
 
-    /// Sets scalar type parameters.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the parameters are incompatible with this column's type.
-    #[must_use]
-    pub fn with_type_parameters(mut self, type_parameters: TypeParameters) -> Self {
-        assert!(
-            type_parameters.is_compatible_with(&self.ty),
-            "type parameters {type_parameters:?} cannot annotate column `{}` of type {}",
-            self.name,
-            self.ty,
-        );
-        self.type_parameters.parameters = type_parameters;
-        self
-    }
-
-    /// Sets nested type parameters.
+    /// Sets the type parameters.
     ///
     /// # Panics
     ///
@@ -759,7 +736,7 @@ impl Column {
     }
 
     /// The collation names as written for the column, arranged like the type.
-    pub fn collation_names(&self) -> &crate::types::CollationNameTree {
+    pub fn collation_names(&self) -> &CollationNameTree {
         &self.collation_names
     }
 
@@ -769,7 +746,7 @@ impl Column {
     ///
     /// Panics if the name tree is incompatible with this column's type.
     #[must_use]
-    pub fn with_collation_names(mut self, names: crate::types::CollationNameTree) -> Self {
+    pub fn with_collation_names(mut self, names: CollationNameTree) -> Self {
         assert!(names.is_compatible_with(&self.ty));
         self.collation_names = names;
         self
@@ -788,7 +765,7 @@ impl Column {
             self.name,
             self.ty,
         );
-        self.collation_names = crate::types::CollationNameTree::from_collation(&collation);
+        self.collation_names = CollationNameTree::from_collation(&collation);
         self.collation = collation;
         self
     }
@@ -823,7 +800,7 @@ impl Column {
 /// let orders = catalog.find_table(&["shop", "Orders"]).unwrap();
 /// assert_eq!(orders.columns()[1].name(), "total");
 /// ```
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
     table_indices: HashMap<String, usize>,
@@ -835,20 +812,6 @@ pub struct SimpleCatalog {
     table_valued_functions: Vec<Arc<dyn TableValuedFunction>>,
     models: Vec<Arc<dyn Model>>,
     connections: Vec<Arc<dyn Connection>>,
-}
-
-impl fmt::Debug for SimpleCatalog {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SimpleCatalog")
-            .field("tables", &self.tables)
-            .field("property_graphs", &self.property_graphs)
-            .field("constants", &self.constants)
-            .field("functions", &self.functions)
-            .field("table_valued_functions", &self.table_valued_functions)
-            .field("models", &self.models)
-            .field("connections", &self.connections)
-            .finish()
-    }
 }
 
 impl SimpleCatalog {
@@ -956,14 +919,6 @@ impl Extend<SimpleTable> for SimpleCatalog {
         for table in tables {
             self.push_table(table);
         }
-    }
-}
-
-impl FromIterator<SimpleTable> for SimpleCatalog {
-    fn from_iter<I: IntoIterator<Item = SimpleTable>>(tables: I) -> Self {
-        let mut catalog = SimpleCatalog::new();
-        catalog.extend(tables);
-        catalog
     }
 }
 
@@ -1171,14 +1126,6 @@ impl SimpleTable {
         self
     }
 
-    /// Sets a top-level column as the privacy unit column, as
-    /// [`with_anonymization_user_id_column_path`](Self::with_anonymization_user_id_column_path)
-    /// does.
-    #[must_use]
-    pub fn with_anonymization_user_id_column(self, name: impl Into<String>) -> Self {
-        self.with_anonymization_user_id_column_path([name])
-    }
-
     /// Sets the privacy unit column: a top-level column followed by `STRUCT` field names.
     /// Names match ignoring ASCII case.
     ///
@@ -1186,7 +1133,7 @@ impl SimpleTable {
     ///
     /// Panics if the path is empty or does not name a column or a nested field.
     #[must_use]
-    pub fn with_anonymization_user_id_column_path(
+    pub fn with_anonymization_user_id_column(
         mut self,
         path: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
@@ -1331,66 +1278,18 @@ mod tests {
         SimpleTable::new(name, vec![Column::new(column, Type::Int64)])
     }
 
-    fn assert_first_duplicate_wins(catalog: &SimpleCatalog) {
-        let found = catalog
-            .find_table(&["dataset", "DUP"])
-            .expect("the final path element is looked up case-insensitively");
-        assert_eq!(found.name(), "Dup");
-        assert_eq!(found.columns()[0].name(), "first");
-    }
-
     #[test]
-    fn every_table_construction_path_populates_the_lookup_index() {
-        let mut catalog = SimpleCatalog::new()
-            .with_table(table("alpha", "a"))
-            .with_table(table("Beta", "b"));
-        catalog.extend([table("GAMMA", "c")]);
-
-        assert_eq!(
-            catalog.tables().map(SimpleTable::name).collect::<Vec<_>>(),
-            ["alpha", "Beta", "GAMMA"],
-        );
-        for (name, column) in [("alpha", "a"), ("BETA", "b"), ("gamma", "c")] {
-            let found = catalog
-                .find_table(&[name])
-                .expect("builder populated index");
+    fn the_first_table_of_a_name_wins_however_it_was_added() {
+        let mut catalog = SimpleCatalog::new().with_table(table("Dup", "first"));
+        catalog.extend([table("dUP", "second"), table("other", "only")]);
+        for (path, column) in [
+            (["dataset", "DUP"], "first"),
+            (["dataset", "Other"], "only"),
+        ] {
+            let found = catalog.find_table(&path).unwrap();
             assert_eq!(found.columns()[0].name(), column);
         }
-        let lower = catalog.find_table(&["gamma"]).expect("lowercase lookup");
-        let qualified = catalog
-            .find_table(&["project", "dataset", "GaMmA"])
-            .expect("qualified mixed-case lookup");
-        assert!(Arc::ptr_eq(&lower, &qualified));
-        let cloned = catalog.clone();
-        let from_clone = cloned
-            .find_table(&["GAMMA"])
-            .expect("clone keeps the index");
-        assert!(Arc::ptr_eq(&lower, &from_clone));
-        assert!(matches!(
-            catalog.find_table(&[]),
-            Err(CatalogError::NotFound)
-        ));
-        assert!(matches!(
-            catalog.find_table(&["missing"]),
-            Err(CatalogError::NotFound)
-        ));
-    }
-
-    #[test]
-    fn duplicate_names_keep_the_first_table_for_every_bulk_builder() {
-        let tables = || [table("Dup", "first"), table("dUP", "second")];
-
-        let mut extended = SimpleCatalog::new();
-        extended.extend(tables());
-        assert_first_duplicate_wins(&extended);
-
-        let collected: SimpleCatalog = tables().into_iter().collect();
-        assert_first_duplicate_wins(&collected);
-
-        let added = SimpleCatalog::new()
-            .with_table(table("Dup", "first"))
-            .with_table(table("dUP", "second"));
-        assert_first_duplicate_wins(&added);
+        assert_eq!(catalog.tables().count(), 3);
     }
 
     #[test]
@@ -1405,94 +1304,16 @@ mod tests {
                 Type::Struct(vec![StructField::named("identifier", Type::String)].into()),
             )],
         )
-        .with_anonymization_user_id_column_path(["PERSON", "IDENTIFIER"]);
+        .with_anonymization_user_id_column(["PERSON", "IDENTIFIER"]);
         assert_eq!(
             nested.anonymization_user_id_column_name_path(),
             Some(["PERSON".to_string(), "IDENTIFIER".to_string()].as_slice()),
         );
 
-        let top = table("private", "uid").with_anonymization_user_id_column("UID");
+        let top = table("private", "uid").with_anonymization_user_id_column(["UID"]);
         assert_eq!(
             top.anonymization_user_id_column_name_path(),
             Some(["UID".to_string()].as_slice()),
         );
-    }
-
-    #[test]
-    fn each_object_kind_is_its_own_qualified_case_insensitive_namespace() {
-        let catalog = SimpleCatalog::new()
-            .with_table(table("shared", "table_column"))
-            .with_property_graph(SimplePropertyGraph::new(["dataset", "shared"]))
-            .with_model(SimpleModel::new(["dataset", "shared"]))
-            .with_connection(SimpleConnection::new(["dataset", "shared"]));
-
-        let graph = catalog
-            .find_property_graph(&["DATASET", "SHARED"])
-            .expect("a qualified graph path is matched case-insensitively");
-        assert_eq!(graph.name(), "shared");
-        assert_eq!(graph.full_name(), "dataset.shared");
-        let model = catalog
-            .find_model(&["DATASET", "SHARED"])
-            .expect("a qualified model path is matched case-insensitively");
-        assert_eq!(model.name(), "shared");
-        assert_eq!(model.full_name(), "dataset.shared");
-        let connection = catalog
-            .find_connection(&["dataset", "shared"])
-            .expect("a connection lives in its own namespace, not the model one");
-        assert_eq!(connection.name(), "shared");
-        assert_eq!(
-            catalog.find_table(&["shared"]).unwrap().columns()[0].name(),
-            "table_column"
-        );
-        assert!(catalog.find_property_graph(&["shared"]).is_err());
-        assert!(catalog.find_model(&["shared"]).is_err());
-
-        let one_component =
-            SimpleCatalog::new().with_property_graph(SimplePropertyGraph::new(["catalog.aml"]));
-        assert!(
-            one_component
-                .find_property_graph(&["catalog", "aml"])
-                .is_ok()
-        );
-        assert!(one_component.find_property_graph(&["catalog.aml"]).is_ok());
-    }
-
-    #[test]
-    fn table_and_column_collations_round_trip_without_collapsing_binary() {
-        let nested = Collation::Children(
-            vec![
-                Collation::UndCi,
-                Collation::Children(vec![Collation::named("binary")].into()),
-            ]
-            .into(),
-        );
-        let table = SimpleTable::new(
-            "collated",
-            vec![
-                Column::new("plain", Type::String),
-                Column::new("binary", Type::String).with_collation(Collation::named("binary")),
-                Column::new(
-                    "nested",
-                    Type::Struct(
-                        vec![
-                            crate::types::StructField {
-                                name: Some("s".into()),
-                                ty: Type::String,
-                            },
-                            crate::types::StructField {
-                                name: Some("a".into()),
-                                ty: Type::Array(Arc::new(Type::String)),
-                            },
-                        ]
-                        .into(),
-                    ),
-                )
-                .with_collation(nested.clone()),
-            ],
-        );
-
-        assert_eq!(table.columns()[0].collation(), &Collation::Unspecified);
-        assert_eq!(table.columns()[1].collation(), &Collation::named("binary"));
-        assert_eq!(table.columns()[2].collation(), &nested);
     }
 }

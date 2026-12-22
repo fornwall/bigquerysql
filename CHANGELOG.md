@@ -76,6 +76,7 @@ experimental: any release may change its API.
 | `ast::AuxLoadDataStatement::is_temp_table` | `is_temp` |
 | `ast::PathExpression::written_path()` | `to_string()` |
 | `catalog::written_path_segments` | `path_segments` |
+| `SimpleTable::with_anonymization_user_id_column_path` | `with_anonymization_user_id_column`, now always a path |
 | `BuiltinFunction::bigquery_allows_safe_prefix()` | `supports_safe_prefix()` |
 | `BuiltinFunction::allows_distinct()` | `supports_distinct()` |
 | `resolved` `create_scope`, `written_path`, `referenced_written_path` | `is_temp`, `path`, `referenced_path` |
@@ -119,6 +120,10 @@ experimental: any release may change its API.
 - `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
 - `as_any()` of the catalog object traits; call `downcast_ref()` on the object.
 - `catalog::Table::graph_key`; `primary_key` must give the table's real key.
+- `Column::with_type_parameters`; call `with_type_parameter_tree`.
+- `PropertyGraph::find_node_table` and `find_edge_table`; search `node_tables()` and
+  `edge_tables()`.
+- `collect()` into a `SimpleCatalog`; call `extend` on one.
 - `Analyses`; `analyze_statements` returns an unnamed iterator.
 - `Statements::resume_offset()` and `at_end_of_input()`,
   `ast::visit::Descendants::depth()`, `Node::as_expr_raw`, `as_identifier` and
