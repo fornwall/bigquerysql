@@ -1,0 +1,145 @@
+# A SET names a declared variable, and each only once
+SET nosuchvar = 1
+  Undeclared variable: nosuchvar at [1:5]
+DECLARE x INT64; SET nosuchvar = 1
+  Undeclared variable: nosuchvar at [1:22]
+DECLARE x INT64; DECLARE y INT64; SET (x, x) = (1, 2)
+  Assigning multiple values to variable: x at [1:43]
+DECLARE x INT64; SET (nosuchvar, nosuchvar) = (1, 2)
+  Assigning multiple values to variable: nosuchvar at [1:34]
+
+# A value is coerced to the type of its variable
+DECLARE x FLOAT64; SET x = 1
+  tree: Fold QueryStmt
+  tree: $col1#1 := Literal(Float64(1.0)) [FLOAT64]
+DECLARE x FLOAT64 DEFAULT CAST(1 AS INT64)
+  tree: $col1#1 := Literal(Float64(1.0), has_explicit_type) [FLOAT64]
+DECLARE x FLOAT64; SET x = TestConstantInt64 + 1
+  tree: $col1#1 := Cast($add(Constant(TestConstantInt64) [INT64], Literal(Int64(1)) [INT64]) [INT64]) [FLOAT64]
+DECLARE x NUMERIC; SET x = 1.5
+  tree: $col1#1 := Literal(Decimal("1.5")) [NUMERIC]
+DECLARE x DATE; SET x = '2020-01-01'
+  tree: $col1#1 := Literal(Date(18262)) [DATE]
+DECLARE x INT64; SET x = NULL
+  tree: $col1#1 := Literal(Null) [INT64]
+DECLARE x ARRAY<INT64>; SET x = [1]
+  tree: $col1#1 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
+DECLARE x STRUCT<a FLOAT64>; SET x = STRUCT(1)
+  tree: $col1#1 := Literal(Struct([Float64(1.0)])) [STRUCT<a FLOAT64>]
+DECLARE x INT64; DECLARE y STRING; SET (x, y) = (1, 'a')
+  tree: $col1#1 := Literal(Struct([Int64(1), String("a")])) [STRUCT<INT64, STRING>]
+DECLARE x INT64; SET x = 1.0
+  Cannot coerce expression 1.0 to type INT64 at [1:26]
+DECLARE x INT64; SET x = 'a'
+  Cannot coerce expression 'a' to type INT64 at [1:26]
+DECLARE x BOOL; SET x = 1
+  Cannot coerce expression 1 to type BOOL at [1:25]
+DECLARE x STRING; SET x = b'a'
+  Cannot coerce expression b'a' to type STRING at [1:27]
+DECLARE x ARRAY<FLOAT64>; SET x = [1]
+  Cannot coerce expression [1] to type ARRAY<FLOAT64> at [1:35]
+DECLARE x INT64; DECLARE y STRING; SET (x, y) = (1, 2)
+  Cannot coerce expression (1, 2) to type STRUCT<INT64, STRING> at [1:49]
+DECLARE v INT64;⏎SET v = nope + 1
+  Unrecognized name: nope at [2:9]
+
+# A refusal of a variable's type is positioned at the whole type
+DECLARE x STRUCT<x STRING(0)>
+  STRING length must be greater than 0 at [1:11]
+DECLARE x STRUCT<x STRING(MAX)>
+  Unsupported variable type: STRUCT<x STRING(MAX)> at [1:11]
+DECLARE x UUID
+  Type not found: UUID at [1:11]
+DECLARE x ARRAY<UUID>
+  Type not found: UUID at [1:11]
+DECLARE x STRUCT<a UUID>
+  Type not found: UUID at [1:11]
+DECLARE x INT32
+  Type not found: INT32 at [1:11]
+DECLARE x FLOAT
+  Type not found: FLOAT at [1:11]
+DECLARE x ARRAY<a.b>
+  Type not found: a.b at [1:11]
+# dry runs of a MAP or FUNCTION variable answer HTTP 500 internalError, 2026-12-09, so there is
+# no behavior to follow
+DECLARE x MAP<STRING, INT64>
+  unsupported: a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal error)
+DECLARE x FUNCTION<INT64->INT64>
+  unsupported: a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal error)
+DECLARE x ARRAY<MAP<STRING, INT64>>
+  unsupported: a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal error)
+
+# A dry run folds some calls and defers others
+DECLARE x DEFAULT RAND()
+  tree: Fold QueryStmt
+DECLARE x DEFAULT GENERATE_UUID()
+  tree: Fold QueryStmt
+DECLARE x DEFAULT REGEXP_EXTRACT_ALL('abc', '.')
+  tree: Fold QueryStmt
+DECLARE x DEFAULT REGEXP_EXTRACT_ALL('abc', '[')
+  tree: Fold QueryStmt
+DECLARE x DEFAULT IF(FALSE, LPAD('x', 2, 'x'), 'xx')
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT IF(FALSE, (SELECT 'x'), 'xx')
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT TYPEOF(LPAD('x', 2, 'x'))
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT ST_AREA(ST_GEOGPOINT(1, 2))
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT ARRAY<INTERVAL>[]
+  tree: Fold QueryStmt
+DECLARE x DEFAULT [CAST(NULL AS INTERVAL)]
+  tree: Fold QueryStmt
+DECLARE x DEFAULT [SAFE_CAST('bad' AS INTERVAL)]
+  tree: Fold QueryStmt
+DECLARE x DEFAULT [SAFE_CAST(REVERSE('dab') AS INTERVAL)]
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT [SAFE_CAST((SELECT 'bad') AS INTERVAL)]
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT [IF(TRUE,CAST(NULL AS INTERVAL),CAST(NULL AS INTERVAL))]
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT [STRUCT(CAST(NULL AS INTERVAL) AS x)]
+  tree: Fold QueryStmt
+DECLARE x DEFAULT [STRUCT(SAFE_CAST(REVERSE('dab') AS INTERVAL) AS x)]
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT [SAFE_CAST('bad' AS RANGE<DATE>)]
+  tree: Fold QueryStmt
+DECLARE x DEFAULT [INTERVAL 1 DAY]
+  tree: Deferred QueryStmt
+DECLARE x DEFAULT [COLLATE('x', 'und:ci')]
+  tree: Deferred QueryStmt
+
+# EXECUTE IMMEDIATE refuses the statements a script runs itself, by their GoogleSQL node name
+# A LOOP is a WhileStatement.
+BEGIN SELECT 1; END
+  tree: BeginEndBlock
+IF TRUE THEN SELECT 1; END IF
+  tree: IfStatement
+CASE WHEN TRUE THEN SELECT 1; END CASE
+  tree: CaseStatement
+WHILE TRUE DO SELECT 1; END WHILE
+  tree: WhileStatement
+LOOP SELECT 1; END LOOP
+  tree: WhileStatement
+REPEAT SELECT 1; UNTIL TRUE END REPEAT
+  tree: RepeatStatement
+FOR r IN (SELECT 1) DO SELECT r; END FOR
+  tree: ForInStatement
+CALL sq_scratch.nosuch()
+  tree: CallStatement
+EXECUTE IMMEDIATE 'SELECT 1'
+  tree: ExecuteImmediateStatement
+RAISE USING MESSAGE = 'boom'
+  tree: RaiseStatement
+RETURN
+  tree: ReturnStatement
+SELECT 1
+  tree: dynamic
+SET @@dataset_id = 'd'
+  tree: dynamic
+CREATE TEMP FUNCTION f() AS (1)
+  tree: dynamic
+ASSERT TRUE
+  tree: dynamic
+CREATE TABLE sq_scratch.t (a INT64)
+  tree: dynamic

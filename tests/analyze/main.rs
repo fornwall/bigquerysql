@@ -77,8 +77,7 @@ mod user_defined_call;
 mod vector_search_metadata;
 mod with_expression;
 
-use bigquerysql::service::script::validate;
-use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, parse, parse_script};
+use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, parse};
 
 #[path = "../support/analyze_fixture.rs"]
 mod analyze_fixture;
@@ -104,12 +103,6 @@ fn resolved(sql: &str) -> String {
 fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
     let parsed = parse(sql)?;
     bigquerysql::service::analyze_request(&parsed, sql, catalog, &AnalyzeOptions::default())
-}
-
-/// Checks the rules on a script as a whole.
-fn validated(sql: &str) -> bigquerysql::Result<String> {
-    validate(&parse_script(sql)?, sql)?;
-    Ok(String::new())
 }
 
 /// Expands `50 «(»1«)»`.
@@ -139,8 +132,9 @@ fn case_files_have_their_recorded_outcomes() {
             "nesting_depth" => tree(&catalog, &nested(sql)),
             "privacy_call" => tree(&catalog, &privacy::call(sql)),
             "query_parameter" => query_parameter::tree(sql),
-            "script_nesting" => validated(&nested(sql)),
-            "script_validation" => validated(sql),
+            "script_nesting" => script::validated(&nested(sql)),
+            "script_validation" => script::validated(sql),
+            "script_variable" => script::variables(sql),
             _ => tree(&catalog, sql),
         }
     });
