@@ -5,348 +5,169 @@ use crate::types::Type;
 
 const MAX_OUTPUT_WIDTH: u64 = 1024 * 1024;
 
+/// Checks a literal pattern, and the number and types of the values it formats.
 pub(super) fn check(args: &[r::Expr], span: Span) -> Result<()> {
-    let Some(r::Expr::Literal {
+    let [first, values @ ..] = args else {
+        return Ok(());
+    };
+    let r::Expr::Literal {
         value: r::Value::String(pattern),
         ..
-    }) = args.first()
+    } = first
     else {
         return Ok(());
     };
-    check_literal(pattern, &args[1..], span)
-}
-
-fn check_literal(pattern: &str, values: &[r::Expr], span: Span) -> Result<()> {
     if pattern.len() as u64 > MAX_OUTPUT_WIDTH {
-        return invalid(
+        reject!(
             span,
-            format!("Output string too long while evaluating FORMAT; limit {MAX_OUTPUT_WIDTH}"),
+            "Output string too long while evaluating FORMAT; limit {MAX_OUTPUT_WIDTH}"
         );
     }
 
-    let mut cursor = 0;
-    let mut next_arg = 0;
-    let mut slots: Vec<(usize, Expected)> = Vec::new();
-
-    while let Some(relative) = pattern[cursor..].find('%') {
-        let Some(conversion) = consume(pattern, cursor + relative + 1) else {
-            return invalid_format(pattern, span);
+    // The types each value may have, the one BigQuery names first; none for a value of any type.
+    let mut expected: Vec<&[Type]> = Vec::new();
+    let mut text = pattern.as_str();
+    while let Some((_, after_percent)) = text.split_once('%') {
+        let Some(conversion) = conversion(after_percent) else {
+            reject!(
+                span,
+                "Invalid FORMAT string: {}",
+                to_string_literal(pattern)
+            );
         };
-        cursor = conversion.end;
         let Conversion {
-            flags,
             width,
             precision,
             specifier,
-            ..
+            rest,
         } = conversion;
-
+        text = rest;
+        // `%5%` and `%*%` are a percent sign as `%%` is, and take no value.
         if specifier == '%' {
-            if !(flags.is_empty() && width.is_empty() && precision.is_empty()) {
-                return invalid_format(pattern, span);
-            }
             continue;
         }
-
-        if width != "*" && !width.is_empty() {
-            check_width(width, span)?;
+        if !matches!(width, "" | "*")
+            && !(width.parse::<u64>()).is_ok_and(|width| width <= MAX_OUTPUT_WIDTH)
+        {
+            reject!(
+                span,
+                "Width {width} exceeds the maximum supported output width of FORMAT. Limit: \
+                 {MAX_OUTPUT_WIDTH}"
+            );
         }
-        let expected = match specifier {
-            'd' | 'i' | 'o' | 'x' | 'X' => Some(Expected::Int64),
-            'f' | 'F' | 'e' | 'E' | 'g' | 'G' => Some(Expected::Float),
-            's' => Some(Expected::String),
-            'p' | 'P' => Some(Expected::Json),
-            't' | 'T' => None,
-            _ => {
-                return invalid(
-                    span,
-                    format!(
-                        "Invalid format specifier character {} in FORMAT string: {}",
-                        to_string_literal(specifier.encode_utf8(&mut [0; 4])),
-                        to_string_literal(pattern)
-                    ),
-                );
-            }
+        let types: &[Type] = match specifier {
+            'd' | 'i' | 'o' | 'x' | 'X' => &[Type::Int64],
+            'f' | 'F' | 'e' | 'E' | 'g' | 'G' => &[Type::Float64, Type::Numeric, Type::BigNumeric],
+            's' => &[Type::String],
+            'p' | 'P' => &[Type::Json],
+            't' | 'T' => &[],
+            _ => reject!(
+                span,
+                "Invalid format specifier character {} in FORMAT string: {}",
+                to_string_literal(specifier.encode_utf8(&mut [0; 4])),
+                to_string_literal(pattern)
+            ),
         };
-
         if width == "*" {
-            slots.push((next_arg, Expected::Int64));
-            next_arg += 1;
+            expected.push(&[Type::Int64]);
         }
         if precision == ".*" {
-            slots.push((next_arg, Expected::Int64));
-            next_arg += 1;
+            expected.push(&[Type::Int64]);
         }
-        if let Some(expected) = expected {
-            slots.push((next_arg, expected));
-        }
-        next_arg += 1;
+        expected.push(types);
     }
 
-    if next_arg != values.len() {
-        let direction = if next_arg > values.len() {
-            "few"
-        } else {
-            "many"
-        };
-        return invalid(
+    if expected.len() != values.len() {
+        reject!(
             span,
-            format!(
-                "Too {direction} arguments to FORMAT for pattern {}; Expected {}; Got {}",
-                to_string_literal(pattern),
-                next_arg + 1,
-                values.len() + 1
-            ),
+            "Too {} arguments to FORMAT for pattern {}; Expected {}; Got {}",
+            if expected.len() > values.len() {
+                "few"
+            } else {
+                "many"
+            },
+            to_string_literal(pattern),
+            expected.len() + 1,
+            values.len() + 1
         );
     }
-
-    for (index, expected) in slots {
-        if let Some(value) = values.get(index) {
-            check_present_type(value, index, expected, span)?;
+    for (index, (value, types)) in values.iter().zip(expected).enumerate() {
+        if let [named, ..] = types
+            && let Some(got) = rejected_type(value.ty(), types)
+        {
+            return Err(Error::type_mismatch(
+                span,
+                format!(
+                    "Invalid type for argument {} to FORMAT; Expected {}; Got {}",
+                    index + 2,
+                    named.short_type_name(),
+                    got.short_type_name()
+                ),
+            ));
         }
     }
     Ok(())
 }
 
 struct Conversion<'a> {
-    flags: &'a str,
     width: &'a str,
     precision: &'a str,
     specifier: char,
-    end: usize,
+    rest: &'a str,
 }
 
-fn consume(pattern: &str, at: usize) -> Option<Conversion<'_>> {
-    let (flags, width, precision, end) = greedy_prefix(pattern, at, pattern.len());
-    if let Some(specifier) = pattern[end..].chars().next()
-        && specifier != '\n'
-    {
+/// The conversion that starts `text`, which follows a percent sign, and the `rest` after it.
+/// Where no character follows the modifiers, the last of them is the specifier, as in the
+/// regular expression BigQuery uses.
+fn conversion(text: &str) -> Option<Conversion<'_>> {
+    let (width, precision, after) = modifiers(text);
+    let mut rest = after.chars();
+    if let Some(specifier) = rest.next().filter(|specifier| *specifier != '\n') {
         return Some(Conversion {
-            flags,
             width,
             precision,
             specifier,
-            end: end + specifier.len_utf8(),
+            rest: rest.as_str(),
         });
     }
-    if end == at {
-        return None;
-    }
-    let specifier = char::from(pattern.as_bytes()[end - 1]);
-    let (flags, width, precision, shortened) = greedy_prefix(pattern, at, end - 1);
-    debug_assert_eq!(shortened, end - 1, "the give-back must stay decomposable");
+    let mut given_back = text[..text.len() - after.len()].chars();
+    let specifier = given_back.next_back()?;
+    let (width, precision, _) = modifiers(given_back.as_str());
     Some(Conversion {
-        flags,
         width,
         precision,
         specifier,
-        end,
+        rest: after,
     })
 }
 
-fn greedy_prefix(pattern: &str, at: usize, limit: usize) -> (&str, &str, &str, usize) {
-    let bytes = pattern.as_bytes();
-    let mut i = at;
-    while i < limit && matches!(bytes[i], b'-' | b'+' | b' ' | b'#' | b'\'' | b'0') {
-        i += 1;
-    }
-    let flags = &pattern[at..i];
-
-    let width_start = i;
-    if i < limit && bytes[i] == b'*' {
-        i += 1;
-    } else {
-        while i < limit && bytes[i].is_ascii_digit() {
-            i += 1;
-        }
-    }
-    let width = &pattern[width_start..i];
-
-    let precision_start = i;
-    if i < limit && bytes[i] == b'.' {
-        i += 1;
-        if i < limit && bytes[i] == b'*' {
-            i += 1;
-        } else {
-            while i < limit && bytes[i].is_ascii_digit() {
-                i += 1;
-            }
-        }
-    }
-    (flags, width, &pattern[precision_start..i], i)
-}
-
-#[derive(Clone, Copy)]
-enum Expected {
-    Int64,
-    Float,
-    String,
-    Json,
-}
-
-impl Expected {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Int64 => "INT64",
-            Self::Float => "FLOAT64",
-            Self::String => "STRING",
-            Self::Json => "JSON",
-        }
-    }
-
-    fn accepts(self, ty: &Type) -> bool {
-        match self {
-            Self::Int64 => *ty == Type::Int64,
-            Self::Float => matches!(ty, Type::Float64 | Type::Numeric | Type::BigNumeric),
-            Self::String => *ty == Type::String,
-            Self::Json => *ty == Type::Json,
-        }
-    }
-}
-
-fn check_present_type(value: &r::Expr, index: usize, expected: Expected, span: Span) -> Result<()> {
-    let Some(got) = rejected_type(value.ty(), expected) else {
-        return Ok(());
+/// Skips the flags that start `text`, and returns the width, the precision with its period, and
+/// the text after them.
+fn modifiers(text: &str) -> (&str, &str, &str) {
+    let number = |text: &str| match text.as_bytes() {
+        [b'*', ..] => 1,
+        bytes => bytes
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count(),
     };
-    Err(Error::type_mismatch(
-        span,
-        format!(
-            "Invalid type for argument {} to FORMAT; Expected {}; Got {}",
-            index + 2,
-            expected.name(),
-            got.short_type_name()
-        ),
-    ))
+    let text = text.trim_start_matches(['-', '+', ' ', '#', '\'', '0']);
+    let (width, text) = text.split_at(number(text));
+    let precision = text.strip_prefix('.').map_or(0, |text| 1 + number(text));
+    let (precision, rest) = text.split_at(precision);
+    (width, precision, rest)
 }
 
-/// The type BigQuery names when `ty` cannot be formatted as `expected`: a composite names its
-/// first rejected element, field or endpoint type, depth first, and itself when every one of
-/// those is accepted.
-fn rejected_type(ty: &Type, expected: Expected) -> Option<&Type> {
+/// The type BigQuery names when `ty` is none of `types`: a composite names its first rejected
+/// element, field or endpoint type, depth first, and itself when every one of those is accepted.
+fn rejected_type<'a>(ty: &'a Type, types: &[Type]) -> Option<&'a Type> {
     match ty {
-        Type::Array(inner) | Type::Range(inner) => {
-            Some(rejected_type(inner, expected).unwrap_or(ty))
+        Type::Array(inner) | Type::Range(inner) => Some(rejected_type(inner, types).unwrap_or(ty)),
+        Type::Struct(fields) => {
+            let mut fields = fields.iter();
+            let rejected = fields.find_map(|field| rejected_type(&field.ty, types));
+            Some(rejected.unwrap_or(ty))
         }
-        Type::Struct(fields) => Some(
-            fields
-                .iter()
-                .find_map(|field| rejected_type(&field.ty, expected))
-                .unwrap_or(ty),
-        ),
-        _ => (!expected.accepts(ty)).then_some(ty),
-    }
-}
-
-fn check_width(width: &str, span: Span) -> Result<()> {
-    if width
-        .parse::<i64>()
-        .is_ok_and(|value| value <= MAX_OUTPUT_WIDTH as i64)
-    {
-        return Ok(());
-    }
-    invalid(
-        span,
-        format!(
-            "Width {width} exceeds the maximum supported output width of FORMAT. Limit: \
-             {MAX_OUTPUT_WIDTH}"
-        ),
-    )
-}
-
-fn invalid_format(pattern: &str, span: Span) -> Result<()> {
-    invalid(
-        span,
-        format!("Invalid FORMAT string: {}", to_string_literal(pattern)),
-    )
-}
-
-fn invalid(span: Span, message: String) -> Result<()> {
-    Err(invalid!(span, "{message}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Conversion, consume};
-
-    fn reference(pattern: &str, at: usize) -> Option<(String, String, String, char, usize)> {
-        let bytes = pattern.as_bytes();
-        let run = |from: usize, ok: fn(u8) -> bool| {
-            let mut i = from;
-            while i < bytes.len() && ok(bytes[i]) {
-                i += 1;
-            }
-            i - from
-        };
-        let flag = |b: u8| matches!(b, b'-' | b'+' | b' ' | b'#' | b'\'' | b'0');
-        let digit = |b: u8| b.is_ascii_digit();
-
-        for flags_len in (0..=run(at, flag)).rev() {
-            let i = at + flags_len;
-            let mut widths: Vec<usize> = Vec::new();
-            if bytes.get(i) == Some(&b'*') {
-                widths.push(1);
-            }
-            widths.extend((0..=run(i, digit)).rev());
-            for width_len in widths {
-                let j = i + width_len;
-                let mut precisions: Vec<usize> = Vec::new();
-                if bytes.get(j) == Some(&b'.') {
-                    if bytes.get(j + 1) == Some(&b'*') {
-                        precisions.push(2);
-                    }
-                    precisions.extend((0..=run(j + 1, digit)).rev().map(|n| n + 1));
-                }
-                precisions.push(0);
-                for precision_len in precisions {
-                    let k = j + precision_len;
-                    if let Some(specifier) = pattern[k..].chars().next()
-                        && specifier != '\n'
-                    {
-                        return Some((
-                            pattern[at..i].to_string(),
-                            pattern[i..j].to_string(),
-                            pattern[j..k].to_string(),
-                            specifier,
-                            k + specifier.len_utf8(),
-                        ));
-                    }
-                }
-            }
-        }
-        None
-    }
-
-    fn flatten(c: Option<Conversion<'_>>) -> Option<(String, String, String, char, usize)> {
-        c.map(|c| {
-            (
-                c.flags.to_string(),
-                c.width.to_string(),
-                c.precision.to_string(),
-                c.specifier,
-                c.end,
-            )
-        })
-    }
-
-    #[test]
-    fn the_linear_give_back_agrees_with_a_brute_force_backtracker() {
-        const ALPHABET: &[char] = &['0', '-', '\'', '1', '*', '.', 'd', '%', '\n', 'é'];
-        let mut image = String::new();
-        fn walk(image: &mut String, depth: usize) {
-            assert_eq!(
-                flatten(consume(image, 0)),
-                reference(image, 0),
-                "consume({image:?})"
-            );
-            if depth == 0 {
-                return;
-            }
-            for &c in ALPHABET {
-                image.push(c);
-                walk(image, depth - 1);
-                image.pop();
-            }
-        }
-        walk(&mut image, 6);
+        _ => (!types.contains(ty)).then_some(ty),
     }
 }

@@ -120,6 +120,9 @@ SELECT FORMAT('%p', j) FROM t
 SELECT FORMAT('%-10.3f', 1.0)
 SELECT FORMAT('%*.*f', 8, 2, f) FROM t
 SELECT FORMAT('%%')
+SELECT FORMAT('% % %-05.*% %99999999999%')
+SELECT FORMAT('%*%d', 1)
+  Too many arguments to FORMAT for pattern "%*%d"; Expected 1; Got 2 at [1:8]
 SELECT FORMAT(flag) FROM t
   No matching signature for function FORMAT
     Argument types: BOOL
@@ -167,6 +170,12 @@ SELECT FORMAT('%q"', 1)
   Invalid format specifier character "q" in FORMAT string: '%q"' at [1:8]
 SELECT FORMAT("%q'", 1)
   Invalid format specifier character "q" in FORMAT string: "%q'" at [1:8]
+SELECT FORMAT('%-5.*', 1)
+  Invalid format specifier character "*" in FORMAT string: "%-5.*" at [1:8]
+SELECT FORMAT('%99999999999', 1)
+  Width 9999999999 exceeds the maximum supported output width of FORMAT. Limit: 1048576 at [1:8]
+SELECT FORMAT('%2000000', 1)
+  Invalid format specifier character "0" in FORMAT string: "%2000000" at [1:8]
 SELECT FORMAT('%"', 1)
   Invalid format specifier character '"' in FORMAT string: '%"' at [1:8]
 SELECT FORMAT('x"y', 1, 2)
