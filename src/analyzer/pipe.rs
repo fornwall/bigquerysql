@@ -26,7 +26,7 @@ const PIPE_DISTINCT_PRODUCER: &str = "$pipe_distinct";
 pub(super) fn input_scope(namelist: Vec<NamedColumn>) -> Scope {
     Scope {
         columns: Rc::new(NameList::new(namelist)),
-        ..Scope::empty()
+        ..Scope::default()
     }
 }
 

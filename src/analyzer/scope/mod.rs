@@ -399,6 +399,21 @@ pub(super) fn no_field_exclusions() -> Shared<Arc<str>> {
     EMPTY_EXCLUDED_FIELDS.with(Rc::clone)
 }
 
+/// A scope without names, which allocates nothing.
+impl Default for Scope {
+    fn default() -> Self {
+        EMPTY.with(|(range_vars, columns, alias_errors)| Scope {
+            range_vars: Rc::clone(range_vars),
+            columns: Rc::clone(columns),
+            pseudo_columns: Rc::clone(columns),
+            select_aliases: Rc::clone(columns),
+            alias_errors: Rc::clone(alias_errors),
+            correlated: None,
+            expression_bindings: EMPTY_BINDINGS.with(Rc::clone),
+        })
+    }
+}
+
 impl Scope {
     /// This scope with `columns` as its columns, without the range variables and
     /// pseudo-columns that one of `names` shadows.
@@ -432,18 +447,6 @@ impl Scope {
             pseudo_columns,
             ..self
         }
-    }
-
-    pub(super) fn empty() -> Self {
-        EMPTY.with(|(range_vars, columns, alias_errors)| Scope {
-            range_vars: Rc::clone(range_vars),
-            columns: Rc::clone(columns),
-            pseudo_columns: Rc::clone(columns),
-            select_aliases: Rc::clone(columns),
-            alias_errors: Rc::clone(alias_errors),
-            correlated: None,
-            expression_bindings: EMPTY_BINDINGS.with(Rc::clone),
-        })
     }
 
     pub(super) fn bind_expression(&mut self, name: &str, column: r::ResolvedColumn) {
@@ -590,7 +593,7 @@ mod tests {
                 (0..1024).map(|id| named(id, format!("c{id}"))).collect(),
             )),
             select_aliases: Rc::new(NameList::new(vec![named(2000, "alias")])),
-            ..Scope::empty()
+            ..Scope::default()
         };
         let mut visible = original.clone();
         visible.bind_expression("c0", named(3000, "c0").column);
@@ -627,7 +630,7 @@ mod tests {
         let mut scope = Scope {
             columns: shared_names(vec![named(1, "x")]),
             select_aliases: shared_names(vec![named(2, "x")]),
-            ..Scope::empty()
+            ..Scope::default()
         };
         scope.bind_expression("X", named(3, "X").column);
         assert!(matches!(scope.select_alias("x"), Lookup::NotFound));
@@ -658,7 +661,7 @@ mod tests {
         );
         let mut scope = Scope {
             columns: shared_names(vec![NamedColumn::value_table("v", column)]),
-            ..Scope::empty()
+            ..Scope::default()
         };
         assert!(matches!(
             scope.lookup_unqualified("field"),
@@ -786,10 +789,10 @@ mod tests {
                 }]
                 .into(),
             ),
-            ..Scope::empty()
+            ..Scope::default()
         };
         for _ in 0..512 {
-            scope = Scope::empty().correlated_by(Some(Rc::new(CorrelationScope::new(scope))));
+            scope = Scope::default().correlated_by(Some(Rc::new(CorrelationScope::new(scope))));
         }
         assert!(matches!(scope.lookup_unqualified("X"), Lookup::ExplicitColumn(c) if c.id == 1));
         assert!(scope.range_var("T").is_some());
@@ -836,7 +839,7 @@ mod tests {
         let names = |id, name| Rc::new(NameList::new(vec![named(id, name)]));
         let outer = Rc::new(CorrelationScope::new(Scope {
             columns: names(6, "outer"),
-            ..Scope::empty()
+            ..Scope::default()
         }));
         let level = CorrelationScope::new(Scope {
             columns: names(1, "column"),
@@ -853,7 +856,7 @@ mod tests {
                 .into(),
             ),
             correlated: Some(Rc::clone(&outer)),
-            ..Scope::empty()
+            ..Scope::default()
         });
 
         for id in 1..=5 {

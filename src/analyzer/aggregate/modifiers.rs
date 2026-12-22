@@ -1,3 +1,4 @@
+use super::call::CallContext;
 use super::*;
 use crate::analyzer::{
     ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
@@ -29,25 +30,16 @@ impl Analyzer<'_> {
         modifiers: &ast::CallModifiers,
         at: Span,
     ) -> Result<()> {
-        if self.privacy_mode() == Some(PrivacyMode::AggregationThreshold) {
-            let unsupported = if modifiers.group_by.is_some() {
-                Some("GROUP BY")
-            } else if modifiers.where_clause.is_some() {
-                Some("WHERE filter")
-            } else if modifiers.having.is_some() {
-                Some("HAVING filter")
-            } else {
-                None
-            };
-            if let Some(modifier) = unsupported {
-                return Err(Error::invalid_clause_argument(
-                    Some(at),
-                    format!(
-                        "Aggregation Threshold Aggregation does not support aggregate functions \
-                         with {modifier} modifiers"
-                    ),
-                ));
-            }
+        if self.privacy_mode() == Some(PrivacyMode::AggregationThreshold)
+            && let Some(modifier) = grouping_or_filter_modifier(modifiers)
+        {
+            return Err(Error::invalid_clause_argument(
+                Some(at),
+                format!(
+                    "Aggregation Threshold Aggregation does not support aggregate functions with \
+                     {modifier} modifiers"
+                ),
+            ));
         }
         Ok(())
     }
@@ -88,10 +80,9 @@ impl Analyzer<'_> {
         function: ModifiedAggregate<'_>,
         order_by: &ast::OrderBy,
         call: &mut r::Expr,
-        distinct: bool,
-        arg_scope: &Scope,
-        multi_level: bool,
+        context: &CallContext<'_>,
     ) -> Result<Vec<r::OrderByItem>> {
+        let (scope, multi_level) = (context.scope, context.multi_level);
         if !function.supports_order_by_arguments() {
             return Err(function.modifier_in_arguments("ORDER BY", order_by.span));
         }
@@ -109,9 +100,9 @@ impl Analyzer<'_> {
         for item in &order_by.items {
             let expr = self.in_aggregate_level(multi_level, |analyzer| {
                 if multi_level {
-                    analyzer.resolve_ordering_expr(&item.expr, arg_scope)
+                    analyzer.resolve_ordering_expr(&item.expr, scope)
                 } else {
-                    analyzer.resolve_expr(&item.expr, arg_scope)
+                    analyzer.resolve_expr(&item.expr, scope)
                 }
             })?;
             if multi_level && self.has_grouping_call() {
@@ -131,7 +122,7 @@ impl Analyzer<'_> {
                 "Aggregate functions do not allow ORDER BY by index in arguments",
             ));
         }
-        if distinct {
+        if context.distinct {
             for (item, expr) in &resolved_order {
                 if !aggregate
                     .args
@@ -168,13 +159,7 @@ impl Analyzer<'_> {
                             "ORDER BY argument is neither an aggregate function nor a grouping key.",
                         ));
                     }
-                    let existing = self.aggregation.as_ref().and_then(|agg| {
-                        agg.pre_aggregate_list
-                            .iter()
-                            .find(|cc| same_expression_for_group_by(&cc.expr, &expr))
-                            .map(|cc| cc.column.clone())
-                    });
-                    match existing {
+                    match self.aggregation().precomputed_column_of(&expr).cloned() {
                         Some(column) => column,
                         None => {
                             let column = self.new_column_for_expr(
@@ -182,9 +167,7 @@ impl Analyzer<'_> {
                                 format!("$orderbycol{}", index + 1),
                                 &expr,
                             );
-                            self.aggregation
-                                .as_mut()
-                                .expect("aggregate call has query aggregation state")
+                            self.aggregation_mut()
                                 .pre_aggregate_list
                                 .push(r::ComputedColumn {
                                     column: column.clone(),
@@ -196,11 +179,7 @@ impl Analyzer<'_> {
                 }
             };
             if let r::Expr::AggregateFunctionCall(aggregate) = &mut *call
-                && let Some(computed) = self.aggregation.as_ref().and_then(|agg| {
-                    agg.pre_aggregate_list
-                        .iter()
-                        .find(|cc| cc.column.id == column.id)
-                })
+                && let Some(computed) = self.aggregation().precomputed(column.id)
             {
                 for arg in &mut aggregate.args {
                     if same_expression_for_group_by(arg, &computed.expr) {
@@ -241,9 +220,18 @@ impl Analyzer<'_> {
             .expect("LIMIT has either an expression or ALL");
         Ok(Box::new(self.resolve_limit_operand(
             expr,
-            &Scope::empty(),
+            &Scope::default(),
             LimitOperandClause::Limit,
         )?))
+    }
+}
+
+/// The modifier of a call that restricts or groups its rows, which privacy queries do not allow.
+pub(super) fn grouping_or_filter_modifier(modifiers: &ast::CallModifiers) -> Option<&'static str> {
+    if modifiers.group_by.is_some() {
+        Some("GROUP BY")
+    } else {
+        modifiers.where_clause.as_ref().map(|_| "WHERE filter")
     }
 }
 

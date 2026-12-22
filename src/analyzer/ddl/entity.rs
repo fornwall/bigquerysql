@@ -87,7 +87,7 @@ impl Analyzer<'_> {
         &mut self,
         body: &ast::Expr,
     ) -> Result<(Option<String>, Option<String>)> {
-        match self.resolve_expr(body, &Scope::empty())? {
+        match self.resolve_expr(body, &Scope::default())? {
             r::Expr::Literal {
                 value: r::Value::Json(json),
                 ..

@@ -191,9 +191,9 @@ impl Analyzer<'_> {
 
         let mut scope = match join.as_ref().map(|j| &j.input) {
             Some((_, left_scope)) => left_scope.clone(),
-            None => Scope::empty(),
+            None => Scope::default(),
         };
-        let mut right_scope = Scope::empty();
+        let mut right_scope = Scope::default();
         let condition = join.as_ref().and_then(|join| join.condition);
         let produced_into = if matches!(condition, Some(ast::JoinCondition::Using { .. })) {
             &mut right_scope

@@ -24,7 +24,7 @@ pub(super) fn scope_rejecting_every_column<'a>(
         .collect();
     Scope {
         alias_errors: Rc::new(rejections),
-        ..Scope::empty()
+        ..Scope::default()
     }
 }
 

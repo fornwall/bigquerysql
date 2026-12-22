@@ -109,7 +109,7 @@ impl Analyzer<'_> {
                 "calling a procedure whose parameter is templated or a relation",
             ));
         };
-        let resolved = self.resolve_expr_in_clause("CALL argument", expr, &Scope::empty())?;
+        let resolved = self.resolve_expr_in_clause("CALL argument", expr, &Scope::default())?;
         Ok(r::CallArgument {
             expr: self.assign_written_expression(resolved, expr, target)?,
             mode: parameter.mode,

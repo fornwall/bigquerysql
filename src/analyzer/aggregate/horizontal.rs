@@ -1,5 +1,4 @@
 use super::*;
-use crate::analyzer::HorizontalAggregationContext;
 
 pub(in crate::analyzer) struct HorizontalAggregateInput {
     array: r::Expr,
@@ -14,28 +13,19 @@ impl Analyzer<'_> {
         modifiers: Option<&ast::CallModifiers>,
         resolve: impl FnOnce(&mut Self) -> Result<r::Expr>,
     ) -> Result<r::Expr> {
-        if let Some(modifiers) = modifiers {
-            let rejection = if let Some(group_by) = &modifiers.group_by {
-                Some((
-                    group_by.span,
-                    "Horizontal aggregates do not support multi-level aggregation",
-                ))
-            } else if let Some(where_clause) = &modifiers.where_clause {
-                Some((
-                    where_clause.span,
-                    "Horizontal aggregates do not support WHERE clause aggregate filtering",
-                ))
-            } else {
-                modifiers.having.as_ref().map(|having| {
-                    (
-                        having.span,
-                        "Horizontal aggregates do not support HAVING clause aggregate filtering",
-                    )
-                })
-            };
-            if let Some((at, message)) = rejection {
-                return Err(Error::invalid_clause_argument(Some(at), message));
-            }
+        let unsupported =
+            modifiers.and_then(
+                |modifiers| match (&modifiers.group_by, &modifiers.where_clause) {
+                    (Some(group_by), _) => Some((group_by.span, "multi-level aggregation")),
+                    (None, Some(filter)) => Some((filter.span, "WHERE clause aggregate filtering")),
+                    (None, None) => None,
+                },
+            );
+        if let Some((at, modifier)) = unsupported {
+            return Err(Error::invalid_clause_argument(
+                Some(at),
+                format!("Horizontal aggregates do not support {modifier}"),
+            ));
         }
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate {
             return Err(Error::invalid_clause_argument(
@@ -44,20 +34,17 @@ impl Analyzer<'_> {
             ));
         }
         assert!(self.horizontal_aggregate_input.is_none());
-        let saved =
-            self.aggregation
-                .replace(Aggregation::new(Rc::new(scope.clone()), None, Vec::new()));
+        let saved = self.aggregation.replace(Aggregation {
+            pre_scope: scope.clone(),
+            ..Aggregation::default()
+        });
         let context = ExprContext {
             allows_aggregation: true,
             horizontal_aggregation: HorizontalAggregationContext::InAggregate,
             ..self.expr_context.clone()
         };
         let result = self.in_context(context, resolve);
-        let local = self
-            .aggregation
-            .take()
-            .expect("horizontal aggregation state");
-        self.aggregation = saved;
+        let local = std::mem::replace(&mut self.aggregation, saved);
         let input = self.horizontal_aggregate_input.take();
         let call = result?;
         let Some(input) = input else {
@@ -72,7 +59,9 @@ impl Analyzer<'_> {
         Ok(r::Expr::ArrayAggregate(Box::new(r::ArrayAggregate {
             array: input.array,
             element_column: input.element_column,
-            pre_aggregate_computed_column_list: local.pre_aggregate_list,
+            pre_aggregate_computed_column_list: local
+                .expect("the aggregation set above")
+                .pre_aggregate_list,
             aggregate: r::Expr::AggregateFunctionCall(aggregate),
         })))
     }

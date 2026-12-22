@@ -33,7 +33,7 @@ impl Analyzer<'_> {
     pub(in crate::analyzer) fn validate_column_for_aggregate_or_analytic_support(
         &self,
         column: &r::ResolvedColumn,
-        written: &str,
+        name: &str,
         at: Span,
     ) -> Result<()> {
         let Some(&(_, calls)) = self
@@ -51,7 +51,7 @@ impl Analyzer<'_> {
                 "Analytic function cannot be an argument of another analytic function",
             ));
         }
-        validate_aggregate_and_analytic_support(calls, false, written, &self.expr_context, at)
+        validate_aggregate_and_analytic_support(calls, false, name, &self.expr_context, at)
     }
 
     pub(in crate::analyzer) fn reads_analytic(&self, expr: &r::Expr) -> bool {
@@ -72,30 +72,26 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         if let Some(agg) = &self.aggregation
-            && let Some(column) = agg.select_column_key(index)
+            && let Some(column) = agg.select_item_keys.get(&index)
         {
             return Ok(r::Expr::local_column_ref(column.clone()));
         }
         let SelectItemKind::Expr { ast, .. } = item.kind else {
-            let reject = |named: &str| {
+            let not_grouped = |name: &str| {
                 Err(Error::not_grouped_or_aggregated(
                     Some(item.span()),
                     format!(
-                        "Star expansion expression references column {named} which is neither \
+                        "Star expansion expression references column {name} which is neither \
                          grouped nor aggregated"
                     ),
                 ))
             };
             let r::Expr::ColumnRef { column, .. } = &item.resolved else {
-                return reject(&item.name);
+                return not_grouped(&item.name);
             };
-            let agg = self
-                .aggregation
-                .as_ref()
-                .expect("the second pass only runs with an aggregation context");
-            return match agg.grouped.get(&column.id) {
+            return match self.aggregation().grouped.get(&column.id) {
                 Some(post) => Ok(r::Expr::local_column_ref(post.clone())),
-                None => reject(&column.name),
+                None => not_grouped(&column.name),
             };
         };
         let Some(key) = self
@@ -126,7 +122,7 @@ impl Analyzer<'_> {
         if self.expr_context.is_post_distinct {
             return Err(post_group_by_error);
         }
-        let Some(pre_scope) = self.aggregation.as_ref().map(|a| Rc::clone(&a.pre_scope)) else {
+        let Some(pre_scope) = self.aggregation.as_ref().map(|a| a.pre_scope.clone()) else {
             return Err(post_group_by_error);
         };
         let context = ExprContext::clause("ORDER BY");
@@ -135,7 +131,7 @@ impl Analyzer<'_> {
         };
         self.aggregation
             .as_ref()
-            .and_then(|agg| agg.written_expression_key(&pre))
+            .and_then(|agg| agg.definition_key(&pre))
             .cloned()
             .map(r::Expr::local_column_ref)
             .ok_or(post_group_by_error)
@@ -150,13 +146,11 @@ impl Analyzer<'_> {
         ordinals: crate::analyzer::OrderByOrdinals,
     ) -> Result<crate::analyzer::order_by::OrderByPlan> {
         assert_eq!(sources.len(), columns.len());
-        let mut distinct = Aggregation::new(
-            Rc::new(scope.with_select_aliases(columns)),
-            None,
-            Vec::new(),
-        );
+        let mut distinct = Aggregation {
+            pre_scope: scope.with_select_aliases(columns),
+            ..Aggregation::default()
+        };
         for (source, named) in sources.into_iter().zip(columns.iter()) {
-            distinct.record_grouped_path(&source, named.column.clone());
             distinct.push_group_key(named.column.clone(), source, None);
         }
         let saved = self.aggregation.replace(distinct);
@@ -194,10 +188,7 @@ impl Analyzer<'_> {
                 r::Expr::local_column_ref(column.clone()),
             );
             self.recorded_column_access.insert(column.id);
-            let agg = self
-                .aggregation
-                .as_mut()
-                .expect("checked at the top of the loop");
+            let agg = self.aggregation_mut();
             if let Some((base, names)) = field_path(&expr) {
                 agg.select_list_paths.push((base.id, names, column.clone()));
             }
@@ -239,9 +230,7 @@ impl Analyzer<'_> {
             }
         }
         let scope = agg.pre_scope.with_aggregate_aliases(aliases, alias_errors);
-        if let Some(agg) = self.aggregation.as_mut() {
-            agg.pre_scope = Rc::new(scope);
-        }
+        self.aggregation_mut().pre_scope = scope;
     }
 
     pub(in crate::analyzer) fn resolve_having(

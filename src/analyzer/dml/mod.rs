@@ -101,7 +101,7 @@ impl Analyzer<'_> {
                     row_list.push(self.resolve_insert_row(
                         row,
                         &insert_column_list,
-                        &Scope::empty(),
+                        &Scope::default(),
                     )?);
                 }
                 r::InsertSource::Rows(row_list)
@@ -744,7 +744,7 @@ impl Analyzer<'_> {
                 );
                 let rows = self.resolve_limit_operand(
                     &clause.value,
-                    &Scope::empty(),
+                    &Scope::default(),
                     LimitOperandClause::AssertRowsModified,
                 )?;
                 Some(r::AssertRowsModified { rows })

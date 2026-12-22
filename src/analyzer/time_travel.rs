@@ -38,7 +38,7 @@ impl Analyzer<'_> {
                 analyzer.resolve_expr_in_clause(
                     "standalone expression",
                     &clause.expr,
-                    &Scope::empty(),
+                    &Scope::default(),
                 )
             },
         );

@@ -346,7 +346,7 @@ impl Analyzer<'_> {
     pub(super) fn graph_scope(&self, names: &[NamedColumn]) -> Scope {
         let mut scope = Scope {
             columns: Rc::new(NameList::new(names.to_vec())),
-            ..Scope::empty()
+            ..Scope::default()
         };
         if names.iter().any(|named| named.is_value_table_column) {
             scope.range_vars = Rc::new(

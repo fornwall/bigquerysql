@@ -159,7 +159,7 @@ impl Analyzer<'_> {
                 match stmt.source.as_ref() {
                     Some(ast::InsertSource::Values(rows)) => {
                         for row in &rows.rows {
-                            self.resolve_insert_row(row, &columns, &Scope::empty())?;
+                            self.resolve_insert_row(row, &columns, &Scope::default())?;
                         }
                     }
                     Some(ast::InsertSource::Query(query)) => {

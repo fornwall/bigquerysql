@@ -63,7 +63,7 @@ impl Analyzer<'_> {
 
         let scope = Scope {
             columns: Rc::new(NameList::new(pattern_names.to_vec())),
-            ..Scope::empty()
+            ..Scope::default()
         }
         .correlated_by(self.correlation.clone());
         let context = ExprContext {

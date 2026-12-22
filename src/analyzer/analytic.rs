@@ -1311,7 +1311,7 @@ fn check_window_support(
     }
     super::aggregate::reject_ungroupable_distinct_argument(
         args,
-        super::aggregate::DistinctSubject::AnalyticAggregate,
+        "Analytic aggregate functions",
         span,
     )?;
     if function.kind() != FunctionKind::Aggregate || !function.supports_distinct() {

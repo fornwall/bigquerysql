@@ -19,7 +19,7 @@ impl Analyzer<'_> {
         tp: &ast::TablePathExpression,
     ) -> Result<(r::Scan, Scope)> {
         self.check_postfix_table_operators(tp.pivot.is_some(), &tp.postfix)?;
-        let outer = Scope::empty().correlated_by(self.correlation.clone());
+        let outer = Scope::default().correlated_by(self.correlation.clone());
         let path = match &tp.base {
             ast::TablePathBase::Unnest(unnest) => {
                 return self.resolve_array_scan(

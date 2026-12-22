@@ -43,7 +43,7 @@ impl Analyzer<'_> {
         &mut self,
         for_system_time: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
-        let scope = crate::analyzer::Scope::empty().correlated_by(self.correlation.clone());
+        let scope = crate::analyzer::Scope::default().correlated_by(self.correlation.clone());
         self.resolve_expr_in_clause(
             "FOR SYSTEM_TIME AS OF clause",
             &for_system_time.expr,

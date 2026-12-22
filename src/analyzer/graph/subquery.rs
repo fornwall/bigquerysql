@@ -205,7 +205,7 @@ impl Analyzer<'_> {
 
         let capture_scope = Scope {
             columns: Rc::new(NameList::new(captures.clone())),
-            ..Scope::empty()
+            ..Scope::default()
         };
         let outer_correlation = self
             .correlation

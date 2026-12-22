@@ -64,7 +64,7 @@ impl Analyzer<'_> {
         let Some(with) = &select.with_modifier else {
             return Ok(None);
         };
-        let Some(mode) = PrivacyMode::of_written(&with.kind.name) else {
+        let Some(mode) = PrivacyMode::of_keyword(&with.kind.name) else {
             return Err(Error::invalid_clause(
                 Some(with.kind.span),
                 format!(
@@ -165,7 +165,7 @@ impl Analyzer<'_> {
                     analyzer.resolve_opaque_enum_argument(&entry.value, &ty, &coercion_message)
                 }
                 OptionValue::Coerced(ty) => {
-                    let empty = Scope::empty();
+                    let empty = Scope::default();
                     let value = analyzer.resolve_expr(&entry.value, &empty)?;
                     analyzer.coerce_expr_to_type(
                         value,
@@ -269,7 +269,7 @@ impl Analyzer<'_> {
             };
             return Ok(types::lit(r::Value::Enum(number), ty.clone()));
         }
-        let empty = Scope::empty();
+        let empty = Scope::default();
         let resolved = self.resolve_expr(expr, &empty)?;
         self.coerce_expr_to_type(
             resolved,

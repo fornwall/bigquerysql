@@ -6,12 +6,6 @@ use crate::stable_sort;
 const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND operator to \
      pre-compute these expressions and assign names, and then reference those columns by name here";
 
-#[derive(Clone, Copy)]
-enum GroupingNames<'s, 'a> {
-    SelectList(&'s SelectAliases<'a>),
-    PipeAggregateInput,
-}
-
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_group_by(
         &mut self,
@@ -21,33 +15,16 @@ impl Analyzer<'_> {
         each_grouping_item_is_an_output_column: bool,
     ) -> Result<()> {
         let hints = self.resolve_hint(group_by.hint.as_ref())?;
-        if let Some(agg) = self.aggregation.as_mut() {
-            agg.hints = hints;
-            agg.has_group_by = true;
-        }
-        match &group_by.kind {
-            ast::GroupByKind::All(_) => {
-                self.resolve_group_by_all(select_columns)?;
-            }
-            ast::GroupByKind::Items(items) if each_grouping_item_is_an_output_column => {
-                self.resolve_grouping_items(
-                    items,
-                    group_by.and_order_by,
-                    scope,
-                    GroupingNames::PipeAggregateInput,
-                )?;
-            }
-            ast::GroupByKind::Items(items) => {
-                let select_aliases = SelectAliases::new(select_columns);
-                self.resolve_grouping_items(
-                    items,
-                    group_by.and_order_by,
-                    scope,
-                    GroupingNames::SelectList(&select_aliases),
-                )?;
-            }
-        }
-        Ok(())
+        let aggregation = self.aggregation_mut();
+        aggregation.hints = hints;
+        aggregation.has_group_by = true;
+        let items = match &group_by.kind {
+            ast::GroupByKind::All(_) => return self.resolve_group_by_all(select_columns),
+            ast::GroupByKind::Items(items) => items,
+        };
+        let select_list =
+            (!each_grouping_item_is_an_output_column).then(|| SelectAliases::new(select_columns));
+        self.resolve_grouping_items(items, group_by.and_order_by, scope, select_list.as_ref())
     }
 
     fn resolve_grouping_items(
@@ -55,9 +32,9 @@ impl Analyzer<'_> {
         items: &[ast::GroupingItem],
         and_order_by: bool,
         scope: &Scope,
-        names: GroupingNames<'_, '_>,
+        select_list: Option<&SelectAliases<'_>>,
     ) -> Result<()> {
-        let pipe_aggregate = matches!(names, GroupingNames::PipeAggregateInput);
+        let pipe_aggregate = select_list.is_none();
         for item in items {
             if !pipe_aggregate && (item.alias.is_some() || item.order.is_some()) {
                 return Err(Error::unsupported(
@@ -102,7 +79,7 @@ impl Analyzer<'_> {
                     let column = self.resolve_grouping_item(
                         expr,
                         scope,
-                        names,
+                        select_list,
                         false,
                         item.alias.as_ref().map(|alias| alias.name.name.as_str()),
                     )?;
@@ -129,13 +106,9 @@ impl Analyzer<'_> {
                 ast::GroupingItemKind::RollupOrCube(node) => {
                     not_with_and_order_by(node.kind.keyword(), item.span)?;
                     only_grouping_item(node.kind.keyword(), node.span)?;
-                    let before = self.group_by_len();
-                    let set = self.resolve_rollup_or_cube(node, scope, names)?;
-                    self.aggregation
-                        .as_mut()
-                        .expect("GROUP BY state")
-                        .grouping_set_list
-                        .push(set);
+                    let before = self.aggregation().group_by_list.len();
+                    let set = self.resolve_rollup_or_cube(node, scope, select_list)?;
+                    self.aggregation_mut().grouping_set_list.push(set);
                     if pipe_aggregate {
                         self.append_pipe_group_columns_since(before);
                     }
@@ -143,22 +116,18 @@ impl Analyzer<'_> {
                 ast::GroupingItemKind::GroupingSets(list) => {
                     not_with_and_order_by("GROUPING SETS", item.span)?;
                     only_grouping_item("GROUPING SETS", list.span)?;
-                    let before = self.group_by_len();
+                    let before = self.aggregation().group_by_list.len();
                     for set in &list.sets {
                         let resolved = match &set.kind {
                             ast::GroupingSetKind::Empty => r::GroupingSet::Set(Vec::new()),
                             ast::GroupingSetKind::Expr(expr) => r::GroupingSet::Set(
-                                self.resolve_grouping_set_columns(expr, scope, names, None)?,
+                                self.resolve_grouping_set_columns(expr, scope, select_list, None)?,
                             ),
                             ast::GroupingSetKind::RollupOrCube(node) => {
-                                self.resolve_rollup_or_cube(node, scope, names)?
+                                self.resolve_rollup_or_cube(node, scope, select_list)?
                             }
                         };
-                        self.aggregation
-                            .as_mut()
-                            .expect("GROUP BY state")
-                            .grouping_set_list
-                            .push(resolved);
+                        self.aggregation_mut().grouping_set_list.push(resolved);
                     }
                     if pipe_aggregate {
                         self.append_pipe_group_columns_since(before);
@@ -170,23 +139,22 @@ impl Analyzer<'_> {
     }
 
     fn append_pipe_group_columns_since(&mut self, before: usize) {
-        let grouped = &self
+        let keys = &self
             .aggregation
             .as_ref()
-            .expect("GROUP BY state")
+            .expect("an open aggregation")
             .group_by_list;
-        self.select_projects.pipe_aggregate_group_columns.extend(
-            grouped[before..]
-                .iter()
-                .map(|computed| NamedColumn::explicit_of(computed.column.clone())),
-        );
+        let columns = keys[before..].iter().map(|key| key.column.clone());
+        self.select_projects
+            .pipe_aggregate_group_columns
+            .extend(columns.map(NamedColumn::explicit_of));
     }
 
     fn resolve_rollup_or_cube(
         &mut self,
         node: &ast::RollupOrCube,
         scope: &Scope,
-        names: GroupingNames<'_, '_>,
+        select_list: Option<&SelectAliases<'_>>,
     ) -> Result<r::GroupingSet> {
         let mut elements = Vec::with_capacity(node.exprs.len());
         let keyword = node.kind.keyword();
@@ -195,7 +163,7 @@ impl Analyzer<'_> {
                 column_list: self.resolve_grouping_set_columns(
                     expr,
                     scope,
-                    names,
+                    select_list,
                     Some(keyword),
                 )?,
             });
@@ -210,7 +178,7 @@ impl Analyzer<'_> {
         &mut self,
         expr: &ast::Expr,
         scope: &Scope,
-        names: GroupingNames<'_, '_>,
+        select_list: Option<&SelectAliases<'_>>,
         tuple_owner: Option<&str>,
     ) -> Result<Vec<r::Expr>> {
         let expressions: Vec<&ast::Expr> =
@@ -235,7 +203,7 @@ impl Analyzer<'_> {
         // A key written twice in one set groups once, as upstream lists it.
         let mut columns: Vec<r::ResolvedColumn> = Vec::with_capacity(expressions.len());
         for expr in expressions {
-            let column = self.resolve_grouping_item(expr, scope, names, true, None)?;
+            let column = self.resolve_grouping_item(expr, scope, select_list, true, None)?;
             if !columns.iter().any(|seen| seen.id == column.id) {
                 columns.push(column);
             }
@@ -249,20 +217,19 @@ impl Analyzer<'_> {
             if self.select_item_calls(item).any() {
                 continue;
             }
-            let written = match self.aggregation.as_ref() {
-                Some(agg) => agg.pre_group_by_expr(&item.resolved),
-                None => &item.resolved,
-            }
-            .clone();
+            let expr = self
+                .aggregation()
+                .precomputed_definition(&item.resolved)
+                .unwrap_or(&item.resolved);
             let mut referenced = Vec::new();
-            collect_field_paths(&written, &mut referenced);
+            collect_field_paths(expr, &mut referenced);
             referenced.retain(|(column, _)| !self.is_correlated_column(column));
             if referenced.is_empty() {
                 continue;
             }
-            let path =
-                field_path(&written).filter(|(column, _)| !self.is_correlated_column(column));
-            let path = path.map(|(column, names)| (column.id, names));
+            let path = field_path(expr)
+                .filter(|(column, _)| !self.is_correlated_column(column))
+                .map(|(column, names)| (column.id, names));
             candidates.push((index, referenced, path));
         }
 
@@ -330,112 +297,56 @@ impl Analyzer<'_> {
                 ));
             }
             let column = self.group_by_all_key(Arc::clone(&item.name), item.resolved.clone());
-            self.aggregation
-                .as_mut()
-                .expect("GROUP BY state")
-                .record_select_column_key(index, column);
+            self.aggregation_mut()
+                .select_item_keys
+                .insert(index, column);
         }
         Ok(())
     }
 
     fn group_by_all_key(&mut self, name: Arc<str>, key: r::Expr) -> r::ResolvedColumn {
-        let existing = self
-            .aggregation
-            .as_ref()
-            .and_then(|agg| {
-                agg.field_path_key(&key)
-                    .or_else(|| agg.expression_key(&key))
-            })
-            .cloned();
+        let aggregation = self.aggregation();
+        let existing = aggregation
+            .field_path_key(&key)
+            .or_else(|| aggregation.expression_key(&key));
         if let Some(column) = existing {
-            return column;
+            return column.clone();
         }
-        let column = self.new_column_for_expr(
-            self.aggregation_column_producer(GROUP_BY_PRODUCER),
-            name,
-            &key,
-        );
-        let agg = self.aggregation.as_mut().expect("GROUP BY state");
-        agg.record_grouped_path(&key, column.clone());
-        agg.push_group_key(column.clone(), key, None);
-        column
+        let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
+        self.add_group_key(producer, name, key, None)
     }
 
+    /// Groups by `expr`, returning the column of its key. Without a select list, `expr` names an
+    /// input column of a pipe AGGREGATE.
     fn resolve_grouping_item(
         &mut self,
         expr: &ast::Expr,
         scope: &Scope,
-        names: GroupingNames<'_, '_>,
+        select_list: Option<&SelectAliases<'_>>,
         from_grouping_set: bool,
         output_alias: Option<&str>,
     ) -> Result<r::ResolvedColumn> {
         let node = expr.unparenthesized();
         let at = node.span();
-        let select_list = match names {
-            GroupingNames::SelectList(aliases) => Some(aliases.items),
-            GroupingNames::PipeAggregateInput => None,
-        };
-        let mut matched: Option<(usize, &SelectItem<'_>)> = None;
-        if let GroupingNames::SelectList(aliases) = names
-            && let ast::Expr::Path(path) = node
-        {
-            let head = &path.names[0].name;
-            if let Some(index) = aliases.find(head, at)? {
-                let item = &aliases.items[index];
-                self.reject_aggregate_or_analytic_group_key(item, head, at)?;
-                if path.names.len() != 1 {
-                    return Err(Error::invalid_clause_argument(
-                        Some(at),
-                        format!("Cannot GROUP BY field references from SELECT list alias {head}"),
-                    ));
-                }
-                matched = Some((index, item));
+        let mut selected = match (select_list, node) {
+            (Some(select_list), ast::Expr::Path(path)) => {
+                self.select_item_of_alias(select_list, path, at)?
             }
-        }
-
-        let mut resolved = None;
-        if matched.is_none() {
-            let value = self.in_group_by(|analyzer| analyzer.resolve_expr(expr, scope))?;
+            _ => None,
+        };
+        let mut value = None;
+        if selected.is_none() {
+            let resolved = self.resolve_expr_in_clause("GROUP BY", expr, scope)?;
             if let r::Expr::Literal {
                 value: r::Value::Int64(ordinal),
                 has_explicit_type: false,
                 ..
-            } = &value
+            } = resolved
             {
-                let Some(select_list) = select_list else {
-                    return Err(Error::invalid_clause_argument(
-                        Some(at),
-                        "GROUP BY ordinal not allowed in pipe AGGREGATE",
-                    ));
-                };
-                let gql_operator = match self.aggregation.as_ref().map(|agg| agg.output) {
-                    Some(super::AggregationOutput::GraphReturn) => Some("RETURN"),
-                    Some(super::AggregationOutput::GraphWith) => Some("WITH"),
-                    _ => None,
-                };
-                if let Some(operator) = gql_operator {
-                    return Err(Error::invalid_clause_argument(
-                        Some(at),
-                        format!("GROUP BY ordinal is not allowed in {operator}"),
-                    ));
-                }
-                let ordinal = *ordinal;
-                let Some(index) = usize::try_from(ordinal)
-                    .ok()
-                    .and_then(|n| n.checked_sub(1))
-                    .filter(|i| *i < select_list.len())
-                else {
-                    return Err(Error::invalid_clause_argument(
-                        Some(at),
-                        format!("GROUP BY is out of SELECT column number range: {ordinal}"),
-                    ));
-                };
-                let item = &select_list[index];
-                self.reject_aggregate_or_analytic_group_key(item, &ordinal.to_string(), at)?;
-                matched = Some((index, item));
+                selected = Some(self.select_item_at_ordinal(select_list, ordinal, at)?);
             } else {
-                if select_list.is_none() && from_grouping_set && implicit_field_name(expr).is_none()
-                {
+                let is_anonymous = implicit_field_name(expr).is_none();
+                if select_list.is_none() && from_grouping_set && is_anonymous {
                     return Err(Error::invalid_clause_argument(
                         Some(at),
                         format!(
@@ -447,46 +358,38 @@ impl Analyzer<'_> {
                 if let r::Expr::Literal {
                     has_explicit_type: false,
                     ..
-                } = value
+                } = resolved
                 {
                     return Err(Error::invalid_clause_argument(
                         Some(at),
                         "Cannot GROUP BY literal values",
                     ));
                 }
-                resolved = Some(value);
+                value = Some(resolved);
             }
         }
 
-        let mut pre_expr = None;
-        if let Some(value) = resolved.take() {
-            resolved = Some(match self.precomputed_group_column(&value) {
+        let aggregation = self.aggregation();
+        let (key, name, definition) = if let Some((index, item)) = selected {
+            if let Some(key) = aggregation.select_item_keys.get(&index) {
+                return Ok(key.clone());
+            }
+            let definition = aggregation.precomputed_definition(&item.resolved).cloned();
+            (item.resolved.clone(), Arc::clone(&item.name), definition)
+        } else {
+            let value = value.expect("an item that selects none has a value");
+            let name = output_alias
+                .or_else(|| implicit_field_name(expr))
+                .map_or_else(
+                    || format!("$groupbycol{}", aggregation.group_by_list.len() + 1).into(),
+                    Arc::from,
+                );
+            match aggregation.precomputed_column_of(&value) {
                 Some(column) => {
-                    pre_expr = Some(value);
-                    r::Expr::local_column_ref(column)
+                    let key = r::Expr::local_column_ref(column.clone());
+                    (key, name, Some(value))
                 }
-                None => value,
-            });
-        }
-
-        if let Some((index, _)) = matched
-            && let Some(key) = self
-                .aggregation
-                .as_ref()
-                .and_then(|agg| agg.select_column_key(index))
-        {
-            return Ok(key.clone());
-        }
-
-        let (key, name) = match matched {
-            Some((_, item)) => (item.resolved.clone(), Arc::clone(&item.name)),
-            None => {
-                let key = resolved.expect("one of the two branches produced an expression");
-                let ordinal = self.group_by_len() + 1;
-                let name: Arc<str> = output_alias
-                    .or_else(|| implicit_field_name(expr))
-                    .map_or_else(|| format!("$groupbycol{ordinal}").into(), Arc::from);
-                (key, name)
+                None => (value, name, None),
             }
         };
 
@@ -496,75 +399,112 @@ impl Analyzer<'_> {
                 format!("Grouping by expressions of type {description} is not allowed"),
             ));
         }
-
         self.reject_struct_group_by_key(&key)?;
 
-        let written_key = match (pre_expr, matched) {
-            (Some(written), _) => Some(written),
-            (None, Some(_)) => self
-                .aggregation
-                .as_ref()
-                .and_then(|agg| agg.precomputed_definition(&key))
-                .cloned(),
-            (None, None) => None,
+        let aggregation = self.aggregation();
+        let existing = if !from_grouping_set {
+            aggregation.field_path_key(&key)
+        } else if select_list.is_some() {
+            aggregation.expression_key(&key)
+        } else {
+            aggregation.pipe_grouping_set_key(&key, at)?
         };
-
-        let existing = match names {
-            GroupingNames::PipeAggregateInput if from_grouping_set => {
-                self.equivalent_pipe_grouping_set_key(&key, at)?
-            }
-            GroupingNames::PipeAggregateInput | GroupingNames::SelectList(_) => self
-                .aggregation
-                .as_ref()
-                .and_then(|agg| {
-                    if from_grouping_set {
-                        agg.expression_key(&key)
-                    } else {
-                        agg.field_path_key(&key)
-                    }
-                })
-                .cloned(),
-        };
-        let column = match existing {
+        let column = match existing.cloned() {
             Some(column) => column,
             None => {
-                let column = self.new_column_for_expr(
-                    self.aggregation_column_producer(GROUP_BY_PRODUCER),
-                    name,
-                    &key,
-                );
-                let agg = self
-                    .aggregation
-                    .as_mut()
-                    .expect("a GROUP BY is only resolved with an aggregation context installed");
-                agg.record_grouped_path(&key, column.clone());
-                agg.push_group_key(column.clone(), key, written_key);
-                column
+                let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
+                self.add_group_key(producer, name, key, definition)
             }
         };
-        if let Some((index, _)) = matched
-            && let Some(agg) = self.aggregation.as_mut()
-        {
-            agg.record_select_column_key(index, column.clone());
+        if let Some((index, _)) = selected {
+            self.aggregation_mut()
+                .select_item_keys
+                .insert(index, column.clone());
         }
         Ok(column)
     }
 
-    fn equivalent_pipe_grouping_set_key(
+    /// The select list item whose alias `path` starts with.
+    fn select_item_of_alias<'s>(
         &self,
-        key: &r::Expr,
+        select_list: &SelectAliases<'s>,
+        path: &ast::PathExpression,
         at: Span,
-    ) -> Result<Option<r::ResolvedColumn>> {
-        let Some(agg) = self.aggregation.as_ref() else {
+    ) -> Result<Option<(usize, &'s SelectItem<'s>)>> {
+        let alias = &path.names[0].name;
+        let Some(index) = select_list.find(alias, at)? else {
             return Ok(None);
         };
-        if let Some(column) = agg.expression_key(key) {
-            return Ok(Some(column.clone()));
+        let item = &select_list.items[index];
+        self.reject_aggregate_or_analytic_group_key(item, alias, at)?;
+        if path.names.len() != 1 {
+            return Err(Error::invalid_clause_argument(
+                Some(at),
+                format!("Cannot GROUP BY field references from SELECT list alias {alias}"),
+            ));
         }
-        if agg
-            .group_by_list
-            .iter()
-            .any(|computed| compare_for_group_by(key, &computed.expr) == GroupKeyMatch::Unknown)
+        Ok(Some((index, item)))
+    }
+
+    fn select_item_at_ordinal<'s>(
+        &self,
+        select_list: Option<&SelectAliases<'s>>,
+        ordinal: i64,
+        at: Span,
+    ) -> Result<(usize, &'s SelectItem<'s>)> {
+        let invalid = |message| Err(Error::invalid_clause_argument(Some(at), message));
+        let Some(select_list) = select_list else {
+            return invalid("GROUP BY ordinal not allowed in pipe AGGREGATE".to_owned());
+        };
+        for (output, operator) in [
+            (AggregationOutput::GraphReturn, "RETURN"),
+            (AggregationOutput::GraphWith, "WITH"),
+        ] {
+            if self.aggregates_into(output) {
+                return invalid(format!("GROUP BY ordinal is not allowed in {operator}"));
+            }
+        }
+        let index = usize::try_from(ordinal).unwrap_or(0).wrapping_sub(1);
+        let Some(item) = select_list.items.get(index) else {
+            return invalid(format!(
+                "GROUP BY is out of SELECT column number range: {ordinal}"
+            ));
+        };
+        self.reject_aggregate_or_analytic_group_key(item, &ordinal.to_string(), at)?;
+        Ok((index, item))
+    }
+
+    fn reject_aggregate_or_analytic_group_key(
+        &self,
+        item: &SelectItem<'_>,
+        name: &str,
+        at: Span,
+    ) -> Result<()> {
+        validate_aggregate_and_analytic_support(
+            self.select_item_calls(item),
+            item.calls_group_by_modifiers(),
+            name,
+            &ExprContext::clause("GROUP BY"),
+            at,
+        )
+    }
+
+    pub(super) fn reject_struct_group_by_key(&self, key: &r::Expr) -> Result<()> {
+        if self.defers_body || self.aggregates_into(AggregationOutput::Pivot) {
+            return Ok(());
+        }
+        reject_struct_group_by_key(key)
+    }
+}
+
+impl Aggregation {
+    /// The key a pipe AGGREGATE's grouping set shares with `key`, which needs every key to be
+    /// comparable, since each distinct one is an output column.
+    fn pipe_grouping_set_key(&self, key: &r::Expr, at: Span) -> Result<Option<&r::ResolvedColumn>> {
+        let existing = self.expression_key(key);
+        let mut keys = self.group_by_list.iter();
+        if existing.is_none()
+            && keys.any(|other| compare_for_group_by(key, &other.expr) == GroupKeyMatch::Unknown)
         {
             return Err(Error::invalid_clause_argument(
                 Some(at),
@@ -575,52 +515,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        Ok(None)
-    }
-
-    fn reject_aggregate_or_analytic_group_key(
-        &self,
-        item: &SelectItem<'_>,
-        written: &str,
-        at: Span,
-    ) -> Result<()> {
-        validate_aggregate_and_analytic_support(
-            self.select_item_calls(item),
-            item.calls_group_by_modifiers(),
-            written,
-            &ExprContext::clause("GROUP BY"),
-            at,
-        )
-    }
-
-    fn precomputed_group_column(&self, value: &r::Expr) -> Option<r::ResolvedColumn> {
-        self.aggregation
-            .as_ref()?
-            .pre_aggregate_list
-            .iter()
-            .find(|cc| same_expression_for_group_by(value, &cc.expr))
-            .map(|cc| cc.column.clone())
-    }
-
-    fn group_by_len(&self) -> usize {
-        self.aggregation
-            .as_ref()
-            .map_or(0, |agg| agg.group_by_list.len())
-    }
-
-    pub(super) fn reject_struct_group_by_key(&self, key: &r::Expr) -> Result<()> {
-        let in_a_pivot = self
-            .aggregation
-            .as_ref()
-            .is_some_and(|agg| agg.output == AggregationOutput::Pivot);
-        if self.defers_body || in_a_pivot {
-            return Ok(());
-        }
-        reject_struct_group_by_key(key)
-    }
-
-    fn in_group_by<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        self.in_context(ExprContext::clause("GROUP BY"), f)
+        Ok(existing)
     }
 }
 

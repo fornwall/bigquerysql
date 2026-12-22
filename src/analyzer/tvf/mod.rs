@@ -101,7 +101,7 @@ impl Analyzer<'_> {
         input: r::Scan,
         input_scope: &Scope,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let argument_scope = Scope::empty().correlated_by(self.correlation.clone());
+        let argument_scope = Scope::default().correlated_by(self.correlation.clone());
         self.resolve_tvf_with_input_relation(
             tvf,
             input,

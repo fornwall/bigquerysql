@@ -65,7 +65,7 @@ impl Analyzer<'_> {
         }
         reject_call_or_parameter(value)?;
         let resolved = self
-            .resolve_expr_in_clause(OPTION_CLAUSE, value, &Scope::empty())
+            .resolve_expr_in_clause(OPTION_CLAUSE, value, &Scope::default())
             .map_err(|mut error| {
                 if error.analysis_kind().is_some() {
                     let _ = write!(error.message_mut(), "; {}", failed_to_set(STRICT_MODE));

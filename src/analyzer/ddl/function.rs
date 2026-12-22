@@ -905,7 +905,7 @@ impl Analyzer<'_> {
             analyzer.resolve_expr_in_clause(
                 "SQL function body for non-AGGREGATE function",
                 expr,
-                &Scope::empty(),
+                &Scope::default(),
             )
         })
     }

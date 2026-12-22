@@ -36,7 +36,7 @@ pub(crate) fn analyze_expression(
             .map_err(|error| error.with_source(src))?;
     }
     let resolved = analyzer
-        .resolve_expr(expr, &super::Scope::empty())
+        .resolve_expr(expr, &super::Scope::default())
         .and_then(|resolved| match assigned_to {
             Some(target) => analyzer.assign_written_expression(resolved, expr, target),
             None => Ok(resolved),

@@ -56,7 +56,7 @@ impl Analyzer<'_> {
         input: r::Scan,
         mut scope: Scope,
     ) -> Result<(r::Scan, Scope)> {
-        let empty = Scope::empty();
+        let empty = Scope::default();
         let size = self.resolve_expr_in_clause(TABLESAMPLE_CLAUSE, &sample.size.value, &empty)?;
         let (size, unit) = match sample.size.unit {
             ast::SampleUnit::Rows => (

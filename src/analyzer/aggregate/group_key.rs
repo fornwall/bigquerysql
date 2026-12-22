@@ -2,14 +2,20 @@ use super::*;
 use crate::hash::FastHasher;
 use std::hash::{Hash as _, Hasher as _};
 
+/// The outermost step of a field path, with the type it reads.
 enum FieldPathStep<'a> {
-    Root(&'a r::ResolvedColumn),
-    ArgumentRoot(&'a str, &'a Type, r::ArgumentKind),
-    StructField(&'a r::Expr, usize, &'a Type),
-    ProtoField(&'a r::Expr, &'a crate::types::ProtoField, bool, &'a Type),
-    JsonField(&'a r::Expr, &'a str, &'a Type),
-    GraphProperty(&'a r::Expr, &'a str, &'a Type),
+    Column(&'a r::ResolvedColumn),
+    Argument(&'a str, &'a Type, r::ArgumentKind),
+    Field(&'a r::Expr, Field<'a>, &'a Type),
     NotAFieldPath,
+}
+
+#[derive(PartialEq)]
+enum Field<'a> {
+    Struct(usize),
+    Proto(&'a crate::types::ProtoField, bool),
+    Json(&'a str),
+    GraphProperty(&'a str),
 }
 
 fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
@@ -17,32 +23,33 @@ fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
         r::Expr::ColumnRef {
             column,
             is_correlated: _,
-        } => FieldPathStep::Root(column),
+        } => FieldPathStep::Column(column),
         r::Expr::ArgumentRef {
             name,
             ty,
             argument_kind,
             parse_location: _,
-        } => FieldPathStep::ArgumentRoot(name, ty, *argument_kind),
+        } => FieldPathStep::Argument(name, ty, *argument_kind),
         r::Expr::GetStructField {
             expr,
             field_idx,
             ty,
             field_expr_is_positional: _,
-        } => FieldPathStep::StructField(expr, *field_idx, ty),
+        } => FieldPathStep::Field(expr, Field::Struct(*field_idx), ty),
         r::Expr::GetProtoField {
             expr,
             field,
             get_has_bit,
             ty,
-        } => FieldPathStep::ProtoField(expr, field, *get_has_bit, ty),
+        } => FieldPathStep::Field(expr, Field::Proto(field, *get_has_bit), ty),
         r::Expr::GetJsonField {
             expr,
             field_name,
             ty,
-        } => FieldPathStep::JsonField(expr, field_name, ty),
+        } => FieldPathStep::Field(expr, Field::Json(field_name), ty),
         r::Expr::GraphGetElementProperty(property) => {
-            FieldPathStep::GraphProperty(&property.expr, property.property.name(), &property.ty)
+            let field = Field::GraphProperty(property.property.name());
+            FieldPathStep::Field(&property.expr, field, &property.ty)
         }
         r::Expr::CatalogColumnRef { .. }
         | r::Expr::Literal { .. }
@@ -89,25 +96,19 @@ fn hash_group_key(expr: &r::Expr, hasher: &mut FastHasher) -> bool {
             name.hash(hasher);
             true
         }
-        r::Expr::GetStructField {
-            expr, field_idx, ..
-        } => {
-            field_idx.hash(hasher);
-            hash_group_key(expr, hasher)
-        }
-        r::Expr::GetProtoField { expr, field, .. } => {
-            field.name().hash(hasher);
-            hash_group_key(expr, hasher)
-        }
-        r::Expr::GetJsonField {
-            expr, field_name, ..
-        } => {
-            field_name.hash(hasher);
-            hash_group_key(expr, hasher)
-        }
-        r::Expr::GraphGetElementProperty(property) => {
-            property.property.name().hash(hasher);
-            hash_group_key(&property.expr, hasher)
+        r::Expr::GetStructField { .. }
+        | r::Expr::GetProtoField { .. }
+        | r::Expr::GetJsonField { .. }
+        | r::Expr::GraphGetElementProperty(_) => {
+            let FieldPathStep::Field(base, field, _) = field_path_step(expr) else {
+                unreachable!("a field access is a step of a field path")
+            };
+            match field {
+                Field::Struct(index) => index.hash(hasher),
+                Field::Proto(field, _) => field.name().hash(hasher),
+                Field::Json(name) | Field::GraphProperty(name) => name.hash(hasher),
+            }
+            hash_group_key(base, hasher)
         }
         r::Expr::Cast { expr, .. } => hash_group_key(expr, hasher),
         r::Expr::FunctionCall { function, args, .. } => {
@@ -128,33 +129,12 @@ fn hash_group_key(expr: &r::Expr, hasher: &mut FastHasher) -> bool {
 }
 
 pub(in crate::analyzer) fn same_field_path(a: &r::Expr, b: &r::Expr) -> bool {
+    use FieldPathStep::{Argument, Column, Field};
     match (field_path_step(a), field_path_step(b)) {
-        (FieldPathStep::Root(x), FieldPathStep::Root(y)) => x.id == y.id,
-        (FieldPathStep::StructField(x, i, tx), FieldPathStep::StructField(y, j, ty)) => {
-            i == j && tx == ty && same_field_path(x, y)
-        }
-        (FieldPathStep::ProtoField(x, i, bx, tx), FieldPathStep::ProtoField(y, j, by, ty)) => {
-            i == j && bx == by && tx == ty && same_field_path(x, y)
-        }
-        (FieldPathStep::JsonField(x, i, tx), FieldPathStep::JsonField(y, j, ty)) => {
-            i == j && tx == ty && same_field_path(x, y)
-        }
-        (FieldPathStep::GraphProperty(x, i, tx), FieldPathStep::GraphProperty(y, j, ty)) => {
-            i == j && tx == ty && same_field_path(x, y)
-        }
-        (FieldPathStep::ArgumentRoot(i, tx, ki), FieldPathStep::ArgumentRoot(j, ty, kj)) => {
-            i == j && tx == ty && ki == kj
-        }
-        (
-            FieldPathStep::Root(_)
-            | FieldPathStep::ArgumentRoot(..)
-            | FieldPathStep::StructField(..)
-            | FieldPathStep::ProtoField(..)
-            | FieldPathStep::JsonField(..)
-            | FieldPathStep::GraphProperty(..)
-            | FieldPathStep::NotAFieldPath,
-            _,
-        ) => false,
+        (Column(x), Column(y)) => x.id == y.id,
+        (Argument(x, tx, kx), Argument(y, ty, ky)) => x == y && tx == ty && kx == ky,
+        (Field(x, i, tx), Field(y, j, ty)) => i == j && tx == ty && same_field_path(x, y),
+        _ => false,
     }
 }
 
@@ -162,11 +142,8 @@ pub(in crate::analyzer) fn same_field_path(a: &r::Expr, b: &r::Expr) -> bool {
 pub(super) fn field_path_root(mut expr: &r::Expr) -> Option<&r::Expr> {
     loop {
         expr = match field_path_step(expr) {
-            FieldPathStep::Root(_) | FieldPathStep::ArgumentRoot(..) => return Some(expr),
-            FieldPathStep::StructField(base, ..)
-            | FieldPathStep::ProtoField(base, ..)
-            | FieldPathStep::JsonField(base, ..)
-            | FieldPathStep::GraphProperty(base, ..) => base,
+            FieldPathStep::Column(_) | FieldPathStep::Argument(..) => return Some(expr),
+            FieldPathStep::Field(base, ..) => base,
             FieldPathStep::NotAFieldPath => return None,
         };
     }
@@ -174,36 +151,32 @@ pub(super) fn field_path_root(mut expr: &r::Expr) -> Option<&r::Expr> {
 
 /// The column a field path starts from and the names it reads from there.
 pub(super) fn field_path(expr: &r::Expr) -> Option<(&r::ResolvedColumn, Vec<String>)> {
-    match field_path_step(expr) {
-        FieldPathStep::Root(column) => Some((column, Vec::new())),
-        FieldPathStep::StructField(base, field_idx, _) => {
+    let (base, field) = match field_path_step(expr) {
+        FieldPathStep::Column(column) => return Some((column, Vec::new())),
+        FieldPathStep::Field(base, field, _) => (base, field),
+        FieldPathStep::Argument(..) | FieldPathStep::NotAFieldPath => return None,
+    };
+    let name = match field {
+        Field::Struct(index) => {
             let Type::Struct(fields) = base.ty() else {
                 return None;
             };
-            let name = fields.get(field_idx)?.name.clone()?;
-            let (column, mut names) = field_path(base)?;
-            names.push(name);
-            Some((column, names))
+            fields.get(index)?.name.clone()?
         }
-        FieldPathStep::ProtoField(base, field, get_has_bit, _) => {
-            let (column, mut names) = field_path(base)?;
+        Field::Proto(field, get_has_bit) => {
             let mut name = field
                 .extension_name_path()
                 .map_or_else(|| field.name().to_string(), |path| path.join("."));
             if get_has_bit {
                 name.insert_str(0, "has_");
             }
-            names.push(name);
-            Some((column, names))
+            name
         }
-        FieldPathStep::JsonField(base, field_name, _)
-        | FieldPathStep::GraphProperty(base, field_name, _) => {
-            let (column, mut names) = field_path(base)?;
-            names.push(field_name.to_string());
-            Some((column, names))
-        }
-        FieldPathStep::ArgumentRoot(..) | FieldPathStep::NotAFieldPath => None,
-    }
+        Field::Json(name) | Field::GraphProperty(name) => name.to_string(),
+    };
+    let (column, mut names) = field_path(base)?;
+    names.push(name);
+    Some((column, names))
 }
 
 pub(in crate::analyzer) fn same_expression_for_group_by(a: &r::Expr, b: &r::Expr) -> bool {
@@ -234,16 +207,12 @@ impl GroupKeyMatch {
     }
 }
 
-fn compare_all_for_group_by<'e>(
-    pairs: impl IntoIterator<Item = (&'e r::Expr, &'e r::Expr)>,
-) -> GroupKeyMatch {
-    for (x, y) in pairs {
-        let outcome = compare_for_group_by(x, y);
-        if outcome != GroupKeyMatch::Equal {
-            return outcome;
-        }
+fn compare_optional_for_group_by(a: Option<&r::Expr>, b: Option<&r::Expr>) -> GroupKeyMatch {
+    match (a, b) {
+        (None, None) => GroupKeyMatch::Equal,
+        (Some(a), Some(b)) => compare_for_group_by(a, b),
+        _ => GroupKeyMatch::NotEqual,
     }
-    GroupKeyMatch::Equal
 }
 
 pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
@@ -261,47 +230,19 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
             GroupKeyMatch::of(x.id == y.id)
         }
         (
-            r::Expr::GetStructField {
-                expr: x,
-                field_idx: i,
-                ..
-            },
-            r::Expr::GetStructField {
-                expr: y,
-                field_idx: j,
-                ..
-            },
-        ) => compare_for_group_by(x, y).and_then(|| GroupKeyMatch::of(i == j)),
-        (r::Expr::GraphGetElementProperty(x), r::Expr::GraphGetElementProperty(y)) => {
-            compare_for_group_by(&x.expr, &y.expr)
-                .and_then(|| GroupKeyMatch::of(x.property.name() == y.property.name()))
+            r::Expr::GetStructField { .. }
+            | r::Expr::GetProtoField { .. }
+            | r::Expr::GetJsonField { .. }
+            | r::Expr::GraphGetElementProperty(_),
+            _,
+        ) => {
+            let (FieldPathStep::Field(x, i, _), FieldPathStep::Field(y, j, _)) =
+                (field_path_step(a), field_path_step(b))
+            else {
+                unreachable!("both are the same kind of field access")
+            };
+            compare_for_group_by(x, y).and_then(|| GroupKeyMatch::of(i == j))
         }
-        (
-            r::Expr::GetProtoField {
-                expr: x,
-                field: fx,
-                get_has_bit: hx,
-                ..
-            },
-            r::Expr::GetProtoField {
-                expr: y,
-                field: fy,
-                get_has_bit: hy,
-                ..
-            },
-        ) => compare_for_group_by(x, y).and_then(|| GroupKeyMatch::of(fx == fy && hx == hy)),
-        (
-            r::Expr::GetJsonField {
-                expr: x,
-                field_name: i,
-                ..
-            },
-            r::Expr::GetJsonField {
-                expr: y,
-                field_name: j,
-                ..
-            },
-        ) => compare_for_group_by(x, y).and_then(|| GroupKeyMatch::of(i == j)),
         (
             r::Expr::Cast {
                 expr: x,
@@ -319,18 +260,14 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
             },
         ) => compare_for_group_by(x, y)
             .and_then(|| GroupKeyMatch::of(nx == ny))
-            .and_then(|| match (fx.as_deref(), fy.as_deref()) {
-                (None, None) => GroupKeyMatch::Equal,
-                (Some(fx), Some(fy)) => {
-                    compare_for_group_by(&fx.format, &fy.format).and_then(|| {
-                        match (&fx.time_zone, &fy.time_zone) {
-                            (None, None) => GroupKeyMatch::Equal,
-                            (Some(zx), Some(zy)) => compare_for_group_by(zx, zy),
-                            (None, Some(_)) | (Some(_), None) => GroupKeyMatch::NotEqual,
-                        }
-                    })
-                }
-                (None, Some(_)) | (Some(_), None) => GroupKeyMatch::NotEqual,
+            .and_then(|| {
+                let (x, y) = (fx.as_deref(), fy.as_deref());
+                compare_optional_for_group_by(x.map(|f| &f.format), y.map(|f| &f.format))
+            })
+            .and_then(|| {
+                let x = fx.as_ref().and_then(|f| f.time_zone.as_ref());
+                let y = fy.as_ref().and_then(|f| f.time_zone.as_ref());
+                compare_optional_for_group_by(x, y)
             })
             .and_then(|| GroupKeyMatch::of(cx == cy)),
         (
@@ -349,16 +286,17 @@ pub(super) fn compare_for_group_by(a: &r::Expr, b: &r::Expr) -> GroupKeyMatch {
                 ..
             },
         ) => GroupKeyMatch::of(nx == ny && ex == ey && !nx.is_volatile() && ax.len() == ay.len())
-            .and_then(|| compare_all_for_group_by(std::iter::zip(ax, ay)))
+            .and_then(|| {
+                std::iter::zip(ax, ay)
+                    .map(|(x, y)| compare_for_group_by(x, y))
+                    .find(|&outcome| outcome != GroupKeyMatch::Equal)
+                    .unwrap_or(GroupKeyMatch::Equal)
+            })
             .and_then(|| GroupKeyMatch::of(cx == cy)),
         (
             r::Expr::Literal { .. }
             | r::Expr::Parameter { .. }
             | r::Expr::ColumnRef { .. }
-            | r::Expr::GetStructField { .. }
-            | r::Expr::GetProtoField { .. }
-            | r::Expr::GetJsonField { .. }
-            | r::Expr::GraphGetElementProperty(_)
             | r::Expr::Cast { .. }
             | r::Expr::FunctionCall { .. },
             _,

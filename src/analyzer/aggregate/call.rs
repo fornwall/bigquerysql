@@ -15,16 +15,16 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let (name, span, modifiers) = (call.name, call.span, call.modifiers);
         if self.expr_context.is_graph_measure {
-            let context = self.graph_measure.as_ref().expect("measure context");
-            if context.aggregate_depth != 0 {
+            let measure = self.graph_measure.as_ref().expect("measure context");
+            if measure.aggregate_depth != 0 {
                 return Err(Error::unsupported("nested aggregates in a graph measure"));
             }
             if modifiers.is_some() {
                 return Err(Error::unsupported("aggregate modifiers in a graph measure"));
             }
         }
-        if let Some(replayed) = self.replay_pending_grouping_call(function, span)? {
-            return Ok(replayed);
+        if let Some(argument) = self.take_provisional_grouping_call(function, span) {
+            return self.finish_grouping_call(span, argument);
         }
         if let Some(hoisted) = self.already_hoisted_call(span) {
             return Ok(hoisted);
@@ -43,9 +43,7 @@ impl Analyzer<'_> {
                 ));
             }
         }
-        if self.expr_context.horizontal_aggregation
-            != super::super::HorizontalAggregationContext::Forbidden
-        {
+        if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::Forbidden {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
                 analyzer.resolve_aggregate_call_unhoisted(function, call, scope, false, None)
             });
@@ -129,14 +127,14 @@ impl Analyzer<'_> {
             span,
             self.privacy_mode(),
         )?;
-        let pre_scope = self.aggregation.as_ref().map(|a| Rc::clone(&a.pre_scope));
-        let site = AggregateCallSite {
+        let pre_scope = self.aggregation.as_ref().map(|a| a.pre_scope.clone());
+        let context = CallContext {
             modifiers: modifiers.unwrap_or(&NO_MODIFIERS),
             distinct,
             span,
             error_mode,
             hint_list,
-            scope: pre_scope.as_deref().unwrap_or(scope),
+            scope: pre_scope.as_ref().unwrap_or(scope),
             multi_level,
             before: self.resolved_call_counts(),
         };
@@ -144,16 +142,22 @@ impl Analyzer<'_> {
             aggregate
                 .args
                 .iter()
-                .map(|a| analyzer.resolve_expr(argument_value(a), site.scope))
+                .map(|a| analyzer.resolve_expr(argument_value(a), context.scope))
                 .collect::<Result<Vec<_>>>()
         })?;
-        let mut call = self.match_builtin_aggregate(&aggregate, resolved_args, &site)?;
+        let mut call = self.match_builtin_aggregate(&aggregate, resolved_args, &context)?;
         let modifiers = self.resolve_aggregate_modifiers(
             ModifiedAggregate::Builtin(aggregate.function),
             &mut call,
-            &site,
+            &context,
         )?;
-        self.finish_builtin_aggregate_call(&aggregate, call, modifiers, site, match_recognize_order)
+        self.finish_builtin_aggregate_call(
+            &aggregate,
+            call,
+            modifiers,
+            context,
+            match_recognize_order,
+        )
     }
 
     /// Matches a builtin aggregate's resolved arguments against its signatures,
@@ -162,7 +166,7 @@ impl Analyzer<'_> {
         &mut self,
         aggregate: &BuiltinAggregate<'_>,
         resolved_args: Vec<r::Expr>,
-        site: &AggregateCallSite<'_>,
+        context: &CallContext<'_>,
     ) -> Result<r::Expr> {
         let BuiltinAggregate {
             function,
@@ -170,10 +174,10 @@ impl Analyzer<'_> {
             args,
             ..
         } = *aggregate;
-        let span = site.span;
+        let span = context.span;
         let arg_span = |index| args.get(index).map(ast::Expr::span);
         functions::reject_measure_arguments(Some(function), &resolved_args, &arg_span, span)?;
-        if site.multi_level {
+        if context.multi_level {
             self.reject_nested_grouping(span)?;
         }
         let call = functions::Call {
@@ -182,10 +186,10 @@ impl Analyzer<'_> {
             ..functions::Call::new(function, resolved_args, &arg_span, span, self.fold_env())
         }
         .bind_names(args, span)?;
-        let call = functions::resolve_aggregate_call(call, site.distinct, site.error_mode)?;
+        let call = functions::resolve_aggregate_call(call, context.distinct, context.error_mode)?;
         self.uses.measure_aggregate |= function == BuiltinFunction::Agg;
 
-        let has_analytic_argument = self.num_analytic_functions() > site.before.analytic;
+        let has_analytic_argument = self.num_analytic_functions() > context.before.analytic;
         if !self.expr_context.allows_aggregation && !has_analytic_argument {
             return Err(Error::aggregate_or_analytic_not_allowed(
                 Some(span),
@@ -196,19 +200,15 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        if site.distinct && !function.definition().distinct {
+        if context.distinct && !function.definition().distinct {
             return Err(builtin_modifier_in_arguments(function, "DISTINCT", span));
         }
-        if site.distinct
+        if context.distinct
             && let Some(aggregate) = call.as_aggregate_call()
         {
-            reject_ungroupable_distinct_argument(
-                &aggregate.args,
-                DistinctSubject::Aggregate,
-                span,
-            )?;
+            reject_ungroupable_distinct_argument(&aggregate.args, "Aggregate functions", span)?;
         }
-        if let Some(where_clause) = &site.modifiers.where_clause
+        if let Some(where_clause) = &context.modifiers.where_clause
             && (aggregate.is_differential_privacy_variant || !function.definition().where_modifier)
         {
             let label = if aggregate.is_differential_privacy_variant {
@@ -235,12 +235,12 @@ impl Analyzer<'_> {
         aggregate: &BuiltinAggregate<'_>,
         mut call: r::Expr,
         mut modifiers: AggregateModifiers,
-        site: AggregateCallSite<'_>,
+        context: CallContext<'_>,
         match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
         let function = aggregate.function;
-        let span = site.span;
-        let null_handling = null_handling_modifier(site.modifiers.null_handling);
+        let span = context.span;
+        let null_handling = null_handling_modifier(context.modifiers.null_handling);
         if null_handling != r::NullHandlingModifier::DefaultNullHandling
             && !function.window().is_some_and(|window| window.null_handling)
         {
@@ -253,10 +253,7 @@ impl Analyzer<'_> {
             ));
         }
         if function == BuiltinFunction::Grouping
-            && self
-                .aggregation
-                .as_ref()
-                .is_some_and(|agg| agg.output == AggregationOutput::GraphReturn)
+            && self.aggregates_into(AggregationOutput::GraphReturn)
         {
             return Err(Error::invalid_clause_argument(
                 Some(span),
@@ -269,17 +266,7 @@ impl Analyzer<'_> {
                 .as_ref()
                 .is_some_and(|agg| agg.has_group_by)
         {
-            let r::Expr::AggregateFunctionCall(aggregate) = call else {
-                unreachable!("GROUPING resolves through the aggregate signature table");
-            };
-            return self.finish_grouping_call(
-                span,
-                aggregate
-                    .args
-                    .into_iter()
-                    .next()
-                    .expect("GROUPING's signature requires one argument"),
-            );
+            return self.finish_grouping_call(span, grouping_argument(call));
         }
         if let r::Expr::AggregateFunctionCall(resolved) = &mut call {
             resolved.null_handling = null_handling;
@@ -292,7 +279,7 @@ impl Analyzer<'_> {
                         None,
                     ));
             }
-            modifiers.attach(resolved, site.multi_level);
+            modifiers.attach(resolved, context.multi_level);
         }
 
         if aggregate.privacy_mode == Some(PrivacyMode::DifferentialPrivacy)
@@ -300,22 +287,22 @@ impl Analyzer<'_> {
         {
             self.deferred_errors.defer_error(
                 ErrorPriority::DifferentialPrivacyFunction,
-                unsupported_in_differential_privacy(aggregate.name, site.modifiers, span),
+                unsupported_in_differential_privacy(aggregate.name, context.modifiers, span),
             );
         }
-        attach_call_hints(call, site.hint_list)
+        attach_call_hints(call, context.hint_list)
     }
 
     /// Resolves the modifiers written inside an aggregate call's parentheses
-    /// in the order their rejections take precedence, then rejects aggregate and
+    /// in the order their errors take precedence, then rejects aggregate and
     /// analytic calls nested in the call unless it is multi-level.
     fn resolve_aggregate_modifiers(
         &mut self,
         subject: ModifiedAggregate<'_>,
         call: &mut r::Expr,
-        site: &AggregateCallSite<'_>,
+        context: &CallContext<'_>,
     ) -> Result<AggregateModifiers> {
-        let (modifiers, scope) = (site.modifiers, site.scope);
+        let (modifiers, scope) = (context.modifiers, context.scope);
         let where_expr = modifiers
             .where_clause
             .as_ref()
@@ -325,7 +312,7 @@ impl Analyzer<'_> {
                 })
             })
             .transpose()?;
-        self.reject_threshold_aggregate_modifiers(modifiers, site.span)?;
+        self.reject_threshold_aggregate_modifiers(modifiers, context.span)?;
         let having_expr = modifiers
             .having
             .as_ref()
@@ -337,26 +324,18 @@ impl Analyzer<'_> {
             .map(|having| self.resolve_aggregate_having_modifier(subject, having, scope))
             .transpose()?;
         if let ModifiedAggregate::Builtin(function) = subject
-            && self.expr_context.horizontal_aggregation
-                == super::super::HorizontalAggregationContext::InAggregate
+            && self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate
             && modifiers.order_by.is_none()
-            && site.distinct
+            && context.distinct
             && function.supports_order_by_arguments()
         {
             return Err(Error::invalid_clause_argument(
-                Some(site.span),
+                Some(context.span),
                 "Horizontal aggregates are implicitly ordered by the underlying array order unless an explicit ORDER BY is specified. An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY expressions that are arguments to the function",
             ));
         }
         let order_by_item_list = match &modifiers.order_by {
-            Some(order_by) => self.resolve_aggregate_order_by(
-                subject,
-                order_by,
-                call,
-                site.distinct,
-                scope,
-                site.multi_level,
-            )?,
+            Some(order_by) => self.resolve_aggregate_order_by(subject, order_by, call, context)?,
             None => Vec::new(),
         };
         let limit = modifiers
@@ -364,8 +343,8 @@ impl Analyzer<'_> {
             .as_ref()
             .map(|limit_offset| self.resolve_aggregate_limit(subject, limit_offset))
             .transpose()?;
-        if !site.multi_level {
-            self.reject_aggregation_nested_in_aggregate_arguments(site.before, site.span)?;
+        if !context.multi_level {
+            self.reject_aggregation_nested_in_aggregate_arguments(context.before, context.span)?;
         }
         Ok(AggregateModifiers {
             where_expr,
@@ -383,9 +362,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let (span, modifiers) = (call.span, call.modifiers);
-        if self.expr_context.horizontal_aggregation
-            != super::super::HorizontalAggregationContext::Forbidden
-        {
+        if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::Forbidden {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
                 analyzer.resolve_user_defined_aggregate_call_unhoisted(function, call, scope)
             });
@@ -422,28 +399,30 @@ impl Analyzer<'_> {
         let modifiers = modifiers.unwrap_or(&NO_MODIFIERS);
         self.reject_threshold_aggregate_modifiers(modifiers, span)?;
 
-        let pre_scope = self.aggregation.as_ref().map(|a| Rc::clone(&a.pre_scope));
-        let site = AggregateCallSite {
+        let pre_scope = self.aggregation.as_ref().map(|a| a.pre_scope.clone());
+        let context = CallContext {
             modifiers,
             distinct,
             span,
             error_mode,
             hint_list,
-            scope: pre_scope.as_deref().unwrap_or(scope),
+            scope: pre_scope.as_ref().unwrap_or(scope),
             multi_level: false,
             before: self.resolved_call_counts(),
         };
         let resolved_args = self.in_aggregate_arguments(|analyzer| {
             args.iter()
-                .map(|a| analyzer.resolve_expr(argument_value(a), site.scope))
+                .map(|a| analyzer.resolve_expr(argument_value(a), context.scope))
                 .collect::<Result<Vec<_>>>()
         })?;
         let name = function.name_path().join(".");
         let matched =
             self.match_user_defined_aggregate(&function, &name, args, resolved_args, span)?;
         match function.catalog_function_options() {
-            Some(options) => self.finish_catalog_aggregate_call(function, options, matched, site),
-            None => self.finish_inlined_aggregate_call(function, &name, matched, site),
+            Some(options) => {
+                self.finish_catalog_aggregate_call(function, options, matched, context)
+            }
+            None => self.finish_inlined_aggregate_call(function, &name, matched, context),
         }
     }
 
@@ -514,30 +493,30 @@ impl Analyzer<'_> {
         function: Arc<dyn UserDefinedFunction>,
         options: crate::catalog::CatalogFunctionOptions,
         matched: UserDefinedMatch,
-        site: AggregateCallSite<'_>,
+        context: CallContext<'_>,
     ) -> Result<r::Expr> {
-        if site.distinct {
+        if context.distinct {
             reject_ungroupable_distinct_argument(
                 &matched.args,
-                DistinctSubject::Aggregate,
-                site.span,
+                "Aggregate functions",
+                context.span,
             )?;
         }
         let mut call = r::Expr::AggregateFunctionCall(user_defined_aggregate(
             Arc::clone(&function),
             matched,
-            &site,
+            &context,
         ));
         let subject = ModifiedAggregate::Catalog {
             function: function.as_ref(),
             options,
         };
-        let modifiers = self.resolve_aggregate_modifiers(subject, &mut call, &site)?;
-        if site.modifiers.null_handling.is_some()
+        let modifiers = self.resolve_aggregate_modifiers(subject, &mut call, &context)?;
+        if context.modifiers.null_handling.is_some()
             && !options.window.is_some_and(|window| window.null_handling)
         {
             return Err(Error::invalid_clause(
-                Some(site.span),
+                Some(context.span),
                 format!(
                     "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function {}",
                     function.sql_name()
@@ -547,7 +526,7 @@ impl Analyzer<'_> {
         if let r::Expr::AggregateFunctionCall(aggregate) = &mut call {
             modifiers.attach(aggregate, false);
         }
-        attach_call_hints(call, site.hint_list)
+        attach_call_hints(call, context.hint_list)
     }
 
     /// Finishes a SQL aggregate the inliner expands, which takes no modifier
@@ -557,15 +536,15 @@ impl Analyzer<'_> {
         function: Arc<dyn UserDefinedFunction>,
         name: &str,
         matched: UserDefinedMatch,
-        site: AggregateCallSite<'_>,
+        context: CallContext<'_>,
     ) -> Result<r::Expr> {
-        let AggregateCallSite {
+        let CallContext {
             modifiers,
             distinct,
             span,
             ..
-        } = site;
-        if site.error_mode == r::ErrorMode::SafeErrorMode {
+        } = context;
+        if context.error_mode == r::ErrorMode::SafeErrorMode {
             return Err(inliner_cannot_inline(name, "SAFE mode", span));
         }
         if distinct && modifiers.where_clause.is_none() {
@@ -599,11 +578,11 @@ impl Analyzer<'_> {
             .as_ref()
             .map(|where_clause| {
                 self.in_aggregate_arguments(|analyzer| {
-                    analyzer.resolve_aggregate_where_modifier(where_clause, site.scope)
+                    analyzer.resolve_aggregate_where_modifier(where_clause, context.scope)
                 })
             })
             .transpose()?;
-        self.reject_aggregation_nested_in_aggregate_arguments(site.before, span)?;
+        self.reject_aggregation_nested_in_aggregate_arguments(context.before, span)?;
         if where_expr.is_some() {
             self.deferred_errors.defer_error(
                 ErrorPriority::AggregateWhereInlining,
@@ -614,9 +593,9 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        let mut aggregate = user_defined_aggregate(function, matched, &site);
+        let mut aggregate = user_defined_aggregate(function, matched, &context);
         aggregate.where_expr = where_expr;
-        attach_call_hints(r::Expr::AggregateFunctionCall(aggregate), site.hint_list)
+        attach_call_hints(r::Expr::AggregateFunctionCall(aggregate), context.hint_list)
     }
 
     fn resolved_call_counts(&self) -> ResolvedCallCounts {
@@ -634,7 +613,7 @@ impl Analyzer<'_> {
         {
             return Ok(call);
         }
-        let Some(agg) = self.aggregation.as_ref() else {
+        let Some(agg) = &self.aggregation else {
             return Err(Error::unsupported(
                 "aggregate function call outside a SELECT (no aggregation context)",
             ));
@@ -643,16 +622,10 @@ impl Analyzer<'_> {
         let alias = self
             .expr_context
             .column_alias_for_top_level(span, || format!("$agg{ordinal}"));
-        let column = self.new_column_for_expr(
-            self.aggregation_column_producer(AGGREGATE_PRODUCER),
-            alias,
-            &call,
-        );
+        let producer = self.aggregation_column_producer(AGGREGATE_PRODUCER);
+        let column = self.new_column_for_expr(producer, alias, &call);
         self.match_recognize.note_hoisted_aggregate(span);
-        let agg = self
-            .aggregation
-            .as_mut()
-            .expect("checked above, and nothing since could have cleared it");
+        let agg = self.aggregation_mut();
         agg.has_aggregation = true;
         agg.resolved_calls.insert(span, column.clone());
         agg.aggregate_ids.insert(column.id);
@@ -663,73 +636,40 @@ impl Analyzer<'_> {
         Ok(r::Expr::local_column_ref(column))
     }
 
-    fn replay_pending_grouping_call(
+    /// The argument of a GROUPING call that resolved as an aggregate before the GROUP BY did,
+    /// whose key it can name now.
+    fn take_provisional_grouping_call(
         &mut self,
         function: BuiltinFunction,
         span: Span,
-    ) -> Result<Option<r::Expr>> {
-        if function != BuiltinFunction::Grouping {
-            return Ok(None);
+    ) -> Option<r::Expr> {
+        let agg = self.aggregation.as_mut()?;
+        if function != BuiltinFunction::Grouping || !agg.has_group_by {
+            return None;
         }
-        let pending = self.aggregation.as_ref().and_then(|agg| {
-            let column = agg.resolved_calls.get(&span)?.clone();
-            agg.has_group_by.then_some(column)
-        });
-        let Some(pending) = pending else {
-            return Ok(None);
-        };
-        let arg = {
-            let agg = self
-                .aggregation
-                .as_mut()
-                .expect("the pending call belongs to this aggregation");
-            let at = agg
-                .aggregate_list
-                .iter()
-                .position(|cc| cc.column.id == pending.id)
-                .expect("a provisional GROUPING call is in aggregate_list");
-            let computed = agg.aggregate_list.remove(at);
-            agg.aggregate_ids.remove(&pending.id);
-            let r::Expr::AggregateFunctionCall(aggregate) = computed.expr else {
-                unreachable!("GROUPING initially resolves as an aggregate call");
-            };
-            aggregate
-                .args
-                .into_iter()
-                .next()
-                .expect("GROUPING's signature requires one argument")
-        };
-        self.finish_grouping_call(span, arg).map(Some)
+        let id = agg.resolved_calls.get(&span)?.id;
+        let mut calls = agg.aggregate_list.iter();
+        let at = calls
+            .position(|computed| computed.column.id == id)
+            .expect("a provisional GROUPING call is in aggregate_list");
+        agg.aggregate_ids.remove(&id);
+        Some(grouping_argument(agg.aggregate_list.remove(at).expr))
     }
 
     fn finish_grouping_call(&mut self, span: Span, argument: r::Expr) -> Result<r::Expr> {
-        let group_by_column = self.aggregation.as_ref().and_then(|agg| {
-            agg.expression_key(&argument)
-                .or_else(|| agg.written_expression_key(&argument))
-                .cloned()
-        });
-        let Some(group_by_column) = group_by_column else {
+        let agg = self.aggregation();
+        let key = agg
+            .expression_key(&argument)
+            .or_else(|| agg.definition_key(&argument));
+        let Some(group_by_column) = key.cloned() else {
             return Err(Error::invalid_clause_argument(
                 Some(span),
                 GROUPING_NEEDS_A_GROUP_BY_KEY,
             ));
         };
-        let ordinal = self
-            .aggregation
-            .as_ref()
-            .expect("GROUPING resolves only inside a SELECT aggregation")
-            .grouping_call_list
-            .len()
-            + 1;
-        let output_column = self.new_column(
-            "$grouping_call",
-            format!("$grouping_call{ordinal}"),
-            Type::Int64,
-        );
-        let agg = self
-            .aggregation
-            .as_mut()
-            .expect("GROUPING resolves only inside a SELECT aggregation");
+        let name = format!("$grouping_call{}", agg.grouping_call_list.len() + 1);
+        let output_column = self.new_column("$grouping_call", name, Type::Int64);
+        let agg = self.aggregation_mut();
         agg.grouping_call_list.push(r::GroupingCall {
             group_by_column,
             output_column: output_column.clone(),
@@ -744,33 +684,23 @@ impl Analyzer<'_> {
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
         let context = ExprContext {
-            clause: self.expr_context.clause,
-            is_pipe_aggregate: self.expr_context.is_pipe_aggregate,
-            allows_aggregation: self.expr_context.allows_aggregation,
-            is_graph_measure: self.expr_context.is_graph_measure,
-            horizontal_aggregation: self.expr_context.horizontal_aggregation,
             analytic: match self.expr_context.analytic {
                 AnalyticContext::Forbidden => AnalyticContext::Forbidden,
                 _ => AnalyticContext::Allowed,
             },
             post_group_by: self.expr_context.is_post_distinct,
-            is_post_distinct: self.expr_context.is_post_distinct,
+            top_level_alias: None,
+            top_level_expr: None,
             with_expression_columns_forbidden_below: self.with_expression_columns.len(),
-            ..ExprContext::default()
+            ..self.expr_context
         };
         let match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
-        if self.expr_context.is_graph_measure {
-            self.graph_measure
-                .as_mut()
-                .expect("measure context")
-                .aggregate_depth += 1;
+        if let Some(measure) = &mut self.graph_measure {
+            measure.aggregate_depth += 1;
         }
         let resolved = self.in_context(context, f);
-        if self.expr_context.is_graph_measure {
-            self.graph_measure
-                .as_mut()
-                .expect("measure context")
-                .aggregate_depth -= 1;
+        if let Some(measure) = &mut self.graph_measure {
+            measure.aggregate_depth -= 1;
         }
         self.match_recognize
             .leave_aggregate_arguments(match_recognize_depth);
@@ -782,7 +712,13 @@ impl Analyzer<'_> {
         before: ResolvedCallCounts,
         span: Span,
     ) -> Result<()> {
-        self.reject_multi_level_aggregation(before.aggregates, span)?;
+        if self.resolved_call_counts().aggregates > before.aggregates {
+            return Err(Error::invalid_clause(
+                Some(span),
+                "Multi-level aggregation requires the enclosing aggregate function to have one \
+                 or more GROUP BY modifiers.",
+            ));
+        }
         if self.num_analytic_functions() > before.analytic {
             return Err(Error::invalid_clause(
                 Some(span),
@@ -793,7 +729,14 @@ impl Analyzer<'_> {
     }
 }
 
-/// The modifiers of a call written without any.
+fn grouping_argument(call: r::Expr) -> r::Expr {
+    let r::Expr::AggregateFunctionCall(mut call) = call else {
+        unreachable!("GROUPING resolves through the aggregate signature table");
+    };
+    call.args.pop().expect("GROUPING requires one argument")
+}
+
+/// The modifiers of a call that has none.
 static NO_MODIFIERS: ast::CallModifiers = ast::CallModifiers {
     null_handling: None,
     where_clause: None,
@@ -806,17 +749,16 @@ static NO_MODIFIERS: ast::CallModifiers = ast::CallModifiers {
     limit_offset: None,
 };
 
-/// The parts of a written aggregate call, besides its function and arguments,
-/// that resolving its modifiers and finishing it read.
-struct AggregateCallSite<'a> {
+/// What an aggregate call has besides its function and arguments, and where it resolves.
+pub(super) struct CallContext<'a> {
     modifiers: &'a ast::CallModifiers,
-    distinct: bool,
+    pub(super) distinct: bool,
     span: Span,
     error_mode: r::ErrorMode,
     hint_list: Vec<r::ResolvedOption>,
     /// The scope the arguments and modifiers resolve in.
-    scope: &'a Scope,
-    multi_level: bool,
+    pub(super) scope: &'a Scope,
+    pub(super) multi_level: bool,
     /// The calls resolved before the arguments, to reject calls nested in the
     /// arguments and modifiers.
     before: ResolvedCallCounts,
@@ -861,7 +803,7 @@ impl AggregateModifiers {
 fn user_defined_aggregate(
     function: Arc<dyn UserDefinedFunction>,
     matched: UserDefinedMatch,
-    site: &AggregateCallSite<'_>,
+    context: &CallContext<'_>,
 ) -> Box<r::AggregateCall> {
     Box::new(r::AggregateCall {
         hint_list: Vec::new(),
@@ -869,15 +811,15 @@ fn user_defined_aggregate(
         alias: None,
         args: matched.args,
         collation_list: Default::default(),
-        distinct: site.distinct,
-        null_handling: null_handling_modifier(site.modifiers.null_handling),
+        distinct: context.distinct,
+        null_handling: null_handling_modifier(context.modifiers.null_handling),
         where_expr: None,
         having_modifier: None,
         multi_level: None,
         order_by_item_list: Box::default(),
         limit: None,
         ty: matched.ty,
-        error_mode: site.error_mode,
+        error_mode: context.error_mode,
         signature: matched.signature,
     })
 }
@@ -892,27 +834,31 @@ fn inliner_cannot_inline(name: &str, modifier: &str, span: Span) -> Error {
     )
 }
 
-pub(in crate::analyzer) enum DifferentialPrivacyVariant {
-    Registered(BuiltinFunction),
-    Unregistered,
+/// The function that `SELECT WITH DIFFERENTIAL_PRIVACY` queries look `function` up as, or its
+/// name when BigQuery has no such function; `None` when they look up `function` itself.
+pub(in crate::analyzer) fn differential_privacy_form(
+    function: BuiltinFunction,
+) -> Option<std::result::Result<BuiltinFunction, String>> {
+    use BuiltinFunction as B;
+    Some(Ok(match function {
+        B::Count => B::InternalDifferentialPrivacyCount,
+        B::InternalCountStar => B::InternalDifferentialPrivacyCountStar,
+        B::Sum => B::InternalDifferentialPrivacySum,
+        B::Avg => B::InternalDifferentialPrivacyAvg,
+        B::PercentileCont => B::InternalDifferentialPrivacyPercentileCont,
+        B::VarPop | B::StddevPop | B::ApproxQuantiles | B::ApproxCountDistinct => {
+            return Some(Err(format!("$differential_privacy_{}", function.name())));
+        }
+        _ => return None,
+    }))
 }
 
-pub(in crate::analyzer) fn differential_privacy_variant(
+pub(in crate::analyzer) fn differential_privacy_function(
     function: BuiltinFunction,
-) -> Option<DifferentialPrivacyVariant> {
-    use BuiltinFunction as B;
-    use DifferentialPrivacyVariant::{Registered, Unregistered};
-    match function {
-        B::Count => Some(Registered(B::InternalDifferentialPrivacyCount)),
-        B::InternalCountStar => Some(Registered(B::InternalDifferentialPrivacyCountStar)),
-        B::Sum => Some(Registered(B::InternalDifferentialPrivacySum)),
-        B::Avg => Some(Registered(B::InternalDifferentialPrivacyAvg)),
-        B::PercentileCont => Some(Registered(B::InternalDifferentialPrivacyPercentileCont)),
-        B::VarPop | B::StddevPop | B::ApproxQuantiles | B::ApproxCountDistinct => {
-            Some(Unregistered)
-        }
-        _ => None,
-    }
+    at: Span,
+) -> Result<Option<BuiltinFunction>> {
+    let form = differential_privacy_form(function).transpose();
+    form.map_err(|name| Error::name_not_found(Some(at), format!("Function not found: `{name}`")))
 }
 
 /// The aggregate a call to `function` counts by: COUNT whose first argument is `*` is COUNT(*),
@@ -932,12 +878,11 @@ pub(in crate::analyzer) fn counted_aggregate(
 #[derive(Clone, Copy)]
 struct BuiltinAggregate<'a> {
     function: BuiltinFunction,
-    /// The name the call is matched and rejected by.
+    /// The name the call is matched and reported by.
     name: &'a str,
     args: CallArguments<'a>,
     privacy_mode: Option<PrivacyMode>,
-    /// Whether `function` is the differential-privacy variant of the
-    /// aggregate written.
+    /// Whether `function` is the differential-privacy form of the function called.
     is_differential_privacy_variant: bool,
 }
 
@@ -991,40 +936,14 @@ impl<'a> BuiltinAggregate<'a> {
     }
 }
 
-/// The function a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks `function` up as, or the
-/// rejection at `at` when BigQuery registers no such form.
-pub(in crate::analyzer) fn differential_privacy_function(
-    function: BuiltinFunction,
-    at: Span,
-) -> Result<Option<BuiltinFunction>> {
-    match differential_privacy_variant(function) {
-        Some(DifferentialPrivacyVariant::Registered(variant)) => Ok(Some(variant)),
-        Some(DifferentialPrivacyVariant::Unregistered) => Err(Error::name_not_found(
-            Some(at),
-            format!(
-                "Function not found: `$differential_privacy_{}`",
-                function.name()
-            ),
-        )),
-        None => Ok(None),
-    }
-}
-
 fn unsupported_in_differential_privacy(
     name: &str,
     modifiers: &ast::CallModifiers,
     at: Span,
 ) -> Error {
-    let modifier = if modifiers.group_by.is_some() {
-        Some("GROUP BY")
-    } else if modifiers.where_clause.is_some() {
-        Some("WHERE filter")
-    } else {
-        None
-    };
     Error::invalid_clause_argument(
         Some(at),
-        match modifier {
+        match grouping_or_filter_modifier(modifiers) {
             Some(modifier) => format!(
                 "Differential Privacy Aggregation does not support aggregate functions with \
                  {modifier} modifiers"

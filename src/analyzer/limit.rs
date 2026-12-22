@@ -39,7 +39,7 @@ impl Analyzer<'_> {
         input: r::Scan,
         limit_offset: &ast::LimitOffset,
     ) -> Result<r::Scan> {
-        let scope = &Scope::empty().correlated_by(self.correlation.clone());
+        let scope = &Scope::default().correlated_by(self.correlation.clone());
         let limit = self.resolve_limit(&limit_offset.limit, scope)?;
         let offset = limit_offset
             .offset

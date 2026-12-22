@@ -92,9 +92,9 @@ impl Analyzer<'_> {
     #[inline(never)]
     fn resolve_tvf_operand(&mut self, tvf: &ast::Tvf) -> Result<(r::Scan, Scope)> {
         let scope = if super::tvf::calls_graph_expand(tvf) {
-            Scope::empty().correlated_by(self.correlation.clone())
+            Scope::default().correlated_by(self.correlation.clone())
         } else {
-            Scope::empty()
+            Scope::default()
         };
         let (scan, names) = self.resolve_tvf(tvf, &scope)?;
         if let Some(sample) = tvf.postfix.iter().find_map(|operator| match operator {
@@ -723,6 +723,6 @@ pub(super) fn operand_scope(
         ),
         columns,
         pseudo_columns,
-        ..Scope::empty()
+        ..Scope::default()
     }
 }

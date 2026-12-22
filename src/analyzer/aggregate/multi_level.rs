@@ -8,97 +8,81 @@ impl Analyzer<'_> {
         function: BuiltinFunction,
         span: Span,
     ) -> Result<()> {
-        let reject = |at, message: &str| Error::invalid_clause_argument(Some(at), message);
+        let error = |at, message: &str| Err(Error::invalid_clause_argument(Some(at), message));
         if modifiers.is_some_and(|modifiers| modifiers.having_modifier.is_some()) {
-            return Err(reject(
+            return error(
                 group_by.span,
                 "GROUP BY cannot be used with a HAVING MAX/MIN modifier.",
-            ));
+            );
         }
         let ast::GroupByKind::Items(items) = &group_by.kind else {
-            return Err(reject(
+            return error(
                 group_by.span,
                 "GROUP BY ALL is not supported inside an aggregate function.",
-            ));
+            );
         };
         if items.is_empty() {
-            return Err(reject(
-                group_by.span,
-                "GROUP BY modifiers list cannot be empty.",
-            ));
+            return error(group_by.span, "GROUP BY modifiers list cannot be empty.");
         }
         for item in items {
-            let rejected = match &item.kind {
-                ast::GroupingItemKind::Empty => Some((
-                    item.span,
-                    "GROUP BY () is not supported inside an aggregate function.",
-                )),
-                ast::GroupingItemKind::RollupOrCube(node) => Some((
-                    node.span,
-                    match node.kind {
-                        ast::RollupOrCubeKind::Rollup => {
-                            "GROUP BY ROLLUP is not supported inside an aggregate function."
-                        }
-                        ast::RollupOrCubeKind::Cube => {
-                            "GROUP BY CUBE is not supported inside an aggregate function."
-                        }
-                    },
-                )),
-                ast::GroupingItemKind::GroupingSets(node) => Some((
-                    node.span,
-                    "GROUP BY GROUPING SETS is not supported inside an aggregate function.",
-                )),
+            let unsupported = match &item.kind {
+                ast::GroupingItemKind::Empty => Some((item.span, "()")),
+                ast::GroupingItemKind::RollupOrCube(node) => Some((node.span, node.kind.keyword())),
+                ast::GroupingItemKind::GroupingSets(node) => Some((node.span, "GROUPING SETS")),
                 ast::GroupingItemKind::Expr(_) => None,
             };
-            if let Some((at, message)) = rejected {
-                return Err(reject(at, message));
+            if let Some((at, kind)) = unsupported {
+                return error(
+                    at,
+                    &format!("GROUP BY {kind} is not supported inside an aggregate function."),
+                );
             }
             if let Some(order) = &item.order {
-                return Err(reject(
+                return error(
                     order.span,
                     "GROUP BY does not support order specification outside pipe AGGREGATE",
-                ));
+                );
             }
             if let Some(alias) = &item.alias {
-                return Err(reject(
+                return error(
                     alias.span,
                     "GROUP BY expressions in an aggregate function cannot have aliases.",
-                ));
+                );
             }
         }
         if group_by.and_order_by {
-            return Err(reject(
+            return error(
                 group_by.span,
                 "GROUP AND ORDER BY is not supported outside pipe AGGREGATE.",
-            ));
+            );
         }
         if !self.expr_context.allows_aggregation {
-            return Err(reject(
+            return error(
                 span,
                 &format!(
                     "Aggregate function {} not allowed in {}",
                     function.sql_name(),
                     self.expr_context.error_clause()
                 ),
-            ));
+            );
         }
         let differential_privacy_variant = self.privacy_mode()
             == Some(PrivacyMode::DifferentialPrivacy)
             && (function == BuiltinFunction::Grouping
-                || super::call::differential_privacy_variant(function).is_some());
+                || differential_privacy_form(function).is_some());
         if differential_privacy_variant || !function.definition().group_by_modifier {
             let label = if differential_privacy_variant {
                 " Anonymization / Differential Privacy Function"
             } else {
                 " Function"
             };
-            return Err(reject(
+            return error(
                 span,
                 &format!(
                     "{}{label} does not support GROUP BY modifiers",
                     function.sql_name()
                 ),
-            ));
+            );
         }
         Ok(())
     }
@@ -109,30 +93,26 @@ impl Analyzer<'_> {
     #[inline(never)]
     pub(super) fn enter_multi_level_aggregation(&mut self, scope: &Scope) -> EnclosingAggregation {
         let match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
-        let pre_scope = self
-            .aggregation
-            .as_ref()
-            .map_or_else(|| Rc::new(scope.clone()), |agg| Rc::clone(&agg.pre_scope));
-        let inherited = self
-            .aggregation
-            .as_ref()
+        let outer = self.aggregation.as_ref();
+        let inherited: Vec<r::Expr> = outer
             .filter(|agg| agg.grouping_set_list.is_empty())
             .map_or_default(|agg| {
                 agg.group_by_list
                     .iter()
-                    .map(|cc| cc.expr.clone())
-                    .collect::<Vec<_>>()
+                    .map(|key| key.expr.clone())
+                    .collect()
             });
-        let in_a_pivot = self
-            .aggregation
-            .as_ref()
-            .is_some_and(|parent| parent.output == AggregationOutput::Pivot);
-        let privacy_mode = self.privacy_mode();
-        let mut local = Aggregation::new(Rc::clone(&pre_scope), privacy_mode, Vec::new());
-        local.is_multi_level = true;
-        if in_a_pivot {
-            local.output = AggregationOutput::Pivot;
-        }
+        let local = Aggregation {
+            is_multi_level: true,
+            privacy_mode: self.privacy_mode(),
+            pre_scope: outer.map_or_else(|| scope.clone(), |agg| agg.pre_scope.clone()),
+            output: if self.aggregates_into(AggregationOutput::Pivot) {
+                AggregationOutput::Pivot
+            } else {
+                AggregationOutput::Sql
+            },
+            ..Aggregation::default()
+        };
         let enclosing = EnclosingAggregation {
             aggregation: self.aggregation.replace(local),
             match_recognize_depth,
@@ -193,13 +173,7 @@ impl Analyzer<'_> {
         let ast::GroupByKind::Items(items) = &group_by.kind else {
             unreachable!("validated aggregate GROUP BY");
         };
-        let scope = Rc::clone(
-            &self
-                .aggregation
-                .as_ref()
-                .expect("multi-level aggregate state")
-                .pre_scope,
-        );
+        let scope = self.aggregation().pre_scope.clone();
         for item in items {
             let ast::GroupingItemKind::Expr(expr) = &item.kind else {
                 unreachable!("validated aggregate grouping item");
@@ -230,29 +204,15 @@ impl Analyzer<'_> {
             self.add_aggregate_group_key(key);
         }
         let hints = self.resolve_hint(group_by.hint.as_ref())?;
-        self.aggregation
-            .as_mut()
-            .expect("multi-level aggregate state")
-            .hints = hints;
+        self.aggregation_mut().hints = hints;
         Ok(())
     }
 
     pub(super) fn add_aggregate_group_key(&mut self, key: r::Expr) {
-        if self
-            .aggregation
-            .as_ref()
-            .is_some_and(|agg| agg.field_path_key(&key).is_some())
-        {
-            return;
+        if self.aggregation().field_path_key(&key).is_none() {
+            self.aggregation_mut().has_group_by = true;
+            self.add_group_key("$group_by_list", "$groupbymod".into(), key, None);
         }
-        let column = self.new_column_for_expr("$group_by_list", "$groupbymod", &key);
-        let agg = self
-            .aggregation
-            .as_mut()
-            .expect("multi-level aggregate state");
-        agg.has_group_by = true;
-        agg.record_grouped_path(&key, column.clone());
-        agg.push_group_key(column, key, None);
     }
 
     pub(super) fn reject_nested_grouping(&self, span: Span) -> Result<()> {
@@ -369,21 +329,6 @@ impl Analyzer<'_> {
                 }
             };
         }
-    }
-
-    pub(super) fn reject_multi_level_aggregation(&self, before: usize, span: Span) -> Result<()> {
-        let grew = self
-            .aggregation
-            .as_ref()
-            .is_some_and(|agg| agg.aggregate_list.len() > before);
-        if grew {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "Multi-level aggregation requires the enclosing aggregate function to have one \
-                 or more GROUP BY modifiers.",
-            ));
-        }
-        Ok(())
     }
 }
 

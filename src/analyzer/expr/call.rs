@@ -411,9 +411,10 @@ impl Analyzer<'_> {
         self.reject_unusable_name(&found, &call, &path, scope)?;
         let dp_aggregate = self.privacy_mode()
             == Some(crate::analyzer::aggregate::PrivacyMode::DifferentialPrivacy)
-            && found.builtin.is_some_and(|function| {
-                crate::analyzer::aggregate::differential_privacy_variant(function).is_some()
-            });
+            && found
+                .builtin
+                .and_then(crate::analyzer::aggregate::differential_privacy_form)
+                .is_some();
         reject_unsupported_modifiers(&found, &call, dp_aggregate)?;
         if found.single.is_some() && found.builtin == Some(BuiltinFunction::PropertyExists) {
             crate::analyzer::graph::property_exists_arity(call.args, call.span)?;

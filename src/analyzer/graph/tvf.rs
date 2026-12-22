@@ -60,7 +60,7 @@ impl Analyzer<'_> {
                         })
                         .collect(),
                 ),
-                ..Scope::empty()
+                ..Scope::default()
             };
             let (scan, tvf_names) = self.resolve_tvf_with_input_relation(
                 &call.tvf,

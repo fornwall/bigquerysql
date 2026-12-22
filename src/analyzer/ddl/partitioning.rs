@@ -34,7 +34,7 @@ impl Analyzer<'_> {
                     .map(NamedColumn::implicit_of)
                     .collect(),
             ),
-            ..Scope::empty()
+            ..Scope::default()
         };
         let partition_by_list = self.resolve_partitioning(
             partition_by.map_or(&[], |clause| &clause.exprs),

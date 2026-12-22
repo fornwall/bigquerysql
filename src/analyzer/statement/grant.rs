@@ -70,7 +70,7 @@ impl Analyzer<'_> {
             .iter()
             .map(|grantee| {
                 let resolved =
-                    self.resolve_expr_in_clause("GRANTEE LIST", grantee, &Scope::empty())?;
+                    self.resolve_expr_in_clause("GRANTEE LIST", grantee, &Scope::default())?;
                 if *resolved.ty() != Type::String
                     && !self.analyze_options.query_parameters().allows_undeclared()
                 {

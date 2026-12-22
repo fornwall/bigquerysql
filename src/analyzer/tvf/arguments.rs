@@ -376,7 +376,7 @@ fn finish_resolving_descriptors(
         };
         let argument_scope = Scope {
             columns: Rc::new(NameList::new(table.relation_columns.clone())),
-            ..Scope::empty()
+            ..Scope::default()
         }
         .correlated_by(Some(Rc::new(
             crate::analyzer::scope::CorrelationScope::new(scope.clone()),

@@ -1056,7 +1056,7 @@ impl Analyzer<'_> {
             } => {
                 let operand = Box::new(self.resolve_pattern(operand, definitions, referenced)?);
                 let (lower_bound, upper_bound) =
-                    self.resolve_pattern_quantifier(quantifier, &Scope::empty())?;
+                    self.resolve_pattern_quantifier(quantifier, &Scope::default())?;
                 r::MatchRecognizePatternExpr::Quantification {
                     operand,
                     lower_bound: Box::new(lower_bound),

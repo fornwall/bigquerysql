@@ -390,7 +390,7 @@ impl Analyzer<'_> {
             let (kind, scan, scope) = match &select.from {
                 None => {
                     reject_no_from_clauses(select, order_by)?;
-                    let scope = Scope::empty().correlated_by(analyzer.correlation.clone());
+                    let scope = Scope::default().correlated_by(analyzer.correlation.clone());
                     (SelectKind::QueryWithoutFrom, r::Scan::SingleRow, scope)
                 }
                 Some(from) => {
