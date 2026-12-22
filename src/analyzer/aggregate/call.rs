@@ -372,15 +372,24 @@ impl Analyzer<'_> {
         let producer = self.aggregation_column_producer(AGGREGATE_PRODUCER);
         let column = self.new_column_for_expr(producer, alias, &call);
         self.match_recognize.note_hoisted_aggregate();
+        self.note_aggregate_column(&column);
         let agg = self.aggregation_mut();
         agg.has_aggregation = true;
         agg.resolved_calls.insert(span, column.clone());
-        agg.aggregate_ids.insert(column.id);
         agg.aggregate_list.push(r::ComputedColumn {
             column: column.clone(),
             expr: call,
         });
         Ok(r::Expr::local_column_ref(column))
+    }
+
+    fn note_aggregate_column(&mut self, column: &r::ResolvedColumn) {
+        let calls = CallKinds {
+            aggregate: true,
+            analytic: false,
+        };
+        self.note_column_calls(column, calls);
+        self.aggregation_mut().column_ids.insert(column.id);
     }
 
     /// The argument of a GROUPING call that resolved as an aggregate before the GROUP BY did,
@@ -399,7 +408,6 @@ impl Analyzer<'_> {
         let at = calls
             .position(|computed| computed.column.id == id)
             .expect("a provisional GROUPING call is in aggregate_list");
-        agg.aggregate_ids.remove(id);
         match agg.aggregate_list.remove(at).expr {
             r::Expr::AggregateFunctionCall(call) => Some(grouping_argument(*call)),
             _ => unreachable!("GROUPING resolves to an aggregate function call"),
@@ -421,8 +429,8 @@ impl Analyzer<'_> {
             group_by_column,
             output_column: output_column.clone(),
         });
-        agg.aggregate_ids.insert(output_column.id);
         agg.resolved_calls.insert(span, output_column.clone());
+        self.note_aggregate_column(&output_column);
         Ok(r::Expr::local_column_ref(output_column))
     }
 

@@ -65,7 +65,6 @@ impl CallKinds {
 
 pub(super) struct SelectOutput {
     pub(super) named: NamedColumn,
-    pub(super) calls: CallKinds,
     pub(super) computed: Option<r::ComputedColumn>,
     source_span: Span,
 }
@@ -201,7 +200,6 @@ pub(super) enum SelectItemKind<'a> {
         /// For an expression that calls an aggregate with GROUP BY modifiers, which resolves
         /// only after the query's GROUP BY: what it calls, read from its syntax.
         group_by_modifier_calls: Option<CallKinds>,
-        is_dot_star_replacement: bool,
     },
     Star {
         span: crate::Span,
@@ -218,7 +216,7 @@ impl Named for SelectItem<'_> {
 
 impl<'a> SelectItem<'a> {
     /// The expression the item was written as; `None` for a star's expansion.
-    fn ast(&self) -> Option<&'a ast::Expr> {
+    pub(super) fn ast(&self) -> Option<&'a ast::Expr> {
         match self.kind {
             SelectItemKind::Expr { ast, .. } => Some(ast),
             SelectItemKind::Star { .. } => None,
@@ -488,14 +486,13 @@ impl Analyzer<'_> {
 
     fn finalize_select_item(
         &mut self,
-        name: &Arc<str>,
-        kind: &SelectItemKind<'_>,
+        item: &SelectItem<'_>,
         expr: r::Expr,
         query_alias: &str,
         force_output_column: bool,
     ) -> SelectOutput {
         let calls = self.expr_calls(&expr);
-        let name = Arc::clone(name);
+        let name = Arc::clone(&item.name);
         let (column, computed) = if force_output_column {
             let column = self.new_column_for_expr(query_alias, Arc::clone(&name), &expr);
             let computed = r::ComputedColumn {
@@ -506,11 +503,11 @@ impl Analyzer<'_> {
         } else {
             self.passthrough_or_compute(expr, query_alias, Arc::clone(&name))
         };
-        let (source_span, is_explicit) = match kind {
-            SelectItemKind::Expr { ast, .. } => (ast.span(), true),
-            SelectItemKind::Star {
-                span, is_explicit, ..
-            } => (*span, *is_explicit),
+        self.note_column_calls(&column, calls);
+        let source_span = item.span();
+        let is_explicit = match item.kind {
+            SelectItemKind::Expr { .. } => true,
+            SelectItemKind::Star { is_explicit, .. } => is_explicit,
         };
         if let Some(computed) = &computed
             && matches!(computed.expr, r::Expr::Literal { .. })
@@ -523,7 +520,6 @@ impl Analyzer<'_> {
             } else {
                 NamedColumn::implicit(name, column)
             },
-            calls,
             computed,
             source_span,
         }
@@ -537,7 +533,7 @@ impl Analyzer<'_> {
     ) -> r::Scan {
         let (below, above) = std::mem::take(exprs)
             .into_iter()
-            .partition(|computed| !self.reads_analytic(&computed.expr));
+            .partition(|computed| !self.expr_calls(&computed.expr).analytic);
         *exprs = above;
         if below.is_empty() {
             return scan;
@@ -573,7 +569,6 @@ impl Analyzer<'_> {
         for (i, col) in select.select_list.iter().enumerate() {
             let before = items.len();
             self.resolve_select_column(select, col, i, scope, kind, &mut items)?;
-            self.reject_items_missing_required_call(kind, &items[before..])?;
             if kind == SelectKind::PipeAggregate {
                 self.block.projects.column_widths.push(items.len() - before);
             }
@@ -594,19 +589,14 @@ impl Analyzer<'_> {
         match column {
             ast::SelectColumn::Star(ast::Star { span }) => {
                 reject_star_without_columns(kind, scope, *span)?;
-                self.expand_star(
-                    *span,
-                    "*",
-                    &scope.columns,
-                    StarReplacements::default(),
-                    items,
-                )
+                let replacements = StarReplacements::default();
+                self.expand_star(kind, *span, "*", &scope.columns, replacements, items)
             }
             ast::SelectColumn::StarWithModifiers(ast::StarWithModifiers { modifiers, span }) => {
                 reject_star_without_columns(kind, scope, *span)?;
                 let names = StarNames::of_columns(&scope.columns);
                 let replacements = self.resolve_star_modifiers(modifiers, scope, &names, kind)?;
-                self.expand_star(*span, "*", &scope.columns, replacements, items)
+                self.expand_star(kind, *span, "*", &scope.columns, replacements, items)
             }
             ast::SelectColumn::DotStar(ast::DotStar { expr, span }) => {
                 self.resolve_dot_star(expr, None, *span, scope, kind, items)
@@ -632,15 +622,16 @@ impl Analyzer<'_> {
                 } else {
                     self.resolve_expr_in(kind.item_context(&name, Some(expr)), expr, scope)?
                 };
-                items.push(SelectItem {
+                let item = SelectItem {
                     name,
                     resolved,
                     kind: SelectItemKind::Expr {
                         ast: expr,
                         group_by_modifier_calls,
-                        is_dot_star_replacement: false,
                     },
-                });
+                };
+                self.reject_missing_call(kind, &item)?;
+                items.push(item);
                 Ok(())
             }
         }
@@ -692,115 +683,44 @@ impl Analyzer<'_> {
             }
         }
 
-        if !self.aggregates() {
-            let resolve_again = self.has_analytic();
-            if resolve_again {
-                self.begin_analytic_select_list_again();
-            }
-            let force_output_columns = force_output_columns && !resolve_again;
-            let mut outputs = Vec::with_capacity(items.len());
-            for mut item in items {
-                if resolve_again {
-                    self.resolve_analytic_select_item_again(kind, &mut item, scope)?;
-                } else {
-                    self.retain_dot_star_first_pass(&item);
-                }
-                outputs.push(self.finalize_select_item(
-                    &item.name,
-                    &item.kind,
-                    item.resolved,
-                    query_alias,
-                    force_output_columns,
-                ));
-            }
-            self.retain_select_analytics(&outputs);
-            self.reject_window_without_surviving_calls(kind)?;
-            return Ok(outputs);
-        }
-        self.block.projects.subqueries.replay(
-            self.block
-                .aggregation
-                .iter()
+        let aggregating = self.aggregates();
+        let resolve_again = aggregating || self.has_analytic();
+        if resolve_again {
+            // As in GoogleSQL, the analytic scan computes the calls of the second pass.
+            self.reset_analytic();
+            let retained = self.block.aggregation.iter();
+            let projects = &mut self.block.projects;
+            let computed = projects.before_aggregation.iter();
+            let retained = retained
                 .flat_map(super::aggregate::Aggregation::retained_expressions)
-                .chain(
-                    self.block
-                        .projects
-                        .before_aggregation
-                        .iter()
-                        .map(|computed| &computed.expr),
-                )
-                .chain(
-                    self.block
-                        .projects
-                        .after_aggregation
-                        .iter()
-                        .map(|computed| &computed.expr),
-                ),
-            false,
-        );
-        self.reset_analytic();
-        let mut resolved = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let context = ExprContext {
-                clause: kind.second_pass_clause(),
-                post_group_by: true,
-                ..kind.item_context(&item.name, item.ast())
-            };
-            let expr = self.in_context(context, |a| {
-                match a.resolve_dot_star_second_pass(item, scope)? {
-                    Some(expr) => Ok(expr),
-                    None => a.second_pass_item(index, item, scope),
+                .chain(computed.map(|computed| &computed.expr));
+            projects.subqueries.replay(retained, !aggregating);
+        }
+        let mut outputs = Vec::with_capacity(items.len());
+        for (index, item) in items.iter_mut().enumerate() {
+            let expr = if resolve_again {
+                let mut context = kind.item_context(&item.name, item.ast());
+                if aggregating {
+                    context.clause = kind.second_pass_clause();
+                    context.post_group_by = true;
                 }
-            })?;
-            let mut output =
-                self.finalize_select_item(&item.name, &item.kind, expr, query_alias, false);
-            if let SelectItemKind::Star {
-                dot_star_source: Some(source),
-                ..
-            } = &item.kind
-            {
-                output.calls = source.calls;
-            }
-            resolved.push(output);
+                self.in_context(context, |a| a.second_pass_item(index, item, scope))?
+            } else {
+                std::mem::replace(
+                    &mut item.resolved,
+                    r::Expr::literal(r::Value::Null, Type::Int64),
+                )
+            };
+            let force_output_column = force_output_columns && !resolve_again;
+            outputs.push(self.finalize_select_item(item, expr, query_alias, force_output_column));
+        }
+        if aggregating {
+            self.aggregate_argument_scope(&items);
+        } else {
+            self.retain_select_analytics(&outputs);
         }
         self.reject_window_without_surviving_calls(kind)?;
-        self.aggregate_argument_scope(&items, &resolved);
-        Ok(resolved)
-    }
-
-    /// Starts resolving a SELECT list with analytic calls but no aggregation a second time, as
-    /// GoogleSQL does: the analytic calls of the first pass are dropped, and each expression and
-    /// dot-star source resolves again before its output column is made, so the analytic scan
-    /// computes the second pass's calls.
-    fn begin_analytic_select_list_again(&mut self) {
-        self.block.projects.subqueries.replay(
-            self.block
-                .projects
-                .before_aggregation
-                .iter()
-                .chain(&self.block.projects.after_analytic)
-                .map(|computed| &computed.expr),
-            true,
-        );
-        self.reset_analytic();
-    }
-
-    fn resolve_analytic_select_item_again(
-        &mut self,
-        kind: SelectKind,
-        item: &mut SelectItem<'_>,
-        scope: &Scope,
-    ) -> Result<()> {
-        let top_level = item.ast();
-        let context = kind.item_context(&item.name, top_level);
-        let again = self.in_context(context, |a| match top_level {
-            Some(ast) => a.resolve_expr(ast, scope).map(Some),
-            None => a.resolve_dot_star_second_pass(item, scope),
-        })?;
-        if let Some(again) = again {
-            item.resolved = again;
-        }
-        Ok(())
+        Ok(outputs)
     }
 
     fn reject_window_without_surviving_calls(&self, kind: SelectKind) -> Result<()> {
@@ -812,31 +732,15 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    fn reject_items_missing_required_call(
-        &self,
-        kind: SelectKind,
-        items: &[SelectItem<'_>],
-    ) -> Result<()> {
-        if !matches!(kind, SelectKind::PipeAggregate | SelectKind::PipeWindow) {
+    /// Rejects an item that lacks the call its operator exists for.
+    fn reject_missing_call(&self, kind: SelectKind, item: &SelectItem<'_>) -> Result<()> {
+        if item.calls_group_by_modifiers() {
             return Ok(());
         }
-        for item in items {
-            if item.calls_group_by_modifiers()
-                || matches!(
-                    item.kind,
-                    SelectItemKind::Expr {
-                        is_dot_star_replacement: true,
-                        ..
-                    }
-                )
-            {
-                continue;
-            }
-            if let Some(message) = kind.missing_call(self.select_item_calls(item)) {
-                reject!(item.span(), "{message}");
-            }
+        match kind.missing_call(self.select_item_calls(item)) {
+            Some(message) => Err(invalid!(item.span(), "{message}")),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     fn qualify_pre_pass(
@@ -867,8 +771,10 @@ impl Analyzer<'_> {
             ..ExprContext::default()
         };
         let analytic = self.block.analytic.clone();
+        let analytic_columns = std::mem::take(&mut self.block.analytic_columns);
         let resolved = self.resolve_expr_in(context, &qualify.expr, &qualify_scope);
         self.block.analytic = analytic;
+        self.block.analytic_columns = analytic_columns;
         self.clear_after_qualify_pre_pass();
         resolved.map(|_| ())
     }
@@ -892,12 +798,8 @@ impl Analyzer<'_> {
             std::mem::take(&mut self.block.projects.pipe_aggregate_group_columns)
         };
         columns.reserve_exact(items.len());
-        let mut calls = Vec::new();
         let mut item_spans = Vec::new();
         for item in items {
-            if order_by.is_some() || select.having.is_some() || select.qualify.is_some() {
-                calls.push((item.named.column.id, item.calls));
-            }
             if select.distinct {
                 item_spans.push(item.source_span);
             }
@@ -908,7 +810,6 @@ impl Analyzer<'_> {
             .extend(columns.iter().map(|named| named.column.id));
         let mut columns = shared_names(columns);
 
-        self.block.column_calls = calls;
         let (having, qualify, mut order) = self.resolve_clauses_over_select_list(
             select,
             order_by.filter(|_| !select.distinct),

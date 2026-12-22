@@ -3,7 +3,7 @@ use super::expr::call::{CalledName, UnresolvedCall};
 use super::expr::name::implicit_field_name;
 use super::types;
 use super::value;
-use super::{AnalyticContext, Analyzer, ExprContext, Scope, order_by_item};
+use super::{AnalyticContext, Analyzer, CallKinds, ExprContext, Scope, order_by_item};
 use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -24,7 +24,6 @@ pub(super) struct AnalyticState<'a> {
     named_windows: Vec<NamedWindow<'a>>,
     clauses: Vec<WindowClause>,
     num_analytic: usize,
-    aggregate_dependent_columns: Vec<usize>,
 }
 
 /// The `WINDOW` clauses of the parse tree an analyzer resolves, found by address.
@@ -110,17 +109,6 @@ struct Window<'a> {
 impl AnalyticState<'_> {
     fn has_analytic(&self) -> bool {
         !self.groups.is_empty()
-    }
-
-    pub(super) fn computes(&self, id: usize) -> bool {
-        self.groups
-            .iter()
-            .flat_map(|group| &group.calls)
-            .any(|cc| cc.column.id == id)
-    }
-
-    pub(super) fn computes_from_aggregate(&self, id: usize) -> bool {
-        self.aggregate_dependent_columns.contains(&id)
     }
 
     fn keys(&self, clause: Option<usize>) -> &[WindowKey] {
@@ -402,13 +390,12 @@ impl<'a> Analyzer<'a> {
         let mut keys = [partition_by, order_by]
             .into_iter()
             .flat_map(|clause| self.block.analytic.keys(clause));
-        if self.expr_calls(&expr).aggregate || keys.any(|key| self.expr_calls(&key.expr).aggregate)
-        {
-            self.block
-                .analytic
-                .aggregate_dependent_columns
-                .push(column.id);
-        }
+        let calls = CallKinds {
+            aggregate: self.expr_calls(&expr).aggregate
+                || keys.any(|key| self.expr_calls(&key.expr).aggregate),
+            analytic: true,
+        };
+        self.note_column_calls(&column, calls);
         let call = r::ComputedColumn {
             column: column.clone(),
             expr,

@@ -137,9 +137,10 @@ struct QueryBlock<'a> {
     horizontal_input: Option<aggregate::HorizontalAggregateInput>,
     analytic: AnalyticState<'a>,
     projects: SelectProjects,
-    /// What each select-list column calls, by column id, while the clauses that read the list's
-    /// output resolve.
-    column_calls: Vec<(usize, CallKinds)>,
+    /// The columns whose expressions call an aggregate, themselves or through a column they read.
+    aggregate_columns: ColumnIdSet,
+    /// The same of analytic calls.
+    analytic_columns: ColumnIdSet,
 }
 
 /// A query that an expression subquery sits in.

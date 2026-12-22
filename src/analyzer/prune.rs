@@ -17,12 +17,6 @@ impl ColumnIdSet {
         added
     }
 
-    pub(crate) fn remove(&mut self, id: usize) {
-        if let Some(word) = self.0.get_mut(id / 64) {
-            *word &= !(1 << (id % 64));
-        }
-    }
-
     pub(crate) fn contains(&self, id: usize) -> bool {
         (self.0.get(id / 64)).is_some_and(|word| word & (1 << (id % 64)) != 0)
     }

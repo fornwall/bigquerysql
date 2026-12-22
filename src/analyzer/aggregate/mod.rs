@@ -110,12 +110,11 @@ pub(super) struct Aggregation {
     group_by_list: Vec<r::ComputedColumn>,
     /// The keys by the hash of their expression and of their definition.
     group_key_index: HashIndex,
-    group_key_ids: ColumnIdSet,
     aggregate_list: Vec<r::ComputedColumn>,
-    /// The columns of `aggregate_list` and `grouping_call_list`.
-    aggregate_ids: ColumnIdSet,
     grouping_call_list: Vec<r::GroupingCall>,
     grouping_set_list: Vec<r::GroupingSet>,
+    /// The columns of the three lists: keys, aggregates and GROUPING calls.
+    column_ids: ColumnIdSet,
     resolved_calls: FastMap<Span, r::ResolvedColumn>,
     grouped: FastMap<usize, r::ResolvedColumn>,
     grouped_paths: Vec<(usize, Vec<String>, r::ResolvedColumn)>,
@@ -142,10 +141,6 @@ impl Aggregation {
 
     pub(super) fn aggregates(&self) -> bool {
         self.has_group_by || self.has_aggregation
-    }
-
-    fn reads_aggregate(&self, expr: &r::Expr) -> bool {
-        reads_column(expr, &|id| self.aggregate_ids.contains(id))
     }
 
     fn field_path_key(&self, key: &r::Expr) -> Option<&r::ResolvedColumn> {
@@ -192,7 +187,7 @@ impl Aggregation {
                 self.group_key_index.insert(hash, self.group_by_list.len());
             }
         }
-        self.group_key_ids.insert(column.id);
+        self.column_ids.insert(column.id);
         self.group_by_list.push(r::ComputedColumn { column, expr });
         self.key_definitions.push(definition);
     }
@@ -220,7 +215,7 @@ impl Aggregation {
     }
 
     pub(super) fn produces(&self, id: usize) -> bool {
-        self.group_key_ids.contains(id) || self.aggregate_ids.contains(id)
+        self.column_ids.contains(id)
     }
 
     fn grouped_path_prefix(
@@ -642,13 +637,6 @@ fn any_operand(expr: &r::Expr, test: &mut dyn FnMut(&r::Expr) -> bool) -> bool {
         | r::Expr::Parameter { .. }
         | r::Expr::Constant { .. }
         | r::Expr::SystemVariable { .. } => false,
-    }
-}
-
-fn reads_column(expr: &r::Expr, produced: &dyn Fn(usize) -> bool) -> bool {
-    match expr {
-        r::Expr::ColumnRef { column, .. } => produced(column.id),
-        _ => any_operand(expr, &mut |operand| reads_column(operand, produced)),
     }
 }
 

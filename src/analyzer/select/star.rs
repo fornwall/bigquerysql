@@ -144,6 +144,7 @@ pub(crate) fn reject_star_without_columns(
 impl Analyzer<'_> {
     pub(crate) fn expand_star<'a>(
         &mut self,
+        kind: SelectKind,
         span: Span,
         star: &str,
         columns: &NameList,
@@ -177,7 +178,8 @@ impl Analyzer<'_> {
                 "SELECT {star} expands to zero columns after applying EXCEPT"
             );
         }
-        Ok(())
+        let mut expanded = items[before..].iter();
+        expanded.try_for_each(|item| self.reject_missing_call(kind, item))
     }
 
     pub(crate) fn resolve_star_modifiers<'a>(
@@ -221,7 +223,7 @@ impl Analyzer<'_> {
                 ..kind.expr_context()
             };
             let resolved = self.resolve_expr_in(context, &item.expr, scope)?;
-            if self.reads_analytic(&resolved) {
+            if self.expr_calls(&resolved).analytic {
                 reject!(
                     item.expr.span(),
                     "Cannot use analytic functions inside SELECT * REPLACE"
@@ -260,7 +262,6 @@ impl Analyzer<'_> {
                 kind: SelectItemKind::Expr {
                     ast: &item.expr,
                     group_by_modifier_calls: None,
-                    is_dot_star_replacement: false,
                 },
             };
             let key = item.name.name.to_lower();

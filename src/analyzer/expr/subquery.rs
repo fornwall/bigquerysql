@@ -3,8 +3,8 @@ use crate::analyzer::ddl::AssignedColumn;
 use crate::analyzer::scope::CorrelationScope;
 use crate::analyzer::types::{self, Arg, Operand, add_cast_or_convert_literal};
 use crate::analyzer::{
-    AnalyticContext, Analyzer, EnclosingQuery, ExprContext, NamedColumn, Scope, SharedNames,
-    functions, project_scan,
+    AnalyticContext, Analyzer, EnclosingQuery, ExprContext, Lookup, NamedColumn, Scope,
+    SharedNames, functions, project_scan,
 };
 use crate::ast;
 use crate::error::{Error, Result};
@@ -241,12 +241,12 @@ impl Analyzer<'_> {
         let mut scope = scope.clone();
         if self.expr_context.analytic != AnalyticContext::Allowed {
             // BigQuery fails with an internal error.
-            let calls = self.block.column_calls.iter();
-            for (id, _) in calls.filter(|(_, calls)| calls.analytic) {
-                let mut aliases = scope.select_aliases.iter();
-                let Some(alias) = aliases.find(|alias| alias.column.id == *id) else {
+            for alias in Rc::clone(&scope.select_aliases).iter() {
+                if !self.column_calls(&alias.column).analytic
+                    || matches!(scope.select_aliases.lookup(&alias.name), Lookup::Ambiguous)
+                {
                     continue;
-                };
+                }
                 let message = format!(
                     "Column {} contains an analytic function, which is computed after this \
                      subquery",

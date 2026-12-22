@@ -1,11 +1,9 @@
 use crate::analyzer::*;
-use std::cell::{OnceCell, RefCell};
+use std::cell::OnceCell;
 
 pub(crate) struct DeferredDotStar<'a> {
     ast: &'a ast::Expr,
     column: r::ResolvedColumn,
-    pub(crate) calls: CallKinds,
-    first_pass_computed: RefCell<Option<r::ComputedColumn>>,
     resolved_column: OnceCell<r::ResolvedColumn>,
 }
 
@@ -40,7 +38,7 @@ impl Analyzer<'_> {
                 }
                 None => StarReplacements::default(),
             };
-            return self.expand_star(span, ".*", &columns, replacements, items);
+            return self.expand_star(kind, span, ".*", &columns, replacements, items);
         }
 
         let resolved = self.resolve_expr_in(kind.expr_context(), expr, scope)?;
@@ -75,7 +73,7 @@ impl Analyzer<'_> {
             r::visit::Node::Expr(&resolved),
             &mut self.recorded_column_access,
         );
-        let (column, mut computed) =
+        let (column, computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct");
         let mut replacements = match modifiers {
             Some(modifiers) => {
@@ -84,8 +82,9 @@ impl Analyzer<'_> {
             }
             None => StarReplacements::default(),
         };
+        self.note_column_calls(&column, calls);
         if !calls.any()
-            && let Some(computed) = computed.take()
+            && let Some(computed) = computed
         {
             self.recorded_column_access.insert(computed.column.id);
             self.block.projects.before_aggregation.push(computed);
@@ -93,8 +92,6 @@ impl Analyzer<'_> {
         let source = Rc::new(DeferredDotStar {
             ast: expr,
             column: column.clone(),
-            calls,
-            first_pass_computed: RefCell::new(computed),
             resolved_column: OnceCell::new(),
         });
         let before = items.len();
@@ -112,28 +109,14 @@ impl Analyzer<'_> {
             );
         }
         for item in &mut items[before..] {
-            match &mut item.kind {
-                SelectItemKind::Star {
-                    dot_star_source, ..
-                } => *dot_star_source = Some(Rc::clone(&source)),
-                SelectItemKind::Expr {
-                    is_dot_star_replacement,
-                    ..
-                } => *is_dot_star_replacement = true,
+            if let SelectItemKind::Star {
+                dot_star_source, ..
+            } = &mut item.kind
+            {
+                *dot_star_source = Some(Rc::clone(&source));
             }
         }
         Ok(())
-    }
-
-    pub(crate) fn retain_dot_star_first_pass(&mut self, item: &SelectItem<'_>) {
-        if let SelectItemKind::Star {
-            dot_star_source: Some(source),
-            ..
-        } = &item.kind
-            && let Some(computed) = source.first_pass_computed.take()
-        {
-            self.block.projects.after_analytic.push(computed);
-        }
     }
 
     pub(crate) fn resolve_dot_star_second_pass(
@@ -148,7 +131,8 @@ impl Analyzer<'_> {
         else {
             return Ok(None);
         };
-        if !source.calls.any() && self.aggregates() {
+        let calls = self.column_calls(&source.column);
+        if !calls.any() && self.aggregates() {
             return Ok(None);
         }
         let column = if let Some(column) = source.resolved_column.get() {
@@ -170,9 +154,9 @@ impl Analyzer<'_> {
                         column: source.column.clone(),
                         expr,
                     };
-                    if source.calls.analytic {
+                    if calls.analytic {
                         self.block.projects.after_analytic.push(computed);
-                    } else if source.calls.aggregate {
+                    } else if calls.aggregate {
                         self.block.projects.after_aggregation.push(computed);
                     } else if let Some(previous) = self
                         .block

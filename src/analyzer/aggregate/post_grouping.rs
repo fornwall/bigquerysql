@@ -1,7 +1,6 @@
 use super::*;
 use crate::analyzer::NamedColumn;
 use crate::analyzer::scope::{RangeVariable, shared_names};
-use crate::analyzer::select::SelectOutput;
 
 impl Analyzer<'_> {
     pub(crate) fn select_item_calls(&self, item: &SelectItem<'_>) -> CallKinds {
@@ -10,24 +9,38 @@ impl Analyzer<'_> {
                 group_by_modifier_calls: Some(calls),
                 ..
             } => *calls,
-            SelectItemKind::Star {
-                dot_star_source: Some(source),
-                ..
-            } => source.calls,
             _ => self.expr_calls(&item.resolved),
         }
     }
 
+    /// What `expr` calls, itself or through a column it reads.
     pub(crate) fn expr_calls(&self, expr: &r::Expr) -> CallKinds {
-        let aggregate = self
-            .block
-            .aggregation
-            .as_ref()
-            .is_some_and(|agg| agg.reads_aggregate(expr))
-            || reads_column(expr, &|id| self.block.analytic.computes_from_aggregate(id));
+        if let r::Expr::ColumnRef { column, .. } = expr {
+            return self.column_calls(column);
+        }
+        let mut calls = CallKinds::default();
+        any_operand(expr, &mut |operand| {
+            let operand = self.expr_calls(operand);
+            calls.aggregate |= operand.aggregate;
+            calls.analytic |= operand.analytic;
+            false
+        });
+        calls
+    }
+
+    pub(crate) fn column_calls(&self, column: &r::ResolvedColumn) -> CallKinds {
         CallKinds {
-            aggregate,
-            analytic: self.reads_analytic(expr),
+            aggregate: self.block.aggregate_columns.contains(column.id),
+            analytic: self.block.analytic_columns.contains(column.id),
+        }
+    }
+
+    pub(crate) fn note_column_calls(&mut self, column: &r::ResolvedColumn, calls: CallKinds) {
+        if calls.aggregate {
+            self.block.aggregate_columns.insert(column.id);
+        }
+        if calls.analytic {
+            self.block.analytic_columns.insert(column.id);
         }
     }
 
@@ -37,14 +50,7 @@ impl Analyzer<'_> {
         name: &str,
         at: Span,
     ) -> Result<()> {
-        let Some(&(_, calls)) = self
-            .block
-            .column_calls
-            .iter()
-            .find(|(id, _)| *id == column.id)
-        else {
-            return Ok(());
-        };
+        let calls = self.column_calls(column);
         if calls.analytic
             && let AnalyticContext::InAnalyticArgument(at) = self.expr_context.analytic
         {
@@ -56,30 +62,25 @@ impl Analyzer<'_> {
         validate_aggregate_and_analytic_support(calls, false, name, &self.expr_context, at)
     }
 
-    pub(crate) fn reads_analytic(&self, expr: &r::Expr) -> bool {
-        reads_column(expr, &|id| {
-            self.block.analytic.computes(id)
-                || self
-                    .block
-                    .projects
-                    .after_analytic
-                    .iter()
-                    .any(|cc| cc.column.id == id)
-        })
-    }
-
+    /// Resolves again an item of a list that aggregates or that calls window functions.
     pub(crate) fn second_pass_item(
         &mut self,
         index: usize,
         item: &SelectItem<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        if let Some(expr) = self.resolve_dot_star_second_pass(item, scope)? {
+            return Ok(expr);
+        }
         if let Some(agg) = &self.block.aggregation
             && let Some(column) = agg.select_item_keys.get(&index)
         {
             return Ok(r::Expr::local_column_ref(column.clone()));
         }
-        let SelectItemKind::Expr { ast, .. } = item.kind else {
+        let Some(ast) = item.ast() else {
+            if !self.aggregates() {
+                return Ok(item.resolved.clone());
+            }
             let not_grouped = |name: &str| {
                 Err(invalid!(
                     item.span(),
@@ -196,28 +197,20 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Builds the scope aggregate arguments resolve in. `outputs` are the items' second-pass
-    /// results: the first pass's analytic columns are gone by then, so only they tell which
-    /// items compute a window function, over an aggregate or not.
-    pub(crate) fn aggregate_argument_scope(
-        &mut self,
-        items: &[SelectItem<'_>],
-        outputs: &[SelectOutput],
-    ) {
-        if self.block.aggregation.is_none() {
-            return;
-        }
+    /// Lets the aggregate arguments in the clauses after the select list read its aliases.
+    pub(crate) fn aggregate_argument_scope(&mut self, items: &[SelectItem<'_>]) {
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
         let mut name_errors = Vec::new();
         let names = Names::new(items);
-        for (at, (item, output)) in items.iter().zip(outputs).enumerate() {
+        for (at, item) in items.iter().enumerate() {
             let name = &item.name;
             if let r::Expr::ColumnRef { column, .. } = &item.resolved {
                 aliases.push(NamedColumn::explicit(Arc::clone(name), column.clone()));
             }
-            let message = if output.calls.aggregate || self.select_item_calls(item).aggregate {
+            let calls = self.select_item_calls(item);
+            let message = if calls.aggregate {
                 "Aggregations of aggregations are not allowed"
-            } else if output.calls.analytic {
+            } else if calls.analytic {
                 "Analytic functions cannot be arguments to aggregate functions"
             } else {
                 continue;
