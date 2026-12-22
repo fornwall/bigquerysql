@@ -662,34 +662,6 @@ impl AlterObject {
             AlterObject::Model => "AlterModelStmt",
         }
     }
-
-    /// Whether an `ALTER` of this object kind may perform `action`.
-    pub fn supports(self, action: &AlterAction) -> bool {
-        match action {
-            AlterAction::SetOptions { .. } => true,
-            AlterAction::AddConstraint(_)
-            | AlterAction::DropConstraint { .. }
-            | AlterAction::DropPrimaryKey { .. } => self != AlterObject::Model,
-            AlterAction::SetCollate { .. } => {
-                matches!(self, AlterObject::Table | AlterObject::Schema)
-            }
-            AlterAction::AlterColumnOptions { .. } => matches!(
-                self,
-                AlterObject::Table | AlterObject::View | AlterObject::MaterializedView
-            ),
-            AlterAction::AddColumn(_)
-            | AlterAction::DropColumn { .. }
-            | AlterAction::RenameColumn { .. }
-            | AlterAction::RenameTo { .. }
-            | AlterAction::AlterColumnDropNotNull { .. }
-            | AlterAction::AlterColumnDropDefault { .. }
-            | AlterAction::AlterColumnDropGenerated { .. }
-            | AlterAction::AlterColumnSetGenerated { .. }
-            | AlterAction::AlterColumnSetDefault(_)
-            | AlterAction::AlterColumnSetDataType(_) => self == AlterObject::Table,
-            AlterAction::Rebuild => false,
-        }
-    }
 }
 
 impl AlterAction {

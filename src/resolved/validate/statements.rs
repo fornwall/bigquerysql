@@ -1,4 +1,4 @@
-use super::{ColumnName, IdSet, Scope, Validator, field_path_root};
+use super::{IdSet, Scope, Validator};
 use crate::resolved::visit::Node;
 use crate::resolved::*;
 use crate::types::Type;
@@ -8,89 +8,145 @@ impl Validator<'_> {
     /// `walk` gives no scope of their own.
     pub(super) fn check_node(&mut self, node: Node<'_>, scope: &Scope) -> IdSet {
         match node {
-            Node::Statement(stmt) => self.check_hint_list(stmt.hint_list()),
-            Node::CallStmt(call) => self.check_call_stmt(call),
-            Node::DropRowAccessPolicyStmt(d) => report! { self,
-                if d.is_drop_all && d.is_if_exists =>
-                    "drops all policies and yet names one to skip if absent";
-            },
-            Node::CreatePropertyGraphStmt(c) => self.check_create_property_graph(c),
-            Node::AlterObjectStmt(alter) => self.check_alter_object(alter),
-            Node::AlterAction(action) => self.check_alter_action(action),
-            Node::AssertStmt(stmt) => {
-                self.check_expr_type("expression", &stmt.expression, &Type::Bool);
+            Node::Scan(scan) => return self.check_scan(scan, scope),
+            Node::TableScan(t) => self.check_table_scan(t),
+            Node::Expr(expr) => {
+                self.check_expr(expr, scope);
+                return scope.visible.clone();
             }
-            Node::CreateEntityStmt(c) => {
-                self.check_entity_type(&c.entity_type);
-                report! { self,
-                    if c.entity_body_json.is_some() && c.entity_body_text.is_some() =>
-                        "a generic entity body is JSON or text, never both";
+            Node::AnalyticFunctionGroup(group) => {
+                self.check_analytic_group(group, scope);
+                return scope.visible.clone();
+            }
+            Node::ComputedColumn(ComputedColumn { column, expr }) => {
+                self.check_expr_type("expr", expr, &column.ty);
+                return scope.visible.clone();
+            }
+            Node::MatchRecognizeVariableDefinition(definition) => {
+                self.check_expr_type("predicate", &definition.predicate, &Type::Bool);
+                return scope.visible.clone();
+            }
+            Node::ResolvedOption(_)
+            | Node::UnpivotArg(_)
+            | Node::InsertRow(_)
+            | Node::DmlValue(_)
+            | Node::UpdateItem(_)
+            | Node::MeasureGroup(_)
+            | Node::GroupingSet(_)
+            | Node::GroupingSetMultiColumn(_)
+            | Node::GraphPropertyDefinition(_)
+            | Node::IndexItem(_)
+            | Node::MergeWhen(_) => return scope.visible.clone(),
+            Node::QueryStmt(q) => {
+                let query = Some(&q.query);
+                return self.check_query_output(query, &q.output_columns, q.is_value_table);
+            }
+            Node::ExportDataStmt(e) => {
+                let query = Some(&e.query);
+                return self.check_query_output(query, &e.output_column_list, e.is_value_table);
+            }
+            Node::CreateModelAliasedQuery(q) => {
+                return self.check_query_output(Some(&q.query), &q.output_column_list, false);
+            }
+            Node::CreateModelStmt(c) => {
+                let inputs = c.input_column_definition_list.iter();
+                let columns = inputs.chain(&c.output_column_definition_list);
+                return self
+                    .check_query_output(c.query.as_ref(), &c.output_column_list, false)
+                    .with(columns.map(|definition| &definition.column));
+            }
+            Node::CreateTableFunctionStmt(c) => {
+                let query = c.query.as_ref();
+                return self.check_query_output(query, &c.output_column_list, c.is_value_table);
+            }
+            Node::CreateFunctionStmt(c) => {
+                if let (Some(body), Some(result)) = (&c.function_expression, &c.signature.result) {
+                    self.check_expr_type("function_expression", body, result);
                 }
+                let aggregates = c.aggregate_expression_list.iter();
+                return IdSet::of(aggregates.map(|computed| &computed.column));
             }
-            Node::AlterEntityStmt(alter) => {
-                self.check_entity_type(&alter.entity_type);
-                self.check_alter_actions(&alter.alter_action_list, "a generic entity", |action| {
-                    matches!(action, AlterAction::SetOptions { .. })
-                });
+            Node::CreateViewStmt(CreateViewStmt { base, .. })
+            | Node::CreateMaterializedViewStmt(CreateMaterializedViewStmt { base, .. }) => {
+                return self.check_view(base);
             }
-            Node::AlterIndexStmt(alter) => {
-                self.check_alter_actions(&alter.alter_action_list, "an index", |action| {
-                    matches!(
-                        action,
-                        AlterAction::SetOptions { .. } | AlterAction::Rebuild
-                    )
-                });
+            Node::CreateTableStmt(c) => return self.check_table(&c.base),
+            Node::LoadDataStmt(load) => return self.check_table(&load.base),
+            Node::CreateTableAsSelectStmt(c) => {
+                let produced =
+                    self.check_query_output(Some(&c.query), &c.output_column_list, false);
+                return self.check_table(&c.base).union(&produced);
             }
-            Node::ExportModelStmt(export) => {
-                self.check_name_path(&export.model_name_path, "a model");
-            }
-            Node::CreateConnectionStmt(c) => {
-                self.check_name_path(&c.name_path, "a connection");
-            }
-            Node::CreateExternalSchemaStmt(c) => {
-                self.check_name_path(&c.name_path, "an external schema");
-                report! { self,
-                    if c.create_mode == CreateMode::CreateOrReplace =>
-                        "replaces an external schema, which BigQuery rejects";
-                }
-            }
-            Node::UndropStmt(undrop) => {
-                self.check_name_path(&undrop.name_path, "an undropped");
-                report! { self,
-                    if undrop.schema_object_kind != "SCHEMA" =>
-                        "UNDROP over {}", undrop.schema_object_kind;
-                }
-                if let Some(expr) = &undrop.for_system_time_expr {
-                    self.check_snapshot(expr);
-                }
-            }
-            Node::CreateSnapshotTableStmt(c) => {
-                self.check_clone_source(&c.clone_from);
+            Node::CreateExternalTableStmt(c) => {
+                let partitions = c.with_partition_columns.iter();
+                let partitions = partitions.flat_map(|with| &with.column_definition_list);
+                return self
+                    .check_table(&c.base)
+                    .with(partitions.map(|definition| &definition.column));
             }
             Node::CreateSchemaStmt(c) => {
                 self.check_collation_name(&Type::String, &c.collation_name);
             }
-            Node::ColumnDefinition(cd) => self.check_column_definition(cd),
-            Node::MatchRecognizePatternExpr(pattern) => {
-                if let MatchRecognizePatternExpr::Quantification {
-                    lower_bound,
-                    upper_bound,
-                    ..
-                } = pattern
-                {
-                    for bound in [Some(lower_bound), upper_bound.as_ref()]
-                        .into_iter()
-                        .flatten()
-                    {
-                        self.check_expr_type("quantifier bound", bound, &Type::Int64);
-                    }
+            Node::CreateIndexStmt(c) => return IdSet::of(&c.table_scan.column_list),
+            Node::CreateRowAccessPolicyStmt(c) => {
+                self.check_expr_type("predicate", &c.predicate, &Type::Bool);
+                return IdSet::of(&c.table_scan.column_list);
+            }
+            Node::ColumnDefinition(definition) => {
+                if let Some(annotations) = &definition.annotations {
+                    self.check_annotations(&definition.ty, annotations);
+                }
+                if let Some(default) = &definition.default_value {
+                    self.check_expr_type("default value", &default.expression, &definition.ty);
                 }
             }
-            Node::MergeStmt(m) => self.check_merge_stmt(m),
-            Node::InsertStmt(i) => self.check_insert_stmt(i),
-            Node::CreateProcedureStmt(c) => self.check_create_procedure(c),
-            Node::TableScan(t) => self.check_table_scan(t),
-            Node::CallArgument(_)
+            Node::AlterAction(AlterAction::AlterColumnSetDataType(set)) => {
+                self.check_collation(&set.updated_type, &set.updated_collation);
+                if let Some(annotations) = &set.updated_annotations {
+                    self.check_annotations(&set.updated_type, annotations);
+                }
+            }
+            Node::GraphElementTable(table) => return IdSet::of(&table.input_scan.column_list),
+            Node::GraphNodeTableReference(reference) => {
+                let referenced = &reference.node_table_column_list;
+                check_len! { self,
+                    "edge_table_column_list": reference.edge_table_column_list,
+                    "node_table_column_list": referenced
+                }
+                return scope
+                    .visible
+                    .with(referenced.iter().filter_map(field_path_root));
+            }
+            Node::AssertStmt(stmt) => {
+                self.check_expr_type("expression", &stmt.expression, &Type::Bool);
+            }
+            Node::TruncateStmt(t) => return IdSet::of(&t.table_scan.column_list),
+            Node::DeleteStmt(d) => return IdSet::of(&d.table_scan.column_list),
+            Node::UpdateStmt(u) => {
+                let target = IdSet::of(&u.table_scan.column_list);
+                self.check_update_targets(&u.update_item_list, &target);
+                return target.with(u.from_scan.iter().flat_map(Scan::column_list));
+            }
+            Node::InsertStmt(i) => self.check_insert(i),
+            Node::MergeStmt(m) => self.check_merge(m),
+            Node::Statement(_)
+            | Node::CallStmt(_)
+            | Node::DropRowAccessPolicyStmt(_)
+            | Node::CreatePropertyGraphStmt(_)
+            | Node::AlterObjectStmt(_)
+            | Node::AlterAction(_)
+            | Node::CreateEntityStmt(_)
+            | Node::AlterEntityStmt(_)
+            | Node::AlterIndexStmt(_)
+            | Node::ExportModelStmt(_)
+            | Node::CreateConnectionStmt(_)
+            | Node::CreateExternalSchemaStmt(_)
+            | Node::UndropStmt(_)
+            | Node::CreateSnapshotTableStmt(_)
+            | Node::CreateProcedureStmt(_)
+            | Node::MatchRecognizePatternExpr(_)
+            | Node::ColumnDefaultValue(_)
+            | Node::CallArgument(_)
             | Node::BeginStmt(_)
             | Node::CommitStmt(_)
             | Node::RollbackStmt(_)
@@ -118,216 +174,124 @@ impl Validator<'_> {
             | Node::GraphPropertyDeclaration(_)
             | Node::WithPartitionColumns(_)
             | Node::Connection(_) => {}
-            Node::Scan(scan) => {
-                self.check_hint_list(scan.hint_list());
-                return self.check_scan(scan, scope);
-            }
-            Node::Expr(expr) => {
-                self.check_expr(expr, scope);
-                return scope.visible.clone();
-            }
-            Node::AnalyticFunctionGroup(group) => {
-                self.check_analytic_group(group, scope);
-                return scope.visible.clone();
-            }
-            Node::ResolvedOption(option) => {
-                self.check_option(option);
-                return scope.visible.clone();
-            }
-            Node::ComputedColumn(ComputedColumn { column, expr }) => {
-                self.check_expr_type("expr", expr, &column.ty);
-                return scope.visible.clone();
-            }
-            Node::MatchRecognizeVariableDefinition(definition) => {
-                self.check_expr_type("predicate", &definition.predicate, &Type::Bool);
-                return scope.visible.clone();
-            }
-            Node::UnpivotArg(_)
-            | Node::InsertRow(_)
-            | Node::DmlValue(_)
-            | Node::UpdateItem(_)
-            | Node::MeasureGroup(_)
-            | Node::GroupingSet(_)
-            | Node::GroupingSetMultiColumn(_)
-            | Node::GraphPropertyDefinition(_)
-            | Node::IndexItem(_)
-            | Node::MergeWhen(_) => return scope.visible.clone(),
-            Node::ColumnDefaultValue(default_value) => report! { self,
-                if default_value.sql.is_empty() =>
-                    "the SQL of the default expression was not recorded";
-            },
-            Node::QueryStmt(q) => {
-                return self.check_query_output(
-                    Some(&q.query),
-                    &q.output_columns,
-                    q.is_value_table,
-                );
-            }
-            Node::ExportDataStmt(export) => {
-                return self.check_query_output(
-                    Some(&export.query),
-                    &export.output_column_list,
-                    export.is_value_table,
-                );
-            }
-            Node::CreateModelAliasedQuery(q) => {
-                return self.check_query_output(Some(&q.query), &q.output_column_list, false);
-            }
-            Node::CreateRowAccessPolicyStmt(c) => {
-                self.check_expr_type("predicate", &c.predicate, &Type::Bool);
-                return IdSet::of(&c.table_scan.column_list);
-            }
-            Node::GraphElementTable(table) => {
-                report! { self,
-                    if table.key_list.is_empty() => "element table {} declares no key", table.alias;
-                }
-                return IdSet::of(&table.input_scan.column_list);
-            }
-            Node::GraphNodeTableReference(reference) => {
-                let referenced = &reference.node_table_column_list;
-                check_len! { self,
-                    "edge_table_column_list": reference.edge_table_column_list,
-                    "node_table_column_list": referenced
-                }
-                return scope
-                    .visible
-                    .with(referenced.iter().filter_map(field_path_root));
-            }
-            Node::CreateIndexStmt(c) => return self.check_create_index(c),
-            Node::LoadDataStmt(load) => return self.check_load_data(load),
-            Node::DeleteStmt(d) => {
-                return IdSet::of(&d.table_scan.column_list);
-            }
-            Node::TruncateStmt(t) => return IdSet::of(&t.table_scan.column_list),
-            Node::UpdateStmt(u) => {
-                let target = IdSet::of(&u.table_scan.column_list);
-                self.check_update_targets(&u.update_item_list, &target);
-                return target.with(u.from_scan.iter().flat_map(Scan::column_list));
-            }
-            Node::CreateTableStmt(c) => {
-                self.check_derived_table_sources(c);
-                return self.check_create_table_base(&c.base);
-            }
-            Node::CreateTableAsSelectStmt(c) => {
-                self.check_query_output(Some(&c.query), &c.output_column_list, false);
-                let columns = self.check_create_table_base(&c.base);
-                return columns.with(c.query.column_list());
-            }
-            Node::CreateExternalTableStmt(c) => return self.check_create_external_table(c),
-            Node::CreateModelStmt(c) => return self.check_create_model(c),
-            Node::CreateFunctionStmt(c) => return self.check_create_function(c),
-            Node::CreateTableFunctionStmt(c) => return self.check_create_table_function(c),
-            Node::CreateViewStmt(c) => return self.check_create_view(&c.base),
-            Node::CreateMaterializedViewStmt(c) => return self.check_create_materialized_view(c),
         }
         IdSet::default()
     }
 
     /// Checks the output columns of a statement's query, and returns the query's columns.
-    pub(super) fn check_query_output(
+    fn check_query_output(
         &mut self,
         query: Option<&Scan>,
         outputs: &[OutputColumn],
         is_value_table: bool,
     ) -> IdSet {
         let produced = IdSet::of(query.map_or_default(Scan::column_list));
-        self.check_output_columns(outputs, &produced);
-        if is_value_table && query.is_some() {
-            self.check_value_table_output(outputs);
+        let columns = outputs.iter().map(|output| &output.column);
+        self.check_produced("outputs", columns, &produced);
+        report! { self,
+            if is_value_table && query.is_some() && outputs.len() != 1 =>
+                "a value table has {} output columns, not one", outputs.len();
         }
         produced
     }
 
-    fn check_call_stmt(&mut self, call: &CallStmt) {
-        let Some(procedure) = call.system_procedure else {
-            return;
+    fn check_view(&mut self, base: &CreateViewBase) -> IdSet {
+        let (outputs, definitions) = (&base.output_column_list, &base.column_definition_list);
+        check_len! { self, "output_column_list": outputs, "column_definition_list": definitions }
+        for (output, definition) in outputs.iter().zip(definitions) {
+            self.check_column_type("output", &output.column, &definition.ty);
+        }
+        self.check_query_output(base.query.as_ref(), outputs, base.is_value_table)
+            .with(definitions.iter().map(|definition| &definition.column))
+    }
+
+    fn check_table(&mut self, base: &CreateTableBase) -> IdSet {
+        self.check_collation_name(&Type::String, &base.collation_name);
+        let columns = base.column_definition_list.len();
+        if let Some(key) = &base.primary_key {
+            check_len! { self,
+                "primary_key.column_offset_list": key.column_offset_list,
+                "primary_key.column_name_list": key.column_name_list
+            }
+            self.check_offsets(&key.column_offset_list, columns);
+        }
+        for key in &base.foreign_key_list {
+            let referencing = &key.referencing_column_offset_list;
+            let referenced = &key.referenced_column_offset_list;
+            check_len! { self,
+                "foreign_key.referencing_column_offset_list": referencing,
+                "foreign_key.referenced_column_offset_list": referenced
+            }
+            self.check_offsets(referencing, columns);
+            self.check_offsets(referenced, key.referenced_table.columns.len());
+        }
+        let columns = base.column_definition_list.iter();
+        IdSet::of(&base.pseudo_column_list).with(columns.map(|definition| &definition.column))
+    }
+
+    fn check_offsets(&mut self, offsets: &[usize], columns: usize) {
+        for offset in offsets {
+            report! { self,
+                if *offset >= columns => "a key names column {offset} of {columns}";
+            }
+        }
+    }
+
+    fn check_annotations(&mut self, ty: &Type, annotations: &ColumnAnnotations) {
+        self.check_collation_name(ty, &annotations.collation_name);
+        let (parameters, children) = (&annotations.type_parameters, &annotations.child_list);
+        let child_types: Vec<&Type> = match ty {
+            Type::Array(element) => vec![element],
+            Type::Struct(fields) => fields.iter().map(|field| &field.ty).collect(),
+            _ => Vec::new(),
         };
-        let count = call.argument_list.len();
         report! { self,
-            if !procedure.accepts_arity(count)
-                || call.signature != procedure.signature(count)
-                || call.procedure_name_path != procedure.name_path() =>
-                "system procedure identity, signature and arguments disagree";
+            if !parameters.is_compatible_with(ty) =>
+                "type parameters {parameters:?} cannot annotate type {ty}";
+            if children.len() > child_types.len() =>
+                "child_list has {} entries, which type {ty} cannot describe", children.len();
         }
-        let field = match procedure {
-            SystemProcedure::AbortSession => "session_id",
-            SystemProcedure::RefreshMaterializedView => "materialized_view_name",
-        };
-        for argument in &call.argument_list {
-            self.check_expr_type(field, &argument.expr, &Type::String);
+        for (ty, child) in child_types.into_iter().zip(children) {
+            self.check_annotations(ty, child);
         }
     }
 
-    fn check_name_path(&mut self, path: &[String], what: &str) {
-        report! { self, if path.is_empty() => "{what} name path with no parts" }
-    }
-
-    fn check_entity_type(&mut self, entity_type: &str) {
-        let known = crate::bigquery::entity::Entity::of(entity_type).is_some();
-        report! { self, if !known => "the entity type {entity_type}" }
-    }
-
-    fn check_insert_stmt(&mut self, i: &InsertStmt) {
-        self.check_insert_columns(&i.insert_column_list, &i.table_scan);
+    fn check_insert(&mut self, i: &InsertStmt) {
+        let columns = &i.insert_column_list;
+        self.check_produced(
+            "inserts into",
+            columns,
+            &IdSet::of(&i.table_scan.column_list),
+        );
         match &i.source {
             InsertSource::Query {
                 query,
                 output_column_list,
             } => {
                 let produced = IdSet::of(query.column_list());
-                for column in output_column_list {
-                    report! { self,
-                        if !produced.contains(column.id) =>
-                            "query output column {} is not produced by the query", ColumnName(column);
-                    }
-                }
+                self.check_produced("inserts", output_column_list, &produced);
                 check_len! { self,
-                    "insert_column_list": i.insert_column_list,
-                    "query_output_column_list": output_column_list
+                    "insert_column_list": columns,
+                    "output_column_list": output_column_list
                 }
             }
             InsertSource::Rows(rows) => {
-                for (at, row) in rows.iter().enumerate() {
+                for row in rows {
                     check_len! { self,
-                        "insert_column_list": i.insert_column_list,
-                        "row_list[{at}].value_list": row.value_list
+                        "insert_column_list": columns,
+                        "value_list": row.value_list
                     }
                 }
             }
         }
     }
 
-    fn check_insert_columns(&mut self, columns: &[ResolvedColumn], target: &TableScan) {
-        let target = IdSet::of(&target.column_list);
-        for column in columns {
-            self.check_type(column);
-            report! { self,
-                if !target.contains(column.id) =>
-                    "insert column {} is not a column of the target scan", ColumnName(column);
-            }
-        }
-    }
-
-    fn check_merge_stmt(&mut self, m: &MergeStmt) {
+    fn check_merge(&mut self, m: &MergeStmt) {
         self.check_expr_type("merge_expr", &m.merge_expr, &Type::Bool);
         let target = IdSet::of(&m.table_scan.column_list);
-        for (at, when) in m.when_clause_list.iter().enumerate() {
+        for when in &m.when_clause_list {
             if let Some(expr) = &when.match_expr {
-                let field = format!("when_clause_list[{at}].match_expr");
-                self.check_expr_type(&field, expr, &Type::Bool);
-            }
-            let action = when.action_type;
-            let inserts = action == MergeActionType::Insert;
-            let updates = action == MergeActionType::Update;
-            let without_target = when.match_type == MergeMatchType::NotMatchedByTarget;
-            report! { self,
-                if inserts != without_target =>
-                    "{action:?} action at index {at} for rows matched by {:?}", when.match_type;
-                if inserts != when.insert_row.is_some()
-                    || !inserts && !when.insert_column_list.is_empty() =>
-                    "INSERT fields do not fit the {action:?} action at index {at}";
-                if updates == when.update_item_list.is_empty() =>
-                    "update_item_list does not fit the {action:?} action at index {at}";
+                self.check_expr_type("match_expr", expr, &Type::Bool);
             }
             if let Some(row) = &when.insert_row {
                 check_len! { self,
@@ -335,7 +299,7 @@ impl Validator<'_> {
                     "insert_row.value_list": row.value_list
                 }
             }
-            self.check_insert_columns(&when.insert_column_list, &m.table_scan);
+            self.check_produced("inserts into", &when.insert_column_list, &target);
             self.check_update_targets(&when.update_item_list, &target);
         }
     }
@@ -343,15 +307,25 @@ impl Validator<'_> {
     fn check_update_targets(&mut self, items: &[UpdateItem], target_columns: &IdSet) {
         for UpdateItem { target, .. } in items {
             match field_path_root(target) {
-                Some(column) => report! { self,
-                    if !target_columns.contains(column.id) =>
-                        "SET target {} is not a column of the target scan", ColumnName(column);
-                },
+                Some(column) => self.check_produced("sets", [column], target_columns),
                 None => report! { self,
                     "SET target of type {} is not a chain of field accesses over a column \
                          reference", target.ty();
                 },
             }
         }
+    }
+}
+
+/// The column a chain of field accesses starts from.
+fn field_path_root(mut expr: &Expr) -> Option<&ResolvedColumn> {
+    while let Expr::GetStructField { expr: input, .. } | Expr::GetJsonField { expr: input, .. } =
+        expr
+    {
+        expr = input;
+    }
+    match expr {
+        Expr::ColumnRef { column, .. } => Some(column),
+        _ => None,
     }
 }

@@ -1,7 +1,7 @@
 use crate::schema::columns;
 use bigquerysql::Catalog;
 use bigquerysql::resolved as r;
-use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
+use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
     AnalyzeOptions, Column, QueryParameters, Type, analyze_with, catalog::CatalogError,
 };
@@ -123,22 +123,4 @@ fn a_positional_parameter_is_checked_as_a_connection_before_it_is_resolved() {
         let error = analyze_with(sql, &ParameterSchema, &options).expect_err(sql);
         assert_eq!(error.to_string(), message, "{sql}");
     }
-}
-
-#[test]
-fn a_builtin_tvfs_omitted_optional_slot_cannot_be_removed() {
-    let mut statement = parameterized_external_query();
-    statement.for_each_node_mut(|node| {
-        if let NodeMut::Scan(r::Scan::Tvf(scan)) = node {
-            assert!(matches!(
-                scan.argument_list.pop(),
-                Some(r::TvfArgument::Omitted)
-            ));
-        }
-    });
-    assert!(
-        r::validate::validate(&statement)
-            .iter()
-            .any(|violation| violation.contains("entries"))
-    );
 }

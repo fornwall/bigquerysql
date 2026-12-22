@@ -1,7 +1,11 @@
 use super::{IdSet, Scope, Validator};
 use crate::ast::MergeMatchType;
 use crate::resolved::visit::{Node, Visitable};
-use crate::resolved::{AggregateBase, ComputedColumn, Expr, ResolvedOption, Scan, Statement};
+use crate::resolved::{
+    AggregateBase, AggregateGrouping, ComputedColumn, Expr, ResolvedColumn, ResolvedOption, Scan,
+    Statement,
+};
+use std::ptr;
 
 /// The nodes still to check and what each can refer to, last first.
 struct Pending<'a>(Vec<(Node<'a>, Scope<'a>)>);
@@ -41,6 +45,14 @@ impl<'a> Pending<'a> {
     }
 }
 
+impl AggregateGrouping {
+    /// The columns the grouping computes.
+    pub(super) fn columns(&self) -> impl Iterator<Item = &ResolvedColumn> {
+        let computed = self.group_by_list.iter().chain(&self.aggregate_list);
+        computed.map(|computed| &computed.column)
+    }
+}
+
 impl<'stmt> Validator<'stmt> {
     /// Records the columns nodes define, and the positions that take only some expressions.
     pub(super) fn collect_definitions(&mut self, stmt: &'stmt Statement) {
@@ -72,26 +84,22 @@ impl<'stmt> Validator<'stmt> {
                 }
                 Node::Expr(Expr::ArrayAggregate(array)) => {
                     self.define([&array.element_column]);
-                    self.aggregate_calls.insert(&array.aggregate);
+                    self.computed_calls.insert(&array.aggregate);
                 }
                 Node::Expr(Expr::AggregateFunctionCall(call)) => {
                     if let Some(grouping) = &call.multi_level {
-                        self.allow_aggregates(&grouping.aggregate_list);
+                        self.allow_calls(&grouping.aggregate_list);
                     }
                 }
                 Node::AnalyticFunctionGroup(group) => {
-                    let calls = group.analytic_function_list.iter();
-                    self.analytic_calls
-                        .extend(calls.map(|computed| &raw const computed.expr));
+                    self.allow_calls(&group.analytic_function_list);
                 }
                 Node::CreateFunctionStmt(c) => {
-                    self.allow_aggregates(&c.aggregate_expression_list);
+                    self.allow_calls(&c.aggregate_expression_list);
                 }
                 Node::GraphPropertyDefinition(definition) if definition.is_measure => {
-                    for expr in definition.expr.descendants().filter_map(Node::as_expr) {
-                        self.measure_properties.insert(expr);
-                        self.aggregate_calls.insert(expr);
-                    }
+                    let exprs = definition.expr.descendants().filter_map(Node::as_expr);
+                    self.computed_calls.extend(exprs.map(ptr::from_ref));
                 }
                 // `check_node` lists every node.
                 _ => {}
@@ -101,7 +109,7 @@ impl<'stmt> Validator<'stmt> {
 
     fn collect_from_scan(&mut self, scan: &'stmt Scan) {
         if let Some(base) = scan.aggregate_base() {
-            self.allow_aggregates(&base.aggregate_list);
+            self.allow_calls(&base.aggregate_list);
         }
         match scan {
             Scan::Table(s) => self.define(&s.column_list),
@@ -114,7 +122,7 @@ impl<'stmt> Validator<'stmt> {
             Scan::Sample(s) => self.define(&s.weight_column),
             Scan::Pivot(s) => {
                 let calls = s.pivot_expr_list.iter().map(|pivot| &raw const pivot.expr);
-                self.aggregate_calls.extend(calls);
+                self.computed_calls.extend(calls);
             }
             Scan::Unpivot(s) => {
                 let columns = s.value_column_list.iter().chain([&s.label_column]);
@@ -123,7 +131,7 @@ impl<'stmt> Validator<'stmt> {
             Scan::MatchRecognize(s) => {
                 self.define(s.function_columns());
                 for group in &s.measure_group_list {
-                    self.allow_aggregates(&group.aggregate_list);
+                    self.allow_calls(&group.aggregate_list);
                 }
             }
             Scan::SetOperation(s) => self.define(&s.column_list),
@@ -144,9 +152,9 @@ impl<'stmt> Validator<'stmt> {
         }
     }
 
-    fn allow_aggregates(&mut self, computed: &[ComputedColumn]) {
+    fn allow_calls(&mut self, computed: &[ComputedColumn]) {
         let calls = computed.iter().map(|computed| &raw const computed.expr);
-        self.aggregate_calls.extend(calls);
+        self.computed_calls.extend(calls);
     }
 
     /// Checks every node, giving each the scope its position has.
@@ -167,11 +175,7 @@ impl<'stmt> Validator<'stmt> {
                 Node::Expr(Expr::AggregateFunctionCall(call))
                     if let Some(grouping) = &call.multi_level =>
                 {
-                    let computed = grouping
-                        .group_by_list
-                        .iter()
-                        .chain(&grouping.aggregate_list);
-                    let grouped = scope.with_visible(IdSet::of(computed.map(|cc| &cc.column)));
+                    let grouped = scope.with_visible(IdSet::of(grouping.columns()));
                     pending.push(&call.order_by_item_list, &grouped);
                     pending.push(call.limit.as_deref(), &grouped);
                     let having = call.having_modifier.iter().map(|having| &having.expr);
@@ -207,7 +211,7 @@ impl<'stmt> Validator<'stmt> {
                     let first = pending.0.len();
                     for assignment in &with.assignment_list {
                         pending.push([assignment], &scope);
-                        scope.visible.insert(assignment.column.id);
+                        scope.visible = scope.visible.with([&assignment.column]);
                     }
                     pending.push([&with.expr], &scope);
                     pending.0[first..].reverse();
@@ -273,7 +277,7 @@ impl<'stmt> Validator<'stmt> {
                             ..inner.clone()
                         };
                         pending.push([operator], &operator_scope);
-                        graph_input = Some(operator.column_list());
+                        graph_input = operator.column_list();
                     }
                     pending.0[first..].reverse();
                 }

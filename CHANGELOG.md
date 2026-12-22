@@ -145,7 +145,7 @@ experimental: any release may change its API.
 | `resolved::GraphLabelLogicalOp`, `GraphEdgeOrientation`, `GraphPathMode` | `ast::GraphLabelOp`, `EdgeOrientation`, `GraphPathModeKind` |
 | `resolved::MatchRecognizePatternAnchor`, `MatchRecognizePatternOperationType` | `ast::RowPatternAnchor`, `RowPatternOp` |
 | `resolved::GraphExpandJoin` `entered_keys`, `left_keys` | `from_keys`, `to_keys` |
-| `resolved::AlterObject::written()`, `admits()` | `sql()`, `supports()` |
+| `resolved::AlterObject::written()` | `sql()` |
 | `resolved::SignatureArgument::named_owned()` | `named()` |
 | `resolved::OperationCollation::one()`, `with_result()` | `new()` |
 | `types` `CollationName::Unwritten`, `TypeParameters::Unwritten`, `is_written()` | `Unspecified`, `is_specified()` |
@@ -180,6 +180,9 @@ experimental: any release may change its API.
   `CreateSequenceStatement`. `StatementKind::NotSupported` has the name and the span of any of
   them, and the query parameters in a script are in `Script::parameters`.
 - `StatementKind::name()`; match on the variant.
+- `AlterObject::admits`, and `is_compatible_with` of `types::TypeParameterTree` and
+  `CollationNameTree`: analysis has rejected what does not fit. `resolved::validate` checks
+  only how the nodes of a tree fit together, not the rules a statement can break.
 - `ScalarType::is_sql_type` and `ColumnType::unwritable_scalar`: every type can be
   written in SQL now.
 - `AnalyzeOptions::with_deferred_procedure_options` and `service::validate_procedure_options`:

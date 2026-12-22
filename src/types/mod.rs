@@ -166,29 +166,6 @@ impl TypeParameterTree {
     pub fn is_unparameterized(&self) -> bool {
         !self.parameters.is_specified() && self.children.iter().all(Self::is_unparameterized)
     }
-
-    /// Whether these parameters are valid for `ty` and its nested types.
-    pub fn is_compatible_with(&self, ty: &Type) -> bool {
-        self.parameters.is_compatible_with(ty)
-            && children_fit(&self.children, ty, Self::is_compatible_with)
-    }
-}
-
-/// Whether each of `children` fits its ARRAY element or STRUCT field of `ty`. No children fit
-/// any type.
-fn children_fit<T>(children: &[T], ty: &Type, fits: impl Fn(&T, &Type) -> bool) -> bool {
-    match ty {
-        _ if children.is_empty() => true,
-        Type::Array(element) => matches!(children, [child] if fits(child, element)),
-        Type::Struct(fields) => {
-            children.len() == fields.len()
-                && children
-                    .iter()
-                    .zip(fields.iter())
-                    .all(|(child, field)| fits(child, &field.ty))
-        }
-        _ => false,
-    }
 }
 
 impl TypeParameters {
@@ -290,12 +267,6 @@ impl CollationNameTree {
             },
         }
     }
-
-    /// Whether each written collation annotates a `STRING` at its position in `ty`.
-    pub fn is_compatible_with(&self, ty: &Type) -> bool {
-        self.name.is_compatible_with(ty)
-            && children_fit(&self.children, ty, Self::is_compatible_with)
-    }
 }
 
 /// Resolved collation metadata for a scalar or nested type. Each collation has one spelling, which
@@ -364,7 +335,17 @@ impl Collation {
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         match self {
             Self::Named(_) | Self::UndCi => ty == &Type::String,
-            Self::Children(children) => children_fit(children, ty, Self::is_compatible_with),
+            Self::Children(children) => match ty {
+                Type::Array(element) => {
+                    matches!(&children[..], [child] if child.is_compatible_with(element))
+                }
+                Type::Struct(fields) => {
+                    let mut pairs = children.iter().zip(&**fields);
+                    children.len() == fields.len()
+                        && pairs.all(|(child, field)| child.is_compatible_with(&field.ty))
+                }
+                _ => false,
+            },
             Self::Unspecified => true,
         }
     }

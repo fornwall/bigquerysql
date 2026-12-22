@@ -151,7 +151,6 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
             Collation::Unspecified,
         ]),
     );
-    assert!(analyzed.type_parameters.is_compatible_with(&analyzed.ty));
     assert!(analyzed.collation.is_compatible_with(&analyzed.ty));
 }
 

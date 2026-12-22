@@ -16,7 +16,7 @@
 use crate::hash::{FastMap, FastSet};
 use crate::resolved::dump::ColumnName;
 use crate::resolved::visit::Node;
-use crate::resolved::{Expr, OutputColumn, RecursiveScan, ResolvedColumn, Statement};
+use crate::resolved::{Expr, RecursiveScan, ResolvedColumn, Statement};
 use crate::types::{Collation, CollationName, Type};
 use std::fmt;
 use std::rc::Rc;
@@ -43,22 +43,17 @@ macro_rules! check_len {
     }};
 }
 
-mod calls;
-mod ddl;
 mod expressions;
-mod graph;
 mod scans;
 mod statements;
-mod subquery;
 mod traversal;
 
 /// Checks resolved-tree invariants and describes all violations found, each after the kind of
 /// node that has it.
 ///
 /// An empty result confirms the checked invariants, not SQL validity or engine support.
-/// Function calls are checked for argument counts, unambiguous argument types and the
-/// fixed required arguments of builtin signatures, except `ERROR` calls typed by their
-/// context. The checks do not repeat overload resolution or BigQuery's semantic rules.
+/// The checks do not repeat overload resolution, nor what BigQuery's rules allow a statement
+/// to say.
 pub fn validate(stmt: &Statement) -> Vec<String> {
     Validator::run(stmt).out
 }
@@ -81,8 +76,11 @@ impl IdSet {
     fn with<'c>(&self, columns: impl IntoIterator<Item = &'c ResolvedColumn>) -> IdSet {
         let mut ids = self.0.to_vec();
         ids.extend(columns.into_iter().map(|column| column.id));
+        IdSet::from_ids(ids)
+    }
+
+    fn from_ids(mut ids: Vec<usize>) -> IdSet {
         ids.sort_unstable();
-        ids.dedup();
         IdSet(Rc::new(ids))
     }
 
@@ -90,13 +88,10 @@ impl IdSet {
         self.0.binary_search(&id).is_ok()
     }
 
-    /// Adds `id` and returns whether it is new.
-    fn insert(&mut self, id: usize) -> bool {
-        let position = self.0.binary_search(&id);
-        if let Err(at) = position {
-            Rc::make_mut(&mut self.0).insert(at, id);
-        }
-        position.is_err()
+    fn union(&self, other: &IdSet) -> IdSet {
+        let mut ids = self.0.to_vec();
+        ids.extend(&*other.0);
+        IdSet::from_ids(ids)
     }
 }
 
@@ -109,7 +104,7 @@ struct Scope<'a> {
     params: IdSet,
     recursive_scan: Option<&'a RecursiveScan>,
     /// The columns of the preceding operator of a linear graph query.
-    graph_input: Option<&'a [ResolvedColumn]>,
+    graph_input: &'a [ResolvedColumn],
 }
 
 impl Scope<'_> {
@@ -135,10 +130,8 @@ struct Validator<'stmt> {
     /// Each column by id, as its definition has it.
     defined: FastMap<usize, &'stmt ResolvedColumn>,
     with_entries: FastMap<&'stmt str, &'stmt [ResolvedColumn]>,
-    /// The expressions in a position that takes one of the kind.
-    measure_properties: FastSet<*const Expr>,
-    aggregate_calls: FastSet<*const Expr>,
-    analytic_calls: FastSet<*const Expr>,
+    /// The aggregate and window function calls in a position that takes one.
+    computed_calls: FastSet<*const Expr>,
     /// The node being checked.
     node: Option<Node<'stmt>>,
     out: Vec<String>,
@@ -200,12 +193,6 @@ impl<'stmt> Validator<'stmt> {
         }
     }
 
-    fn check_types(&mut self, columns: &[ResolvedColumn]) {
-        for column in columns {
-            self.check_type(column);
-        }
-    }
-
     fn check_collation(&mut self, ty: &Type, collation: &Collation) {
         report! { self,
             if !collation.is_compatible_with(ty) =>
@@ -219,48 +206,19 @@ impl<'stmt> Validator<'stmt> {
         }
     }
 
-    fn check_exposed(&mut self, column_list: &[ResolvedColumn], from: &IdSet) {
-        for column in column_list {
-            self.check_type(column);
-            report! { self,
-                if !from.contains(column.id) =>
-                    "exposes {}, which neither its input produces nor it computes", ColumnName(column);
-            }
-        }
-    }
-
-    fn check_output_columns(&mut self, outputs: &[OutputColumn], produced: &IdSet) {
-        for OutputColumn { name, column } in outputs {
+    /// Checks that a node reads only `columns` that `produced` holds.
+    fn check_produced<'c>(
+        &mut self,
+        verb: &str,
+        columns: impl IntoIterator<Item = &'c ResolvedColumn>,
+        produced: &IdSet,
+    ) {
+        for column in columns {
             self.check_type(column);
             report! { self,
                 if !produced.contains(column.id) =>
-                    "output column {name} names {}, which the query does not produce", ColumnName(column);
+                    "{verb} {}, which is not in scope", ColumnName(column);
             }
         }
-    }
-
-    fn check_value_table_output(&mut self, outputs: &[OutputColumn]) {
-        match outputs {
-            [OutputColumn { name, .. }] => report! { self,
-                if !name.starts_with('$') =>
-                    "a value table's output column is anonymous; this one is named {name}";
-            },
-            _ => report! { self,
-                "a value table produces exactly one output column; this one has {}", outputs.len();
-            },
-        }
-    }
-}
-
-/// The column a chain of field accesses starts from.
-fn field_path_root(mut expr: &Expr) -> Option<&ResolvedColumn> {
-    while let Expr::GetStructField { expr: input, .. } | Expr::GetJsonField { expr: input, .. } =
-        expr
-    {
-        expr = input;
-    }
-    match expr {
-        Expr::ColumnRef { column, .. } => Some(column),
-        _ => None,
     }
 }
