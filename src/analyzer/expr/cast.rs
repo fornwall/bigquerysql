@@ -172,7 +172,7 @@ impl Analyzer<'_> {
             return Ok(Cast::Converted(inferred));
         }
         let operand_type = inner.ty().clone();
-        let inner = infer_untyped_struct_fields(inner, &target);
+        let inner = infer_untyped_struct_fields(inner, &target, is_safe);
         let from = inner.ty().clone();
         if !from.equals(&target) && !explicit_cast_allowed(&from, &target) {
             return Err(cast_resolution_error(source.span(), &operand_type, &target));
@@ -312,7 +312,7 @@ fn struct_constructor_field_expressions(source: &ast::Expr) -> Option<Vec<&ast::
     }
 }
 
-fn infer_untyped_struct_fields(operand: r::Expr, target: &Type) -> r::Expr {
+fn infer_untyped_struct_fields(operand: r::Expr, target: &Type, is_safe: bool) -> r::Expr {
     let Type::Struct(wanted) = target else {
         return operand;
     };
@@ -334,8 +334,10 @@ fn infer_untyped_struct_fields(operand: r::Expr, target: &Type) -> r::Expr {
                 r::Expr::typed_literal(r::Value::Null, want.ty.clone())
             } else if is_untyped_empty_array(&field) && matches!(want.ty, Type::Array(_)) {
                 r::Expr::typed_literal(r::Value::Array(Vec::new()), want.ty.clone())
+            } else if is_error_call(&field) {
+                retype_error_call(field, &want.ty, is_safe)
             } else {
-                infer_untyped_struct_fields(field, &want.ty)
+                infer_untyped_struct_fields(field, &want.ty, is_safe)
             }
         })
         .collect();

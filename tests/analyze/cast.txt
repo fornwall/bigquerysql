@@ -554,3 +554,14 @@ SELECT STARTS_WITH('a', 1)
       Argument 2: Unable to coerce type INT64 to expected type STRING
     Signature: STARTS_WITH(BYTES, BYTES)
       Argument 1: Unable to coerce type STRING to expected type BYTES at [1:8]
+
+# ERROR as a field of a struct takes the type of that field in the cast
+SELECT CAST((1, (x, ERROR('e'))) AS STRUCT<INT64, STRUCT<INT64, ARRAY<DATE>>>) FROM UNNEST([1]) AS x
+  tree: QueryStmt
+    output_columns: name=$col1 column=$query.$col1#2 STRUCT<INT64, STRUCT<INT64, ARRAY<DATE>>>
+    query: ProjectScan column_list=[$query.$col1#2]
+      exprs: column=$query.$col1#2 STRUCT<INT64, STRUCT<INT64, ARRAY<DATE>>> expr=MakeStruct(fields=[Literal(Int64(1), INT64, has_explicit_type), MakeStruct(fields=[ColumnRef($array.x#1 INT64), Cast(FunctionCall(error, args=[Literal(String("e"), STRING)], ARRAY<DATE>), ARRAY<DATE>)], STRUCT<INT64, ARRAY<DATE>>)], STRUCT<INT64, STRUCT<INT64, ARRAY<DATE>>>)
+      input: ArrayScan array_expr=Literal(Array([Int64(1)]), ARRAY<INT64>) element_column=$array.x#1 INT64 column_list=[$array.x#1]
+SELECT CAST(ERROR('e') AS ARRAY<DATE>), SAFE_CAST((1, ERROR('e')) AS STRUCT<INT64, DATE>)
+SELECT CAST((1, IF(TRUE, ERROR('e'), 1)) AS STRUCT<INT64, ARRAY<DATE>>)
+  Invalid cast from STRUCT<INT64, INT64> to STRUCT<INT64, ARRAY<DATE>> at [1:13]
