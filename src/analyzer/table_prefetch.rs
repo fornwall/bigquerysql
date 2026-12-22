@@ -172,7 +172,7 @@ impl Analyzer<'_> {
         }
         self.catalog.read_stored_body(StoredBodyRead::NamedView {
             view: table,
-            written_path: &name_strs(path),
+            path: &name_strs(path),
         })
     }
 

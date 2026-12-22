@@ -51,13 +51,12 @@ impl CatalogAnswers for RequestCatalog {
         &self,
         snapshot: &TableSnapshot<'_>,
     ) -> Result<SnapshotEvaluation, CatalogError> {
+        let table = snapshot.table_path.join(".");
         self.events
             .borrow_mut()
-            .push(format!("{:?}:{}", snapshot.checks, snapshot.written_path));
+            .push(format!("{:?}:{table}", snapshot.checks));
         if self.reject_windows && snapshot.checks == SnapshotChecks::TimeAndTable {
-            return Err(CatalogError::Failed(
-                format!("window:{}", snapshot.written_path).into(),
-            ));
+            return Err(CatalogError::Failed(format!("window:{table}").into()));
         }
         Ok(SnapshotEvaluation::Evaluated)
     }

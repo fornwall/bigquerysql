@@ -99,7 +99,7 @@ pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
         sampled.iter().any(same_table) && read[..*at].iter().any(same_table)
     });
     match repeated {
-        Some((_, scan)) => sampling_not_supported(&scan.written_path),
+        Some((_, scan)) => sampling_not_supported(&scan.path),
         None => Ok(()),
     }
 }

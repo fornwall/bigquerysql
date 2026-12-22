@@ -122,7 +122,7 @@ impl Analysis {
     /// let scans: Vec<_> = analysis.table_scans().collect();
     /// assert_eq!(scans.len(), 1);
     /// assert_eq!(scans[0].table.name(), "orders");
-    /// assert_eq!(&*scans[0].written_path, "shop.orders");
+    /// assert_eq!(&*scans[0].path, "shop.orders");
     /// let read: Vec<&str> = scans[0].column_list.iter().map(|c| &*c.name).collect();
     /// assert_eq!(read, ["id", "total"]);
     /// # Ok::<(), bigquerysql::Error>(())

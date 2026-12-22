@@ -468,8 +468,8 @@ pub enum StoredBodyRead<'a> {
     NamedView {
         /// The view's catalog handle.
         view: &'a dyn Table,
-        /// The view's path as written in the statement.
-        written_path: &'a [&'a str],
+        /// The view's path in the statement.
+        path: &'a [&'a str],
     },
     /// A table-valued function the analyzed statement calls, checked after resolution.
     TableFunction(&'a dyn TableValuedFunction),
@@ -479,8 +479,6 @@ pub enum StoredBodyRead<'a> {
 /// [`Catalog::read_table_snapshot`].
 #[derive(Debug, Clone, Copy)]
 pub struct TableSnapshot<'a> {
-    /// The table path as written, for diagnostics.
-    pub written_path: &'a str,
     /// The table's identifier path, as [`Catalog::find_table`] receives it.
     pub table_path: &'a [&'a str],
     /// The resolved `AS OF` expression.

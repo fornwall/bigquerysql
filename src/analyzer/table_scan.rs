@@ -254,7 +254,7 @@ impl Analyzer<'_> {
             r::TableScan {
                 hint_list: Vec::new(),
                 table,
-                written_path: path.to_string().into(),
+                path: path.to_string().into(),
                 for_system_time_expr: None,
                 alias,
                 column_list: columns,

@@ -77,7 +77,6 @@ impl Analyzer<'_> {
         let as_timestamp = snapshot_cast_to_timestamp(expression);
         let table_path = super::name_strs(source);
         let evaluation = self.catalog.read_table_snapshot(&TableSnapshot {
-            written_path: &table_name,
             table_path: &table_path,
             expression,
             as_timestamp: as_timestamp.as_ref(),

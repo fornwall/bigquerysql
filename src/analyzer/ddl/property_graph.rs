@@ -201,7 +201,7 @@ impl Analyzer<'_> {
                         "The {} table '{}' does not have primary key defined; graph element \
                          table keys must be explicitly defined",
                         kind.name(),
-                        input_scan.written_path
+                        input_scan.path
                     ),
                 ));
             }
@@ -609,10 +609,7 @@ fn named_column_refs(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<V
                 .ok_or_else(|| {
                     Error::name_not_found(
                         Some(name.span),
-                        format!(
-                            "Column '{}' not found in table '{}'",
-                            name.name, scan.written_path
-                        ),
+                        format!("Column '{}' not found in table '{}'", name.name, scan.path),
                     )
                 })
         })

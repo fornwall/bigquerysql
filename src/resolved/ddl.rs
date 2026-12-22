@@ -55,8 +55,8 @@ tree_types! {
         /// The referencing columns, as indexes into the constrained table's columns.
         pub referencing_column_offset_list: Vec<usize>,
         pub referenced_table: Arc<dyn Table>,
-        /// The referenced table's path as written, rendered as SQL.
-        pub referenced_written_path: Box<str>,
+        /// The referenced table's path in the statement, unquoted.
+        pub referenced_path: Box<str>,
         /// The referenced columns, as indexes into [`Table::columns`].
         pub referenced_column_offset_list: Vec<usize>,
         pub match_mode: ForeignKeyMatch,
@@ -90,8 +90,8 @@ tree_types! {
     /// Equality compares the table by identity (`Arc::ptr_eq`).
     pub struct LikeTable {
         pub table: Arc<dyn crate::catalog::Table>,
-        /// The table's path as written, rendered as SQL.
-        pub written_path: Box<str>,
+        /// The table's path in the statement, unquoted.
+        pub path: Box<str>,
     }
 
     /// A catalog connection a statement names with `WITH CONNECTION` or `REMOTE WITH CONNECTION`.

@@ -47,7 +47,7 @@
 //!     .query
 //!     .descendants()
 //!     .filter_map(|node| node.base_table())
-//!     .map(|scan| &*scan.written_path)
+//!     .map(|scan| &*scan.path)
 //!     .collect();
 //! assert_eq!(tables, ["orders"]);
 //! assert!(matches!(query.query, Scan::Project(_)));

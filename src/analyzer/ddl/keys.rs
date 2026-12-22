@@ -193,13 +193,13 @@ impl Analyzer<'_> {
             ));
         }
         let table = self.find_table(&reference.path)?;
-        let table_name = reference.path.to_string().into_boxed_str();
+        let table_name = reference.path.to_string();
 
         let mut key = r::ForeignKey {
             constraint_name: constraint_name.map_or_default(|name| name.name.clone()),
             referencing_column_offset_list: Vec::new(),
             referenced_table: table.clone(),
-            referenced_written_path: table_name.clone(),
+            referenced_path: table_name.as_str().into(),
             referenced_column_offset_list: Vec::new(),
             match_mode: reference.match_mode,
             update_action: reference.actions.update,

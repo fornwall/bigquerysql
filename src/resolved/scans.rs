@@ -98,8 +98,8 @@ tree_types! {
     pub struct TableScan {
         pub hint_list: Vec<ResolvedOption>,
         pub table: Arc<dyn Table>,
-        /// The table path as written in the statement, rendered as SQL.
-        pub written_path: Box<str>,
+        /// The table's path in the statement, unquoted.
+        pub path: Box<str>,
         /// The `FOR SYSTEM_TIME AS OF` timestamp.
         pub for_system_time_expr: Option<Box<Expr>>,
         pub alias: Option<String>,

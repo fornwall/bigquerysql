@@ -174,9 +174,8 @@ impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
         &self,
         snapshot: &bigquerysql::catalog::TableSnapshot<'_>,
     ) -> Result<bigquerysql::catalog::SnapshotEvaluation, bigquerysql::catalog::CatalogError> {
-        assert_eq!(snapshot.table_path, [snapshot.written_path]);
         self.read.borrow_mut().push((
-            snapshot.written_path.to_owned(),
+            snapshot.table_path.join("."),
             snapshot.expression.ty().clone(),
             snapshot.as_timestamp.map(|cast| cast.ty().clone()),
         ));

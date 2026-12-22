@@ -12,7 +12,7 @@ pub(super) fn stored_body_reading_a_temporary_table(stmt: &r::Statement) -> Resu
     reject_if(nodes.find_map(|node| match node.as_scan() {
         Some(r::Scan::Table(scan)) if scan.table.is_temporary() => Some(format!(
             "Standard SQL {object} cannot reference temporary tables/views: \"{}\"",
-            scan.written_path
+            scan.path
         )),
         _ => None,
     }))

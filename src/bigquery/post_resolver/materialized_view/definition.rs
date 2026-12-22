@@ -550,7 +550,7 @@ impl<'a> Definition<'a> {
                         if let r::Scan::Table(table) = &*sample.input_scan {
                             result.samples.push((
                                 source_id(catalog, &*table.table),
-                                table.written_path.to_string(),
+                                table.path.to_string(),
                                 block,
                             ));
                         }

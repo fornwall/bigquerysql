@@ -73,7 +73,7 @@ pub(super) fn resolve(
                 None,
                 format!(
                     "Reading change history is not supported for wildcard table '{}'.",
-                    scan.written_path
+                    scan.path
                 ),
             ));
         }
@@ -119,7 +119,7 @@ fn check_change_history(analyzer: &Analyzer<'_>, scan: &r::TableScan) -> Result<
             let table = analyzer
                 .catalog
                 .numbered_table_name(&*scan.table)
-                .unwrap_or_else(|| scan.written_path.to_string());
+                .unwrap_or_else(|| scan.path.to_string());
             Err(Error::catalog_failure(
                 None,
                 format!(

@@ -15,7 +15,7 @@ impl PathExpression {
     }
 }
 
-/// The names joined with `.`, unquoted, as messages quote a path.
+/// The names joined with `.`, unquoted, as messages name a path.
 impl fmt::Display for PathExpression {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (i, name) in self.names.iter().enumerate() {

@@ -112,7 +112,7 @@ fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
     };
     let referenced = &key.referenced_column_offset_list;
     let declared_name = Some(key.constraint_name.as_str()).filter(|name| !name.is_empty());
-    let table = &key.referenced_written_path;
+    let table = &key.referenced_path;
     if referenced.len() != primary.len() {
         return reject(foreign_key_column_count_mismatch(
             declared_name,

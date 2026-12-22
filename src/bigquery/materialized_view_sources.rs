@@ -135,7 +135,7 @@ fn read_node(
     for node in node.descendants() {
         match node {
             r::visit::Node::Scan(r::Scan::Table(table)) => {
-                read_view(&*table.table, &table.written_path, depth, catalog, depths)?;
+                read_view(&*table.table, &table.path, depth, catalog, depths)?;
             }
             r::visit::Node::Scan(r::Scan::Tvf(tvf)) => {
                 if let r::TableValuedFunctionIdentity::Catalog(function) = &tvf.tvf {
