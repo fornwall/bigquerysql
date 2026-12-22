@@ -487,7 +487,8 @@ ALTER TABLE KeyValue ADD COLUMN c INT64 OPTIONS(tags += [('a','b')])
 CREATE VIEW sq_scratch.nope OPTIONS(tags += [('a','b')]) AS SELECT 1 AS a
   InvalidClauseArgument: Operators '+=' and '-=' are not allowed for option tags at [1:37]
 
-# The form of a table's key is checked after its labels and before its clustering and keys
+# The form of the key of a table or a materialized view is checked after its labels and before its
+# clustering and keys
 CREATE TABLE sq_scratch.kmsord (a INT64, _PARTITIONTIME INT64) OPTIONS(kms_key_name='x')
   InvalidValue: Invalid field name "_PARTITIONTIME". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
 CREATE TABLE sq_scratch.kmsord (a INT64) OPTIONS(kms_key_name='x', labels=[('A','b')])
@@ -498,3 +499,13 @@ CREATE TABLE sq_scratch.kmsord (x FLOAT64, PRIMARY KEY (x) NOT ENFORCED) OPTIONS
   InvalidValue: KMS key should be in the following format: projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key], projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]/cryptoKeyVersions/[version]
 CREATE TABLE sq_scratch.kmsord (a INT64) OPTIONS(kms_key_name=NULL)
 CREATE TABLE sq_scratch.kmsord (a INT64) OPTIONS(kms_key_name='')
+CREATE TABLE sq_scratch.kmsord (a INT64) OPTIONS(kms_key_name='projects/p q/locations/US/keyRings/r/cryptoKeys/k.é')
+CREATE TABLE sq_scratch.kmsord (a INT64) OPTIONS(kms_key_name='projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/v')
+CREATE TABLE sq_scratch.kmsord (a INT64) OPTIONS(kms_key_name='projects//locations/l/keyRings/r/cryptoKeys/k')
+  InvalidValue: KMS key should be in the following format: projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key], projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]/cryptoKeyVersions/[version]
+CREATE TABLE sq_scratch.kmsord (a INT64) OPTIONS(kms_key_name='projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/')
+  InvalidValue: KMS key should be in the following format: projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key], projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]/cryptoKeyVersions/[version]
+CREATE MATERIALIZED VIEW sq_scratch.zz_mv OPTIONS(kms_key_name = 'x', labels = [('A', 'b')]) AS SELECT Key FROM KeyValue
+  InvalidValue: Label key "A" has invalid characters.
+CREATE MATERIALIZED VIEW sq_scratch.zz_mv CLUSTER BY Key, Key OPTIONS(kms_key_name = 'x') AS SELECT Key FROM KeyValue
+  InvalidValue: KMS key should be in the following format: projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key], projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]/cryptoKeyVersions/[version]

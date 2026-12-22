@@ -78,50 +78,39 @@ pub(crate) fn is_label_character(c: char) -> bool {
     c == '_' || c == '-' || c.is_numeric() || is_lowercase_or_other_letter(c)
 }
 
-/// Where a Cloud KMS key name is set, which decides the forms it may take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KmsKeyNameScope {
-    /// A table's key, which may name a key version.
-    Table,
-    /// A dataset's default key, which must name a key without a version.
-    DatasetDefault,
-}
-
 const KMS_CRYPTO_KEY_FORMAT: &str =
     "projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]";
 
-/// Checks that `name` has the form
-/// `projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]`, with a
-/// trailing `/cryptoKeyVersions/[version]` allowed for a table; an empty name passes.
-/// `Err` holds BigQuery's error message.
-pub fn validate_kms_key_name(name: &str, scope: KmsKeyNameScope) -> Result<(), String> {
-    if name.is_empty() {
+fn names_a_crypto_key(name: &str) -> bool {
+    let mut parts = name.split('/');
+    let mut keywords = ["projects", "locations", "keyRings", "cryptoKeys"].into_iter();
+    keywords.all(|keyword| {
+        parts.next() == Some(keyword) && parts.next().is_some_and(|id| !id.is_empty())
+    }) && parts.next().is_none()
+}
+
+/// Checks that the `default_kms_key_name` of a dataset is empty or has the form
+/// `projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]`. `Err` holds
+/// BigQuery's error message.
+pub fn validate_default_kms_key_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || names_a_crypto_key(name) {
         return Ok(());
     }
-    let mut segments = name.split('/');
-    let names_a_key = ["projects", "locations", "keyRings", "cryptoKeys"]
-        .into_iter()
-        .all(|keyword| {
-            segments.next() == Some(keyword) && segments.next().is_some_and(|id| !id.is_empty())
-        })
-        && match (segments.next(), segments.next(), segments.next()) {
-            (None, None, None) => true,
-            (Some("cryptoKeyVersions"), Some(version), None) => {
-                scope == KmsKeyNameScope::Table && !version.is_empty()
-            }
-            _ => false,
-        };
-    if names_a_key {
+    Err(format!(
+        "KMS key should be in the following format: {KMS_CRYPTO_KEY_FORMAT}"
+    ))
+}
+
+/// As [`validate_default_kms_key_name`] for the key of a table, which may name a version.
+pub(crate) fn validate_kms_key_name(name: &str) -> Result<(), String> {
+    let names_a_version = |(key, version): (&str, &str)| {
+        names_a_crypto_key(key) && !version.is_empty() && !version.contains('/')
+    };
+    if (name.rsplit_once("/cryptoKeyVersions/")).is_some_and(names_a_version) {
         return Ok(());
     }
-    Err(match scope {
-        KmsKeyNameScope::Table => format!(
-            "KMS key should be in the following format: {KMS_CRYPTO_KEY_FORMAT}, \
-             {KMS_CRYPTO_KEY_FORMAT}/cryptoKeyVersions/[version]"
-        ),
-        KmsKeyNameScope::DatasetDefault => {
-            format!("KMS key should be in the following format: {KMS_CRYPTO_KEY_FORMAT}")
-        }
+    validate_default_kms_key_name(name).map_err(|message| {
+        format!("{message}, {KMS_CRYPTO_KEY_FORMAT}/cryptoKeyVersions/[version]")
     })
 }
 
@@ -186,50 +175,5 @@ mod tests {
                  (a INT64) OPTIONS(labels=[('{key}','{value}')])` against bigquerytest-503519",
             );
         }
-    }
-
-    #[test]
-    fn a_kms_key_name_passes_on_its_segment_keywords_alone() {
-        for name in [
-            "projects/p/locations/l/keyRings/r/cryptoKeys/k",
-            "projects/p q/locations/l/keyRings/r/cryptoKeys/k",
-            "projects/p/locations/l/keyRings/r q/cryptoKeys/k.z",
-            "projects/p/locations/l q/keyRings/r/cryptoKeys/k",
-            "projects/p/locations/l/keyRings/r/cryptoKeys/\u{e9}",
-            "projects/p/locations/US/keyRings/r/cryptoKeys/k",
-            "",
-        ] {
-            assert_eq!(
-                validate_kms_key_name(name, KmsKeyNameScope::Table),
-                Ok(()),
-                "real_bigquery lets `{name}` past the format in `CREATE TABLE sq_scratch.t \
-                 (a INT64) OPTIONS(kms_key_name = ...)`, to its location check or to no key"
-            );
-        }
-        let long_key = format!(
-            "projects/p/locations/l/keyRings/r/cryptoKeys/{}",
-            "k".repeat(300)
-        );
-        assert_eq!(
-            validate_kms_key_name(&long_key, KmsKeyNameScope::Table),
-            Ok(()),
-            "real_bigquery bounds no segment's length at the format"
-        );
-        let version = "projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/v";
-        assert_eq!(
-            validate_kms_key_name(version, KmsKeyNameScope::Table),
-            Ok(())
-        );
-        assert!(
-            validate_kms_key_name(version, KmsKeyNameScope::DatasetDefault).is_err(),
-            "real_bigquery rejects a key version as a dataset's default_kms_key_name"
-        );
-        assert_eq!(
-            validate_kms_key_name(
-                "projects/p/locations/l/keyRings/r/cryptoKeys/k",
-                KmsKeyNameScope::DatasetDefault
-            ),
-            Ok(())
-        );
     }
 }

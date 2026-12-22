@@ -6,7 +6,7 @@ use crate::bigquery::option_setting::{
     OptionEvaluator, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
     invalid_option_value, not_constant, options_for_field, specified_more_than_once,
 };
-use crate::bigquery::resource::{KmsKeyNameScope, validate_kms_key_name};
+use crate::bigquery::resource::validate_kms_key_name;
 use crate::catalog::DdlOptionEvaluation;
 use crate::error::{AnalysisKind, ErrorKind};
 
@@ -144,14 +144,15 @@ fn table_options(
     Ok(expiration_days)
 }
 
-/// Checks the form of the key that is to encrypt a created table, which BigQuery does after the
-/// table's labels.
+/// Checks the form of the key that is to encrypt a created table or materialized view, which BigQuery
+/// does after the labels.
 pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     let options = match stmt {
         S::CreateTable(create) if create.clone_from.is_none() && create.copy_from.is_none() => {
             &create.base.option_list
         }
         S::CreateTableAsSelect(create) => &create.base.option_list,
+        S::CreateMaterializedView(view) => &view.base.option_list,
         _ => return Ok(()),
     };
     let Some(option) = named_option(options, "kms_key_name") else {
@@ -161,8 +162,9 @@ pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<
         .value(option, &OptionTarget::Table.into())?
         .as_deref()
     {
-        Some(r::Value::String(name)) => validate_kms_key_name(name, KmsKeyNameScope::Table)
-            .map_err(|message| Error::invalid_value(None, message)),
+        Some(r::Value::String(name)) => {
+            validate_kms_key_name(name).map_err(|message| Error::invalid_value(None, message))
+        }
         _ => Ok(()),
     }
 }

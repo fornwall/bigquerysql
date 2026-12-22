@@ -204,7 +204,7 @@ pub mod resource {
         reserved_field_name_error,
     };
     pub use crate::bigquery::resource::{
-        KmsKeyNameScope, derived_name_index, validate_constraint_name, validate_kms_key_name,
+        derived_name_index, validate_constraint_name, validate_default_kms_key_name,
         validate_labels, validate_range_partitions,
     };
     pub use crate::bigquery::table_schema::{

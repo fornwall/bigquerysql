@@ -10,7 +10,7 @@ use crate::ast::visit::Node;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::bigquery::post_resolver::AnalysisRoot;
-use crate::bigquery::resource::{KmsKeyNameScope, validate_kms_key_name};
+use crate::bigquery::resource::validate_kms_key_name;
 use crate::bigquery::tables_before_analysis::{
     TableLookup, failed_to_set_location, invalid_location, kms_keys_read_before_analysis,
     location_read_before_analysis, string_literal_table_error_or, tables_looked_up_before_analysis,
@@ -330,8 +330,7 @@ fn validate_kms_keys(values: &[r::Value]) -> Result<()> {
         Some(r::Value::String(name)) if !name.is_empty() => name,
         _ => return Ok(()),
     };
-    validate_kms_key_name(name, KmsKeyNameScope::Table)
-        .map_err(|message| Error::invalid_value(None, message))?;
+    validate_kms_key_name(name).map_err(|message| Error::invalid_value(None, message))?;
     Err(Error::unsupported(
         "a well-formed Cloud KMS key name on CREATE TABLE AS SELECT: BigQuery next checks the \
          key's location against the dataset's and then looks the key up in Cloud KMS",
