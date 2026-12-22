@@ -235,6 +235,8 @@ analysis_kinds! {
         /// An invalid option value, column default, field name, clustering, key or connection,
         /// which BigQuery reports as an invalid value rather than an invalid query.
         InvalidValue => invalid_value,
+        /// A primary key added to a table that has one, which BigQuery reports as a duplicate.
+        AlreadyExists => already_exists,
         /// An error BigQuery reports when it runs the statement as a step of a script, rather
         /// than when it analyzes the statement.
         ScriptStepRestriction => script_step_restriction,

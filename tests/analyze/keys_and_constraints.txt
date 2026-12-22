@@ -437,5 +437,11 @@ ALTER TABLE `sq_scratch.pk_one` DROP CONSTRAINT IF EXISTS c, ADD FOREIGN KEY (k)
 # An earlier action may fail, which takes the table's constraints; a catalog does not name them.
 ALTER TABLE `sq_scratch.pk_one` DROP CONSTRAINT c, ADD FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED
   BigQuery: Not found: Constraint c
+
+# A table has one primary key; the actions before the one that adds another are checked first
 ALTER TABLE `sq_scratch.pk_one` ADD PRIMARY KEY () NOT ENFORCED
-  BigQuery: Already Exists: Constraint primary key
+  AlreadyExists: Already Exists: Constraint primary key
+ALTER TABLE `sq_scratch.pk_one` ADD PRIMARY KEY (x) NOT ENFORCED, ADD CONSTRAINT `9bad` FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED
+  AlreadyExists: Already Exists: Constraint primary key
+ALTER TABLE `sq_scratch.pk_one` ADD CONSTRAINT `9bad` FOREIGN KEY (k) REFERENCES `sq_scratch.pk_one`(k) NOT ENFORCED, ADD PRIMARY KEY (x) NOT ENFORCED
+  InvalidValue: Invalid field name "9bad". Fields must contain only letters, numbers, and underscores, start with a letter or underscore, and be at most 300 characters long.

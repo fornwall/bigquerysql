@@ -79,7 +79,7 @@ pub(super) const STATEMENTS: &[&str] = &[
     "REVOKE `roles/bigquery.dataViewer` ON TABLE t FROM 'user:a@b.c'",
     "ALTER TABLE t SET OPTIONS(description='d')",
     "ALTER TABLE t ADD COLUMN n INT64 OPTIONS(description='d'), DROP COLUMN label",
-    "ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED",
+    "ALTER TABLE u ADD PRIMARY KEY (k) NOT ENFORCED",
     "ALTER TABLE t ALTER COLUMN x SET DATA TYPE NUMERIC",
     "ALTER TABLE t ALTER COLUMN x SET DEFAULT 1",
     "ASSERT EXISTS(SELECT 1) AS 'message'",

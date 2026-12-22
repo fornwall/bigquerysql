@@ -132,8 +132,8 @@ fn references_its_own_table(add: &r::AddConstraintAction) -> bool {
         if Arc::ptr_eq(table, &key.referenced_table))
 }
 
-/// Checks the names of the keys `ALTER TABLE` adds. Returns whether its actions succeed, `false`
-/// also if that depends on the constraints of the table, which the catalog does not name.
+/// Checks that `ALTER TABLE` can add its keys. Returns whether its actions succeed, `false`
+/// also if that depends on the foreign keys of the table, which the catalog does not name.
 fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
     for action in &alter.alter_action_list {
         let add = match action {
@@ -143,8 +143,12 @@ fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
         };
         match &add.constraint {
             r::Constraint::PrimaryKey(_) => {
-                if !matches!(&add.table, Some(table) if table.primary_key().is_empty()) {
+                let Some(table) = &add.table else {
                     return Ok(false);
+                };
+                if !table.primary_key().is_empty() {
+                    let message = "Already Exists: Constraint primary key";
+                    return Err(Error::already_exists(None, message));
                 }
             }
             r::Constraint::ForeignKey(key) if key.constraint_name.is_empty() => {}

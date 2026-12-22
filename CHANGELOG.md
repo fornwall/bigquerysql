@@ -176,8 +176,7 @@ experimental: any release may change its API.
 - `catalog::SimpleCatalog::with_table_alias` gives a table a second path.
 - `column_schema::StoredColumn::to_column()`.
 - `resolved::Expr::as_literal()`, `resolved::Statement::node_name()`,
-  `Type::is_simple_type()`,
-  `ast::PathExpression::name_strs()`,
+  `Type::is_simple_type()`, `ast::PathExpression::name_strs()`,
   `resolved::ColumnDefinition::type_parameter_tree()`, and `validate()` and
   `to_sql()` of `types::TypeParameters`.
 
@@ -185,7 +184,8 @@ experimental: any release may change its API.
 
 - A foreign key to a table without a primary key, or to a column of another
   type, is an error, as in BigQuery. So are a primary key of more than 16 columns
-  or with a column of a type that keys do not take, and a collated key column.
+  or with a column of a type that keys do not take, a collated key column, and a
+  second primary key (`AnalysisKind::AlreadyExists`).
 - `LOAD DATA` rejects the `FROM FILES` options that BigQuery does: a value an
   option does not have, options that exclude each other or that the file format
   does not take, and a missing `format`.
