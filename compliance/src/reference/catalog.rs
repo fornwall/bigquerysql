@@ -24,11 +24,13 @@ struct Entry {
     rest: &'static str,
 }
 
-static TEXT: LazyLock<String> =
-    LazyLock::new(|| include_str!("sample_catalog.txt").replace("\n    ", " "));
+static ENTRIES: LazyLock<Vec<Entry>> =
+    LazyLock::new(|| entries(include_str!("sample_catalog.txt")));
 
-static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
-    let lines = TEXT
+/// The objects that `text` describes in the format of sample_catalog.txt.
+fn entries(text: &str) -> Vec<Entry> {
+    let text = text.replace("\n    ", " ").leak();
+    let lines = text
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'));
     lines
@@ -46,7 +48,7 @@ static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
             }
         })
         .collect()
-});
+}
 
 /// An object of GoogleSQL's sample catalog that [`sample_catalog`] lacks.
 #[derive(Debug)]
@@ -82,12 +84,28 @@ pub fn missing_object(kind: &str, name: &str) -> Option<&'static MissingObject> 
 }
 
 pub fn sample_catalog() -> SimpleCatalog {
+    let mut catalog = catalog(&ENTRIES);
+    // GoogleSQL's `recursive_catalog` contains itself.
+    let mut nested = vec!["nested_catalog", "NestedKeyValue"];
+    for _ in 0..4 {
+        catalog = catalog.with_table_alias(&nested, "KeyValue");
+        nested.insert(0, "recursive_catalog");
+    }
+    catalog
+}
+
+/// The catalog that `text` describes in the format of sample_catalog.txt.
+pub fn read_catalog(text: &str) -> SimpleCatalog {
+    catalog(&entries(text))
+}
+
+fn catalog(entries: &[Entry]) -> SimpleCatalog {
     let mut catalog = SimpleCatalog::new();
     let belongs_together = |first: &Entry, next: &Entry| {
         (first.kind, first.name) == (next.kind, next.name)
             || ["label", "node", "edge"].contains(&next.kind)
     };
-    for entries in ENTRIES.chunk_by(belongs_together) {
+    for entries in entries.chunk_by(belongs_together) {
         let Entry { kind, name, .. } = entries[0];
         catalog = match kind {
             "model" => catalog.with_model(SimpleModel::new([name])),
@@ -105,12 +123,6 @@ pub fn sample_catalog() -> SimpleCatalog {
             kind if kind.starts_with("missing ") => catalog,
             _ => catalog.with_function(SampleFunction::new(entries)),
         };
-    }
-    // GoogleSQL's `recursive_catalog` contains itself.
-    let mut nested = vec!["nested_catalog", "NestedKeyValue"];
-    for _ in 0..4 {
-        catalog = catalog.with_table_alias(&nested, "KeyValue");
-        nested.insert(0, "recursive_catalog");
     }
     catalog
 }
@@ -502,7 +514,7 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> SimplePropertyG
         let object = objects.find(|object| name_of(object) == name);
         Arc::clone(object.unwrap_or_else(|| panic!("no {name}")))
     }
-    let graph = entries[0].name;
+    let graph: Vec<_> = entries[0].name.split('.').collect();
     let properties: Vec<_> = columns(entries[0].list())
         .iter()
         .map(|column| {
@@ -530,7 +542,7 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> SimplePropertyG
         };
         let element = GraphElementTable::new(
             entry.name,
-            [graph],
+            graph.iter().copied(),
             Arc::clone(&table),
             column_indexes(&*table, split_list(entry.list())),
             list("labels")
@@ -564,7 +576,7 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> SimplePropertyG
             endpoint("to"),
         )));
     }
-    SimplePropertyGraph::with_schema([graph], properties, labels, nodes, edges)
+    SimplePropertyGraph::with_schema(graph, properties, labels, nodes, edges)
 }
 
 #[test]

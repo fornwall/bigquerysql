@@ -131,16 +131,13 @@ parse roots, and `--resolve` compares resolved trees over GoogleSQL's sample
 catalog. `--show` prints equal trees too. `--answer <export>` answers a
 `PARSER_GOLDEN_TREE_SQL` export for `scripts/ask_googlesql_frontend.py`.
 
-`analyze_lines` analyzes each line of a file of SQL statements, one per line
-with newlines escaped, against a catalog that mirrors the `sq_scratch` fixtures
-`scripts/bq_oracle.py` creates. It prints one tab-separated row per statement:
-the SQL, `ACCEPTS` or the error kind, and the error message. The root
-crate's `scripts/sweep_functions.py` and `scripts/diff_signatures.py` use it to
-compare function signatures with BigQuery's:
-
-```sh
-cargo run --release -p bigquerysql-compliance --example analyze_lines -- cases.txt
-```
+`analyze_lines <file>` analyzes each line of a file of SQL statements, one per
+line with newlines escaped, against the table and the graph of
+`scripts/bq_fixtures.sql`. It prints one tab-separated row per statement: the
+SQL, `ACCEPTS` or the error kind, and the error message. `sweep_functions`
+prints calls of every builtin function in that format. The documentation of
+`scripts/diff_signatures.py` shows how to compare the function signatures with
+BigQuery's.
 
 ## Library
 

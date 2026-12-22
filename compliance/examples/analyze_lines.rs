@@ -1,112 +1,42 @@
 #![forbid(unsafe_code)]
 
-use bigquerysql::catalog::{
-    GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
-    GraphPropertyDefinition, SimplePropertyGraph,
-};
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
+use bigquerysql::{ErrorKind, analyze};
 use bigquerysql_compliance::corpus::format::{escape_one_line, unescape_one_line};
-use std::sync::Arc;
+use bigquerysql_compliance::reference::catalog::read_catalog;
 
-/// `sq_scratch.g2`, the fixture graph whose one node table `g_person(id INT64, name STRING)`
-/// is keyed by `id` and labeled `Person`, so a sweep can ask about GQL.
-fn person_graph() -> SimplePropertyGraph {
-    let path = ["sq_scratch", "g2"];
-    let properties: Vec<_> = [("id", Type::Int64), ("name", Type::String)]
-        .into_iter()
-        .map(|(name, ty)| Arc::new(GraphPropertyDeclaration::new(name, ty)))
-        .collect();
-    let label = Arc::new(GraphElementLabel::new("Person", properties.clone()));
-    let input = Arc::new(SimpleTable::new(
-        "g_person",
-        properties
-            .iter()
-            .map(|property| Column::new(property.name(), property.ty().clone()))
-            .collect(),
-    ));
-    let definitions = properties
-        .iter()
-        .enumerate()
-        .map(|(index, property)| {
-            GraphPropertyDefinition::from_input_column(Arc::clone(property), index)
-        })
-        .collect();
-    let node = Arc::new(GraphNodeTable::new(GraphElementTable::new(
-        "g_person",
-        path,
-        input,
-        vec![0],
-        vec![Arc::clone(&label)],
-        definitions,
-    )));
-    SimplePropertyGraph::with_schema(path, properties, vec![label], vec![node], Vec::new())
-}
+/// The table `sweep` and the graph `g2` of scripts/bq_fixtures.sql.
+const CATALOG: &str = "\
+table sweep(c_bool BOOL, c_int64 INT64, c_float64 FLOAT64, c_numeric NUMERIC,
+    c_bignumeric BIGNUMERIC, c_string STRING, c_bytes BYTES, c_date DATE, c_datetime DATETIME,
+    c_time TIME, c_timestamp TIMESTAMP, c_interval INTERVAL, c_json JSON, c_arr_int64 ARRAY<INT64>,
+    c_arr_string ARRAY<STRING>, c_arr_float64 ARRAY<FLOAT64>, c_struct STRUCT<x INT64>)
+table g_person(id INT64, name STRING)
+graph sq_scratch.g2(id INT64, name STRING)
+label Person(id, name)
+node g_person(id) labels(Person) has(id, name)
+";
 
-fn catalog() -> SimpleCatalog {
-    let arr = |t: Type| Type::Array(Arc::new(t));
-    SimpleCatalog::new()
-        .with_property_graph(person_graph())
-        .with_table(SimpleTable::new(
-            "sweep",
-            vec![
-                Column::new("c_bool", Type::Bool),
-                Column::new("c_int64", Type::Int64),
-                Column::new("c_float64", Type::Float64),
-                Column::new("c_numeric", Type::Numeric),
-                Column::new("c_bignumeric", Type::BigNumeric),
-                Column::new("c_string", Type::String),
-                Column::new("c_bytes", Type::Bytes),
-                Column::new("c_date", Type::Date),
-                Column::new("c_datetime", Type::Datetime),
-                Column::new("c_time", Type::Time),
-                Column::new("c_timestamp", Type::Timestamp),
-                Column::new("c_interval", Type::Interval),
-                Column::new("c_json", Type::Json),
-                Column::new("c_arr_int64", arr(Type::Int64)),
-                Column::new("c_arr_string", arr(Type::String)),
-                Column::new("c_arr_float64", arr(Type::Float64)),
-                Column::new(
-                    "c_struct",
-                    Type::Struct(Arc::new(vec![bigquerysql::types::StructField {
-                        name: Some("x".into()),
-                        ty: Type::Int64,
-                    }])),
-                ),
-            ],
-        ))
-}
-
+/// Prints `<sql>\t<verdict>\t<error>` for each line of the file in the first argument.
 fn main() {
-    let path = std::env::args()
-        .nth(1)
-        .expect("usage: analyze_lines <cases>");
+    let path = std::env::args().nth(1);
+    let path = path.expect("usage: analyze_lines <cases>");
     let text = std::fs::read_to_string(&path).expect("read cases");
-    let catalog = catalog();
-
-    let mut out = String::new();
-    for line in text.lines() {
-        if line.trim().is_empty() {
-            continue;
-        }
+    let catalog = read_catalog(CATALOG);
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let sql = unescape_one_line(line);
         let (verdict, message) = match analyze(&sql, &catalog) {
             Ok(_) => ("ACCEPTS", String::new()),
-            Err(e) => {
-                let kind = match e.kind() {
-                    bigquerysql::ErrorKind::Lex => "LEX",
-                    bigquerysql::ErrorKind::Parse => "PARSE",
-                    bigquerysql::ErrorKind::Analysis(_) => "ANALYSIS",
-                    bigquerysql::ErrorKind::Unsupported => "UNSUPPORTED",
+            Err(error) => {
+                let kind = match error.kind() {
+                    ErrorKind::Lex => "LEX",
+                    ErrorKind::Parse => "PARSE",
+                    ErrorKind::Analysis(_) => "ANALYSIS",
+                    ErrorKind::Unsupported => "UNSUPPORTED",
                 };
-                (kind, e.to_string())
+                (kind, error.to_string())
             }
         };
-        out.push_str(&escape_one_line(&sql));
-        out.push('\t');
-        out.push_str(verdict);
-        out.push('\t');
-        out.push_str(&escape_one_line(&message));
-        out.push('\n');
+        let (sql, message) = (escape_one_line(&sql), escape_one_line(&message));
+        println!("{sql}\t{verdict}\t{message}");
     }
-    print!("{out}");
 }
