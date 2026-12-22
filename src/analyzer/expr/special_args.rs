@@ -46,25 +46,24 @@ pub(in crate::analyzer) fn rewrite_count_star(
     Ok(BuiltinFunction::InternalCountStar)
 }
 
+/// Rejects `DISTINCT` in a call of an aggregate of two values, by its name and so before its
+/// arguments are resolved.
 pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
     name: &ast::PathExpression,
     distinct: bool,
     span: Span,
 ) -> Result<()> {
-    if !distinct {
-        return Ok(());
-    }
-    let applies = match &name.names[..] {
-        [_] => true,
-        [prefix, _] => prefix.name.eq_ignore_case(functions::SAFE_PREFIX),
-        _ => false,
+    use BuiltinFunction::{Corr, CovarPop, CovarSamp};
+    let called = match &name.names[..] {
+        [called] => called,
+        [prefix, called] if prefix.name.eq_ignore_case(functions::SAFE_PREFIX) => called,
+        _ => return Ok(()),
     };
-    if !applies {
-        return Ok(());
-    }
-    let last = &name.names[name.names.len() - 1].name;
-    if !BuiltinFunction::lookup(&[last])
-        .is_some_and(|function| function.definition().rejects_distinct_by_name)
+    if !distinct
+        || !matches!(
+            BuiltinFunction::lookup(&[&called.name]),
+            Some(Corr | CovarPop | CovarSamp)
+        )
     {
         return Ok(());
     }

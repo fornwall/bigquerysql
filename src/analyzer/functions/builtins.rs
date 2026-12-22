@@ -65,10 +65,6 @@ pub(crate) struct Builtin {
     /// Whether arguments may be coerced to a parameter's type.
     pub(super) coercible: bool,
     pub(in crate::analyzer) distinct: bool,
-    /// Whether `DISTINCT` is rejected for the aggregate by its name alone, before its argument
-    /// types are checked.
-    pub(in crate::analyzer) rejects_distinct_by_name: bool,
-    match_row_number_order: bool,
     order_by_arguments: bool,
     pub(in crate::analyzer) having_modifier: bool,
     /// Whether the aggregate's arguments may end with `WHERE` or `GROUP BY`.
@@ -104,8 +100,6 @@ impl Builtin {
         window: None,
         coercible: true,
         distinct: true,
-        rejects_distinct_by_name: false,
-        match_row_number_order: false,
         order_by_arguments: false,
         having_modifier: true,
         clause_modifiers: true,
@@ -338,10 +332,9 @@ impl BuiltinFunction {
         self.definition().window
     }
 
-    /// Whether the aggregate, inside `MATCH_RECOGNIZE`, orders its input by
-    /// match row number, as `FIRST` and `LAST` do.
-    pub const fn orders_by_match_row_number(self) -> bool {
-        self.definition().match_row_number_order
+    /// Whether the aggregate, inside `MATCH_RECOGNIZE`, orders its input by match row number.
+    pub(in crate::analyzer) fn orders_by_match_row_number(self) -> bool {
+        matches!(self, Self::First | Self::Last)
     }
 
     /// Whether the aggregate accepts `ORDER BY` and `LIMIT` inside its
@@ -364,17 +357,6 @@ impl BuiltinFunction {
     /// arguments, such as `RAND` or `CURRENT_TIMESTAMP`.
     pub const fn is_volatile(self) -> bool {
         self.definition().volatile
-    }
-
-    /// Whether a call of this function may write `DISTINCT`, as `COUNT(DISTINCT x)` does.
-    /// Only aggregate functions take it, and not all of them: `CORR`, `COVAR_POP`,
-    /// `COVAR_SAMP` and `GROUPING` are among those that do not. A call that may write it
-    /// still needs arguments BigQuery can group.
-    pub const fn supports_distinct(self) -> bool {
-        let definition = self.definition();
-        matches!(self.kind(), FunctionKind::Aggregate)
-            && definition.distinct
-            && !definition.rejects_distinct_by_name
     }
 
     pub(in crate::analyzer) const fn dispatch(self) -> Dispatch {
@@ -991,7 +973,7 @@ builtin_functions! {
         String,
         named_opt(String, "json_scope").default(&DefaultArgument::String("JSON_VALUES")),
     ] -> Bool) { sql: &DREMEL_CALL },
-    Corr => "corr" = AGGREGATE(BIVARIATE_STATISTIC) { rejects_distinct_by_name: true },
+    Corr => "corr" = AGGREGATE(BIVARIATE_STATISTIC),
     Cos => "cos" = SAFE_SCALAR([Float64] -> Float64),
     Cosh => "cosh" = SAFE_SCALAR([Float64] -> Float64),
     CosineDistance => "cosine_distance" = SCALAR(VECTOR_DISTANCE),
@@ -999,8 +981,8 @@ builtin_functions! {
     Coth => "coth" = SAFE_SCALAR([Float64] -> Float64),
     Count => "count" = AGGREGATE([Any1] -> Int64),
     Countif => "countif" = AGGREGATE([Bool] -> Int64),
-    CovarPop => "covar_pop" = AGGREGATE(BIVARIATE_STATISTIC) { rejects_distinct_by_name: true },
-    CovarSamp => "covar_samp" = AGGREGATE(BIVARIATE_STATISTIC) { rejects_distinct_by_name: true },
+    CovarPop => "covar_pop" = AGGREGATE(BIVARIATE_STATISTIC),
+    CovarSamp => "covar_samp" = AGGREGATE(BIVARIATE_STATISTIC),
     Csc => "csc" = SAFE_SCALAR([Float64] -> Float64),
     Csch => "csch" = SAFE_SCALAR([Float64] -> Float64),
     CumeDist => "cume_dist" = ANALYTIC([] -> Float64) { window: Some(ORDERED_WINDOW) },
@@ -1126,7 +1108,7 @@ builtin_functions! {
     EuclideanDistance => "euclidean_distance" = SCALAR(VECTOR_DISTANCE),
     Exp => "exp" = SAFE_SCALAR(DECIMAL_UNARY),
     FarmFingerprint => "farm_fingerprint" = SCALAR([Bytes] -> Int64; [String] -> Int64),
-    First => "first" = PLAIN_AGGREGATE([Any1] -> Any1) { match_row_number_order: true },
+    First => "first" = PLAIN_AGGREGATE([Any1] -> Any1),
     FirstValue => "first_value" = ANALYTIC([req(Any1).constrained(&NON_NULL)] -> Any1) {
         window: Some(VALUE_WINDOW),
     },
@@ -1296,7 +1278,7 @@ builtin_functions! {
     JustifyInterval => "justify_interval" = SCALAR([Interval] -> Interval),
     Labels => "labels" = GRAPH_SCALAR([GraphElement] -> ArrayString),
     Lag => "lag" = ANALYTIC(OFFSET_WITH_DEFAULT) { window: Some(ORDERED_WINDOW) },
-    Last => "last" = PLAIN_AGGREGATE([Any1] -> Any1) { match_row_number_order: true },
+    Last => "last" = PLAIN_AGGREGATE([Any1] -> Any1),
     LastDay => "last_day" = SAFE_SCALAR(
         [Date, opt(DatePart)] -> Date;
         [Datetime, opt(DatePart)] -> Date

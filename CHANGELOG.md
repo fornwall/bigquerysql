@@ -103,7 +103,6 @@ experimental: any release may change its API.
 | `catalog::written_path_segments` | `path_segments` |
 | `SimpleTable::with_anonymization_user_id_column_path` | `with_anonymization_user_id_column`, now always a path |
 | `BuiltinFunction::bigquery_allows_safe_prefix()` | `supports_safe_prefix()` |
-| `BuiltinFunction::allows_distinct()` | `supports_distinct()` |
 | `resolved` `create_scope`, `written_path`, `referenced_written_path` | `is_temp`, `path`, `referenced_path` |
 | `resolved::GrantStmt`, `RevokeStmt` | `GrantOrRevokeStmt` |
 | `resolved::ForeignKeyMatchMode`, `ForeignKeyActionOperation` | `ast::ForeignKeyMatch`, `ForeignKeyAction` |
@@ -148,6 +147,10 @@ experimental: any release may change its API.
 - `FunctionNameInErrors` and `TableValuedFunction::uses_upper_case_sql_name`, which
   gave functions the spelling of GoogleSQL's test catalog. `UserDefinedFunction::group()`
   is the `js` of `js:dataset.f`, in place of `name_in_errors()`.
+- `BuiltinFunction::allows_distinct` and `orders_by_match_row_number`: analysis has
+  rejected the `DISTINCT` and `ORDER BY` that a function does not take.
+- `SignatureArgument::has_concrete_type` and `supplies_no_argument`; compare `ty` and
+  `occurrences`.
 - `catalog::SimpleFunction`; implement `UserDefinedFunction` instead.
 - `as_any()` of the catalog object traits; call `downcast_ref()` on the object.
 - `catalog::Table::graph_key`; `primary_key` must give the table's real key.
