@@ -164,6 +164,10 @@ experimental: any release may change its API.
 - `LOAD DATA` rejects the `FROM FILES` options that BigQuery does: a value an
   option does not have, options that exclude each other or that the file format
   does not take, and a missing `format`.
+- `EXPORT DATA` rejects a `uri`, a `format` and a `compression` that BigQuery does
+  not take, and an option that the format does not have.
+- `ALTER TABLE` rejects a partition option for a table without partitions, and
+  `ALTER VIEW` and `ALTER SCHEMA` take `+=` and `-=` for `tags`.
 - More SQL that BigQuery rejects is rejected with BigQuery's error, at its
   position and in its order, among others:
   - an alias on a function's argument, and `SAFE.` or a modifier on a call to a
