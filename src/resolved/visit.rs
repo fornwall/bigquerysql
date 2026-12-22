@@ -53,7 +53,8 @@ macro_rules! nodes {
 
         impl<'a> Node<'a> {
             /// Every name [`Node::kind`] can return.
-            pub const VARIANTS: &'static [&'static str] = &[$(stringify!($ty)),*];
+            #[cfg(test)]
+            pub(crate) const VARIANTS: &'static [&'static str] = &[$(stringify!($ty)),*];
 
             /// The node's type name, such as `"Expr"`.
             pub fn kind(self) -> &'static str {

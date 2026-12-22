@@ -54,7 +54,6 @@ mod sink;
 #[path = "../support/stack_budget.rs"]
 mod stack_budget;
 mod star_and_pseudo_columns;
-mod statement_support;
 mod stored_body_reads;
 mod stub_function;
 mod subscript_array_struct;

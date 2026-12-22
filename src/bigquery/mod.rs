@@ -124,7 +124,8 @@ macro_rules! unanalyzed_statements {
     (Alter { $($alter_name:literal => $alter_kind:ident,)+ } $($name:literal => $kind:ident,)+) => {
         /// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
         /// rejects with `Statement not supported`, as BigQuery does.
-        pub const UNANALYZED_STATEMENT_KINDS: &[&str] = &[$($alter_name,)+ $($name),+];
+        #[cfg(test)]
+        const UNANALYZED_STATEMENT_KINDS: &[&str] = &[$($alter_name,)+ $($name),+];
 
         /// The pattern of the statement kinds in the table, for a match that names the others.
         macro_rules! unanalyzed_statement {
@@ -182,17 +183,24 @@ unanalyzed_statements! {
     "StartBatchStatement" => StartBatch,
 }
 
-/// Whether the analyzer resolves statements of the GoogleSQL parse node kind
-/// `upstream_node_kind`, such as `QueryStatement`; see
-/// [`UNANALYZED_STATEMENT_KINDS`].
-pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
-    !UNANALYZED_STATEMENT_KINDS.contains(&upstream_node_kind)
-}
-
 /// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case
 /// BigQuery does not check the body's statements when the procedure is created.
 pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
     options.iter().any(|option| {
         option.name == "strict_mode" && option.value.as_literal() == Some(&r::Value::Bool(false))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
+        let cases = include_str!("../../tests/analyze/statement_support.txt");
+        for kind in UNANALYZED_STATEMENT_KINDS {
+            let error = format!("Statement not supported: {kind} at ");
+            assert!(cases.contains(&error), "no statement reaches {kind}");
+        }
+    }
 }

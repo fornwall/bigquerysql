@@ -7,7 +7,6 @@
 //! items.
 
 pub use crate::bigquery::{
-    GENERIC_ENTITY_TYPES, GENERIC_SUB_ENTITY_TYPES, UNANALYZED_STATEMENT_KINDS,
-    analyzes_statement_kind, reservable_keyword_names, reserves_keyword,
+    GENERIC_ENTITY_TYPES, GENERIC_SUB_ENTITY_TYPES, reservable_keyword_names, reserves_keyword,
     supports_generic_entity_type,
 };

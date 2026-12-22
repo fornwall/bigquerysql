@@ -163,8 +163,9 @@ experimental: any release may change its API.
   `ast::visit::Descendants::depth()`, `Node::as_expr_raw`, `as_identifier` and
   `as_path`, and `kind_name()` of the syntax tree's enums; match on the variant.
 - `BuiltinFunction::bare_name` and `name_group`; split `name()` at its last `.`.
-- `dialect::is_report_format_error` and
-  `is_unregistered_differential_privacy_function`, `encoding::range::UNBOUNDED`,
+- `is_report_format_error`, `is_unregistered_differential_privacy_function`,
+  `analyzes_statement_kind` and `UNANALYZED_STATEMENT_KINDS` of `dialect`,
+  `encoding::range::UNBOUNDED`,
   `encoding::temporal::nanos_of_day` and `TIMESTAMP_PICOS`.
 - `service::resource::ConstraintOrigin` and `ForeignKeyTarget`.
 - `service::prefetch::dml_table_paths`; chain `dml_target_path()` and
