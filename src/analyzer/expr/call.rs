@@ -248,7 +248,13 @@ impl Analyzer<'_> {
         if let Some(resolved) = self.resolve_match_recognize_special_call(call, scope)? {
             return Ok(resolved);
         }
-        let ast::Expr::FunctionCall { hint, .. } = call else {
+        let ast::Expr::FunctionCall {
+            hint,
+            name,
+            chained_base,
+            ..
+        } = call
+        else {
             unreachable!("only a function call reaches this resolver");
         };
         let hint_list = self.resolve_hint(hint.as_deref())?;
@@ -262,6 +268,7 @@ impl Analyzer<'_> {
             }
             function => self.resolve_scalar_call(function, call, scope),
         }
+        .map_err(|error| self.suggest_parentheses_on_safe(chained_base.as_deref(), name, error))
     }
 
     /// Whether a call of `function` without OVER aggregates, as one of an analytic function can
@@ -715,6 +722,26 @@ impl Analyzer<'_> {
             Some(suggestion) => with_suggestion(error, &suggestion),
             None => error,
         }
+    }
+
+    /// Adds the parentheses of `.(SAFE.function)(...)` to the error for a base without a field
+    /// named `SAFE`.
+    fn suggest_parentheses_on_safe(
+        &self,
+        base: Option<&ast::Expr>,
+        name: &ast::PathExpression,
+        error: Error,
+    ) -> Error {
+        if let Some(ast::Expr::DotIdentifier { name: field, .. }) = base
+            && field.name.eq_ignore_case(functions::SAFE_PREFIX)
+            && error.span() == Some(field.span)
+            && let [function] = name.name_strs()[..]
+            && let Some(suggestion) =
+                self.parenthesized_function_suggestion(&[], &[&field.name, function])
+        {
+            return with_suggestion(error, &suggestion);
+        }
+        error
     }
 
     /// Suggests the parentheses that make `input.function(...)` a chained call, when `function`

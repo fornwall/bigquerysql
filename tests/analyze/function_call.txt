@@ -609,6 +609,10 @@ SELECT rand('abc')
 
 # A failed chained base preserves its error
 SELECT (1).safe.sqrt()
+  Cannot access field safe on a value with type INT64; Calling multi-part function names in chained call syntax requires parentheses; Did you mean .(safe.sqrt)(...)? at [1:12]
+SELECT (STRUCT(1 AS a)).safe.sum()
+  Field name safe does not exist in STRUCT<a INT64>; Calling multi-part function names in chained call syntax requires parentheses; Did you mean .(safe.sum)(...)? at [1:25]
+SELECT (1).safe.nope()
   Cannot access field safe on a value with type INT64 at [1:12]
 
 # An unread computed columns destination kms name is not checked
