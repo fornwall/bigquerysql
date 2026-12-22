@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::resolved as r;
 
 use super::super::{
@@ -12,6 +12,7 @@ use super::super::{
     index::Names,
     no_columns, project_scan,
     scope::{RangeVariable, is_internal_alias},
+    select::hinted_scan,
     shared_names, wrap_in_filter,
 };
 
@@ -190,13 +191,7 @@ impl Analyzer<'_> {
                 "{operator} does not support ROLLUP, CUBE, or GROUPING SETS"
             );
         }
-        if select.hint.is_some() {
-            return Err(Error::unsupported(
-                "a hint on a GQL RETURN (GoogleSQL accepts the syntax but resolves nothing from \
-                 it, so no resolved node carries it, and bigquerysql does not drop a hint \
-                 silently)",
-            ));
-        }
+        let hints = self.resolve_hint(select.hint.as_ref())?;
         let scope = self.graph_scope(&input.names);
         let order_by = suffix.and_then(|suffix| suffix.order_by.as_ref());
         let input = SelectInput {
@@ -210,7 +205,7 @@ impl Analyzer<'_> {
         let (scan, names) = self.resolve_select_over(select, order_by, input)?;
         self.reject_graph_output_capture_collisions(&names, span)?;
         let mut resolved = WorkingTable {
-            scan,
+            scan: hinted_scan(scan, hints),
             names,
             names_span: span,
         };

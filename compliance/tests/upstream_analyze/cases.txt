@@ -948,15 +948,6 @@ SELECT * FROM tvf_exactly_2_int64_args(1, @test_param_int64)
 # ResolvedOption retains its assignment operator. Non-default operators print
 # as name<op> above a value child, rather than the default name := value line.
 SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold += 10, privacy_unit_column = Value) COUNT(*) AS c FROM KeyValue
-# Graph hints exercise qualified ResolvedOption names and identifier quoting.
-# Edge-side hints use lhs_hint_list/rhs_hint_list; element hints use the scan's
-# base hint_list, printed after column_list.
-GRAPH aml MATCH (a) -[e]->(b) RETURN 1 AS x
-GRAPH aml MATCH (a) @{engine.key=1} -[e]->(b) RETURN 1 AS x
-GRAPH aml MATCH (a) @{key=1} -[e]->(b) RETURN 1 AS x
-GRAPH aml MATCH (a) @{`hash`.`proto`=1} -[e]->(b) RETURN 1 AS x
-GRAPH aml MATCH (@{engine.key=1} a) -[e]->(b) RETURN 1 AS x
-GRAPH aml MATCH (a) -[@{a.b=1, c=2} e]->(b) RETURN 1 AS x
 # Written graph label filters retain their source location before node fields;
 # synthesized absent filters have none. Named-label rendering also depends on
 # graph qualification and dynamic-element language features.

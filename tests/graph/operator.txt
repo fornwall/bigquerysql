@@ -68,6 +68,29 @@ GRAPH g MATCH (n) WHERE ROW_NUMBER() OVER () = 1 RETURN 1 AS x
 SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS (ROW_NUMBER() OVER () AS x))
   Analytic functions are not supported in GRAPH_TABLE COLUMNS clause at [1:48]
 
+# A hint is refused by its name, except in a view and at a lone MATCH
+GRAPH g MATCH @{a=1} (n) RETURN 1 AS x
+  Unexpected identifier "a"
+GRAPH g MATCH (@{a=1} n) RETURN 1 AS x
+  Unexpected identifier "a"
+GRAPH g MATCH (n)-[@{a=1} e]->(m) RETURN 1 AS x
+  Unexpected identifier "a"
+GRAPH g MATCH (n)@{a=1}-[e]->(m) RETURN 1 AS x
+  Unexpected identifier "a"
+GRAPH g MATCH (n)-[e]->@{a=1}(m) RETURN 1 AS x
+  Unexpected identifier "a"
+GRAPH g MATCH (n), @{a=1} (m) RETURN 1 AS x
+  Unexpected identifier "a"
+GRAPH g MATCH @{a=1} (n)@{b=2}-[e]->(m) RETURN 1 AS x
+  Unexpected identifier "b"
+GRAPH g RETURN @{a=1} 1 AS x
+  Unexpected identifier "a"
+GRAPH g RETURN @{a=1} nope AS x
+  Unrecognized name: nope at [1:23]
+GRAPH g RETURN EXISTS { MATCH @{a=1} (n) } AS x
+  Unexpected identifier "a"
+SELECT * FROM GRAPH_TABLE(g MATCH @{a=1} (n) COLUMNS (1 AS x))
+
 # Graph elements without a common supertype are listed by debug string
 GRAPH g MATCH (a)-[e]->(b) RETURN [a, e] AS x
   Array elements of types {GRAPH_EDGE(g)<>, GRAPH_NODE(g)<>} do not have a common supertype at [1:35]

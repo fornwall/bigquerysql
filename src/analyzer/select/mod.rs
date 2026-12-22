@@ -372,7 +372,7 @@ pub(super) fn unnamed_column(span: Span) -> Error {
     Error::name_not_found(span, "A name must be explicitly defined for this column")
 }
 
-fn hinted_scan(scan: r::Scan, hints: Vec<r::ResolvedOption>) -> r::Scan {
+pub(super) fn hinted_scan(scan: r::Scan, hints: Vec<r::ResolvedOption>) -> r::Scan {
     if hints.is_empty() {
         return scan;
     }

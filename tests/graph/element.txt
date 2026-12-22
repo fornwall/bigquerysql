@@ -186,23 +186,24 @@ SELECT AS STRUCT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)
   Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]
 
 # A labeled path reads the tables with its labels and its hints stay where they are written
-GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.key=left_side} -[@{key=edge} e:Knows COST 7]-> @{key=right_side} (b:Person), @{key=path} (c) RETURN 1 AS x
-  tree: QueryStmt
-    output_columns: name=x column=$graph_table.x#8 INT64
+CREATE VIEW v AS GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.key=left_side} -[@{key=edge} e:Knows COST 7]-> @{key=right_side} (b:Person), @{key=path} (c) RETURN 1 AS x
+  tree: CreateViewStmt name_path=[v] sql="GRAPH g MATCH @{key=match} (@{key=node} a:Person) @7 @{engine.key=left_side} -[@{key=edge} e:Knows COST 7]-> @{key=right_side} (b:Person), @{key=path} (c) RETURN 1 AS x"
+    output_column_list: name=x column=$graph_table.x#8 INT64
+    column_definition_list: name=x ty=INT64 column=v.x#9 INT64
     query: GraphTableScan property_graph=g column_list=[$graph_table.x#8]
       input_scan: GraphLinearScan column_list=[$graph_table.x#8]
         scan_list: GraphLinearScan column_list=[$graph_table.x#8]
           scan_list: GraphPatternScan column_list=[$element_table.a#4, $element_table.e#5, $element_table.b#6, $element_table.c#7]
             hint_list: name=key value=Literal(String("match"), STRING)
             input_scan_list: GraphPathScan head=$element_table.a#4 GRAPH_NODE(g)<id INT64> tail=$element_table.b#6 GRAPH_NODE(g)<id INT64> path_cost=INT64 column_list=[$element_table.a#4, $element_table.e#5, $element_table.b#6]
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[42-48] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#4]
+              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[59-65] target_element_table_list=[g.PersonTable] column_list=[$element_table.a#4]
                 hint_list: name=key value=Literal(String("node"), STRING)
-              input_scan_list: GraphEdgeScan label_expr=Label label=Knows parse_location=[93-98] target_element_table_list=[g.KnowsTable] orientation=Right cost_expr=Literal(Int64(7), INT64) column_list=[$element_table.e#5]
+              input_scan_list: GraphEdgeScan label_expr=Label label=Knows parse_location=[110-115] target_element_table_list=[g.KnowsTable] orientation=Right cost_expr=Literal(Int64(7), INT64) column_list=[$element_table.e#5]
                 hint_list: name=key value=Literal(String("edge"), STRING)
                 lhs_hint_list: name=num_shards value=Literal(Int64(7), INT64)
                 lhs_hint_list: qualifier=engine name=key value=Literal(String("left_side"), STRING)
                 rhs_hint_list: name=key value=Literal(String("right_side"), STRING)
-              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[130-136] target_element_table_list=[g.PersonTable] column_list=[$element_table.b#6]
+              input_scan_list: GraphNodeScan label_expr=Label label=Person parse_location=[147-153] target_element_table_list=[g.PersonTable] column_list=[$element_table.b#6]
             input_scan_list: GraphPathScan head=$element_table.c#7 GRAPH_NODE(g)<id INT64> tail=$element_table.c#7 GRAPH_NODE(g)<id INT64> column_list=[$element_table.c#7]
               path_hint_list: name=key value=Literal(String("path"), STRING)
               input_scan_list: GraphNodeScan label_expr=Nary op=Or operand_list=[Wildcard, Nary(Not, operand_list=[Wildcard])] target_element_table_list=[g.PersonTable, g.UnlabeledTable] column_list=[$element_table.c#7]
@@ -364,7 +365,7 @@ GRAPH g MATCH (@{key=COUNT(*)} a:Person) RETURN 1 AS x
 GRAPH g MATCH (@{key=ROW_NUMBER() OVER ()} a:Person) RETURN 1 AS x
   Analytic function not allowed in hint at [1:22]
 GRAPH g MATCH (@{key=(TestConstantString)} a:Person) RETURN 1 AS x
-  tree: hint_list: name=key value=Constant(TestConstantString)
+  Unexpected identifier "key"
 
 # A condition filters the scan of the level it is written at
 GRAPH g MATCH ((a:Person {id: 7} )-[e:Knows]->(b:Person WHERE b.id > 1) WHERE b.id > 2) WHERE b.id > 3 RETURN a.id

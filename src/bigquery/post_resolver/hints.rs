@@ -44,8 +44,25 @@ fn kept_hint_list(node: r::visit::Node<'_>) -> Option<&'_ [r::ResolvedOption]> {
             | r::Scan::Join(_)
             | r::Scan::Aggregate(_)
             | r::Scan::OrderBy(_)
-            | r::Scan::SetOperation(_)),
+            | r::Scan::SetOperation(_)
+            | r::Scan::GraphNode(_)),
         ) => Some(scan.hint_list()),
+        r::visit::Node::Scan(r::Scan::GraphEdge(edge)) => {
+            let hints = [&edge.lhs_hint_list, &edge.hint_list, &edge.rhs_hint_list];
+            hints
+                .into_iter()
+                .rfind(|hints| !hints.is_empty())
+                .map(|hints| &**hints)
+        }
+        r::visit::Node::Scan(r::Scan::GraphPath(path)) => Some(&path.path_hint_list),
+        // The hint of a lone MATCH in GRAPH_TABLE is dropped.
+        r::visit::Node::Scan(r::Scan::GraphLinear(linear)) => {
+            let mut patterns = linear.scan_list.iter().rev().filter_map(|scan| match scan {
+                r::Scan::GraphPattern(pattern) => Some(&*pattern.hint_list),
+                _ => None,
+            });
+            patterns.find(|hints| !hints.is_empty())
+        }
         _ => None,
     }
 }
