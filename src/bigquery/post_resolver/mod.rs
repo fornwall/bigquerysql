@@ -213,11 +213,13 @@ fn rules(
         materialized_view::materialized_view_operations(view, context.catalog)?;
         simplified_query()?;
     }
-    if let Some(created) = created.filter(|created| created.table.is_some()) {
-        rounding_mode::rounding_mode_outside_numeric(created, values)?;
+    match declared_columns(stmt) {
+        Some(columns) => fields::declared_columns_in_order(columns, created, values)?,
+        None => {
+            column_default::first_altered_column_default(stmt)?;
+            embedding_column::added_embedding_columns(stmt, values)?;
+        }
     }
-    fields::reserved_field_name_then_column_default(stmt, values)?;
-    embedding_column::added_embedding_columns(stmt, values)?;
     deferred.report(ErrorPriority::AlteredFieldName)?;
     option_values::export_data_option_values(stmt, values)?;
     value_table::value_table_of_a_non_struct(stmt)?;

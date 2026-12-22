@@ -12,16 +12,15 @@ fn is_embedding(field: &DeclaredField<'_>, values: &mut OptionValueChecker<'_>) 
     Ok(values.value(option, &list)?.as_deref() == Some(&r::Value::Bool(false)))
 }
 
-/// Rejects the first generated embedding column among `column` and its fields, which has no
-/// expression that generates it.
-pub(super) fn first_embedding_column(
+/// Rejects a generated embedding column, for `field` is `column` or in it, and no expression
+/// generates it.
+pub(super) fn embedding_column(
     column: &r::ColumnDefinition,
+    field: &DeclaredField<'_>,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    for field in declared_fields(column) {
-        if is_embedding(&field, values)? {
-            return reject_value(embedding_column_error(column, &field));
-        }
+    if is_embedding(field, values)? {
+        return reject_value(embedding_column_error(column, field));
     }
     Ok(())
 }
@@ -103,5 +102,10 @@ pub(super) fn added_embedding_columns(
             names.join(", ")
         ));
     }
-    added().try_for_each(|column| first_embedding_column(column, values))
+    for column in added() {
+        for field in declared_fields(column) {
+            embedding_column(column, &field, values)?;
+        }
+    }
+    Ok(())
 }

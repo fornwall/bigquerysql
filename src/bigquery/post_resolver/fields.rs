@@ -270,17 +270,29 @@ fn unsupported(message: String) -> Result<()> {
     Err(Error::unsupported(message))
 }
 
-pub(super) fn reserved_field_name_then_column_default(
-    stmt: &r::Statement,
+/// The rules that BigQuery applies to one column after the other: its name, its rounding mode, its
+/// default value, then the rounding mode of each field and what an embedding column needs.
+pub(super) fn declared_columns_in_order(
+    columns: &[r::ColumnDefinition],
+    created: Option<Created<'_>>,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let Some(columns) = declared_columns(stmt) else {
-        return column_default::first_altered_column_default(stmt);
+    let created = created.filter(|created| created.table.is_some());
+    let rounding_mode = |field: &DeclaredField<'_>, values: &mut OptionValueChecker<'_>| {
+        created.map_or(Ok(()), |created| {
+            rounding_mode::rounding_mode_outside_numeric(created, field, values)
+        })
     };
     for column in columns {
         reject_value_if(reserved_column_name_error(&column.name, &column.ty))?;
+        if let Some(field) = DeclaredField::of(column) {
+            rounding_mode(&field, values)?;
+        }
         column_default::declared_column_default(column)?;
-        embedding_column::first_embedding_column(column, values)?;
+        for field in declared_fields(column) {
+            rounding_mode(&field, values)?;
+            embedding_column::embedding_column(column, &field, values)?;
+        }
     }
     Ok(())
 }
