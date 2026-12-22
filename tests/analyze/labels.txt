@@ -91,7 +91,8 @@ CREATE TABLE zz_lp (a STRING COLLATE 'binary') OPTIONS(labels=[('A','b')])
 CREATE TABLE zz_lp (a ARRAY<INT64>) CLUSTER BY a OPTIONS(labels=[('A','b')])
   CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
 CREATE TABLE zz_lp CLUSTER BY x, x OPTIONS(labels=[('A','b')]) AS SELECT 1 AS x
-  Same column cannot be used multiple times as clustering column: 'x'
+  InvalidValue: Label key "A" has invalid characters.
+  BigQuery: Same column cannot be used multiple times as clustering column: 'x'
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')]) AS SELECT COLLATE('a', 'binary') AS x
   Collation 'binary' is unsupported.
 ALTER TABLE t SET OPTIONS(labels=[('A','b')]), SET OPTIONS(description='x')

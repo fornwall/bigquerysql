@@ -28,27 +28,16 @@ pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
     Ok(())
 }
 
-/// A column clustered twice by a table that a query defines, which its query job rejects before
-/// any other clustering rule.
-pub(super) fn repeated_column_of_a_query(created: Created<'_>) -> Result<()> {
-    let mut seen = std::collections::HashSet::new();
-    let repeated = clustering_columns(created).find(|column| !seen.insert(&column.name));
-    reject_if(repeated.map(|column| {
-        let name = &column.name;
-        format!("Same column cannot be used multiple times as clustering column: '{name}'")
-    }))
-}
-
 pub(super) fn clustering_field_count_and_names(created: Created<'_>) -> Result<()> {
     let names = Vec::from_iter(clustering_columns(created).map(|column| &column.name));
-    reject_value_if(too_many_clustering_fields(names.len()))?;
-    // `repeated_column_of_a_query` has checked the others.
-    if !matches!(
-        created.stmt,
-        S::CreateTable(_) | S::CreateMaterializedView(_)
-    ) {
-        return Ok(());
+    // the query job that defines the table finds a repeated column in its own way
+    if matches!(created.stmt, S::CreateTableAsSelect(_) | S::LoadData(_)) {
+        let mut seen = std::collections::HashSet::new();
+        if let Some(name) = names.iter().find(|name| !seen.insert(**name)) {
+            reject!("Same column cannot be used multiple times as clustering column: '{name}'");
+        }
     }
+    reject_value_if(too_many_clustering_fields(names.len()))?;
     reject_value_if(repeated_clustering_field(&names))
 }
 
