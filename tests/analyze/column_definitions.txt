@@ -306,7 +306,8 @@ CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), 
 CREATE TABLE sq_scratch.r9 (b STRING(1) DEFAULT 'xx', a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
   InvalidValue: Field b: STRING(1) has maximum length 1 but got a value with length 2
 CREATE TABLE sq_scratch.r9 (a STRING(1) DEFAULT 'xx' OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
-  InvalidValue: Field a with type STRING has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+  InvalidValue: Field a: STRING(1) has maximum length 1 but got a value with length 2
+  BigQuery: InvalidValue: Field a with type STRING has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
 CREATE TABLE sq_scratch.r9 (a STRUCT<x INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')> DEFAULT STRUCT(ABS(1)))
   InvalidValue: Invalid default value expression for column a; Found unsupported function call 'ABS'
 CREATE TABLE sq_scratch.r9 (a STRUCT<y INT64 OPTIONS(asynchronous = FALSE), x INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')>)

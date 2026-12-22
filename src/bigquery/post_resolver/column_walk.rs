@@ -115,23 +115,17 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                  to after ARRAY<>."
             );
         }
-        let asynchronous = self.field_options(path, &annotations.option_list)?;
+        self.field_options(path, &annotations.option_list)?;
         collation::supported(&annotations.collation_name)?;
-        asynchronous.map_or(Ok(()), Err)?;
         let mut last_to_first = field.children().rev();
         last_to_first.try_for_each(|field| self.field(&field))
     }
 
-    fn field_options(
-        &mut self,
-        path: &str,
-        options: &[r::ResolvedOption],
-    ) -> Result<Option<Error>> {
+    fn field_options(&mut self, path: &str, options: &[r::ResolvedOption]) -> Result<()> {
         if options.is_empty() {
-            return Ok(None);
+            return Ok(());
         }
         let list = OptionsClause::of_field(self.target, path);
-        let mut deferred = None;
         check_options(options, &list, |option| {
             let value = self.values.value(option, &list)?;
             if option.name.eq_ignore_case("rounding_mode")
@@ -140,19 +134,21 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
                 rounding_mode_value(value, &option.name, &list)?;
             }
             if option.name.eq_ignore_case("asynchronous") {
-                deferred = match value.as_deref() {
-                    None => Some(Error::unsupported(
-                        "a column's `asynchronous` option whose value the catalog did not evaluate",
-                    )),
-                    Some(r::Value::Bool(true)) => Some(invalid!(
-                        "asynchronous option is only supported for generated columns."
-                    )),
+                match value.as_deref() {
+                    None => {
+                        return Err(Error::unsupported(
+                            "a column's `asynchronous` option whose value the catalog did not \
+                             evaluate",
+                        ));
+                    }
+                    Some(r::Value::Bool(true)) => {
+                        reject!("asynchronous option is only supported for generated columns.");
+                    }
                     // `embedding_column` reads FALSE
-                    _ => None,
-                };
+                    _ => {}
+                }
             }
             Ok(())
-        })?;
-        Ok(deferred)
+        })
     }
 }

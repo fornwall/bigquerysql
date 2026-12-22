@@ -130,9 +130,11 @@ CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], default_table_expiration_days=0
 CREATE SCHEMA zz_lps OPTIONS(default_table_expiration_days=0.001, labels=[('A','b')])
   Table expiration is less than 3600000ms
 ALTER SCHEMA sq_scratch SET OPTIONS(default_table_expiration_days=0.001, labels=[('A','b')])
-  InvalidValue: Label key "A" has invalid characters.
+  Table expiration is less than 3600000ms
+  BigQuery: InvalidValue: Label key "A" has invalid characters.
 ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)
-  InvalidValue: Label key "A" has invalid characters.
+  Table expiration is less than 3600000ms
+  BigQuery: InvalidValue: Label key "A" has invalid characters.
 
 # Some rules BigQuery orders before labels are not modelled
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')], privacy_policy='x') AS SELECT 1 AS a

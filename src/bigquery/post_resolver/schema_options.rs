@@ -84,32 +84,21 @@ pub(super) fn altered_schema(
     // `alter::action_after_set_options` allows one SET OPTIONS action at most.
     let options = actions.iter().find_map(set_options_list);
     options.map_or(Ok(()), |options| {
-        expiration_labels_then_time_travel(options, false, values)
+        expiration_labels_then_time_travel(options, values)
     })
 }
 
-/// A created schema's too short table expiration is rejected before its labels, an altered
-/// schema's after them; both before the time travel window.
 pub(super) fn expiration_labels_then_time_travel(
     options: &[r::ResolvedOption],
-    creates: bool,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
-    let labels = |values: &mut OptionValueChecker<'_>| {
-        super::labels::label_values(options, OptionTarget::Schema, values)
-    };
-    if !creates {
-        labels(values)?;
-    }
     if let Some(days) = named_option(options, EXPIRATIONS[0])
         && let Some(r::Value::Float64(days)) = days.value.as_literal()
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
         reject!("Table expiration is less than 3600000ms");
     }
-    if creates {
-        labels(values)?;
-    }
+    super::labels::label_values(options, OptionTarget::Schema, values)?;
     let Some(hours) = named_option(options, "max_time_travel_hours") else {
         return Ok(());
     };
