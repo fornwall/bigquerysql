@@ -4,9 +4,7 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::limit::{LimitOperandClause, limit_offset_scan};
-use super::super::{
-    AnalyticContext, Analyzer, ExprContext, OrderByOrdinals, columns_of, wrap_in_order_by,
-};
+use super::super::{Analyzer, ExprContext, OrderByOrdinals, columns_of, wrap_in_order_by};
 use super::operator::WorkingTable;
 
 impl Analyzer<'_> {
@@ -17,11 +15,7 @@ impl Analyzer<'_> {
     ) -> Result<WorkingTable> {
         if let Some(order_by) = &order_page.order_by {
             let scope = self.graph_scope(&input.names);
-            let context = ExprContext {
-                clause: "GQL standalone ORDER BY",
-                analytic: AnalyticContext::Allowed,
-                ..ExprContext::default()
-            };
+            let context = ExprContext::with_inline_windows("GQL standalone ORDER BY");
             let ordinals = OrderByOrdinals::RejectedInGql;
             let plan = self.in_graph_context(context, |analyzer| {
                 analyzer.resolve_order_by(order_by, &scope, &scope.columns, ordinals)

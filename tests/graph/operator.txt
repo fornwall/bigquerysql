@@ -9,6 +9,10 @@ GRAPH g LET x = ROW_NUMBER() RETURN x
   Analytic function ROW_NUMBER cannot be called without an OVER clause at [1:17]
 GRAPH g LET k = 1 ORDER BY SUM(k) OVER () RETURN k
   unsupported: analytic expression resolution in GQL standalone ORDER BY
+GRAPH g LET k = 1 ORDER BY SUM(k) OVER w RETURN k
+  Cannot reference a named window in GQL standalone ORDER BY at [1:40]
+GRAPH g LET k = 1 FILTER SUM(k) OVER w > 0 RETURN k
+  Unrecognized window alias w at [1:38]
 
 # Graph elements without a common supertype are listed by debug string
 GRAPH g MATCH (a)-[e]->(b) RETURN [a, e] AS x
