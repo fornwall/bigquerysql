@@ -29,6 +29,8 @@ scripts/fuzz.sh [seconds]
 - Use BigQuery's exact error text. Give it up only where it has little value to a user and a
   measured high cost, in a commit of its own that says so; what is accepted or rejected, and at
   which position, always follows BigQuery.
+- Refuse with `reject!(span, "...")`, or make the error with `invalid!`; give another
+  `AnalysisKind` only to an error that a program acts on.
 - Mark intentional shortcuts `SHORTCUT` with the required replacement; link
   upstream workarounds to a repository issue. Remove obsolete APIs and aliases.
 - Count a shortcut resolved only after verifying and fully eliminating the limitation
