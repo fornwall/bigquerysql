@@ -62,7 +62,6 @@ mod expressions;
 mod graph;
 mod scan_base;
 mod scans;
-mod shared_columns;
 mod spine;
 mod statements;
 mod tree_types;
@@ -88,8 +87,6 @@ pub use graph::{
     GraphPathScan, GraphPathSearchPrefix, GraphPatternScan, GraphRefScan, GraphTableScan,
 };
 pub use scans::*;
-pub(crate) use shared_columns::ColumnPruner;
-pub use shared_columns::SharedColumns;
 pub use statements::*;
 pub use tvf::{
     GraphExpandCall, GraphExpandJoin, GraphExpandJoinKey, RelationArgument,

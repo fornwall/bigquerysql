@@ -73,10 +73,10 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("project_200_cols", 447),
     ("where_200_refs", 457),
     ("where_200_refs_w4000", 4_257),
-    ("join_2", 78),
-    ("join_8", 207),
+    ("join_2", 79),
+    ("join_8", 210),
     // Counts one less in some runs.
-    ("join_32", 717),
+    ("join_32", 707),
     ("union_2", 56),
     ("union_32", 547),
     ("calls_100", 430),
@@ -100,7 +100,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("err_no_matching_signature", 61),
 ];
 
-const VALIDATE_ALLOC_PINS: &[(&str, u64)] = &[("script_1k", 3), ("script_blocks_200", 5)];
+const VALIDATE_ALLOC_PINS: &[(&str, u64)] = &[("script_1k", 0), ("script_blocks_200", 2)];
 
 /// Prints each count beside its pin and returns whether all are within them.
 fn within_pins(what: &str, pins: &[(&str, u64)], counts: &[(&str, u64)]) -> bool {

@@ -192,7 +192,16 @@ impl Analyzer<'_> {
 
         let hint_list = self.resolve_join_hints(join)?;
 
-        let column_list = r::SharedColumns::join(&left_scan, &right_scan);
+        let right_columns = right_scan.column_list();
+        let column_list = match &mut left_scan {
+            // `prune` gives the columns back, which each join of a chain would otherwise repeat.
+            r::Scan::Join(left) => {
+                let mut columns = std::mem::take(&mut left.column_list);
+                columns.extend_from_slice(right_columns);
+                columns
+            }
+            left => [left.column_list(), right_columns].concat(),
+        };
         let scan = r::Scan::Join(Box::new(r::JoinScan {
             hint_list,
             left: r::Spine::new(left_scan),

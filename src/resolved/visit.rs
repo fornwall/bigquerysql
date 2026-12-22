@@ -270,8 +270,6 @@ struct MapColumnIds<'a, F> {
 }
 
 impl<'a, F: FnMut(usize) -> usize> VisitorMut<'a> for MapColumnIds<'a, F> {
-    const VISITS_COLUMNS: bool = true;
-
     fn node(&mut self, node: NodeMut<'a>) {
         self.nodes.push(node);
     }

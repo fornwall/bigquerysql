@@ -7,7 +7,7 @@
 
 use super::dump::Dumper;
 use super::visit::{Node, NodeMut};
-use super::{ResolvedColumn, Scan, SharedColumns, Spine};
+use super::{ResolvedColumn, Scan, Spine};
 
 /// Receives the child nodes and columns in the fields of a node.
 pub(super) trait Visitor<'a> {
@@ -25,9 +25,6 @@ pub(super) trait Visitor<'a> {
 
 /// [`Visitor`] of mutably borrowed fields.
 pub(super) trait VisitorMut<'a> {
-    /// Whether [`column`](Self::column) does anything; if not, shared schemas stay shared.
-    const VISITS_COLUMNS: bool = false;
-
     fn node(&mut self, _node: NodeMut<'a>) {}
 
     fn nodes(&mut self, nodes: impl Iterator<Item = NodeMut<'a>>) {
@@ -230,24 +227,6 @@ impl Field for ResolvedColumn {
 
     fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
         visitor.column(self);
-    }
-}
-
-impl Field for SharedColumns {
-    fn write<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
-        self[..].write(name, d);
-    }
-
-    fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
-        d.columns(name, self);
-    }
-
-    fn visit_mut<'a, V: VisitorMut<'a>>(&'a mut self, visitor: &mut V) {
-        if V::VISITS_COLUMNS {
-            self.make_mut()
-                .iter_mut()
-                .for_each(|column| visitor.column(column));
-        }
     }
 }
 

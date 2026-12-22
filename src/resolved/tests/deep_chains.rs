@@ -12,7 +12,7 @@ fn join(left: Scan, right: Scan) -> Scan {
         join_type: JoinType::Inner,
         join_expr: None,
         has_using: false,
-        column_list: Vec::new().into(),
+        column_list: Vec::new(),
     }))
 }
 

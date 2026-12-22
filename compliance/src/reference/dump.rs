@@ -370,12 +370,6 @@ enum_values! {
     r::SetOperationColumnMatchMode, r::SetOperationType, r::SubqueryType,
 }
 
-impl Value for &r::SharedColumns {
-    fn content(self) -> Content {
-        (**self).content()
-    }
-}
-
 impl Value for &TypeParameters {
     fn content(self) -> Content {
         self.debug_string().map(Text).content()

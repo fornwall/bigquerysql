@@ -118,7 +118,7 @@ tree_types! {
         pub join_expr: Option<Expr>,
         /// Whether the join was written with `USING`.
         pub has_using: bool,
-        pub column_list: SharedColumns,
+        pub column_list: Vec<ResolvedColumn>,
     }
 
     /// Computes new columns from each input row; `column_list` selects which input

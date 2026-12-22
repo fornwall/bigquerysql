@@ -40,11 +40,10 @@ impl FromIterator<usize> for ColumnIdSet {
 
 pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: ColumnIdSet) {
     referenced_column_ids(root.as_node(), &mut referenced);
-    let mut shared_columns = r::ColumnPruner::default();
     root.for_each_node_mut(|node| match node {
         NodeMut::Scan(scan) => {
             scan.clear_unused_input_order();
-            prune_scan(scan, &referenced, &mut shared_columns);
+            prune_scan(scan, &referenced);
         }
         NodeMut::SetOperationItem(item) => match &mut *item.scan {
             r::Scan::GraphLinear(graph) => {
@@ -87,7 +86,7 @@ fn grouping_set_repeats_group_by_keys(node: Node<'_>) -> bool {
     matches!(node, Node::GroupingSet(_))
 }
 
-fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet, shared_columns: &mut r::ColumnPruner) {
+fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet) {
     match scan {
         r::Scan::Table(scan) => {
             prune_indexed(
@@ -103,16 +102,21 @@ fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet, shared_columns: &mut
                 referenced,
             );
         }
-        r::Scan::Join(scan) => {
-            shared_columns.retain(&mut scan.column_list, |c| referenced.contains(c.id));
-        }
         _ => {
             if let r::Scan::Pivot(pivot) = scan {
                 let pivoted = &mut pivot.pivot_column_list;
                 pivoted.retain(|pivoted| referenced.contains(pivoted.column.id));
             }
+            let is_kept = |column: &r::ResolvedColumn| referenced.contains(column.id);
             if let Some(columns) = scan.column_list_mut() {
-                columns.retain(|c| referenced.contains(c.id));
+                columns.retain(is_kept);
+            }
+            if let r::Scan::Join(join) = scan
+                && let r::Scan::Join(left) = &mut *join.left
+            {
+                let right = join.right.column_list().iter();
+                let right = right.filter(|column| is_kept(column)).count();
+                left.column_list = join.column_list[..join.column_list.len() - right].to_vec();
             }
         }
     }

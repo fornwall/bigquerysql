@@ -77,7 +77,6 @@ macro_rules! common_fields {
     (@columns $scan:ident $columns:ident) => { &$scan.column_list };
     (@columns_mut $scan:ident _) => { None };
     (@columns_mut $scan:ident base) => { Some(&mut $scan.base.column_list) };
-    (@columns_mut $scan:ident shared) => { Some($scan.column_list.make_mut()) };
     (@columns_mut $scan:ident $columns:ident) => { Some(&mut $scan.$columns) };
 }
 
@@ -99,7 +98,7 @@ common_fields! {
     MatchRecognize: column_list, _, _, _;
     OrderBy: column_list, hint_list, is_ordered, _;
     LimitOffset: column_list, _, is_ordered, _;
-    Join: shared, hint_list, _, _;
+    Join: column_list, hint_list, _, _;
     SetOperation: column_list, hint_list, _, _;
     Recursive: column_list, hint_list, _, _;
     RecursiveRef: column_list, hint_list, _, node_source;
